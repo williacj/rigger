@@ -521,6 +521,13 @@ test("where the sink refuses a call's call.end, the side hands the verb the same
     ['the answer itself on the unrecorded event, not enumerable', confirmed((answer) => hidden(answer.unrecorded[0], answer)), ['a second path to the answer: unrecorded.0.diagnostic']],
     ['the answer itself on the App, enumerable', confirmed((answer) => { answer.app.back = answer; }), ['a second path to the answer: app.back']],
     ["the App's owner itself on the App, enumerable", confirmed((answer) => { answer.app.also = answer.app.owner; }), ['a second path to the owner: app.also', whole.app.login]],
+    ["the answer itself under its own key '', not enumerable", confirmed((answer) => Object.defineProperty(answer, '', { value: answer })), ['a second path to the answer: ""']],
+    ['the answer itself under Symbol(), not enumerable', confirmed((answer) => Object.defineProperty(answer, Symbol(), { value: answer })), ['a second path to the answer: [Symbol()]']],
+    ["the answer itself under Symbol(''), not enumerable", confirmed((answer) => Object.defineProperty(answer, Symbol(''), { value: answer })), ['a second path to the answer: [Symbol()]']],
+    ["the App's owner itself under the answer's key 'app.owner', not enumerable", confirmed((answer) => Object.defineProperty(answer, 'app.owner', { value: answer.app.owner })),
+      ['a second path to the owner: "app.owner"', whole.app.login]],
+    ["the App's owner itself under the App's key Symbol('owner'), not enumerable", confirmed((answer) => Object.defineProperty(answer.app, Symbol('owner'), { value: answer.app.owner })),
+      ['a second path to the owner: app.[Symbol(owner)]', whole.app.login]],
   ];
   for (const [named, answer, held] of cases) assert.deepEqual(beyondApp(answer, whole, true), held, `the exemption, for ${named}`);
   const read = planting({ app_id: READ.id });
@@ -582,20 +589,23 @@ const referable = (value) => value !== null && (typeof value === 'object' || typ
 /**
  * Each path from `answer`, through own properties, enumerable or not, at which `answer`, its App or the
  * App's owner is reached other than by its one path: the answer as the root, the App as `app` and the
- * owner as `app.owner`. Each is named as "a second path to the answer", "the App" or "the owner", then
- * the path's keys joined by dots. Other objects are read once each, so cycles among them end.
+ * owner as `app.owner`. A path is told from another key by key, each compared by identity, never by
+ * its name. Each is named as "a second path to the answer", "the App" or "the owner", then its keys
+ * joined by dots: a key of letters, digits, `_` and `$` as itself, any other string key quoted as JSON,
+ * and a Symbol key as `[Symbol(description)]`. Other objects are read once each, so cycles among them end.
  */
 function secondPaths(answer) {
   const app = Object.hasOwn(answer, 'app') ? ownValue(answer, 'app') : undefined;
   const owner = referable(app) && Object.hasOwn(app, 'owner') ? ownValue(app, 'owner') : undefined;
-  const ones = new Map([[owner, ['the owner', 'app.owner']], [app, ['the App', 'app']], [answer, ['the answer', '']]].filter(([each]) => referable(each)));
+  const ones = new Map([[owner, ['the owner', ['app', 'owner']]], [app, ['the App', ['app']]], [answer, ['the answer', []]]].filter(([each]) => referable(each)));
+  const same = (one, other) => one.length === other.length && one.every((key, at) => key === other[at]);
+  const name = (key) => (typeof key === 'symbol' ? `[${String(key)}]` : /^[\w$]+$/.test(key) ? key : JSON.stringify(key));
   const found = [];
   const seen = new Set();
   const walk = (value, path) => {
     if (!referable(value)) return;
-    const named = path.map((key) => (typeof key === 'symbol' ? key.description : key)).join('.');
-    if (ones.has(value) && ones.get(value)[1] !== named) {
-      found.push(`a second path to ${ones.get(value)[0]}: ${named}`);
+    if (ones.has(value) && !same(ones.get(value)[1], path)) {
+      found.push(`a second path to ${ones.get(value)[0]}: ${path.map(name).join('.')}`);
       return;
     }
     if (seen.has(value)) return;
