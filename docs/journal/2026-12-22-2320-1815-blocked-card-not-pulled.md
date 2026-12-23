@@ -13,8 +13,9 @@ pulls' facts calls; the Temporal activities and every claim's own facts do not (
 `nextAction` wraps its answer in `gated`: a Ready card whose pull facts hold a blocker that is open,
 or closed for any reason but completed, or whose blockers read failed, is answered
 `{ action: 'blocked' }`, carrying `blockedBy` or `blockersUnread`, unless another row of
-`R-SCHED-145` governs. An ignore, and an answer carrying the escalated status, stand alone. A
-card whose read failed is never claimed or escalated at that pull, whatever else applies. For a
+`R-SCHED-145` governs. For a blocked card, an ignore, and an answer carrying the escalated status,
+stand alone. A card whose read failed is never claimed or escalated at that pull, and `plan` reports
+the failure beside its escalated status and refusals ("Round 3"). For a
 blocked card, a refusal or an escalation stands and carries the blockers beside it, naming every
 reason that reaches the card ("Round 2"). A claim asks with its pull's facts, in which
 no blocker held the card, so a claim is never answered `blocked`. The two new reason codes are
@@ -384,3 +385,120 @@ has the same limit.
 
 The commit hook at `e4bc700f` ran the tests the change reaches: `ℹ tests 5771`, `ℹ pass 5769`,
 `ℹ fail 0`, `ℹ cancelled 0`.
+
+## Round 3
+
+The round-2 verdicts are 1885#issuecomment-7980877085 (architect: items 2 and 18) and
+1885#issuecomment-7981082335 (reviewer: item 10). Code: `ac683e9c`; `4744d027` changes one test only.
+
+### What changed
+
+- **The last blockers read decides a pull (item 2).** `factsCall` keeps, for each card, the
+  blockers its last-begun read that has answered found. `once` and `run` now make one facts call for
+  the whole run, so overlapping pulls share that record. When a pull first decides a card its own
+  read found clear, it takes a later-begun read's blockers where one of them holds the card, and
+  answers `blocked`. That first decision's facts then stand for every later ask, so no later read
+  reaches a claim (P4). `src/scheduling/loop.mjs` is unchanged (P5).
+- **A failed blockers read hides nothing (item 10).** `gated` keeps an ignore, an escalated status
+  and a refusal, and carries `blockersUnread` beside them. An answer that would escalate becomes the
+  refusal it was raised from, so that pull still escalates nothing. `plan` prints `unread  #n  its
+  blockers could not be read: ...` for an escalated card and for one no kind selects, which it does
+  not call blocked. For the status issue it prints nothing, since `R-SCHED-27` makes it no card.
+- **Every reason is named (item 18).** `everyReason` adds the tier and provider conflicts of the one
+  maker that every selecting kind names. Two more cells of the class were found by reading: an
+  unread owner's answer hid the kinds and the acceptance, and is now named beside them; and an
+  escalated card's merged pull request was named with the acceptance's form beside it, though step 1
+  has the escalated status govern alone, so it now keeps the base's reason.
+
+Findings 2 and 3 are one class: a reason that reaches the card is dropped because another also
+does. The class was searched by reading each early return of `answerFor` and `gated`:
+
+| Return | What it hides | Ruling |
+|---|---|---|
+| status issue | everything | `R-SCHED-27`, step 1 |
+| escalated status | everything but a failed read | step 1; the failed read is now carried |
+| hand label | the other refusals | `R-SCHED-44`'s table: "no other reason" |
+| no kind, epic | everything but a failed read | step 1; the failed read is now carried |
+| unread owner's answer | kinds, conflicts, acceptance | fixed |
+| several kinds | the common maker's conflicts | fixed |
+| `gated`, failed read | escalated status, every refusal | fixed |
+
+### Cells covered
+
+- **Interleavings.** Two pulls' `begin`, `answer` and `decide` steps, pull 0's read begun first:
+  all 10 orders, each with both reads clear, held or failed, 90 cells, each decision asked again
+  afterwards. Three reads: 5 outcome chains in all 6 answer orders. Through the loop: a reopened
+  blocker found by the later pull before the older decides, and found after the older has claimed.
+- **Reasons.** One kind or two sharing `pm`; no conflict, tiers, providers or both; no line of work,
+  a branch or a merged pull request; acceptance stated, missing or restating the title: 72 cards,
+  on a board where a blocker holds each and on one where each read fails. Each reason that applies
+  is named and no other is.
+- **Failed reads.** Each of the four L0 failures against all 18 rows of the `R-SCHED-145` table test.
+
+### Left as they were
+
+- A later read that failed, or has not answered when the older pull decides, does not supersede a
+  clear one. `R-SCHED-143` holds a card "as Rigger's last read ... found them", and such a read
+  found nothing; its failed-read row holds the card "at that pull only".
+- A card two kinds select whose makers differ is refused for the kinds without a tier or provider
+  conflict. `R-SCHED-145`'s row speaks of "its maker", and such a card has no one maker.
+- The run verb's use of one facts call has no test of its own. The loop tests share one facts call
+  as the verb now does.
+
+### Red first
+
+At `44f26baf`'s source, with the new tests:
+
+- interleavings: `clear then held, begin 0, answer 0, begin 1, answer 1, decide 0, decide 1`, actual
+  `[ 'dispatch', 'blocked' ]`, expected `[ 'blocked', 'blocked' ]`.
+- chains: `clear, clear, held, answered 0, 1, 2`, actual `dispatch`, expected `blocked`.
+- loop: `the older pull claims nothing on its superseded read`.
+- failed read: `the forge refuses it with an error answer, the escalation label:
+  [["escalated",""]]`, `0 !== 1`.
+- unread answer: actual `its answer could not be read`, expected `/spec, intake/`.
+- the reasons matrix first failed on its own pattern for a restated title, so that run was no red.
+  Receipts r3-maker, r3-refusal and r3-line show it discriminates.
+- the claim test passed there, as it should: it guards P4.
+
+### Mutation receipts
+
+`npm run mutation:receipt` through the suite slot: C (`blocked-cards`) at `4744d027`, P
+(`blocked-plan`) at `ac683e9c`, whose file equals the head's.
+
+| Receipt | Mutation | Ran | Result |
+|---|---|---|---|
+| r3-supersede | no later read supersedes | C, 4 new | killed: interleavings, chains, stale claim |
+| r3-order | the last answer, not the last begun, is kept | C, 4 new | killed: interleavings, chains |
+| r3-pin | each ask takes the latest finding | C, 4 new | killed: interleavings, asked again |
+| r3-live | the later finding reaches a claim's own asks | C, 4 new | killed: claim taken |
+| r3-count | reads are numbered by twos | C, 4 new | survived: only their order matters |
+| r3-maker | no common maker's conflicts | P, 3 new | killed: reasons matrix |
+| r3-refusal | a failed read replaces a refusal | P, 3 new | killed: all 3 |
+| r3-ignored | a failed read is dropped for an ignore or an escalated status | P, 3 new | killed: failed reads |
+| r3-line | a failed read hides the held line's refusal | P, 3 new | killed: failed reads, reasons matrix |
+| r3-answer | an unread answer hides the other reasons | P, 3 new | killed: unread answer |
+| r3-place | wider spacing in `plan`'s refusal lines | P, 3 new | survived: no row fixes spacing |
+| r3-join | another word between reasons | P, unread answer | survived: no row fixes it |
+
+The first form of the claim test survived r3-pin, because the maker could be dispatched before the
+later read answered. `4744d027` holds the card's first move until it has, and r3-live is the break it
+catches: v0's loop asks a claim nothing through its pull's facts, so r3-pin's effect shows only at
+the facts call.
+
+`npm run proof:diff` at `ac683e9c`: every test of both files passes at the head. In P each new test
+fails at the base. C reached no verdict at the base, `run exceeded its timeout`: the base never
+reads blockers, so the loop tests wait for a read that does not come. The reds above stand for them.
+
+### Judges' probes
+
+Appended unchanged in a scratch clone of the change, less one duplicate import, and run with
+`npm test -- --test-name-pattern='probe |reviewer '`: `ℹ tests 5`, `ℹ pass 5`, `ℹ fail 0`. The
+overlap printed `pulls [ 1, 2, 1, 2 ]`.
+
+### Runs
+
+- `ac683e9c`, the commit hook: `ℹ tests 5315`, `ℹ pass 5313`, `ℹ fail 0`, `ℹ cancelled 0`, `ℹ todo 2`.
+- `4744d027`, the commit hook: `ℹ tests 19`, `ℹ pass 19`, `ℹ fail 0`, `ℹ cancelled 0`.
+- Before those, a focused run failed on `Cannot access 'readRecord' before initialization` in
+  `once.mjs`, and on `test/network-boundary.test.mjs`'s inventory. Both were fixed in the source
+  before `ac683e9c`, with no test changed.
