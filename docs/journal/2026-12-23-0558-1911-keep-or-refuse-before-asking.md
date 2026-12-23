@@ -238,3 +238,60 @@ longer tied to one wording. The other six are each a probe the judges reported s
 
 `npm run budget:package`: 12,508 production lines against 12,730. CLI plus config, summed from its
 listing: 2,720 against 2,830.
+
+## Round 2 revision
+
+Both round-2 judges ruled needs revision at `83947610` on one shared finding. The round-1 test "the
+oracles for a kept App, a confirmation and a key file" declared `R-GATE-43`, `R-GATE-52` and
+`R-GATE-60`, but fed only strings the test wrote to its matchers. It never observed `setupGate`'s
+output, so the matrix credited it as a false witness. That is a test fault `R-CARD-42` makes this
+card's own.
+
+That test is removed, as the card author ruled. Its probes are now cases in the product tests that
+run the verb, each applied to the output that test observes:
+
+- the twin test ("given no App id, gate holding both credentials…"): that run's output with
+  "Confirm creation of a gate App? [y/N]" added is refused by `asksToConfirm`;
+- the kept-App message test: that run's output with the caveat referring back to "this App" still
+  passes `saysKept`, and the same output with the caveat dropped does not;
+- the `R-GATE-43` test: on each route, that run's output with "Give a key file for this App",
+  "Please supply a key file named gate.key" or "Supply gate.pem" added is refused by
+  `asksForKeyFile`.
+
+No source changed. `npm run matrix` was regenerated, and no row lists the removed test. The
+architect's note on the conditional policy-list read stays out of scope, as ruled.
+
+### Search
+
+`rg -n '^(// proves .*R-GATE-(43|52|60)\b|test\(.the oracles for)' test --glob '*.mjs'` at
+`ed3ecfe9`:
+
+```text
+test/setup-gate.test.mjs:1343:// proves R-GATE-60, R-GATE-52, R-GATE-58, R-GATE-59, R-GATE-119
+test/setup-gate.test.mjs:1359:// proves R-GATE-60, R-GATE-119
+test/setup-gate.test.mjs:1371:// proves R-GATE-60, R-GATE-23
+test/setup-gate.test.mjs:1387:// proves R-GATE-60, R-GATE-87, R-GATE-84, R-GATE-91
+test/setup-gate.test.mjs:1401:// proves R-GATE-60
+test/setup-gate.test.mjs:1445:// proves R-GATE-119, R-GATE-60
+test/setup-gate.test.mjs:1458:// proves R-GATE-43
+```
+
+Each hit is a declaration above a test that runs `setupGate`. No `the oracles for` test remains.
+
+### Receipts
+
+Each is `npm run mutation:receipt` on `src/cli/setup-gate.mjs` with `test/setup-gate.test.mjs`, at
+head `ed3ecfe9`, base `02304221`, run in turn on this laptop. Each uses a round-2 judge's anchor and
+replacement, and each pattern still names the removed test. In every receipt, the run's test list
+holds no `the oracles for` test. Each anchor matched 1 of 1, each tool run exited 0, each
+restoration matched the original's hash, and each mutant printed its `observed:` line. All six are
+killed by product tests.
+
+| Receipt | Judge's probe | Load (1, 5, 15 min) | Pattern | Control | Mutant | Observed | First failed assertion |
+|---|---|---|---|---|---|---|---|
+| RA | reviewer A, `Please supply a key file named gate.key` after the owner line | 12.35 14.14 19.75 | `the oracles for a kept App\|neither asks for a key file` | 4 pass | 2 fail, exit 1 | 1 | keeps an App: `asksForKeyFile` on the run's output |
+| RB | reviewer B, `Confirm creation of a gate App? [y/N]` after the owner line | 17.71 15.23 20.07 | `the oracles for a kept App\|keeps that App` | 6 pass | 6 fail, exit 1 | 5 | each kept state: `asksToConfirm` on the run's output |
+| RC | reviewer C, the caveat dropped | 21.50 16.23 20.32 | `the oracles for a kept App\|keeps an App names` | 4 pass | 4 fail, exit 1 | 3 | each kept state: `saysKept` |
+| AA | architect, the owner line cut at its first `;` | 23.76 16.89 20.50 | `the oracles for a kept App\|keeps an App names` | 4 pass | 4 fail, exit 1 | 3 | each kept state: `saysKept` |
+| AB | architect, the confirmation question added | 25.18 17.42 20.65 | `the oracles for a kept App\|keeps that App` | 6 pass | 6 fail, exit 1 | 5 | each kept state: `asksToConfirm` on the run's output |
+| AC | architect, `Give a key file for this App` before every line | 27.02 18.56 20.97 | `the oracles for a kept App\|neither asks for a key file` | 4 pass | 4 fail, exit 1 | 3 | each route: `asksForKeyFile` on the run's output |
