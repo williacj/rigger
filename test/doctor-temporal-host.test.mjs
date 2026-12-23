@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { connect as tcpConnect } from 'node:net';
 import { join } from 'node:path';
-import { createServer as tlsServer } from 'node:tls';
+import { createSecureContext, createServer as tlsServer } from 'node:tls';
 
 import { clientConnection } from '../src/substrate/temporal.mjs';
 import { consumerWith, doctorOn } from './doctor-temporal-fixtures.mjs';
@@ -74,14 +74,20 @@ function testCertificates() {
 
 /**
  * A TLS endpoint on a free loopback port in front of the run's dev server, presenting the
- * endpoint's certificate. It counts the handshakes it completed.
+ * endpoint's certificate. It counts the handshakes it completed, and the TLS hellos it received,
+ * each naming a server, as a client opening TLS to a host name sends.
  */
 async function endpoint() {
   const [devHost, devPort] = server.address.split(':');
   let secured = 0;
+  let hellos = 0;
   const sockets = new Set();
+  const credentials = { key: readFileSync(certificates.file('endpoint.key')), cert: readFileSync(certificates.file('endpoint.pem')) };
+  const context = createSecureContext(credentials);
   const listener = tlsServer({
-    key: readFileSync(certificates.file('endpoint.key')), cert: readFileSync(certificates.file('endpoint.pem')), ALPNProtocols: ['h2'],
+    ...credentials,
+    ALPNProtocols: ['h2'],
+    SNICallback: (name, answer) => { hellos += 1; answer(null, context); },
   }, (socket) => {
     secured += 1;
     const upstream = tcpConnect(Number(devPort), devHost);
@@ -100,6 +106,7 @@ async function endpoint() {
   const opened = {
     address: `localhost:${listener.address().port}`,
     secured: () => secured,
+    hellos: () => hellos,
     close: () => new Promise((resolve) => {
       for (const socket of sockets) socket.destroy();
       listener.close(resolve);
@@ -159,6 +166,7 @@ test('S4b: a host name in temporal.address that does not resolve reports the Ser
 test('S4c: tls false against a TLS listener reports the Service unreachable, naming the address, with the connection\'s reason', SETTLES_WITHIN, async () => {
   const front = await endpoint();
   unreachable(await doctorOn(consumer({ address: front.address, namespace: registered, tls: false })), front.address);
+  assert.equal(front.hellos(), 0, 'the connection opened TLS where tls is false');
   // The premise: the same listener, reached over TLS trusting the authority that issued its certificate, reaches the Service.
   const control = await doctorOn(consumer({ address: front.address, namespace: registered, tls: { caFile: 'authority.pem' } }));
   assert.match(control.service ?? '', /^\s*ok\s+Temporal Service: /, control.text);
