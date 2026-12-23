@@ -473,7 +473,9 @@ L2 reads the key wherever its next action for a card would begin a maker's attem
   `src/workflow/next-action.mjs` and on the routes in `src/workflow/judges.mjs` that continue a
   card's work.
 
-`R-SCHED-47` and `R-SCHED-49` bound the hand-label refusal. This placement reads a label and never
+`R-SCHED-47` and `R-SCHED-49` bound the hand-label refusal. L2 also reads the key where it would
+escalate a card in coding for the forge's hold on its line of work, which `R-ESCALATE-36` bars.
+This placement reads a label and never
 a card's paths, so it leaves `D37`'s Notes true. What would reverse this: cards needing hand work dispatched because nobody
 applied the label, often enough that telling them from their paths costs less.
 

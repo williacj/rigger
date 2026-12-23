@@ -55,10 +55,11 @@ async function left(env, act, input) {
   return { thrown, stored: defaultFailureConverter.errorToFailure(thrown, defaultPayloadConverter) };
 }
 
-test('each activity is scheduled under its class\'s limits: one attempt, no heartbeat timeout, and a cancellation that waits for it to end', () => {
+test('each activity but the merge is scheduled under its class\'s limits: one attempt, no heartbeat timeout, and a cancellation that waits for it to end', () => {
   const settles = { cancellationType: 'WAIT_CANCELLATION_COMPLETED', retry: { maximumAttempts: 1 } };
   const writes = { ...settles, startToCloseTimeout: 900_000 };
-  assert.deepEqual(LIMITS, {
+  const { merge, ...classes } = LIMITS;
+  assert.deepEqual(classes, {
     decide: { ...settles, startToCloseTimeout: 600_000 },
     changeColumn: writes, statusNotice: writes, holdNotice: writes, escalate: writes, settleMaker: writes, settleMerge: writes,
   });

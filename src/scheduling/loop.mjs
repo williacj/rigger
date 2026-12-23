@@ -567,6 +567,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     catch (cause) { signStop.message += `; the sink refused sign.stopped: ${cause.message}`; }
     return signStop;
   };
+  // L3 hands L2's facts call the event record, which L2 reads a Review card's events from at the
+  // pull, as L3 hands it at a judge's settle. A facts call that is not a function is refused as handed.
+  const asked = facts;
+  if (typeof asked === 'function') facts = (cards, options) => asked(cards, { record: readRecord, ...options });
   const reap = typeof kill !== 'function' ? kill : async () => {
     try { await kill(); } catch (failure) {
       if (failure.signs === undefined) throw failure;

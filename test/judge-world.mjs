@@ -59,10 +59,11 @@ export const pullFor = (number) => ({ number: 1000 + number, head: `rigger-${num
  * flight before any directory of the harness is removed.
  */
 export function judgeWorld({
-  cards, forge = {}, kinds = KINDS, roles = config.roles, provisioning = {}, concurrency = 1, workspace, judgeDirectory, removeDirectories = async () => {}, refuse = () => false,
+  controlled, clock, cards, forge = {}, kinds = KINDS, roles = config.roles, provisioning = {}, concurrency = 1, workspace, judgeDirectory, removeDirectories = async () => {}, refuse = () => false,
 } = {}) {
   after(async () => {
-    sweep(agent.dir);
+    if (controlled) agent.finish();
+    else sweep(agent.dir);
     // A dispatch a slow host keeps in flight is waited out up to the backstop (PV-U31, PV-K26). A
     // start the sink refused started no run and gets no end, so only accepted starts count, as
     // `world()`'s `inFlight` counts them.
@@ -73,7 +74,7 @@ export function judgeWorld({
   const decisions = [];
   const scratch = temporaryDirectory('rigger-judges-scratch-');
   const directory = temporaryDirectory('rigger-judges-');
-  const agent = standInAgent();
+  const agent = controlled ?? standInAgent();
   const fake = boardOf(cards);
   const repository = createFakeRepository(forge);
   const served = [];
@@ -86,7 +87,8 @@ export function judgeWorld({
   const attempts = [];
   const makers = new Set();
   const judging = new Map();
-  const real = openSink({ directory, run: 'r-judges', now: Date.now });
+  const now = clock?.now ?? Date.now;
+  const real = openSink({ directory, run: 'r-judges', now });
   const sink = {
     emitter: (context) => {
       const emitter = real.emitter(context);
@@ -106,7 +108,7 @@ export function judgeWorld({
           }
           if (context.layer === 'L1' && event === 'dispatch.end' && fields.exit === 0) {
             if (makers.has(context.dispatch)) repository.open(pullFor(context.card));
-            if (judging.has(context.dispatch)) repository.comment(1000 + context.card, soundMarker(context.card, judging.get(context.dispatch), roles[judging.get(context.dispatch)]?.provider), new Date().toISOString());
+            if (judging.has(context.dispatch)) repository.comment(1000 + context.card, soundMarker(context.card, judging.get(context.dispatch), roles[judging.get(context.dispatch)]?.provider), new Date(now()).toISOString());
           }
         },
       };
@@ -126,6 +128,7 @@ export function judgeWorld({
     return made;
   };
   const handed = {
+    clock, host: controlled?.host,
     config: settings, board: handleOn(fake), decide, facts, l2, sink, kill: async () => {}, workspace: workspace ?? makingWorkspaces(join(scratch, 'workspaces')), judgeDirectory: directories, removeDirectories, state: directory, environment: { ...process.env, PATH: agent.first() }, run: 'r-judges',
   };
   const events = () => (existsSync(streamPath(directory)) ? readEvents(directory) : []);
@@ -193,3 +196,8 @@ export function spentRounds(comments, { number = 7, pull = 70, body = PASSING, p
   if (!count) throw new Error(`the counter premise did not reach the round bound: ${JSON.stringify(next)}`);
   return Number(count[1]) - 1;
 }
+
+/** A Review card numbered `number`, carrying `labels`, whose line of work holds its one open pull request on the forge. */
+export const reviewed = (number, labels) => ({ cards: [cardIn(number, COLUMNS.review, labels)], forge: { pullRequests: [pullFor(number)] } });
+
+export const judgeDirectoryOf = (built, card, role) => join(built.scratch, 'workspaces', 'judges', `rigger-${card}`, role);

@@ -130,7 +130,7 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
   const topic = worktreeTopic(config);
   const stages = new Map(['ready', 'coding', 'review', 'owner'].map((stage) => [columns[stage], stage]));
   const blocking = blockerReads();
-  return async (cards, { judge } = {}) => {
+  return async (cards, { judge, record = answers?.record } = {}) => {
     const reads = cards.length === 1 && cardReads !== undefined ? cardReads(cards[0].number) : every;
     // A dispatched judge is settled against its original pull, whatever the board now holds.
     if (judge !== undefined) {
@@ -148,6 +148,9 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       const blockers = readsBlockers && stage === 'ready' ? await blocking.read(card.number, reads) : {};
       held.set(card.number, { stage, branch: branches[line] === true, ...facts, ...blockers });
     }
+    // A Review card's events are read for its review answer, which escalates again one the board shows unfinished.
+    const reviewing = offered.filter((card) => held.get(card.number).stage === 'review' && held.get(card.number).open.length === 1);
+    const events = record === undefined || reviewing.length === 0 ? undefined : recordFor(reviewing, record);
     /** `card` with, as `hand`, each hand label it carries, in any letter case (`R-SCHED-50`), where the config declares any. */
     const handed = (card) => {
       const hand = (config.handLabels ?? []).length === 0 ? [] : card.labels.filter((label) => config.handLabels.some((each) => sameHandLabel(each, label)));
@@ -180,8 +183,25 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       pulled.add(number);
       return held.get(number);
     };
-    return Object.assign((card, ...rest) => decide(held.has(card.number) ? { ...answering(card), forge: factsAt(card.number) } : card, ...rest), { answering });
+    /** What the pull hands L2 of `card`: its answers and hand labels, its forge facts and, for a Review card, its events in the record as `history`. */
+    const handedAt = (card) => ({ ...answering(card), forge: factsAt(card.number),
+      ...(events !== undefined && reviewing.includes(card) ? { history: events.filter((event) => event.card === card.number) } : {}) });
+    return Object.assign((card, ...rest) => decide(held.has(card.number) ? handedAt(card) : card, ...rest), { answering });
   };
+}
+
+/**
+ * The event record's events, read once through `record` for the Review cards `cards`. A record
+ * that cannot be read rejects naming each card and the stream `record.stream`, so L2 neither
+ * dispatches their judges nor escalates them.
+ */
+function recordFor(cards, record) {
+  try {
+    return record();
+  } catch (failure) {
+    const named = cards.map(({ number }) => `#${number}`).join(', ');
+    throw new Error(`L2 could not read the event record ${record.stream ?? ''} for card ${named}, so it dispatches no judge for it and escalates nothing: ${failure.message}`, { cause: failure });
+  }
 }
 
 /** The sink a facts call records through where its caller hands none, which records nothing. */

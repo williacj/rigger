@@ -1,4 +1,4 @@
-// ABOUTME: Tests the stand-in agent every maker runs as under `npm test`: a run that holds is woken by
+// ABOUTME: Tests the stand-in agent every maker runs as in native tests: a run that holds is woken by
 // a release sent at any moment after it says it holds, the earliest included.
 
 import { test } from 'node:test';
@@ -36,8 +36,12 @@ const { 60_000: SETTLES_WITHIN } = BOUNDS;
  */
 const RUNS = 40;
 
+// Host reason: wiring.
+// Rigger decision: none; the installed agent warms before publishing its first record.
+// Ordinary fixture counterpart: test/maker-decisions.test.mjs :: run observations publish a record only after its terminating newline arrives
 test('run observations publish a record only after its terminating newline arrives', () => {
   const agent = standInAgent();
+  assert.deepEqual(agent.runs(), []);
   const log = join(agent.dir, 'runs.jsonl');
   writeFileSync(log, '{"card":1}\n{"card":');
   assert.deepEqual(agent.runs(), [{ card: 1 }]);
@@ -51,6 +55,9 @@ test('run observations publish a record only after its terminating newline arriv
  */
 const WAKES_WITHIN = 30_000;
 
+// Host reason: real deadline.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical hold stays pending until released after readiness
 test('every run of the stand-in that holds is woken by a release sent in the turn its hold is first seen', SETTLES_WITHIN, async (t) => {
   const cards = Array.from({ length: RUNS }, (_, index) => index + 1);
   const agent = standInAgent(Object.fromEntries(cards.map((card) => [card, { engineer: { hold: true, write: true } }])));
@@ -85,6 +92,9 @@ test('every run of the stand-in that holds is woken by a release sent in the tur
  */
 const WITHOUT_EXECVE = '--import=data:text/javascript,delete%20process.execve';
 
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical run performs none of the OS acts
 test('a stand-in planned to exec a command under every card replaces itself with that command, which keeps its pid, under a Node without process.execve', SETTLES_WITHIN, async () => {
   const agent = standInAgent();
   const pidFile = join(agent.dir, 'exec.pid');
@@ -384,6 +394,9 @@ const hooked = (t, label, hook) => (...args) => recorded(traces.get(t)?.record, 
 
 // Regression for #622's cause: the file is written after the wait's first read found it missing,
 // and no watch ever reports it. Here the writer has exited before the wait goes on.
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
 test('a run awaiting a file written after its first read found it missing, with no watch reporting the write and the writer already exited, settles and leaves no FIFO beside itself', SETTLES_WITHIN, async (t) => {
   const agent = awaiting();
   const { gate, open } = gateIn();
@@ -400,6 +413,9 @@ test('a run awaiting a file written after its first read found it missing, with 
 });
 
 // Regression for #622's cause, as the one above, with the writer still alive when the wait settles.
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
 test('a run awaiting a file written after its first read found it missing, with no watch reporting the write, settles while the writer is still alive', SETTLES_WITHIN, async (t) => {
   const agent = awaiting(true);
   const { gate, open } = gateIn();
@@ -420,6 +436,9 @@ test('a run awaiting a file written after its first read found it missing, with 
 
 // Control: the file is there before the wait begins, so its first read settles it.
 for (const alive of [false, true]) {
+  // Host reason: OS behaviour.
+  // Rigger decision: none; the native stand-in owns this protocol.
+  // Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical write before its await settles the await
   test(`a run awaiting a file written before it began, by a writer ${alive ? 'still alive' : 'that has exited'}, settles on its first read`, SETTLES_WITHIN, async (t) => {
     const agent = awaiting(alive);
     const writer = started(t, agent, 'reviewer');
@@ -434,6 +453,9 @@ for (const alive of [false, true]) {
 
 // Control: the file is written after the wait began and before its first read, which finds it.
 for (const alive of [false, true]) {
+  // Host reason: OS behaviour.
+  // Rigger decision: none; the native stand-in owns this protocol.
+  // Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical write before its await settles the await
   test(`a run awaiting a file written after it began and before its first read, by a writer ${alive ? 'still alive' : 'that has exited'}, settles`, { timeout: BACKSTOP }, async (t) => {
     const agent = awaiting(alive);
     const { gate, open } = gateIn();
@@ -457,6 +479,9 @@ for (const alive of [false, true]) {
 
 // The waiter may find the file after announcement opens its FIFO but before the actual write.
 for (const errorMap of [undefined, 'probe-error', 'write-error']) {
+  // Host reason: OS behaviour.
+  // Rigger decision: none; the native stand-in owns this protocol.
+  // Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
   test(errorMap === undefined
     ? 'a writer stays alive when its waiter settles between notification open and write'
     : errorMap === 'probe-error'
@@ -498,6 +523,9 @@ for (const errorMap of [undefined, 'probe-error', 'write-error']) {
   });
 }
 
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
 test('a writer rejects a broken notification pipe whose FIFO is still present', SETTLES_WITHIN, async (t) => {
   const agent = awaiting(true);
   const fifo = join(agent.dir, FIFO);
@@ -525,6 +553,9 @@ test('a writer rejects a broken notification pipe whose FIFO is still present', 
 
 // Control for a write that fails: nothing is announced, the wait stays open, and a SIGTERM ends it
 // with its FIFO gone from the directory, which is still there.
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
 test('a run awaiting a file its writer fails to write does not settle, and ended by SIGTERM leaves no FIFO beside itself', { ...SETTLES_WITHIN }, async (t) => {
   const agent = awaiting();
   const { gate, open } = gateIn();
@@ -554,6 +585,9 @@ test('a run awaiting a file its writer fails to write does not settle, and ended
 
 // The wait's FIFO cannot be made, so it cannot be told of the file: it fails, though the file is
 // there, and leaves alone what is in the FIFO's place.
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical write before its await settles the await
 test('a run awaiting a file that is already there, whose FIFO cannot be made, fails rather than settling and leaves what holds the FIFO\'s name', SETTLES_WITHIN, async (t) => {
   const agent = awaiting();
   const writer = started(t, agent, 'reviewer');
@@ -569,6 +603,9 @@ test('a run awaiting a file that is already there, whose FIFO cannot be made, fa
 });
 
 // A wait already settled by its first read stays settled when its writer then fails to announce.
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
 test('a run whose writer fails to announce a file after the wait\'s first read has settled on it exits as settled, and the writer fails saying why', SETTLES_WITHIN, async (t) => {
   const agent = awaiting();
   const { gate, open } = gateIn();
@@ -589,6 +626,9 @@ test('a run whose writer fails to announce a file after the wait\'s first read h
 
 // A wait pending after a false first read, told something other than that the file is written,
 // fails rather than settling, after its writer has exited, and leaves no FIFO.
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
 test('a run awaiting a file, whose FIFO carries something other than the word that it is written, fails rather than settling and leaves no FIFO beside itself', SETTLES_WITHIN, async (t) => {
   const agent = awaiting();
   const { gate, open } = gateIn();
@@ -630,6 +670,9 @@ function refusingFifo() {
 
 // N7r: the FIFO cannot be made, the file not yet written: the wait fails before it reads, and a
 // later write does not turn it into success. What holds the FIFO's name is left.
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
 test('a run awaiting a file not yet written, whose FIFO cannot be made, fails before the file is written and leaves what holds the FIFO\'s name', SETTLES_WITHIN, async (t) => {
   const agent = awaiting();
   writeFileSync(join(agent.dir, FIFO), '');
@@ -648,6 +691,9 @@ test('a run awaiting a file not yet written, whose FIFO cannot be made, fails be
 // N7r: the FIFO is made but cannot be opened, with the file already there or written only after:
 // the wait fails either way and removes the FIFO it made, while the directory is still there.
 for (const already of [true, false]) {
+  // Host reason: OS behaviour.
+  // Rigger decision: none; the native stand-in owns this protocol.
+  // Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
   test(`a run awaiting a file ${already ? 'already written by a writer that has exited' : 'written only after the wait has failed'}, whose FIFO is made but cannot be opened, fails and removes the FIFO`, SETTLES_WITHIN, async (t) => {
     const agent = awaiting();
     if (already) {
@@ -673,6 +719,9 @@ for (const already of [true, false]) {
 
 // Producer-only publication failure before the wait's first read: the writer fails saying why, and
 // the wait, reading the file, settles on it.
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical write before its await settles the await
 test('a writer that fails to announce a file before the wait\'s first read fails saying why, and the wait settles on reading the file', SETTLES_WITHIN, async (t) => {
   const agent = awaiting();
   const { gate, open } = gateIn();
@@ -692,6 +741,9 @@ test('a writer that fails to announce a file before the wait\'s first read fails
 
 // Producer-only publication failure after the wait's first read found nothing: the writer fails
 // saying why, and the wait, told nothing, does not settle until a SIGTERM ends it without its FIFO.
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
 test('a writer that fails to announce a file after the wait\'s first read found it missing fails saying why, and the wait does not settle', { ...SETTLES_WITHIN }, async (t) => {
   const agent = awaiting();
   const { gate, open } = gateIn();
@@ -717,6 +769,9 @@ test('a writer that fails to announce a file after the wait\'s first read found 
 // Regression for #622's cause in a directory made read-only while the wait is pending: the file
 // is written after the wait's first read found it missing, the writer has exited, and the wait,
 // told of it, settles though it cannot remove its FIFO, which stays behind closed, and says so.
+// Host reason: OS behaviour.
+// Rigger decision: none; the native stand-in owns this protocol.
+// Ordinary fixture counterpart: test/in-process-fixtures.test.mjs :: a logical await before its write stays pending until the write
 test('a run told of its file after its directory was made read-only settles, and leaves its FIFO closed and says so', SETTLES_WITHIN, async (t) => {
   const agent = awaiting();
   const { gate, open } = gateIn();

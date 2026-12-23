@@ -88,8 +88,8 @@ process.stdout.write(JSON.stringify({ pid: process.pid, emptyInput, answer }) + 
 
 const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-/** The scripts the manifest's `files` ships (card #1342, Table P rows P4 to P6); no other script is package code. */
-const SHIPPED_SCRIPTS = ['scripts/doc-reference-check.mjs', 'scripts/gate-check.mjs', 'scripts/record-commit.mjs', 'scripts/lib/pack-result.mjs'];
+/** The scripts the manifest's `files` ships (card #1342, Table P rows P4 to P6, and card #1800's verdict check); no other script is package code. */
+const SHIPPED_SCRIPTS = ['scripts/doc-reference-check.mjs', 'scripts/gate-check.mjs', 'scripts/verdict-check.mjs', 'scripts/record-commit.mjs', 'scripts/lib/pack-result.mjs'];
 
 /** Exact package code scopes; npm remains the authority on what the archive carries. */
 function packageCode(root) {

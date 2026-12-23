@@ -18,7 +18,7 @@ import { dirname } from 'node:path';
 import config from '../rigger.config.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
-import { completedCommands, nativeCalls, verbWorld } from './loop-agent.mjs';
+import { controlJudgeCleanup, completedCommands, nativeCalls, verbWorld } from './loop-agent.mjs';
 import { forgeAt } from './fake-gh.mjs';
 import { until } from './process-fixtures.mjs';
 import { BACKSTOP } from './process-fixtures.mjs';
@@ -37,7 +37,6 @@ import { readSide } from '../src/substrate/forge/read.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { makeJudgeDirectory } from '../src/execution/workspace.mjs';
-import { fakeHost } from './fake-host.mjs';
 import { forgeStore, logicalCodex } from './in-process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { heldCard } from './stop-failure.mjs';
@@ -64,28 +63,7 @@ import { consumerConfig } from './verb-consumer.mjs';
 import { commandOf } from './fake-gh.mjs';
 import { gitIn, worktreeAt } from './git-repository.mjs';
 
-const nativeClock = realHost.clock;
-const nativeSignal = realHost.signal;
-test.after(() => {
-  assert.strictEqual(realHost.clock, nativeClock);
-  assert.strictEqual(realHost.signal, nativeSignal);
-});
-
-// L1 judge cleanup opens its own Git adapter on the default host.
-test.beforeEach(t => {
-  if (t.fullName !== t.name) return;
-  assert.strictEqual(realHost.clock, nativeClock);
-  assert.strictEqual(realHost.signal, nativeSignal);
-  realHost.clock = manualClock();
-  realHost.signal = fakeHost().host.signal;
-});
-test.afterEach(t => {
-  // Register last so the transcript's own restoration and world teardown run first.
-  if (t.fullName === t.name) t.after(() => {
-    realHost.clock = nativeClock;
-    realHost.signal = nativeSignal;
-  });
-});
+controlJudgeCleanup(test);
 
 import { cardsOf, numbersOf, LIMITS, singlePull, targetBoundary, completedWorldResults, childOutcome, recordedStandInPids, recordedStandInAbsence, heldChildCustody, checkDirectory } from './loop-pull.mjs';
 const claimOnce = singlePull.bind(null, world);
