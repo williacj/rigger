@@ -664,15 +664,21 @@ export async function boardChecks({ target = process.cwd(), ask, emitter } = {})
 const SAYS = { true: 'ok', false: 'failed', null: 'not asked' };
 
 /** The owner-provisioned names the gate workflow declares, guarded against the template in tests. */
-const GATE_ENVIRONMENT = 'gate';
+export const GATE_ENVIRONMENT = 'gate';
 const GATE_APP_ID = 'GATE_APP_ID';
 const GATE_APP_PRIVATE_KEY = 'GATE_APP_PRIVATE_KEY';
 
 /** The gate workflow `init` forks, by the path a `workflow_path` condition names it with. */
-const GATE_WORKFLOW = '.github/workflows/rigger-gate.yml';
+export const GATE_WORKFLOW = '.github/workflows/rigger-gate.yml';
 
-/** The events the gate workflow declares under `on:`, in its order, guarded against the template in tests. */
-const GATE_EVENTS = ['pull_request_target', 'issue_comment', 'issues'];
+/**
+ * The events the gate workflow declares under `on:`, in its order, guarded against the template in
+ * tests: the gate's events, as `setup-gate` and this line both take them.
+ */
+export const GATE_EVENTS = ['pull_request_target', 'issue_comment', 'issues'];
+
+/** The gate's events that one `restrict_action_events` rule's allowed `events` lacks, in `GATE_EVENTS`' order. */
+export const lackedEvents = (events) => GATE_EVENTS.filter((event) => !events.includes(event));
 
 /** Whether a `workflow_path` pattern is one this check does not judge: a glob, or `~ALL`, which only `include` may hold. */
 const unjudgedPattern = (pattern) => /[*?[\]{}!]/.test(pattern) || pattern === '~ALL';
@@ -683,7 +689,7 @@ const unjudgedPattern = (pattern) => /[*?[\]{}!]/.test(pattern) || pattern === '
  * empty `include` or one holding `~ALL`, less what `exclude` names (GitHub's REST page for Actions
  * policies, read 2026-11-09).
  */
-function covers({ workflowPath }) {
+export function covers({ workflowPath }) {
   if (workflowPath === null) return true;
   const { include, exclude } = workflowPath;
   const unjudged = [];
@@ -720,13 +726,12 @@ async function eventPolicyAxis(repo, obtain, faults) {
     return axis;
   }
   const named = (policy) => `Actions event policy "${printable(policy.name)}"`;
-  const missing = (events) => GATE_EVENTS.filter((event) => !events.includes(event));
   const judged = policies.map((policy) => ({ policy, covering: covers(policy), active: policy.enforcement === 'active' }));
   const lacking = [];
   for (const { policy, covering, active } of judged) {
     if (covering !== true || !active) continue;
     for (const events of policy.events) {
-      if (missing(events).length > 0) lacking.push(`${named(policy)} covers ${GATE_WORKFLOW} and does not allow ${missing(events).join(', ')}`);
+      if (lackedEvents(events).length > 0) lacking.push(`${named(policy)} covers ${GATE_WORKFLOW} and does not allow ${lackedEvents(events).join(', ')}`);
     }
   }
   if (lacking.length > 0) {
@@ -735,9 +740,9 @@ async function eventPolicyAxis(repo, obtain, faults) {
   }
   const notJudged = ({ policy, covering }) => covering.map((pattern) => `${named(policy)} has the workflow_path pattern ${printable(pattern)}, which was not judged against ${GATE_WORKFLOW}`);
   const unknown = judged.filter(({ covering, active }) => Array.isArray(covering) && active);
-  const passing = judged.find(({ policy, covering, active }) => covering === true && active && policy.events.some((events) => missing(events).length === 0));
+  const passing = judged.find(({ policy, covering, active }) => covering === true && active && policy.events.some((events) => lackedEvents(events).length === 0));
   if (passing) {
-    const doubtful = unknown.filter(({ policy }) => policy.events.some((events) => missing(events).length > 0));
+    const doubtful = unknown.filter(({ policy }) => policy.events.some((events) => lackedEvents(events).length > 0));
     if (doubtful.length > 0) axis.unjudged.push(...doubtful.flatMap(notJudged));
     else axis.passes = `${named(passing.policy)} covers ${GATE_WORKFLOW} and allows its events`;
     return axis;

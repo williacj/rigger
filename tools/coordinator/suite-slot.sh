@@ -1,20 +1,35 @@
 #!/bin/bash
 # ABOUTME: Runs a command in the one host-wide test slot, once one-minute load is <= 24 (O46).
-# Usage: suite-slot.sh <label> -- <command> [args...]. Lock, log and the first-come-first-served
-# queue of waiters live in $SUITE_SLOT_DIR, by default $RIGGER_WORKTREE_ROOT/suite-slot.
+# Usage: suite-slot.sh [--limit <seconds>] <label> -- <command> [args...].
+# The command has 3600 seconds by default. Accept 1 through 18000 without leading zeros.
+# Lock, log and the first-come-first-served queue of waiters live in $SUITE_SLOT_DIR,
+# by default $RIGGER_WORKTREE_ROOT/suite-slot.
 # RIGGER_WORKTREE_ROOT defaults to $HOME/GitHub/rigger-worktrees.
-# Exits with the command's status (128+N for signal N); 2 usage; 71 cannot record or take the
+# suite-slot.sh --status prints one line, holder=<0|1> waiters=<n> load=<x>: whether a live
+# process holds the slot, how many live waiters are queued, and the one-minute load. It creates,
+# removes and changes nothing, and exits 0, or 75 if the load is unreadable.
+# Exits 124 at the time limit, otherwise with the command's status (128+N for signal N).
+# Other exits: 2 usage; 71 cannot record or take the
 # lock; 75 load average unreadable after retries; 128+N if the wrapper itself gets signal N.
 
-usage() { echo "usage: suite-slot.sh <label> -- <command> [args...]" >&2; exit 2; }
-[ $# -ge 3 ] && [ "$2" = "--" ] && [ -n "$1" ] || usage
-LABEL=$1; shift 2
+usage() { printf 'usage: suite-slot.sh [--limit <seconds>] <label> -- <command> [args...]\n       suite-slot.sh --status\n' >&2; exit 2; }
+STATUS=; LIMIT=3600
+if [ "$1" = --status ]; then
+  [ $# = 1 ] || usage; STATUS=1
+else
+  if [ "$1" = --limit ]; then
+    case "$2" in ''|0*|*[!0123456789]*|??????*) usage ;; esac
+    [ "$2" -le 18000 ] || usage
+    LIMIT=$2; shift 2
+  fi
+  [ $# -ge 3 ] && [ "$2" = "--" ] && [ -n "$1" ] || usage
+  LABEL=$1; shift 2
+fi
 
 DIR=${SUITE_SLOT_DIR:-${RIGGER_WORKTREE_ROOT:-$HOME/GitHub/rigger-worktrees}/suite-slot}
 LOCK=$DIR/lock; LOG=$DIR/suite-slot.log; CAND=$DIR/.cand.$$; RECLAIM=$DIR/reclaim.d
 QUEUE=$DIR/queue
 MAX=${SUITE_SLOT_MAX_LOAD:-24}; POLL=${SUITE_SLOT_POLL:-5}; TRIES=3
-mkdir -p "$DIR" || exit 71
 
 iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 lstart() { local s; s=$(ps -o lstart= -p "$1" 2>/dev/null) || return 1; echo $s; }
@@ -36,6 +51,19 @@ log() { # log <event> [extra]
   printf '%s event=%s label=%s pid=%s load=%s cwd=%s cmd=%s%s\n' \
     "$(iso)" "$1" "$LABEL" "$$" "$(load)" "$PWD" "$CMD" "${2:+ $2}" >> "$LOG"
 }
+# A notice must never wait on the consumer. Check writability without changing
+# flags shared with the caller. Bound the write too in case another writer wins.
+notice() {
+  perl -MPOSIX=_exit -e '
+    $SIG{PIPE} = "IGNORE";
+    $SIG{ALRM} = sub { _exit(0) };
+    my $out = "";
+    vec($out, 2, 1) = 1;
+    exit unless select(undef, $out, undef, 0) > 0;
+    alarm 1;
+    syswrite STDERR, "suite-slot: $ARGV[0]\n";
+  ' -- "$1"
+}
 # dead <holder record>: positive evidence the holder is gone. The command's group is gone (or was
 # never recorded) and the wrapper's pid is gone, or ps shows that pid with another start time.
 # A timezone change alone is never evidence: start= is compared exactly in epoch seconds, and a
@@ -54,6 +82,18 @@ dead() {
 }
 nap() { sleep "$POLL" & SLEEPER=$!; wait $SLEEPER; SLEEPER=; }
 tickets() { ls "$QUEUE" 2>/dev/null | sort -n; }
+# status: the --status line. It only reads; a missing slot or queue counts as empty.
+status() {
+  local holder=0 waiters=0 rec t l
+  rec=$(cat "$LOCK" 2>/dev/null) && ! dead "$rec" && holder=1
+  for t in $(tickets); do
+    rec=$(cat "$QUEUE/$t" 2>/dev/null) && ! dead "$rec" && waiters=$((waiters + 1))
+  done
+  l=$(load); [ -n "$l" ] || { echo "suite-slot: cannot read the load average" >&2; exit 75; }
+  printf 'holder=%s waiters=%s load=%s\n' "$holder" "$waiters" "$l"
+}
+[ -n "$STATUS" ] && { status; exit 0; }
+mkdir -p "$DIR" || exit 71
 # enqueue: link our record into the queue as one more than the highest ticket, so a caller that
 # arrives while anyone waits, including one that has just released, lines up behind them all.
 enqueue() {
@@ -69,30 +109,80 @@ enqueue() {
   log queue "ticket=$n ahead=$(tickets | awk -v n="$n" '$1 < n { k++ } END { print k + 0 }')"
 }
 
-CMD="$*"; HELD=$(cat "$LOCK" 2>/dev/null)
+CMD="$*"; CMD=${CMD//$'\n'/ }; HELD=$(cat "$LOCK" 2>/dev/null)
 if [ -n "$SUITE_SLOT_HELD" ] && [ "$(field token "$HELD")" = "$SUITE_SLOT_HELD" ] && ! dead "$HELD"; then
   log nested "holder=$(field label "$HELD")"
   exec "$@"
 fi
 
+# If the launcher left a live group, the wrapper owns the remaining work.
+# Recheck even if the process doing the signalling was itself interrupted.
+drain() {
+  until gone "-$1"; do
+    perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
+      my ($parent, $group) = @ARGV;
+      exit unless getppid() == $parent;
+      kill "TERM", -$group;
+      my $until = clock_gettime(CLOCK_MONOTONIC) + 10;
+      my $killed;
+      while (getppid() == $parent) {
+        exit if !kill(0, -$group) && $!{ESRCH};
+        if (!$killed && clock_gettime(CLOCK_MONOTONIC) >= $until && getppid() == $parent) {
+          $killed = kill "KILL", -$group;
+        }
+        select undef, undef, undef, 0.05;
+      }
+    ' "$$" "$1" 2>/dev/null
+  done
+}
 TOKEN="$$.$(date +%s).$RANDOM"; CHILD=; SLEEPER=; START=; RECLAIMING=; PRE=; TICKET=
+RELEASING=; CAUSE=
 release() {
+  local rec pg= last
   [ -n "$SLEEPER" ] && kill "$SLEEPER" 2>/dev/null
-  [ "$(field token "$(cat "$LOCK" 2>/dev/null)")" = "$TOKEN" ] && rm -f "$LOCK"
+  if [ -f "$LOCK" ] && rec=$(<"$LOCK") && [[ "$rec" = "token=$TOKEN"$'\n'* ]]; then
+    # The launcher adds the group directly after our original record.
+    # Read it in the shell so no failing pipeline can hide a live group.
+    if [[ "$rec" = "$REC"$'\npgid='* ]]; then
+      pg=${rec#"$REC"$'\npgid='}
+      pg=${pg%%$'\n'*}
+    fi
+    last=${rec##*$'\n'}
+    # Only the normal wait path can accept the launcher's success and
+    # recorded exit together. A signal or a launcher failure owns the group.
+    if [ "$1" = 0 ] && [[ "$last" = command_exit=* ]]; then
+      ST=${last#*=}
+    elif [ -n "$pg" ]; then
+      drain "$pg"
+    fi
+    [ "$last" = reason=limit ] && CAUSE=" reason=limit"
+    RELEASING=1
+    rm -f "$LOCK"
+  fi
+  trap '' INT TERM HUP
+  trap - EXIT
   [ -n "$RECLAIMING" ] && rmdir "$RECLAIM" 2>/dev/null
   rm -f "$CAND" "$DIR/.pg.$$" ${TICKET:+"$TICKET"}
 }
+finish() {
+  if [ -n "$CAUSE" ]; then
+    notice "$LABEL reached $LIMIT seconds. Use --limit for a longer run."
+  fi
+  log end "status=$1${2:+ signal=$2} duration=$(( $(date +%s) - START ))s$CAUSE"
+}
 on_signal() { # on_signal <name> <number>
   trap '' INT TERM HUP
+  # Bash can defer a trap until rm returns. A completed release stands.
+  if [ -n "$RELEASING" ] && ! grep -Fxq "token=$TOKEN" "$LOCK" 2>/dev/null; then return; fi
   [ -z "$CHILD" ] && [ -n "$START" ] && [ "$!" != "$PRE" ] && CHILD=$!
   if [ -n "$CHILD" ]; then
-    # No group yet means the launcher has not reached setpgrp, so it has not run the command.
-    if gone "-$CHILD"; then kill -KILL "$CHILD"; else kill -"$1" -- -"$CHILD"; fi 2>/dev/null
+    kill -"$1" "$CHILD" 2>/dev/null
     wait "$CHILD" 2>/dev/null
   fi
-  if [ -n "$START" ]; then log end "status=$((128 + $2)) signal=$1 duration=$(( $(date +%s) - START ))s"
+  release
+  if [ -n "$START" ]; then finish "$((128 + $2))" "$1"
   else log abort "signal=$1"; fi
-  release; exit $((128 + $2))
+  exit $((128 + $2))
 }
 trap release EXIT
 trap 'on_signal INT 2' INT; trap 'on_signal TERM 15' TERM; trap 'on_signal HUP 1' HUP
@@ -123,7 +213,7 @@ until [ "$(tickets | head -1)" = "${TICKET##*/}" ] && ln "$CAND" "$LOCK" 2>/dev/
     fi
     if [ -n "$AHEAD" ] && [ "$SHOWN" != "$AHEAD" ]; then
       SHOWN=$AHEAD
-      echo "suite-slot: $LABEL waiting; queued behind $(field label "$AHEAD") (pid $(field pid "$AHEAD")) since $(field since "$AHEAD")" >&2
+      notice "$LABEL waiting; queued behind $(field label "$AHEAD") (pid $(field pid "$AHEAD")) since $(field since "$AHEAD")"
     fi
     nap; continue
   fi
@@ -146,7 +236,7 @@ until [ "$(tickets | head -1)" = "${TICKET##*/}" ] && ln "$CAND" "$LOCK" 2>/dev/
     [ $(( $(date +%s) - $(stat -f %m "$RECLAIM" 2>/dev/null || date +%s) )) -gt 60 ] && rmdir "$RECLAIM" 2>/dev/null
   elif [ "$SHOWN" != "$HELD" ]; then
     SHOWN=$HELD
-    echo "suite-slot: $LABEL waiting; slot held by $(field label "$HELD") (pid $(field pid "$HELD")) since $(field since "$HELD")" >&2
+    notice "$LABEL waiting; slot held by $(field label "$HELD") (pid $(field pid "$HELD")) since $(field since "$HELD")"
   fi
   nap
 done
@@ -158,25 +248,76 @@ while L=$(load); ! awk -v l="$L" -v m="$MAX" 'BEGIN { exit !(l != "" && l + 0 <=
     FAILS=$((FAILS + 1))
     [ "$FAILS" -ge "$TRIES" ] && { echo "suite-slot: cannot read the load average" >&2; log end "status=75 error=no-load"; exit 75; }
   else
-    FAILS=0; echo "suite-slot: $LABEL holds the slot; waiting for load $L to fall to $MAX" >&2
+    FAILS=0; notice "$LABEL holds the slot; waiting for load $L to fall to $MAX"
   fi
   nap
 done
 
 export SUITE_SLOT_HELD=$TOKEN
-START=$(date +%s); log start; PRE=$!
-# The launcher takes its own process group, restores default SIGINT/SIGQUIT, and execs the
-# command only once the lock records that group, so a command never runs unrecorded. If the
-# wrapper dies first, the launcher exits without running it.
-perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; setpgrp(0, 0);
-  my ($lock, $parent) = splice @ARGV, 0, 2;
-  sub recorded { open(my $f, "<", $lock) or return 0; return scalar grep { $_ eq "pgid=$$\n" } <$f> }
-  until (recorded()) { exit 125 if getppid() != $parent; select(undef, undef, undef, 0.01) }
-  exec { $ARGV[0] } @ARGV or do { print STDERR "suite-slot: $ARGV[0]: $!\n"; exit 127 }' \
-  "$LOCK" "$$" "$@" <&0 &
+PRE=$!; START=$(date +%s)
+log start "limit=$LIMIT"
+BEGAN=$(perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'print clock_gettime(CLOCK_MONOTONIC)') || exit 71
+# The same process owns waitpid and the deadline. It can reap an early exit before
+# sending TERM, and no separate alarm can hold a pipe open after it returns.
+perl -MPOSIX=WNOHANG -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
+  use strict;
+  my ($parent, $lock, $tmp, $record, $began, $limit) = splice @ARGV, 0, 6;
+  my $signal;
+  $SIG{INT} = $SIG{HUP} = $SIG{TERM} = sub { $signal ||= shift };
+  pipe(my $read, my $write) or die "suite-slot: pipe: $!\n";
+  my $pid = fork();
+  die "suite-slot: fork: $!\n" unless defined $pid;
+  if (!$pid) {
+    close $write;
+    $SIG{INT} = $SIG{QUIT} = $SIG{HUP} = $SIG{TERM} = "DEFAULT";
+    # EOF without the byte means the launcher died before recording our group.
+    sysread($read, my $go, 1) or exit 125;
+    close $read;
+    exec { $ARGV[0] } @ARGV or do { print STDERR "suite-slot: $ARGV[0]: $!\n"; exit 127 };
+  }
+  close $read;
+  setpgrp($pid, $pid) or die "suite-slot: setpgrp: $!\n";
+  open(my $file, ">", $tmp) or exit 71;
+  $record .= "\npgid=$pid\n";
+  syswrite($file, $record) == length($record) && rename($tmp, $lock) or exit 71;
+  exit 125 if getppid() != $parent;
+  syswrite($write, "1") or exit 71;
+  close $write;
+
+  my ($status, $forwarded, $grace, $killed);
+  while (getppid() == $parent) {
+    if ($signal && !$forwarded) {
+      $forwarded = kill $signal, -$pid;
+    }
+    my $due = clock_gettime(CLOCK_MONOTONIC) >= $began + $limit;
+    if (!defined($status) && waitpid($pid, WNOHANG) == $pid) {
+      $status = ($? & 127) ? 128 + ($? & 127) : $? >> 8;
+      unless ($grace || $signal) {
+        my $exit = "command_exit=$status\n";
+        syswrite($file, $exit) == length($exit) or exit 71;
+        exit 0;
+      }
+    }
+    # Only ESRCH establishes that the entire group is gone.
+    if (defined($status) && !kill(0, -$pid) && $!{ESRCH}) {
+      exit $status unless $grace;
+      # Only after group exit, distinguish timeout from a voluntary 124.
+      # Keep the original descriptor so there is no marker path to reopen.
+      syswrite $file, "reason=limit\n";
+      exit 124;
+    }
+    if ($due && !$grace && getppid() == $parent && kill "TERM", -$pid) {
+      $grace = clock_gettime(CLOCK_MONOTONIC) + 10;
+    }
+    if ($grace && !$killed && clock_gettime(CLOCK_MONOTONIC) >= $grace && getppid() == $parent) {
+      $killed = kill "KILL", -$pid;
+    }
+    select undef, undef, undef, 0.05;
+  }
+' "$$" "$LOCK" "$DIR/.pg.$$" "$REC" "$BEGAN" "$LIMIT" "$@" <&0 &
 CHILD=$!
-until ! gone "-$CHILD" || gone "$CHILD"; do sleep 0.01; done
-printf '%s\npgid=%s\n' "$REC" "$CHILD" > "$DIR/.pg.$$" && mv -f "$DIR/.pg.$$" "$LOCK"
 wait "$CHILD" 2>/dev/null; ST=$?  # bash would print "Killed: 9" to our stderr
-log end "status=$ST duration=$(( $(date +%s) - START ))s"
+PRE=$!; CHILD=
+release "$ST"
+finish "$ST"
 exit "$ST"

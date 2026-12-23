@@ -913,7 +913,45 @@ function readClock(config, refusals) {
 }
 
 /** The keys a `temporal` declaration may hold, the first three required (`R-CONFIG-16`). */
-export const TEMPORAL_KEYS = ['address', 'namespace', 'tls', 'apiKeyEnv'];
+export const TEMPORAL_KEYS = ['address', 'namespace', 'tls', 'apiKeyEnv', 'heartbeat'];
+
+/** The keys a `temporal.heartbeat` object may hold, each optional (`R-CONFIG-10`, `R-CONFIG-11`). */
+export const HEARTBEAT_KEYS = ['timeout', 'interval'];
+
+/** The heartbeat timeout's range and default, in milliseconds (`R-CONFIG-10`). */
+const HEARTBEAT_TIMEOUT = { least: 10_000, most: 86_400_000, otherwise: 60_000 };
+
+/** The least heartbeat interval the configuration admits, in milliseconds (`R-CONFIG-11`). */
+export const LEAST_HEARTBEAT_INTERVAL = 1_000;
+
+/**
+ * The heartbeat timeout and interval in force under `config`, an accepted one: each as the config
+ * gives it, or the timeout's default, and four fifths of the timeout, rounded down, for the interval.
+ */
+export function heartbeatOf(config) {
+  const heartbeat = config?.temporal?.heartbeat ?? {};
+  const timeout = heartbeat.timeout ?? HEARTBEAT_TIMEOUT.otherwise;
+  return { timeout, interval: heartbeat.interval ?? Math.floor((timeout * 4) / 5) };
+}
+
+/** The refusals `temporal.heartbeat` earns: a key it does not offer, a value outside its range, or an interval not below the timeout. */
+function readHeartbeat(heartbeat, refusals) {
+  if (!declares(heartbeat)) {
+    refusals.push(`\`temporal.heartbeat\` must be an object of ${HEARTBEAT_KEYS.map((key) => `\`${key}\``).join(' and ')}, and the config gives ${inspect(heartbeat)}`);
+    return;
+  }
+  for (const key of Object.keys(heartbeat)) {
+    if (!HEARTBEAT_KEYS.includes(key)) refusals.push(`\`temporal.heartbeat.${key}\` is not a declaration Rigger offers`);
+  }
+  const { least, most } = HEARTBEAT_TIMEOUT;
+  const timed = !Object.hasOwn(heartbeat, 'timeout') || (Number.isInteger(heartbeat.timeout) && heartbeat.timeout >= least && heartbeat.timeout <= most);
+  if (!timed) refusals.push(`\`temporal.heartbeat.timeout\` must be a whole number of milliseconds from ${least} to ${most}, and the config gives ${inspect(heartbeat.timeout)}`);
+  const spaced = !Object.hasOwn(heartbeat, 'interval') || (Number.isInteger(heartbeat.interval) && heartbeat.interval >= LEAST_HEARTBEAT_INTERVAL);
+  if (!spaced) refusals.push(`\`temporal.heartbeat.interval\` must be a whole number of milliseconds from ${LEAST_HEARTBEAT_INTERVAL}, and the config gives ${inspect(heartbeat.interval)}`);
+  if (!timed || !spaced || !Object.hasOwn(heartbeat, 'interval')) return;
+  const { timeout, interval } = heartbeatOf({ temporal: { heartbeat } });
+  if (interval >= timeout) refusals.push(`\`temporal.heartbeat.interval\` must be below \`temporal.heartbeat.timeout\`, and the config gives an interval of ${interval} beside a timeout of ${timeout}`);
+}
 
 /** The keys a `temporal.tls` object may hold, each optional (`R-CONFIG-17`). */
 export const TLS_KEYS = ['caFile', 'certFile', 'keyFile', 'serverName'];
@@ -945,6 +983,7 @@ function readTemporal(config, refusals) {
   for (const key of Object.keys(temporal)) {
     if (!TEMPORAL_KEYS.includes(key)) refusals.push(`\`temporal.${key}\` is not a declaration Rigger offers`);
   }
+  if (Object.hasOwn(temporal, 'heartbeat')) readHeartbeat(temporal.heartbeat, refusals);
   if (!Object.hasOwn(temporal, 'tls')) return;
   const { tls } = temporal;
   if (tls === false) {

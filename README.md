@@ -118,6 +118,7 @@ Rigger merges code without a person in the loop, so this section is explicit.
 
 - creates cards on your board, from a clock trigger or from a role decomposing larger work;
 - creates the board's columns, fields and labels, when you run `setup-board`;
+- writes the gate's environment, variable, secret and ruleset, and in a public repository its event policy, when you run `setup-gate`;
 - creates branches and worktrees, and runs the provisioning steps you configured;
 - dispatches your agent CLI;
 - opens and comments on pull requests, and merges the ones that pass the gate;
@@ -229,6 +230,7 @@ the ordinary test suite; engine installation and supported engine hosts are sepa
 npx @williacj/rigger init          # write the core by default: a starter config with one example kind of work, its maker and judge, the agent settings, the hooks and the gate workflow; `init --starter engineering` adds the engineering roles and skills, with a config declaring them in place of the example
 npx @williacj/rigger doctor        # check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
 npx @williacj/rigger setup-board   # create the board columns, fields, and labels
+npx @williacj/rigger setup-gate <app-id> <key-file>  # write the gate's environment, variable, secret and ruleset, and a public repository's event policy
 npx @williacj/rigger plan          # show what the next run would pull, and what it refuses, though no sign that would stop that run
 npx @williacj/rigger once          # pull and finish one card, then exit
 npx @williacj/rigger run           # run until the board drains, or, while a clock trigger is declared, until stopped

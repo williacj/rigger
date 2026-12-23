@@ -1,6 +1,7 @@
 // ABOUTME: Tests the coordinator's Codex launchers in tools/coordinator/ against stub `codex` and
 // `gh`: where each clones, logs and writes, and that each hands Codex what the source copy did.
 // It also starts the `gh` function, as a Claude Code and a Codex session would, with a stand-in `gh`,
+// tests mini.sh pick across hosts as a fifth action that cannot follow --host,
 // and runs mini.sh's four actions against a fixture second host reached through a stand-in `ssh`.
 
 // The launchers are read from `CODEX_TOOLS_DIR` where it is set, and from tools/coordinator/
@@ -40,6 +41,7 @@ import { lstatSync, readlinkSync } from 'node:fs';
 import { cpSync, linkSync } from 'node:fs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
+const REAL_TOOLS = realpathSync.native(LAUNCHERS);
 const launcher = (name) => join(LAUNCHERS, name);
 
 /** Card 7's acceptance items, and a body holding them between prose and a later section. */
@@ -92,7 +94,7 @@ test('codex-maker.sh writes a prompt naming suite-slot.sh by the absolute path o
   run(w, launcher('codex-maker.sh'), ['7', 'rigger-7'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
 
   const prompt = readFileSync(join(logs, 'codex-7-prompt.md'), 'utf8');
-  assert.ok(prompt.includes(`\`${join(LAUNCHERS, 'suite-slot.sh')} 7-maker -- `), 'the slot line names the suite-slot.sh beside the launcher');
+  assert.ok(prompt.includes(`\`${join(REAL_TOOLS, 'suite-slot.sh')} 7-maker -- `), 'the slot line names the suite-slot.sh beside the launcher');
   assert.equal(codexCalls(w)[0].stdin, prompt);
   assertToolingClean();
 });
@@ -131,7 +133,7 @@ test('codex-judge.sh writes a prompt naming suite-slot.sh by the absolute path o
   run(w, launcher('codex-judge.sh'), ['12', '7', '1'], { env: { RIGGER_WORKTREE_ROOT: root, RIGGER_REPO_URL: bare, CODEX_LOG_DIR: logs } });
 
   const prompt = readFileSync(join(logs, 'judge-12-codex-r1-prompt.md'), 'utf8');
-  assert.ok(prompt.includes(`\`${join(LAUNCHERS, 'suite-slot.sh')} 12-reviewer-r1 -- `), 'the slot line names the suite-slot.sh beside the launcher');
+  assert.ok(prompt.includes(`\`${join(REAL_TOOLS, 'suite-slot.sh')} 12-reviewer-r1 -- `), 'the slot line names the suite-slot.sh beside the launcher');
   assertToolingClean();
 });
 
@@ -763,7 +765,8 @@ test('codex-maker.sh, codex-judge.sh and codex-resume.sh each start codex with t
     const result = run(w, launcher(name), args, { env });
     assert.equal(result.status, 0, `${name}: ${result.stderr}`);
     const call = codexCalls(w)[before];
-    assert.deepEqual(startFiles(call), [join(LAUNCHERS, 'post-check'), join(LAUNCHERS, 'post-check', 'bash-env.sh')], name);
+    const tools = name === 'codex-resume.sh' ? LAUNCHERS : REAL_TOOLS;
+    assert.deepEqual(startFiles(call), [join(tools, 'post-check'), join(tools, 'post-check', 'bash-env.sh')], name);
     assert.ok(holdsInOrder(call.args, SNAPSHOT_OFF), `${name} passes ${SNAPSHOT_OFF.join(' ')}: ${call.args.join(' ')}`);
   }
   assertToolingClean();
@@ -795,6 +798,8 @@ const NAMES = ['codex-maker.sh', 'codex-judge.sh', 'codex-resume.sh', 'codex-ret
 
 function movedCopy(dir) {
   mkdirSync(dir);
+  for (const name of ['post-file.sh', 'post-check.mjs']) copyFileSync(launcher(name), join(dir, name));
+  cpSync(join(REAL_TOOLS, '..', '..', '.githooks'), join(dir, '..', '..', '.githooks'), { recursive: true });
   for (const name of [...NAMES, ...PROMPTS, 'suite-slot.sh']) copyFileSync(join(LAUNCHERS, name), join(dir, name));
   for (const name of NAMES) chmodSync(join(dir, name), 0o755);
 }
@@ -839,8 +844,10 @@ function withoutPolicy(lines) {
  * bullet with its sub-bullets, its two flake lines that name where a record goes, and the judge's
  * independence bullet, the PR read in its fifth step, and its "Rule on" and "Measure" bullets.
  * Card #1570's acceptance label and the opening sentence's words introducing it are set aside too.
+ * The judge's posting instruction after the head confirmation is covered by the round test.
  */
 const placed = (text) => text
+  .replace(/^(Before you post, confirm `git rev-parse HEAD` is still `[0-9a-f]+`\.) .*$/m, '$1 <post verdict>')
   .replace(/^Write the verdict to `[\s\S]*?^(?:Below that line, give:|After the block's closing fence, give:)$/m, '<marker placement>')
   .replace(/^End the verdict with the gate's marker block for your role\..*\n\n/m, '')
   .replace(/^2\. The (maker|judge) brief: .*$/m, '<$1 brief>')
@@ -861,7 +868,7 @@ const withoutSnapshotFlags = (args) => args.filter((arg, at) => !(arg === '--dis
 function invocation(w, copy, launch) {
   const home = join(w.base, `home-${copy}`);
   const stub = join(w.base, `stub-${copy}`);
-  const tools = join(w.base, copy);
+  const tools = join(w.base, 'tools', copy);
   mkdirSync(home);
   mkdirSync(stub);
   (copy === 'moved' ? movedCopy : sourceCopy)(tools);
@@ -911,7 +918,8 @@ test('each launcher hands the stub codex the invocation its rebuilt source copy 
     const w = world('coord-differential-', { stubSleep: true });
     const { bare, heads } = forge(w, [12]);
     answer(w, { prs: { 12: { head: heads[12], state: 'OPEN', branch: 'rigger-7' } }, issues: { 7: CARD } });
-    writeFileSync(join(w.base, 'message.md'), 'carry on\n');
+    mkdirSync(join(w.base, 'tools'));
+    writeFileSync(join(w.base, 'tools', 'message.md'), 'carry on\n');
     let pin;
     const prepare = (root) => { pin ??= pinGate(w, bare); mkdirSync(root, { recursive: true }); launch.prepare(bare)(root); };
     const moved = invocation(w, 'moved', { ...launch, prepare });
@@ -927,6 +935,156 @@ const SESSION_SHELL = join(LAUNCHERS, 'session-shell.sh');
 const T2_ENV = { ZDOTDIR: join(LAUNCHERS, 'post-check'), BASH_ENV: join(LAUNCHERS, 'post-check', 'bash-env.sh') };
 const BLOCKED = 'met the Zanzibar Quokka today';
 const PASSING = 'a plain comment';
+
+const postBody = '"Café" isn\'t plain.\n\n';
+const email = ['someone', 'corp.example.net'].join('@');
+const punctuated = "a & b's";
+const postFlags = ['-R', 'williacj/rigger', '--body-file', '-'];
+
+function postFixture(body = postBody, directory = 'zanzibar quokka') {
+  const p = postWorld('post-script-');
+  mkdirSync(join(p.base, directory));
+  const file = join(p.base, directory, 'body.md');
+  writeFileSync(file, body);
+  return { ...p, file };
+}
+
+function delivered(args, expected, { directory, body = postBody, env } = {}) {
+  const p = postFixture(body, directory);
+  const result = run(p, launcher('post-file.sh'), [...args, p.file], { env });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(p.posted().map(({ args, stdin }) => ({ args, stdin })), [
+    { args: [...expected, ...postFlags], stdin: body },
+  ]);
+}
+
+// Host reason: wiring. The shell redirects a real file into the check and stand-in gh.
+// This depends on no decision Rigger makes.
+test('post-file.sh pr-comment sends the given PR and exact stdin even under a private directory', () => {
+  delivered(['pr-comment', '12'], ['pr', 'comment', '12']);
+  delivered(['pr-comment', '12'], ['pr', 'comment', '12'], { directory: punctuated });
+  delivered(['pr-comment', '91'], ['pr', 'comment', '91'], { body: PASSING });
+});
+
+// Host reason: wiring. The issue arguments and body read by the stand-in depend on no decision Rigger makes.
+test('post-file.sh issue-comment addresses the issue and preserves the file on stdin', () => {
+  delivered(['issue-comment', '7'], ['issue', 'comment', '7']);
+  delivered(['issue-comment', '31'], ['issue', 'comment', '31'], { directory: punctuated });
+});
+
+// Host reason: wiring. The shell's quoting and gh argument boundaries depend on no decision Rigger makes.
+test('post-file.sh pr-create passes the branch and one title argument and targets main', () => {
+  delivered(['pr-create', 'rigger-7', 'A title with spaces'],
+    ['pr', 'create', '--title', 'A title with spaces', '--head', 'rigger-7', '--base', 'main']);
+  delivered(['pr-create', 'rigger-23', "Bob's PR"],
+    ['pr', 'create', '--title', "Bob's PR", '--head', 'rigger-23', '--base', 'main'], { directory: punctuated });
+});
+
+// Host reason: wiring. The shell must reject malformed input before either executable starts.
+// This depends on no decision Rigger makes.
+test('post-file.sh rejects invalid arguments and unreadable or empty bodies before the check or gh', () => {
+  const p = postFixture();
+  const empty = join(p.base, 'empty');
+  const unreadable = join(p.base, 'unreadable');
+  writeFileSync(empty, '');
+  writeFileSync(unreadable, postBody, { mode: 0 });
+  // Both the check and the gh stand-in (including its unrecorded version probe) run under node.
+  writeFileSync(join(p.base, 'observe.cjs'), "require('node:fs').writeFileSync('started', 'yes');\n");
+  p.env.NODE_OPTIONS = '--require=./observe.cjs';
+  const invalid = [
+    [], ['unknown', '12', p.file], ['pr-comment', '12'], ['pr-comment', '12', p.file, 'extra'],
+    ['issue-comment', '7'], ['issue-comment', '7', p.file, 'extra'],
+    ['pr-create', 'rigger-7', 'Title'], ['pr-create', 'rigger-7', 'Title', p.file, 'extra'],
+    ['pr-create', 'rigger-7', '', p.file],
+  ];
+  for (const number of ['012', '-1', '1a', '', '0']) {
+    invalid.push(['pr-comment', number, p.file], ['issue-comment', number, p.file],
+      ['pr-create', `rigger-${number}`, 'Title', p.file]);
+  }
+  for (const branch of ['7', 'other-7', 'rigger-rigger-7']) invalid.push(['pr-create', branch, 'Title', p.file]);
+  for (const file of [join(p.base, 'missing'), p.base, unreadable, empty]) invalid.push(['pr-comment', '12', file]);
+  for (const args of invalid) {
+    const result = run(p, launcher('post-file.sh'), args);
+    assert.equal(result.status, 2, JSON.stringify(args));
+    assert.match(result.stderr, /^[^\n]+\n$/);
+    assert.equal(existsSync(join(p.base, 'started')), false, JSON.stringify(args));
+    assert.deepEqual(p.posted(), []);
+  }
+});
+
+// Host reason: wiring. Refusal status and stderr must reach the caller under the launcher's
+// start files too. This depends on no decision Rigger makes. test/post-check.test.mjs exercises
+// the check's own C2 and C5 decisions for each allow-listed command in process.
+test('post-file.sh preserves body, title and version refusals without posting, including with Codex start files', () => {
+  const pr = ['pr-comment', '12'];
+  delivered(pr, ['pr', 'comment', '12'], { env: T2_ENV });
+  for (const [args, body, refusal, env] of [
+    [pr, email, /refused: C2/],
+    [pr, BLOCKED, /refused: C5/],
+    [pr, BLOCKED, /refused: C5/, T2_ENV],
+    [['issue-comment', '7'], email, /refused: C2/],
+    [['pr-create', 'rigger-7', 'Title'], BLOCKED, /refused: C5/],
+    [['pr-create', 'rigger-7', BLOCKED], PASSING, /refused: C5/],
+    [pr, PASSING, /refused: gh reports version 2\.104\.0, and the check needs/, { GH_STANDIN_VERSION: '2.104.0' }],
+  ]) {
+    const p = postFixture(body);
+    const result = run(p, launcher('post-file.sh'), [...args, p.file], { env });
+    assert.deepEqual(p.posted(), []);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, refusal);
+  }
+});
+
+/** Exercise both the supplied tools and a link to a copy with replacement syntax in its paths. */
+function* postingPrompts(prefix, name, args, extra) {
+  const { w, bare, root } = setup(prefix);
+  // Command substitution can strip a directory's trailing newline. Replacement text can
+  // also contain a literal prompt token, which must survive the same substitution.
+  for (const special of ['', 'A&B', 'A&B | C\\D @POST@\n']) {
+    let dir = LAUNCHERS;
+    if (special) {
+      const copy = join(w.base, 'tools', special);
+      mkdirSync(dirname(copy), { recursive: true });
+      movedCopy(copy);
+      dir = join(w.base, `linked-${special}`);
+      symlinkSync(copy, dir);
+    }
+    const workRoot = join(root, special);
+    const env = { RIGGER_WORKTREE_ROOT: workRoot, RIGGER_REPO_URL: bare, ...extra };
+    const result = run(w, join(dir, name), args, { env });
+    assert.equal(result.status, 0, result.stderr);
+    const call = codexCalls(w).at(-1);
+    const tools = realpathSync.native(dir);
+    assert.deepEqual(startFiles(call), [join(tools, 'post-check'), join(tools, 'post-check', 'bash-env.sh')]);
+    yield { prompt: call.stdin, tools, root: workRoot };
+  }
+}
+
+// Host reason: wiring. The judge launcher fills the round's paths on codex stdin.
+// This depends on no decision Rigger makes.
+test('codex-judge.sh names post-file.sh with the PR and the current round verdict', () => {
+  for (const { prompt, tools, root } of postingPrompts('coord-judge-post-', 'codex-judge.sh', ['12', '7', '3'], { JUDGE_ROLE: 'reviewer' })) {
+    const base = join(root, 'judge-12-codex-r3');
+    const verdict = join(base, 'verdict-12-codex-reviewer-r3.md');
+    assert.ok(prompt.includes(`${tools}/post-file.sh pr-comment 12 ${verdict}`));
+    assert.equal(prompt.includes('gh pr comment'), false);
+    assert.ok(prompt.includes(`${tools}/suite-slot.sh 12-reviewer-r3 -- `));
+    assert.ok(prompt.includes(`TMPDIR=${join(base, 'tmp')}`));
+  }
+});
+
+// Host reason: wiring. The maker launcher's rendered posting commands depend on no decision Rigger makes.
+test('codex-maker.sh names post-file.sh for its branch and card without direct gh posting instructions', () => {
+  for (const { prompt, tools, root } of postingPrompts('coord-maker-post-', 'codex-maker.sh', ['7', 'rigger-7'])) {
+    const post = join(tools, 'post-file.sh');
+    assert.ok(prompt.includes(`${post} pr-create rigger-7 `));
+    assert.ok(prompt.includes(`${post} issue-comment 7 `));
+    assert.equal(prompt.includes('gh pr create'), false);
+    assert.equal(prompt.includes('--body-file <'), false);
+    assert.ok(prompt.includes(`${tools}/suite-slot.sh 7-maker -- `));
+    assert.ok(prompt.includes(`TMPDIR=${join(root, 'codex-7-tmp')}`));
+  }
+});
 
 /** Runs a command as a Claude Code session does: the env file's text, then the command, in shell. */
 function asT1(p, shell, command) {
@@ -1314,6 +1472,131 @@ test('mini.sh hands ssh a user@host value of the variable as the destination', (
 /** Two valid host values for a variable that lists several second hosts. */
 const FIRST = 'first.fixture.invalid';
 const SECOND = 'second.fixture.invalid';
+
+const slotScript = host => join(host.repo, 'tools', 'coordinator', 'suite-slot.sh');
+
+/** Run pick with the listed destinations, checking each ssh destination in order. */
+function pick(w, host, listed, winner, skipped = []) {
+  const before = host.sshCalls().length;
+  const result = run(w, MINI, ['pick'], { env: { [VARIABLE]: listed.join(' ') } });
+  assert.equal(result.status, winner ? 0 : 3, result.stderr);
+  assert.equal(result.stdout, winner ? `${winner}\n` : '');
+  const calls = host.sshCalls().slice(before);
+  assert.deepEqual(calls.map(([destination]) => destination), listed);
+  const lines = result.stderr.split('\n');
+  assert.equal(lines.pop(), '');
+  assert.equal(lines.length, skipped.length, result.stderr);
+  const messages = skipped.map(name => {
+    const matching = lines.filter(line => line.includes(name));
+    assert.equal(matching.length, 1, result.stderr);
+    return matching[0].replaceAll(name, '');
+  });
+  return { commands: calls.map(call => call.slice(1)), messages };
+}
+
+/** suite-slot.sh writes a pid in each lock and ticket. This test process stays live through pick. */
+function occupy(host, holder, waiters) {
+  const slot = slotDir(host);
+  mkdirSync(join(slot, 'queue'), { recursive: true });
+  const live = `pid=${process.pid}\n`;
+  if (holder) writeFileSync(join(slot, 'lock'), live);
+  for (let i = 1; i <= waiters; i++) writeFileSync(join(slot, 'queue', String(i)), live);
+}
+
+// Host reason: wiring; the login shell and suite slot under ssh depend on no decision Rigger makes.
+test('mini.sh pick queries each login shell once with a fixed command and prefers fewer holders plus waiters', () => {
+  const w = world('coord-mini-busy-');
+  const first = secondHost(w, { destination: FIRST });
+  const second = secondHost(w, { destination: SECOND, loadCommand: 'echo 10' });
+  occupy(first, true, 2);
+  const { commands } = pick(w, first, [FIRST, SECOND], SECOND);
+  for (const host of [first, second]) {
+    assert.equal(host.shellCalls().length, 1);
+    assert.match(host.shellCalls()[0], /^-l -c /);
+  }
+  const { commands: [single] } = pick(w, first, [SECOND], SECOND);
+  assert.deepEqual(commands, [single, single]);
+  for (const name of [FIRST, SECOND]) assert.ok(!single.join(' ').includes(name));
+  occupy(second, true, 0);
+  pick(w, first, [FIRST, SECOND], SECOND);
+  rmSync(dirname(slotDir(first)), { recursive: true });
+  pick(w, first, [SECOND, FIRST], FIRST);
+  assert.ok(!existsSync(dirname(slotDir(first))));
+});
+
+// Host reason: wiring; the slot's load reading over ssh depends on no decision Rigger makes.
+test('mini.sh pick breaks equal slot counts by numeric load and then list order', () => {
+  const w = world('coord-mini-tie-');
+  const first = secondHost(w, { destination: FIRST, loadCommand: 'echo 9.5' });
+  const second = secondHost(w, { destination: SECOND, loadCommand: 'echo 2.0' });
+  const third = secondHost(w, { destination: DESTINATION, loadCommand: 'echo 2' });
+  const high = 'high.fixture.invalid';
+  occupy(secondHost(w, { destination: high, loadCommand: 'echo 10' }), true, 0);
+  occupy(first, false, 1);
+  occupy(second, true, 0);
+  occupy(third, true, 0);
+  pick(w, first, [FIRST, SECOND], SECOND);
+  pick(w, first, [high, FIRST], FIRST);
+  pick(w, first, [SECOND, DESTINATION], SECOND);
+  pick(w, first, [DESTINATION, SECOND], DESTINATION);
+});
+
+// Host reason: wiring; ssh and remote command exit statuses depend on no decision Rigger makes.
+test('mini.sh pick skips failed probes even with plausible output and exits 3 when none answer', () => {
+  const w = world('coord-mini-failed-');
+  const first = secondHost(w, { destination: FIRST });
+  const second = secondHost(w, { destination: SECOND });
+  const third = secondHost(w, { destination: DESTINATION, loadCommand: 'false' });
+  // Fault injection against suite-slot.sh --status, including a complete line before failure.
+  writeFileSync(slotScript(first), '#!/bin/sh\necho "holder=0 waiters=0 load=0"\nexit 1\n');
+  chmodSync(slotScript(second), 0o644);
+  pick(w, first, [SECOND], null, [SECOND]);
+  rmSync(slotScript(second));
+  const good = 'fixture-user@ready.fixture.invalid';
+  secondHost(w, { destination: good });
+  const { messages: [failed, missing] } = pick(w, first, [FIRST, SECOND, good], good, [FIRST, SECOND]);
+  assert.notEqual(failed, missing, 'without host names the messages must distinguish exit 1 from a missing script');
+  pick(w, first, [DESTINATION, good], good, [DESTINATION]);
+  third.unreachable();
+  pick(w, first, [DESTINATION, good], good, [DESTINATION]);
+  first.unreachable();
+  pick(w, first, [FIRST, DESTINATION], null, [FIRST, DESTINATION]);
+});
+
+// Host reason: wiring; the slot's stdout over ssh depends on no decision Rigger makes.
+test('mini.sh pick rejects malformed or extra status lines and reports every unusable answer', () => {
+  const w = world('coord-mini-parse-');
+  const first = secondHost(w, { destination: FIRST });
+  const second = secondHost(w, { destination: SECOND });
+  secondHost(w, { destination: DESTINATION });
+  // Let printf emit the damaged bytes on stdout, including NULs a shell variable cannot hold.
+  const corrupt = (host, line) => writeFileSync(slotScript(host),
+    `#!/bin/sh\nprintf '%b\\n' '${line}'\n`);
+  for (const [left, right] of [
+    ['holder=0 waiters=0 load=0.1.2', 'holder=0 waiters=0 load=0\n'],
+    ['holder=0 waiters=0 load=0\\000.1', 'hol\\000der=0 waiters=0 load=1'],
+  ]) {
+    corrupt(first, left);
+    corrupt(second, right);
+    pick(w, first, [FIRST, DESTINATION], DESTINATION, [FIRST]);
+    pick(w, first, [SECOND, DESTINATION], DESTINATION, [SECOND]);
+    pick(w, first, [FIRST, SECOND], null, [FIRST, SECOND]);
+  }
+});
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh pick refuses arguments, --host and invalid host lists before ssh', () => {
+  const { host, mini } = miniSetup('coord-mini-pick-refuse-');
+  for (const args of [['--host', FIRST, 'pick'], ['pick', 'anything'], ['pick', '--host', FIRST]]) {
+    assertRefused(host, mini(args, {}, { destination: FIRST }), null, args.join(' '));
+  }
+  for (const value of [undefined, '', '   ', `${FIRST}\t${SECOND}`, `${FIRST} -bad`]) {
+    assertRefused(host, mini(['pick'], {}, { destination: value }), VARIABLE, JSON.stringify(value));
+  }
+  for (const args of [[], ['typo'], ['--host', DESTINATION], ['--host', DESTINATION, 'typo']]) {
+    assertRefused(host, mini(args), null, args.join(' '));
+  }
+});
 
 /** Calls mini.sh with `listed` as the variable's value and expects ssh to reach `destination`. */
 const listedCall = (mini, args, listed, destination) => mini(args, { [VARIABLE]: listed }, { destination });

@@ -11,6 +11,7 @@ import { report } from './report.mjs';
 import { resume } from './resume.mjs';
 import { run as runVerb } from './run.mjs';
 import { setupBoard } from './setup-board.mjs';
+import { setupGate } from './setup-gate.mjs';
 import { verdict } from './verdict.mjs';
 
 /**
@@ -29,6 +30,7 @@ export const VERBS = [
     'check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job',
   ],
   ['setup-board', 'create the board columns, fields, and labels'],
+  ['setup-gate', "write the gate's environment, variable, secret and ruleset, and a public repository's event policy, given the gate App's id and key file"],
   ['plan', 'show what the next run would pull, and what it refuses'],
   ['once', 'claim one card, provision its workspace and dispatch its maker, then exit'],
   ['run', 'claim cards and dispatch their makers until the board drains, or, while a clock trigger is declared, until stopped'],
@@ -44,7 +46,7 @@ export const VERBS = [
  * Every verb the README lists is here. Exported because `test/cli.test.mjs` holds this list to the
  * README's both ways, and a list of landed verbs kept in the test would drift from this one.
  */
-export const LANDED = { init, doctor, 'setup-board': setupBoard, plan, once, run: runVerb, pause, resume, report, verdict };
+export const LANDED = { init, doctor, 'setup-board': setupBoard, 'setup-gate': setupGate, plan, once, run: runVerb, pause, resume, report, verdict };
 
 /** The verbs that dispatch work, and the only ones handed L5's push (`R-RECORD-20`). */
 const PUSHING = new Set(['once', 'run']);

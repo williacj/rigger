@@ -32,6 +32,7 @@ test/coordinator-suite-slot.test.mjs
 test/coordinator-sweep.test.mjs
 test/demo.test.mjs
 test/directory-census.test.mjs
+test/dispatch-activities-host.test.mjs
 test/dispatch.test.mjs
 test/doctor-claude-live.test.mjs
 test/escalation-directory-host.test.mjs

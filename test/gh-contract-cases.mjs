@@ -23,12 +23,15 @@ const AGENT = { view: 'read', diff: 'read', create: 'write', comment: 'write' };
 /** The `gh issue` subcommands the fake gh answers, each a read or a write. */
 const ISSUE_COMMANDS = { comment: 'write' };
 
+/** The `gh secret` subcommands the fake gh answers, each a read or a write. */
+const SECRET_COMMANDS = { set: 'write' };
+
 /**
  * The class of `command`, a command as the fake gh's `commandOf` writes it: `read` where it changes
  * nothing on the forge, `write` where it does, and null where it is neither or cannot be read. A
  * GraphQL request is its operations' type; a REST request under `repos/` its one named method, as
  * the read runner admits only a named GET; an agent command its `gh pr` subcommand; `gh --version`
- * a read, as the read runner admits it; a `gh issue` command its subcommand.
+ * a read, as the read runner admits it; a `gh issue` or `gh secret` command its subcommand.
  */
 export function classify(command) {
   if (command.startsWith(GRAPHQL)) {
@@ -53,6 +56,7 @@ export function classify(command) {
   if (words[1] === 'pr') return Object.hasOwn(AGENT, words[2]) ? AGENT[words[2]] : null;
   if (words.length === 2 && words[1] === '--version') return 'read';
   if (words[1] === 'issue') return Object.hasOwn(ISSUE_COMMANDS, words[2]) ? ISSUE_COMMANDS[words[2]] : null;
+  if (words[1] === 'secret') return Object.hasOwn(SECRET_COMMANDS, words[2]) ? SECRET_COMMANDS[words[2]] : null;
   return null;
 }
 
