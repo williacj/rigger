@@ -743,6 +743,12 @@ test('a live Claude Code judge in a consumer rigger init made runs the check on 
   // A test-made configuration home holds no sign-in, so the session authenticates by the owner's
   // exported token alone, which the dispatch's environment carries.
   assert.ok(process.env.CLAUDE_CODE_OAUTH_TOKEN, 'no credential: set CLAUDE_CODE_OAUTH_TOKEN in the owner Terminal before running this live cell');
+  // The consumer's rules reach the session through the adapter, which reads `.claude/settings.json`
+  // and hands its rules, with its own grants, in `--settings`. Claude Code ignores the file's own
+  // allow list in a workspace the test-made home has not trusted, and says so on standard error, so
+  // the rules in force are exactly the adapter's. The posted comment shows init's rules in force:
+  // only init's `Bash(gh pr comment:*)` allows the post. The second run drops `Bash(node:*)` from the
+  // file, and so from what the adapter hands, leaving the exact check the only rule that allows it.
   for (const [label, settings] of [['init settings', undefined], ['init settings less Bash(node:*)', withoutNode]]) {
     const run = await liveVerdictCheck(t, 'claude', { settings });
     const calls = callsOf(eventsOf(run.result.stdout)).filter(({ name }) => name === 'Bash');
