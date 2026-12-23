@@ -22,6 +22,9 @@ import { COLUMNS } from './loop-world.mjs';
 import { scratch, trackerWorld, turn, until } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { standInAgent } from './stub-claude.mjs';
+import { closeSync, openSync, rmSync } from 'node:fs';
+import { workspaces } from '../src/substrate/worktrees.mjs';
+import { namesPath, realPathUnread } from './judge-record.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository holding card 42's pull request head on
@@ -1108,4 +1111,151 @@ test('rigger once, run after rigger run was ended by SIGKILL while a judge that 
   assert.ok(existsSync(again), said);
   const made = here.events().filter(({ layer, event, identities }) => layer === 'L1' && event === 'workspace.made' && identities !== undefined);
   assert.equal(made.length, 2, said);
+});
+
+/**
+ * Card 42's reviewer's directory, made by L1 with real git through a symbolic link to `here`'s
+ * worktree root, whose head the judge's dispatch replaced with a detached worktree of its own that
+ * git lists, writing `sentinel` there, and whose sweep, through the link, kept and named that head
+ * while its read of the head's real path failed as the file system answers it. Asserts those
+ * premises: the read failed, the entry the dispatch's end holds for the head has no real path, and
+ * its device and inode are the head's. Answers the link, the directory's place under the root, its
+ * path through the root itself, and the device and inode of the head and of the administrative
+ * directory `git rev-parse --absolute-git-dir` names in it, read when asked.
+ */
+async function keptUnderLinkOnHost(here) {
+  mkdirSync(here.root, { recursive: true });
+  const alias = `${here.root}-alias`;
+  symlinkSync(here.root, alias);
+  const made = await here.make('reviewer', { root: alias });
+  const unread = realPathUnread(made.head, alias);
+  try {
+    await here.judge(made, REPLACES_HEAD, { id: 'd-kept' });
+  } finally {
+    unread.restore();
+  }
+  assert.equal(here.end('d-kept')?.exit, 0, JSON.stringify(here.end('d-kept')));
+  const kept = named(here, 'd-kept', made.head);
+  const held = lstatSync(made.head, { bigint: true });
+  assert.ok(unread.failed.includes('ENOENT'), `the read of the head's real path did not fail: ${unread.failed}`);
+  assert.equal(kept !== undefined && !('real' in kept), true, JSON.stringify(here.end('d-kept')));
+  assert.equal(kept.identity, `${held.dev}:${held.ino}`);
+  const under = join('judges', 'rigger-42', 'reviewer');
+  const path = join(here.root, under);
+  const head = join(path, 'head');
+  const registration = () => [head, gitIn(head, 'rev-parse', '--absolute-git-dir').trim()].map((at) => {
+    const each = lstatSync(at, { bigint: true });
+    return `${each.dev}:${each.ino}`;
+  });
+  return { alias, under, path, registration };
+}
+
+/**
+ * Asserts that `failure` is the next make's refusal of `path`, naming its head as spelled there, and
+ * that the head reads as `before`, its registration as `registered`, and git still lists it.
+ */
+function keptHeadSurvives(here, failure, { path, registration }, before, registered) {
+  assert.equal(failure?.code, WORKSPACE_REFUSED, String(failure));
+  assert.ok(namesPath(failure.message, join(path, 'head')), failure.message);
+  assert.deepEqual(snapshot(path), before);
+  assert.equal(readFileSync(join(path, 'head', 'sentinel'), 'utf8'), 'the judge\'s\n');
+  assert.deepEqual(registration(), registered);
+  assert.ok(listed(here.repository, join(path, 'head')), worktreeList(here.repository));
+}
+
+// Host reason: wiring; L1 makes a judge's directory and sweeps it with real git, and real git registers the worktree the judge adds, whose registration the next make must leave.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: P1: L1 refuses a judge's directory whose head the judge replaced and its sweep kept under a symbolic link to the root without reading its real path, where the link now names another directory holding a head of its own, naming head, and changes nothing there or in the other directory
+// proves R-WORK-20, R-WORK-67
+test('P1: a head the judge replaced with a worktree of its own, kept under a symbolic link to the root without its real path, refuses the next make once the link names another directory holding a head of its own, and its files, its registration and that other directory are as they were', async (t) => {
+  const here = world(t);
+  const kept = await keptUnderLinkOnHost(here);
+  const other = join(here.directory, 'elsewhere');
+  mkdirSync(join(other, kept.under, 'head'), { recursive: true });
+  writeFileSync(join(other, kept.under, 'head', 'other-only'), 'another directory\'s\n');
+  rmSync(kept.alias);
+  symlinkSync(other, kept.alias);
+  assert.equal(realpathSync.native(join(kept.alias, kept.under, 'head')), realpathSync.native(join(other, kept.under, 'head')));
+  const elsewhere = snapshot(other);
+  const before = snapshot(kept.path);
+  const registered = kept.registration();
+
+  const failure = await here.make().then(() => undefined, (refused) => refused);
+
+  keptHeadSurvives(here, failure, kept, before, registered);
+  assert.deepEqual(snapshot(other), elsewhere);
+});
+
+// Host reason: wiring; L1 makes a judge's directory and sweeps it with real git, and real git registers the worktree the judge adds, whose registration the next make must leave.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: P2: L1 refuses a judge's directory whose head the judge replaced and its sweep kept under a symbolic link to the root without reading its real path, where the link is there when the next make is called and goes from inside its call to the adapter's listing, naming head, and changes nothing there
+// proves R-WORK-20, R-WORK-67
+test('P2: a head the judge replaced with a worktree of its own, kept under a symbolic link to the root without its real path, refuses the next make where the link goes while that make asks git to list the worktrees, and its files and its registration are as they were', async (t) => {
+  const here = world(t);
+  const kept = await keptUnderLinkOnHost(here);
+  const before = snapshot(kept.path);
+  const registered = kept.registration();
+  let gone = false;
+  // L0's adapter, whose listing first moves the link away, once.
+  const worktrees = (options) => {
+    const adapter = workspaces(options);
+    const listing = adapter.listing.bind(adapter);
+    return Object.assign(adapter, {
+      listing: async () => {
+        if (!gone) {
+          renameSync(kept.alias, `${kept.alias}-gone`);
+          gone = true;
+        }
+        return listing();
+      },
+    });
+  };
+  assert.ok(existsSync(join(kept.alias, kept.under, 'head')), 'the link is not there when the next make is called');
+
+  const failure = await here.make('reviewer', { worktrees }).then(() => undefined, (refused) => refused);
+
+  assert.equal(gone && !existsSync(kept.alias), true, 'the link did not go while the next make ran');
+  keptHeadSurvives(here, failure, kept, before, registered);
+});
+
+// Host reason: wiring; L1 makes a judge's directory with real git, reading the event record its host's dispatches wrote, and dispatches the judge through that host.
+// Ordinary decision counterpart: test/judge-leftovers-sweep.test.mjs :: L1 replaces the head it made itself, though the record names a head it kept for that judge earlier at another device and inode
+// proves R-WORK-20
+test('a head L1 made, which no judge replaced, is replaced by the next make, and the judge is dispatched, though the record names a head L1 kept for that judge earlier at another device and inode', async (t) => {
+  const here = world(t);
+  const first = await here.make();
+  await here.judge(first, 'git worktree remove --force ../head && git worktree add -q --detach ../head && echo keep > ../head/judge-only.txt', { id: 'd-replaced' });
+  // The judge's directory, the kept head in it, moves aside and stays there, so no head made later
+  // takes the kept one's inode; L1 then makes the directory again where nothing is.
+  const aside = join(here.directory, 'moved-aside');
+  renameSync(first.path, aside);
+  const identity = (at) => {
+    const held = lstatSync(at, { bigint: true });
+    return `${held.dev}:${held.ino}`;
+  };
+  const earlier = identity(join(aside, 'head'));
+  const second = await here.make();
+  const keptEarlier = here.events().filter(({ layer, event }) => layer === 'L1' && event === 'dispatch.end')
+    .flatMap(({ judgeLeft }) => judgeLeft ?? []).filter(({ path, role }) => path === second.head && role === 'reviewer');
+  assert.deepEqual(keptEarlier.map((entry) => entry.identity), [earlier]);
+  const replaced = identity(second.head);
+  assert.notEqual(earlier, replaced);
+  // Held open across the make, the head it replaces keeps its inode, which no head made later can take.
+  const open = openSync(second.head, 'r');
+  t.after(() => closeSync(open));
+
+  const third = await here.make();
+  // The head the make left is a new worktree, detached at the head it was asked for, at neither inode before it.
+  assert.ok(existsSync(third.head), 'the make left no head');
+  assert.notEqual(identity(third.head), replaced);
+  assert.notEqual(identity(third.head), earlier);
+  assert.equal(gitIn(third.head, 'rev-parse', '--show-toplevel').trim(), realpathSync.native(third.head));
+  assert.equal(gitIn(third.head, 'rev-parse', 'HEAD').trim(), here.head);
+  assert.equal(gitIn(third.head, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'HEAD');
+  assert.ok(listed(here.repository, third.head), 'git does not list the head the make left');
+  await here.judge(third, 'true', { id: 'd-next' });
+
+  const makes = here.events().filter(({ layer, event, role }) => layer === 'L1' && ['workspace.removed', 'workspace.made'].includes(event) && role === 'reviewer').map(({ event }) => event);
+  assert.deepEqual(makes, ['workspace.made', 'workspace.made', 'workspace.removed', 'workspace.made']);
+  const start = here.events().find((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.dispatch === 'd-next');
+  assert.equal(start?.workspace, second.path, JSON.stringify(start));
+  assert.equal(here.end('d-next')?.exit, 0);
 });

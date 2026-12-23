@@ -21,6 +21,7 @@ import { activityAwaited, workerIdentity } from '../src/substrate/temporal.mjs';
 import { judgeAnswer } from '../src/workflow/judges.mjs';
 import { CODES, coded, nextAction } from '../src/workflow/next-action.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
+import { HEARTBEAT } from './activities-world.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
@@ -236,6 +237,9 @@ const explains = (said, reason, what) => {
   assert.ok(said.length > 0, `${what}: it says why`);
   for (const fact of reason) assert.ok(said.includes(fact), `${what}: ${said} names ${fact}`);
 };
+/** What `decide` answers beside a dispatch it decides: the world's heartbeat values, read for it, and the longest time L1 may run it, `timeout`. */
+const decided = (timeout) => ({ heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout });
+
 const ANSWERED = [
   ['status-issue', 'ignore', [], { labels: ['rigger:status'] }],
   ['escalated', 'ignore', ['rigger:escalated'], { labels: ['type:change', 'rigger:escalated'] }],
@@ -256,7 +260,7 @@ const ANSWERED = [
   ['attempts-alike', 'hold', ['environment', 'install', 'first cause', 'second cause'], HELD],
   ['attempts-spent', 'stop', ['environment', 'install', '7', 'second cause'], { ...HELD, handed: { ...HELD.handed, firstFailure: { class: 'environment', step: 'install', exit: 7 } } }],
   ['attempt-refused', 'escalate', 'it was refused', { handed: { ...PREPARED, outcomes: [], workspace: refused('WORKSPACE_REFUSED') } }, { category: 'ambiguous' }],
-  ['judges-owed', 'judge', ['reviewer'], review(pushed(HEAD))],
+  ['judges-owed', 'judge', ['reviewer'], review(pushed(HEAD)), decided(14_400_000)],
   ['judges-settled', 'ignore', [], { answer: judgeAnswer(READY, STEPS) }],
   ['judge-ended', 'ignore', ['reviewer', 'it was refused'], { ...review(pushed(HEAD)), handed: { judgeSettled: { judge: JUDGE, comments: refused() } } }],
   ['judge-failed-twice', 'escalate', `Judge reviewer failed twice at head ${HEAD}, acceptance ${DIGEST}: dispatches d-1 and ${DISPATCH}.`, { ...review(pushed(HEAD)), handed: { judgeSettled: { judge: JUDGE, comments: { status: 'fulfilled', value: [] }, outcome: { status: 'fulfilled', value: { exit: 1 }, dispatch: DISPATCH }, record: { status: 'fulfilled', value: [{ event: 'judge.failed', role: 'reviewer', head: HEAD, digest: JUDGE.facts.revision, dispatch: 'd-1' }] } } } }, { category: 'ambiguous', pull: 21, head: HEAD }],
@@ -300,15 +304,15 @@ test('`decide` answers an action, a reason code and only values the Service may 
   const stepping = (done) => ({ kinds: two, handed: { provisioning: { install: { run: 'npm ci', required: true }, build: { run: 'npm run build', required: true } }, outcomes: Array(done).fill({ status: 'fulfilled', value: { exit: 0 } }) } });
   for (const [what, world, result, reason] of [
     ['a ready card', {}, { action: 'dispatch', code: 'work-owed' }, ['change']],
-    ['an attempt whose first step is due', stepping(0), { action: 'dispatch', code: 'work-owed' }, ['install']],
-    ['an attempt whose second step is due', stepping(1), { action: 'dispatch', code: 'work-owed' }, ['build']],
-    ['an attempt whose steps have run', stepping(2), { action: 'dispatch', code: 'work-owed' }, ['engineer']],
+    ['an attempt whose first step is due', stepping(0), { action: 'dispatch', code: 'work-owed', ...decided(1_800_000) }, ['install']],
+    ['an attempt whose second step is due', stepping(1), { action: 'dispatch', code: 'work-owed', ...decided(1_800_000) }, ['build']],
+    ['an attempt whose steps have run', stepping(2), { action: 'dispatch', code: 'work-owed', ...decided(14_400_000) }, ['engineer']],
     ['a refusal naming forge text', { answer: coded('line-held', { action: 'refuse', card: CARD, reason: MARKER }) }, { action: 'refuse', code: 'line-held' }, MARKER],
     ['an escalation', { answer: coded('critical', { action: 'escalate', category: 'critical', class: 'card-local', raiser: 'loop', reason: MARKER, pull: 21, head: HEAD, destination: 'owner', line: MARKER }) }, { action: 'escalate', code: 'critical', category: 'critical', pull: 21, head: HEAD }, MARKER],
     ['a removal', { stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, closed: true }] } }, { action: 'remove', code: 'work-owed', following: 'dispatch' }, ['change']],
     ['a continuation', continuing(), { action: 'continue', code: 'needs-revision', pull: 21, head: HEAD }, 'reviewer (needs revision): print it; unmet item 1: The verb prints its help.'],
     ['a move', { stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, merged: true }] } }, { action: 'move', code: 'line-merged', to: 'done' }, 'the forge holds pull request #21, merged from its line of work rigger-12'],
-    ['a card owed its judges', reviewed(), { action: 'judge', code: 'judges-owed' }, ['reviewer']],
+    ['a card owed its judges', reviewed(), { action: 'judge', code: 'judges-owed', ...decided(14_400_000) }, ['reviewer']],
     ['a diff the forge refuses', reviewed({ declined: 'the diff is too large' }), { action: 'ignore', code: 'diff-refused' }, 'readDiff on board 6 failed: reading pull request #21\'s diff in williacj/rigger, gh: the diff is too large (HTTP 406)'],
     ['a judge whose verdict could not be read', { ...reviewed(), handed: { judgeSettled: { judge: { role: 'reviewer' }, comments: { status: 'rejected', reason: new Error(MARKER) } } } }, { action: 'ignore', code: 'judge-ended' }, ['reviewer', MARKER]],
     ['a panel that ended with a judge not dispatched', { ...reviewed(), handed: { judged: { reviewer: { decision: { action: 'ignore', withheld: ['reviewer'] } } } } }, { action: 'ignore', code: 'panel-ended' }, ['reviewer']],

@@ -52,7 +52,8 @@ function readEntries(path) {
  * Whether `entry` names a group a dispatch can hold, the start of its leader, the dispatch's
  * directory by an absolute path where it has one, with its device and inode as decimal strings
  * where it has them, its scratch directory as `scratch`, an absolute `path` with its device and
- * inode likewise, where it has one, its tracked processes as `tracked` where it has any, and a
+ * inode likewise, where it has one, its tracked processes as `tracked` where it has any, the
+ * attempt at its card it was made for as `attemptId`, a string, where its caller named one, and a
  * dispatch the record can hold. No group
  * Rigger creates has an id of 1 or less, and L0 signals a group by its id negated, so 1, 0 or a
  * negative id would reach launchd, the caller's own group, or every process.
@@ -67,6 +68,7 @@ const isEntry = (entry) => typeof entry === 'object' && entry !== null
   && (entry.settled === undefined || typeof entry.settled === 'boolean')
   && (entry.unended === undefined || (Array.isArray(entry.unended) && entry.unended.every(isUnended)))
   && (entry.unread === undefined || (Array.isArray(entry.unread) && entry.unread.every(isUnread)))
+  && (entry.attemptId === undefined || (typeof entry.attemptId === 'string' && entry.attemptId !== ''))
   && holdsDispatch(entry.dispatch, entry.card);
 
 /**

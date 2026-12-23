@@ -186,7 +186,9 @@ expectedLists.host.push('test/release-workflow.test.mjs');
 expectedLists.host.push('test/suite-test-bound.test.mjs');
 expectedLists.host.push('test/gh-contract-host.test.mjs');
 expectedLists.host.push('test/judge-leftovers.test.mjs');
+expectedLists.host.push('test/file-end-report-host.test.mjs');
 expectedLists.host.push('test/activities-host.test.mjs');
+expectedLists.host.push('test/dispatch-activities-host.test.mjs');
 expectedLists.host.push('test/once-host.test.mjs');
 expectedLists.host.push('test/run.test.mjs');
 expectedLists.host.sort();
@@ -969,7 +971,9 @@ for (const mode of ['deterministic', 'host']) {
     const run = readFileSync(marker, 'utf8');
     assert.equal(join(run, '..'), physical);
     assert.equal(existsSync(run), false, 'the suite left its run directory');
-    assert.equal(readFileSync(trace, 'utf8').trim().split('\n').length, mode === 'host' ? 3 : 2);
+    // The reaper, reporter lookup and test runner each start Node. Host mode
+    // also asks for the major version. Count processes independently of argv.
+    assert.equal(readFileSync(trace, 'utf8').trim().split('\n').length, mode === 'host' ? 4 : 3);
   });
 
   // D29 reason: OS behaviour. Ordinary counterpart: a missing directory is a host condition.

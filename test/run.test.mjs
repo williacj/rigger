@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { refuseAfterBoardRead } from './call-event-fixtures.mjs';
-import { chmodSync, existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run as runVerb } from '../src/cli/run.mjs';
@@ -22,7 +22,7 @@ import { COLUMNS, FIELDS, KINDS, PROJECT, REPO, card, consumerConfig } from './v
 import { assertPushEnd, held as heldStream } from './push-fixtures.mjs';
 import { assertUnreadablePull, rolesRan, policyCases, panelled, FEATURE_REFUSED, privateFreeSettings, forgeOf, streamOf } from './run-policy-world.mjs';
 import { fixture, shellQuote } from './process-fixtures.mjs';
-import { assertSinglePull, assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
+import { transitionsIn, assertSinglePull, assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
 import { columnsOf, movesOf, eventsOf, consumerHolding } from './claim-world.mjs';
 import { consumerRepository as freshConsumer } from './once-consumer.mjs';
 
@@ -49,14 +49,21 @@ function installAgentCli(dir) {
   return { runs: () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').filter(Boolean) : []) };
 }
 
-/** The real bin's `run`, spawned in `consumer` under `env`, with what it printed and exited. */
-function spawnRun(consumer, env) {
+/**
+ * The real bin's `run`, spawned in `consumer` under `env`, with what it printed, the status it
+ * exited with, the signal that ended it and how many milliseconds it took. `trace` is handed that,
+ * and any error the spawn met, before the error is asserted absent.
+ */
+function spawnRun(consumer, env, trace = () => {}) {
+  const started = performance.now();
   const ran = spawnSync(process.execPath, [bin, 'run'], { cwd: consumer, encoding: 'utf8', env });
+  const ended = { out: ran.stdout ?? '', err: ran.stderr ?? '', code: ran.status, signal: ran.signal, duration: performance.now() - started };
+  trace(ended, ran.error);
   assert.equal(ran.error, undefined);
-  return { out: ran.stdout, err: ran.stderr, code: ran.status };
+  return ended;
 }
 
-function nativeDrain(board, { record } = {}) {
+function nativeDrain(board, { record, trace } = {}) {
   const consumer = consumerRepository(3);
   const dir = temporaryDirectory('rigger-run-gh-');
   const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, ...board } });
@@ -66,7 +73,9 @@ function nativeDrain(board, { record } = {}) {
     const stream = join(consumer, '.rigger', 'events.jsonl');
     env.NODE_OPTIONS = refuseAfterBoardRead(temporaryDirectory('rigger-run-board-refusal-'), fake.gh, stream);
   }
-  return { ...spawnRun(consumer, env), consumer, model: fake.model, agentRuns: agent.runs };
+  const shared = { consumer, model: fake.model, agentRuns: agent.runs };
+  return { ...spawnRun(consumer, env, trace?.('first')), ...shared,
+    again: () => ({ ...spawnRun(consumer, env, trace?.('second')), ...shared }) };
 }
 
 // Host reason: wiring.
@@ -80,6 +89,44 @@ test('the run executable launches the four engineers with their own role paths a
 
 // Host reason: wiring.
 // Ordinary decision counterpart: test/once.test.mjs :: once run against the source tree it is running from exits non-zero, names R-SAFE-5, and claims nothing
+/**
+ * Asserts the run's standard error names `card` claimed. Where it does not, the failure states how
+ * the run ended and what it wrote to each stream: the bin writes its text to standard output when it
+ * exits 0, and a run a signal ends before it writes leaves both streams empty.
+ */
+function assertClaimed(ran, card) {
+  if (new RegExp(`claimed #${card}\\b`).test(ran.err)) return;
+  assert.fail(`the run's standard error names no claim of #${card}: it ended with status ${ran.code} and signal ${ran.signal} after ${Math.round(ran.duration)} ms; standard error: ${JSON.stringify(ran.err)}; standard output: ${JSON.stringify(ran.out)}`);
+}
+
+/**
+ * Where `RIGGER_REPLAY_TRACE` names a file, a `spawnRun` trace appending to it, as one JSON line,
+ * how the replay's run named `which` ended: its status, its signal, its milliseconds and the bytes
+ * it wrote to standard output and standard error, with the spawn's error where it met one. It
+ * records every run, passed or failed, so a trace of the replay holds the runs that passed too.
+ */
+const replayTrace = (which) => (ended, error) => {
+  const path = process.env.RIGGER_REPLAY_TRACE;
+  if (path === undefined || path === '') return;
+  const { code, signal, duration, out, err } = ended;
+  appendFileSync(path, `${JSON.stringify({ run: which, at: new Date().toISOString(), code, signal, duration: Math.round(duration), outBytes: Buffer.byteLength(out), errBytes: Buffer.byteLength(err), ...(error === undefined ? {} : { error: error.message }) })}\n`);
+};
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: given a board with no ready card, a second run claims the cards the first left in the coding column
+test('the executable reports both replay claims on stderr and preserves the first run transitions', async () => {
+  const first = nativeDrain(TWO_READY, { trace: replayTrace });
+  assert.deepEqual(await columnsOf(first), { 10: 'Coding', 20: 'Coding' }, first.err);
+  const before = transitionsIn(eventsOf(first));
+  assert.equal(before.length, 2, JSON.stringify(before));
+  const second = first.again();
+  assertClaimed(second, 10);
+  assertClaimed(second, 20);
+  assert.notEqual(second.code, 0);
+  assert.deepEqual(transitionsIn(eventsOf(second)), before);
+  assert.deepEqual((await movesOf(second)).sort(([one], [other]) => one.localeCompare(other)), [['item-1', 'Coding'], ['item-2', 'Coding']]);
+});
+
 // proves R-SAFE-5
 test('run run against the source tree it is running from exits non-zero, names R-SAFE-5, and claims nothing', async () => {
   // The consumer's repository stands as the package too, so the two are one tree. Git alone may be

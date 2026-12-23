@@ -2,6 +2,9 @@
 // the maker in the same claim and for a Review card pulled for them, each in its own directory with
 // its steps run in its `head`, concurrently, and how a refused, timed-out or withheld judge ends.
 
+import { traceFile } from './file-trace.mjs';
+traceFile('test/judge-dispatch.test.mjs');
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';

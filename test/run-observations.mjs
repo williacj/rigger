@@ -64,3 +64,8 @@ export async function assertSinglePull(events, agentCount, model) {
   assert.equal(agentCount, 1);
   assert.deepEqual((await (await model()).operations.readItems()).map(({ number, column }) => [number, column]).sort((a, b) => a[0] - b[0]), [[10, 'Coding'], [20, 'Ready'], [30, 'Ready'], [40, 'Ready']]);
 }
+
+/** The L2 transition events in `events`, each as the card and the column keys it left and entered. */
+export const transitionsIn = (events) => events
+  .filter((event) => event.layer === 'L2' && event.event === 'transition')
+  .map(({ card, from, to }) => ({ card, from, to }));

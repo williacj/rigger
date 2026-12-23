@@ -75,47 +75,82 @@ test('where a hold\'s close leaves its temporary file, the close stands, and rig
   assert.ok(ran.err.split('\n').includes(`rigger run: the temporary file ${close.leftover} could not be removed, and the close stands`), ran.said);
 });
 
-// proves R-FAIL-8
-test('rigger run in a later invocation after a hold claims nothing, prints closerLine\'s text for the hold\'s closer, and exits 0', (t) => {
+// Observe the notice before the next invocation can change the fixture.
+// A failed notice must leave the independent report checks runnable.
+async function checkBoth(observations) {
+  const failures = [];
+  for (const [name, observe] of Object.entries(observations)) {
+    try {
+      await observe();
+    } catch (error) {
+      failures.push(name + ': ' + (error.stack ?? error));
+    }
+  }
+  if (failures.length) assert.fail(failures.join('\n'));
+}
+
+// proves R-FAIL-8, R-SCHED-7, R-SCHED-20, R-SCHED-22, R-SCHED-23
+test('rigger run in a later invocation after a hold claims nothing, prints closerLine\'s text for the hold\'s closer, and exits 0', async (t) => {
   const here = consumer(t);
   const first = here.verb('run');
-  const closers = here.closers();
-  const [closer] = closers;
-  const events = here.events();
-  const failures = [];
-  const observe = (name, check) => {
-    try {
-      check();
-    } catch (error) {
-      if (!(error instanceof assert.AssertionError)) throw error;
-      failures.push(`${name}: ${error.message}`);
-    }
-  };
+  await checkBoth({
+    notice: async () => {
+      assert.equal(first.code, 1, first.said);
+      const [closer] = here.closers();
+      const number = Number(closer?.issue);
+      assert.match(closer?.name ?? '', /^hold-[0-9a-f]+-issue-[0-9]+\.json$/, `${first.said}\n${JSON.stringify(here.events().filter(({ event }) => event === 'notice.failed'))}`);
+      const forge = forgeOf(here);
+      const opened = forge.repository.issues.find((issue) => issue.number === number);
+      assert.deepEqual({ title: opened?.title, labels: opened?.labels }, { title: 'Rigger closed admission', labels: ['rigger:status'] }, first.said);
+      const opens = forge.sent.filter((args) => args[1] === `repos/${REPO}/issues` && args[3] === 'POST');
+      assert.equal(opens.length, 1, first.said);
+      const items = forge.writes.filter(({ operation }) => operation === 'addIssue');
+      assert.deepEqual(items.map(({ args }) => args[0]), [number], first.said);
+      // Card #10 is the held card, claimed from Ready into Coding; the notice is issue `number`.
+      const columns = await columnsOf(forge);
+      assert.deepEqual({ held: columns[10], notice: columns[number] }, { held: 'Coding', notice: 'Owner' }, `${first.said}\n${JSON.stringify(forge.writes)}`);
+      assert.equal(here.closers().length, 1, first.said);
+    },
+    report: () => {
+      const closers = here.closers();
+      const [closer] = closers;
+      const events = here.events();
+      const failures = [];
+      const observe = (name, check) => {
+        try {
+          check();
+        } catch (error) {
+          if (!(error instanceof assert.AssertionError)) throw error;
+          failures.push(`${name}: ${error.message}`);
+        }
+      };
 
-  observe('hold state', () => {
-    assert.equal(closers.length, 1, first.said);
-    assert.equal(closer.kind, 'hold', first.said);
-    assert.equal(events.filter((event) => event.event === 'admission.close').length, 1, first.said);
-    assert.match(first.err, /rigger run: card #10 was held after 2 attempts/, first.said);
-  });
-  if (closer?.kind !== 'hold') assert.fail(failures.join('\n'));
+      observe('hold state', () => {
+        assert.equal(closers.length, 1, first.said);
+        assert.equal(closer.kind, 'hold', first.said);
+        assert.equal(events.filter((event) => event.event === 'admission.close').length, 1, first.said);
+        assert.match(first.err, /rigger run: card #10 was held after 2 attempts/, first.said);
+      });
+      if (closer?.kind !== 'hold') assert.fail(failures.join('\n'));
 
-  observe('first output', () => {
-    assert.equal(first.code, 1, first.said);
-    const lines = first.err.split('\n');
-    assert.ok(lines.some((line) => line.startsWith('rigger run: card #10 was held after 2 attempts')), first.said);
-    assert.ok(lines.includes(`rigger run: ${closerLine(closer)}`), first.said);
-  });
-  observe('run identity', () => assertRun(events, closer, first.said));
+      observe('first output', () => {
+        assert.equal(first.code, 1, first.said);
+        const lines = first.err.split('\n');
+        assert.ok(lines.some((line) => line.startsWith('rigger run: card #10 was held after 2 attempts')), first.said);
+        assert.ok(lines.includes(`rigger run: ${closerLine(closer)}`), first.said);
+      });
+      observe('run identity', () => assertRun(events, closer, first.said));
 
-  const before = events.length;
-  const ran = here.verb('run');
-  observe('later invocation', () => {
-    assert.equal(ran.code, 0, ran.said);
-    assert.ok(ran.out.split('\n').includes(`rigger run: ${closerLine(closer)}`), ran.said);
-    assert.deepEqual(here.events().slice(before).filter((event) => event.event === 'pull'), [], ran.said);
+      const before = events.length;
+      const ran = here.verb('run');
+      observe('later invocation', () => {
+        assert.equal(ran.code, 0, ran.said);
+        assert.ok(ran.out.split('\n').includes(`rigger run: ${closerLine(closer)}`), ran.said);
+        assert.deepEqual(here.events().slice(before).filter((event) => event.event === 'pull'), [], ran.said);
+      });
+      if (failures.length) assert.fail(failures.join('\n'));
+    },
   });
-  if (failures.length) assert.fail(failures.join('\n'));
 });
 
 /** Every event of the invocation belongs to the run that closed admission. */
@@ -161,29 +196,6 @@ async function columnsOf(forge) {
  */
 const forgeOf = (here) => JSON.parse(readFileSync(join(dirname(dirname(here.state)), 'gh', 'board.json'), 'utf8'));
 
-// proves R-SCHED-7, R-SCHED-20, R-SCHED-22, R-SCHED-23
-test('rigger run, on a hold with no status issue open, opens Rigger closed admission carrying rigger:status, attaches its number to the closer, places it in Owner, and leaves the held card in its column', async (t) => {
-  const here = consumer(t);
-
-  const ran = here.verb('run');
-
-  assert.equal(ran.code, 1, ran.said);
-  const [closer] = here.closers();
-  const number = Number(closer?.issue);
-  assert.match(closer?.name ?? '', /^hold-[0-9a-f]+-issue-[0-9]+\.json$/, `${ran.said}\n${JSON.stringify(here.events().filter(({ event }) => event === 'notice.failed'))}`);
-  const forge = forgeOf(here);
-  const opened = forge.repository.issues.find((issue) => issue.number === number);
-  assert.deepEqual({ title: opened?.title, labels: opened?.labels }, { title: 'Rigger closed admission', labels: ['rigger:status'] }, ran.said);
-  const opens = forge.sent.filter((args) => args[1] === `repos/${REPO}/issues` && args[3] === 'POST');
-  assert.equal(opens.length, 1, ran.said);
-  const items = forge.writes.filter(({ operation }) => operation === 'addIssue');
-  assert.deepEqual(items.map(({ args }) => args[0]), [number], ran.said);
-  // Card #10 is the held card, claimed from Ready into Coding; the notice is issue `number`.
-  const columns = await columnsOf(forge);
-  assert.deepEqual({ held: columns[10], notice: columns[number] }, { held: 'Coding', notice: 'Owner' }, `${ran.said}\n${JSON.stringify(forge.writes)}`);
-  assert.equal(here.closers().length, 1, ran.said);
-});
-
 /** Has the fake `gh` beside `here`'s consumer refuse every column move from now on, as a board refusing writes does. */
 function refuseMoves(here) {
   const path = join(dirname(dirname(here.state)), 'gh', 'board.json');
@@ -228,19 +240,33 @@ test('where the hold\'s own notice fails at a step, rigger run names the failed 
 });
 
 // The counterexample succeeds, omits either report, dispatches a third judge, or uses maker wording.
-// proves R-FAIL-8
-test('rigger run holds a judge pair nonzero with its card role and both reports and makes no third dispatch', (t) => {
+// proves R-FAIL-8, R-SCHED-20
+test('rigger run holds a judge pair nonzero with its card role and both reports and makes no third dispatch', async (t) => {
   const ran = judgeVerbWorld(t);
   const said = `${ran.out}${ran.err}`;
-  assert.equal(ran.code, 1, `${said}\n${JSON.stringify(ran.events.filter(({ layer }) => layer !== 'L0'))}`);
-  assert.match(said, /card #10.*judge.*reviewer.*held/);
-  assert.match(said, /first:.*R10/);
-  assert.match(said, /second:.*R10/);
-  assert.doesNotMatch(said, /each failing before the maker/);
-  assert.equal(ran.events.filter(({ layer, event, role }) => layer === 'L3' && event === 'dispatch' && role === 'reviewer').length, 2, said);
-  const held = ran.events.find(({ event, decision }) => event === 'attempt.decided' && decision === 'hold');
-  assert.deepEqual(held.failures.map(({ judge, row }) => [judge, row]), [['reviewer', 'R10'], ['reviewer', 'R10']]);
-  assert.equal(ran.events.filter(({ event }) => event === 'admission.close').length, 1);
+  await checkBoth({
+    body: async () => {
+      assert.equal(ran.code, 1, said);
+      const ids = ran.events.filter(({ layer, event, role }) => layer === 'L3' && event === 'dispatch' && role === 'reviewer').map(({ dispatch }) => dispatch);
+      assert.equal(ids.length, 2, said);
+      const forge = forgeOf(ran);
+      const notices = (forge.repository?.issues ?? []).filter(({ labels }) => labels.includes('rigger:status'));
+      assert.equal(notices.length, 1, JSON.stringify(ran.events.filter(({ event }) => event === 'notice.failed')));
+      for (const id of ids) assert.ok(notices[0].body.includes(id), `the body omits the recorded judge dispatch ${id}; recorded: ${ids.join(', ')}:\n${notices[0].body}`);
+      assert.ok(notices[0].body.includes('Attempt 1: environment, judge `reviewer`') && notices[0].body.includes('Attempt 2: environment, judge `reviewer`'), notices[0].body);
+    },
+    report: () => {
+      assert.equal(ran.code, 1, `${said}\n${JSON.stringify(ran.events.filter(({ layer }) => layer !== 'L0'))}`);
+      assert.match(said, /card #10.*judge.*reviewer.*held/);
+      assert.match(said, /first:.*R10/);
+      assert.match(said, /second:.*R10/);
+      assert.doesNotMatch(said, /each failing before the maker/);
+      assert.equal(ran.events.filter(({ layer, event, role }) => layer === 'L3' && event === 'dispatch' && role === 'reviewer').length, 2, said);
+      const held = ran.events.find(({ event, decision }) => event === 'attempt.decided' && decision === 'hold');
+      assert.deepEqual(held.failures.map(({ judge, row }) => [judge, row]), [['reviewer', 'R10'], ['reviewer', 'R10']]);
+      assert.equal(ran.events.filter(({ event }) => event === 'admission.close').length, 1);
+    },
+  });
 });
 
 // Refusing this event must retain the baseline report, never spend a host retry or close admission.
@@ -306,21 +332,6 @@ test('rigger run R38 timeout keeps the established report without retry or hold'
   assert.equal(ran.events.filter(({ layer, event, role }) => layer === 'L3' && event === 'dispatch' && role === 'reviewer').length, 1, said);
   assert.deepEqual(ran.events.filter(({ event }) => event === 'attempt.decided' || event === 'admission.close'), []);
   assert.doesNotMatch(said, /R19|was held|first:/);
-});
-
-// The counterexample drops either attempt's dispatch id, or the judge's name, from the opened body.
-// proves R-SCHED-20
-test('rigger run, on a judge pair held after two compound-rule failures, opens one status issue whose body names each dispatch id L3 recorded for the judge and the judge as judge `reviewer`', (t) => {
-  const ran = judgeVerbWorld(t);
-  const said = `${ran.out}${ran.err}`;
-  assert.equal(ran.code, 1, said);
-  const ids = ran.events.filter(({ layer, event, role }) => layer === 'L3' && event === 'dispatch' && role === 'reviewer').map(({ dispatch }) => dispatch);
-  assert.equal(ids.length, 2, said);
-  const forge = JSON.parse(readFileSync(join(dirname(dirname(ran.state)), 'gh', 'board.json'), 'utf8'));
-  const notices = (forge.repository?.issues ?? []).filter(({ labels }) => labels.includes('rigger:status'));
-  assert.equal(notices.length, 1, JSON.stringify(ran.events.filter(({ event }) => event === 'notice.failed')));
-  for (const id of ids) assert.ok(notices[0].body.includes(id), `the body omits the recorded judge dispatch ${id}; recorded: ${ids.join(', ')}:\n${notices[0].body}`);
-  assert.ok(notices[0].body.includes('Attempt 1: environment, judge `reviewer`') && notices[0].body.includes('Attempt 2: environment, judge `reviewer`'), notices[0].body);
 });
 
 /**
