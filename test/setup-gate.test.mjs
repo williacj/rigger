@@ -219,6 +219,8 @@ function gateWorld(t, { seed = {}, workflow = true, script = () => undefined } =
   };
   const forge = () => JSON.parse(readFileSync(statePath, 'utf8')).repository;
   const stand = standIn({ send, statePath });
+  // A receiver a failed test left listening is stopped, so the file still reaches its verdict.
+  t.after(() => Promise.all(stand.pages.map((receiver) => receiver.stop())));
   const run = (args = [APP, keyPath], { env = {} } = {}) => setupGate({ args, target: main, ...stand.sides, env, pid: 700, host: world.host });
   run.stand = stand;
   return { root, main, keyPath, key, requests, overlaps, forge, run, world, statePath, send };
@@ -1821,6 +1823,14 @@ test('first table: GitHub creating the App under an account other than the one o
   assert.ok(!text.includes(installPage(app.slug)), text);
 });
 
+/** Settles once the verb has armed its hour on the manual `clock`: the premise of advancing it, checked each turn of the event loop. */
+async function untilArmed(clock) {
+  for (let turn = 0; clock.pending() === 0; turn += 1) {
+    if (turn > 10_000) throw new Error('the verb never armed its hour');
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 // proves R-GATE-49, R-GATE-119
 test('first table: no confirmation returned within the hour: the run waits until one hour from asking and no longer, then writes no setting, says no confirmation arrived, creates no App, and takes none that comes later', async (t) => {
   await t.test('a confirmation at the hour\'s last millisecond is taken', async (t) => {
@@ -1829,6 +1839,7 @@ test('first table: no confirmation returned within the hour: the run waits until
     const clock = world.world.host.clock;
     const running = world.run([]);
     await world.run.stand.untilOpened();
+    await untilArmed(clock);
     const asked = clock.now();
     await clock.advance(asked + HOUR - 1);
     const { body } = await fetched(world.run.stand.pages[0].page);
@@ -1845,9 +1856,11 @@ test('first table: no confirmation returned within the hour: the run waits until
     const clock = world.world.host.clock;
     const running = world.run([]);
     await world.run.stand.untilOpened();
+    await untilArmed(clock);
     const { body } = await fetched(world.run.stand.pages[0].page);
     const form = formOf(body);
     await clock.advance(clock.now() + HOUR);
+    assert.equal(clock.pending(), 0, 'the hour from asking passed and the run still waits');
     const done = await running;
     const text = printedBy(world, done);
     assert.notEqual(done.code, 0, text);
@@ -1887,6 +1900,7 @@ test('first table: a confirmation that does not answer this run\'s request is na
     const clock = world.world.host.clock;
     const running = world.run([]);
     await world.run.stand.untilOpened();
+    await untilArmed(clock);
     const asked = clock.now();
     const { body } = await fetched(world.run.stand.pages[0].page);
     const form = formOf(body);
