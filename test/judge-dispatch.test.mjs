@@ -7,28 +7,50 @@ traceFile('test/judge-dispatch.test.mjs');
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
+import { manualClock } from './loop-clock.mjs';
+import { controlJudgeCleanup, loopAgent } from './loop-agent.mjs';
+import { orderedSteps, withheldStep } from './judge-steps.mjs';
 import config from '../rigger.config.mjs';
 import { readGroups } from '../src/execution/groups.mjs';
 import { WORKSPACE_NOT_MADE } from '../src/execution/workspace.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
-import { BASE, DIFF, HEAD, alive, cardIn, judgeDispatch, judgeWorld, pullFor, recorded } from './judge-world.mjs';
+import { BASE, DIFF, HEAD, reviewed, judgeDirectoryOf, cardIn, judgeDispatch, judgeWorld as buildJudges, pullFor, recorded } from './judge-world.mjs';
 import { COLUMNS, makingJudgeDirectories, waitFor } from './loop-world.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
 const { 60_000: SETTLES_WITHIN } = BOUNDS;
 
-/** A Review card numbered `number`, carrying `labels`, whose line of work holds its one open pull request on the forge. */
-const reviewed = (number, labels) => ({ cards: [cardIn(number, COLUMNS.review, labels)], forge: { pullRequests: [pullFor(number)] } });
+controlJudgeCleanup(test);
+
+function judgeWorld(options) {
+  const clock = manualClock(undefined, { onPause: async () => {} });
+  const controlled = loopAgent(clock);
+  controlled.host.clock = clock;
+  // Observed on macOS 2026-12-23 with /bin/sh -c and each literal script below.
+  // true exits 0. test ! -e broken exits 0 absent and 1 present. Without first.out
+  // the second step exits 1 and creates nothing. Both successful pwd -P redirects
+  // exit 0 and write the physical directory followed by one LF, with both streams empty.
+  controlled.step = (args, cwd) => {
+    const [flag, script] = args;
+    assert.equal(flag, '-c');
+    const path = name => join(realpathSync.native(cwd), name);
+    if (script === 'test ! -e broken') return Number(existsSync(path('broken')));
+    if (script === 'test -e first.out && pwd -P > second.out') {
+      if (!existsSync(path('first.out'))) return 1;
+      writeFileSync(path('second.out'), realpathSync.native(cwd) + '\n');
+    } else if (script === 'pwd -P > first.out') writeFileSync(path('first.out'), realpathSync.native(cwd) + '\n');
+    else assert.equal(script, 'true');
+    return 0;
+  };
+  return buildJudges({ ...options, controlled, clock });
+}
 
 /** The roles L3 dispatched for card `card`, in the order their L3 `dispatch` events were recorded. */
 const rolesDispatched = (built, card) => recorded(built, 'L3', 'dispatch', (each) => each.card === card && each.role !== undefined).map((each) => each.role);
-
-/** The real path of the judge directory the stand-in makes for judge `role` of card `card`. */
-const judgeDirectoryOf = (built, card, role) => join(built.scratch, 'workspaces', 'judges', `rigger-${card}`, role);
 
 /** The stand-in agent's runs for card `card` in `role`. */
 const runsOf = (built, card, role) => built.agent.runs().filter((run) => run.card === card && run.role === role);
@@ -50,20 +72,44 @@ test('given a Review card L3 pulls with one open pull request from its line of w
   assert.deepEqual(reached.judges.map(({ role, outcome }) => ({ role, exit: outcome.value?.exit })), [{ role: 'reviewer', exit: 0 }, { role: 'architect', exit: 0 }]);
 });
 
+// Each selected assertion gets its own data. No live world escapes the first
+// observation's teardown. Path evidence is needed only by the directory test.
+function observedPull(options) {
+  let result;
+  async function collect() {
+    const built = judgeWorld(options());
+    const [reached] = await built.loop.pull();
+    const paths = {};
+    const runs = built.agent.runs();
+    for (const { card, role, cwd } of runs) {
+      if (role === 'engineer') continue;
+      try {
+        paths[role] = { directory: realpathSync.native(judgeDirectoryOf(built, card, role)), cwd: realpathSync.native(cwd) };
+      } catch (failure) {
+        paths[role] = { failure };
+      }
+    }
+    return { reached, paths, runs, log: built.log, decisions: built.decisions, events: built.events() };
+  }
+  return async () => {
+    const { events, runs, ...snapshot } = structuredClone(await (result ??= collect()));
+    return { ...snapshot, events: () => events, agent: { runs: () => runs } };
+  };
+}
+
+const reviewPull = observedPull(() => reviewed(7));
+const readyPull = observedPull(() => ({ cards: [cardIn(3, COLUMNS.ready)] }));
+
 // proves R-LOOP-11
 test('given a kind naming owner beside agent judges, no L3 dispatch event and no L1 dispatch.start names the role owner', SETTLES_WITHIN, async () => {
-  const built = judgeWorld(reviewed(7));
-
-  await built.loop.pull();
+  const built = await reviewPull();
 
   assert.ok(rolesDispatched(built, 7).length > 0, 'no judge was dispatched, so the test proves nothing');
   assert.deepEqual(built.events().filter((each) => each.role === 'owner' || (each.event === 'dispatch.start' && /\bowner\b/.test(JSON.stringify(each)))), []);
 });
 
 test('L2\'s facts call reads a Review card\'s one open pull request, its diff and its comments before L3 takes any claim', SETTLES_WITHIN, async () => {
-  const built = judgeWorld(reviewed(7));
-
-  await built.loop.pull();
+  const built = await reviewPull();
 
   const pull = at(built, (entry) => appended(entry, 'L3', 'pull'));
   assert.ok(pull > 0, JSON.stringify(built.log));
@@ -74,9 +120,8 @@ test('L2\'s facts call reads a Review card\'s one open pull request, its diff an
 });
 
 test('given a card whose maker\'s outcome moves it to Review, L3 dispatches the judges L2 names from the facts L2\'s settle answered, under the same claim and with no second pull event', SETTLES_WITHIN, async () => {
-  const built = judgeWorld({ cards: [cardIn(3, COLUMNS.ready)] });
-
-  const [reached] = await built.loop.pull();
+  const built = await readyPull();
+  const { reached } = built;
 
   assert.equal(reached.outcome.value.exit, 0);
   assert.equal(reached.settled.status, 'fulfilled');
@@ -90,9 +135,7 @@ test('given a card whose maker\'s outcome moves it to Review, L3 dispatches the 
 });
 
 test('in that case, the fake forge reads only the settle\'s pull facts and moved card\'s acceptance history before the judges\' dispatch', SETTLES_WITHIN, async () => {
-  const built = judgeWorld({ cards: [cardIn(3, COLUMNS.ready)] });
-
-  await built.loop.pull();
+  const built = await readyPull();
 
   const settle = built.log.findLastIndex((entry) => entry.read?.[0] === 'readPullRequests' && entry.read[1] === 'rigger-3');
   const judges = at(built, (entry) => appended(entry, 'L3', 'dispatch', (each) => each.fields.role === 'reviewer'));
@@ -161,14 +204,13 @@ test('given a Review card carrying two labels that select different tiers for on
 
 // proves R-LOOP-14
 test('each judge\'s dispatch runs with its working directory in the judge directory\'s main, and with head as the directory it may reach, both as the judge directory make answered them', SETTLES_WITHIN, async () => {
-  const built = judgeWorld(reviewed(7));
-
-  await built.loop.pull();
+  const built = await reviewPull();
 
   for (const role of ['reviewer', 'architect']) {
     const [run] = runsOf(built, 7, role);
-    const directory = realpathSync.native(judgeDirectoryOf(built, 7, role));
-    assert.equal(realpathSync.native(run.cwd), join(directory, 'main'), role);
+    const { directory, cwd, failure } = built.paths[role];
+    if (failure) throw failure;
+    assert.equal(cwd, join(directory, 'main'), role);
     const settings = JSON.parse(run.args[run.args.indexOf('--settings') + 1]);
     assert.ok(settings.permissions.allow.includes(`Read(/${join(directory, 'head')}/**)`), JSON.stringify(settings));
     assert.ok(!settings.permissions.allow.some((rule) => rule.includes(`${directory}/main`)), JSON.stringify(settings));
@@ -230,46 +272,11 @@ test('for each judge, L3 hands roleDispatch the card\'s scratch base from the ju
 
 // proves R-EVIDENCE-6
 test('for each judge, L3 dispatches the steps L2 named in that judge\'s head, one at a time, before the judge', SETTLES_WITHIN, async () => {
-  const provisioning = { first: { run: 'pwd -P > first.out', required: true }, second: { run: 'test -e first.out && pwd -P > second.out', required: true } };
-  const kinds = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'architect'], provisioning: ['first', 'second'] } };
-  const built = judgeWorld({ ...reviewed(7), kinds, provisioning });
-
-  await built.loop.pull();
-
-  for (const role of ['reviewer', 'architect']) {
-    const head = join(realpathSync.native(judgeDirectoryOf(built, 7, role)), 'head');
-    const steps = recorded(built, 'L3', 'dispatch', (each) => each.card === 7 && each.role === role && each.step !== undefined);
-    assert.deepEqual(steps.map((each) => each.step), ['first', 'second'], role);
-    const events = built.events();
-    const endOf = (dispatch) => events.findIndex((each) => each.layer === 'L1' && each.event === 'dispatch.end' && each.dispatch === dispatch);
-    const startOf = (dispatch) => events.findIndex((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.dispatch === dispatch);
-    const judge = recorded(built, 'L3', 'dispatch', (each) => each.card === 7 && each.role === role && each.step === undefined)[0];
-    assert.ok(endOf(steps[0].dispatch) < startOf(steps[1].dispatch) && endOf(steps[1].dispatch) < startOf(judge.dispatch), `${role}: ${JSON.stringify(events)}`);
-    assert.ok(steps.every((each) => endOf(each.dispatch) >= 0 && events[endOf(each.dispatch)].exit === 0), `${role}'s steps failed`);
-  }
-  // Each step ran in its judge's own head, which its output there shows.
-  for (const role of ['reviewer', 'architect']) {
-    const head = join(realpathSync.native(judgeDirectoryOf(built, 7, role)), 'head');
-    assert.equal(readFileSync(join(head, 'second.out'), 'utf8').trim(), head, role);
-  }
+  await orderedSteps(judgeWorld);
 });
 
 test('given a required step failing in one judge\'s head, that judge is not dispatched, and the other judges\' dispatches proceed', SETTLES_WITHIN, async () => {
-  const provisioning = { check: { run: 'test ! -e broken', required: true } };
-  const kinds = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'architect'], provisioning: ['check'] } };
-  let built;
-  const judgeDirectory = async (card, role, head) => {
-    const made = await makingJudgeDirectories(join(built.scratch, 'workspaces'))(card, role, head);
-    if (role === 'reviewer') writeFileSync(join(made.head, 'broken'), '');
-    return made;
-  };
-  built = judgeWorld({ ...reviewed(7), kinds, provisioning, judgeDirectory });
-
-  const [reached] = await built.loop.pull();
-
-  assert.deepEqual(recorded(built, 'L3', 'dispatch', (each) => each.step === undefined).map((each) => each.role), ['architect']);
-  assert.deepEqual(reached.judges.map(({ role }) => role), ['architect']);
-  assert.deepEqual(recorded(built, 'L2', 'judge.withheld').map(({ role, step, exit, class: classed }) => ({ role, step, exit, class: classed })), [{ role: 'reviewer', step: 'check', exit: 1, class: 'environment' }]);
+  await withheldStep(judgeWorld);
 });
 
 test('each judge\'s dispatch.start and its record entry name its judge directory, <root>/judges/<topic>/<role>, as the dispatch\'s directory', SETTLES_WITHIN, async () => {
@@ -293,18 +300,27 @@ test('each judge\'s dispatch.start and its record entry name its judge directory
   }
 });
 
+async function leaveProcess(built, role, inGroup) {
+  built.agent.plan(7, role, { hold: true });
+  const pulled = built.loop.pull();
+  await waitFor(() => built.agent.held(7, role));
+  const leader = built.agent.holder(7, role);
+  const pid = 800000001;
+  const cwd = realpathSync.native(join(judgeDirectoryOf(built, 7, role), inGroup ? 'main' : 'head'));
+  built.agent.table.push({ pid, cwd, group: inGroup ? leader : pid, ppid: leader, started: 'Thu Oct 29 12:00:00 2026', state: 'S', name: 'child', command: 'child' });
+  built.agent.release(7, role);
+  await pulled;
+  return pid;
+}
+
 test('given a judge stand-in that leaves a process of Rigger\'s own user working in its head after it exits, that process is not alive when the judge\'s dispatch settles', SETTLES_WITHIN, async () => {
   const built = judgeWorld(reviewed(7));
-  built.agent.plan(7, 'reviewer', { leaveIn: '../head' });
-
-  await built.loop.pull();
-
-  const pid = built.pid(7, 'reviewer');
+  const pid = await leaveProcess(built, 'reviewer', false);
   const { l1 } = judgeDispatch(built, 7, 'reviewer');
   const killed = l1.findIndex((each) => each.pid === pid && each.event === 'survivor.killed');
   const ended = l1.findIndex((each) => each.event === 'dispatch.end');
   assert.ok(killed >= 0 && killed < ended, JSON.stringify(l1));
-  assert.equal(alive(pid), false);
+  assert.equal(built.agent.table.some(row => row.pid === pid), false);
 });
 
 // proves R-LOOP-7
@@ -320,9 +336,7 @@ test('given two judges, their dispatch intervals overlap, each stand-in waiting 
 });
 
 test('each judge\'s dispatch has its own dispatch id, and its L3 dispatch event names its role and tier', SETTLES_WITHIN, async () => {
-  const built = judgeWorld(reviewed(7));
-
-  await built.loop.pull();
+  const built = await reviewPull();
 
   const judges = recorded(built, 'L3', 'dispatch', (each) => each.card === 7).sort((a, b) => a.role.localeCompare(b.role));
   assert.deepEqual(judges.map(({ role, tier }) => ({ role, tier })), [{ role: 'architect', tier: config.roles.architect.tier }, { role: 'reviewer', tier: config.roles.reviewer.tier }]);
@@ -330,9 +344,7 @@ test('each judge\'s dispatch has its own dispatch id, and its L3 dispatch event 
 });
 
 test('given two judges at one head, their dispatch.start events carry the same card, base SHA, head SHA and evidence digest', SETTLES_WITHIN, async () => {
-  const built = judgeWorld(reviewed(7));
-
-  await built.loop.pull();
+  const built = await reviewPull();
 
   const starts = ['reviewer', 'architect'].map((role) => judgeDispatch(built, 7, role).l1.find((each) => each.event === 'dispatch.start'));
   const read = starts.map(({ card, facts, digest }) => ({ card, facts: { card: facts.card, base: facts.base, head: facts.head }, digest }));
@@ -342,9 +354,7 @@ test('given two judges at one head, their dispatch.start events carry the same c
 });
 
 test('given a card whose maker L3 dispatches, the maker\'s dispatch.start records the SHA-256 digest of the evidence L2 composed for it', SETTLES_WITHIN, async () => {
-  const built = judgeWorld({ cards: [cardIn(3, COLUMNS.ready)] });
-
-  await built.loop.pull();
+  const built = await readyPull();
 
   const maker = built.decisions.find(({ card, answer }) => card === 3 && answer.action === 'dispatch' && answer.maker !== undefined)?.answer.maker;
   assert.ok(maker !== undefined, 'L2 named no maker, so the test proves nothing');
@@ -355,9 +365,7 @@ test('given a card whose maker L3 dispatches, the maker\'s dispatch.start record
 
 // proves R-VERDICT-5
 test('given L3 dispatching a judge under an id, the instruction that judge\'s stand-in agent received names that id as its marker\'s dispatch', SETTLES_WITHIN, async () => {
-  const built = judgeWorld(reviewed(7));
-
-  await built.loop.pull();
+  const built = await reviewPull();
 
   for (const role of ['reviewer', 'architect']) {
     const { l3 } = judgeDispatch(built, 7, role);
@@ -369,9 +377,7 @@ test('given L3 dispatching a judge under an id, the instruction that judge\'s st
 
 // proves R-EVIDENCE-5, R-VERDICT-5
 test('the evidence digest the instruction tells a judge its marker must carry equals the digest its dispatch.start records', SETTLES_WITHIN, async () => {
-  const built = judgeWorld(reviewed(7));
-
-  await built.loop.pull();
+  const built = await reviewPull();
 
   for (const role of ['reviewer', 'architect']) {
     const start = judgeDispatch(built, 7, role).l1.find((each) => each.event === 'dispatch.start');
@@ -446,11 +452,7 @@ test('the card\'s slot is released only once every judge dispatch under its clai
 // proves R-SCHED-2
 test('given one judge whose stand-in leaves a process in its group after it exits, slot.release follows L0\'s record of that process', SETTLES_WITHIN, async () => {
   const built = judgeWorld(reviewed(7));
-  built.agent.plan(7, 'architect', { leaveInGroup: '.' });
-
-  await built.loop.pull();
-
-  const pid = built.pid(7, 'architect');
+  const pid = await leaveProcess(built, 'architect', true);
   const events = built.events();
   const ended = events.findIndex((each) => ['survivor.killed', 'survivor.unended'].includes(each.event) && each.pid === pid);
   const release = events.findIndex((each) => each.layer === 'L3' && each.event === 'slot.release' && each.card === 7);
@@ -521,9 +523,17 @@ test('given a pull claiming two cards whose makers both run, one with a judge wh
 test('given one judge\'s dispatch that runs past its time, the other judges\' outcomes still reach L3, and the pull\'s answer names that judge and its timeout', SETTLES_WITHIN, async () => {
   const roles = { ...config.roles, reviewer: { ...config.roles.reviewer, timeout: 2_000 } };
   const built = judgeWorld({ ...reviewed(7), roles });
-  built.agent.plan(7, 'reviewer', { forever: true });
+  built.agent.plan(7, 'reviewer', { hold: true });
 
-  const [reached] = await built.loop.pull();
+  const pulled = built.loop.pull();
+  await waitFor(() => built.agent.held(7, 'reviewer') && recorded(built, 'L1', 'dispatch.end').length > 0);
+  const { clock } = built.handed;
+  await clock.advance(clock.now() + 1999);
+  // Let any early timeout propagate through the process group before observing the child.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(built.agent.held(7, 'reviewer'), 'reviewer must still be running at 1999 ms');
+  await clock.advance(clock.now() + 1);
+  const [reached] = await pulled;
 
   const judges = Object.fromEntries(reached.judges.map(({ role, outcome }) => [role, outcome.value]));
   assert.equal(judges.reviewer.timedOut, true);
@@ -601,15 +611,9 @@ import { KINDS } from './judge-world.mjs';
 
 /** Fresh L3 handles share only the record reader and stand-in forge; no loop handle is reused. */
 function freshJudges(built, options = {}) {
-  const clock = options.clock ?? { ...manualClock(), pause: async () => {} };
-  const handle = loop({ ...built.handed, readRecord: built.events, ...options, clock });
-  const onClock = async (call) => {
-    const prior = realHost.clock;
-    realHost.clock = clock;
-    try { return await call(); }
-    finally { realHost.clock = prior; }
-  };
-  return { ...handle, pull: (...args) => onClock(() => handle.pull(...args)), run: (...args) => onClock(() => handle.run(...args)) };
+  const clock = options.clock ?? manualClock(undefined, { onPause: async () => {} });
+  built.agent.host.clock = clock;
+  return loop({ ...built.handed, readRecord: built.events, ...options, clock });
 }
 const oneJudgeKind = { change: { ...KINDS.change, judges: ['reviewer'] } };
 const judgeVerdict = (body = cardIn(7, COLUMNS.review).body, role = 'reviewer') => composeMarker({
@@ -658,12 +662,12 @@ test('1437 B8: a recorded loop or maker escalation separates fresh judge failure
   });
 });
 
-import { manualClock } from './clock-report-world.mjs';
-import { realHost } from '../src/substrate/host.mjs';
 
-/** The native stand-in establishes readiness; only the injected clock expires its judge deadline. */
+
+
+/** The held agent establishes readiness; only the injected clock expires its judge deadline. */
 async function timedJudge(built, { verdict = false } = {}) {
-  const clock = { ...manualClock(), pause: async () => {} };
+  const clock = manualClock(undefined, { onPause: async () => {} });
   built.agent.plan(7, 'reviewer', { hold: true });
   const running = freshJudges(built, { clock }).pull();
   const result = running.then((value) => ({ value }), (error) => ({ error }));
@@ -784,7 +788,7 @@ test('1437 B10: two judges failing in separate invocations each have only one fa
 test('1437 B11: two judge failures in one clock-held run escalate once', SETTLES_WITHIN, async () => {
   const built = judgeWorld({ ...reviewed(7), kinds: oneJudgeKind });
   built.agent.plan(7, 'reviewer', { exit: 7 });
-  const clock = { ...manualClock(Date.now()), pause: async () => {} };
+  const clock = manualClock(undefined, { onPause: async () => {} });
   const config = { ...built.handed.config, clock: { poll: 1000, triggers: { later: {
     interval: 3600000, anchor: new Date(clock.now()).toISOString(), catchUp: 'skip', job: 'report',
   } } } };

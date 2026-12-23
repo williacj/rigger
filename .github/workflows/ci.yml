@@ -317,7 +317,7 @@ env:
         }
         const projectSources = {
           ".npmrc": "2ab58d679ddb6c245446999a2ea5fb54783b9aa26c94ce663cb7db0be0a8f7f8",
-          "test/suite.sh": "6edcba941a482136a43a7fc041005ce67b3e23d6128e82d421776acfc9ff3160",
+          "test/suite.sh": "793c9649607312a65644b76b6f86d74a2d9e00187e8bb5af0d43c296626855f3",
           "test/suite-guard.cjs": "b0dc77406a515521d11ec805a30bf2e2fb6323a495d794302229fa0109309169"
         };
         for (const [path, expected] of Object.entries(projectSources)) if (await fingerprint(join(cwd, path)) !== expected) return;
