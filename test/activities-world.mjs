@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import rigger from '../rigger.config.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
-import { activities, dispatchActivities } from '../src/scheduling/activities.mjs';
+import { activities, configNames, dispatchActivities } from '../src/scheduling/activities.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { readSide } from '../src/substrate/forge/read.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
@@ -74,6 +74,9 @@ export function activitiesWorld({ stage = 'ready', labels = ['type:change'], bod
       ? factsCall({ config, reads, decide: (item, outcomes, options = {}) => nextAction(item, config.kinds, config.epicLabel, { roles: config.roles, sink, ...handed, ...options }) })
       : async () => () => answer,
     changes: (through) => columnChanges({ config, sink, send: through }),
+    names: configNames({ ...config, provisioning: { ...config.provisioning, ...handed.provisioning } }),
+    makerOf: (item) => config.kinds[kindOf(item, config.kinds, config.epicLabel).kind].maker,
+    readRecord: () => (existsSync(streamPath(join(directory, 'events'))) ? readEvents(join(directory, 'events')) : []),
     send, sink, now, readHeartbeat, answers, awaited: async () => true, pause: async () => { throw new Error('this world waits only as its test says'); }, ...given,
   });
   const dispatches = dispatchActivities({

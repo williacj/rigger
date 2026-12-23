@@ -402,7 +402,7 @@ test('`decide` reads the heartbeat settings once for each dispatch it answers, a
   assert.equal(read, 2, 'one read for each dispatch answered');
   const ready = activitiesWorld({ readHeartbeat });
   const answered = await context().env.run(ready.acts.decide, { card: CARD });
-  assert.deepEqual(answered, { action: 'dispatch', code: 'work-owed' }, 'an attempt whose workspace is still to be made dispatches nothing yet');
+  assert.deepEqual(answered, { action: 'dispatch', code: 'work-owed', round: 1, prepare: true }, 'an attempt whose workspace is still to be made dispatches nothing yet');
   assert.equal(read, 2, 'and reads nothing');
 });
 
