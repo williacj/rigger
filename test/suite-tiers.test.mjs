@@ -190,6 +190,7 @@ expectedLists.host.push('test/file-end-report-host.test.mjs');
 expectedLists.host.push('test/activities-host.test.mjs');
 expectedLists.host.push('test/dispatch-activities-host.test.mjs');
 expectedLists.host.push('test/once-host.test.mjs');
+expectedLists.host.push('test/doctor-temporal-host.test.mjs');
 expectedLists.host.push('test/run.test.mjs');
 expectedLists.host.sort();
 expectedLists.awaiting.push('test/claude-folder-live.test.mjs');

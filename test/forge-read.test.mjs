@@ -15,6 +15,7 @@ import rigger from '../rigger.config.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
+import { issueRequest } from './blockers-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { spawnSync } from 'node:child_process';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
@@ -756,6 +757,8 @@ const PRINTED_REPOSITORY = Object.fromEntries(
     ['file', 'rigger-file-at-commit-2026-10-11.json'],
     // Captured with gh 2.103.2 on 2026-10-28, for the timeline read of #794.
     ['timeline', 'rigger-issue-timeline-2026-10-28.json'],
+    // Captured with gh api graphql on 2026-12-22, for the blockers read of #1533 (#1815).
+    ['blockers', 'rigger-issue-blockers-2026-12-22.json'],
     // Captured with gh api graphql on 2026-11-10 for #1337's history read.
     ['history', 'rigger-issue-history-2026-11-10.json'],
     // Captured with gh 2.98.0 on 2026-11-09 at API version 2026-03-10, for the event-policy reads of #1336.
@@ -817,6 +820,7 @@ function repositoryForge(answers = {}) {
     if (document.includes('issues(states:')) return ok({ repository: { issues: { pageInfo: { hasNextPage: false, endCursor: 'MQ' }, nodes: [] } } });
     if (document.includes('ref(qualifiedName:')) return ok({ repository: { ref: null } });
     if (document.includes('timelineItems(')) return answer('timeline', document);
+    if (issueRequest(args)?.fields.some(({ name }) => name === 'blockedBy')) return answer('blockers', document);
     if (isHistoryRequest(args)) return answer('history', document);
     if (document.includes('issue(')) return answer('issue', document);
     if (document.includes('object(oid:')) return answer('file', document);
@@ -1267,6 +1271,7 @@ const REPOSITORY_READS = {
   readIssueTimeline: { call: (reads) => reads.readIssueTimeline(214), names: 'issue #214\'s timeline' },
   readIssueLabelChanges: { call: (reads) => reads.readIssueLabelChanges(214), names: 'issue #214\'s label changes' },
   readBranchHead: { call: (reads) => reads.readBranchHead('rigger-214'), names: 'branch rigger-214\'s head' },
+  readBlockers: { call: (reads) => reads.readBlockers(214), names: 'card #214\'s blockers' },
   readFileAt: { call: (reads) => reads.readFileAt('a'.repeat(40), 'rigger.config.mjs'), names: `rigger.config.mjs at ${'a'.repeat(40)}` },
   readPermission: { call: (reads) => reads.readPermission('rigger-bot'), names: 'rigger-bot\'s permission' },
   readLabelledIssues: { call: (reads) => reads.readLabelledIssues('rigger:status'), names: 'the open issues labelled rigger:status' },
@@ -1276,7 +1281,11 @@ const REPOSITORY_READS = {
   readEventPolicyList: { call: (reads) => reads.readEventPolicyList(), names: 'the Actions event policies' },
   readEventPolicy: { call: (reads) => reads.readEventPolicy(12504), names: 'the Actions event policy 12504' },
   readRulesets: { call: (reads) => reads.readRulesets(), names: 'the rulesets' },
+  readRulesetList: { call: (reads) => reads.readRulesetList(), names: 'the rulesets' },
+  readRuleset: { call: (reads) => reads.readRuleset(1), names: 'the ruleset 1' },
   readBranchRules: { call: (reads) => reads.readBranchRules('main'), names: 'the rules for branch main' },
+  readRulesetRules: { call: (reads) => reads.readRulesetRules('main'), names: 'the ruleset rules for branch main' },
+  readProtection: { call: (reads) => reads.readProtection('main'), names: 'the classic protection of branch main' },
 };
 
 test('the table of repository reads names every read the repository side offers', () => {
@@ -1299,7 +1308,8 @@ test('a repository read that gh answers without the repository, issue or pull re
   // gh exits 1 where GitHub resolves nothing, so this is the answer read defensively: data that
   // does not hold what was asked is never read as an empty answer.
   for (const [name, { call, names }] of Object.entries(REPOSITORY_READS)) {
-    if (name === 'readDiff') continue;
+    // Protection answered `{}` holds no required check, which is an answer, not data lacking what was asked.
+    if (name === 'readDiff' || name === 'readProtection') continue;
     const send = (command, args) => ({ status: 0, stdout: JSON.stringify(args[1] === 'graphql' ? { data: { repository: null } } : {}), stderr: '' });
     await assert.rejects(call(repositoryReads(BOARD, { send })), (error) => error.message.includes(names) || assert.fail(error.message), name);
   }
@@ -1348,6 +1358,11 @@ test('every request a full repository read issues reaches the spawn through the 
     timeline: { paged: {
       null: { repository: { issue: { timelineItems: { pageInfo: { hasNextPage: true, endCursor: 'MQ' }, nodes: [] } } } },
       MQ: { repository: { issue: { timelineItems: { pageInfo: { hasNextPage: false, endCursor: 'Mg' }, nodes: [{ __typename: 'ClosedEvent', createdAt: '2026-10-18T18:19:57Z', actor: { login: 'williacj' } }] } } } },
+    } },
+    // Two pages, so the blockers read's request for a page after the first is among those recorded.
+    blockers: { paged: {
+      null: { repository: { issue: { blockedBy: { pageInfo: { hasNextPage: true, endCursor: 'MQ' }, nodes: [] } } } },
+      MQ: { repository: { issue: { blockedBy: { pageInfo: { hasNextPage: false, endCursor: 'Mg' }, nodes: [{ number: 1540, state: 'CLOSED', stateReason: 'COMPLETED', closedAt: '2026-11-30T22:36:14Z', repository: { nameWithOwner: 'williacj/rigger' } }] } } } },
     } },
     file: { repository: { object: { oid: 'a'.repeat(40), file: { mode: 0o100644, type: 'blob', object: { text: 'x', isBinary: false, isTruncated: false, byteSize: 1 } } } } },
   };
@@ -1923,15 +1938,20 @@ test('every way each of the four reads ends without an answer, or answers null, 
 const environmentAnswer = { can_admins_bypass: false, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
 const environmentPath = 'repos/williacj/rigger/environments/release%2Fgate';
 
-test('readEnvironment answers the bypass setting and every custom deployment branch policy across pages', async () => {
-  const policies = Array.from({ length: 100 }, (_, index) => ({ name: `branch-${index}`, type: 'branch' }));
+// Each listed policy is shaped as GitHub's REST page "List deployment branch policies" documents
+// one: `id`, `node_id`, `name` and `type`. The break: a policy's id dropped, so setup-gate cannot
+// remove it (#1794).
+test('readEnvironment answers the bypass setting and every custom deployment branch policy across pages, each with its id, name and type', async () => {
+  const listed = (id, name, type) => ({ id, node_id: `MDE2OkdhdGVCcmFuY2hQb2xpY3k${id}`, name, type });
+  const policies = Array.from({ length: 100 }, (_, index) => listed(361400 + index, `branch-${index}`, 'branch'));
   const send = repositoryForge({
     [environmentPath]: JSON.stringify(environmentAnswer),
     [`${environmentPath}/deployment-branch-policies?per_page=100&page=1`]: JSON.stringify({ total_count: 101, branch_policies: policies }),
-    [`${environmentPath}/deployment-branch-policies?per_page=100&page=2`]: JSON.stringify({ total_count: 101, branch_policies: [{ name: 'extra', type: 'tag' }] }),
+    [`${environmentPath}/deployment-branch-policies?per_page=100&page=2`]: JSON.stringify({ total_count: 101, branch_policies: [listed(9, 'extra', 'tag')] }),
   });
   const held = await repositoryReads(BOARD, { send }).readEnvironment('release/gate');
-  assert.deepEqual(held, { canAdminsBypass: false, deploymentBranchPolicy: { protectedBranches: false, customBranchPolicies: true }, policies: [...policies, { name: 'extra', type: 'tag' }] });
+  const expected = [...Array.from({ length: 100 }, (_, index) => ({ id: 361400 + index, name: `branch-${index}`, type: 'branch' })), { id: 9, name: 'extra', type: 'tag' }];
+  assert.deepEqual(held, { canAdminsBypass: false, deploymentBranchPolicy: { protectedBranches: false, customBranchPolicies: true }, policies: expected });
   assert.equal(send.sent.length, 3);
 });
 
@@ -1978,10 +1998,10 @@ for (const [read, call] of [
 
 test('the environment reads cross the real fake gh executable and leave its write record empty', async () => {
   const fake = installFakeGh(temporaryDirectory('rigger-environment-gh-'), BOARD);
-  seedRepository(fake, { environments: { 'release/gate': { ...environmentAnswer, branch_policies: [{ name: 'trunk', type: 'branch' }], variables: { 'APP/ID': '12345' }, secrets: ['APP/KEY'] } } });
+  seedRepository(fake, { environments: { 'release/gate': { ...environmentAnswer, branch_policies: [{ id: 31, name: 'trunk', type: 'branch' }], variables: { 'APP/ID': '12345' }, secrets: ['APP/KEY'] } } });
   const send = (command, args) => spawnSync(fake.gh, args, { encoding: 'utf8', env: gitEnvironment() });
   const reads = repositoryReads(BOARD, { send });
-  assert.deepEqual((await reads.readEnvironment('release/gate')).policies, [{ name: 'trunk', type: 'branch' }]);
+  assert.deepEqual((await reads.readEnvironment('release/gate')).policies, [{ id: 31, name: 'trunk', type: 'branch' }]);
   assert.equal(await reads.readEnvironmentVariable('release/gate', 'APP/ID'), '12345');
   assert.equal(await reads.readEnvironmentSecret('release/gate', 'APP/KEY'), true);
   assert.deepEqual((await fake.model()).writes(), []);
