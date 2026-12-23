@@ -21,18 +21,7 @@ import { CONSUMER } from './in-process-entry.mjs';
 
 /** The repository the fixture config `CONSUMER` names. */
 const REPO_OF_CONSUMER = CONSUMER.repo;
-import { ABSENT, REFUSED_ROWS, headOf, importing, namedObjects, outsideImports, pinning, stored, writing } from './config-pin-rows.mjs';
-
-/**
- * What `consumerConfig` is handed in place of L0's process adapter: it runs the real git it is asked
- * for and answers as `asked` in `src/cli/doctor.mjs` documents, `{ status, timedOut, stdout, stderr }`
- * with the output as text. The deterministic tier admits git, and not L0's timer.
- */
-const ask = async (command, args) => {
-  assert.equal(command, 'git');
-  const ran = spawnSync(command, args, { encoding: 'utf8', env: gitEnvironment() });
-  return { status: ran.status, timedOut: false, stdout: ran.stdout, stderr: ran.stderr };
-};
+import { ABSENT, REFUSED_ROWS, ask, headOf, importing, namedObjects, outsideImports, pinning, stored, writing } from './config-pin-rows.mjs';
 
 /** A recorder standing in for the L0 emitter a verb hands on; no kill reaches it here. */
 const emitter = { emit() {} };

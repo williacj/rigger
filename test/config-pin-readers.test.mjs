@@ -6,13 +6,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { liveHeartbeat } from '../src/config/live.mjs';
 import { PIN } from '../src/config/pin.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { CONFIG } from '../src/cli/init.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { answer, forge, ghCalls, run, world as sweepWorld } from './coordinator-fixtures.mjs';
@@ -495,4 +497,29 @@ test('the sweep refuses a pin naming a commit of a partial clone whose config it
   const before = stored(clone);
 
   assertRefusedFirst(sweeping(SWEEP, { RIGGER_CONFIG: join(clone, CONFIG) }), new RegExp(`names the commit ${objects.commit}, whose \`rigger\\.config\\.mjs\` cannot be read`), clone, before, 'partial clone');
+});
+
+// D29 reason: wiring. Ordinary counterpart: each read takes the heartbeat values from the config at the commit the checkout's pin names as it is then, and keeps the last valid pair where the pin's is refused
+// proves R-CONFIG-1, R-CONFIG-5, R-CONFIG-12, R-STATE-12
+test('the heartbeat re-read reads a pinned config through L0, which records a process its git left, and rejects where the sink refuses that record', async (t) => {
+  const paired = (heartbeat) => ({ ...CONSUMER, temporal: { address: '127.0.0.1:7233', namespace: 'widgets', tls: false, heartbeat } });
+  const pinned = { timeout: 30_000, interval: 2_000 };
+  const started = paired({ timeout: 20_000, interval: 5_000 });
+  const target = planCheckout({ first: `export default ${JSON.stringify(paired(pinned))};\n`, live: `export default ${JSON.stringify(started)};\n`, pinned: true });
+  // A git that leaves a process in its group holding none of its pipes, then answers as the real one.
+  const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const directory = temporaryDirectory('rigger-pin-git-');
+  const path = process.env.PATH;
+  t.after(() => { process.env.PATH = path; });
+  writeFileSync(join(directory, 'git'), `#!/bin/sh\n/usr/bin/tail -f /dev/null </dev/null >/dev/null 2>&1 &\nexec '${real}' "$@"\n`);
+  chmodSync(join(directory, 'git'), 0o755);
+  process.env.PATH = `${directory}${delimiter}${path}`;
+
+  const recorded = [];
+  const live = liveHeartbeat({ target, started, emitter: { emit: (event, fields) => recorded.push({ event, name: fields.name }) } });
+  assert.deepEqual(await live.read(), pinned, live.refusals().join('; '));
+  assert.ok(recorded.some(({ event, name }) => event === 'survivor.killed' && name === 'tail'), JSON.stringify(recorded));
+
+  const refusing = liveHeartbeat({ target, started, emitter: { emit: () => { throw new Error('the sink is closed'); } } });
+  await assert.rejects(refusing.read(), { code: EVENT_REFUSED });
 });

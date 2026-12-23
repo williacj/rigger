@@ -8,7 +8,11 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { liveHeartbeat } from '../src/config/live.mjs';
+import { PIN } from '../src/config/pin.mjs';
+import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import rigger from '../rigger.config.mjs';
+import { ABSENT, ask, headOf, pinning } from './config-pin-rows.mjs';
+import { gitIn, repositoryIn } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** A `temporal` key that gives every required key, local and without TLS. */
@@ -47,4 +51,71 @@ test('each read takes the heartbeat values from the config file as it is then, w
   save(target, { timeout: 15_000 });
   assert.deepEqual(await live.read(), { timeout: 15_000, interval: 12_000 }, 'a valid change after a refusal is read');
   assert.deepEqual(live.refusals(), [], 'and nothing is refused');
+});
+
+/** The pair the start read, and the pairs committed at C1 and C2, every one apart from the others and from the working copy's. */
+const STARTED = { timeout: 20_000, interval: 5_000 };
+const FIRST = { timeout: 30_000, interval: 2_000 };
+const SECOND = { timeout: 25_000, interval: 4_000 };
+
+/** A checkout whose commits C1 and C2 hold configs giving `FIRST` and `SECOND`, whose default branch pins C2, whose branch pins C1, and whose working copy gives a third pair. */
+function pinnedCheckout() {
+  const target = repositoryIn('rigger-live-pin-');
+  const commit = (path) => {
+    gitIn(target, 'add', path);
+    gitIn(target, 'commit', '-qm', `change ${path}`);
+    return headOf(target);
+  };
+  save(target, FIRST);
+  const first = commit('rigger.config.mjs');
+  save(target, SECOND);
+  const second = commit('rigger.config.mjs');
+  writeFileSync(join(target, PIN), pinning(second));
+  commit(PIN);
+  gitIn(target, 'switch', '--quiet', '-c', 'work');
+  writeFileSync(join(target, PIN), pinning(first));
+  save(target, { timeout: 45_000, interval: 6_000 });
+  return { target, second };
+}
+
+// proves R-CONFIG-1, R-CONFIG-3, R-CONFIG-5, R-CONFIG-12
+test('each read takes the heartbeat values from the config at the commit the checkout\'s pin names as it is then, and keeps the last valid pair where the pin\'s is refused', async () => {
+  const { target, second } = pinnedCheckout();
+  const emitter = { emit() {} };
+  const handed = [];
+  const live = liveHeartbeat({
+    target, started: { ...rigger, temporal: { ...LOCAL, heartbeat: STARTED } }, emitter,
+    ask: (command, args, options) => {
+      handed.push(options.emitter);
+      return ask(command, args);
+    },
+  });
+  assert.deepEqual(await live.read(), FIRST, `the commit the checkout pins: ${live.refusals().join('; ')}`);
+  assert.deepEqual(live.refusals(), []);
+  assert.ok(handed.length > 0 && handed.every((given) => given === emitter), 'git is asked with the emitter the caller handed');
+  writeFileSync(join(target, PIN), pinning(second));
+  assert.deepEqual(await live.read(), SECOND, 'a pin moved since is read');
+  writeFileSync(join(target, PIN), pinning(ABSENT));
+  assert.deepEqual(await live.read(), SECOND, 'a pin that cannot be read keeps the last valid pair');
+  assert.ok(live.refusals().length === 1 && live.refusals()[0].includes(ABSENT), `one refusal, naming the commit: ${live.refusals().join('; ')}`);
+  writeFileSync(join(target, PIN), pinning(second));
+  assert.deepEqual(await live.read(), SECOND);
+  assert.deepEqual(live.refusals(), [], 'a valid pin after a refusal is read');
+});
+
+// proves R-STATE-12
+test('a read whose git left a process the event sink refused to record rejects with that refusal, and the next read is made', async () => {
+  const { target } = pinnedCheckout();
+  const refusal = Object.assign(new Error('the event sink refused 1 event'), { code: EVENT_REFUSED });
+  let refusing = true;
+  const live = liveHeartbeat({
+    target, started: { ...rigger, temporal: { ...LOCAL, heartbeat: STARTED } }, emitter: { emit() {} },
+    ask: async (command, args) => {
+      if (refusing) throw refusal;
+      return ask(command, args);
+    },
+  });
+  await assert.rejects(live.read(), refusal);
+  refusing = false;
+  assert.deepEqual(await live.read(), FIRST);
 });

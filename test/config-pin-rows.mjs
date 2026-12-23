@@ -1,13 +1,28 @@
 // ABOUTME: What the config-pin tests share: a pin's text, a repository's head and what git holds in it,
 // the objects a pin can name, each refusing row of card #1586's "Pin states" table with the pin that
-// causes it and the reason every reader names, and a config importing a module of the working tree.
+// causes it and the reason every reader names, a config importing a module of the working tree, and
+// the git a deterministic test hands a reader in place of L0's.
 
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { gitIn } from './git-repository.mjs';
+
+/**
+ * What `consumerConfig` is handed in place of L0's process adapter: it runs the real git it is asked
+ * for and answers as `asked` in `src/cli/doctor.mjs` documents, `{ status, timedOut, stdout, stderr }`
+ * with the output as text. The deterministic tier admits git, and not L0's timer.
+ */
+export const ask = async (command, args) => {
+  assert.equal(command, 'git');
+  const ran = spawnSync(command, args, { encoding: 'utf8', env: gitEnvironment() });
+  return { status: ran.status, timedOut: false, stdout: ran.stdout, stderr: ran.stderr };
+};
 
 /** The text of a pin naming `commit`. */
 export const pinning = (commit) => JSON.stringify({ config: commit });

@@ -3,7 +3,8 @@
 
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 
-import { consumerConfig } from '../cli/doctor.mjs';
+import { asked, consumerConfig } from '../cli/doctor.mjs';
+import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { heartbeatOf, validate } from './validate.mjs';
 
 /**
@@ -15,13 +16,17 @@ import { heartbeatOf, validate } from './validate.mjs';
  * or it cannot be read, the read is refused whole and answers the last pair it accepted, the
  * start's at first; `refusals()`
  * answers why the last read was refused, and nothing where it was not. #1602 records a refusal.
+ *
+ * The git a config pin's read asks for runs in this thread, through L0 with `emitter`, so L0 holds
+ * and records its processes with every other the process started. Where the sink refuses such a
+ * record, `read()` rejects with that refusal: it is no refused read. `ask` stands in for L0 in tests.
  */
-export function liveHeartbeat({ target, started }) {
+export function liveHeartbeat({ target, started, emitter, ask = asked }) {
   let last = heartbeatOf(started);
   let refused = [];
   return {
     read: async () => {
-      const { pair, refusals } = await readInThread(target, started);
+      const { pair, refusals } = await readInThread({ target, started }, (command, args, timeout) => ask(command, args, { emitter, timeout }));
       refused = refusals;
       if (refused.length === 0) last = pair;
       return last;
@@ -36,7 +41,7 @@ export function liveHeartbeat({ target, started }) {
  * default export, is refused as the start's validation refuses it, never read as a heartbeat removed.
  */
 async function judged(target, started) {
-  const { config, problem } = await consumerConfig(target);
+  const { config, problem } = await consumerConfig(target, { ask: askParent });
   if (problem !== undefined) return { refusals: [problem] };
   if (config === null || typeof config !== 'object' || Array.isArray(config)) return { refusals: validate(config) };
   const inEffect = { ...started, temporal: { ...started.temporal } };
@@ -45,14 +50,33 @@ async function judged(target, started) {
   return { pair: heartbeatOf(inEffect), refusals: validate(inEffect) };
 }
 
-/** What `judged` answers for `target` beside `started`, read in a worker thread that ends once it has answered. */
-function readInThread(target, started) {
-  return new Promise((resolve) => {
-    const thread = new Worker(new URL(import.meta.url), { workerData: { target, started } });
-    thread.once('message', resolve);
+/** Has the parent thread run `command`, one at a time, and settles as the parent's `ask` did. */
+function askParent(command, args, { timeout }) {
+  return new Promise((resolve, reject) => {
+    parentPort.once('message', ({ said, failure }) => (failure ? reject(Object.assign(new Error(failure.message), { code: failure.code })) : resolve(said)));
+    parentPort.postMessage({ command, args, timeout });
+  });
+}
+
+/**
+ * What `judged` answers for `asking`'s `target` beside its `started`, read in a worker thread that
+ * ends once it has answered. Each command the thread asks for is run here by `run`.
+ */
+function readInThread(asking, run) {
+  return new Promise((resolve, reject) => {
+    const thread = new Worker(new URL(import.meta.url), { workerData: asking });
+    thread.on('message', async ({ answer, command, args, timeout }) => {
+      if (answer) return resolve(answer);
+      try {
+        thread.postMessage({ said: await run(command, args, timeout) });
+      } catch (failure) {
+        if (failure.code === EVENT_REFUSED) reject(failure);
+        thread.postMessage({ failure: { message: failure.message, code: failure.code } });
+      }
+    });
     thread.once('error', (failure) => resolve({ refusals: [`the config could not be read again: ${failure?.message ?? failure}`] }));
     thread.once('exit', () => resolve({ refusals: ['the config could not be read again: its thread ended without an answer'] }));
   });
 }
 
-if (!isMainThread && workerData?.target !== undefined) parentPort.postMessage(await judged(workerData.target, workerData.started));
+if (!isMainThread && workerData?.target !== undefined) parentPort.postMessage({ answer: await judged(workerData.target, workerData.started) });
