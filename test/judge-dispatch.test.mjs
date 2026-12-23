@@ -926,6 +926,19 @@ test('1663 row A: a refused escalation comment is escalated again by the next in
     assert.equal(next, undefined, next?.message);
     await escalatedAgain(built, escalation, { before: 1, dispatches: 2 });
   });
+  await t.test('one judge whose role holds a space failing twice', async () => {
+    const built = escalatable({ kinds: panelOf(['peer reviewer']), roles: { ...config.roles, 'peer reviewer': config.roles.reviewer } });
+    const { validate } = await import('../src/config/validate.mjs');
+    assert.deepEqual(validate(built.handed.config), [], 'the config admits the role');
+    // The stand-in acts by the role's agent file, the reviewer's.
+    const { escalation, failure } = await escalatedOnce(built);
+    assert.match(escalation.reason, /^Judge peer reviewer failed twice/);
+    await commentRefused(built, failure);
+    built.agent.plan(7, 'reviewer', { exit: 7 });
+    const next = await pulled(built, { l2: changesWith(built, built.repository) });
+    assert.equal(next, undefined, next?.message);
+    await escalatedAgain(built, escalation, { before: 1, dispatches: 2 });
+  });
   await t.test('two judges of a panel each failing twice, their reasons joined in one escalation', async () => {
     const built = escalatable({ kinds: panelOf(['reviewer', 'architect']) });
     for (const role of ['reviewer', 'architect']) built.agent.plan(7, role, { exit: 7 });
@@ -1067,6 +1080,7 @@ test('1663 row I: a refused escalation of another kind between two judge failure
   const others = {
     'raised by a maker': { category: 'ambiguous', raiser: 'maker', destination: 'owner', reason: 'A question for the owner.' },
     'at the round cap': { category: 'ambiguous', raiser: 'loop', destination: 'owner', pull: 1007, head: HEAD, reason: '3 of 3 rounds spent.\nreviewer (needs revision): print it; unmet item 1: The verb prints its help.' },
+    'on checks the forge refused': { category: 'ambiguous', raiser: 'loop', destination: 'owner', pull: 1007, head: HEAD, reason: 'Check build failed.' },
   };
   for (const [name, other] of Object.entries(others)) await t.test(name, async () => {
     const built = escalatable();
@@ -1080,6 +1094,27 @@ test('1663 row I: a refused escalation of another kind between two judge failure
     assert.equal(rolesDispatched(built, 7).length, 2, 'the judge was dispatched');
     assert.equal(recorded(built, 'L2', 'judge.failed').length, 2);
     assert.equal(escalationsOf(built).length, 1, 'the second failure escalated nothing');
+  });
+  await t.test('raised by a maker quoting an earlier judge-failure escalation\'s reason', async () => {
+    const built = escalatable();
+    // A completed judge-failure escalation the owner answered, then one fresh failure.
+    const { escalation, failure } = await escalatedOnce(built, { l2: changesWith(built, built.repository) });
+    assert.equal(failure, undefined, failure?.message);
+    const [card] = await built.fake.operations.readItems();
+    built.fake.setIssueLabels(config.repo, 7, ['type:change']);
+    await built.fake.operations.moveItem(card.id, COLUMNS.review);
+    built.agent.plan(7, 'reviewer', { exit: 7 });
+    assert.equal(await pulled(built, { l2: changesWith(built, built.repository) }), undefined);
+    assert.equal(recorded(built, 'L2', 'judge.failed').length, 3);
+    // The maker's escalation quotes the judge failure's reason verbatim, and its comment is refused.
+    const [back] = await built.fake.operations.readItems();
+    const quoting = { category: 'ambiguous', raiser: 'maker', destination: 'owner', reason: escalation.reason };
+    await assert.rejects(changesWith(built, refusingWrites()).escalated(back, quoting), /refuses postIssueComment/);
+    const next = await pulled(built, { l2: changesWith(built, built.repository) });
+    assert.equal(next, undefined, next?.message);
+    assert.deepEqual(escalationsOf(built).map(({ raiser }) => raiser), ['loop', 'maker'], 'the maker\'s escalation is not retried as the judge failure');
+    assert.equal(rolesDispatched(built, 7).length, 4, 'the judge was dispatched');
+    assert.equal(recorded(built, 'L2', 'judge.failed').length, 4, 'its failure after the maker\'s escalation escalated nothing');
   });
 });
 

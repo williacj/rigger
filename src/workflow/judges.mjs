@@ -108,29 +108,26 @@ function record(sink, card, name, fields, what, dispatch) {
 }
 
 /**
- * The role, head and acceptance digest each line of a judge-failure escalation's reason names, as
- * `settledJudge` writes it (`R-LOOP-26`); a panel joins its judges' reasons a line each.
- */
-const FAILED_TWICE = /^Judge (\S+) failed twice at head (\S+), acceptance (\S+): dispatches \S+ and \S+\.$/gm;
-
-/**
  * L2's answer for a Review card whose newest recorded escalation is a judge-failure escalation
  * (`R-LOOP-26`) the board does not show finished: `events`, the card's events in the record, hold
  * no `transition` with cause `escalated` after that `review.escalate`. Its comment or its move was
  * refused, or the engine stopped between them, so the card is escalated again with the same
  * category and reason (`R-ESCALATE-9`, its row "the comment"), before any judge or merge. An
- * escalation is a judge-failure one where a line of its reason is one `settledJudge` writes, and
- * the record holds two failures of that judge at that head and acceptance before it. Any other card
- * is answered undefined.
+ * escalation is a judge-failure one where the loop raised it and a line of its reason opens as
+ * `settledJudge` writes it for a recorded `judge.failed` event's role, head and digest, the record
+ * holding two such failures before it; a panel joins its judges' reasons a line each. Any other
+ * card is answered undefined.
  */
 export function unfinishedEscalation(card, events) {
   const at = events.findLastIndex((event) => event.layer === 'L2' && event.event === 'review.escalate');
   if (at < 0) return undefined;
   const escalation = events[at];
   if (events.slice(at + 1).some((event) => event.layer === 'L2' && event.event === 'transition' && event.cause === 'escalated')) return undefined;
-  const failedTwice = ([, role, head, digest]) => events.slice(0, at)
-    .filter((event) => event.layer === 'L2' && event.event === 'judge.failed' && event.role === role && event.head === head && event.digest === digest).length >= 2;
-  if (![...String(escalation.reason ?? '').matchAll(FAILED_TWICE)].some(failedTwice)) return undefined;
+  if (escalation.raiser !== 'loop') return undefined;
+  const failures = events.slice(0, at).filter((event) => event.layer === 'L2' && event.event === 'judge.failed');
+  const failedTwice = (line) => failures.some(({ role, head, digest }) => line.startsWith(`Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches `)
+    && failures.filter((each) => each.role === role && each.head === head && each.digest === digest).length >= 2);
+  if (!String(escalation.reason ?? '').split('\n').some(failedTwice)) return undefined;
   const { category, raiser, reason } = escalation;
   return coded('judge-failed-twice', { action: 'escalate', category, raiser, pull: escalation.pull, head: escalation.head, reason },
     `card #${card.number}'s escalation in category ${category} was recorded, and the board shows it unfinished, so it is escalated again: ${reason}`);
