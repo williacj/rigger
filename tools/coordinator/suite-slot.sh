@@ -119,10 +119,12 @@ TOKEN="$$.$(date +%s).$RANDOM"; CHILD=; SLEEPER=; START=; RECLAIMING=; PRE=; TIC
 release() {
   local rec pg
   [ -n "$SLEEPER" ] && kill "$SLEEPER" 2>/dev/null
-  # A dead launcher proves nothing about its group. Leave a live group's
-  # record for the next waiter to reclaim through dead().
+  # Only a confirmed command exit lets an unsignalled wrapper release a
+  # live group. A launcher crash can have the same status as the command.
   if rec=$(cat "$LOCK" 2>/dev/null) && [ "$(field token "$rec")" = "$TOKEN" ] && pg=$(field pgid "$rec"); then
-    if [ -z "$pg" ] || gone "-$pg"; then rm -f "$LOCK"; fi
+    if [ -z "$pg" ] || gone "-$pg" || [ "${rec##*$'\n'}" = "command_exit=$ST" ]; then
+      rm -f "$LOCK"
+    fi
   fi
   [ -n "$RECLAIMING" ] && rmdir "$RECLAIM" 2>/dev/null
   rm -f "$CAND" "$DIR/.pg.$$" ${TICKET:+"$TICKET"}
@@ -137,6 +139,7 @@ finish() {
 }
 on_signal() { # on_signal <name> <number>
   trap '' INT TERM HUP
+  ST=
   [ -z "$CHILD" ] && [ -n "$START" ] && [ "$!" != "$PRE" ] && CHILD=$!
   if [ -n "$CHILD" ]; then
     kill -"$1" "$CHILD" 2>/dev/null
@@ -254,7 +257,11 @@ perl -MPOSIX=WNOHANG -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
     my $due = clock_gettime(CLOCK_MONOTONIC) >= $began + $limit;
     if (!defined($status) && waitpid($pid, WNOHANG) == $pid) {
       $status = ($? & 127) ? 128 + ($? & 127) : $? >> 8;
-      exit $status unless $grace || $forwarded;
+      unless ($grace || $signal) {
+        my $exit = "command_exit=$status\n";
+        syswrite($file, $exit) == length($exit) or exit 71;
+        exit $status;
+      }
     }
     # Only ESRCH establishes that the entire group is gone.
     if (defined($status) && !kill(0, -$pid) && $!{ESRCH}) {

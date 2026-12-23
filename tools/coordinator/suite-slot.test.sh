@@ -535,6 +535,36 @@ check "start records the default" grep -Eq 'event=start label=standard .*limit=3
 check "the ceiling is accepted" [ $? = 0 ]
 check "start records the ceiling" grep -Eq 'event=start label=ceiling .*limit=18000( |$)' "$LOG"
 
+# A leader can return even the status of a killed launcher. In either case
+# its ordinary exit must let the next command run alongside the leftover.
+for code in 0 137; do
+  setup "leftover-$code"
+  SUITE_SLOT_LOAD_CMD='echo 1'; SUITE_SLOT_POLL=0.2
+  "$SLOT" --limit 3 first -- perl -MPOSIX=pause -e '
+    my $leader = $$;
+    my $child = fork() // die;
+    exit $ARGV[1] if $child;
+    alarm 25;
+    die unless getpgrp() == $leader;
+    open my $f, ">", "$ARGV[0]/leftover" or die;
+    print $f "$$\n"; close $f;
+    pause();
+  ' "$T" "$code" </dev/null >/dev/null 2>&1
+  check "early exit $code returned" [ $? = "$code" ]
+  check "early exit $code released the lock" [ ! -e "$SUITE_SLOT_DIR/lock" ]
+  if wait_for 5 test -s "$T/leftover"; then
+    read -r leftover < "$T/leftover"
+    start_waiter
+    check "waiter ran before cleanup after exit $code" wait_for 8 test -e "$T/ran"
+    check "leftover still alive after exit $code" alive "$leftover"
+    kill -TERM "$leftover" 2>/dev/null
+    check "leftover stopped after exit $code" wait_for 5 dead "$leftover"
+    reap "$PW"; check "waiter succeeded after exit $code" [ $? = 0 ]
+  else
+    bad "no live same-group leftover after exit $code"
+  fi
+done
+
 # The real deadline starts after the load gate. Even a nested call with a longer
 # limit must receive TERM, and its handler returning success must not mask expiry.
 setup load-limit
