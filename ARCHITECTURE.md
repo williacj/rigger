@@ -4403,14 +4403,14 @@ CLI and config row.
 | Budget | Production lines |
 |---|---|
 | L0 | 3,960 |
-| L1 | 1,430 |
-| L2 | 1,800 |
+| L1 | 1,620 |
+| L2 | 2,130 |
 | The gate | 50 |
-| L3 | 2,000 |
+| L3 | 2,480 |
 | L5 | 550 |
-| L6 | 110 |
-| CLI and config | 2,830 |
-| **Package** | **12,730** |
+| L6 | 60 |
+| CLI and config | 3,130 |
+| **Package** | **13,980** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -4420,6 +4420,16 @@ moves are judgments, and that move left the package total unchanged.
 row and L5's each give 50 they do not spend, and the package total rises by 730. The sizes are
 judgments. Their premise is the estimate in card 1763's journal entry, beside the lines measured there.
 L0's and L3's rows keep what the re-platform moved to them, since its cards are still landing.
+
+The work in flight raises L1's row by 190, L2's by 330, L3's by 480 and the CLI and config row by 300.
+L6's row gives 50 it does not spend, and the package total rises by 1,250. The sizes are judgments.
+Their premise is the table in card 1921's journal entry: the lines measured on `main` and in the open
+pull requests, and an estimate for each other card it names, up to the card workflow (#1600). Work that
+table does not name is outside the premise.
+
+#1602 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
+L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
+adds there, as `npm run budget:package` counts them.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.
