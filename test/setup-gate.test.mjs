@@ -118,10 +118,11 @@ const conversion = ({ id, slug, login, type, pem }, status = 201) => ({
  * documentation lists for that request: a code is spent or superseded once a later confirmation is
  * issued. Each App created is in `apps`. Its slug holds no account's login, so a test can look for the
  * owner apart from the App. `opener` answers the opener's call. `times` holds the time on `clock` each
- * line was said at.
+ * line was said at, and `answered` each forge request the sides sent, with its standard input and the
+ * exit status it was answered with.
  */
 function standIn({ send, statePath, clock }) {
-  const stand = { log: [], said: [], times: [], apps: [], manifests: [], pages: [], codes: 0, pending: 0, overlaps: [], opened: [], waiting: [], actions: [], issued: [], converted: [] };
+  const stand = { log: [], said: [], times: [], answered: [], apps: [], manifests: [], pages: [], codes: 0, pending: 0, overlaps: [], opened: [], waiting: [], actions: [], issued: [], converted: [] };
   /** Settles once the opener has been called `count` times in all. */
   stand.untilOpened = (count = 1) => new Promise((resolve) => {
     const check = () => (stand.opened.length >= count ? resolve() : stand.waiting.push(check));
@@ -133,7 +134,11 @@ function standIn({ send, statePath, clock }) {
     stand.pending += 1;
     try { return await call(); } finally { stand.pending -= 1; }
   };
-  const logged = (command, args, options) => counted(`forge ${spelled({ args })}`, () => send(command, args, options));
+  const logged = (command, args, options) => counted(`forge ${spelled({ args })}`, async () => {
+    const answer = await send(command, args, options);
+    stand.answered.push({ args, input: options?.input, status: answer.status });
+    return answer;
+  });
   stand.create = () => {
     // The account whose page the form last posted to; with no form posted, the repository's owner.
     const action = stand.actions.at(-1);
@@ -2096,12 +2101,11 @@ function namedBeforeWrites(world, app) {
   return named >= 0 && (firstWrite < 0 || named < firstWrite);
 }
 
-/** What `gate` holds of the two credentials, by name and value, the secret by the value last sent for it. */
+/** What `gate` holds of the two credentials, by name and value, the secret by the value of the last write of it the forge accepted. */
 function credentialsHeld(world) {
   const gate = world.forge().environments.gate;
   const secret = gate?.secrets?.includes('GATE_APP_PRIVATE_KEY') ?? false;
-  // A write the forge answered is the last one sent before the run's next request; a fault at a write itself never reached it.
-  const landed = world.requests.filter((request, at) => request.args[0] === 'secret' && at < world.requests.length - 1);
+  const landed = world.run.stand.answered.filter(({ args, status }) => args[0] === 'secret' && status === 0);
   return { id: gate?.variables?.GATE_APP_ID, secret, sent: secret ? landed.at(-1)?.input : undefined };
 }
 
