@@ -1,6 +1,7 @@
 // ABOUTME: The gate check the forge's required check runs: it reads through L0's read side alone,
 // with the job's read-only token, and hands L2's gate rule what it read. It never posts; the
-// workflow posts on the head SHA it prints, with a state taken from its exit status alone.
+// workflow posts on the head SHA it prints, and posts success only where this exited 0, printed the
+// line `admitted` and printed no line beginning `refused: `.
 
 // It is run as one of three modes, each named by its first argument:
 // - `card`: the card the event concerns, printed as `card=<number>` for the first job's output;

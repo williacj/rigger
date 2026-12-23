@@ -1,7 +1,8 @@
 // ABOUTME: L0's Temporal adapter, the one module that reaches the Temporal Service: what the
 // `temporal` key's API key and TLS files hold at a start, the client's and the worker's connection,
 // a worker with the identity it polls under and its heartbeat throttle, whether the Service still
-// awaits an activity, and whether a worker's connection reaches the Service.
+// awaits an activity, whether a worker's connection reaches the Service, and the Namespace's
+// description and search attributes `doctor` reads.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -103,6 +104,21 @@ export async function namespaceDescription(connection, namespace) {
   return { name, id };
 }
 
+/**
+ * The names of the search attributes the Namespace registers beyond the Service's own, read
+ * through `connection`. The Service's answer enters Rigger here, so nothing else of it is handed on.
+ */
+export async function customSearchAttributes(connection, namespace) {
+  const answer = await connection.operatorService.listSearchAttributes({ namespace });
+  return Object.keys(answer?.customAttributes ?? {});
+}
+
+/** The gRPC statuses the Service's refusals carry that a caller tells apart, by code, named as gRPC names them. */
+const STATUSES = { 4: 'DEADLINE_EXCEEDED', 5: 'NOT_FOUND', 7: 'PERMISSION_DENIED', 12: 'UNIMPLEMENTED', 14: 'UNAVAILABLE', 16: 'UNAUTHENTICATED' };
+
+/** The name of the gRPC status a failure from the Service carries, or undefined where it carries none of `STATUSES`. */
+export const statusOf = (failure) => STATUSES[failure?.code];
+
 /** Rigger's package version, as its manifest states it. */
 const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../package.json'), 'utf8'));
 
@@ -129,6 +145,9 @@ const DESCRIBE_TIMEOUT = 5_000;
 /** The gRPC statuses of a call the Service never answered (DEADLINE_EXCEEDED, UNAVAILABLE), and of a run it holds no more (NOT_FOUND). */
 const UNANSWERED = [4, 14];
 const NOT_FOUND = 5;
+
+/** The names of the gRPC statuses of a call the Service never answered, as `statusOf` names them. */
+export const UNANSWERED_STATUSES = UNANSWERED.map((code) => STATUSES[code]);
 
 /** The Service's status of a run that has not closed, WORKFLOW_EXECUTION_STATUS_RUNNING. */
 const RUNNING = 1;

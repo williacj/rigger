@@ -228,7 +228,7 @@ the ordinary test suite; engine installation and supported engine hosts are sepa
 
 ```bash
 npx @williacj/rigger init          # write the core by default: a starter config with one example kind of work, its maker and judge, the agent settings, the hooks and the gate workflow; `init --starter engineering` adds the engineering roles and skills, with a config declaring them in place of the example
-npx @williacj/rigger doctor        # check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
+npx @williacj/rigger doctor        # check Node, gh version, gh auth, agent CLI auth, config, Temporal Service, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
 npx @williacj/rigger setup-board   # create the board columns, fields, and labels
 npx @williacj/rigger setup-gate <app-id> <key-file>  # write the gate's environment, variable, secret and ruleset, and a public repository's event policy
 npx @williacj/rigger plan          # show what the next run would pull, and what it refuses, though no sign that would stop that run
@@ -325,7 +325,8 @@ The `temporal` key says which Temporal Service Rigger connects to, and how:
 - `apiKeyEnv`, optional: the environment variable holding an API key. Rigger refuses it while `tls`
   is `false`.
 
-A change to any of these takes effect at the next start of `rigger run`.
+A change to any of these takes effect at the next start of `rigger run`. `rigger doctor` reports
+whether it reaches the Service and the Namespace, and whether `RiggerStep` is registered.
 
 Almost every feature is optional. A project with a dozen roles and binding decision documents runs
 the full set. A project with one command that checks its work runs the minimum, and an absent

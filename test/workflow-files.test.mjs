@@ -15,6 +15,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { GATE_CONTEXT } from '../src/workflow/gate.mjs';
+import { acceptanceDigest, composeMarker } from '../src/workflow/marker.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import rigger from '../rigger.config.mjs';
@@ -1679,6 +1680,168 @@ test('given the diff read fails, or the forge refuses the diff as too large, the
     assert.ok([...posted.description].length <= 140);
     assert.match(check.stdout, named);
   }
+});
+
+/** The judges the config below names for card 7, each with the provider its marker must name. */
+const JUDGES = [{ role: 'reviewer', provider: 'codex' }, { role: 'architect', provider: 'codex' }];
+
+/**
+ * How a config's own code ends or alters the check that loads it: the statements each one runs,
+ * given `reached`, a statement that writes a file showing the config got there.
+ */
+const ENDINGS = {
+  'exits 0 while it loads': (reached) => `${reached} process.exit(0);`,
+  'exits 0 from a zero-delay timer': (reached) => `setTimeout(() => { ${reached} process.exit(0); }, 0);`,
+  'exits 0 in a beforeExit listener': (reached) => `process.on('beforeExit', () => { ${reached} process.exit(0); });`,
+  'sets the exit code to 0 in an exit listener': (reached) => `process.on('exit', () => { ${reached} process.exitCode = 0; });`,
+  'never settles': (reached) => `${reached} await new Promise(() => {});`,
+  'throws while it loads': (reached) => `${reached} throw new Error('the config threw');`,
+  'exits 1 while it loads': (reached) => `${reached} process.exit(1);`,
+  'ends itself by SIGTERM': (reached) => `${reached} process.kill(process.pid, 'SIGTERM');`,
+  'is ordinary': () => '',
+};
+
+/**
+ * `selfHostingForge` with a pull request changing `.githooks/pre-commit`, whose default branch's
+ * config runs the statements `ending` names, and which holds a sound marker from each of `judges`.
+ * `reached` is the file the config writes as it gets to that ending.
+ */
+function forgeWithEnding(ending, judges) {
+  const forge = selfHostingForge({});
+  const reached = join(temporaryDirectory('rigger-workflow-reached-'), 'reached');
+  const config = structuredClone(rigger);
+  config.kinds.change.judges = JUDGES;
+  writeFileSync(join(forge.origin, 'rigger.config.mjs'), [
+    "import { writeFileSync } from 'node:fs';",
+    ENDINGS[ending](`writeFileSync(${JSON.stringify(reached)}, 'reached');`),
+    `export default ${JSON.stringify(config)};\n`,
+  ].join('\n'));
+  gitIn(forge.origin, 'commit', '-qam', 'the config');
+  const body = '## Acceptance\n\n- The verb prints its help.\n';
+  const comments = judges.map(({ role, provider }) => ({
+    body: composeMarker({ card: 7, pull: 12, head: forge.head, digest: acceptanceDigest(body), role, provider, verdict: 'sound', items: ['met'], coverage: 'covered' }, `Ruled, by ${role}`),
+    createdAt: '2026-12-23T10:00:00Z',
+    author: { login: 'williacj' },
+  }));
+  seedRepository(forge.fake, {
+    repo: 'williacj/rigger',
+    issues: [{ number: 7, title: 'Card seven', body, labels: ['type:change'] }],
+    pullRequests: [{ number: 12, head: 'rigger-7', sha: forge.head, base: 'main', diff: HOOK_DIFF, comments }],
+  });
+  return { ...forge, reached };
+}
+
+/**
+ * Runs this repository's gate workflow's own check step on pull request 12, with the gate check
+ * already in place under `runner`'s temporary directory and `env` beside, then its post step.
+ */
+function liveGateAndPost(runner, env = {}) {
+  const job = posting(live);
+  const check = runStep(stepNamed(job, 'Run the gate check on each pull request'), { PULLS: '12', ...env }, {}, runner);
+  const post = check.status === 0
+    ? runStep(stepNamed(job, 'Post rigger/gate on each head the check read'), { CONTEXT: GATE_CONTEXT, TOKEN: 'minted', GITHUB_REPOSITORY: env.GITHUB_REPOSITORY ?? 'acme/widgets' }, { curl: curlRecording(runner) }, runner)
+    : null;
+  return { check, post, posts: postsOf(runner) };
+}
+
+/** `liveGateAndPost` running the gate check of the Rigger package at `tree`, linked where the workflow installs it. */
+function gateFrom(tree, env) {
+  const runner = temporaryDirectory('rigger-workflow-runner-');
+  const installed = join(runner, 'temp', dirname(dirname(live.env.GATE_CHECK)));
+  mkdirSync(dirname(installed), { recursive: true });
+  symlinkSync(tree, installed);
+  return liveGateAndPost(runner, env);
+}
+
+/** `liveGateAndPost` running a stand-in gate check that prints and exits as `answer` says. */
+function gateAnswering(answer) {
+  const runner = temporaryDirectory('rigger-workflow-runner-');
+  standInCheck(runner, { 12: answer });
+  return liveGateAndPost(runner);
+}
+
+/** Each status posted, as its state and the SHA it was posted on. */
+const statesOf = ({ posts }) => posts.map(({ url, body }) => `${JSON.parse(body).state} on ${url.split('/').at(-1)}`);
+
+/** The Rigger tree whose checks the rows below run: this one. */
+const CHECKED = ROOT;
+
+/**
+ * Runs each of `rows`, `[row, ending, judges, ruling, state]`, through `ruleAndPost`, and asserts
+ * in one comparison that each posted `state` alone on the head the check read. First it asserts the
+ * row's premise: the config reached its ending, and the check printed `ruling`, a refusal, its
+ * `word` for an admission, or neither.
+ */
+function assertEndings(word, rows, ruleAndPost) {
+  const [posted, expected] = [{}, {}];
+  for (const [row, ending, judges, ruling, state] of rows) {
+    const name = `${row}: the config ${ending}, ${judges.length} sound markers`;
+    const forge = forgeWithEnding(ending, judges);
+    const ran = ruleAndPost(onForge(forge));
+    const said = ran.check.stdout + ran.check.stderr;
+    assert.equal(existsSync(forge.reached), ending !== 'is ordinary', `${name}: whether the config reached its ending\n${said}`);
+    const printed = ran.check.stdout.split('\n');
+    const rulings = [...(printed.some((line) => line.startsWith('refused: ')) ? ['refused'] : []), ...(printed.includes(word) ? [word] : [])];
+    assert.deepEqual(rulings, ruling === 'nothing' ? [] : [ruling], `${name}: what the check ruled\n${said}`);
+    posted[name] = statesOf(ran);
+    expected[name] = [`${state} on ${forge.head}`];
+  }
+  assert.deepEqual(posted, expected);
+}
+
+/** Asserts that `answering`, given each stand-in check's output and exit status, posts failure alone on the head it printed. */
+function assertPrintedRows(word, answering) {
+  const [posted, expected] = [{}, {}];
+  for (const [row, printed, status] of [['P1', `refused: one\n${word}\n`, 0], ['P2', `not ${word}\n`, 0], ['P3', `${word}\n`, 1]]) {
+    const name = `${row}: ${JSON.stringify(printed)}, exit ${status}`;
+    posted[name] = statesOf(answering({ printed: `head: ${SHA}\n${printed}`, status }));
+    expected[name] = [`failure on ${SHA}`];
+  }
+  assert.deepEqual(posted, expected);
+}
+
+// Host reason: wiring; runs the gate workflow's own steps in bash over the real gate check, whose process a config's code ends or alters.
+// Rigger decision: test/gate.test.mjs — the gate rule admits on every judge's sound marker and refuses a missing one.
+// proves R-GATE-2
+test('the gate workflow posts success only where the gate check admitted, whatever way the config ends the check or changes its exit status', () => {
+  assertEndings('admitted', [
+    ...[[], JUDGES].flatMap((judges) => [
+      ['N1', 'exits 0 while it loads', judges, 'nothing', 'failure'],
+      ['N2', 'exits 0 from a zero-delay timer', judges, 'nothing', 'failure'],
+    ]),
+    ['N3', 'exits 0 in a beforeExit listener', [], 'refused', 'failure'],
+    ['N4', 'sets the exit code to 0 in an exit listener', [], 'refused', 'failure'],
+    ['C1', 'never settles', JUDGES, 'nothing', 'failure'],
+    ['C2', 'throws while it loads', JUDGES, 'refused', 'failure'],
+    ['C3', 'exits 1 while it loads', JUDGES, 'nothing', 'failure'],
+    ['C4', 'ends itself by SIGTERM', JUDGES, 'nothing', 'failure'],
+    ['C5', 'is ordinary', [], 'refused', 'failure'],
+    ['C6', 'is ordinary', JUDGES, 'admitted', 'success'],
+  ], (env) => gateFrom(CHECKED, env));
+});
+
+// Host reason: wiring; runs the gate workflow's own steps in bash over a stand-in check's output and exit status.
+// Rigger decision: none; the workflow's shell alone reads what the stand-in printed.
+// proves R-GATE-2
+test('the gate workflow posts failure where the check printed a refusal beside `admitted`, printed `admitted` only within a line, or exited non-zero', () => {
+  assertPrintedRows('admitted', gateAnswering);
+});
+
+// Host reason: wiring; runs the self-hosting workflow's own steps in bash over the real check, whose exit status a config's code changes.
+// Rigger decision: test/gate.test.mjs — the gate rule the check applies admits on a sound marker and refuses a missing one.
+test('the self-hosting workflow posts success only where its check passed, whatever the config does to the exit status after a refusal', () => {
+  assertEndings('passed', [
+    ['S1', 'exits 0 in a beforeExit listener', [], 'refused', 'failure'],
+    ['S2', 'sets the exit code to 0 in an exit listener', [], 'refused', 'failure'],
+    ['S3', 'is ordinary', [], 'refused', 'failure'],
+    ['S4', 'is ordinary', [{ role: 'owner' }], 'passed', 'success'],
+  ], (env) => checkAndPost([12], CHECKED, env));
+});
+
+// Host reason: wiring; runs the self-hosting workflow's own steps in bash over a stand-in check's output and exit status.
+// Rigger decision: none; the workflow's shell alone reads what the stand-in printed.
+test('the self-hosting workflow posts failure where the check printed a refusal beside `passed`, printed `passed` only within a line, or exited non-zero', () => {
+  assertPrintedRows('passed', (answer) => checkAndPost([12], standInTree({ 12: answer })));
 });
 
 test('actual local Git authenticates forward tested bases and refuses nonancestors and missing objects', async (t) => {
