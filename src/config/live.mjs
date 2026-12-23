@@ -41,7 +41,7 @@ export function liveHeartbeat({ target, started, emitter, ask = asked }) {
  * default export, is refused as the start's validation refuses it, never read as a heartbeat removed.
  */
 async function judged(target, started) {
-  const { config, problem } = await consumerConfig(target, { ask: askParent });
+  const { config, problem } = await consumerConfig(target, { ask: askParent, judge: false });
   if (problem !== undefined) return { refusals: [problem] };
   if (config === null || typeof config !== 'object' || Array.isArray(config)) return { refusals: validate(config) };
   const inEffect = { ...started, temporal: { ...started.temporal } };

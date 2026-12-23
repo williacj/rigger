@@ -527,7 +527,9 @@ const held = new Map();
  * config reads it here, so the one dynamic import of the consumer's code is this one, and it runs
  * once per file, or per pinned commit, and process: each later call answers a fresh copy of the
  * first answer (boundary rule 4). Git is asked through L0 with `emitter` and `timeout`, and `ask`
- * stands in for L0 in tests.
+ * stands in for L0 in tests. A pinned config the validator refuses is a `problem`, except where
+ * `judge` is false: the live settings' re-read alone passes that, because it judges the live settings
+ * it finds beside the settings the start read (`ARCHITECTURE.md`, "Live settings").
  */
 export async function consumerConfig(target, options = {}) {
   const path = join(target, CONFIG);
@@ -552,9 +554,9 @@ export async function consumerConfig(target, options = {}) {
  * The config the pin at `pin` names, as `consumerConfig` answers it, with the `commit` it names. The
  * commit's text is written alone into a directory of its own and imported there as a live config is,
  * with every import it makes of a module not built in refused, so no file of the working tree is
- * loaded. The validator rules on it here, because the refusal must name the commit.
+ * loaded. The validator rules on it here, because the refusal must name the commit, unless `judge` is false.
  */
-async function pinnedConfig(target, pin, options) {
+async function pinnedConfig(target, pin, { judge = true, ...options }) {
   let parsed;
   try {
     parsed = parsePin(readFileSync(pin, 'utf8'));
@@ -583,7 +585,7 @@ async function pinnedConfig(target, pin, options) {
   }
   const { config, problem } = held.get(kept);
   if (problem) return { problem: `\`${CONFIG}\` at ${commit}, which \`${PIN}\` names: ${problem}` };
-  const refusals = validate(config);
+  const refusals = judge ? validate(config) : [];
   if (refusals.length > 0) return { problem: `\`${CONFIG}\` at ${commit}, which \`${PIN}\` names, is refused: ${refusals.join('; ')}` };
   return { ...copied(config), commit };
 }

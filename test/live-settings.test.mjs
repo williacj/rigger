@@ -9,6 +9,7 @@ import { join } from 'node:path';
 
 import { liveHeartbeat } from '../src/config/live.mjs';
 import { PIN } from '../src/config/pin.mjs';
+import { validate } from '../src/config/validate.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import rigger from '../rigger.config.mjs';
 import { ABSENT, ask, headOf, pinning } from './config-pin-rows.mjs';
@@ -118,4 +119,67 @@ test('a read whose git left a process the event sink refused to record rejects w
   await assert.rejects(live.read(), refusal);
   refusing = false;
   assert.deepEqual(await live.read(), FIRST);
+});
+
+/** The config an edit makes: this repository's, with its `temporal` over the required `temporal` keys and its `beside` over the rest. */
+const edited = ({ heartbeat, temporal = {}, beside = {} }) => ({ ...rigger, ...beside, temporal: { ...LOCAL, ...temporal, ...(heartbeat === undefined ? {} : { heartbeat }) } });
+
+/** An interval above its timeout, which the validator refuses whatever stands beside it. */
+const INVALID = { timeout: 40_000, interval: 50_000 };
+
+/**
+ * Edits to the config, each read after the one above it. `pair` is what the read answers, by
+ * `ARCHITECTURE.md`, "Live settings": the row's own heartbeat where it is valid, whatever a setting
+ * that is not live now holds, and the last valid pair where it is not. `refused` says the read is
+ * refused, and `invalid` that the validator refuses the whole config for a setting that is not live.
+ */
+const EDITS = [
+  { row: 'a valid heartbeat', heartbeat: FIRST, pair: FIRST },
+  { row: 'a valid heartbeat beside an invalid setting that is not live', heartbeat: SECOND, beside: { concurrency: 'many' }, invalid: true, pair: SECOND },
+  { row: 'a valid heartbeat beside a required setting removed', heartbeat: FIRST, beside: { roles: undefined }, invalid: true, pair: FIRST },
+  { row: 'a valid heartbeat beside an invalid `temporal` key that is not live', heartbeat: SECOND, temporal: { tls: 'yes' }, invalid: true, pair: SECOND },
+  { row: 'a valid heartbeat beside a changed, valid setting that is not live', heartbeat: FIRST, beside: { concurrency: rigger.concurrency + 1 }, pair: FIRST },
+  { row: 'an invalid heartbeat beside an invalid setting that is not live', heartbeat: INVALID, beside: { concurrency: 'many' }, invalid: true, pair: FIRST, refused: true },
+  { row: 'an invalid heartbeat beside a changed, valid setting that is not live', heartbeat: INVALID, beside: { concurrency: rigger.concurrency + 1 }, pair: FIRST, refused: true },
+  { row: 'a heartbeat removed beside an invalid setting that is not live', beside: { concurrency: 'many' }, invalid: true, pair: { timeout: 60_000, interval: 48_000 } },
+  { row: 'a module with no default export', text: 'export const temporal = 1;\n', pair: { timeout: 60_000, interval: 48_000 }, refused: true },
+  { row: 'a module that cannot be loaded', text: 'export default {;\n', pair: { timeout: 60_000, interval: 48_000 }, refused: true, unloadable: true },
+  { row: 'a valid heartbeat after a refusal, beside an invalid setting that is not live', heartbeat: SECOND, beside: { concurrency: 'many' }, invalid: true, pair: SECOND },
+];
+
+// proves R-CONFIG-1, R-CONFIG-5, R-CONFIG-12
+test('a read judges the heartbeat beside the settings the start read, whatever a setting that is not live now holds, and answers the same for an edit saved to a live config and for one a pin moves to', async () => {
+  const started = { ...rigger, temporal: { ...LOCAL, heartbeat: STARTED } };
+  const file = temporaryDirectory('rigger-live-file-');
+  const pinned = repositoryIn('rigger-live-moved-');
+  const byFile = liveHeartbeat({ target: file, started });
+  const byPin = liveHeartbeat({ target: pinned, started, emitter: { emit() {} }, ask });
+  const failed = [];
+  for (const edit of EDITS) {
+    const text = edit.text ?? `export default ${JSON.stringify(edited(edit))};\n`;
+    if (edit.text === undefined) assert.equal(validate(edited({ ...edit, heartbeat: FIRST })).length > 0, edit.invalid === true, `the edit is what its row says: ${edit.row}`);
+    writeFileSync(join(file, 'rigger.config.mjs'), text);
+    writeFileSync(join(pinned, 'rigger.config.mjs'), text);
+    gitIn(pinned, 'add', 'rigger.config.mjs');
+    gitIn(pinned, 'commit', '-qm', edit.row);
+    writeFileSync(join(pinned, PIN), pinning(headOf(pinned)));
+    // The working copy never gives the pair expected, so an answer read from it fails.
+    save(pinned, { timeout: 45_000, interval: 6_000 });
+    const answers = [];
+    for (const [path, live] of [['live', byFile], ['pinned', byPin]]) {
+      const pair = await live.read();
+      answers.push({ path, pair, refusals: live.refusals() });
+    }
+    try {
+      for (const { path, pair, refusals } of answers) {
+        assert.deepEqual(pair, edit.pair, `${path}: ${refusals.join('; ')}`);
+        assert.equal(refusals.length > 0, edit.refused === true, `${path}: ${refusals.join('; ')}`);
+      }
+      // A module that cannot be loaded is refused by a line naming where it was read, which differs.
+      if (!edit.unloadable) assert.deepEqual(answers[1].refusals, answers[0].refusals);
+    } catch (failure) {
+      failed.push(`${edit.row}: ${failure.message}`);
+    }
+  }
+  assert.deepEqual(failed, []);
 });
