@@ -93,6 +93,9 @@ export const FACTS = {
   // Issue #1302's body was edited: measurement A in `readIssueHistory`'s note in
   // src/substrate/forge/read.mjs read four revisions of it on 2026-11-10, and an edit stays in its history.
   history: { number: 1302 },
+  // Issue #1533 is blocked by #1540, #1539 and #1532, each closed as completed: measured with
+  // `gh api graphql` on 2026-12-22, read-only, selecting its `blockedBy` (card #1815).
+  blocked: { number: 1533 },
   missing: 999999,
   file: {
     commit: '52fb8a3d15a7f6842436a7295edb52c4b7a4ad35',
@@ -424,6 +427,12 @@ export const GH_CASES = [
       data(await ask(graphql(repositoryQuery(target, `issue(number: ${FACTS.issue.number}) { state repository { nameWithOwner } }`))),
         onRepository({ issue: obj({ state: either(exactly('OPEN'), exactly('CLOSED')), repository: obj({ nameWithOwner: exactly(target.repo) }) }) }));
     },
+  },
+  {
+    name: 'an issue\'s blockers, a page and the page after it',
+    run: (ask, target) => paged(ask, (args) => repositoryQuery(target, `issue(number: ${FACTS.blocked.number}) { blockedBy(${args}) { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } }`),
+      (blockedBy) => onRepository({ issue: obj({ blockedBy }) }), (held) => held.repository.issue.blockedBy,
+      obj({ number: num, state: either(exactly('OPEN'), exactly('CLOSED')), stateReason: either(nul, str), closedAt: either(nul, str), repository: obj({ nameWithOwner: str }) })),
   },
   {
     name: 'an issue\'s timeline, a page and the page after it',

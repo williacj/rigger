@@ -37,9 +37,26 @@ const PULL_FACTS = ['number', 'head', 'sha', 'base', 'merged', 'diff', 'declined
  * given, its `body`, empty where none is given, its
  * `labels` by name, in the order GitHub answers them, and `repository`, the `owner/name` the forge
  * answers it in, which is another repository's for an issue transferred out of this one and null
- * for this repository's own. Its `comments` carry the comments appended to that issue.
+ * for this repository's own. Its `comments` carry the comments appended to that issue. Its
+ * `blockedBy` are the issues GitHub's "blocked by" relationship on it names, none where none are
+ * given, each as `blockerNode` holds one.
  */
-const ISSUE_FACTS = ['number', 'title', 'body', 'labels', 'repository', 'comments', 'opened', 'events', 'history'];
+const ISSUE_FACTS = ['number', 'title', 'body', 'labels', 'repository', 'comments', 'opened', 'events', 'history', 'blockedBy'];
+
+/**
+ * A blocker as the fake holds one, in the form GitHub's `blockedBy` node answers it: `number`,
+ * `state` `OPEN` or `CLOSED`, `stateReason` one of `IssueStateReason`'s values or null, `closedAt`,
+ * and `repository`, the `owner/name` it is in, null for the fake's own. Source: the live
+ * `blockedBy` answers for #1759, #1802, #22 and #1533 on `williacj/rigger`, measured with
+ * `gh api graphql` on 2026-12-22 and quoted in `test/forge-blockers.test.mjs`.
+ */
+export const blockerNode = (held, repo) => {
+  if (held.repository == null && repo === undefined) throw new Error(`the fake repository was given no repo, so it cannot name blocker #${held.number}'s repository`);
+  return {
+    number: held.number, state: held.state, stateReason: held.stateReason ?? null, closedAt: held.closedAt ?? null,
+    repository: { nameWithOwner: held.repository ?? repo },
+  };
+};
 
 /** The time the fake answers for every timeline entry but a comment: the timeline's order is what it models. */
 const EVENT_TIME = '2026-10-01T00:00:00Z';
@@ -213,6 +230,15 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
       return { open: inState('OPEN'), merged: inState('MERGED'), closed: inState('CLOSED') };
     },
     readBranches: async (names) => Object.fromEntries(names.map((name) => [name, held.branches.includes(name)])),
+    /**
+     * Card `number`'s blockers, as the blockers read answers them from `blockerNode`'s form. A card
+     * the fake holds no issue for has none, as a card held only on the fake board has no
+     * relationship the fake could answer.
+     */
+    readBlockers: async (number) => (issue(number)?.blockedBy ?? []).map((held) => {
+      const { number: blocker, state, stateReason, closedAt, repository } = blockerNode(held, repo);
+      return { number: blocker, repository: repository.nameWithOwner, state: state.toLowerCase(), reason: stateReason, closedAt };
+    }),
     readDiff: async (number) => {
       const { declined, diff } = known('readDiff', number);
       if (declined) throw new Error(`the forge declines to serve pull request #${number}'s diff: ${declined}`);
@@ -327,13 +353,20 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
     comments.push({ body, createdAt, id, author: { login: 'rigger-engine' } });
     return { id, body };
   };
-  const postComment = async (number, body) => appendComment(known('postComment', number), number, body);
+  // Every write call made through the repository, in order, whether or not it changed what it holds.
+  const written = [];
+  const postComment = async (number, body) => {
+    written.push({ operation: 'postComment', number, body });
+    return appendComment(known('postComment', number), number, body);
+  };
   const postIssueComment = async (number, body) => {
+    written.push({ operation: 'postIssueComment', number, body });
     const target = pull(number) ?? issue(number);
     if (!target) throw new Error(`the fake repository holds no issue #${number}, so postIssueComment has nothing to write`);
     return appendComment(target, number, body);
   };
   const addIssueLabel = async (number, label) => {
+    written.push({ operation: 'addIssueLabel', number, label });
     const target = pull(number) ?? issue(number);
     if (!target) throw new Error(`the fake repository holds no issue #${number}, so addIssueLabel has nothing to write`);
     const labels = target.labels ??= [];
@@ -365,6 +398,7 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
    * this call, so a script can hold, throw, merge and then throw, or answer a refusal of its own.
    */
   const mergePullRequest = async (number, expectedHead) => {
+    written.push({ operation: 'mergePullRequest', number, head: expectedHead });
     merges.push({ number, head: expectedHead });
     const script = scripted.shift();
     const merge = () => forgeMerge(number, expectedHead);
@@ -380,6 +414,17 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
     answerMerge: (script) => scripted.push(script),
     /** Every merge call made so far, each `{ number, head }`, in order. */
     merges: () => structuredClone(merges),
+    /**
+     * Every write call made so far, in order, each `{ operation, number }` and what it was handed:
+     * a label written that the issue already carries is a write call too.
+     */
+    writes: () => structuredClone(written),
+    /** Sets the issues GitHub's "blocked by" relationship on issue `number` names, as `blockerNode` holds each. */
+    block: (number, blockers) => {
+      const found = issue(number);
+      if (!found) throw new Error(`the fake repository holds no issue #${number}, so block has nothing to change`);
+      found.blockedBy = structuredClone(blockers);
+    },
     /** Sets what the forge holds of pull request `number`, as `PULL_FACTS` names each of `facts`. */
     update: (number, facts) => {
       const held = known('update', number);
