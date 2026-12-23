@@ -267,7 +267,7 @@ test('given a judge whose steps all succeeded, L2 still names that judge, as it 
 });
 
 test('L2\'s role answer for a judge names no directory: its fields are the role\'s declaration, its prompt, its facts and its steps', () => {
-  assert.deepEqual(Object.keys(judge(answer(card()), 'reviewer')).sort(), ['agent', 'digest', 'evidence', 'facts', 'instruction', 'provider', 'role', 'steps', 'tier', 'timeout']);
+  assert.deepEqual(Object.keys(judge(answer(card()), 'reviewer')).sort(), ['agent', 'check', 'digest', 'evidence', 'facts', 'instruction', 'provider', 'role', 'steps', 'tier', 'timeout']);
 });
 
 // proves R-EVIDENCE-1, R-EVIDENCE-3
