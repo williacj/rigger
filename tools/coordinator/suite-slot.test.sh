@@ -432,5 +432,84 @@ unset SUITE_SLOT_DIR
 HOME="$T/home" "$SLOT" dflt -- true
 check "default slot dir is \$HOME/GitHub/rigger-worktrees/suite-slot" has "$T/home/GitHub/rigger-worktrees/suite-slot/suite-slot.log" "event=end label=dflt"
 
+# 10. --status prints holder=<0|1> waiters=<n> load=<x> and changes nothing.
+# Host reason: wiring; --status reads real processes through ps and kill, and the counts depend on
+# no decision Rigger makes.
+# status_is <name> <expected line>: --status prints exactly that one line and exits 0.
+status_is() {
+  "$SLOT" --status >"$ROOT/$1.out" 2>"$ROOT/$1.err"; local st=$?
+  check "status: $1 exits 0" [ "$st" = 0 ]
+  check "status: $1 prints '$2'" [ "$(cat "$ROOT/$1.out")" = "$2" ]
+}
+# snap <dir>: every path under <dir>, <dir> included, with its mode, size and mtime, and each
+# file's contents.
+snap() {
+  find "$1" | LC_ALL=C sort | while IFS= read -r p; do
+    perl -MTime::HiRes=lstat -e '@s = lstat $ARGV[0]; printf "%s %o %d %.9f\n", $ARGV[0], $s[2], $s[7], $s[9]' "$p"
+    [ -f "$p" ] && cat "$p"
+  done
+}
+# lock_is <record>: the lock holds that record; an empty record leaves the lock an empty file.
+lock_is() { mkdir -p "$SUITE_SLOT_DIR"; printf '%s' "${1:+$1
+}" > "$SUITE_SLOT_DIR/lock"; }
+# ticket <n> <record>: a queued waiter's record, as the slot writes one.
+ticket() { mkdir -p "$SUITE_SLOT_DIR/queue"; printf '%s\n' "$2" > "$SUITE_SLOT_DIR/queue/$1"; }
+sleeper; LIVE=$SP; GONE=$(dead_pid)
+setup status-live; lock_is "$(holder live "$LIVE" "$(real_lstart "$LIVE")")"
+status_is live-holder "holder=1 waiters=0 load=5"
+setup status-gone; lock_is "$(holder gone "$GONE" "Thu Jan  1 00:00:00 1970")"
+status_is gone-holder "holder=0 waiters=0 load=5"
+setup status-reused
+lock_is "$(printf 'token=x\npid=%s\nlstart=%s\nstart=%s\nlabel=reused\n' "$LIVE" "$(real_lstart "$LIVE")" $(( $(epoch_of "$LIVE") - 37 )))"
+status_is reused-holder "holder=0 waiters=0 load=5"
+setup status-group
+lock_is "$(printf '%s\npgid=%s' "$(holder group "$GONE" "Thu Jan  1 00:00:00 1970")" "$(echo $(/bin/ps -o pgid= -p $$))")"
+status_is group-holder "holder=1 waiters=0 load=5"
+setup status-empty; lock_is ""
+status_is empty-lock "holder=0 waiters=0 load=5"
+setup status-nopid; lock_is "$(printf 'token=x\nlabel=nopid\n')"
+status_is no-pid-lock "holder=0 waiters=0 load=5"
+setup status-queue
+ticket 1 "$(holder qlive "$LIVE" "$(real_lstart "$LIVE")")"
+ticket 2 "$(holder qgone "$GONE" "Thu Jan  1 00:00:00 1970")"
+ticket 3 "not a record"
+status_is queue "holder=0 waiters=1 load=5"
+setup status-noqueue; mkdir -p "$SUITE_SLOT_DIR"
+status_is no-queue "holder=0 waiters=0 load=5"
+setup status-noslot
+status_is no-slot "holder=0 waiters=0 load=5"
+check "status: no slot directory is created" [ ! -e "$SUITE_SLOT_DIR" ]
+
+setup status-load; SUITE_SLOT_LOAD_CMD='echo 9.5 4 3'
+"$SLOT" --status >"$ROOT/status-load.out"; st=$?
+check "status: load is read as load() reads it, and exits 0" [ "$st" = 0 ]
+check "status: exactly one stdout line" [ "$(wc -l < "$ROOT/status-load.out" | tr -d ' ')" = 1 ]
+check "status: that line ends load=9.5" grep -q ' load=9\.5$' "$ROOT/status-load.out"
+setup status-noload; SUITE_SLOT_LOAD_CMD='true'
+"$SLOT" --status >/dev/null 2>&1; st=$?
+check "status: an unreadable load exits 75" [ "$st" = 75 ]
+check "status: an unreadable load creates no slot directory" [ ! -e "$SUITE_SLOT_DIR" ]
+
+setup status-readonly
+lock_is "$(holder deadholder "$GONE" "Thu Jan  1 00:00:00 1970")"
+ticket 1 "$(holder deadwaiter "$GONE" "Thu Jan  1 00:00:00 1970")"
+ticket 2 "$(holder livewaiter "$LIVE" "$(real_lstart "$LIVE")")"
+snap "$T" > "$ROOT/before"
+status_is readonly "holder=0 waiters=1 load=5"
+snap "$T" > "$ROOT/after"
+check "status: the slot's parent is unchanged" cmp -s "$ROOT/before" "$ROOT/after"
+SUITE_SLOT_LOAD_CMD=true "$SLOT" --status >/dev/null 2>&1; st=$?
+check "status: readonly with an unreadable load exits 75" [ "$st" = 75 ]
+snap "$T" > "$ROOT/after"
+check "status: an unreadable load leaves the slot's parent unchanged" cmp -s "$ROOT/before" "$ROOT/after"
+for args in "extra" "-- true" "--status"; do
+  # shellcheck disable=SC2086
+  "$SLOT" --status $args >/dev/null 2>"$ROOT/extra.err"; st=$?
+  check "status: --status $args exits 2" [ "$st" = 2 ]
+  check "status: --status $args prints usage" has "$ROOT/extra.err" "usage:"
+  snap "$T" > "$ROOT/after"
+  check "status: --status $args leaves the slot's parent unchanged" cmp -s "$ROOT/before" "$ROOT/after"
+done
+
 echo "# pass $PASS fail $FAIL"
 [ "$FAIL" = 0 ]
