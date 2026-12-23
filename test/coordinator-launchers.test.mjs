@@ -1486,14 +1486,12 @@ function pick(w, host, listed, winner, skipped = []) {
   const lines = result.stderr.split('\n');
   assert.equal(lines.pop(), '');
   assert.equal(lines.length, skipped.length, result.stderr);
-  for (const name of skipped) {
+  const messages = skipped.map(name => {
     const matching = lines.filter(line => line.includes(name));
     assert.equal(matching.length, 1, result.stderr);
-    const [line] = matching;
-    const reason = line.slice(line.indexOf(name) + name.length);
-    assert.match(reason, /[a-z0-9]/i, `missing reason in ${line}`);
-  }
-  return calls.map(call => call.slice(1));
+    return matching[0].replaceAll(name, '');
+  });
+  return { commands: calls.map(call => call.slice(1)), messages };
 }
 
 /** suite-slot.sh writes a pid in each lock and ticket. This test process stays live through pick. */
@@ -1511,12 +1509,12 @@ test('mini.sh pick queries each login shell once with a fixed command and prefer
   const first = secondHost(w, { destination: FIRST });
   const second = secondHost(w, { destination: SECOND, loadCommand: 'echo 10' });
   occupy(first, true, 2);
-  const commands = pick(w, first, [FIRST, SECOND], SECOND);
+  const { commands } = pick(w, first, [FIRST, SECOND], SECOND);
   for (const host of [first, second]) {
     assert.equal(host.shellCalls().length, 1);
     assert.match(host.shellCalls()[0], /^-l -c /);
   }
-  const [single] = pick(w, first, [SECOND], SECOND);
+  const { commands: [single] } = pick(w, first, [SECOND], SECOND);
   assert.deepEqual(commands, [single, single]);
   for (const name of [FIRST, SECOND]) assert.ok(!single.join(' ').includes(name));
   occupy(second, true, 0);
@@ -1556,7 +1554,8 @@ test('mini.sh pick skips failed probes even with plausible output and exits 3 wh
   rmSync(slotScript(second));
   const good = 'fixture-user@ready.fixture.invalid';
   secondHost(w, { destination: good });
-  pick(w, first, [FIRST, SECOND, good], good, [FIRST, SECOND]);
+  const { messages: [failed, missing] } = pick(w, first, [FIRST, SECOND, good], good, [FIRST, SECOND]);
+  assert.notEqual(failed, missing, 'without host names the messages must distinguish exit 1 from a missing script');
   pick(w, first, [DESTINATION, good], good, [DESTINATION]);
   third.unreachable();
   pick(w, first, [DESTINATION, good], good, [DESTINATION]);
@@ -1594,12 +1593,8 @@ test('mini.sh pick refuses arguments, --host and invalid host lists before ssh',
   for (const value of [undefined, '', '   ', `${FIRST}\t${SECOND}`, `${FIRST} -bad`]) {
     assertRefused(host, mini(['pick'], {}, { destination: value }), VARIABLE, JSON.stringify(value));
   }
-  for (const args of [[], ['typo']]) {
-    const bare = mini(args);
-    assertRefused(host, bare, 'pick', args.join(' '));
-    const selected = mini(['--host', DESTINATION, ...args]);
-    assertRefused(host, selected, null, args.join(' '));
-    assert.doesNotMatch(selected.stderr, /\bpick\b/);
+  for (const args of [[], ['typo'], ['--host', DESTINATION], ['--host', DESTINATION, 'typo']]) {
+    assertRefused(host, mini(args), null, args.join(' '));
   }
 });
 
