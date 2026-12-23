@@ -261,8 +261,18 @@ RIGGER_SUITE_CONVERTING_FILES=$converting_tests
 export RIGGER_SUITE_MODE RIGGER_SUITE_HOST_FILES RIGGER_SUITE_AWAITING_FILES RIGGER_SUITE_CONVERTING_FILES
 
 
+# Use a subshell at each call so the suite keeps its working directory.
+physical_directory() {
+  case $1 in
+    /*) ;;
+    *) set -- "./$1" ;;
+  esac
+  # The macOS shell builtin can retain the caller’s case on APFS.
+  CDPATH= cd -P "$1" && /bin/pwd -P
+}
+
 # Keep Mac control originals beside, not inside, the suite's disposable TMPDIR.
-suite_caller_tmpdir=$(node -p "require('node:fs').realpathSync.native(process.argv[1])" "${TMPDIR:-/tmp}") || exit 1
+suite_caller_tmpdir=$(physical_directory "${TMPDIR:-/tmp}") || exit 1
 suite_auto_evidence_root=
 cleanup_auto_evidence_root() {
   if [ -n "$suite_auto_evidence_root" ]; then
@@ -278,7 +288,7 @@ if [ "${C615_EVIDENCE_ROOT+x}" != x ]; then
 fi
 
 run=$(mktemp -d "$suite_caller_tmpdir/rigger-suite.XXXXXX") || exit 1
-run=$(node -p "require('node:fs').realpathSync.native(process.argv[1])" "$run") || exit 1
+run=$(physical_directory "$run") || exit 1
 TMPDIR=$run
 export TMPDIR
 RIGGER_SUITE_TIMER_REFUSALS="$run/timer-refusals"
