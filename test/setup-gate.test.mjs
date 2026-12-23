@@ -122,7 +122,7 @@ const conversion = ({ id, slug, login, type, pem }, status = 201) => ({
  * exit status it was answered with.
  */
 function standIn({ send, statePath, clock }) {
-  const stand = { log: [], said: [], times: [], answered: [], apps: [], manifests: [], pages: [], codes: 0, pending: 0, overlaps: [], opened: [], waiting: [], actions: [], issued: [], converted: [] };
+  const stand = { log: [], said: [], times: [], answered: [], requested: [], apps: [], manifests: [], pages: [], codes: 0, pending: 0, overlaps: [], opened: [], waiting: [], actions: [], issued: [], converted: [] };
   /** Settles once the opener has been called `count` times in all. */
   stand.untilOpened = (count = 1) => new Promise((resolve) => {
     const check = () => (stand.opened.length >= count ? resolve() : stand.waiting.push(check));
@@ -158,6 +158,7 @@ function standIn({ send, statePath, clock }) {
   const curl = async (command, args, options) => {
     const code = /app-manifests\/([^/]+)\/conversions/.exec(options.input)?.[1];
     if (code !== undefined) stand.converted.push(code);
+    stand.requested.push({ at: clock?.now(), timeout: options.timeout });
     const answer = await counted(`curl ${code === undefined ? 'installation' : 'conversion'}`, () => stand.github({ command, args, options, code }));
     stand.log.push('curl answered');
     return answer;
@@ -1765,7 +1766,7 @@ const postedTo = (action) => `${new URL(action).origin}${new URL(action).pathnam
 const saysUnchecked = (text) => /did not check whether the App is installed/.test(text) && !/\bsaw the App installed\b/.test(text);
 
 /** The records of the stand-in a run adds to, each read from a mark onward. */
-const MARKED = ['said', 'times', 'log', 'opened', 'pages', 'converted', 'issued', 'apps', 'actions'];
+const MARKED = ['said', 'times', 'log', 'opened', 'pages', 'converted', 'issued', 'apps', 'actions', 'requested'];
 
 /** Where each record of `world` stands now, so a later run's own entries can be read apart. */
 const mark = (world) => ({ ...Object.fromEntries(MARKED.map((name) => [name, world.run.stand[name].length])), requests: world.requests.length });
@@ -1837,6 +1838,12 @@ const FACT = {
     assert.deepEqual(c.seen.converted, [c.seen.issued.at(-1)], 'the conversion did not carry the code this run received');
   },
   'requests the App with its own confirmation\'s code alone': (c) => assert.deepEqual(c.seen.converted, [c.own]),
+  // "Each call's deadline": the request ends at the earlier of 60 s and the end of the hour from asking.
+  'bounds its request to create the App by the end of the hour from asking': (c) => {
+    assert.equal(c.seen.requested.length, 1, 'the premise: one request to create the App');
+    const [{ at, timeout }] = c.seen.requested;
+    assert.equal(timeout, Math.min(60_000, c.asked + HOUR - at), `sent at ${at - c.asked} ms after asking, with ${timeout} ms`);
+  },
   'sends no request to create the App': (c) => assert.deepEqual(c.seen.converted, []),
   'creates no App': (c) => assert.deepEqual(c.seen.apps, []),
   'sends nothing after GitHub\'s answer': (c) => assert.equal(c.seen.log.at(-1), 'curl answered', 'a request followed the answer'),
@@ -1928,7 +1935,8 @@ const FACT = {
   'names the user\'s Apps page, where to look for them': (c) => assert.ok(/\blook\b/i.test(earlierLine(c)) && namesPage(earlierLine(c), USER_APPS), earlierLine(c)),
   'tells of earlier Apps before asking': (c) => {
     const telling = c.seen.said.indexOf(earlierLine(c));
-    assert.ok(telling >= 0 && telling < questionOf(c), c.seen.said.join('\n'));
+    const named = c.seen.said.findIndex((line) => line.includes(c.seen.pages.at(-1)?.page));
+    assert.ok(telling >= 0 && named >= 0 && telling < named, c.seen.said.join('\n'));
   },
 
   // "The run's order", each step apart.
@@ -2017,7 +2025,7 @@ const ROWS = {
   'first table: gate holding one credential alone, or GATE_APP_ID not as decimal digits': [...CREATES, ...REMAINS_KEPT],
   'first table: the App created under another account': [...ASKS, ...ANOTHER_ACCOUNT],
   'first table: no confirmation returned within the hour': ['waits until one hour from asking', 'waits no longer than one hour from asking', 'says no confirmation arrived', 'writes no setting', 'leaves gate as it found it', 'sends no request to create the App', 'creates no App', 'answers no confirmation after the hour', 'exits non-zero'],
-  'first table: a confirmation at the hour\'s last millisecond': ['requests the App with its own confirmation\'s code alone'],
+  'first table: a confirmation at the hour\'s last millisecond': ['requests the App with its own confirmation\'s code alone', 'bounds its request to create the App by the end of the hour from asking'],
   'first table: GitHub refusing to create the App': ['sends nothing after GitHub\'s answer', 'writes no setting', 'names GitHub\'s status', 'names GitHub\'s reason, or says it withholds it', 'creates no App', 'keeps the confirmation\'s code out of its output', 'exits non-zero'],
   'first table: a confirmation not this run\'s, then its own': ['names a confirmation not this run\'s as refused', 'sends no request from that confirmation', 'requests the App with its own confirmation\'s code alone', ...SETTINGS],
   'first table: a confirmation not this run\'s, then the hour passing': ['names a confirmation not this run\'s as refused', 'sends no request from that confirmation', 'waits until one hour from asking', 'waits no longer than one hour from asking', 'writes no setting', 'leaves gate as it found it', 'exits non-zero'],
@@ -2185,7 +2193,7 @@ test('first table: no confirmation returned within the hour: the run waits until
     await clock.advance(asked + HOUR - 1);
     const answered = await fetched(`${form.manifest.redirect_url}?code=late-but-in-time&state=${form.state}`);
     assert.equal(answered.status, 200, answered.body);
-    holds('first table: a confirmation at the hour\'s last millisecond', seenOf(world, await running, { own: 'late-but-in-time' }));
+    holds('first table: a confirmation at the hour\'s last millisecond', seenOf(world, await running, { own: 'late-but-in-time', asked }));
   });
   await t.test('the hour passing', async (t) => {
     const world = gateWorld(t, { seed: heldGate({ secrets: [] }) });
