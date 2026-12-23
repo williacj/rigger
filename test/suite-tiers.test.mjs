@@ -81,7 +81,6 @@ const originalHost = [
   'test/judge-head-live.test.mjs',
   'test/kill-recorded.test.mjs',
   'test/listing-stand-in.test.mjs',
-  'test/maker-dispatch.test.mjs',
   'test/never-stop.test.mjs',
   'test/package.test.mjs',
   'test/process-adapter.test.mjs',
@@ -95,7 +94,6 @@ const originalHost = [
   'test/record-commit.test.mjs',
   'test/restart-concurrency.test.mjs',
   'test/restart-kill.test.mjs',
-  'test/stand-in-agent.test.mjs',
   'test/step-restart-kill.test.mjs',
   'test/suite-reaper.test.mjs',
   'test/suite-record.test.mjs',
@@ -122,7 +120,6 @@ const originalConverting = [
   'test/gate-check.test.mjs',
   'test/git-environment.test.mjs',
   'test/judge-directory.test.mjs',
-  'test/judge-dispatch.test.mjs',
   'test/judge-head-cleanup.test.mjs',
   'test/lane.test.mjs',
   'test/mixed-judges.test.mjs',
@@ -173,6 +170,9 @@ expectedLists.host.push('test/escalation-once-host.test.mjs');
 expectedLists.host.push('test/launchd-host.test.mjs');
 expectedLists.host.push('test/hold-close-verbs.test.mjs');
 expectedLists.host.push('test/host-contract.test.mjs');
+expectedLists.host.push('test/judge-dispatch-host.test.mjs');
+expectedLists.host.push('test/maker-dispatch.test.mjs');
+expectedLists.host.push('test/stand-in-agent.test.mjs');
 expectedLists.host.push('test/loop-host.test.mjs');
 expectedLists.host.push('test/loop-pull-host.test.mjs');
 expectedLists.host.push('test/loop-world-host.test.mjs');
@@ -188,6 +188,7 @@ expectedLists.host.push('test/gh-contract-host.test.mjs');
 expectedLists.host.push('test/judge-leftovers.test.mjs');
 expectedLists.host.push('test/file-end-report-host.test.mjs');
 expectedLists.host.push('test/activities-host.test.mjs');
+expectedLists.host.push('test/merge-activity-host.test.mjs');
 expectedLists.host.push('test/dispatch-activities-host.test.mjs');
 expectedLists.host.push('test/once-host.test.mjs');
 expectedLists.host.push('test/doctor-temporal-host.test.mjs');
