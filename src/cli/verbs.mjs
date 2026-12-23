@@ -2,7 +2,7 @@
 // lists for them, and how a word that is no verb is refused.
 
 import { pushAtReturn } from '../observation/push.mjs';
-import { doctor } from './doctor.mjs';
+import { doctor as doctorOn } from './doctor.mjs';
 import { init } from './init.mjs';
 import { once } from './once.mjs';
 import { pause } from './pause.mjs';
@@ -11,7 +11,20 @@ import { report } from './report.mjs';
 import { resume } from './resume.mjs';
 import { run as runVerb } from './run.mjs';
 import { setupBoard } from './setup-board.mjs';
+import { setupGate } from './setup-gate.mjs';
 import { verdict } from './verdict.mjs';
+import {
+  UNANSWERED_STATUSES, customSearchAttributes, namespaceDescription, readCredentials, statusOf, workerConnection,
+} from '../substrate/temporal.mjs';
+
+/**
+ * The `doctor` verb, handed what its Temporal checks read through L0's Temporal adapter.
+ * `doctor.mjs` cannot import the adapter itself, as `temporalChecks` there says.
+ */
+const doctor = (options) => doctorOn({
+  ...options,
+  temporalAdapter: { readCredentials, workerConnection, namespaceDescription, customSearchAttributes, statusOf, UNANSWERED_STATUSES },
+});
 
 /**
  * Every verb, in the order the README's "Install and usage" block lists them, each with the help
@@ -26,9 +39,10 @@ export const VERBS = [
   ['init', 'write a starter config, fork the role templates'],
   [
     'doctor',
-    'check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job',
+    'check Node, gh version, gh auth, agent CLI auth, config, Temporal Service, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job',
   ],
   ['setup-board', 'create the board columns, fields, and labels'],
+  ['setup-gate', "write the gate's environment, variable, secret and ruleset, and a public repository's event policy, given the gate App's id and key file"],
   ['plan', 'show what the next run would pull, and what it refuses'],
   ['once', 'claim one card, provision its workspace and dispatch its maker, then exit'],
   ['run', 'claim cards and dispatch their makers until the board drains, or, while a clock trigger is declared, until stopped'],
@@ -44,7 +58,7 @@ export const VERBS = [
  * Every verb the README lists is here. Exported because `test/cli.test.mjs` holds this list to the
  * README's both ways, and a list of landed verbs kept in the test would drift from this one.
  */
-export const LANDED = { init, doctor, 'setup-board': setupBoard, plan, once, run: runVerb, pause, resume, report, verdict };
+export const LANDED = { init, doctor, 'setup-board': setupBoard, 'setup-gate': setupGate, plan, once, run: runVerb, pause, resume, report, verdict };
 
 /** The verbs that dispatch work, and the only ones handed L5's push (`R-RECORD-20`). */
 const PUSHING = new Set(['once', 'run']);

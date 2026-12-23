@@ -303,10 +303,8 @@ async function claiming(verb, limit, opened, {
     }
   };
   // L2 reads the owner's answers through the same reads, against the event record, which is read here and handed it unread.
-  const facts = (cards, options) => {
-    const handed = cards.length === 1 ? cardReads(cards[0].number) : reads;
-    return factsCall({ config, reads: handed, decide, answers: { reads: handed, record: readRecord, sink } })(cards, options);
-  };
+  // One facts call serves every pull of the run, so an overlapping pull's later blockers read reaches an earlier one's decision.
+  const facts = factsCall({ config, reads, cardReads, decide, answers: { record: () => readRecord(), sink }, readsBlockers: true });
   const state = join(named, STATE);
   const kill = () => killRecordedGroups({ directory: state, sink, host, readTimeout });
   // L3's read of the event record, handed down as the sink is: its events in order, none where no

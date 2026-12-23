@@ -23,12 +23,15 @@ const AGENT = { view: 'read', diff: 'read', create: 'write', comment: 'write' };
 /** The `gh issue` subcommands the fake gh answers, each a read or a write. */
 const ISSUE_COMMANDS = { comment: 'write' };
 
+/** The `gh secret` subcommands the fake gh answers, each a read or a write. */
+const SECRET_COMMANDS = { set: 'write' };
+
 /**
  * The class of `command`, a command as the fake gh's `commandOf` writes it: `read` where it changes
  * nothing on the forge, `write` where it does, and null where it is neither or cannot be read. A
  * GraphQL request is its operations' type; a REST request under `repos/` its one named method, as
  * the read runner admits only a named GET; an agent command its `gh pr` subcommand; `gh --version`
- * a read, as the read runner admits it; a `gh issue` command its subcommand.
+ * a read, as the read runner admits it; a `gh issue` or `gh secret` command its subcommand.
  */
 export function classify(command) {
   if (command.startsWith(GRAPHQL)) {
@@ -53,6 +56,7 @@ export function classify(command) {
   if (words[1] === 'pr') return Object.hasOwn(AGENT, words[2]) ? AGENT[words[2]] : null;
   if (words.length === 2 && words[1] === '--version') return 'read';
   if (words[1] === 'issue') return Object.hasOwn(ISSUE_COMMANDS, words[2]) ? ISSUE_COMMANDS[words[2]] : null;
+  if (words[1] === 'secret') return Object.hasOwn(SECRET_COMMANDS, words[2]) ? SECRET_COMMANDS[words[2]] : null;
   return null;
 }
 
@@ -89,6 +93,9 @@ export const FACTS = {
   // Issue #1302's body was edited: measurement A in `readIssueHistory`'s note in
   // src/substrate/forge/read.mjs read four revisions of it on 2026-11-10, and an edit stays in its history.
   history: { number: 1302 },
+  // Issue #1533 is blocked by #1540, #1539 and #1532, each closed as completed: measured with
+  // `gh api graphql` on 2026-12-22, read-only, selecting its `blockedBy` (card #1815).
+  blocked: { number: 1533 },
   missing: 999999,
   file: {
     commit: '52fb8a3d15a7f6842436a7295edb52c4b7a4ad35',
@@ -420,6 +427,12 @@ export const GH_CASES = [
       data(await ask(graphql(repositoryQuery(target, `issue(number: ${FACTS.issue.number}) { state repository { nameWithOwner } }`))),
         onRepository({ issue: obj({ state: either(exactly('OPEN'), exactly('CLOSED')), repository: obj({ nameWithOwner: exactly(target.repo) }) }) }));
     },
+  },
+  {
+    name: 'an issue\'s blockers, a page and the page after it',
+    run: (ask, target) => paged(ask, (args) => repositoryQuery(target, `issue(number: ${FACTS.blocked.number}) { blockedBy(${args}) { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } }`),
+      (blockedBy) => onRepository({ issue: obj({ blockedBy }) }), (held) => held.repository.issue.blockedBy,
+      obj({ number: num, state: either(exactly('OPEN'), exactly('CLOSED')), stateReason: either(nul, str), closedAt: either(nul, str), repository: obj({ nameWithOwner: str }) })),
   },
   {
     name: 'an issue\'s timeline, a page and the page after it',
