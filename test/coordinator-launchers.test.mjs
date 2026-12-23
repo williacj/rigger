@@ -1999,12 +1999,13 @@ test('run-file pins the fetched head, installs first and runs each tier and name
   const pattern = 'one  two|three: a/b.c';
   for (const [tier, command] of [['test', ['test']], ['test:host', ['run', 'test:host']]]) {
     for (const named of [false, true]) {
+      const file = named ? probeFile : probeFile.replace('test/', tier === 'test' ? 'test/./' : 'test//');
       const options = named ? ['--name', pattern, '--limit', '18000'] : [];
       const before = host.npmCalls().length;
-      const run = fileLaunch(mini(['--host', DESTINATION, 'run-file', branch, tier, probeFile, ...options]), host);
+      const run = fileLaunch(mini(['--host', DESTINATION, 'run-file', branch, tier, file, ...options]), host);
       const { cwd, pid, log } = run;
       await until(() => host.npmCalls().length >= before + 2, t);
-      const expected = [...command, '--', ...(named ? ['--test-name-pattern=' + pattern] : []), probeFile];
+      const expected = [...command, '--', ...(named ? ['--test-name-pattern=' + pattern] : []), file];
       assert.deepEqual(host.npmCalls().slice(before).map(({ args, cwd }) => ({ args, cwd })), [
         { args: ['ci'], cwd }, { args: expected, cwd },
       ]);
@@ -2048,14 +2049,34 @@ test('run-file reports missing and deleted branches, missing files, failed insta
   assert.equal(gitIn(host.repo, 'rev-parse', 'origin/' + branch).trim(), stale);
   rejected(branch, branch);
   rejected('main', probeFile);
+  // A file written during checkout exists on disk but is absent at the fetched commit.
+  gitIn(host.repo, 'config', 'core.hooksPath', host.bin);
+  const hook = join(host.bin, 'post-checkout');
+  writeFileSync(hook, `#!/bin/sh\nmkdir -p test && echo untracked > "${probeFile}"\n`, { mode: 0o755 });
+  rejected('main', probeFile);
+  rmSync(hook);
   host.advance('main', { [probeFile]: 'present' });
   const marker = join(host.bin, 'npm-ci-fails');
   writeFileSync(marker, '');
   const beforeInstall = host.npmCalls().length;
   rejected('main', 'npm ci');
   assert.equal(host.npmCalls().length, beforeInstall + 1);
+  const partial = join(host.bin, 'npm-ci-output');
+  writeFileSync(partial, 'partial install');
+  rejected('main', 'npm ci');
+  assert.ok(!existsSync(partial), 'the installer wrote its output before failing');
   rmSync(marker);
+  // A post-checkout hook can fail worktree add after Git registered the checkout.
+  writeFileSync(hook, '#!/bin/sh\necho partial > checkout-artifact\nexit 1\n', { mode: 0o755 });
+  rejected('main', 'main');
   gitIn(host.repo, 'config', 'core.fileMode', 'false');
+  // Lose execute permission after the initial slot check and leave install output behind.
+  symlinkSync(slotScript(host), join(host.bin, 'slot'));
+  writeFileSync(hook, '#!/bin/sh\nchmod 644 "${0%/*}/slot"\n');
+  writeFileSync(partial, 'completed install');
+  rejected('main', 'suite-slot.sh');
+  assert.ok(!existsSync(partial), 'the install completed before slot startup failed');
+  rmSync(hook);
   chmodSync(join(host.repo, 'tools', 'coordinator', 'suite-slot.sh'), 0o644);
   rejected('main', 'suite-slot.sh');
 });

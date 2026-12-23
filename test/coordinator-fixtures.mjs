@@ -484,6 +484,8 @@ const NPM = [
   'for a do printf \'%s\\n\' "$a"; done > "$d/args.part" && mv "$d/args.part" "$d/args"',
   'echo "npm stand-in ran: $*"',
   'if [ "$1" = ci ]; then',
+  // #1897, round 1 architect probe B: an installer can leave output before it fails.
+  '  if [ -f "$here/npm-ci-output" ]; then mv "$here/npm-ci-output" install-artifact || exit 1; fi',
   '  [ -e "$here/npm-ci-fails" ] && { echo "npm stand-in: ci failed" >&2; exit 1; }',
   'elif [ -p "$here/npm-hold" ]; then',
   '  read line < "$here/npm-hold"',

@@ -104,6 +104,8 @@ if [ "$ACTION" = run-file ]; then
   # command line and out of temporary files, including bash 3.2 here-documents.
   program='
 use strict;
+use File::Path ();
+use File::Spec;
 use File::Temp qw(tempdir);
 use POSIX ();
 open my $diagnostic, ">&", \*STDERR or exit 1;
@@ -130,7 +132,7 @@ my $head = $1;
 my $wt = tempdir("run-file-XXXXXXXX", DIR => $root);
 my $tag = substr($wt, length($root) + 1);
 system("git", "worktree", "add", "--quiet", "--detach", $wt, $head) == 0
-  or do { rmdir $wt; fail("cannot add worktree for $branch") };
+  or abort_run("cannot add worktree for $branch");
 
 sub remove_tree {
   chdir $repo or fail("kept $tag, cannot enter the main checkout");
@@ -145,12 +147,22 @@ sub remove_tree {
   }
   system("git", "worktree", "remove", $wt) == 0 or print STDERR "mini.sh: kept worktree $tag\n";
 }
-sub abort_run { remove_tree(); fail(@_) }
+sub abort_run {
+  # Only an unstarted call owns all contents of its private checkout. Discard
+  # those files first, then ask Git to forget just this missing worktree.
+  chdir $repo or fail("@_, cannot return to the main checkout");
+  File::Path::remove_tree($wt, { error => \my $errors });
+  system("git", "worktree", "remove", $wt) == 0 && !@$errors
+    or fail("@_, cannot discard $tag");
+  fail(@_);
+}
 chdir $wt or abort_run("cannot enter $tag");
 open my $log, ">>", "$wt.log" or abort_run("cannot open $tag.log");
 open my $reply, ">&", \*STDOUT or abort_run("cannot open the reply");
 open STDOUT, ">&", $log and open STDERR, ">&", $log or abort_run("cannot write $tag.log");
--f $file && !-l $file && system("git", "rev-parse", "--verify", "--quiet", "$head:$file") == 0
+# Git tree entries omit empty and single-dot components. Keep the original operand for npm.
+my $tracked = File::Spec->canonpath($file);
+-f $tracked && !-l $tracked && system("git", "rev-parse", "--verify", "--quiet", "$head:$tracked") == 0
   or abort_run("$file is not a file at $head");
 system("npm", "ci") == 0 or abort_run("npm ci failed in $tag");
 my @args = $tier eq "test" ? ("test", "--") : ("run", "test:host", "--");
