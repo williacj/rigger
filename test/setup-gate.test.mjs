@@ -1772,7 +1772,8 @@ test('first table: a repository a user owns, and one an organization owns, confi
  * Apps may exist on GitHub, that it cannot tell whether any does, and the page listing the user's
  * Apps, where to look for them.
  */
-const tellsEarlier = (text) => /earlier (GitHub )?Apps?\b[^\n]*\bmay exist/i.test(text) && /cannot tell whether any/i.test(text) && text.includes(USER_APPS) && /\blook\b/i.test(text);
+// The Apps page itself, not an App's page beneath it, on the line telling of earlier Apps.
+const tellsEarlier = (text) => text.split('\n').some((line) => /earlier (GitHub )?Apps?\b[^\n]*\bmay exist/i.test(line) && /cannot tell whether any/i.test(line) && /\blook\b/i.test(line) && line.split(USER_APPS).slice(1).some((after) => !/^[/\w]/.test(after)));
 
 /** Whether `text` asks for a confirmation: names the page on the loopback where the owner confirms. */
 const asksAt = (text, world) => world.run.stand.pages.length > 0 && text.includes(world.run.stand.pages.at(-1).page);
@@ -2099,8 +2100,10 @@ test('the states ARCHITECTURE.md places and no live row names: each gives its re
     assert.notEqual(done.code, 0, text);
     wroteNothing(world, 'created, not whole');
     assert.match(text, /GitHub created an App/);
-    for (const each of names) assert.ok(text.includes(each), `${each}\n${text}`);
-    assert.ok(text.includes(page), `${page}\n${text}`);
+    // The earlier-Apps line names the Apps page before the run asks, so the page is looked for in what follows the App's creation.
+    const report = text.slice(text.indexOf('GitHub created an App'));
+    for (const each of names) assert.ok(report.includes(each), `${each}\n${text}`);
+    assert.ok(report.includes(page), `${page}\n${text}`);
     assert.match(text, /remains on GitHub/);
     assert.match(text, /later run given no App id does not keep it/);
   };
