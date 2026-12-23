@@ -318,8 +318,8 @@ Output:
 
 ```text
 created at 2026-12-23T05:34:56Z
-stopped pid 43340 at 2026-12-23T05:35:09Z
-started pid 44179 at 2026-12-23T05:35:50Z
+stopped pid (recorded) at 2026-12-23T05:35:09Z
+started pid (recorded) at 2026-12-23T05:35:50Z
 -- co-Skip
 {"actionCount":"6","overlapSkipped":"8"}
   scheduled 2026-12-23T05:35:00Z started 2026-12-23T05:35:00.104802Z
