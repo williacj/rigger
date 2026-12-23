@@ -347,13 +347,20 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
     comments.push({ body, createdAt, id, author: { login: 'rigger-engine' } });
     return { id, body };
   };
-  const postComment = async (number, body) => appendComment(known('postComment', number), number, body);
+  // Every write call made through the repository, in order, whether or not it changed what it holds.
+  const written = [];
+  const postComment = async (number, body) => {
+    written.push({ operation: 'postComment', number, body });
+    return appendComment(known('postComment', number), number, body);
+  };
   const postIssueComment = async (number, body) => {
+    written.push({ operation: 'postIssueComment', number, body });
     const target = pull(number) ?? issue(number);
     if (!target) throw new Error(`the fake repository holds no issue #${number}, so postIssueComment has nothing to write`);
     return appendComment(target, number, body);
   };
   const addIssueLabel = async (number, label) => {
+    written.push({ operation: 'addIssueLabel', number, label });
     const target = pull(number) ?? issue(number);
     if (!target) throw new Error(`the fake repository holds no issue #${number}, so addIssueLabel has nothing to write`);
     const labels = target.labels ??= [];
@@ -385,6 +392,7 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
    * this call, so a script can hold, throw, merge and then throw, or answer a refusal of its own.
    */
   const mergePullRequest = async (number, expectedHead) => {
+    written.push({ operation: 'mergePullRequest', number, head: expectedHead });
     merges.push({ number, head: expectedHead });
     const script = scripted.shift();
     const merge = () => forgeMerge(number, expectedHead);
@@ -400,6 +408,11 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
     answerMerge: (script) => scripted.push(script),
     /** Every merge call made so far, each `{ number, head }`, in order. */
     merges: () => structuredClone(merges),
+    /**
+     * Every write call made so far, in order, each `{ operation, number }` and what it was handed:
+     * a label written that the issue already carries is a write call too.
+     */
+    writes: () => structuredClone(written),
     /** Sets the issues GitHub's "blocked by" relationship on issue `number` names, as `blockerNode` holds each. */
     block: (number, blockers) => {
       const found = issue(number);

@@ -117,7 +117,7 @@ async function planning(opened, { target = process.cwd(), packageRoot = PACKAGE,
     .filter(([, answer]) => answer?.escalated);
   // A blocked card whose line of work the forge holds is escalated as it is without its blocker
   // (`R-WORK-55`), and `plan` reports it refused for what the forge holds too (`R-SCHED-145`).
-  const heldLines = order.pulls.filter(({ action, blockedBy, blockersUnread }) => action === 'escalate' && (blockedBy ?? blockersUnread) !== undefined)
+  const heldLines = order.pulls.filter(({ action, blockedBy }) => action === 'escalate' && blockedBy !== undefined)
     .map(({ card, reason }) => ({ card, reason }));
   const namedRefusals = [...order.refusals.filter(({ card }) => !answers.get(card)?.escalated), ...heldLines];
 

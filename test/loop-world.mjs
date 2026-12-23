@@ -389,6 +389,9 @@ export function readingLater(fake) {
  * would leave it. Both answer from memory,
  * with no process or file read.
  *
+ * `appended` is handed each append the sink accepted, as `attempts` records it, as the sink
+ * accepts it and before the layer that made it goes on.
+ *
  * `sequence` records, in the one order they happened, each board move once the board has made
  * it, as `{ move, column }` with the item's id and the column's display name, each maker's start,
  * as `{ start }` with the item's id at its L3 `dispatch` event, and each append the sink accepted,
@@ -414,7 +417,7 @@ export function world({ controlled,
   cards = [1, 2, 3, 4], columns = COLUMNS, priority, fake = boardOf(cards, columns), concurrency, fresh = true, answer = () => ({ exit: 0, output: '' }), run = 'r-test',
   items = fake.operations, board = handleOn(fake, { columns, priority }), directory = temporaryDirectory('rigger-loop-'),
   kill = async () => {}, kinds = KINDS, provisioning = {}, forge = {}, scratch,
-  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true,
+  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {},
 } = {}) {
   const phaseTrace = [{ phase: 'warm.start', at: performance.now() }];
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
@@ -506,6 +509,7 @@ export function world({ controlled,
           attempt.accepted = true;
           sequence.push({ append: event, layer: context.layer, card: context.card });
           accepted(attempt);
+          appended(attempt);
         },
       };
     },

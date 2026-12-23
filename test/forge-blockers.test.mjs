@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
-import { BLOCKER_READ_FAILURES, pageOf } from './blockers-world.mjs';
+import { BLOCKER_READ_FAILURES, issueRequest, pageOf, selectionOf } from './blockers-world.mjs';
 
 const BOARD = { repo: 'williacj/rigger', project: 6 };
 
@@ -22,8 +22,11 @@ const LIVE = {
   1533: '{"data":{"repository":{"issue":{"blockedBy":{"pageInfo":{"hasNextPage":false,"endCursor":"Mw"},"nodes":[{"number":1540,"state":"CLOSED","stateReason":"COMPLETED","closedAt":"2026-11-30T22:36:14Z","repository":{"nameWithOwner":"williacj/rigger"}},{"number":1539,"state":"CLOSED","stateReason":"COMPLETED","closedAt":"2026-11-30T22:25:16Z","repository":{"nameWithOwner":"williacj/rigger"}},{"number":1532,"state":"CLOSED","stateReason":"COMPLETED","closedAt":"2026-11-30T03:59:27Z","repository":{"nameWithOwner":"williacj/rigger"}}]}}}}}',
 };
 
-/** The issue number a blockers request asks for. */
-const numberOf = (args) => Number(args[3].match(/issue\(number: (\d+)\)/)[1]);
+/** The issue number a blockers request asks for, read from the request as GraphQL parses it. */
+const numberOf = (args) => issueRequest(args).issue.number;
+
+/** What a blockers read selects under the issue: the "blocked by" relationship alone, a page and each blocker's facts. */
+const BLOCKED_BY = [{ blockedBy: [{ pageInfo: ['hasNextPage', 'endCursor'] }, { nodes: ['number', 'state', 'stateReason', 'closedAt', { repository: ['nameWithOwner'] }] }] }];
 
 // proves R-SCHED-142, R-SCHED-143
 test('the blockers read answers each issue the "blocked by" relationship names, with its repository, state, close reason and close time, as gh answered them', async () => {
@@ -38,10 +41,14 @@ test('the blockers read answers each issue the "blocked by" relationship names, 
   assert.deepEqual(await reads.readBlockers(1802), [{ number: 1799, repository: 'williacj/rigger', state: 'open', reason: null, closedAt: null }]);
   assert.deepEqual(await reads.readBlockers(22), [{ number: 21, repository: 'williacj/rigger', state: 'closed', reason: 'NOT_PLANNED', closedAt: '2026-12-01T15:33:20Z' }]);
   assert.deepEqual((await reads.readBlockers(1533)).map(({ number, state, reason }) => [number, state, reason]), [[1540, 'closed', 'COMPLETED'], [1539, 'closed', 'COMPLETED'], [1532, 'closed', 'COMPLETED']]);
-  // Only the relationship is selected: no sub-issue, parent, body, label or "blocking" field.
+  // Only the relationship is selected under the issue: no sub-issue, parent, body, label or
+  // "blocking" field, its first page of a hundred, in this board's repository.
+  assert.deepEqual(sent.map(numberOf), [1759, 1802, 22, 1533]);
   for (const args of sent) {
-    assert.match(args[3], /issue\(number: \d+\) \{ blockedBy\(first: 100\) \{/);
-    assert.doesNotMatch(args[3], /subIssues|parent|body|labels|blocking\b/);
+    const request = issueRequest(args);
+    assert.deepEqual(request.repository, { owner: 'williacj', name: 'rigger' });
+    assert.deepEqual(selectionOf(request.fields), BLOCKED_BY);
+    assert.deepEqual(request.fields[0].arguments, { first: 100 });
   }
 });
 
@@ -51,7 +58,7 @@ const node = (number, state, stateReason = null) => ({ number, state, stateReaso
 test('the blockers read follows every page gh answers, asking each after the cursor the last one gave', async () => {
   const asked = [];
   const send = (command, args) => {
-    const after = args[3].match(/after: "([^"]*)"/)?.[1] ?? null;
+    const { fields: [{ arguments: { after = null } }] } = issueRequest(args);
     asked.push(after);
     return after === null ? pageOf([node(1, 'CLOSED', 'COMPLETED'), node(2, 'CLOSED', 'COMPLETED')], 'P2') : pageOf([node(3, 'OPEN')]);
   };

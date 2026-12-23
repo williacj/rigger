@@ -8,9 +8,9 @@ import { pullOrder } from '../src/scheduling/pull-order.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { createFakeRepository } from './fake-repository.mjs';
-import { BLOCKER_READ_FAILURES } from './blockers-world.mjs';
+import { BLOCKER_READ_FAILURES, entriesOf, issueRequest } from './blockers-world.mjs';
 import { closerText, seed } from './admission-world.mjs';
-import { ADMITTED, CONSUMER, REPO, UNREADABLE, card, planWorld, pulled, refusalOf } from './in-process-entry.mjs';
+import { ADMITTED, CONSUMER, REPO, UNREADABLE, card, openFor, planWorld, pulled } from './in-process-entry.mjs';
 
 /** The consumer's config with a hand label and two labels selecting different tiers for the engineer. */
 const CONFIG = {
@@ -20,10 +20,10 @@ const CONFIG = {
 };
 const SOURCE = `export default ${JSON.stringify(CONFIG)};\n`;
 
-/** The plan line reporting card `number` as blocked, or undefined. */
-const blockedOf = (text, number) => text.split('\n').find((line) => new RegExp(`^\\s*blocked\\s+#${number}\\b`).test(line));
-/** Every line of a plan naming card `number`. */
-const linesOf = (text, number) => text.split('\n').filter((line) => new RegExp(`#${number}\\b`).test(line));
+/** What plan `text` says after reporting card `number` as blocked, or undefined. */
+const blockedOf = (text, number) => entriesOf(text, number).find(([what]) => what === 'blocked')?.[1];
+/** What plan `text` says after refusing card `number`, or undefined. */
+const refusedOf = (text, number) => entriesOf(text, number).find(([what]) => what === 'refuse')?.[1];
 
 /** An open blocker #900 in the consumer's repository, as the fake holds one. */
 const OPEN = [{ number: 900, state: 'OPEN' }];
@@ -50,12 +50,12 @@ test('plan names each blocker holding a Ready card as #n in the card\'s reposito
 
   assert.equal(ran.code, 0, ran.text);
   assert.deepEqual([41, 42, 43, 44, 45, 46].map((number) => blockedOf(ran.text, number)), [
-    '  blocked #41  #900',
-    '  blocked #42  acme/elsewhere#5',
-    '  blocked #43  #21 (not planned)',
-    '  blocked #44  #22 (duplicate)',
-    '  blocked #45  #23 (no reason)',
-    '  blocked #46  #900, acme/elsewhere#6 (not planned)',
+    '#900',
+    'acme/elsewhere#5',
+    '#21 (not planned)',
+    '#22 (duplicate)',
+    '#23 (no reason)',
+    '#900, acme/elsewhere#6 (not planned)',
   ], ran.text);
   assert.deepEqual(pulled(ran.text), [], ran.text);
 });
@@ -64,12 +64,15 @@ test('plan names each blocker holding a Ready card as #n in the card\'s reposito
 test('plan names a Ready card whose blockers read is refused, fails, times out or is refused for its shape, and says they could not be read', async () => {
   for (const [failure, answer] of Object.entries(BLOCKER_READ_FAILURES)) {
     const ran = await planned([card(47, 'Ready'), card(48, 'Ready')], [], {
-      through: (args, forge) => (args[3]?.includes('blockedBy(') && args[3].includes('issue(number: 47)') ? answer() : forge()),
+      through: (args, forge) => {
+        const request = issueRequest(args);
+        return request?.issue.number === 47 && request.fields.some(({ name }) => name === 'blockedBy') ? answer() : forge();
+      },
     });
     assert.equal(ran.code, 0, `${failure}: ${ran.text}`);
-    assert.match(blockedOf(ran.text, 47) ?? '', /^ {2}blocked #47 {2}its blockers could not be read: /, `${failure}: ${ran.text}`);
+    assert.match(blockedOf(ran.text, 47) ?? '', /^its blockers could not be read: /, `${failure}: ${ran.text}`);
     assert.deepEqual(pulled(ran.text), [48], `${failure}: ${ran.text}`);
-    assert.equal(refusalOf(ran.text, 47), undefined, `${failure}: ${ran.text}`);
+    assert.equal(refusedOf(ran.text, 47), undefined, `${failure}: ${ran.text}`);
   }
 });
 
@@ -77,7 +80,7 @@ test('plan names a Ready card whose blockers read is refused, fails, times out o
 test('plan reports as blocked each of two Ready cards blocking each other and a Ready card blocking itself', async () => {
   const ran = await planned([card(51, 'Ready'), card(52, 'Ready'), card(53, 'Ready')], [issue(51, [{ number: 52, state: 'OPEN' }]), issue(52, [{ number: 51, state: 'OPEN' }]), issue(53, [{ number: 53, state: 'OPEN' }])]);
 
-  assert.deepEqual([51, 52, 53].map((number) => blockedOf(ran.text, number)), ['  blocked #51  #52', '  blocked #52  #51', '  blocked #53  #53'], ran.text);
+  assert.deepEqual([51, 52, 53].map((number) => blockedOf(ran.text, number)), ['#52', '#51', '#53'], ran.text);
   assert.deepEqual(pulled(ran.text), [], ran.text);
 });
 
@@ -85,47 +88,64 @@ test('plan reports as blocked each of two Ready cards blocking each other and a 
 test('plan reports a blocked Ready card no other row reaches as blocked, naming its blocker, and never as refused', async () => {
   const ran = await planned([card(61, 'Ready'), card(62, 'Ready')], [issue(61)]);
 
-  assert.deepEqual(linesOf(ran.text, 61), ['  blocked #61  #900'], ran.text);
+  assert.deepEqual(entriesOf(ran.text, 61), [['blocked', '#900']], ran.text);
   assert.deepEqual(pulled(ran.text), [62], ran.text);
   assert.match(ran.text.split('\n')[0], /holds back 1 card for a blocker/, ran.text);
 });
 
+const HAND = 'it carries the hand label `by-hand`, which marks work a person does';
+const LINE = (number) => `the forge holds its line of work, rigger-${number}, so its work would not start from the beginning`;
+
 /**
  * Each row of `### R-SCHED-145`, and each cell of its three ordered steps, as a blocked Ready card:
- * its number, what else it carries, the plan lines that name it, and L2's action for it at the pull.
+ * its number, what else it carries, the plan lines about it as `entriesOf` reads them, each said
+ * as a string or a pattern, and L2's action for it at the pull.
  */
 const ROWS = [
   ['the status label', 71, { labels: ['type:change', 'rigger:status'] }, [], 'ignore'],
-  ['the escalation label', 72, { labels: ['type:change', 'rigger:escalated'] }, ['  escalated #72'], 'ignore'],
+  ['the escalation label', 72, { labels: ['type:change', 'rigger:escalated'] }, [['escalated', '']], 'ignore'],
   ['the epic label', 73, { labels: ['type:change', 'type:epic'] }, [], 'ignore'],
   ['no kind selecting it', 74, { labels: [] }, [], 'ignore'],
-  ['a hand label', 75, { labels: ['type:change', 'by-hand'] }, ['  refuse  #75  it carries the hand label `by-hand`, which marks work a person does', '  blocked #75  #900'], 'refuse'],
-  ['no acceptance', 76, { body: 'Why this matters.' }, [/^ {2}refuse {2}#76 {2}.*acceptance/, '  blocked #76  #900'], 'refuse'],
-  ['two kinds of work', 77, { labels: ['type:change', 'type:spec'] }, ['  refuse  #77  selected by more than one kind: change, spec', '  blocked #77  #900'], 'refuse'],
-  ['labels selecting two tiers', 78, { labels: ['type:change', 'work:low', 'work:high'] }, [/^ {2}refuse {2}#78 {2}.*engineer.*work:low.*work:high/, '  blocked #78  #900'], 'refuse'],
-  ['its line of work on the forge', 79, {}, ['  pull    #79  escalate ambiguous', '  refuse  #79  the forge holds its line of work, rigger-79, so its work would not start from the beginning', '  blocked #79  #900'], 'escalate'],
+  ['a hand label', 75, { labels: ['type:change', 'by-hand'] }, [['refuse', HAND], ['blocked', '#900']], 'refuse'],
+  ['no acceptance', 76, { body: 'Why this matters.' }, [['refuse', /acceptance/], ['blocked', '#900']], 'refuse'],
+  ['two kinds of work', 77, { labels: ['type:change', 'type:spec'] }, [['refuse', 'selected by more than one kind: change, spec'], ['blocked', '#900']], 'refuse'],
+  ['labels selecting two tiers', 78, { labels: ['type:change', 'work:low', 'work:high'] }, [['refuse', /engineer.*work:low.*work:high/], ['blocked', '#900']], 'refuse'],
+  ['its line of work on the forge', 79, {}, [['pull', 'escalate ambiguous'], ['refuse', LINE(79)], ['blocked', '#900']], 'escalate'],
   // Step 1's pairs of the first three rows: the first in table order governs alone.
   ['the status and the escalation labels', 81, { labels: ['type:change', 'rigger:status', 'rigger:escalated'] }, [], 'ignore'],
   ['the status and the epic labels', 82, { labels: ['type:change', 'rigger:status', 'type:epic'] }, [], 'ignore'],
-  ['the escalation and the epic labels', 83, { labels: ['type:change', 'rigger:escalated', 'type:epic'] }, ['  escalated #83'], 'ignore'],
-  // Step 3: two rows outside the first four, each governing as it does without the blocker.
-  ['no acceptance and labels selecting two tiers', 84, { body: 'Why this matters.', labels: ['type:change', 'work:low', 'work:high'] }, [/^ {2}refuse {2}#84 {2}.*work:low.*work:high.*; and .*acceptance/, '  blocked #84  #900'], 'refuse'],
+  ['the escalation and the epic labels', 83, { labels: ['type:change', 'rigger:escalated', 'type:epic'] }, [['escalated', '']], 'ignore'],
+  // Step 1 again: an escalated card whose line of work has a merged pull request, which L2 answers
+  // by a refusal carrying the escalated status, is reported as escalated alone.
+  ['the escalation label and a pull request merged from its line of work', 85, { labels: ['type:change', 'rigger:escalated'] }, [['escalated', 'the forge holds pull request #185, merged from its line of work rigger-85']], 'refuse'],
+  // Step 2: a hand label beside a row outside the last two is refused for the hand label alone.
+  ['a hand label and its line of work on the forge', 88, { labels: ['type:change', 'by-hand'] }, [['refuse', HAND], ['blocked', '#900']], 'refuse'],
+  // Step 3: two rows outside the first four, each governing as it does without the blocker, and
+  // `rigger plan` naming each of their reasons.
+  ['no acceptance and labels selecting two tiers', 84, { body: 'Why this matters.', labels: ['type:change', 'work:low', 'work:high'] }, [['refuse', /work:low.*work:high.*; and .*acceptance/], ['blocked', '#900']], 'refuse'],
+  ['two kinds of work and no acceptance', 86, { labels: ['type:change', 'type:spec'], body: 'Why this matters.' }, [['refuse', /^selected by more than one kind: change, spec; and .*acceptance/], ['blocked', '#900']], 'refuse'],
+  ['its line of work on the forge and no acceptance', 87, { body: 'Why this matters.' }, [['pull', 'escalate ambiguous'], ['refuse', new RegExp(`^${LINE(87)}; and .*acceptance`)], ['blocked', '#900']], 'escalate'],
+  ['two kinds of work and its line of work on the forge', 89, { labels: ['type:change', 'type:spec'] }, [['refuse', `selected by more than one kind: change, spec; and ${LINE(89)}`], ['blocked', '#900']], 'refuse'],
 ];
 
-/** The forge's facts for the rows: each card's issue, blocked by open #900, and card 79's line of work. */
-const ROW_HELD = { issues: ROWS.map(([, number, extra]) => issue(number, OPEN, extra)), branches: ['rigger-79'] };
+/** The forge's facts for the rows: each card's issue, blocked by open #900, the lines of work and card 85's merged pull request. */
+const ROW_HELD = {
+  issues: ROWS.map(([, number, extra]) => issue(number, OPEN, extra)),
+  branches: ['rigger-79', 'rigger-87', 'rigger-88', 'rigger-89'],
+  pullRequests: [{ ...openFor(85), merged: true }],
+};
 const rowCards = () => ROWS.map(([, number, extra]) => card(number, 'Ready', extra));
 
-/** Asserts plan `text` names card `number` in exactly the lines `expected` gives, each a line or a pattern, in order. */
+/** Asserts plan `text` says of card `number` exactly what `expected` gives, in order, each said as a string or a pattern. */
 function namedIn(text, number, expected, row) {
-  const lines = linesOf(text, number);
-  assert.equal(lines.length, expected.length, `${row}: ${JSON.stringify(lines)}`);
-  expected.forEach((line, at) => (line instanceof RegExp ? assert.match(lines[at], line, row) : assert.equal(lines[at], line, row)));
+  const entries = entriesOf(text, number);
+  assert.deepEqual(entries.map(([what]) => what), expected.map(([what]) => what), `${row}: ${JSON.stringify(entries)}`);
+  expected.forEach(([, said], at) => (said instanceof RegExp ? assert.match(entries[at][1], said, row) : assert.equal(entries[at][1], said, row)));
 }
 
 // proves R-SCHED-145
 test('plan reports each blocked card another row of R-SCHED-145 also reaches as that row and its ordered steps state', async () => {
-  const ran = await planned(rowCards(), ROW_HELD.issues, { held: { branches: ROW_HELD.branches } });
+  const ran = await planned(rowCards(), ROW_HELD.issues, { held: { branches: ROW_HELD.branches, pullRequests: ROW_HELD.pullRequests } });
 
   assert.equal(ran.code, 0, ran.text);
   for (const [row, number, , expected] of ROWS) namedIn(ran.text, number, expected, row);
@@ -142,9 +162,8 @@ test('plan reports a blocked card as blocked in every state of admission, and a 
     const world = planWorld({ items: [card(91, 'Ready'), card(92, 'Ready', { labels: ['type:change', 'by-hand'] })] }, { held: { issues: [issue(91), issue(92, OPEN, { labels: ['type:change', 'by-hand'] })] }, source: SOURCE });
     prepare(world.state);
     const ran = await world.run();
-    assert.equal(blockedOf(ran.text, 91), '  blocked #91  #900', `${admission}: ${ran.text}`);
-    assert.equal(blockedOf(ran.text, 92), '  blocked #92  #900', `${admission}: ${ran.text}`);
-    assert.equal(refusalOf(ran.text, 92), '  refuse  #92  it carries the hand label `by-hand`, which marks work a person does', `${admission}: ${ran.text}`);
+    assert.deepEqual(entriesOf(ran.text, 91), [['blocked', '#900']], `${admission}: ${ran.text}`);
+    assert.deepEqual(entriesOf(ran.text, 92), [['refuse', HAND], ['blocked', '#900']], `${admission}: ${ran.text}`);
     assert.deepEqual(pulled(ran.text), [], `${admission}: ${ran.text}`);
   }
 });
@@ -166,11 +185,11 @@ test('the pull acts on each blocked card another row of R-SCHED-145 also reaches
   });
 
   for (const [row, number, , , action] of ROWS) assert.equal(answers.get(number).action, action, row);
-  // Only the line-of-work row is pulled, and it escalates as `R-WORK-55` governs it without the blocker.
-  assert.deepEqual(order.pulls.map(({ card: number, action }) => [number, action]), [[79, 'escalate']]);
-  assert.equal(answers.get(79).category, 'ambiguous');
-  assert.deepEqual(order.refusals.map(({ card: number }) => number).sort(), [75, 76, 77, 78, 84]);
-  assert.deepEqual(answers.get(72).escalated, true);
-  // Each card a refusal or an escalation governs is reported blocked beside it.
-  assert.deepEqual(order.blocked.map(({ card: number }) => number).sort(), [75, 76, 77, 78, 79, 84]);
+  // Only the line-of-work rows are pulled, each escalating as `R-WORK-55` governs it without the blocker.
+  assert.deepEqual(order.pulls.map(({ card: number, action }) => [number, action]), [[79, 'escalate'], [87, 'escalate']]);
+  assert.deepEqual([answers.get(79).category, answers.get(87).category], ['ambiguous', 'ambiguous']);
+  assert.deepEqual(order.refusals.map(({ card: number }) => number).sort(), [75, 76, 77, 78, 84, 85, 86, 88, 89]);
+  assert.deepEqual([answers.get(72).escalated, answers.get(85).escalated], [true, true]);
+  // Each card a refusal or an escalation governs is reported blocked beside it, but an escalated card.
+  assert.deepEqual(order.blocked.map(({ card: number }) => number).sort(), [75, 76, 77, 78, 79, 84, 86, 87, 88, 89]);
 });

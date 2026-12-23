@@ -15,6 +15,7 @@ import rigger from '../rigger.config.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
+import { issueRequest } from './blockers-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { spawnSync } from 'node:child_process';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
@@ -819,7 +820,7 @@ function repositoryForge(answers = {}) {
     if (document.includes('issues(states:')) return ok({ repository: { issues: { pageInfo: { hasNextPage: false, endCursor: 'MQ' }, nodes: [] } } });
     if (document.includes('ref(qualifiedName:')) return ok({ repository: { ref: null } });
     if (document.includes('timelineItems(')) return answer('timeline', document);
-    if (document.includes('blockedBy(')) return answer('blockers', document);
+    if (issueRequest(args)?.fields.some(({ name }) => name === 'blockedBy')) return answer('blockers', document);
     if (isHistoryRequest(args)) return answer('history', document);
     if (document.includes('issue(')) return answer('issue', document);
     if (document.includes('object(oid:')) return answer('file', document);

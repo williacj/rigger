@@ -163,7 +163,7 @@ const OUT_OF_SCOPE = {
   },
 };
 
-// proves R-SCHED-147, R-SCHED-145
+// proves R-SCHED-147
 test('each out-of-scope row of R-SCHED-147\'s table leaves a released card unpulled within the bound', async () => {
   for (const [row, { cards = () => [readyCard(5)], world = () => ({}), release, before = () => {}, unblocked = false, held, settled }] of Object.entries(OUT_OF_SCOPE)) {
     const clock = manualClock();

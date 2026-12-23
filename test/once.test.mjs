@@ -2469,7 +2469,10 @@ async function endsAsEmpty(verb) {
   assert.deepEqual(blocked.writes, []);
   assert.deepEqual(blocked.triggers, empty.triggers);
   assert.equal(blocked.triggers.filter((trigger) => trigger === 'drain').length, 1);
-  assert.equal(blocked.out, empty.out);
+  // Its output may name the blocked cards (the PM's C7 on #1815): with any such line left out, it is
+  // the empty board's.
+  const unnamed = blocked.out.split('\n').filter((line) => !/^\s*blocked\s+#3[12]\b/.test(line)).join('\n');
+  assert.equal(unnamed, empty.out);
 }
 
 // proves R-SCHED-148

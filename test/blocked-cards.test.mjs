@@ -8,8 +8,8 @@ import config from '../rigger.config.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { COLUMNS, PASSING, boardOf, cardIn, drive, controlledWorld as world } from './loop-world.mjs';
 import { markerComment } from './fake-repository.mjs';
-import { BLOCKER_READ_FAILURES } from './blockers-world.mjs';
-import { admissionOf } from './admission-world.mjs';
+import { BLOCKER_READ_FAILURES, issueRequest } from './blockers-world.mjs';
+import { admissionOf, closerText, removeClosers, seed } from './admission-world.mjs';
 import { readdirSync, existsSync } from 'node:fs';
 
 /** A blocker in this repository, as the fake repository holds one. */
@@ -41,16 +41,19 @@ test('a Ready card is held only by an issue recorded as "blocked by" on it, neve
   };
   const node = (number) => ({ number, state: 'OPEN', stateReason: null, closedAt: null, repository: { nameWithOwner: config.repo } });
   const connection = (numbers = []) => ({ pageInfo: { hasNextPage: false, endCursor: null }, nodes: numbers.map(node) });
-  const documents = [];
+  const requests = [];
+  // Each relationship the request selects under the issue, as GraphQL parses it, is answered.
+  const answering = {
+    blockedBy: (held) => connection(held.blockedBy),
+    subIssues: (held) => connection(held.subIssues),
+    blocking: (held) => connection(held.blocking),
+    parent: (held) => (held.parent === undefined ? null : node(held.parent)),
+  };
   const send = (command, args) => {
-    const document = args[3];
-    documents.push(document);
-    const held = relations[Number(document.match(/issue\(number: (\d+)\)/)[1])];
-    const issue = {};
-    if (document.includes('blockedBy(')) issue.blockedBy = connection(held.blockedBy);
-    if (document.includes('subIssues(')) issue.subIssues = connection(held.subIssues);
-    if (document.includes('blocking(')) issue.blocking = connection(held.blocking);
-    if (document.includes('parent')) issue.parent = held.parent === undefined ? null : node(held.parent);
+    const request = issueRequest(args);
+    requests.push(request);
+    const held = relations[request.issue.number];
+    const issue = Object.fromEntries(request.fields.filter(({ name }) => name in answering).map(({ name }) => [name, answering[name](held)]));
     return { status: 0, stdout: `${JSON.stringify({ data: { repository: { issue } } })}\n`, stderr: '' };
   };
   const cards = [cardIn(1, COLUMNS.ready), cardIn(2, COLUMNS.ready), { ...cardIn(3, COLUMNS.ready), body: `Blocked on #900\n\n${PASSING}` },
@@ -59,7 +62,7 @@ test('a Ready card is held only by an issue recorded as "blocked by" on it, neve
   const { pulled } = await ran(cards, {}, { reads: repositoryReads({ repo: config.repo, project: config.board.project }, { send }).readBlockers });
 
   assert.deepEqual([...new Set(pulled)].sort(), [1, 2, 3, 4, 5]);
-  assert.ok(documents.length >= 6, 'each Ready card\'s blockers were read');
+  assert.deepEqual([...new Set(requests.map(({ issue }) => issue.number))].sort(), [1, 2, 3, 4, 5, 6], 'each Ready card\'s blockers were read');
 });
 
 // proves R-SCHED-143
@@ -132,8 +135,8 @@ test('a card with several blockers is pulled only where every one, on every page
     4: [[done(939), done(940)]],
   };
   const send = (command, args) => {
-    const card = Number(args[3].match(/issue\(number: (\d+)\)/)[1]);
-    const at = Number(args[3].match(/after: "(\d+)"/)?.[1] ?? 0);
+    const { issue: { number: card }, fields: [{ arguments: { after = 0 } }] } = issueRequest(args);
+    const at = Number(after);
     const hasNextPage = at + 1 < pages[card].length;
     return { status: 0, stdout: `${JSON.stringify({ data: { repository: { issue: { blockedBy: { pageInfo: { hasNextPage, endCursor: String(at + 1) }, nodes: pages[card][at] } } } } })}\n`, stderr: '' };
   };
@@ -161,10 +164,11 @@ test('with one slot free, a pull passes over a blocked card ranked above it and 
 
 /**
  * A run whose read of card 1's blockers ends as `failure` and of card 2's answers none, from a
- * world holding both in Ready.
+ * world holding both in Ready, its forge holding `forge`.
  */
-async function failingFor(failure) {
-  const built = world({ cards: [1, 2], concurrency: 2 });
+async function failingFor(failure, forge = {}) {
+  const fake = boardOf([1, 2]);
+  const built = world({ fake, cards: [1, 2], concurrency: 2, forge });
   const answering = built.repository.operations.readBlockers;
   const failing = repositoryReads({ repo: config.repo, project: config.board.project }, { send: failure }).readBlockers;
   built.repository.operations.readBlockers = (number) => (number === 1 ? failing(number) : answering(number));
@@ -177,6 +181,18 @@ test('where one Ready card\'s blockers read is refused, fails, times out or is r
   for (const [failure, answer] of Object.entries(BLOCKER_READ_FAILURES)) {
     const built = await failingFor(answer);
     assert.deepEqual([...new Set(pulledIn(built))], [2], failure);
+  }
+});
+
+// proves R-SCHED-143
+test('a Ready card whose blockers read fails is neither pulled nor escalated nor written to where the forge also holds its line of work, and a Ready card no blocker holds is pulled', async () => {
+  for (const [failure, answer] of Object.entries(BLOCKER_READ_FAILURES)) {
+    const built = await failingFor(answer, { branches: ['rigger-1'] });
+    // Without the failure, the line of work held escalates card 1 at the pull (`R-WORK-55`).
+    assert.deepEqual(built.events().filter(({ card, event }) => card === 1 && (event === 'pull' || /escalat/.test(event))).map(({ event }) => event), [], failure);
+    assert.deepEqual([...new Set(pulledIn(built))], [2], failure);
+    assert.deepEqual(built.repository.writes().filter(({ number }) => number === 1), [], failure);
+    assert.deepEqual(built.fake.writes().filter(({ args }) => args[0] === 'item-1'), [], failure);
   }
 });
 
@@ -217,6 +233,7 @@ test('across three pulls a blocked Ready card gets no escalation, label, comment
   for (let pull = 0; pull < 3; pull += 1) await drive(built);
 
   assert.deepEqual(fake.writes(), [], 'no board write');
+  assert.deepEqual(built.repository.writes(), [], 'no repository write call, one leaving what it holds unchanged included');
   const issue = built.repository.held().issues.find(({ number }) => number === 1);
   assert.deepEqual(issue.comments ?? [], [], 'no comment');
   assert.deepEqual(issue.labels, ['type:change'], 'no label');
@@ -229,17 +246,23 @@ test('a claim runs on to its merge where a blocker is added after the claim, bef
   for (const when of ['before the first move', 'after the first move']) {
     let built;
     const fake = boardOf([1]);
-    // The claim's first move is the card's leaving Ready: a blocker added as that move is asked
-    // for is added after the claim and before the card moves, and one added as it answers, after.
+    const blockerOf = () => built.repository.held().issues.find(({ number }) => number === 1)?.blockedBy;
+    // The claim is L3's accepted pull event: a blocker added as it is recorded is added after the
+    // claim and before its first move is asked for, and one added as that move answers, after it.
+    const appended = ({ layer, event, card }) => {
+      if (when === 'before the first move' && layer === 'L3' && event === 'pull' && card === 1 && !blockerOf()) built.repository.block(1, [{ number: 990, state: 'OPEN' }]);
+    };
+    const asked = [];
     const items = { ...fake.operations, moveItem: async (id, column) => {
-      const blocking = column === COLUMNS.coding && !built.repository.held().issues.find(({ number }) => number === 1)?.blockedBy;
-      if (blocking && when === 'before the first move') built.repository.block(1, [{ number: 990, state: 'OPEN' }]);
+      const first = column === COLUMNS.coding && asked.length === 0;
+      if (first) asked.push(blockerOf() ?? null);
       const moved = await fake.operations.moveItem(id, column);
-      if (blocking && when === 'after the first move') built.repository.block(1, [{ number: 990, state: 'OPEN' }]);
+      if (first && when === 'after the first move') built.repository.block(1, [{ number: 990, state: 'OPEN' }]);
       return moved;
     } };
-    built = world({ fake, items, cards: [1], concurrency: 1 });
+    built = world({ fake, items, cards: [1], concurrency: 1, appended });
     await drive(built);
+    assert.deepEqual(asked, [when === 'before the first move' ? [{ number: 990, state: 'OPEN' }] : null], `${when}: the blocker as the first move was asked for`);
     // The maker's pull request is opened; the owner's sound marker and a mergeable answer let the
     // next run merge it.
     const [pull] = built.repository.held().pullRequests;
@@ -252,13 +275,23 @@ test('a claim runs on to its merge where a blocker is added after the claim, bef
 });
 
 // proves R-SCHED-143, R-SCHED-16
-test('a card outside Ready that no claim holds, with a blocker holding it, is answered as any card in its column', async () => {
+test('a card outside Ready that no claim holds, with a blocker holding it, is answered as any card in its column: no claim, work or write while admission is closed, and merged or worked once it opens', async () => {
   const head = '8'.repeat(40);
+  const fake = boardOf([cardIn(82, COLUMNS.owner), cardIn(83, COLUMNS.coding)]);
   const built = world({
-    cards: [cardIn(82, COLUMNS.owner), cardIn(83, COLUMNS.coding)], concurrency: 2,
+    fake, cards: [82, 83], concurrency: 2,
     forge: { pullRequests: [{ number: 182, head: 'rigger-82', sha: head, mergeable: 'mergeable', comments: [markerComment({ card: 82, pull: 182, head, body: PASSING, role: 'owner' })] }] },
   });
   for (const number of [82, 83]) built.repository.block(number, [{ number: 991, state: 'OPEN' }]);
+  seed(built.directory, 'owner-a1.json', closerText({ reason: 'owner paused claims' }));
+  await drive(built);
+
+  // Closed admission stops each unclaimed card in every column (`R-SCHED-3`, `R-SCHED-16`).
+  assert.deepEqual(pulledIn(built), [], 'no claim while admission is closed');
+  assert.deepEqual(built.dispatches.started, [], 'no work while admission is closed');
+  assert.deepEqual(built.repository.writes(), [], 'no repository write while admission is closed');
+  assert.deepEqual(fake.writes(), [], 'no board write while admission is closed');
+  removeClosers(built.directory);
   await drive(built);
 
   assert.deepEqual(built.l3Events().filter(({ event }) => event === 'merge.end').map(({ card, outcome }) => [card, outcome]), [[82, 'merged']]);
