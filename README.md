@@ -299,6 +299,25 @@ To unload the label, run `launchctl bootout gui/<uid>/com.williacj.rigger`. It e
 loaded label, and step 4's `print` then exits 113 (S2 report, Q-o1 and Q-o2). To unload it for
 good, run that `bootout`, then remove `~/Library/LaunchAgents/com.williacj.rigger.plist`.
 
+### Installing the Temporal Service job
+
+Skip this where Rigger connects to Temporal Cloud or to a Service you host, which need nothing
+installed on your Mac. Where the Service runs on your Mac, a second per-user LaunchAgent keeps it
+up. It runs `temporal server start-dev` on `127.0.0.1`, with one Namespace for each repository
+Rigger works. It listens on `127.0.0.1`. Rigger treats it as the supervised Service only where
+`temporal.address` names `127.0.0.1` itself, so to use it, set `temporal.address` to
+`127.0.0.1:7233` and `tls` to `false`. An `address` naming `localhost` may resolve to the same
+listener, but Rigger does not treat it as the supervised Service. An `address` naming `[::1]` does
+not reach this job.
+
+1. Copy `templates/launchd/com.williacj.rigger.temporal.plist` from the installed package to
+   `~/Library/LaunchAgents/`.
+2. Replace each placeholder: the `temporal` executable's absolute path, the database file's path
+   outside every checkout, and each repository's Namespace.
+3. Install it with `launchctl bootout`, then `launchctl bootstrap`, as for `run`'s job.
+
+The Service's Web UI is then at `http://127.0.0.1:8233`.
+
 ## Configuration
 
 One config file names the repository, the board, the column display names, the provider and model
