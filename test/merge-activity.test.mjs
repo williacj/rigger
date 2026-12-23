@@ -360,3 +360,34 @@ test('a merge\'s write ends, by its own timeout, before the Service\'s start-to-
   const skewed = Object.entries(timeouts).filter(([name]) => name.startsWith('entered 40 s') || name.startsWith('the same')).map(([, timeout]) => timeout);
   assert.deepEqual(new Set(skewed).size, 1, `the Service's clock moves no write's timeout: ${skewed.join(', ')}`);
 });
+
+// Rule (b)'s bound on the wait: where the heartbeat timeout, less the fence's margin, is itself short
+// of the forge's timeout, no fresh heartbeat gives the write the whole of it, so the merge confirms
+// its heartbeat once and writes with what that heartbeat leaves. The Service here answers each read
+// with the newest heartbeat the merge sent, and stops answering after `ANSWERED` reads, so a merge
+// that confirms again and again ends refused rather than running for good.
+test('a merge whose heartbeat timeout leaves its write less than the forge\'s timeout confirms its heartbeat once and writes with what that heartbeat leaves, never confirming again for a timeout no heartbeat could give', async () => {
+  const [, second] = CASES;
+  const { mergeableFrom, commenters, permission, head } = second;
+  const beatLimit = 30_000;
+  const ANSWERED = 20;
+  const sent = [];
+  let reads = 0;
+  const { clock, here } = caseWorld({
+    mergeableFrom, commenters, permission, head,
+    beaten: async () => {
+      reads += 1;
+      if (reads > ANSWERED) return undefined;
+      const held = sent.at(-1);
+      return { details: held, heartbeatAt: held.sent, startedAt: NOW };
+    },
+  });
+  const env = new MockActivityEnvironment({ startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: beatLimit, currentAttemptScheduledTimestampMs: NOW });
+  env.on('heartbeat', (details) => { sent.push(details); });
+  assert.deepEqual(await driven(clock, env.run(here.acts.merge, TARGET)), { outcome: 'merged' });
+  assert.equal(reads, 1, 'the Service read once, for the write\'s own heartbeat');
+  const [put, ...more] = here.writes();
+  assert.ok(mergeCall(put) && more.length === 0, 'the merge call alone');
+  assert.ok(put.timeout < FORGE_TIMEOUT, `a timeout of ${put.timeout} ms, short of the forge's own`);
+  assert.ok(put.started + put.timeout < sent.at(-1).sent + beatLimit, 'the write ends before the heartbeat it confirmed runs out');
+});

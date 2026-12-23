@@ -295,9 +295,12 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       // A heartbeat sent and held gives the write the Service's whole heartbeat timeout, however late
       // the worker's own timer ran. Where a stall leaves the write less than its whole timeout and the
       // heartbeat's deadline, not the attempt's, is what cuts it short, it beats and confirms again
-      // rather than write short; the attempt's own deadline bounds how often.
+      // rather than write short; the attempt's own deadline bounds how often. Where the heartbeat
+      // timeout less the margin is itself short of the write's timeout, no heartbeat could give the
+      // whole of it, so the write takes what the one confirmed leaves.
+      const renewable = heartbeatTimeoutMs - MARGIN >= via.timeout;
       let beat = confirmed ? await confirming(activity) : undefined;
-      while (confirmed && beat !== false && beat !== undefined && !ended() && ending(beat) !== undefined
+      while (confirmed && renewable && beat !== false && beat !== undefined && !ended() && ending(beat) !== undefined
         && ending(beat).beat < ending(beat).attempt && ending(beat).beat - now() < via.timeout) beat = await confirming(activity);
       const standing = confirmed ? (beat === false || beat === undefined ? beat : true) : await awaited(activity);
       const limits = standing === true && confirmed ? ending(beat) : undefined;
