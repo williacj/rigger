@@ -81,6 +81,7 @@ test/record-commit.test.mjs
 test/release-workflow.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs
+test/run.test.mjs
 test/stand-in-agent.test.mjs
 test/step-restart-kill.test.mjs
 test/suite-reaper.test.mjs
@@ -163,7 +164,6 @@ test/report.test.mjs
 test/restart.test.mjs
 test/retry.test.mjs
 test/role-dispatch.test.mjs
-test/run.test.mjs
 test/scratch-teardown.test.mjs
 test/self-hosting-check.test.mjs
 test/setup-board.test.mjs
