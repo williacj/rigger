@@ -729,3 +729,34 @@ test('a command a live Claude Code agent runs in a dispatch sees RIGGER_DISPATCH
   assert.ok(seen !== undefined, 'the agent ran no command that recorded the variable');
   assert.equal(seen.variable, id, 'the command the agent ran did not see its dispatch\'s id');
 });
+
+import { liveVerdictCheck } from './verdict-check-live.mjs';
+import { parseMarker } from '../src/workflow/marker.mjs';
+
+/** The consumer's settings as `init` writes them, less the rule allowing any `node` command. */
+const withoutNode = (settings) => ({ ...settings, permissions: { ...settings.permissions, allow: settings.permissions.allow.filter((rule) => rule !== 'Bash(node:*)') } });
+
+// Host reason: wiring; a real Claude Code session must run the check its dispatch grants.
+// Ordinary decision counterpart: test/verdict-check.test.mjs :: a Claude judge L1 dispatches holds the merge base's permissions and one rule more, the exact check its instruction names, and every deny rule
+// proves R-LOOP-46
+test('a live Claude Code judge in a consumer rigger init made runs the check on its written verdict with no permission refusal, with and without the consumer allowing any node command', { skip, timeout: 4 * SESSION }, async (t) => {
+  // A test-made configuration home holds no sign-in, so the session authenticates by the owner's
+  // exported token alone, which the dispatch's environment carries.
+  assert.ok(process.env.CLAUDE_CODE_OAUTH_TOKEN, 'no credential: set CLAUDE_CODE_OAUTH_TOKEN in the owner Terminal before running this live cell');
+  for (const [label, settings] of [['init settings', undefined], ['init settings less Bash(node:*)', withoutNode]]) {
+    const run = await liveVerdictCheck(t, 'claude', { settings });
+    const calls = callsOf(eventsOf(run.result.stdout)).filter(({ name }) => name === 'Bash');
+    const checks = calls.filter(({ input }) => input.command === run.answer.check);
+    t.diagnostic(`c1800-live claude ${label}: the check calls ${JSON.stringify(checks)}`);
+    assert.equal(run.result.exit, 0, `${label}: ${run.result.stderr.toString('utf8')}`);
+    assert.ok(checks.length > 0, `${label}: the judge never ran the check its instruction names: ${JSON.stringify(calls.map(({ input }) => input.command))}`);
+    for (const call of checks) {
+      assert.notEqual(call.result?.is_error, true, `${label}: ${textOf(call.result)}`);
+      assert.doesNotMatch(textOf(call.result), /requires approval|permission/i, label);
+    }
+    assert.match(textOf(checks.at(-1).result), /^readable\b/, label);
+    assert.equal(run.held.length, 1, `${label}: ${JSON.stringify(run.held)}`);
+    const parsed = parseMarker(run.held[0].body, 2);
+    assert.deepEqual([parsed.state, parsed.marker?.dispatch], ['marker', run.id], run.held[0].body);
+  }
+});

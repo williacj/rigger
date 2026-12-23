@@ -62,16 +62,24 @@ function namesDispatch(body, dispatch) {
 }
 
 /**
- * The writers' comments holding a block under `dispatch`, in the forge's oldest-first order. Where
- * `makerNote` answers none for that dispatch, these are the notes Rigger could not read.
+ * The writers' comments `names` finds `dispatch` in, in the forge's oldest-first order: by default,
+ * those holding a note's block under `dispatch`. Where `makerNote` answers none for that dispatch,
+ * these are the notes Rigger could not read.
  */
-export const unreadNotes = (comments, dispatch) => comments.filter(({ permission, body }) => WRITERS.includes(permission) && namesDispatch(body, dispatch));
+export const unreadNotes = (comments, dispatch, names = namesDispatch) => comments.filter(({ permission, body }) => WRITERS.includes(permission) && names(body, dispatch));
 
-/** `reason`, then one line for each of `unread`, naming it by its node id, author and time, since a comment read answers no URL. */
-export function reasonNaming(reason, unread) {
-  if (unread.length === 0) return reason;
+/** Whether `body`, a comment's text, holds the dispatch id `dispatch` anywhere. */
+export const holdsDispatch = (body, dispatch) => String(body).includes(dispatch);
+
+/**
+ * `reason`, then one line for each of `unread`, naming it by its node id, author and time, since a
+ * comment read answers no URL, as what Rigger could not read it as, `noun`; then each of `unnamed`,
+ * a line saying no comment names a dispatch.
+ */
+export function reasonNaming(reason, unread, noun = 'the maker\'s escalation note', unnamed = []) {
+  if (unread.length === 0 && unnamed.length === 0) return reason;
   return [/[.]$/.test(reason) ? reason : `${reason}.`,
-    ...unread.map(({ id, author, createdAt }) => `Rigger could not read comment ${id}, by ${author} at ${createdAt}, as the maker's escalation note.`)].join('\n');
+    ...unread.map(({ id, author, createdAt }) => `Rigger could not read comment ${id}, by ${author} at ${createdAt}, as ${noun}.`), ...unnamed].join('\n');
 }
 
 /** The first unedited writer's note under `dispatch`, from comments in the forge's oldest-first order. */

@@ -10,10 +10,10 @@ import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { GATE_CONTEXT, gateAnswer } from './gate.mjs';
-import { acceptanceDigest, evidenceDigest, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
+import { acceptanceDigest, evidenceDigest, markerCheck, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
 import { coded, failed, failedAttempt, kindOf, LINE_HELD, panelOf, recoded, recordingHalt, selectedSteps, stepAnswer, tierOf } from './next-action.mjs';
 import { dispatched } from './marker.mjs';
-import { ruledAfterAnswer, ruledAfterExit } from './escalation.mjs';
+import { holdsDispatch, reasonNaming, ruledAfterAnswer, ruledAfterExit, unreadNotes } from './escalation.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 
 /** Why judges of `roles` are dispatched, all but those of `withheld`. */
@@ -127,8 +127,14 @@ export function settledJudge(card, { judge, outcome, comments, record: history }
     const reset = history.value.findLastIndex((event) => event.event === 'review.escalate' || (event.event === 'marker.read' && event.role === role && event.head === head && event.digest === digest
       && event.provider === judge.provider && !event.edited && event.verdict !== null && event.reason === undefined));
     const failures = history.value.slice(reset + 1).filter((event) => event.event === 'judge.failed' && event.role === role && event.head === head && event.digest === digest);
+    // Each writer's comment holding a failed dispatch's id is named; where any comment holds one, so
+    // is each dispatch no writer's comment holds (R-LOOP-48).
+    const ids = failures.length > 0 ? [failures.at(-1).dispatch, outcome.dispatch] : [];
+    const held = ids.map((id) => comments.value.some(({ body }) => holdsDispatch(body, id)));
+    const unread = ids.map((id) => unreadNotes(comments.value, id, holdsDispatch));
+    const unnamed = held.includes(true) ? ids.flatMap((id, at) => (unread[at].length > 0 ? [] : [`No comment${held[at] ? ' by an account with write access' : ''} names dispatch ${id}.`])) : [];
     if (failures.length > 0) return coded('judge-failed-twice', { action: 'escalate', category: 'ambiguous', raiser: 'loop', pull, head,
-      reason: `Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches ${failures.at(-1).dispatch} and ${outcome.dispatch}.` });
+      reason: reasonNaming(`Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches ${ids.join(' and ')}.`, [...new Set(unread.flat())], `judge ${role}'s verdict`, unnamed) });
   }
   return coded('judge-ended', { action: 'ignore' }, `judge ${role}'s dispatch finished at head ${head}, ${readable ? 'its marker read' : 'owing its marker still'}`);
 }
@@ -377,12 +383,14 @@ const requiredOf = (panel) => new Map(panel.filter((entry) => entry.provider !==
  * time as `roleTimeout` answers it, `evidence` and `facts` as
  * given, `digest`, the evidence digest L1 records at `dispatch.start`, and the instruction Rigger's
  * contract with every judge composes, which asks for a marker ruling on each of `items` and
- * carrying its provider and the evidence digest, and holds the slot L3 fills with the dispatch id (`dispatched`). No
+ * carrying its provider and the evidence digest, and holds the slot L3 fills with the dispatch id (`dispatched`), and
+ * `check`, the one command that instruction names to check the written verdict, which the adapter grants. No
  * directory is a field of it: L1 makes the judge's directory once L2 has answered (the architect's
  * ruling 3, P8).
  */
 function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
   const digest = evidenceDigest(evidence);
+  const asked = { card: facts.card, pull: pull.number, head: pull.head, digest: facts.revision, role, provider, items, evidence: digest };
   const instruction = [
     `Rigger dispatched this session, unattended, as the judge \`${role}\` of pull request #${pull.number}, at head \`${pull.head}\`.`,
     'What follows is a floor, never a limit: you may read beyond what you were given.',
@@ -392,11 +400,11 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
     'Never run git in `head`; run git commands in your working directory.',
     'Your working directory is not provisioned; never build or test there. Read a command\'s exit status from the tool\'s result.',
     'Use a separate tool call for each command, with no extra shell operations, pipes, groups, variables, or status probes such as `$?`, `${...}` or `$(...)`. Keep the `cd ../head && <command>` line by itself.',
-    markerInstruction({ card: facts.card, pull: pull.number, head: pull.head, digest: facts.revision, role, provider, items, evidence: digest }),
+    markerInstruction(asked),
     '',
     '',
   ].join('\n');
-  return { role, agent: declared.agent, provider, tier, timeout: roleTimeout(declared), instruction, evidence, digest, facts };
+  return { role, agent: declared.agent, provider, tier, timeout: roleTimeout(declared), instruction, check: markerCheck(asked), evidence, digest, facts };
 }
 
 /**

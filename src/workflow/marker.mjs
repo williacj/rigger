@@ -3,6 +3,7 @@
 // digests a marker is bound by, and the one read of a pull request's markers.
 
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 
 import { acceptanceItems } from './form-check.mjs';
 
@@ -99,24 +100,48 @@ export const composeMarker = (marker, heading) => [heading, ...blockLines(marker
 /** The slot in a judge's instruction that L3's dispatch id fills (`dispatched`). */
 const DISPATCH_SLOT = '<the dispatch id>';
 
+/** The file a dispatched judge writes its verdict to, in its working directory, before checking and posting it. */
+const VERDICT_FILE = '.rigger-verdict.md';
+
+/** The script a dispatched judge runs to check its written verdict, by its absolute path in this package. */
+const CHECK_SCRIPT = join(import.meta.dirname, '..', '..', 'scripts', 'verdict-check.mjs');
+
+/** `word` as one shell word: as written where it holds nothing the shell reads, else single-quoted. */
+const shellWord = (word) => (/^[A-Za-z0-9/._+=:@-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
+
+/**
+ * The one command a dispatched judge runs to check its verdict, given `card`, `pull`, `head`, the
+ * acceptance `digest`, the item `count`, `role`, the `provider` the gate requires of it, its
+ * `dispatch` id, or the slot L3 fills, and its `evidence` digest.
+ */
+export function checkCommand({ card, pull, head, digest, count, role, provider, dispatch, evidence }) {
+  const given = { card, pull, head, digest, items: count, role, provider, dispatch, evidence };
+  return ['node', CHECK_SCRIPT, VERDICT_FILE, ...Object.entries(given).flatMap(([key, value]) => [`--${key}`, String(value)])].map((word) => (word === DISPATCH_SLOT ? word : shellWord(word))).join(' ');
+}
+
 /**
  * The part of a judge's instruction that asks for its marker: one comment on pull request `pull`,
  * whose block carries `card`, `pull`, `head`, the acceptance `digest`, `role`, the `provider` an
  * agent judge runs on and the `evidence` digest as given, the dispatch id L3 fills in at dispatch,
- * and a ruling on each of `items`, the acceptance items, listed by ordinal. The owner is handed no
+ * and a ruling on each of `items`, the acceptance items, listed by ordinal. It names `check`, the
+ * command that checks the written verdict as the gate reads it, and asks the judge to post only a
+ * verdict that command reads, and to post a new comment rather than edit one. The owner is handed no
  * provider, so its block names none (`D24` rule 2).
  */
-export const markerInstruction = ({ evidence, ...asked }) => instruction({ ...asked, dispatch: DISPATCH_SLOT, evidence });
+export const markerInstruction = (asked) => instruction({ ...asked, dispatch: DISPATCH_SLOT, check: markerCheck(asked) });
+
+/** The check command `markerInstruction` names for the same fields, holding the slot L3 fills with the dispatch id. */
+export const markerCheck = ({ items, ...asked }) => checkCommand({ ...asked, count: items.length, dispatch: DISPATCH_SLOT });
 
 /**
  * The same instruction for a judge Rigger did not dispatch, which the gate's run summary prints:
  * its block writes no dispatch or evidence line, since such a judge holds neither, and the parse
- * reads a marker without them.
+ * reads a marker without them. It names no check, which only a dispatched judge is granted.
  */
 export const undispatchedInstruction = (asked) => instruction(asked);
 
-/** The instruction asking a judge for its marker, its block holding `dispatch` and `evidence` where given. */
-function instruction({ card, pull, head, digest, role, provider, items, dispatch, evidence }) {
+/** The instruction asking a judge for its marker, its block holding `dispatch` and `evidence` where given, and naming `check` where given. */
+function instruction({ card, pull, head, digest, role, provider, items, dispatch, evidence, check }) {
   const template = blockLines({
     card,
     pull,
@@ -138,13 +163,27 @@ function instruction({ card, pull, head, digest, role, provider, items, dispatch
     '',
     ...template,
     '',
+    ...(check === undefined ? [] : [
+      `Write the comment to \`${VERDICT_FILE}\` in your working directory. Then check it as the gate will read it, by running exactly this command in your working directory, as its own tool call:`,
+      `\`${check}\``,
+      'It prints `readable`, or `refused` and each fault. Correct the file and run the check again until it prints `readable`.',
+      `Post only a comment the check reads as readable, with \`gh pr comment ${pull} --body-file ${VERDICT_FILE}\`. Never edit a comment you have posted: post a new one instead.`,
+      '',
+    ]),
     'The acceptance items, by number:',
     ...items.map((item, at) => `${at + 1}. ${item}`),
   ].join('\n');
 }
 
-/** L2's role answer `answer` for a judge, with dispatch id `id`, which L3 minted, written into its instruction's marker block. */
-export const dispatched = (answer, id) => ({ ...answer, instruction: answer.instruction.replace(`dispatch: ${DISPATCH_SLOT}`, `dispatch: ${id}`) });
+/**
+ * L2's role answer `answer` for a judge, with dispatch id `id`, which L3 minted, written into its
+ * instruction's marker block and check command, and into the check command it is granted.
+ */
+export const dispatched = (answer, id) => ({
+  ...answer,
+  instruction: answer.instruction.replace(`dispatch: ${DISPATCH_SLOT}`, `dispatch: ${id}`).replace(`--dispatch ${DISPATCH_SLOT}`, `--dispatch ${id}`),
+  ...(answer.check === undefined ? {} : { check: answer.check.replace(`--dispatch ${DISPATCH_SLOT}`, `--dispatch ${id}`) }),
+});
 
 /**
  * The marker `body`, a comment's text, holds, read against an acceptance of `count` items. LF and
@@ -199,6 +238,26 @@ export function parseMarker(body, count) {
   const marker = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, (FIELDS[key].read ?? String)(value)]));
   marker.items = [...items.keys()].sort((one, other) => one - other).map((ordinal) => items.get(ordinal));
   return { state: 'marker', marker: ordered(marker), absent: ['provider', 'dispatch', 'evidence'].filter((key) => !Object.hasOwn(fields, key)) };
+}
+
+/**
+ * Why `body`, a comment `parseMarker` reads as holding no marker, holds none: it is empty, its first
+ * line opens a fence, or its block opens on a line other than the second, or on none.
+ */
+export function noMarkerWhy(body) {
+  const lines = String(body).split(/\r?\n/).map((line) => line.trimEnd());
+  if (lines.every((line) => line === '')) return 'the comment is empty';
+  if (FENCE.test(lines[0])) return 'line 1 opens a fence, which quotes the line under it, so no marker block opens on line 2';
+  const opens = lines.indexOf(OPEN);
+  return opens === -1 ? `no line opens a marker block with ${OPEN}, where line 2 must` : `the marker block opens on line ${opens + 1}, where it must open on line 2`;
+}
+
+/** How many acceptance items, by distinct ordinal, the block opening on `body`'s second line rules on. */
+export function itemsRuled(body) {
+  const written = String(body).split(/\r?\n/);
+  const closed = written.findIndex((line, at) => at >= 2 && line.trimEnd() === CLOSE);
+  const keys = written.slice(2, closed === -1 ? written.length : closed).map((line) => FIELD.exec(line)?.[1]);
+  return new Set(keys.filter((key) => key?.startsWith('item '))).size;
 }
 
 /** `marker` with its fields in the schema's order, `items` after `verdict`. */

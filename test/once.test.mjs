@@ -23,7 +23,7 @@ import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { fakeHost } from './fake-host.mjs';
 import { forgeStore, logicalAgent, logicalCodex } from './in-process-fixtures.mjs';
-import { forgeAt, seedRepositoryAt } from './fake-gh.mjs';
+import { answerFakeGh, forgeAt, seedRepositoryAt } from './fake-gh.mjs';
 import { headIn, markerComment } from './fake-repository.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { consumerRepository } from './once-consumer.mjs';
@@ -2433,4 +2433,103 @@ test('1437 C4 C8: oversized paths escalate without invoking Codex and the labell
     assert.equal(built.stand.runs().length, before, 'no judge starts after the escalation label is present');
     assert.doesNotMatch(built.ran.stdout + built.ran.stderr, /judge `reviewer` undefined/);
   });
+});
+
+/** What each row of "Naming an unreadable verdict" does to the first failed dispatch's comment once it is posted. */
+const NAMING_ROWS = [
+  { row: 'N1', change: () => {} },
+  { row: 'N2', change: (held) => { held.body = held.body.split('\n').filter((line) => !line.startsWith('dispatch: ')).join('\n'); }, unnamed: 'No comment names dispatch' },
+  { row: 'N3', change: (held) => { held.body = held.body.replace('\n', ' Edited after posting.\n'); held.lastEditedAt = '2026-12-22T12:00:00Z'; } },
+  { row: 'N4', change: (held, comments) => { comments.splice(comments.indexOf(held), 1); }, unnamed: 'No comment names dispatch' },
+  { row: 'N6', change: (held) => { held.author = { login: 'outsider' }; }, unnamed: 'No comment by an account with write access names dispatch' },
+];
+
+/**
+ * Card 10's Review run twice by `rigger once` over the fake forge, its reviewer failing each time:
+ * where `posts`, by posting its verdict with a blank line before the block (row V4), with `change`
+ * applied to the first dispatch's comment between the runs; otherwise by exiting 7 and posting
+ * nothing. It answers the escalation comment on the card's issue, the pull request's comments after
+ * it, the bodies as each dispatch posted them, and the two dispatches in order.
+ */
+async function namingRun({ posts, change = () => {} }) {
+  const settings = config();
+  settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer'] } };
+  const consumer = consumerRepository(settings);
+  const head = gitIn(consumer, 'rev-parse', 'HEAD').trim();
+  gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-10');
+  const fake = forgeAt(temporaryDirectory('rigger-naming-once-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Review')] } });
+  seedRepositoryAt(fake.statePath, { pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: head, diff: '' }] });
+  const posted = [];
+  // The fake answers every account as a writer where its state names no roles, and a write it
+  // makes drops the roles, so they are written back before each answer, one answer at a time.
+  const roles = () => {
+    const state = JSON.parse(readFileSync(fake.statePath, 'utf8'));
+    if (state.repository.permissions === undefined) writeFileSync(fake.statePath, JSON.stringify({ ...state, repository: { ...state.repository, permissions: { 'rigger-fake': 'write', outsider: 'read' } } }));
+  };
+  let last = Promise.resolve();
+  const answered = (args, context) => {
+    const answer = last.then(() => { roles(); return answerFakeGh(fake.statePath, args, context); });
+    last = answer.then(() => {}, () => {});
+    return answer;
+  };
+  // The reviewer's comment, as the stand-in composes it from its instruction, with one blank line after its first line.
+  fake.store = { answer: (args, context) => {
+    if (args[0] !== 'pr' || args[1] !== 'comment') return answered(args, context);
+    const at = args.indexOf('--body') + 1;
+    const [first, ...rest] = args[at].split('\n');
+    posted.push([first, '', ...rest].join('\n'));
+    return answered(args.with(at, posted.at(-1)), context);
+  } };
+  let tick = 0;
+  const now = () => new Date(Date.UTC(2026, 11, 22, 11, 0, tick++)).toISOString();
+  const agent = logicalAgent({ 10: { reviewer: posts ? { exit: 0, findings: true } : { exit: 7 } } }, { store: fake.store, now });
+  const held = () => JSON.parse(readFileSync(fake.statePath, 'utf8'));
+  await claim(consumer, fake, agent);
+  const state = held();
+  const comments = state.repository.pullRequests[0].comments ?? [];
+  if (comments.length > 0) change(comments[0], comments);
+  writeFileSync(fake.statePath, JSON.stringify(state));
+  await claim(consumer, fake, agent);
+  const dispatches = readEvents(join(consumer, '.rigger')).filter(({ event }) => event === 'judge.failed').map(({ dispatch }) => dispatch);
+  const after = held();
+  const issue = after.repository.issues.find(({ number }) => number === 10);
+  const raised = (issue?.comments ?? []).filter(({ body }) => body.startsWith('Rigger escalates card #10'));
+  return { head, dispatches, posted, raised, comments: after.repository.pullRequests[0].comments ?? [] };
+}
+
+/** The id and time the fake forge answers for the comment at `index` among pull request 11's, as `commentOf` names them. */
+const commentName = (comment, index) => `comment ${comment.id ?? `IC_11_${index + 1}`}, by ${comment.author?.login ?? 'rigger-fake'} at ${comment.createdAt}`;
+
+// proves R-LOOP-48, R-LOOP-25
+test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dispatch\'s id, as the rows of "Naming an unreadable verdict" give it', SETTLES_WITHIN, async () => {
+  for (const { row, change, unnamed } of NAMING_ROWS) {
+    const run = await namingRun({ posts: true, change });
+    assert.equal(run.dispatches.length, 2, `${row}: both dispatches failed`);
+    assert.equal(run.raised.length, 1, `${row}: one escalation`);
+    const said = run.raised[0].body;
+    const naming = said.split('\n').filter((line) => line.startsWith('Rigger could not read comment '));
+    const expected = run.comments.flatMap((comment, index) => {
+      const holds = run.dispatches.some((dispatch) => comment.body.includes(dispatch));
+      const writer = (comment.author?.login ?? 'rigger-fake') === 'rigger-fake';
+      return holds && writer ? [`Rigger could not read ${commentName(comment, index)}, as judge reviewer's verdict.`] : [];
+    });
+    assert.deepEqual(naming, expected, `${row}: ${said}`);
+    assert.equal(naming.length, unnamed === undefined ? 2 : 1, `${row}: ${said}`);
+    const [first, second] = run.dispatches;
+    if (unnamed !== undefined) assert.ok(said.includes(`${unnamed} ${first}.`), `${row}: ${said}`);
+    assert.ok(!said.includes(`dispatch ${second}.`), `${row}: the second dispatch's comment names it: ${said}`);
+    if (row === 'N3') assert.ok(run.comments[0].body.includes('Edited after posting.') && naming[0].includes(run.comments[0].id ?? 'IC_11_1'), said);
+    if (row === 'N1') assert.deepEqual(run.comments.map(({ body }) => body), run.posted, 'the escalation edits and deletes no comment');
+  }
+});
+
+// proves R-LOOP-48
+test('with no comment from the failed dispatches, the R-LOOP-26 escalation is the merge base\'s, naming no comment', SETTLES_WITHIN, async () => {
+  const run = await namingRun({ posts: false });
+  assert.equal(run.comments.length, 0);
+  const [first, second] = run.dispatches;
+  const digest = createHash('sha256').update('The widget turns blue when pressed.\n').digest('hex');
+  assert.deepEqual(run.raised.map(({ body }) => body), [
+    `Rigger escalates card #10 to the owner (ambiguous).\n\nJudge reviewer failed twice at head ${run.head}, acceptance ${digest}: dispatches ${first} and ${second}.\n\nPull request: #11\nHead: ${run.head}\n`,
+  ]);
 });

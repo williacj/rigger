@@ -16,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 
 import template from '../templates/rigger.config.mjs';
 import { help } from '../src/cli/verbs.mjs';
+import { markerCheck } from '../src/workflow/marker.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { packResult } from '../scripts/lib/pack-result.mjs';
 import { installFakeGh } from './fake-gh.mjs';
@@ -34,12 +35,15 @@ const workflow = read('.github', 'workflows', 'ci.yml');
 
 /**
  * Table P's rows P4 to P6 of card #1342: the resolver ("Document checking"), the gate script ("The
- * required check on the forge"), and the prepack recorder `D7` rule 4 relies on with its import.
- * Written out from the card, not read from `files`, so a `files` list that drifts is caught.
+ * required check on the forge"), and the prepack recorder `D7` rule 4 relies on with its import;
+ * and the verdict check a dispatched judge runs, which the architect placed beside the gate script
+ * on card #1800. Written out from the cards, not read from `files`, so a `files` list that drifts is
+ * caught.
  */
 const SANCTIONED_SCRIPTS = [
   'scripts/doc-reference-check.mjs',
   'scripts/gate-check.mjs',
+  'scripts/verdict-check.mjs',
   'scripts/record-commit.mjs',
   'scripts/lib/pack-result.mjs',
 ];
@@ -121,7 +125,7 @@ test('the refusal is printed however quiet the npm that launched the suite was t
   assert.match(said, /EBADENGINE|Unsupported engine/);
 });
 
-test('the package declares that it ships src/, templates/ and the four scripts ARCHITECTURE.md sanctions, and nothing else', () => {
+test('the package declares that it ships src/, templates/ and the five sanctioned scripts, and nothing else', () => {
   // Card #1342's Table P, under M8-U2 Q14: what npm always includes rides along, and of ours only
   // the engine, its templates, the resolver, the gate script and the prepack recorder with its
   // import. The listing test below asks npm what that declaration produces.
@@ -146,7 +150,7 @@ function packListing() {
 const heldUnder = (directory) =>
   gitIn(root, 'ls-files', '-z', '--', directory).split('\u0000').filter(Boolean);
 
-test('the tarball holds every file under src/ and templates/, of scripts/ only the sanctioned four, and of the rest only what npm always adds', () => {
+test('the tarball holds every file under src/ and templates/, of scripts/ only the sanctioned five, and of the rest only what npm always adds', () => {
   const { paths } = packListing();
 
   for (const directory of ['src/', 'templates/']) {
@@ -155,9 +159,9 @@ test('the tarball holds every file under src/ and templates/, of scripts/ only t
     const missing = held.filter((path) => !paths.includes(path));
     assert.deepEqual(missing, [], `the tarball leaves out what git holds under ${directory}`);
   }
-  // Table P's rows P4 to P6 are the only scripts that ship; any other path under scripts/ is P8.
+  // Table P's rows P4 to P6 and the verdict check are the only scripts that ship; any other path under scripts/ is P8.
   const unsanctioned = paths.filter((path) => path.startsWith('scripts/') && !SANCTIONED_SCRIPTS.includes(path));
-  assert.deepEqual(unsanctioned, [], 'the tarball carries a script outside Table P\'s rows P4 to P6');
+  assert.deepEqual(unsanctioned, [], 'the tarball carries a script outside Table P\'s rows P4 to P6 and the verdict check');
 
   // npm adds the manifest, the README and the licence to every tarball whatever `files` says, so
   // those three are the only paths outside the declared directories a pack may carry.
@@ -326,8 +330,9 @@ test('the installed rigger once, run against a fixture repository and a fake boa
   assert.deepEqual(agent.runs().map(({ cwd, role }) => ({ cwd, role })), [{ cwd: realpathSync(workspace), role: 'engineer' }], said);
 });
 
-test('every script the repository defines is reachable from npm run', () => {
-  const commands = Object.values(manifest.scripts).join(' ');
+test('every script the repository defines is reachable from npm run, or from the check a dispatched judge\'s instruction names', () => {
+  const asked = { card: 1, pull: 2, head: '3'.repeat(40), digest: '4'.repeat(64), role: 'reviewer', provider: 'claude', items: ['An item.'], evidence: '5'.repeat(64) };
+  const commands = [...Object.values(manifest.scripts), markerCheck(asked)].join(' ');
   const defined = readdirSync(join(root, 'scripts')).filter((name) => name.endsWith('.mjs'));
   assert.ok(defined.length > 0);
   for (const name of defined) {
@@ -496,10 +501,10 @@ test('the package publishes with public access, so npx can serve the scoped name
   assert.equal(manifest.publishConfig?.access, 'public');
 });
 
-test('the tarball holds each of the four sanctioned scripts', () => {
+test('the tarball holds each of the five sanctioned scripts', () => {
   const { paths } = packListing();
   const absent = SANCTIONED_SCRIPTS.filter((path) => !paths.includes(path));
-  assert.deepEqual(absent, [], 'the tarball leaves out a script Table P\'s rows P4 to P6 ship');
+  assert.deepEqual(absent, [], 'the tarball leaves out a script Table P\'s rows P4 to P6 or the verdict check ship');
 });
 
 test('a tarball packed from the head, installed outside the checkout, runs rigger --help and records the head commit', () => {

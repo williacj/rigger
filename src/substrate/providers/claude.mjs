@@ -369,7 +369,8 @@ function above(directory) {
  * The command line that runs the agent file `agent`, at `tier`, on `prompt`, in `directory`: the
  * CLI by its command name, its arguments, the prompt's bytes for its standard input, the variables
  * it must not inherit, and the variables it sets, each a path under `directory` (ruling 9 on
- * #467). Each directory `reach` names is granted by `granting`; the prompt is handed over as given,
+ * #467). Each directory `reach` names is granted by `granting`, and each of `commands`, an exact
+ * command line a role's instruction names, is granted as exactly that line; the prompt is handed over as given,
  * so whoever composes it names the directory there. It runs nothing, so it leaves `emitter` unused
  * (ruling 5 on #467).
  *
@@ -380,7 +381,7 @@ function above(directory) {
  * rule; and, given `reach`, a reached directory with no real path, one
  * whose real path holds a character outside `PLAIN`, or a declared Bash rule for a compound line.
  */
-export async function invocation({ agent, tier, prompt, directory, card, reach = [], emitter, environment = process.env }) {
+export async function invocation({ agent, tier, prompt, directory, card, commands = [], reach = [], emitter, environment = process.env }) {
   if (!Object.hasOwn(tiers, tier)) {
     throw new Error(`the Claude Code adapter maps no model to the tier \`${tier}\`, only to \`standard\` and \`high\``);
   }
@@ -404,6 +405,7 @@ export async function invocation({ agent, tier, prompt, directory, card, reach =
   const enabledPlugins = Object.fromEntries(BUILTINS.filter((id) => declared.enabledPlugins?.[id] !== true).map((id) => [id, false]));
   let permissions = granting(rulesOf(declared), reach, real);
   if (card !== undefined) permissions = { ...permissions, allow: [...(permissions?.allow ?? []), `Bash(gh issue comment ${card} --body-file .rigger-escalation.md)`] };
+  if (commands.length > 0) permissions = { ...permissions, allow: [...(permissions?.allow ?? []), ...commands.map((line) => `Bash(${line})`)] };
   const settings = { autoMemoryEnabled: false, claudeMdExcludes: excludes, enabledPlugins, permissions };
   return {
     command: 'claude',
