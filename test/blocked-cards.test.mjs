@@ -389,10 +389,17 @@ test('of several blockers reads begun after a pull\'s own, the last begun that a
 /**
  * A run with two slots over cards 1 to 4, whose pulls overlap: cards 1 and 2 are held at their
  * makers, 3's blocker is closed as completed and 4's is open. Releasing 1 starts a pull that finds
- * 3 clear and then waits on its read of 4, `paused` until `resume`. `third` answers 3's later reads.
+ * 3 clear and then waits on its read of 4 until `resume`. `third` answers 3's later reads, and
+ * `moving` is awaited before 3 first moves.
  */
-async function overlappedRun(third = (read) => read()) {
-  const built = world({ cards: [1, 2, 3, 4], concurrency: 2 });
+async function overlappedRun({ third = (read) => read(), moving } = {}) {
+  const fake = boardOf([1, 2, 3, 4]);
+  const itemOf3 = (await fake.operations.readItems()).find(({ number }) => number === 3).id;
+  const items = { ...fake.operations, moveItem: async (id, column) => {
+    if (id === itemOf3) await moving;
+    return fake.operations.moveItem(id, column);
+  } };
+  const built = world({ fake, items, cards: [1, 2, 3, 4], concurrency: 2 });
   built.repository.block(3, [closed(903, 'COMPLETED')]);
   built.repository.block(4, [open(904)]);
   const read = built.repository.operations.readBlockers;
@@ -440,10 +447,14 @@ test('a pull that read a card\'s blockers clear does not claim it once an overla
 // proves R-SCHED-143
 test('a claim taken while an overlapping pull\'s read is still unanswered runs on to its maker\'s end once that read finds a blocker reopened', async () => {
   const later = Promise.withResolvers();
-  const { built, reads, resume, ended, finish } = await overlappedRun(async (read) => {
+  const move = Promise.withResolvers();
+  const seen = [];
+  const { built, reads, resume, ended, finish } = await overlappedRun({ moving: move.promise, third: async (read) => {
     await later.promise;
-    return read();
-  });
+    const found = await read();
+    seen.push(found[0].state);
+    return found;
+  } });
   try {
     built.dispatches.release(2);
     await until(() => reads[3] === 3);
@@ -451,10 +462,15 @@ test('a claim taken while an overlapping pull\'s read is still unanswered runs o
     await until(() => pulledIn(built).includes(3));
     built.repository.block(3, [{ ...open(903), stateReason: 'REOPENED' }]);
     later.resolve();
+    // The later read has found the blocker open before the claim makes its first move.
+    await until(() => seen.length > 0);
+    assert.deepEqual(seen, ['open']);
+    move.resolve();
     await until(() => ended() || built.dispatches.heldNow(3));
     assert.ok(built.dispatches.heldNow(3), 'its maker is dispatched');
   } finally {
     later.resolve();
+    move.resolve();
     await finish();
   }
   assert.deepEqual(built.decisions.filter(({ card, action }) => card === 3 && action.action === 'blocked'), [], 'the claim is never answered blocked');
