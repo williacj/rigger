@@ -880,7 +880,7 @@ const REPOSITORY_READS = {
     read: async (board, via, target, addressed) => {
       const repository = (await asked('readVisibility', board, repositoryQuery(board, 'visibility owner { __typename }'), via, addressed))?.repository;
       const visibility = named({ PUBLIC: 'public', PRIVATE: 'private', INTERNAL: 'internal' }, repository?.visibility);
-      const owner = named({ User: 'user', Organization: 'organization' }, repository?.owner?.__typename);
+      const owner = ownerKind(repository?.owner?.__typename);
       if (!visibility || !owner) fail('readVisibility', board, `${addressed}gh answered no visibility or owner`);
       return { visibility, owner };
     },
@@ -1007,6 +1007,9 @@ const REPOSITORY_READS = {
 
 /** What a read of a GitHub enum answers for `said`, by `names`, or undefined for any other. */
 const named = (names, said) => (typeof said === 'string' && Object.hasOwn(names, said) ? names[said] : undefined);
+
+/** The one mapping of GitHub's owner kinds, `User` and `Organization`, to `readVisibility`'s, or undefined for any other ("The owner's kind"). */
+export const ownerKind = (said) => named({ User: 'user', Organization: 'organization' }, said);
 
 /** What the policy reads send after `-X GET`: the API version GitHub serves the policy endpoints at. */
 const POLICY_HEADERS = ['-H', API_VERSION_HEADER];

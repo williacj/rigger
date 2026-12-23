@@ -266,7 +266,8 @@ physical_directory() {
     /*) ;;
     *) set -- "./$1" ;;
   esac
-  CDPATH= cd -P "$1" && pwd -P
+  # The macOS shell builtin can retain the caller’s case on APFS.
+  CDPATH= cd -P "$1" && /bin/pwd -P
 }
 
 # Keep Mac control originals beside, not inside, the suite's disposable TMPDIR.
