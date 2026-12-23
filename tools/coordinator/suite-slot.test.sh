@@ -740,6 +740,106 @@ sink=normal
 for phase in before during crash; do survivor_case; done
 sink=full; phase=kill; survivor_case
 
+# Hold the wrapper across the leader's exit. A pending signal can outlive
+# the supervisor, leaving only the wrapper to finish the group.
+stopped() { /bin/ps -o state= -p "$1" | grep -q T; }
+stop_job() { kill -STOP "$1" && wait_for 5 stopped "$1"; }
+exited() { /bin/ps -o state= -p "$1" | grep -q Z || dead "$1"; }
+handoff() {
+  local sig=$1 moment=$2 expected=$3 group member waiter result state
+  wrapper=; helper=
+  trap 'kill -CONT "$wrapper" "$helper" 2>/dev/null' EXIT
+  setup "handoff-$moment-$sig"
+  # Hold only the holder's end load read, after the command was let go.
+  SUITE_SLOT_LOAD_CMD='if [ -e "$SUITE_SLOT_DIR/go" ]; then
+    mkdir "$SUITE_SLOT_DIR/ending"
+    perl -e '\''alarm 12; until (-e "$ENV{SUITE_SLOT_DIR}/resume") { select undef, undef, undef, 0.05 }'\''
+  fi; echo 1' perl -e '$SIG{INT} = "DEFAULT"; alarm 40; exec @ARGV' \
+    "$SLOT" --limit 15 first -- perl -MPOSIX=pause -e '
+      chdir $ENV{SUITE_SLOT_DIR} or die;
+      alarm 30;
+      my ($group, $helper) = ($$, getppid());
+      if (fork() // die) {
+        until (-e "go") { select undef, undef, undef, 0.05 }
+        exit 7;
+      }
+      die unless getpgrp() == $group;
+      $SIG{TERM} = "IGNORE";
+      $SIG{ALRM} = sub { mkdir "expired"; exit 1 };
+      alarm 28;
+      open my $f, ">", "ready" or die;
+      print $f "$group $helper $$\n"; close $f;
+      pause();
+    ' >"$T/out" 2>"$T/err" & wrapper=$!
+  wait_for 8 test -s "$SUITE_SLOT_DIR/ready" || return 1
+  read -r group helper member < "$SUITE_SLOT_DIR/ready"
+  perl -e 'alarm 38; exec @ARGV' "$SLOT" next -- perl -e '
+    alarm 5;
+    exit 1 if -e "$ENV{SUITE_SLOT_DIR}/expired";
+    print kill(0, -$ARGV[0]) ? "live\n" : $!{ESRCH} ? "gone\n" : "unknown\n";
+  ' "$group" >"$T/ran" 2>"$T/w.err" & waiter=$!
+  wait_for 8 queued next || return 1
+  if [ "$moment" = crash ]; then
+    kill -KILL "$helper" || return 1
+  else
+    if [ "$moment" != ending ]; then stop_job "$wrapper" || return 1; fi
+    if [ "$moment" = between ]; then stop_job "$helper" || return 1; fi
+    if [ "$moment" = before ]; then kill -"$sig" "$wrapper" || return 1; fi
+    touch "$SUITE_SLOT_DIR/go"
+    if [ "$moment" = between ]; then
+      wait_for 5 exited "$group" && kill -"$sig" "$wrapper" || return 1
+      kill -CONT "$helper"
+    fi
+    if [ "$moment" = ending ]; then
+      wait_for 8 test -d "$SUITE_SLOT_DIR/ending" && stop_job "$wrapper" || return 1
+      has "$SUITE_SLOT_DIR/lock" "^pid=$wrapper$" || expected=7
+      kill -"$sig" "$wrapper" || return 1
+    else
+      wait_for 5 has "$SUITE_SLOT_DIR/lock" '^command_exit=7$' || return 1
+      if [ "$moment" = recorded ]; then kill -"$sig" "$wrapper" || return 1; fi
+    fi
+    touch "$SUITE_SLOT_DIR/resume"
+    kill -CONT "$wrapper"
+  fi
+  wait "$wrapper" 2>/dev/null; result=$?
+  check "$moment $sig status" [ "$result" = "$expected" ]
+  check "$moment $sig holder released" test -z "$(grep "^pid=$wrapper$" "$SUITE_SLOT_DIR/lock" 2>/dev/null)"
+  if [ "$expected" = 7 ]; then
+    check "$moment $sig ordinary exit left member alive" alive "$member"
+    state=live
+  else
+    check "$moment $sig group gone at wrapper exit" dead "-$group"
+    state=gone
+  fi
+  wait "$waiter"
+  check "$moment $sig waiter succeeded" [ $? = 0 ]
+  check "$moment $sig waiter admitted before alarm with group $state" has "$T/ran" "^$state$"
+  check "$moment $sig no stale lock reclaimed" test -z "$(grep 'event=reclaim ' "$LOG")"
+  check "$moment $sig lock gone" test ! -e "$SUITE_SLOT_DIR/lock"
+  trap - EXIT
+  if alive "$member"; then
+    kill -KILL "$member"
+    check "$moment $sig member cleaned up" wait_for 5 dead "$member"
+  fi
+  [ "$FAIL" = 0 ]
+}
+# Run the three signals in independent directories during each grace period.
+for moment in before between recorded ending crash; do
+  jobs=
+  for sig in TERM INT HUP; do
+    case "$sig" in TERM) expected=143 ;; INT) expected=130 ;; HUP) expected=129 ;; esac
+    if [ "$moment" = crash ]; then sig=KILL; expected=137; fi
+    ( FAIL=0; handoff "$sig" "$moment" "$expected" ) >"$ROOT/$sig.result" &
+    jobs="$jobs $!:$sig"
+    if [ "$moment" = crash ]; then break; fi
+  done
+  for job in $jobs; do
+    wait "${job%:*}"; result=$?
+    cat "$ROOT/${job#*:}.result"
+    check "$moment ${job#*:} handoff" [ "$result" = 0 ]
+  done
+done
+
 # A timer must not keep the output pipe open. For KILL, close the command's
 # descriptors so we can observe EOF independently of the orphaned command.
 for mode in early term ignore kill; do

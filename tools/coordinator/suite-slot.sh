@@ -115,39 +115,74 @@ if [ -n "$SUITE_SLOT_HELD" ] && [ "$(field token "$HELD")" = "$SUITE_SLOT_HELD" 
   exec "$@"
 fi
 
+# If the launcher left a live group, the wrapper owns the remaining work.
+# Recheck even if the process doing the signalling was itself interrupted.
+drain() {
+  until gone "-$1"; do
+    perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
+      my ($parent, $group) = @ARGV;
+      exit unless getppid() == $parent;
+      kill "TERM", -$group;
+      my $until = clock_gettime(CLOCK_MONOTONIC) + 10;
+      my $killed;
+      while (getppid() == $parent) {
+        exit if !kill(0, -$group) && $!{ESRCH};
+        if (!$killed && clock_gettime(CLOCK_MONOTONIC) >= $until && getppid() == $parent) {
+          $killed = kill "KILL", -$group;
+        }
+        select undef, undef, undef, 0.05;
+      }
+    ' "$$" "$1" 2>/dev/null
+  done
+}
 TOKEN="$$.$(date +%s).$RANDOM"; CHILD=; SLEEPER=; START=; RECLAIMING=; PRE=; TICKET=
+RELEASING=; CAUSE=
 release() {
-  local rec pg
+  local rec pg= last
   [ -n "$SLEEPER" ] && kill "$SLEEPER" 2>/dev/null
-  # Only a confirmed command exit lets an unsignalled wrapper release a
-  # live group. A launcher crash can have the same status as the command.
-  if rec=$(cat "$LOCK" 2>/dev/null) && [ "$(field token "$rec")" = "$TOKEN" ] && pg=$(field pgid "$rec"); then
-    if [ -z "$pg" ] || gone "-$pg" || [ "${rec##*$'\n'}" = "command_exit=$ST" ]; then
-      rm -f "$LOCK"
+  if [ -f "$LOCK" ] && rec=$(<"$LOCK") && [[ "$rec" = "token=$TOKEN"$'\n'* ]]; then
+    # The launcher adds the group directly after our original record.
+    # Read it in the shell so no failing pipeline can hide a live group.
+    if [[ "$rec" = "$REC"$'\npgid='* ]]; then
+      pg=${rec#"$REC"$'\npgid='}
+      pg=${pg%%$'\n'*}
     fi
+    last=${rec##*$'\n'}
+    # Only the normal wait path can accept the launcher's success and
+    # recorded exit together. A signal or a launcher failure owns the group.
+    if [ "$1" = 0 ] && [[ "$last" = command_exit=* ]]; then
+      ST=${last#*=}
+    elif [ -n "$pg" ]; then
+      drain "$pg"
+    fi
+    [ "$last" = reason=limit ] && CAUSE=" reason=limit"
+    RELEASING=1
+    rm -f "$LOCK"
   fi
+  trap '' INT TERM HUP
+  trap - EXIT
   [ -n "$RECLAIMING" ] && rmdir "$RECLAIM" 2>/dev/null
   rm -f "$CAND" "$DIR/.pg.$$" ${TICKET:+"$TICKET"}
 }
 finish() {
-  local cause=
-  if grep -qx 'reason=limit' "$LOCK" 2>/dev/null; then
-    cause=" reason=limit"
+  if [ -n "$CAUSE" ]; then
     notice "$LABEL reached $LIMIT seconds. Use --limit for a longer run."
   fi
-  log end "status=$1${2:+ signal=$2} duration=$(( $(date +%s) - START ))s$cause"
+  log end "status=$1${2:+ signal=$2} duration=$(( $(date +%s) - START ))s$CAUSE"
 }
 on_signal() { # on_signal <name> <number>
   trap '' INT TERM HUP
-  ST=
+  # Bash can defer a trap until rm returns. A completed release stands.
+  if [ -n "$RELEASING" ] && ! grep -Fxq "token=$TOKEN" "$LOCK" 2>/dev/null; then return; fi
   [ -z "$CHILD" ] && [ -n "$START" ] && [ "$!" != "$PRE" ] && CHILD=$!
   if [ -n "$CHILD" ]; then
     kill -"$1" "$CHILD" 2>/dev/null
     wait "$CHILD" 2>/dev/null
   fi
+  release
   if [ -n "$START" ]; then finish "$((128 + $2))" "$1"
   else log abort "signal=$1"; fi
-  release; exit $((128 + $2))
+  exit $((128 + $2))
 }
 trap release EXIT
 trap 'on_signal INT 2' INT; trap 'on_signal TERM 15' TERM; trap 'on_signal HUP 1' HUP
@@ -260,7 +295,7 @@ perl -MPOSIX=WNOHANG -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
       unless ($grace || $signal) {
         my $exit = "command_exit=$status\n";
         syswrite($file, $exit) == length($exit) or exit 71;
-        exit $status;
+        exit 0;
       }
     }
     # Only ESRCH establishes that the entire group is gone.
@@ -282,5 +317,7 @@ perl -MPOSIX=WNOHANG -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
 ' "$$" "$LOCK" "$DIR/.pg.$$" "$REC" "$BEGAN" "$LIMIT" "$@" <&0 &
 CHILD=$!
 wait "$CHILD" 2>/dev/null; ST=$?  # bash would print "Killed: 9" to our stderr
+PRE=$!; CHILD=
+release "$ST"
 finish "$ST"
 exit "$ST"
