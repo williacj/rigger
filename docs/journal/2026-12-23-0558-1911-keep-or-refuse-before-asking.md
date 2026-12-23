@@ -156,3 +156,85 @@ and config row of 2,830. This card used 22 lines of the headroom it shares with 
 
 `test/setup-gate.test.mjs`'s `ABOUTME` still says it tests the run given an App id. Item 22 forbids
 changing that line, so it stands.
+
+## Round 1 revision
+
+Both round-1 judges ruled needs revision at `425d9065`. The architect found items 4, 9 and 16 unmet;
+the reviewer found items 4, 16 and 20 unmet. Each blocking finding and what fixed it:
+
+| Finding | Item | Fault class | Fix |
+|---|---|---|---|
+| A refused run drops the secret its read showed absent | 9 | a completed read's finding lost on refusal (`R-GATE-81`, C3's N3(c)) | the run names `GATE_APP_PRIVATE_KEY` in `gate` as not holding where its read answered absent and `gate` was not read absent; a refused read claims nothing |
+| The N3 test accepts a kept ruleset line without "active on the default branch" | 9 | an expectation stopping at the pin's prefix | the expectation is a pattern that leaves the pin's words open, as the card's exception allows, and requires the reason |
+| The unsure test passes with a confirmed write left out of the report | 4 | a post-write refusal test asserting one write of two | it also requires `the deployment-branch policy admitting main in gate: confirmed` |
+| A direct key-file request passes | 16, 20 | a negative check missing a request phrased with "a key file" | `asksForKeyFile` refuses "key file", "key-file", the old request phrase, any `.pem` or `.key` name and the fixture's root, after removing the interim route's own words |
+| A confirmation question from a kept run passes | 20 | `R-GATE-52`'s declaring test not checking for a question | the twin test requires `asksToConfirm` false for every kept run |
+| The installation check needs the id said twice | 2, 16 (class 1) | an oracle tied to one wording | `saysKept` requires the App id, and the caveat with the App named again or referred back to |
+
+Each judge's probe is a case in the test of the invariant it broke. The output probes are cases of
+a new test, "the oracles for a kept App, a confirmation and a key file". That test applies
+`saysKept`, `asksToConfirm` and `asksForKeyFile` to the run's own wording and to each probe's text:
+"Give a key file for this App", "Please supply a key file named gate.key", "Supply gate.pem",
+"Confirm creation of a gate App? [y/N]", and the caveat referring back to "this App". The
+missing-secret probes are new rows. One is in the N3 test: the branch rules refused after an empty
+ruleset list, with `gate` holding `GATE_APP_ID` alone. The other is in the refused-before-asking
+test: the workflow absent, with `gate` the same.
+
+The architect's observation about the conditional deployment-branch policy list read was
+non-blocking. It is left as is: item 14 asks for one run of each kind, and both have no custom list
+to read.
+
+### Red run
+
+The two new rows, run before the source change, failed on the missing line. The other strengthened
+checks passed against correct source, as they should; the receipts below show each one now
+discriminates.
+
+```text
+✖ the gate's workflow not on the default branch, gate holding GATE_APP_ID alone
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /is not on the default branch main, and the gate needs it there[\s\S]*\n {2}it left the secret GATE_APP_PRIVATE_KEY in gate not holding: gate holds no such secret/. Input:
+✖ the branch rules, after an empty ruleset list, gate holding GATE_APP_ID alone
+  AssertionError [ERR_ASSERTION]: it left the secret GATE_APP_PRIVATE_KEY in gate not holding: gate holds no such secret
+```
+
+### Searches
+
+Each judge's search, rerun at `75da0d91`:
+
+```sh
+rg -n 'refusing its later read|whose read after its first write|kept21 =|unpinned = leftUnheld|neither asks for a key file|Before the run asks|gate holds no pair' test --glob '*.mjs'
+git grep -n -E 'keeps an App, the forge refusing its later read|neither asks for a key file|gate holding both credentials: the run keeps|KEEPS' -- test
+```
+
+Every hit is in `test/setup-gate.test.mjs`:
+
+- C3's lines 297 and 386 are not instances. They assert the full reason, and both confirmed writes.
+- Lines 1357, 1396, 1445, 1454, 1467, 1572 and 1600 are the tests fixed above.
+- `KEEPS` no longer occurs.
+
+### Receipts
+
+Each is `npm run mutation:receipt` on `src/cli/setup-gate.mjs` with `test/setup-gate.test.mjs`, at
+head `75da0d91`, base `02304221`, run in turn on this laptop. Other work held the load very high
+throughout. Each run still reached a verdict on the same named count in control, mutant and
+restoration. Each anchor matched 1 of 1, each tool run exited 0, each restoration matched the
+original's hash, and each mutant printed its `observed:` line.
+
+| Receipt | Judge's probe | Load (1, 5, 15 min) | Replacement | Pattern | Control | Mutant | Observed | Status | First failed assertion |
+|---|---|---|---|---|---|---|---|---|---|
+| P1 | architect, incomplete and partial | 134.03 86.51 49.50 | the new secret line's condition prefixed by `(console.error('observed:secret-finding-dropped'), false) &&` | `refused before asking\|N3` | 40 pass | 4 fail, exit 1 | 33 | killed | the workflow row with `GATE_APP_ID` alone: the secret line's `match` |
+| P2 | architect, reason | 191.66 138.75 77.26 | `alone, active on the default branch` → `${(console.error('observed:drop-default-branch'), '')}` | `N3` | 15 pass | 7 fail, exit 1 | 6 | killed | a ruleset's detail row: the kept ruleset's reason |
+| P3 | architect policy; reviewer writes | 189.33 146.86 83.80 | the unsure report's `sent.map` filtered to drop the deployment-branch write in a run given no App id, printing `observed:omitted` | `refusing its later read` | 1 pass | 1 fail, exit 1 | 1 | killed | `/the deployment-branch policy admitting main in gate: confirmed/` |
+| P4 | architect, file | 168.82 144.41 84.02 | `said` puts `(console.error('observed:ask'), 'Give a key file for this App')` before its lines | `neither asks` | 4 pass | 4 fail, exit 1 | 3 | killed | keeps an App: `asksForKeyFile` |
+| P5 | reviewer, key | 147.14 141.14 84.58 | `owner = [steps(id)];` then, given no App id, `Please supply a key file named gate.key`, printing `observed:key` | `neither asks` | 4 pass | 2 fail, exit 1 | 1 | killed | keeps an App: `asksForKeyFile` |
+| P6 | reviewer, prompt | 167.91 146.23 87.72 | the same anchor, `Confirm creation of a gate App? [y/N]`, printing `observed:confirm` | `keeps that App` | 6 pass | 6 fail, exit 1 | 5 | killed | each kept state: `asksToConfirm` |
+| P7 | reviewer, reword | 159.04 146.55 90.20 | the caveat → `it cannot tell whether this App is installed on the repository`, printing `observed:reword` | `keeps an App names\|neither asks\|third table: with a kept fact` | 11 pass | 11 pass, exit 0 | 5 | survived | — |
+
+P7 survives as it should. The rewording keeps both facts `R-GATE-60` names, so the oracles are no
+longer tied to one wording. The other six are each a probe the judges reported surviving at
+`425d9065`. Each is now killed.
+
+### Budget at `75da0d91`
+
+`npm run budget:package`: 12,508 production lines against 12,730. CLI plus config, summed from its
+listing: 2,720 against 2,830.
