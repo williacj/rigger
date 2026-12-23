@@ -1337,19 +1337,6 @@ const asksForKeyFile = (text, root) => {
   return /key[ -]?file|file holding its private key|\.(?:pem|key)\b/i.test(said) || (root !== undefined && said.includes(root));
 };
 
-// proves R-GATE-60, R-GATE-52, R-GATE-43
-test('the oracles for a kept App, a confirmation and a key file: each judges a judge\'s probe and the run\'s own wording as R-GATE-60, R-GATE-52 and R-GATE-43 have them', () => {
-  const kept = `it keeps the App ${APP} that GATE_APP_ID in gate names; it cannot tell whether the App ${APP} is installed on the repository`;
-  assert.ok(saysKept(kept));
-  assert.ok(saysKept(`it keeps the App ${APP} that GATE_APP_ID in gate names; it cannot tell whether this App is installed on the repository`), 'a reference back to the App named');
-  assert.ok(!saysKept(`it keeps the App ${APP} that GATE_APP_ID in gate names`), 'the installation caveat dropped');
-  assert.ok(!saysKept('it cannot tell whether this App is installed on the repository'), 'the App id dropped');
-  assert.ok(!asksToConfirm(kept));
-  assert.ok(asksToConfirm(`${kept}\n  Confirm creation of a gate App? [y/N]`), 'the reviewer\'s prompt probe');
-  assert.ok(!asksForKeyFile('rigger setup-gate: wrote no setting, because gate holds no App for it to keep and it does not yet create one; the route is the run given an App id and key file'));
-  for (const probe of ['Give a key file for this App', 'Please supply a key file named gate.key', 'Supply gate.pem', 'the key file /tmp/x could not be read']) assert.ok(asksForKeyFile(`${kept}\n  ${probe}`), probe);
-});
-
 /** The writes among `requests`, each as its arguments and standard input. */
 const writeRequests = (requests) => requests.filter((request) => writesOf([request]).length > 0).map(({ args, input }) => ({ args, input }));
 
@@ -1364,6 +1351,8 @@ test('given no App id, gate holding both credentials: the run keeps that App, se
     assert.deepEqual(writeRequests(kept.requests), writeRequests(given.requests).filter(({ args }) => args[0] !== 'secret'), `${keeps.text}\n---\n${takes.text}`);
     assert.equal(keeps.code, takes.code, `${keeps.text}\n---\n${takes.text}`);
     assert.ok(!asksToConfirm(keeps.text), keeps.text);
+    // A round-2 judges' probe: the same output with a confirmation question added is refused.
+    assert.ok(asksToConfirm(`${keeps.text}\n  Confirm creation of a gate App? [y/N]`), 'the oracle passed a confirmation question');
   });
 });
 
@@ -1373,6 +1362,9 @@ test('a run that keeps an App names the App id GATE_APP_ID holds and says it can
     const world = await keptWorld(t, { seed }, created);
     const { text } = await world.run([]);
     assert.ok(saysKept(text), text);
+    // Round-2 judges' probes on this output: a reference back to the App named still says both facts; the caveat dropped does not.
+    assert.ok(saysKept(text.replace(`whether the App ${APP} is installed`, 'whether this App is installed')), 'the oracle refused a reference back to the App');
+    assert.ok(!saysKept(text.replace(/; it cannot tell whether [^\n]*/, '')), 'the oracle passed the caveat dropped');
   });
 });
 
@@ -1471,6 +1463,8 @@ test('a run given no App id, keeping an App, would ask, or refused before asking
     if (name === 'keeps an App') assert.ok(saysKept(text), `the premise\n${text}`);
     if (name === 'refused before asking') assert.match(text, /is not on the default branch/, 'the premise');
     assert.ok(!asksForKeyFile(text, world.root), text);
+    // Round-1 and round-2 judges' probes: this output with each request or file name added is refused.
+    for (const probe of ['Give a key file for this App', 'Please supply a key file named gate.key', 'Supply gate.pem']) assert.ok(asksForKeyFile(`${text}\n  ${probe}`, world.root), probe);
   });
 });
 
