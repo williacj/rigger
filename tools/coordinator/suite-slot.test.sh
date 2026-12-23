@@ -511,5 +511,144 @@ for args in "extra" "-- true" "--status"; do
   check "status: --status $args leaves the slot's parent unchanged" cmp -s "$ROOT/before" "$ROOT/after"
 done
 
+# 11. Host reason: real command and grace deadlines, group signals and pipe EOF.
+# No Rigger scheduling decision controls the coordinator slot.
+# A missing operand can look like the label. Reject before joining the queue.
+setup invalid-limit
+reject_limit() {
+  "$SLOT" --limit "$@" 2>"$T/err"
+  check "invalid --limit $* exits 2" [ $? = 2 ]
+}
+reject_limit
+reject_limit -- true
+for value in '' 0 -1 1.5 060 18001 99999999999999999999 abc; do
+  reject_limit "$value" invalid -- true
+done
+check "no lock for an invalid limit" [ ! -e "$SUITE_SLOT_DIR/lock" ]
+check "no ticket for an invalid limit" queue_empty
+check "invalid limits never entered the queue" test -z "$(grep 'event=queue ' "$LOG" 2>/dev/null)"
+
+setup bounds
+"$SLOT" standard -- true
+check "start records the default" grep -Eq 'event=start label=standard .*limit=3600( |$)' "$LOG"
+"$SLOT" --limit 18000 ceiling -- true
+check "the ceiling is accepted" [ $? = 0 ]
+check "start records the ceiling" grep -Eq 'event=start label=ceiling .*limit=18000( |$)' "$LOG"
+
+# The real deadline starts after the load gate. Even a nested call with a longer
+# limit must receive TERM, and its handler returning success must not mask expiry.
+setup load-limit
+echo 30 > "$T/load"
+"$SLOT" --limit 2 load-bound -- "$SLOT" --limit 60 inner -- perl -MPOSIX=pause -MTime::HiRes=time -e '
+  $SIG{TERM} = sub { print time, "\n"; exit 0 };
+  alarm 7;
+  pause();
+' >"$T/term" 2>"$T/err" & PA=$!; bg_track "$PA"
+check "load gate reached" wait_for 10 has "$T/err" "30"
+elapsed() { awk -v start="$1" -v end="$2" -v bound="$3" 'BEGIN { exit !(end-start >= bound) }'; }
+past() { elapsed "$1" "$(now)" "$2"; }
+check "the load gate held past the limit" wait_for 8 past "$(now)" 2.2
+check "no start while overloaded" test "$(grep -c 'event=start ' "$LOG")" = 0
+low=$(now); echo 5 > "$T/load"
+reap "$PA"; check "expiry overrides a handler returning zero" [ $? = 124 ]
+check "nested command ran" has "$LOG" 'event=nested label=inner '
+check "TERM after the full run allowance" elapsed "$low" "$(cat "$T/term")" 2
+check "no lock after timeout" [ ! -e "$SUITE_SLOT_DIR/lock" ]
+check "one diagnostic gives label, seconds and override" awk '
+  /load-bound/ && /(^|[^0-9])2([^0-9]|$)/ && /--limit/ { n++ }
+  END { exit n != 1 }' "$T/err"
+check "end records status and cause" awk '
+  /event=end label=load-bound / && /status=124( |$)/ && /(timeout|timed.out|limit.hit|reason=limit)/ { found=1 }
+  END { exit !found }' "$LOG"
+
+# A leader that exits on TERM cannot release the slot for a surviving member.
+# Observe the group and its lock together throughout the real ten-second grace.
+held_until_gone() {
+  if ! has "$SUITE_SLOT_DIR/lock" "^pid=$PA$" && alive "$survivor"; then
+    lost=1
+  fi
+  dead "$survivor"
+}
+for phase in none before during; do
+  setup "survivor-$phase"
+  "$SLOT" --limit 2 stubborn -- perl -MTime::HiRes=time -MPOSIX=pause -e '
+    chdir $ARGV[0] or die;
+    alarm 25;
+    if (fork() == 0) {
+      $SIG{TERM} = "IGNORE";
+      alarm 25;
+      open my $f, ">", "child.pid" or die;
+      print $f "$$\n"; close $f;
+      pause();
+    } else {
+      $SIG{TERM} = sub { print time, "\n"; exit 7 };
+      pause();
+    }
+  ' "$T" >"$T/term" 2>"$T/err" & PA=$!; bg_track "$PA"
+  check "survivor ready" wait_for 8 test -s "$T/child.pid"
+  survivor=$(cat "$T/child.pid")
+  start_waiter
+  check "waiter queued behind stubborn" wait_for 8 queued waiter
+  expected=124
+  if [ "$phase" = before ]; then kill -TERM "$PA"; expected=143; fi
+  check "group leader received TERM" wait_for 8 test -s "$T/term"
+  if [ "$phase" = during ]; then kill -TERM "$PA"; expected=143; fi
+  check "member survived TERM" alive "$survivor"
+  lost=
+  check "$phase surviving member was killed" wait_for 15 held_until_gone
+  check "ten seconds of grace" elapsed "$(cat "$T/term")" "$(now)" 10
+  check "$phase holder kept the lock through group exit" [ -z "$lost" ]
+  reap "$PA"; check "wrapper status for signal $phase" [ $? = "$expected" ]
+  if [ "$phase" = none ]; then
+    check "only the timeout line on stderr" awk 'END { exit NR != 1 }' "$T/err"
+  fi
+  reap "$PW"; check "waiter took the released slot" test -e "$T/ran"
+  check "lock gone after waiter" [ ! -e "$SUITE_SLOT_DIR/lock" ]
+done
+
+# A timer must not keep the output pipe open. For KILL, close the command's
+# descriptors so we can observe EOF independently of the orphaned command.
+for mode in early term ignore kill; do
+  setup "pipe-$mode"
+  mkfifo "$T/pipe"
+  cat "$T/pipe" >"$T/output" & reader=$!; bg_track "$reader"
+  limit=60
+  case "$mode" in ignore|kill) limit=2 ;; esac
+  "$SLOT" --limit "$limit" piped -- perl -MPOSIX=pause -e '
+    my ($dir, $mode) = @ARGV;
+    exit 7 if $mode eq "early";
+    $SIG{TERM} = "IGNORE" if $mode eq "ignore";
+    if ($mode eq "kill") { close STDOUT; close STDERR }
+    alarm 25;
+    open my $f, ">", "$dir/child.pid" or die;
+    print $f "$$\n"; close $f;
+    pause();
+  ' "$T" "$mode" >"$T/pipe" 2>&1 & PA=$!; bg_track "$PA"
+  expected=7
+  if [ "$mode" != early ]; then
+    check "$mode command ready" wait_for 8 test -s "$T/child.pid"
+    child=$(cat "$T/child.pid")
+    if [ "$mode" = kill ]; then
+      # Record any other children, even timers that closed their own pipes.
+      helpers=$(/bin/ps -axo pid=,ppid= | awk -v w="$PA" -v c="$child" '$2==w && $1!=c { print $1 }')
+      kill -KILL "$PA"; expected=137
+    else
+      kill -TERM "$PA"; expected=143
+    fi
+  fi
+  check "$mode pipe reached EOF" wait_for 17 dead "$reader"
+  reap "$reader"
+  reap "$PA" 2>/dev/null; check "$mode wrapper status" [ $? = "$expected" ]
+  if [ "$mode" = kill ]; then
+    for helper in $helpers; do check "timer exited with wrapper" wait_for 5 dead "$helper"; done
+    check "past orphan deadline" wait_for 8 past "$(now)" 2.2
+    check "no timeout signal after wrapper death" alive "$child"
+    kill -KILL "$child" 2>/dev/null
+  else
+    check "$mode released lock" [ ! -e "$SUITE_SLOT_DIR/lock" ]
+    if [ "$mode" != early ]; then check "$mode command gone" dead "$child"; fi
+  fi
+done
+
 echo "# pass $PASS fail $FAIL"
 [ "$FAIL" = 0 ]

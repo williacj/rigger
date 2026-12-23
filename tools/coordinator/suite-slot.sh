@@ -1,19 +1,27 @@
 #!/bin/bash
 # ABOUTME: Runs a command in the one host-wide test slot, once one-minute load is <= 24 (O46).
-# Usage: suite-slot.sh <label> -- <command> [args...]. Lock, log and the first-come-first-served
-# queue of waiters live in $SUITE_SLOT_DIR, by default $RIGGER_WORKTREE_ROOT/suite-slot.
+# Usage: suite-slot.sh [--limit <seconds>] <label> -- <command> [args...].
+# The command has 3600 seconds by default. Accept 1 through 18000 without leading zeros.
+# Lock, log and the first-come-first-served queue of waiters live in $SUITE_SLOT_DIR,
+# by default $RIGGER_WORKTREE_ROOT/suite-slot.
 # RIGGER_WORKTREE_ROOT defaults to $HOME/GitHub/rigger-worktrees.
 # suite-slot.sh --status prints one line, holder=<0|1> waiters=<n> load=<x>: whether a live
 # process holds the slot, how many live waiters are queued, and the one-minute load. It creates,
 # removes and changes nothing, and exits 0, or 75 if the load is unreadable.
-# Exits with the command's status (128+N for signal N); 2 usage; 71 cannot record or take the
+# Exits 124 at the time limit, otherwise with the command's status (128+N for signal N).
+# Other exits: 2 usage; 71 cannot record or take the
 # lock; 75 load average unreadable after retries; 128+N if the wrapper itself gets signal N.
 
-usage() { printf 'usage: suite-slot.sh <label> -- <command> [args...]\n       suite-slot.sh --status\n' >&2; exit 2; }
-STATUS=
+usage() { printf 'usage: suite-slot.sh [--limit <seconds>] <label> -- <command> [args...]\n       suite-slot.sh --status\n' >&2; exit 2; }
+STATUS=; LIMIT=3600
 if [ "$1" = --status ]; then
   [ $# = 1 ] || usage; STATUS=1
 else
+  if [ "$1" = --limit ]; then
+    case "$2" in ''|0*|*[!0123456789]*|??????*) usage ;; esac
+    [ "$2" -le 18000 ] || usage
+    LIMIT=$2; shift 2
+  fi
   [ $# -ge 3 ] && [ "$2" = "--" ] && [ -n "$1" ] || usage
   LABEL=$1; shift 2
 fi
@@ -88,7 +96,7 @@ enqueue() {
   log queue "ticket=$n ahead=$(tickets | awk -v n="$n" '$1 < n { k++ } END { print k + 0 }')"
 }
 
-CMD="$*"; HELD=$(cat "$LOCK" 2>/dev/null)
+CMD="$*"; CMD=${CMD//$'\n'/ }; HELD=$(cat "$LOCK" 2>/dev/null)
 if [ -n "$SUITE_SLOT_HELD" ] && [ "$(field token "$HELD")" = "$SUITE_SLOT_HELD" ] && ! dead "$HELD"; then
   log nested "holder=$(field label "$HELD")"
   exec "$@"
@@ -105,8 +113,7 @@ on_signal() { # on_signal <name> <number>
   trap '' INT TERM HUP
   [ -z "$CHILD" ] && [ -n "$START" ] && [ "$!" != "$PRE" ] && CHILD=$!
   if [ -n "$CHILD" ]; then
-    # No group yet means the launcher has not reached setpgrp, so it has not run the command.
-    if gone "-$CHILD"; then kill -KILL "$CHILD"; else kill -"$1" -- -"$CHILD"; fi 2>/dev/null
+    kill -"$1" "$CHILD" 2>/dev/null
     wait "$CHILD" 2>/dev/null
   fi
   if [ -n "$START" ]; then log end "status=$((128 + $2)) signal=$1 duration=$(( $(date +%s) - START ))s"
@@ -183,19 +190,62 @@ while L=$(load); ! awk -v l="$L" -v m="$MAX" 'BEGIN { exit !(l != "" && l + 0 <=
 done
 
 export SUITE_SLOT_HELD=$TOKEN
-START=$(date +%s); log start; PRE=$!
-# The launcher takes its own process group, restores default SIGINT/SIGQUIT, and execs the
-# command only once the lock records that group, so a command never runs unrecorded. If the
-# wrapper dies first, the launcher exits without running it.
-perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; setpgrp(0, 0);
-  my ($lock, $parent) = splice @ARGV, 0, 2;
-  sub recorded { open(my $f, "<", $lock) or return 0; return scalar grep { $_ eq "pgid=$$\n" } <$f> }
-  until (recorded()) { exit 125 if getppid() != $parent; select(undef, undef, undef, 0.01) }
-  exec { $ARGV[0] } @ARGV or do { print STDERR "suite-slot: $ARGV[0]: $!\n"; exit 127 }' \
-  "$LOCK" "$$" "$@" <&0 &
+PRE=$!; START=$(date +%s)
+BEGAN=$(perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'print clock_gettime(CLOCK_MONOTONIC)') || exit 71
+log start "limit=$LIMIT"
+# The same process owns waitpid and the deadline. It can reap an early exit before
+# sending TERM, and no separate alarm can hold a pipe open after it returns.
+perl -MPOSIX=WNOHANG -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
+  use strict;
+  my ($parent, $lock, $tmp, $record, $label, $began, $limit) = splice @ARGV, 0, 7;
+  my $signal;
+  $SIG{INT} = $SIG{HUP} = $SIG{TERM} = sub { $signal ||= shift };
+  pipe(my $read, my $write) or die "suite-slot: pipe: $!\n";
+  my $pid = fork();
+  die "suite-slot: fork: $!\n" unless defined $pid;
+  if (!$pid) {
+    close $write;
+    $SIG{INT} = $SIG{QUIT} = $SIG{HUP} = $SIG{TERM} = "DEFAULT";
+    # EOF without the byte means the launcher died before recording our group.
+    sysread($read, my $go, 1) or exit 125;
+    close $read;
+    exec { $ARGV[0] } @ARGV or do { print STDERR "suite-slot: $ARGV[0]: $!\n"; exit 127 };
+  }
+  close $read;
+  setpgrp($pid, $pid) or die "suite-slot: setpgrp: $!\n";
+  open(my $file, ">", $tmp) or exit 71;
+  print($file "$record\npgid=$pid\n")
+    && close($file) && rename($tmp, $lock) or exit 71;
+  exit 125 if getppid() != $parent;
+  syswrite($write, "1") or exit 71;
+  close $write;
+
+  my ($status, $forwarded, $grace, $killed);
+  while (getppid() == $parent) {
+    if ($signal && !$forwarded) {
+      $forwarded = kill $signal, -$pid;
+    }
+    my $due = clock_gettime(CLOCK_MONOTONIC) >= $began + $limit;
+    if (!defined($status) && waitpid($pid, WNOHANG) == $pid) {
+      $status = ($? & 127) ? 128 + ($? & 127) : $? >> 8;
+      exit $status unless $grace || $forwarded;
+    }
+    # Only ESRCH establishes that the entire group is gone.
+    exit($grace ? 124 : $status) if defined($status) && !kill(0, -$pid) && $!{ESRCH};
+    if ($due && !$grace && getppid() == $parent && kill "TERM", -$pid) {
+      $grace = clock_gettime(CLOCK_MONOTONIC) + 10;
+      print STDERR "suite-slot: $label reached $limit seconds. Use --limit for a longer run.\n";
+      if (open(my $mark, ">", $tmp)) { close $mark }
+    }
+    if ($grace && !$killed && clock_gettime(CLOCK_MONOTONIC) >= $grace && getppid() == $parent) {
+      $killed = kill "KILL", -$pid;
+    }
+    select undef, undef, undef, 0.05;
+  }
+' "$$" "$LOCK" "$DIR/.pg.$$" "$REC" "$LABEL" "$BEGAN" "$LIMIT" "$@" <&0 &
 CHILD=$!
-until ! gone "-$CHILD" || gone "$CHILD"; do sleep 0.01; done
-printf '%s\npgid=%s\n' "$REC" "$CHILD" > "$DIR/.pg.$$" && mv -f "$DIR/.pg.$$" "$LOCK"
 wait "$CHILD" 2>/dev/null; ST=$?  # bash would print "Killed: 9" to our stderr
-log end "status=$ST duration=$(( $(date +%s) - START ))s"
+CAUSE=
+[ "$ST" = 124 ] && [ -e "$DIR/.pg.$$" ] && CAUSE=" reason=limit"
+log end "status=$ST duration=$(( $(date +%s) - START ))s$CAUSE"
 exit "$ST"
