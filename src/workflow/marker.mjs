@@ -4,6 +4,7 @@
 
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { acceptanceItems } from './form-check.mjs';
 
@@ -106,17 +107,33 @@ const VERDICT_FILE = '.rigger-verdict.md';
 /** The script a dispatched judge runs to check its written verdict, by its absolute path in this package. */
 const CHECK_SCRIPT = join(import.meta.dirname, '..', '..', 'scripts', 'verdict-check.mjs');
 
-/** `word` as one shell word: as written where it holds nothing the shell reads, else single-quoted. */
-const shellWord = (word) => (/^[A-Za-z0-9/._+=:@-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
+/**
+ * The words by which `node` runs `script`, each a plain word: its path where that is one, else its
+ * file URL with every other character percent-encoded. The command is granted as a Bash permission
+ * rule too, where a `*` in an install path would match other commands.
+ */
+const scriptWords = (script) => (/^[A-Za-z0-9/._+=:@-]+$/.test(script) ? [script]
+  : ['--entry-url', pathToFileURL(script).href.replace(/[^A-Za-z0-9/._:%-]/g, (each) => `%${each.charCodeAt(0).toString(16).toUpperCase()}`)]);
+
+/**
+ * `value` as a plain word that no option parser reads as an option: a leading `-`, and each UTF-16
+ * unit but an ASCII letter, a digit, `.`, `_` and `-`, is `%` and its four hex digits. A role's
+ * name may hold any character but `/` (`readRoles`), a quote, a `*` or a line break among them.
+ */
+const argumentWord = (value) => String(value).replace(/^-|[^A-Za-z0-9._-]/g, (unit) => `%${unit.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+/** The value `word`, an argument of the check command, stands for. */
+export const argumentValue = (word) => word.replace(/%([0-9a-f]{4})/g, (_, unit) => String.fromCharCode(Number.parseInt(unit, 16)));
 
 /**
  * The one command a dispatched judge runs to check its verdict, given `card`, `pull`, `head`, the
  * acceptance `digest`, the item `count`, `role`, the `provider` the gate requires of it, its
- * `dispatch` id, or the slot L3 fills, and its `evidence` digest.
+ * `dispatch` id, or the slot L3 fills, and its `evidence` digest. Once the slot is filled, every word
+ * is plain: a shell, a Bash permission rule and the check each read the line as itself.
  */
 export function checkCommand({ card, pull, head, digest, count, role, provider, dispatch, evidence }) {
   const given = { card, pull, head, digest, items: count, role, provider, dispatch, evidence };
-  return ['node', CHECK_SCRIPT, VERDICT_FILE, ...Object.entries(given).flatMap(([key, value]) => [`--${key}`, String(value)])].map((word) => (word === DISPATCH_SLOT ? word : shellWord(word))).join(' ');
+  return ['node', ...scriptWords(CHECK_SCRIPT), VERDICT_FILE, ...Object.entries(given).flatMap(([key, value]) => [`--${key}`, key === 'dispatch' && value === DISPATCH_SLOT ? value : argumentWord(value)])].join(' ');
 }
 
 /**
@@ -179,11 +196,12 @@ function instruction({ card, pull, head, digest, role, provider, items, dispatch
  * L2's role answer `answer` for a judge, with dispatch id `id`, which L3 minted, written into its
  * instruction's marker block and check command, and into the check command it is granted.
  */
-export const dispatched = (answer, id) => ({
-  ...answer,
-  instruction: answer.instruction.replace(`dispatch: ${DISPATCH_SLOT}`, `dispatch: ${id}`).replace(`--dispatch ${DISPATCH_SLOT}`, `--dispatch ${id}`),
-  ...(answer.check === undefined ? {} : { check: answer.check.replace(`--dispatch ${DISPATCH_SLOT}`, `--dispatch ${id}`) }),
-});
+export function dispatched(answer, id) {
+  const instruction = answer.instruction.replace(`dispatch: ${DISPATCH_SLOT}`, `dispatch: ${id}`);
+  if (answer.check === undefined) return { ...answer, instruction };
+  const check = answer.check.replace(DISPATCH_SLOT, id);
+  return { ...answer, instruction: instruction.replace(answer.check, check), check };
+}
 
 /**
  * The marker `body`, a comment's text, holds, read against an acceptance of `count` items. LF and

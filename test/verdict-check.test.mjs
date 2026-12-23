@@ -4,11 +4,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import template from '../templates/rigger.config.mjs';
+import { validate } from '../src/config/validate.mjs';
 import { roleDispatch } from '../src/execution/role.mjs';
 import { openSink } from '../src/observation/sink.mjs';
 import { realHost } from '../src/substrate/host.mjs';
@@ -68,9 +69,21 @@ function edited(change = {}) {
 
 const LF = (lines) => lines.join('\n');
 
+/** Each field's line in the filled verdict, every field but the two free-text ones, which `FILLED` leaves out. */
+const FIELD_LINES = Object.fromEntries(FILLED.flatMap((line) => (/^[A-Za-z]+: /.test(line) && !line.startsWith('Sound') ? [[line.slice(0, line.indexOf(':')), line]] : [])));
+
+/** A verdict not sound, with the reason `toSound` gives, and coverage insufficient, with the reason `coverageReason` gives. */
+const reasoned = ({ toSound = 'toSound: paint the widget blue', coverageReason = 'coverageReason: no item names the colour' } = {}) => LF(edited({ verdict: 'verdict: needs revision', coverage: ['coverage: insufficient', coverageReason, toSound].flat() }));
+
+/** One value out of each field's form. */
+const MISFORMED = {
+  card: 'forty-two', pull: '077', head: 'A'.repeat(40), digest: 'b'.repeat(63), role: 'the reviewer', provider: 'codex cli',
+  verdict: 'Sound', coverage: 'yes', dispatch: 'd-1', evidence: 'E'.repeat(64),
+};
+
 /**
  * The rows of "Checking a verdict": each written comment, and either `readable` or the texts the
- * check's refusal must name. V8 is one row per field the block requires.
+ * check's refusal must name. A row naming a class, such as V15's fields, has a case for each member.
  */
 const ROWS = [
   { row: 'V1', body: LF(FILLED), readable: true },
@@ -78,33 +91,42 @@ const ROWS = [
   { row: 'V3', body: LF(edited({ verdict: 'verdict: critical', coverage: ['coverage: covered', 'toSound: the owner must choose a colour'] })), readable: true },
   { row: 'V4', body: LF(['Sound: the widget is blue.', '', ...FILLED.slice(1)]), names: ['line 3', 'line 2'] },
   { row: 'V5, two blank lines', body: LF(['Sound: the widget is blue.', '', '', ...FILLED.slice(1)]), names: ['line 4', 'line 2'] },
+  { row: 'V5, three blank lines', body: LF(['Sound: the widget is blue.', '', '', '', ...FILLED.slice(1)]), names: ['line 5', 'line 2'] },
   { row: 'V5, prose', body: LF(['Sound: the widget is blue.', 'More prose before the block.', ...FILLED.slice(1)]), names: ['line 3', 'line 2'] },
   { row: 'V6', body: FILLED.join('\r\n'), readable: true },
   { row: 'V7', body: FILLED.map((line, at) => `${line}${at % 2 === 0 ? '\r\n' : '\n'}`).join(''), readable: true },
+  { row: 'V7, the other lines', body: FILLED.map((line, at) => `${line}${at % 2 === 0 ? '\n' : '\r\n'}`).join(''), readable: true },
   ...['card', 'pull', 'head', 'digest', 'role', 'verdict', 'coverage'].map((field) => ({ row: `V8, ${field}`, body: LF(edited({ [field]: null })), names: [`field ${field} is missing`] })),
   { row: 'V9', body: LF(edited({ head: `head: ${OTHER_HEAD}` })), names: [OTHER_HEAD, HEAD] },
   { row: 'V10', body: LF(edited({ digest: `digest: ${OTHER_DIGEST}` })), names: [OTHER_DIGEST, DIGEST] },
   { row: 'V11, more items', body: LF(edited({ 'item 2': ['item 2: met', 'item 3: met'] })), names: ['3 items', 'has 2'] },
   { row: 'V11, fewer items', body: LF(edited({ 'item 2': null })), names: ['rules 1 item,', 'has 2'] },
   { row: 'V12', body: LF(FILLED.slice(0, -2)), names: ['never closed'] },
-  { row: 'V13', body: LF(['```', ...FILLED.slice(1)]), names: ['line 1 opens a fence'] },
+  ...['```', '```text', '~~~', '   ````'].map((fence) => ({ row: `V13, ${fence}`, body: LF([fence, ...FILLED.slice(1)]), names: ['line 1 opens a fence'] })),
   { row: 'V14, coverage', body: LF(edited({ coverage: 'coverage: insufficient' })), names: ['coverageReason'] },
-  { row: 'V14, toSound', body: LF(edited({ verdict: 'verdict: needs revision' })), names: ['toSound'] },
-  { row: 'V15', body: LF(edited({ verdict: 'verdict: sound ' })), names: ['field verdict'] },
+  ...['needs revision', 'critical'].map((verdict) => ({ row: `V14, toSound, ${verdict}`, body: LF(edited({ verdict: `verdict: ${verdict}` })), names: ['toSound'] })),
+  ...[' ', '\t'].flatMap((space) => [
+    ...Object.entries(FIELD_LINES).map(([field, line]) => ({ row: `V15, ${field}, ${JSON.stringify(space)}`, body: LF(edited({ [field]: `${line}${space}` })), names: [`field ${field} holds`] })),
+    { row: `V15, item 1, ${JSON.stringify(space)}`, body: LF(edited({ 'item 1': `item 1: met${space}` })), names: ['item 1 is ruled'] },
+    ...['coverageReason', 'toSound'].map((field) => ({ row: `V15 excepts ${field}, ${JSON.stringify(space)}`, body: reasoned({ [field]: `${field}: paint it${space}` }), readable: true })),
+  ]),
   { row: 'V16', body: LF([...FILLED, ...FILLED.slice(1, -1)]), names: ['two marker blocks'] },
-  { row: 'V17', body: LF(edited({ coverage: ['coverage: covered', 'all good here'] })), names: ['"all good here"'] },
-  { row: 'V18', body: LF(edited({ coverage: ['coverage: covered', 'colour: blue'] })), names: ['field colour'] },
-  { row: 'V19', body: LF(edited({ coverage: ['coverage: covered', 'coverage: covered'] })), names: ['field coverage is given twice'] },
-  { row: 'V20, out of range', body: LF(edited({ 'item 2': 'item 3: met' })), names: ['item 3'] },
+  { row: 'V16, never closed', body: LF([...FILLED, '```rigger-marker']), names: ['two marker blocks'] },
+  ...['all good here', '', 'coverage : covered', 'verdict:sound', '- item 1: met'].map((text) => ({ row: `V17, ${JSON.stringify(text)}`, body: LF(edited({ coverage: ['coverage: covered', text] })), names: [JSON.stringify(text)] })),
+  ...['colour', 'Verdict', 'constructor'].map((field) => ({ row: `V18, ${field}`, body: LF(edited({ coverage: ['coverage: covered', `${field}: blue`] })), names: [`field ${field}`] })),
+  ...Object.entries(FIELD_LINES).map(([field, line]) => ({ row: `V19, ${field}`, body: LF(edited({ [field]: [line, line] })), names: [`field ${field} is given twice`] })),
+  ...['coverageReason', 'toSound'].map((field) => ({ row: `V19, ${field}`, body: reasoned({ [field]: [`${field}: paint it`, `${field}: paint it`] }), names: [`field ${field} is given twice`] })),
+  ...['3', '0', '01', '1.5'].map((ordinal) => ({ row: `V20, out of range, ${ordinal}`, body: LF(edited({ 'item 2': `item ${ordinal}: met` })), names: [`item ${ordinal} is outside`] })),
   { row: 'V20, given twice', body: LF(edited({ 'item 2': ['item 1: met', 'item 2: met'] })), names: ['item 1 is given twice'] },
-  { row: 'V20, ruled otherwise', body: LF(edited({ 'item 2': 'item 2: partly' })), names: ['item 2', '"partly"'] },
-  { row: 'V21', body: LF(edited({ verdict: 'verdict: Sound' })), names: ['field verdict', '"Sound"'] },
+  ...['partly', 'Met', ''].map((ruling) => ({ row: `V20, ruled ${JSON.stringify(ruling)}`, body: LF(edited({ 'item 2': `item 2: ${ruling}` })), names: ['item 2', JSON.stringify(ruling)] })),
+  ...Object.entries(MISFORMED).map(([field, value]) => ({ row: `V21, ${field}`, body: LF(edited({ [field]: `${field}: ${value}` })), names: [`field ${field}`, JSON.stringify(value)] })),
+  ...['coverageReason', 'toSound'].map((field) => ({ row: `V21, ${field}`, body: reasoned({ [field]: `${field}:` }), names: [`field ${field}`, '""'] })),
   { row: 'V22, card', body: LF(edited({ card: 'card: 43' })), names: ['card 43', 'gives 42'] },
   { row: 'V22, pull', body: LF(edited({ pull: 'pull: 78' })), names: ['pull 78', 'gives 77'] },
-  { row: 'V23', body: LF(edited({ role: 'role: architect' })), names: ['role architect', 'gives reviewer'] },
+  ...['architect', 'Reviewer'].map((role) => ({ row: `V23, ${role}`, body: LF(edited({ role: `role: ${role}` })), names: [`role ${role}`, 'gives reviewer'] })),
   { row: 'V24, absent', body: LF(edited({ provider: null })), names: ['requires codex'] },
   { row: 'V24, other', body: LF(edited({ provider: 'provider: claude' })), names: ['requires codex'] },
-  { row: 'V25', body: '', names: ['empty'] },
+  ...['', '\n', ' \r\n'].map((body) => ({ row: `V25, ${JSON.stringify(body)}`, body, names: ['empty'] })),
   { row: 'V26, other', body: LF(edited({ dispatch: `dispatch: ${OTHER_DISPATCH}` })), names: ['field dispatch', OTHER_DISPATCH, DISPATCH] },
   { row: 'V26, absent', body: LF(edited({ dispatch: null })), names: ['field dispatch', DISPATCH] },
   { row: 'V27, other', body: LF(edited({ evidence: `evidence: ${OTHER_EVIDENCE}` })), names: ['field evidence', OTHER_EVIDENCE, EVIDENCE] },
@@ -143,7 +165,7 @@ test('for rows V1 to V25 the check reads readable exactly where the gate reads t
     const answer = gateOn(body);
     const read = answer.admit || answer.refusals.every(({ reason }) => RULING.test(reason));
     assert.equal(checkVerdict(body, GIVEN).readable, read, `${row}: ${JSON.stringify(answer)}`);
-    if (['V1', 'V6', 'V7'].includes(row)) assert.deepEqual(answer, { admit: true }, row);
+    if (/^V[167](?:,|$)/.test(row)) assert.deepEqual(answer, { admit: true }, row);
     else assert.equal(answer.admit, false, row);
   }
   assert.deepEqual(gateOn(ROWS.find(({ row }) => row === 'V2').body).refusals, [{ judge: 'reviewer', reason: 'verdict needs revision' }]);
@@ -153,8 +175,8 @@ test('for rows V1 to V25 the check reads readable exactly where the gate reads t
 /** The template's config, which `init` writes, and a Review card of `kind` under it, with one open pull request. */
 const TEMPLATE_HEAD = '1'.repeat(40);
 const TEMPLATE_BODY = '## Acceptance\n\n- The verb prints its help.\n- The verb exits 0.\n';
-const reviewCard = (kind) => ({
-  number: 7, title: 'Add a verb', body: TEMPLATE_BODY, labels: template.kinds[kind].select.labels, column: 'Review',
+const reviewCard = (kind, kinds = template.kinds) => ({
+  number: 7, title: 'Add a verb', body: TEMPLATE_BODY, labels: kinds[kind].select.labels, column: 'Review',
   forge: {
     stage: 'review', line: 'rigger-7', branch: true, open: [{ number: 70, head: TEMPLATE_HEAD, base: 'main' }], merged: [], closed: [],
     pull: { status: 'fulfilled', value: { number: 70, base: '2'.repeat(40), head: TEMPLATE_HEAD } },
@@ -188,13 +210,19 @@ function filledFrom(instruction, { gap = false } = {}) {
 const SCRIPT = fileURLToPath(new URL('../scripts/verdict-check.mjs', import.meta.url));
 
 /**
+ * A line a shell splits at its spaces and reads as nothing else, and that a Bash permission rule
+ * holds as itself: no quote, glob, operator, parenthesis, backslash or line break.
+ */
+const PLAIN_LINE = /^[A-Za-z0-9/._+=:@%-]+(?: [A-Za-z0-9/._+=:@%-]+)*$/;
+
+/**
  * Runs `command`, one shell line of plain words, as `node` would run it in `directory`: the script it
  * names, in this process, with each relative path argument read under `directory`. The deterministic
  * tier starts no `node`; the gated live runs start the line itself in a judge's shell.
  */
 function ran(command, directory) {
   const [program, script, ...argv] = command.split(' ');
-  assert.ok(/^[A-Za-z0-9/._+=:@ -]+$/.test(command), `the check is no line of plain words: ${command}`);
+  assert.match(command, PLAIN_LINE, 'the check is no line of plain words');
   assert.deepEqual([program, script], ['node', SCRIPT], command);
   const { status, lines } = verdictCheck(argv.map((word, at) => (at === 0 && !isAbsolute(word) ? join(directory, word) : word)));
   return { status, stdout: `${lines.join('\n')}\n`, stderr: '' };
@@ -220,6 +248,72 @@ test('the instruction Rigger gives each judge role init writes names the check, 
     assert.equal(refused.status, 1, `${role}: ${refused.stdout}${refused.stderr}`);
     assert.match(refused.stdout, /^refused\n/);
     assert.match(refused.stdout, /opens on line 3, where it must open on line 2/);
+  }
+});
+
+/**
+ * Role names the config validator admits: each ASCII character but `/`, and others beyond ASCII,
+ * leading, inside and ending a name, and names spelling an option, a rule's wildcard, the
+ * command's own encoding or the slot L3 fills.
+ */
+const ADMITTED = [...new Set([
+  ...[...Array.from({ length: 128 }, (_, code) => String.fromCharCode(code)).filter((each) => each !== '/'), 'é', '審', '\u{1F600}', '\u00a0', '\u2028', '\ud800']
+    .flatMap((each) => [`${each}judge`, `ju${each}dge`, `judge${each}`]),
+  '-', '--', '--role', '--role=x', '-1', '...', '*', ':*', '%002d', '%2D', '$(id)', '<the dispatch id>', '--dispatch <the dispatch id>',
+])];
+
+// A role's name reaches the check as the config writes it, whatever the validator admits: one the
+// check misreads leaves its judge a command no edit of the verdict can satisfy.
+// proves R-LOOP-46, R-LOOP-47
+test('for every form of role name the config admits, the check its judge is given reads that judge\'s verdict exactly where the gate does, and a Claude judge is granted that line alone', async () => {
+  const id = 'd-12345678-9abc-def0-1234-56789abcdef0';
+  const directory = temporaryDirectory('rigger-verdict-role-');
+  const file = join(directory, '.rigger-verdict.md');
+  const sink = openSink({ directory: join(directory, 'state'), run: 'r-test', now: () => 0 });
+  for (const role of ADMITTED) {
+    const shown = JSON.stringify(role);
+    const config = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 }, roles: { ...template.roles, [role]: template.roles.reviewer }, kinds: { change: { ...template.kinds.change, judges: [role] } } };
+    assert.deepEqual(validate(config), [], `${shown}: the config admits the role`);
+    const [judge] = judgeAnswer(reviewCard('change', config.kinds), config.kinds, config.epicLabel, { ...config, sink }).judges.map((each) => dispatched(each, id));
+    assert.ok(judge.instruction.includes(`\n\`${judge.check}\`\n`), `${shown}: the instruction names the check on a line of its own`);
+    const placed = { card: 7, pull: 70, head: TEMPLATE_HEAD, digest: judge.facts.revision };
+    const lines = ['Sound.', '```rigger-marker', ...Object.entries(placed).map(([key, value]) => `${key}: ${value}`), `role: ${role}`, `provider: ${judge.provider}`, 'verdict: sound',
+      'item 1: met', 'item 2: met', 'coverage: covered', `dispatch: ${id}`, `evidence: ${judge.digest}`, '```', ''];
+    for (const [written, sound] of [[lines, true], [lines.toSpliced(1, 0, ''), false]]) {
+      writeFileSync(file, LF(written));
+      const answer = gateAnswer({
+        comments: [{ body: readFileSync(file, 'utf8'), createdAt: '2026-12-22T12:00:00Z', id: 'IC_verdict', author: 'judge', permission: 'write', edited: false }],
+        ...placed, count: 2, judges: [{ role, provider: judge.provider }], checks: {},
+      });
+      // A marker's role holds no whitespace, and a lone surrogate has no UTF-8 form to be written in.
+      assert.equal(answer.admit, sound && !/\s/.test(role) && role.isWellFormed(), `${shown}: ${JSON.stringify(answer)}`);
+      const checked = ran(judge.check, directory);
+      assert.deepEqual([checked.status, checked.stdout.split('\n')[0]], answer.admit ? [0, 'readable'] : [1, 'refused'], `${shown}: ${checked.stdout}`);
+      if (!sound) assert.match(checked.stdout, /opens on line 3, where it must open on line 2/, shown);
+    }
+    const { args } = await claudeInvocation({ agent: judge.agent, tier: judge.tier, prompt: '', directory, commands: [judge.check] });
+    assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]).permissions.allow, [`Bash(${judge.check})`], shown);
+  }
+});
+
+// The package's own path is in the command and in the rule granting it, so a `*` there would grant
+// more than the check. Node loads no module under a path holding a backslash, so none is tried.
+// proves R-LOOP-46
+test('from a package installed under any path, the check names its script in a line of plain words', async () => {
+  const source = fileURLToPath(new URL('../src/workflow/', import.meta.url));
+  for (const name of ['rigger', 'node@22', 'a b', 'a*b', 'a(b)', 'it\'s', '"q"', '`id`', '$HOME', '#a', 'a;b&c|d', 'a\nb', 'a%20b', 'é審', '[a]{b}?', '~a!', 'a:*']) {
+    const installed = join(realpathSync.native(temporaryDirectory('rigger-verdict-path-')), name);
+    mkdirSync(join(installed, 'src', 'workflow'), { recursive: true });
+    for (const module of ['marker.mjs', 'form-check.mjs']) copyFileSync(join(source, module), join(installed, 'src', 'workflow', module));
+    const { markerCheck } = await import(pathToFileURL(join(installed, 'src', 'workflow', 'marker.mjs')).href);
+    const line = markerCheck({ card: 7, pull: 70, head: HEAD, digest: DIGEST, role: 'reviewer', provider: 'claude', items: ['One.'], evidence: EVIDENCE }).replace('<the dispatch id>', DISPATCH);
+    assert.match(line, PLAIN_LINE, JSON.stringify(name));
+    const words = line.split(' ');
+    const at = words.indexOf('.rigger-verdict.md') - 1;
+    const script = words[at].startsWith('file:') ? fileURLToPath(words[at]) : words[at];
+    assert.equal(script, join(installed, 'scripts', 'verdict-check.mjs'));
+    // Node reads its entry as a URL only under this flag, and as a path without it.
+    assert.deepEqual(words.slice(0, at), words[at].startsWith('file:') ? ['node', '--entry-url'] : ['node'], JSON.stringify(name));
   }
 });
 

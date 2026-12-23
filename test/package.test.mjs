@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  copyFileSync, existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync,
+  copyFileSync, cpSync, existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync,
 } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -530,4 +530,34 @@ test('the installed package resolves scripts/gate-check.mjs by the path src/cli/
   const imported = await import(new URL(specifier, pathToFileURL(verdict)).href);
 
   assert.equal(typeof imported.defaultConfig, 'function');
+});
+
+// Only a real shell and a real node show that the line's words, and the file URL standing for an
+// install path that is no plain word, reach the script as written.
+// Host reason: wiring.
+// Ordinary decision counterpart: test/verdict-check.test.mjs :: from a package installed under any path, the check names its script in a line of plain words
+// proves R-LOOP-46
+test('installed under a plain path or one holding what a shell reads, the check a judge\'s instruction names runs from a real shell for any role name', async () => {
+  const installedAt = join(installFromTarball().consumer, 'node_modules', '@williacj', 'rigger');
+  const odd = join(realpathSync(temporaryDirectory('rigger-odd-install-')), 'a *(b)\'"`id`$HOME;é%20');
+  for (const part of ['package.json', 'src', 'scripts']) cpSync(join(installedAt, part), join(odd, part), { recursive: true });
+  const id = 'd-11111111-2222-3333-4444-555555555555';
+  const digest = 'b'.repeat(64);
+  const shells = ['/bin/sh', '/bin/bash', '/bin/zsh'].filter((path) => existsSync(path));
+  const directory = temporaryDirectory('rigger-odd-verdict-');
+  for (const at of [installedAt, odd]) {
+    const { markerCheck: checkFrom } = await import(pathToFileURL(join(at, 'src', 'workflow', 'marker.mjs')).href);
+    for (const role of ['reviewer', '-reviewer', '=ls', '~', '*', '$HOME\'"`id`;é']) {
+      const command = checkFrom({ card: 1, pull: 2, head: '3'.repeat(40), digest, role, provider: 'claude', items: ['An item.'], evidence: digest }).replace('<the dispatch id>', id);
+      const lines = ['Sound.', '```rigger-marker', 'card: 1', 'pull: 2', `head: ${'3'.repeat(40)}`, `digest: ${digest}`, `role: ${role}`, 'provider: claude', 'verdict: sound', 'item 1: met', 'coverage: covered', `dispatch: ${id}`, `evidence: ${digest}`, '```', ''];
+      for (const shell of shells) {
+        writeFileSync(join(directory, '.rigger-verdict.md'), lines.join('\n'));
+        const readable = spawnSync(shell, ['-c', command], { cwd: directory, encoding: 'utf8', env: gitEnvironment() });
+        assert.deepEqual([readable.status, readable.stdout], [0, 'readable\n'], `${shell}: ${command}: ${readable.stderr}`);
+        writeFileSync(join(directory, '.rigger-verdict.md'), lines.toSpliced(1, 0, '').join('\n'));
+        const refused = spawnSync(shell, ['-c', command], { cwd: directory, encoding: 'utf8', env: gitEnvironment() });
+        assert.deepEqual([refused.status, refused.stdout.split('\n')[0]], [1, 'refused'], `${shell}: ${command}: ${refused.stderr}`);
+      }
+    }
+  }
 });

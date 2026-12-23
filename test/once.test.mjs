@@ -2435,6 +2435,9 @@ test('1437 C4 C8: oversized paths escalate without invoking Codex and the labell
   });
 });
 
+/** The role each account but the judge's own holds on the repository; `stranger`, unlisted, holds none. */
+const ROLES = { outsider: 'read', triager: 'triage', maintainer: 'maintain', admin: 'admin' };
+
 /**
  * What each row of "Naming an unreadable verdict" does to a failed dispatch's comment as it is
  * posted, or `posts: false` where the dispatch posts none, and how the escalation says no comment
@@ -2469,7 +2472,7 @@ async function namingRun(rows, remarks = []) {
   // makes drops the roles, so they are written back before each answer, one answer at a time.
   const roles = () => {
     const state = JSON.parse(readFileSync(fake.statePath, 'utf8'));
-    if (state.repository.permissions === undefined) writeFileSync(fake.statePath, JSON.stringify({ ...state, repository: { ...state.repository, permissions: { 'rigger-fake': 'write', outsider: 'read' } } }));
+    if (state.repository.permissions === undefined) writeFileSync(fake.statePath, JSON.stringify({ ...state, repository: { ...state.repository, permissions: { 'rigger-fake': 'write', ...ROLES } } }));
   };
   let last = Promise.resolve();
   const answered = (args, context) => {
@@ -2524,6 +2527,30 @@ test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dis
     const unnamed = run.comments.length === 0 ? [] : run.dispatches.flatMap((dispatch, at) => (rows[at].unnamed === undefined ? [] : [`${rows[at].unnamed} ${dispatch}.`]));
     assert.deepEqual(said, [...named, ...unnamed]);
     if (one === 'N1' && two === 'N1') assert.deepEqual(run.comments.map(({ body }) => body), run.posted, 'the escalation edits and deletes no comment');
+  });
+});
+
+// Write access is a class of roles, and one dispatch may leave more than one comment (rows N1, N6).
+// proves R-LOOP-48
+test('the R-LOOP-26 escalation names every comment by an account of each role with write access, and by none without it, that holds a failed dispatch\'s id', SETTLES_WITHIN, async (t) => {
+  const by = (login) => ({ change: (held) => { held.author = { login }; } });
+  for (const login of ['maintainer', 'admin']) await t.test(login, async () => {
+    const { raised, comments } = await namingRun([by(login), NAMING_ROWS.N1]);
+    for (const [index, comment] of comments.entries()) assert.ok(raised[0].body.includes(`Rigger could not read ${commentName(comment, index)}, as judge reviewer's verdict.`), raised[0].body);
+    assert.deepEqual([comments.length, comments[0].author.login], [2, login]);
+    assert.doesNotMatch(raised[0].body, /No comment/);
+  });
+  for (const login of ['triager', 'stranger']) await t.test(login, async () => {
+    const { raised, dispatches } = await namingRun([by(login), NAMING_ROWS.N1]);
+    assert.ok(raised[0].body.includes(`No comment by an account with write access names dispatch ${dispatches[0]}.`), raised[0].body);
+    assert.ok(!raised[0].body.includes(`by ${login} at`), raised[0].body);
+  });
+  await t.test('two comments from one dispatch', async () => {
+    const twice = { change: (held, comments) => { comments.push({ ...held, id: 'IC_again' }); } };
+    const { raised, comments } = await namingRun([twice, NAMING_ROWS.N1]);
+    assert.equal(comments.length, 3);
+    const named = raised[0].body.split('\n').filter((line) => line.startsWith('Rigger could not read comment '));
+    assert.deepEqual(named, comments.map((comment, index) => `Rigger could not read ${commentName(comment, index)}, as judge reviewer's verdict.`));
   });
 });
 
