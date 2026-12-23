@@ -12,11 +12,15 @@ import { BLOCKER_READ_FAILURES, entriesOf, issueRequest } from './blockers-world
 import { closerText, seed } from './admission-world.mjs';
 import { ADMITTED, CONSUMER, REPO, UNREADABLE, card, openFor, planWorld, pulled } from './in-process-entry.mjs';
 
-/** The consumer's config with a hand label and two labels selecting different tiers for the engineer. */
+/** The consumer's config with a hand label, two labels selecting different tiers for the engineer and the pm, and two selecting different providers for the pm. */
 const CONFIG = {
   ...CONSUMER,
   handLabels: ['by-hand'],
-  roles: { ...CONSUMER.roles, engineer: { ...CONSUMER.roles.engineer, labels: { 'work:low': 'standard', 'work:high': 'high' } } },
+  roles: {
+    ...CONSUMER.roles,
+    engineer: { ...CONSUMER.roles.engineer, labels: { 'work:low': 'standard', 'work:high': 'high' } },
+    pm: { ...CONSUMER.roles.pm, labels: { 'work:low': 'standard', 'work:high': 'high' }, providerLabels: { 'by:claude': 'claude', 'by:codex': 'codex' } },
+  },
 };
 const SOURCE = `export default ${JSON.stringify(CONFIG)};\n`;
 
@@ -136,9 +140,8 @@ const ROW_HELD = {
 };
 const rowCards = () => ROWS.map(([, number, extra]) => card(number, 'Ready', extra));
 
-/** Asserts plan `text` says of card `number` exactly what `expected` gives, in order, each said as a string or a pattern. */
-function namedIn(text, number, expected, row) {
-  const entries = entriesOf(text, number);
+/** Asserts `entries`, the plan lines about one card, say exactly what `expected` gives, in order, each said as a string or a pattern. */
+function namedIn(entries, expected, row) {
   assert.deepEqual(entries.map(([what]) => what), expected.map(([what]) => what), `${row}: ${JSON.stringify(entries)}`);
   expected.forEach(([, said], at) => (said instanceof RegExp ? assert.match(entries[at][1], said, row) : assert.equal(entries[at][1], said, row)));
 }
@@ -148,7 +151,7 @@ test('plan reports each blocked card another row of R-SCHED-145 also reaches as 
   const ran = await planned(rowCards(), ROW_HELD.issues, { held: { branches: ROW_HELD.branches, pullRequests: ROW_HELD.pullRequests } });
 
   assert.equal(ran.code, 0, ran.text);
-  for (const [row, number, , expected] of ROWS) namedIn(ran.text, number, expected, row);
+  for (const [row, number, , expected] of ROWS) namedIn(entriesOf(ran.text, number), expected, row);
 });
 
 // proves R-SCHED-145
@@ -192,4 +195,96 @@ test('the pull acts on each blocked card another row of R-SCHED-145 also reaches
   assert.deepEqual([answers.get(72).escalated, answers.get(85).escalated], [true, true]);
   // Each card a refusal or an escalation governs is reported blocked beside it, but an escalated card.
   assert.deepEqual(order.blocked.map(({ card: number }) => number).sort(), [75, 76, 77, 78, 79, 84, 86, 87, 88, 89]);
+});
+
+/** `planned` over `cards`, the read of every card's blockers ending as `answer`, one of `BLOCKER_READ_FAILURES`, does. */
+const plannedUnread = (answer, cards, issues, held) => planned(cards, issues, {
+  held, through: (args, forge) => (issueRequest(args)?.fields.some(({ name }) => name === 'blockedBy') ? answer() : forge()),
+});
+
+// proves R-SCHED-143
+test('plan says of each Ready card that its blockers could not be read beside its escalated status and its refusals, never as blocked by an issue or escalated for it', async () => {
+  for (const [failure, answer] of Object.entries(BLOCKER_READ_FAILURES)) {
+    const ran = await plannedUnread(answer, rowCards(), ROW_HELD.issues, { branches: ROW_HELD.branches, pullRequests: ROW_HELD.pullRequests });
+    assert.equal(ran.code, 0, `${failure}: ${ran.text}`);
+    assert.deepEqual(pulled(ran.text), [], `${failure}: ${ran.text}`);
+    for (const [row, number, { labels = [] }, expected] of ROWS) {
+      const cell = `${failure}, ${row}`;
+      const entries = entriesOf(ran.text, number);
+      const unread = entries.filter(([, said]) => /^its blockers could not be read: /.test(said));
+      // The status issue is no card of the run's (`R-SCHED-27`), so nothing is said of it.
+      assert.equal(unread.length, labels.includes('rigger:status') ? 0 : 1, `${cell}: ${JSON.stringify(entries)}`);
+      // A card no pull weighs, escalated or selected by no kind, is not called blocked.
+      if (unread.length === 1) assert.equal(unread[0][0] === 'blocked', expected.some(([what]) => what === 'blocked'), `${cell}: ${JSON.stringify(entries)}`);
+      const others = expected.filter(([what]) => !['pull', 'blocked'].includes(what));
+      namedIn(entries.filter((each) => !unread.includes(each)), others, cell);
+    }
+  }
+});
+
+/** Each way the rows outside the first four reach a card one maker, `pm`, would work: what it carries, and what its refusal then names. */
+const KINDS = { one: { labels: ['type:spec'], names: [] }, two: { labels: ['type:spec', 'type:intake'], names: [/spec, intake/] } };
+const CONFLICTS = {
+  none: { labels: [], names: [] },
+  tiers: { labels: ['work:low', 'work:high'], names: [/`pm`.*work:low.*work:high/] },
+  providers: { labels: ['by:claude', 'by:codex'], names: [/`pm`.*by:claude.*by:codex/] },
+};
+CONFLICTS.both = { labels: [...CONFLICTS.tiers.labels, ...CONFLICTS.providers.labels], names: [...CONFLICTS.tiers.names, ...CONFLICTS.providers.names] };
+const LINES = { none: () => [], branch: (number) => [new RegExp(`rigger-${number}\\b`)], merged: (number) => [new RegExp(`#${100 + number}\\b.*rigger-${number}\\b`)] };
+const BODIES = { stated: { names: [] }, missing: { body: 'Why this matters.', names: [/acceptance/] }, restated: { body: '## Acceptance\n\n- The button works.\n', names: [/title/] } };
+
+// proves R-SCHED-145, R-SCHED-143
+test('plan names every reason that refuses a Ready card a blocker holds, or whose blockers could not be read, in every combination of its kinds, its maker\'s labels, its line of work and its acceptance', async () => {
+  const cells = [];
+  for (const [kind, { labels: selecting, names: kinds }] of Object.entries(KINDS)) {
+    for (const [conflict, { labels, names: conflicts }] of Object.entries(CONFLICTS)) {
+      for (const line of Object.keys(LINES)) {
+        for (const [acceptance, { names: form, ...body }] of Object.entries(BODIES)) {
+          const number = 101 + cells.length;
+          const extra = { title: acceptance === 'restated' ? 'The button works.' : `Card ${number}`, labels: [...selecting, ...labels], ...body };
+          cells.push({ cell: [kind, conflict, line, acceptance].join(' '), number, line, extra, names: [...kinds, ...conflicts, ...LINES[line](number), ...form], escalates: kind === 'one' && conflict === 'none' && line !== 'none' });
+        }
+      }
+    }
+  }
+  assert.equal(cells.length, 72);
+  const every = [...KINDS.two.names, ...CONFLICTS.both.names, /rigger-\d+/, /acceptance/, /title/];
+  const cards = cells.map(({ number, extra }) => card(number, 'Ready', extra));
+  const issues = cells.map(({ number, extra }) => issue(number, OPEN, extra));
+  const held = {
+    branches: cells.filter(({ line }) => line === 'branch').map(({ number }) => `rigger-${number}`),
+    pullRequests: cells.filter(({ line }) => line === 'merged').map(({ number }) => ({ ...openFor(number), merged: true })),
+  };
+  const boards = [
+    ['held', await planned(cards, issues, { held }), /^#900$/],
+    ['unread', await plannedUnread(BLOCKER_READ_FAILURES['gh exits non-zero'], cards, issues, held), /^its blockers could not be read: /],
+  ];
+  for (const [board, ran, said] of boards) {
+    assert.equal(ran.code, 0, ran.text);
+    for (const { cell, number, names, escalates } of cells) {
+      const entries = entriesOf(ran.text, number);
+      const shown = `${board}, ${cell}: ${JSON.stringify(entries)}`;
+      const kept = board === 'held' && escalates ? ['pull'] : [];
+      assert.deepEqual(entries.map(([what]) => what), [...kept, ...(names.length === 0 ? [] : ['refuse']), 'blocked'], shown);
+      assert.match(blockedOf(ran.text, number), said, shown);
+      const reason = refusedOf(ran.text, number) ?? '';
+      for (const name of names) assert.match(reason, name, shown);
+      // No reason is named that does not reach the card.
+      assert.equal(every.filter((name) => name.test(reason)).length, names.length, shown);
+    }
+  }
+});
+
+// proves R-SCHED-145, R-SCHED-143
+test('a Ready card whose owner\'s answer could not be read is refused for that beside each other reason, where a blocker holds it or its blockers could not be read', () => {
+  const facts = { stage: 'ready', line: 'rigger-95', branch: true, open: [], merged: [], closed: [] };
+  for (const [blockers, carried] of [[{ blockers: [{ number: 900, repository: REPO, state: 'open', reason: null }] }, 'blockedBy'], [{ blockersUnread: 'the forge refused it' }, 'blockersUnread']]) {
+    const given = { ...card(95, 'Ready', { labels: ['type:spec', 'type:intake'], body: 'Why this matters.' }), forge: { ...facts, ...blockers }, answered: { failed: 'its answer could not be read' } };
+    const answer = nextAction(given, CONFIG.kinds, CONFIG.epicLabel, { roles: CONFIG.roles, sink: UNRECORDED });
+    assert.equal(answer.action, 'refuse', carried);
+    assert.ok(answer[carried] !== undefined, carried);
+    for (const name of [/its answer could not be read/, /spec, intake/, /acceptance/]) assert.match(answer.reason, name, carried);
+    // Whether the line of work refuses it turns on the answer, which is unread (`R-WORK-57`).
+    assert.doesNotMatch(answer.reason, /rigger-95/, carried);
+  }
 });

@@ -6,8 +6,10 @@ import assert from 'node:assert/strict';
 
 import config from '../rigger.config.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
-import { COLUMNS, PASSING, boardOf, cardIn, drive, controlledWorld as world } from './loop-world.mjs';
-import { markerComment } from './fake-repository.mjs';
+import { factsCall } from '../src/workflow/facts.mjs';
+import { nextAction } from '../src/workflow/next-action.mjs';
+import { COLUMNS, PASSING, boardOf, cardIn, drive, positive as until, controlledWorld as world } from './loop-world.mjs';
+import { createFakeRepository, markerComment } from './fake-repository.mjs';
 import { BLOCKER_READ_FAILURES, issueRequest } from './blockers-world.mjs';
 import { admissionOf, closerText, removeClosers, seed } from './admission-world.mjs';
 import { readdirSync, existsSync } from 'node:fs';
@@ -297,4 +299,164 @@ test('a card outside Ready that no claim holds, with a blocker holding it, is an
   assert.deepEqual(built.l3Events().filter(({ event }) => event === 'merge.end').map(({ card, outcome }) => [card, outcome]), [[82, 'merged']]);
   assert.ok(pulledIn(built).includes(83), 'the Coding card is pulled as a redo');
   assert.ok(built.dispatches.started.includes(83), 'its maker is dispatched');
+});
+
+/** What a blockers read of the overlapping pulls below settles with: `clear` a blocker closed as completed, `held` an open one. */
+const READS = { clear: [{ number: 900, state: 'closed', reason: 'COMPLETED' }], held: [{ number: 900, state: 'open', reason: null }] };
+
+/**
+ * Pulls of card 1 through one facts call, as a run's overlapping pulls share one, each stepped by
+ * hand: `begin` starts the pull's facts call and waits until its blockers read has begun, `answer`
+ * settles that read as `outcomes[pull]` says, or fails it, and `decide` asks L2 for the card.
+ */
+function overlapping(outcomes) {
+  const settling = [];
+  const operations = { ...createFakeRepository({ repo: config.repo }).operations, readBlockers: () => {
+    settling.push(Promise.withResolvers());
+    return settling.at(-1).promise;
+  } };
+  const facts = factsCall({ config, reads: operations, readsBlockers: true, decide: (item) => nextAction(item, config.kinds, config.epicLabel, { roles: config.roles }) });
+  const card = cardIn(1, COLUMNS.ready);
+  const pulls = [];
+  return {
+    begin: async (pull) => {
+      pulls[pull] = facts([card]);
+      await until(() => settling.length === pull + 1);
+    },
+    answer: async (pull) => {
+      if (outcomes[pull] === 'failed') settling[pull].reject(new Error('the forge refused it'));
+      else settling[pull].resolve(READS[outcomes[pull]]);
+      await pulls[pull];
+    },
+    decide: async (pull) => (await pulls[pull])(card).action,
+  };
+}
+
+/** Every order two pulls' steps can take, each pull's own in order, pull 0's read begun before pull 1's. */
+const interleavings = (zero = ['begin', 'answer', 'decide'], one = ['begin', 'answer', 'decide']) => {
+  if (zero.length === 0) return [one.map((step) => [step, 1])];
+  if (one.length === 0) return [zero.map((step) => [step, 0])];
+  return [
+    ...interleavings(zero.slice(1), one).map((rest) => [[zero[0], 0], ...rest]),
+    ...(zero.length === 3 ? [] : interleavings(zero, one.slice(1)).map((rest) => [[one[0], 1], ...rest])),
+  ];
+};
+
+// proves R-SCHED-143
+test('in every interleaving of two overlapping pulls, a pull takes a card its own blockers read found clear unless a later-begun read had found it held, and its answer then stands', async () => {
+  const orders = interleavings();
+  assert.equal(orders.length, 10);
+  for (const steps of orders) {
+    const at = (step, pull) => steps.findIndex(([name, of]) => name === step && of === pull);
+    for (const older of ['clear', 'held', 'failed']) {
+      for (const newer of ['clear', 'held', 'failed']) {
+        const pulls = overlapping([older, newer]);
+        const decided = [];
+        for (const [step, pull] of steps) {
+          const answer = await pulls[step](pull);
+          if (step === 'decide') decided[pull] = answer;
+        }
+        const superseded = newer === 'held' && at('answer', 1) < at('decide', 0);
+        const cell = `${older} then ${newer}, ${steps.map((each) => each.join(' ')).join(', ')}`;
+        const expected = [older === 'clear' && !superseded ? 'dispatch' : 'blocked', newer === 'clear' ? 'dispatch' : 'blocked'];
+        assert.deepEqual(decided, expected, cell);
+        // A claim asks again with its pull's facts, whatever a later read has found since.
+        assert.deepEqual([await pulls.decide(0), await pulls.decide(1)], expected, `${cell}: asked again`);
+      }
+    }
+  }
+});
+
+// proves R-SCHED-143
+test('of several blockers reads begun after a pull\'s own, the last begun that answered decides, in whatever order they answered', async () => {
+  const chains = [
+    [['clear', 'held', 'clear'], 'dispatch'],
+    [['clear', 'clear', 'held'], 'blocked'],
+    [['clear', 'held', 'failed'], 'blocked'],
+    [['clear', 'failed', 'held'], 'blocked'],
+    [['clear', 'failed', 'clear'], 'dispatch'],
+  ];
+  for (const [outcomes, expected] of chains) {
+    for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+      const pulls = overlapping(outcomes);
+      for (const pull of [0, 1, 2]) await pulls.begin(pull);
+      for (const pull of order) await pulls.answer(pull);
+      assert.equal(await pulls.decide(0), expected, `${outcomes.join(', ')}, answered ${order.join(', ')}`);
+    }
+  }
+});
+
+/**
+ * A run with two slots over cards 1 to 4, whose pulls overlap: cards 1 and 2 are held at their
+ * makers, 3's blocker is closed as completed and 4's is open. Releasing 1 starts a pull that finds
+ * 3 clear and then waits on its read of 4, `paused` until `resume`. `third` answers 3's later reads.
+ */
+async function overlappedRun(third = (read) => read()) {
+  const built = world({ cards: [1, 2, 3, 4], concurrency: 2 });
+  built.repository.block(3, [closed(903, 'COMPLETED')]);
+  built.repository.block(4, [open(904)]);
+  const read = built.repository.operations.readBlockers;
+  const gate = Promise.withResolvers();
+  const reads = { 3: 0, 4: 0 };
+  built.repository.operations.readBlockers = async (number) => {
+    reads[number] += 1;
+    if (number === 4 && reads[4] === 2) await gate.promise;
+    return number === 3 && reads[3] > 2 ? third(() => read(3)) : read(number);
+  };
+  let ended = false;
+  const run = built.loop.run();
+  run.then(() => { ended = true; }, () => { ended = true; });
+  await until(() => built.dispatches.held() === 2);
+  built.dispatches.release(1);
+  await until(() => reads[4] === 2);
+  return {
+    built, reads, resume: gate.resolve, ended: () => ended,
+    finish: async () => {
+      gate.resolve();
+      while (!ended) {
+        await until(() => ended || built.dispatches.held() > 0);
+        built.dispatches.releaseAll();
+      }
+      await run;
+    },
+  };
+}
+
+// proves R-SCHED-143
+test('a pull that read a card\'s blockers clear does not claim it once an overlapping pull\'s later read has found a blocker reopened', async () => {
+  const { built, resume, finish } = await overlappedRun();
+  try {
+    built.repository.block(3, [{ ...open(903), stateReason: 'REOPENED' }]);
+    built.dispatches.release(2);
+    await until(() => built.decisions.some(({ card, action }) => card === 3 && action.action === 'blocked'));
+    assert.ok(!pulledIn(built).includes(3), 'no pull has claimed it yet');
+    resume();
+  } finally {
+    await finish();
+  }
+  assert.ok(!pulledIn(built).includes(3), 'the older pull claims nothing on its superseded read');
+});
+
+// proves R-SCHED-143
+test('a claim taken while an overlapping pull\'s read is still unanswered runs on to its maker\'s end once that read finds a blocker reopened', async () => {
+  const later = Promise.withResolvers();
+  const { built, reads, resume, ended, finish } = await overlappedRun(async (read) => {
+    await later.promise;
+    return read();
+  });
+  try {
+    built.dispatches.release(2);
+    await until(() => reads[3] === 3);
+    resume();
+    await until(() => pulledIn(built).includes(3));
+    built.repository.block(3, [{ ...open(903), stateReason: 'REOPENED' }]);
+    later.resolve();
+    await until(() => ended() || built.dispatches.heldNow(3));
+    assert.ok(built.dispatches.heldNow(3), 'its maker is dispatched');
+  } finally {
+    later.resolve();
+    await finish();
+  }
+  assert.deepEqual(built.decisions.filter(({ card, action }) => card === 3 && action.action === 'blocked'), [], 'the claim is never answered blocked');
+  assert.deepEqual(built.events().filter(({ event, card, exit }) => event === 'dispatch.end' && card === 3 && exit === 0).length, 1, 'its maker ran to its end');
 });

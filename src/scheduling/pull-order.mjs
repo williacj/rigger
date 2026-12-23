@@ -27,8 +27,9 @@ const rankOf = (card, declared) => {
  * each `{ card, reason }` as L2 gave it. A card L2 ignores is in neither. Beside them, `blocked`,
  * each card whose answer carries its blockers, `{ card, blockedBy }`, or why its blockers read
  * failed, `{ card, blockersUnread }`: a card L2 answers `blocked` is passed over and never pulled,
- * so the next card in the order is (`R-SCHED-144`), and a refusal or an escalation carrying its
- * blockers is in `refusals` or `pulls` as well (the architect's P3 on #1815).
+ * so the next card in the order is (`R-SCHED-144`), a refusal or an escalation carrying its
+ * blockers is in `refusals` or `pulls` as well (the architect's P3 on #1815), and an ignored card
+ * whose blockers read failed is in `blocked` alone.
  */
 export function pullOrder({ items, columns, declared }, decide) {
   const redoColumns = [columns.coding, columns.review, columns.owner];
