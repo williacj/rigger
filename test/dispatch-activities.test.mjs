@@ -169,8 +169,9 @@ test('a cancelled dispatch has L1 end its group at once, heartbeats on while L1 
 const EARLIER = (group) => ({ group, started: Date.UTC(2026, 9, 29, 12) / 1000, dispatch: 'd-earlier', card: CARD, attemptId: 'earlier' });
 
 /**
- * Each path on which L1 or L0 kills a dispatch's group, with the activity that reaches it, how the
- * path is reached, and how the activity leaves: cancelled where it is the dispatch's cancellation,
+ * Each path on which L1 or L0 kills a dispatch's group, with the activity that reaches it, the world
+ * `decide` answers in (the maker's unless one is named), how the path is reached, and how the
+ * activity leaves: cancelled where it is the dispatch's cancellation,
  * failed where nothing cancels it. Each runs over a controlled process table whose group's kill the
  * sink refuses to record.
  */
@@ -198,6 +199,19 @@ const KILL_PATHS = [
     },
   },
   {
+    path: 'the end of what an earlier attempt left, before the role\'s preparation, with nothing cancelled',
+    activity: 'dispatchRole',
+    given: () => ({}),
+    arrange: ({ world, state }) => addGroup(state, EARLIER(world.group)),
+  },
+  {
+    path: 'the end of what an earlier attempt left, before the step\'s command, with nothing cancelled',
+    activity: 'dispatchStep',
+    world: STEP,
+    given: () => ({ dispatch: dispatchOnL1 }),
+    arrange: ({ world, state }) => addGroup(state, EARLIER(world.group)),
+  },
+  {
     path: 'the card\'s group ending, whose rewrite of the record fails',
     activity: 'endGroups',
     given: () => ({}),
@@ -208,7 +222,7 @@ const KILL_PATHS = [
   },
 ];
 
-for (const { path, activity, given, arrange, reach } of KILL_PATHS) {
+for (const { path, activity, world: decided = MAKER, given, arrange, reach } of KILL_PATHS) {
   test(`a kill of a dispatch's group that the sink refuses to record, on ${path}, reaches the worker's log on the host, while the Service is handed no more than that the activity was cancelled or failed`, async (t) => {
     const world = trackerWorld(manualClock(0));
     world.spawned = 0;
@@ -219,7 +233,7 @@ for (const { path, activity, given, arrange, reach } of KILL_PATHS) {
     const made = Object.fromEntries(['path', 'scratch', 'repository'].map((name) => [name, join(root, name)]));
     for (const each of Object.values(made)) mkdirSync(each);
     const refused = [];
-    const { here, handed } = dispatching({ ...MAKER, refuses: (event) => event === 'recorded.killed' && refused.push(event) > 0 }, { given: {
+    const { here, handed } = dispatching({ ...decided, refuses: (event) => event === 'recorded.killed' && refused.push(event) > 0 }, { given: {
       host: world.host, workspace: async () => ({ ...made, branch: 'rigger-12' }), ...given({ world }),
     } });
     const log = [];
@@ -237,6 +251,8 @@ for (const { path, activity, given, arrange, reach } of KILL_PATHS) {
     assert.ok(refused.length > 0, 'the sink refused no kill');
     assert.equal(reason?.name, cancelled ? 'CancelledFailure' : 'ApplicationFailure', `it leaves as its ${cancelled ? 'cancellation' : 'failure'}: ${reason ?? JSON.stringify(value)}`);
     assert.deepEqual(handed, [], 'what was stopped or ended was handed on as a dispatch');
+    // Where nothing was cancelled, the refusal came before the dispatch's own work, which never starts.
+    if (!cancelled && activity !== 'endGroups') assert.equal(world.spawned, 0, 'the dispatch started a command after its kill went unrecorded');
     assert.ok(log.some((line) => line.includes('recorded.killed')), `the worker's log does not say which kill went unrecorded: ${JSON.stringify(log)}`);
     assert.equal(JSON.stringify({ message: reason.message, details: reason.details, cause: reason.cause?.message }).includes('recorded.killed'), false, 'the Service was handed what went unrecorded');
   });
