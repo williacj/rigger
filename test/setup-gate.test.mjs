@@ -300,6 +300,8 @@ test('a read of steps 4 to 7 the forge refuses after an earlier one answered: th
     ['the visibility, after the default branch', READS['the visibility']],
     ['the workflow, after the visibility', READS['the workflow']],
     ['the rulesets, after the workflow', READS['a ruleset']],
+    ['a ruleset\'s detail, after the list and a kept ruleset\'s detail read disabled', [is('GET rulesets/22'), 'readRuleset'], { rulesets: [ownRuleset(21, { enforcement: 'disabled' }), ownRuleset(22)] }, [['ruleset', 21]], [unpinned]],
+    ['the branch rules, after an empty ruleset list', [is('GET rules/branches/main?per_page=100&page=1'), 'readBranchRules'], {}, [], [noRuleset]],
     ['branch protection, after an empty ruleset list', READS['branch protection'], {}, [], [noRuleset]],
     ['branch protection, after a kept ruleset read disabled', READS['branch protection'], rulesetSeed(21, { enforcement: 'disabled' }), [['ruleset', 21]], [unpinned]],
     ['the event policy list, after no ruleset', READS['an Actions event policy'], {}, [], [noRuleset]],
@@ -323,7 +325,7 @@ const READS = {
   'the default branch': [is('graphql defaultBranchRef'), 'readDefaultBranch'],
   'the visibility': [is('graphql visibility'), 'readVisibility'],
   'the workflow': [is('graphql object'), 'readFileAt'],
-  'a ruleset': [is('GET rulesets?includes_parents=false&per_page=100&page=1'), 'readRulesets'],
+  'a ruleset': [is('GET rulesets?includes_parents=false&per_page=100&page=1'), 'readRulesetList'],
   'branch protection': [is('GET branches/main/protection'), 'readBranchRules'],
   'an Actions event policy': [is('GET actions/policies?per_page=100&page=1'), 'readEventPolicyList'],
   'a setting the verb writes': [is('GET environments/gate'), 'readEnvironment'],
@@ -354,7 +356,7 @@ test('a private repository on a plan without rulesets or environments, the forge
     const { text, code } = await world.run();
     assert.notEqual(code, 0);
     wroteNothing(world, 'the plan');
-    assert.match(text, /readRulesets on board 3 failed: .*Upgrade to GitHub Pro.*HTTP 403/);
+    assert.match(text, /readRulesetList on board 3 failed: .*Upgrade to GitHub Pro.*HTTP 403/);
   });
   await t.test('the token', async (t) => {
     const world = gateWorld(t, { script: () => printed(403, 'Resource not accessible by personal access token') });

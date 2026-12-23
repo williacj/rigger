@@ -149,8 +149,12 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   const visibility = (await read('readVisibility'))?.visibility;
   const workflow = branch && await read('readFileAt', branch.head, GATE_WORKFLOW);
   if (workflow === null) refusals.push(`${GATE_WORKFLOW} is not on the default branch ${printable(branch.name)}, and the gate needs it there`);
-  const listed = await read('readRulesets');
-  const rulesets = listed ?? [];
+  const listed = await read('readRulesetList');
+  const rulesets = [];
+  for (const id of listed ?? []) {
+    const ruleset = await read('readRuleset', id);
+    if (ruleset) rulesets.push(ruleset);
+  }
   const ruled = branch && await read('readBranchRules', branch.name);
   const rules = ruled ?? [];
   const ids = visibility === 'public' ? await read('readEventPolicyList') : [];
@@ -204,7 +208,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
     ...(gate === null ? ['variable GATE_APP_ID', 'secret GATE_APP_PRIVATE_KEY'].map((setting) => [`the ${setting} in ${GATE_ENVIRONMENT}`, `${GATE_ENVIRONMENT} is absent`]) : []),
     visibility === 'public' && ids !== undefined && (myPolicy ? !holdsPolicy(myPolicy) : policies.length === ids.length)
       && [myPolicy ? `the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})` : `the Actions event policy "${POLICY_NAME}"`, myPolicy ? 'it is not active, surely covering the gate\'s workflow and allowing the gate\'s events' : none],
-    listed !== undefined && branch && (ruled !== undefined ? !holding : mine?.enforcement !== 'active')
+    listed !== undefined && branch && (mine ? (ruled !== undefined ? !holding : mine.enforcement !== 'active') : rulesets.length === listed.length)
       && [mine ? named_(mine) : `the ruleset "${RULESET_NAME}"`, mine ? `it does not require ${GATE_CONTEXT} pinned to the App ${id} alone, active on the default branch` : none],
   ].filter(Boolean).map(([setting, why]) => `it left ${setting} not holding: ${why}`);
   if (refusals.length > 0) return said('wrote no setting', [...refusals, ...unheld, ...notes, owner], 1);

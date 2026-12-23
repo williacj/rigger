@@ -1276,6 +1276,8 @@ const REPOSITORY_READS = {
   readEventPolicyList: { call: (reads) => reads.readEventPolicyList(), names: 'the Actions event policies' },
   readEventPolicy: { call: (reads) => reads.readEventPolicy(12504), names: 'the Actions event policy 12504' },
   readRulesets: { call: (reads) => reads.readRulesets(), names: 'the rulesets' },
+  readRulesetList: { call: (reads) => reads.readRulesetList(), names: 'the rulesets' },
+  readRuleset: { call: (reads) => reads.readRuleset(1), names: 'the ruleset 1' },
   readBranchRules: { call: (reads) => reads.readBranchRules('main'), names: 'the rules for branch main' },
 };
 

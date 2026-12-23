@@ -199,6 +199,10 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
     },
     /** No ruleset of its own, as the executable fake answers its rulesets list where none is seeded. */
     readRulesets: async () => [],
+    readRulesetList: async () => [],
+    readRuleset: async (id) => {
+      throw new Error(`the fake repository holds no ruleset ${id}, so readRuleset has nothing to read`);
+    },
     /** Each effective rule as a rule of its own ruleset, numbered from 1 in order; the fake models no classic protection here. */
     readBranchRules: async () => (rules ?? []).map(({ context, integration_id: pin = null }, index) => ({ source: 'ruleset', ruleset: index + 1, sourceType: 'Repository', checks: [{ context, integrationId: pin }] })),
     readPullRequests: async (branch) => {

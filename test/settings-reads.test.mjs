@@ -93,6 +93,16 @@ test('Table R: the rulesets read answers each of the repository\'s own rulesets,
   assert.deepEqual(sent.map((args) => args[1]), [rulesetPage(1), 'rulesets/21', 'rulesets/22', 'rulesets/23', 'rulesets/24', 'rulesets/25'].map((path) => `repos/${BOARD.repo}/${path}`));
 });
 
+// Breaks caught: the list read sending a detail request, or one refused detail failing another's.
+test('Table R: the rulesets\' list read answers each of the repository\'s own rulesets\' id, and one ruleset\'s detail read answers that ruleset, or that ruleset\'s read refused alone', async () => {
+  const { reads, sent } = forge({ rulesets: [ruleset(21), ruleset(22, 'disabled'), ruleset(23)], rulesetFailures: { 22: refusal(403, 'Forbidden') } });
+  assert.deepEqual(await reads.readRulesetList(), [21, 22, 23]);
+  assert.deepEqual(sent.map((args) => args[1]), [`repos/${BOARD.repo}/${rulesetPage(1)}`]);
+  const details = [];
+  for (const id of [21, 22, 23]) details.push(await reads.readRuleset(id).then(({ id: held, enforcement }) => [held, enforcement], (error) => error.message));
+  assert.deepEqual(details, [[21, 'active'], 'readRuleset on board 6 failed: reading the ruleset 22 in acme/widgets, gh: Forbidden (HTTP 403)', [23, 'active']]);
+});
+
 // Breaks caught: two rules for one context merged into one, a rule's source dropped, classic
 // protection answered as a ruleset, or a classic check's context or pin lost.
 test('Table R: the branch-rules read answers each rule requiring a status check apart, a ruleset rule with its ruleset\'s id and source type, and classic protection as protection', async () => {
@@ -164,6 +174,8 @@ test('readEventPolicies answers doctor as at the merge base, on a list with no r
  */
 const READS = {
   readRulesets: { call: (reads) => reads.readRulesets(), first: rulesetPage(1), names: 'readRulesets on board 6 failed: reading the rulesets in acme/widgets, ' },
+  readRulesetList: { call: (reads) => reads.readRulesetList(), first: rulesetPage(1), names: 'readRulesetList on board 6 failed: reading the rulesets in acme/widgets, ' },
+  readRuleset: { call: (reads) => reads.readRuleset(21), first: 'rulesets/21', names: 'readRuleset on board 6 failed: reading the ruleset 21 in acme/widgets, ', refused: (body) => ({ rulesets: [ruleset(21)], rulesetFailures: { 21: body } }) },
   readBranchRules: { call: (reads) => reads.readBranchRules('main'), first: rulePage(1), names: 'readBranchRules on board 6 failed: reading the rules for branch main in acme/widgets, ', refused: (body) => ({ ruleFailures: { main: body } }) },
   readEventPolicyList: { call: (reads) => reads.readEventPolicyList(), first: policyPage(1), names: 'readEventPolicyList on board 6 failed: reading the Actions event policies in acme/widgets, ' },
   readEventPolicy: { call: (reads) => reads.readEventPolicy(12504), first: 'actions/policies/12504', names: 'readEventPolicy on board 6 failed: reading the Actions event policy 12504 in acme/widgets, ', refused: (body) => ({ policyFailures: { 12504: body } }) },

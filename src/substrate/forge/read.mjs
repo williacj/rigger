@@ -895,34 +895,27 @@ const REPOSITORY_READS = {
     read: (board, via, id, addressed) => policyOf('readEventPolicy', board, via, positive(id) ? id : fail('readEventPolicy', board, `${id} is not a policy id`), addressed, { whole: true }),
   },
   /**
-   * The repository's own rulesets, active or not, each as `{ id, name, enforcement, branches, rules }`,
-   * `branches` its `ref_name` condition's `{ include, exclude }`, null where it has none, and its
-   * rules each `{ type, parameters }`, `parameters` null where the forge answered none. The list,
-   * every page read, names them, and only each one's detail answers its rules (measured with gh
-   * 2.105.0 on williacj/rigger, 2026-12-18).
+   * The repository's own rulesets, active or not, each as `rulesetOf` answers it: the list, every
+   * page read, names them, and only each one's detail answers its rules (measured with gh 2.105.0
+   * on williacj/rigger, 2026-12-18).
    */
   readRulesets: {
     reading: () => 'the rulesets',
     read: async (board, via, target, addressed) => {
-      const ids = [];
-      for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
-        listed = JSON.parse(await restRead('readRulesets', board, via, `rulesets?includes_parents=false&per_page=${PAGE}&page=${page}`, [], addressed));
-        if (!Array.isArray(listed)) fail('readRulesets', board, `${addressed}gh answered no list of rulesets`);
-        for (const ruleset of listed) ids.push(positive(ruleset?.id) ? ruleset.id : fail('readRulesets', board, `${addressed}gh answered ${isObject(ruleset) ? 'a ruleset with no id' : 'a ruleset that is not an object'}`));
-      }
       const rulesets = [];
-      for (const id of ids) {
-        const held = JSON.parse(await restRead('readRulesets', board, via, `rulesets/${id}`, [], `${addressed}ruleset ${id}, `));
-        const missing = [['id', held?.id === id], ['name', typeof held?.name === 'string'], ['enforcement', typeof held?.enforcement === 'string'], ['list of rules', Array.isArray(held?.rules)]].find(([, present]) => !present);
-        const refs = held?.conditions?.ref_name ?? null;
-        const why = missing ? `no ${missing[0]}` : refs !== null && !(strings(refs.include ?? []) && strings(refs.exclude ?? [])) ? 'a ref_name that is not lists of patterns'
-          : held.rules.some((rule) => typeof rule?.type !== 'string') ? 'a rule with no type' : held.rules.some((rule) => rule.type === 'required_status_checks' && !contexted(rule.parameters?.required_status_checks)) ? 'a required check with no context' : null;
-        if (why) fail('readRulesets', board, `${addressed}ruleset ${id}, gh answered ${why}`);
-        const branches = refs && { include: [...(refs.include ?? [])], exclude: [...(refs.exclude ?? [])] };
-        rulesets.push({ id, name: held.name, enforcement: held.enforcement, branches, rules: held.rules.map(({ type, parameters = null }) => ({ type, parameters })) });
-      }
+      for (const id of await rulesetIds('readRulesets', board, via, addressed)) rulesets.push(await rulesetOf('readRulesets', board, via, id, `${addressed}ruleset ${id}, `));
       return rulesets;
     },
+  },
+  /** The ids of the repository's own rulesets, every page of their list read, as `readRulesets` reads them. */
+  readRulesetList: {
+    reading: () => 'the rulesets',
+    read: (board, via, target, addressed) => rulesetIds('readRulesetList', board, via, addressed),
+  },
+  /** Ruleset `id`'s detail, as `rulesetOf` answers it: a read of its own, refused alone. */
+  readRuleset: {
+    reading: (id) => `the ruleset ${id}`,
+    read: (board, via, id, addressed) => rulesetOf('readRuleset', board, via, positive(id) ? id : fail('readRuleset', board, `${id} is not a ruleset id`), addressed),
   },
   /**
    * Each rule requiring a status check on `branch`, kept apart from every other: a ruleset's as
@@ -1018,6 +1011,34 @@ async function policyIds(operation, board, via, addressed, { complete = false } 
   }
   return own;
 }
+
+/** The ids of the repository's own rulesets, every page of the list read for `operation`. */
+async function rulesetIds(operation, board, via, addressed) {
+  const ids = [];
+  for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+    listed = JSON.parse(await restRead(operation, board, via, `rulesets?includes_parents=false&per_page=${PAGE}&page=${page}`, [], addressed));
+    if (!Array.isArray(listed)) fail(operation, board, `${addressed}gh answered no list of rulesets`);
+    for (const ruleset of listed) ids.push(positive(ruleset?.id) ? ruleset.id : fail(operation, board, `${addressed}gh answered ${isObject(ruleset) ? 'a ruleset with no id' : 'a ruleset that is not an object'}`));
+  }
+  return ids;
+}
+
+/**
+ * Ruleset `id`'s detail, read for `operation`, as `{ id, name, enforcement, branches, rules }`,
+ * `branches` its `ref_name` condition's `{ include, exclude }`, null where it has none, and its
+ * rules each `{ type, parameters }`, `parameters` null where the forge answered none; `addressed`
+ * names the ruleset.
+ */
+const rulesetOf = async (operation, board, via, id, addressed) => {
+  const held = JSON.parse(await restRead(operation, board, via, `rulesets/${id}`, [], addressed));
+  const missing = [['id', held?.id === id], ['name', typeof held?.name === 'string'], ['enforcement', typeof held?.enforcement === 'string'], ['list of rules', Array.isArray(held?.rules)]].find(([, present]) => !present);
+  const refs = held?.conditions?.ref_name ?? null;
+  const why = missing ? `no ${missing[0]}` : refs !== null && !(strings(refs.include ?? []) && strings(refs.exclude ?? [])) ? 'a ref_name that is not lists of patterns'
+    : held.rules.some((rule) => typeof rule?.type !== 'string') ? 'a rule with no type' : held.rules.some((rule) => rule.type === 'required_status_checks' && !contexted(rule.parameters?.required_status_checks)) ? 'a required check with no context' : null;
+  if (why) fail(operation, board, `${addressed}gh answered ${why}`);
+  const branches = refs && { include: [...(refs.include ?? [])], exclude: [...(refs.exclude ?? [])] };
+  return { id, name: held.name, enforcement: held.enforcement, branches, rules: held.rules.map(({ type, parameters = null }) => ({ type, parameters })) };
+};
 
 /** Whether `value` is a JSON object: not null and not a list. */
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);

@@ -912,9 +912,12 @@ const COMMANDS = {
   // A ruleset's detail, which alone holds its conditions and rules, as gh 2.105.0 printed this
   // repository's on 2026-12-18.
   // Where real gh can differ (D29 rule 12.5): the detail is the test's seed, and any other ID answers
-  // `notFound`'s 404, untied. The contract ties the form of the detail its list names.
+  // `notFound`'s 404, untied, as is a scripted `rulesetFailures` refusal. The contract ties the form of
+  // the detail its list names.
   [commandOf(['api', 'repos/_/_/rulesets/_', '-X', 'GET'])]: async (board, state, args) => {
     const id = Number(pathIn(state, args).split('/')[1]);
+    const refused = state.repository?.rulesetFailures?.[id];
+    if (refused) throw new GhPrinted(`gh: ${refused.message} (HTTP ${refused.status})`, JSON.stringify(refused));
     const ruleset = (state.repository?.rulesets ?? []).find((held) => held.id === id);
     if (!ruleset) throw notFound('https://docs.github.com/rest/repos/rules#get-a-repository-ruleset');
     return JSON.stringify(ruleset);
