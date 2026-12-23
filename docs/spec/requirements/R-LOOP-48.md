@@ -9,8 +9,8 @@ ABOUTME: Requirement R-LOOP-48 of Rigger's requirement register, with any rows t
 | Row | What the failed dispatches left on the pull request | The `R-LOOP-26` escalation |
 |---|---|---|
 | N1 | a comment holding a failed dispatch's id, for each dispatch | names each comment |
-| N2 | a comment holding no dispatch id | names no comment for that dispatch, and says no comment names it |
+| N2 | at least one comment on the pull request, whoever wrote it, and none holding that failed dispatch's id | names no comment for that dispatch, and says no comment names it |
 | N3 | a comment holding a failed dispatch's id, edited after posting | names the comment as it stands |
-| N4 | a comment holding a failed dispatch's id, deleted before the escalation | names no comment for that dispatch, and says no comment names it |
-| N5 | no comment | names no comment, and adds nothing to what `R-LOOP-26` has the escalation name |
+| N4 | a comment holding a failed dispatch's id, deleted before the escalation, with another comment still on the pull request | names no comment for that dispatch, and says no comment names it |
+| N5 | no comment on the pull request at the escalation, whether none was posted or each was deleted | names no comment, and adds nothing to what `R-LOOP-26` has the escalation name |
 | N6 | a comment holding a failed dispatch's id, by an account without write access | names no comment for that dispatch, and says no comment by an account with write access names it |

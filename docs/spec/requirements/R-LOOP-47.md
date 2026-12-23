@@ -26,7 +26,7 @@ head and acceptance it was dispatched for.
 | V12 | the block never closed | refused, naming it |
 | V13 | the first line opens a fence | refused, naming it |
 | V14 | coverage `insufficient` with no reason line, or a verdict not sound with no line saying what would make it sound | refused, naming the missing line |
-| V15 | a field value carrying trailing whitespace | refused, naming the field |
+| V15 | a field value carrying trailing whitespace, in any field but the free-text `coverageReason` and `toSound` | refused, naming the field |
 | V16 | a second marker block | refused, naming it |
 | V17 | a line in the block that is not `key: value` | refused, naming the line |
 | V18 | a field the schema does not name | refused, naming the field |

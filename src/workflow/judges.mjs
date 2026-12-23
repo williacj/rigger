@@ -127,12 +127,12 @@ export function settledJudge(card, { judge, outcome, comments, record: history }
     const reset = history.value.findLastIndex((event) => event.event === 'review.escalate' || (event.event === 'marker.read' && event.role === role && event.head === head && event.digest === digest
       && event.provider === judge.provider && !event.edited && event.verdict !== null && event.reason === undefined));
     const failures = history.value.slice(reset + 1).filter((event) => event.event === 'judge.failed' && event.role === role && event.head === head && event.digest === digest);
-    // Each writer's comment holding a failed dispatch's id is named; where any comment holds one, so
-    // is each dispatch no writer's comment holds (R-LOOP-48).
+    // Each writer's comment holding a failed dispatch's id is named; where the pull request
+    // holds any comment, so is each dispatch no writer's comment holds (R-LOOP-48).
     const ids = failures.length > 0 ? [failures.at(-1).dispatch, outcome.dispatch] : [];
     const held = ids.map((id) => comments.value.some(({ body }) => holdsDispatch(body, id)));
     const unread = ids.map((id) => unreadNotes(comments.value, id, holdsDispatch));
-    const unnamed = held.includes(true) ? ids.flatMap((id, at) => (unread[at].length > 0 ? [] : [`No comment${held[at] ? ' by an account with write access' : ''} names dispatch ${id}.`])) : [];
+    const unnamed = comments.value.length > 0 ? ids.flatMap((id, at) => (unread[at].length > 0 ? [] : [`No comment${held[at] ? ' by an account with write access' : ''} names dispatch ${id}.`])) : [];
     if (failures.length > 0) return coded('judge-failed-twice', { action: 'escalate', category: 'ambiguous', raiser: 'loop', pull, head,
       reason: reasonNaming(`Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches ${ids.join(' and ')}.`, [...new Set(unread.flat())], `judge ${role}'s verdict`, unnamed) });
   }
