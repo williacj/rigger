@@ -17,6 +17,13 @@ import { schemaWriteSide } from '../src/substrate/forge/schema-write.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { alive, fixture, holding, leave, OUTLIVED, read, TAIL } from './process-fixtures.mjs';
+import { UNKILLED } from './process-fixtures.mjs';
+import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { createServer as createTlsServer } from 'node:tls';
+import { appSide } from '../src/substrate/forge/app.mjs';
+import { keyFile } from './settings-key.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The board every read here names; the stand-in answers whatever it is asked. */
 const BOARD = { repo: 'acme/widgets', project: 3, columns: { ready: 'Ready' } };
@@ -351,4 +358,144 @@ test('maker settlement without dispatch omits its key on reads move and transiti
     assert.equal(event.card, 12);
     assert.equal(Object.hasOwn(event, 'dispatch'), false);
   }
+});
+
+/** Where this file runs the App side's real-host rows: the host `ARCHITECTURE.md` measured `curl` on. */
+const MACOS = process.platform === 'darwin' ? false : 'the App side\'s real-host rows are measured on macOS';
+
+/** The App side on this host's clock, sending through the real runner and L0. */
+const realAppSide = () => appSide({ clock: { now: () => Date.now() }, emitter: UNKILLED });
+
+/**
+ * A stand-in for api.github.com on this host, for `curl` to reach through a proxy it is pointed at:
+ * the proxy accepts each `CONNECT`, and answers TLS as api.github.com with a certificate made for the
+ * test, whose file is `bundle`. `respond` answers each request as `node:http` hands it.
+ */
+async function githubStandIn(t, respond) {
+  const directory = temporaryDirectory('rigger-app-curl-', { context: t });
+  const [key, cert] = ['key.pem', 'cert.pem'].map((name) => join(directory, name));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1',
+    '-subj', '/CN=api.github.com', '-addext', 'subjectAltName=DNS:api.github.com'], { stdio: 'ignore' });
+  const inner = createServer(respond);
+  const tls = createTlsServer({ key: readFileSync(key), cert: readFileSync(cert) }, (socket) => inner.emit('connection', socket));
+  const sockets = new Set();
+  const proxy = createServer();
+  proxy.on('connect', (request, socket) => {
+    sockets.add(socket);
+    socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+    tls.emit('connection', socket);
+  });
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => {
+    for (const socket of sockets) socket.destroy();
+    proxy.close(resolve);
+  }));
+  return { proxy: `http://127.0.0.1:${proxy.address().port}`, bundle: cert };
+}
+
+/** Runs `body` with `curl` pointed at `proxy` and trusting `bundle`, in the environment L0 hands it, and puts that back after. */
+async function throughProxy({ proxy, bundle }, body) {
+  const names = ['https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY', 'no_proxy', 'NO_PROXY', 'CURL_CA_BUNDLE'];
+  const held = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  for (const name of names) delete process.env[name];
+  Object.assign(process.env, { https_proxy: proxy, ...(bundle && { CURL_CA_BUNDLE: bundle }) });
+  try {
+    return await body();
+  } finally {
+    for (const name of names) if (held[name] === undefined) delete process.env[name]; else process.env[name] = held[name];
+  }
+}
+
+/** An answer to the conversion holding the App, of the form the second spike recorded (`docs/spikes/app-owner-and-installation-read.md`, "U1"). */
+const appAnswer = (pem) => JSON.stringify({ id: 6220611, slug: 'rigger-gate', owner: { login: 'acme', type: 'User' }, pem, webhook_secret: 'w', client_secret: 'c' });
+
+/**
+ * `answer` with its failure in place of what that failure's message tells, whatever its wording: the
+ * kinds of request it names, the number it gives as curl's exit, the first after `exit`, and as the
+ * HTTP status, the first after `status` or `HTTP`.
+ */
+function telling({ failure, ...rest }) {
+  const after = (role) => { const found = new RegExp(`\\b(?:${role})\\D*?(\\d+)`).exec(failure.message); return found ? Number(found[1]) : undefined; };
+  return { ...rest, ...(failure && { failure: { kind: ['conversion', 'installation'].filter((kind) => failure.message.includes(kind)), exit: after('exit'), status: after('status|HTTP') } }) };
+}
+
+/** Each value `body`'s JSON holds at any depth, as text, by its lines, four characters or longer, as a failure might quote it. */
+function quotable(body) {
+  const found = [];
+  const walk = (value) => (value !== null && typeof value === 'object' ? Object.values(value).forEach(walk) : found.push(...String(value).split('\n')));
+  walk(JSON.parse(body));
+  return found.filter((each) => each.length >= 4);
+}
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/forge-app.test.mjs :: the side reads each curl result as Table C gives for its controlled rows.
+// Breaks caught: the runner's configuration giving real curl a form whose status, exit or redirect
+// the side misreads: a 201, 302 or 404 not read whole with its status, a cut-short 201 read whole
+// where the bytes that came hold the whole App, a refused connection read as an answer, a redirect
+// followed, or a path with a dot segment sent otherwise than admitted; or a failure giving curl's
+// exit and GitHub's status swapped, or holding the answer's text.
+test("real curl's results meet the rows of Table C marked real host", { skip: MACOS, timeout: 60_000 }, async (t) => {
+  const { text } = keyFile();
+  const seen = [];
+  const answers = {
+    201: (response) => response.writeHead(201, { 'content-type': 'application/json' }).end(appAnswer(text)),
+    302: (response) => response.writeHead(302, { location: 'https://api.github.com/elsewhere' }).end(),
+    404: (response) => response.writeHead(404, { 'content-type': 'application/json' }).end('{"message":"Not Found"}'),
+    cut: (response) => {
+      const body = appAnswer(text);
+      response.writeHead(201, { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body) + 64) });
+      response.write(body, () => response.socket.destroy());
+    },
+  };
+  let answer;
+  const stand = await githubStandIn(t, (request, response) => {
+    seen.push({ method: request.method, path: request.url, accept: request.headers.accept, authorization: request.headers.authorization?.split(' ')[0] });
+    answers[answer](response);
+  });
+  const side = realAppSide();
+  const rows = [
+    [201, { outcome: 'confirmed', app: { id: 6220611, slug: 'rigger-gate', owner: { login: 'acme', kind: 'user' }, key: text } }],
+    [302, { outcome: 'unconfirmed', status: 302, failure: { kind: ['conversion'], exit: 0, status: 302 } }],
+    [404, { outcome: 'refused', status: 404, reason: 'Not Found', failure: { kind: ['conversion'], exit: 0, status: 404 } }],
+    ['cut', { outcome: 'confirmed', app: {}, failure: { kind: ['conversion'], exit: 18, status: 201 } }],
+  ];
+  for (const [row, expected] of rows) {
+    answer = row;
+    seen.length = 0;
+    const handed = await throughProxy(stand, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000));
+    assert.deepEqual(telling(handed), expected, String(row));
+    if (handed.failure) assert.deepEqual(quotable(appAnswer(text)).filter((each) => handed.failure.message.includes(each)), [], `${row}: the failure quotes the answer`);
+    assert.deepEqual(seen, [{ method: 'POST', path: '/app-manifests/Code-Never-Issued_0123/conversions', accept: 'application/vnd.github+json', authorization: undefined }], `${row}: one request, no redirect followed`);
+  }
+  answer = 404;
+  for (const name of ['widgets', '.', '..']) {
+    seen.length = 0;
+    assert.deepEqual(await throughProxy(stand, () => side.installed({ id: 6220611, key: text, owner: 'acme', name }, Date.now() + 60_000)), { outcome: 'none' }, name);
+    assert.deepEqual(seen, [{ method: 'GET', path: `/repos/acme/${name}/installation`, accept: 'application/vnd.github+json', authorization: 'Bearer' }], name);
+  }
+
+  const closed = createServer();
+  await new Promise((resolve) => closed.listen(0, '127.0.0.1', resolve));
+  const port = closed.address().port;
+  await new Promise((resolve) => closed.close(resolve));
+  const refused = await throughProxy({ proxy: `http://127.0.0.1:${port}` }, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000));
+  assert.deepEqual(telling(refused), { outcome: 'unconfirmed', failure: { kind: ['conversion'], exit: 7, status: undefined } });
+});
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/forge-app.test.mjs :: the App runner sends each request Table Q admits once, as curl -q --config - with its configuration on standard input.
+// Breaks caught: the code, the token, an address or a header reaching curl's command line, where L0
+// records a process its kill ended by that line.
+test("the process table's command line for an in-flight App request is curl -q --config - alone", { skip: MACOS, timeout: 60_000 }, async (t) => {
+  const { text } = keyFile();
+  const lines = [];
+  const stand = await githubStandIn(t, (request, response) => {
+    const table = execFileSync('/bin/ps', ['-A', '-o', 'ppid=', '-o', 'args='], { encoding: 'utf8' });
+    lines.push(...table.split('\n').map((line) => line.trim()).filter((line) => line.startsWith(`${process.pid} `)).map((line) => line.slice(`${process.pid} `.length)));
+    response.writeHead(404).end('{"message":"Not Found"}');
+  });
+  const side = realAppSide();
+  await throughProxy(stand, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000));
+  await throughProxy(stand, () => side.installed({ id: 6220611, key: text, owner: 'acme', name: 'widgets' }, Date.now() + 60_000));
+  assert.deepEqual(lines.filter((line) => /\bcurl\b/.test(line)), ['curl -q --config -', 'curl -q --config -']);
 });

@@ -48,3 +48,5 @@ The same command at this change's head passed:
 ℹ pass 1
 ℹ fail 0
 ```
+
+Merging `main` conflicted only in `src/workflow/facts.mjs`: `main` added blocker reads and a `pulled` set to the facts call. The merge keeps both, and this change's per-card hand-over, renamed `handedAt`, now takes its forge facts through `main`'s `factsAt`.

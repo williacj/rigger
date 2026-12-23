@@ -47,6 +47,49 @@ export const escalationStatus = (card) => carries(card, FIXED_LABELS.escalated) 
 /** Why L2 refuses a Ready or Coding card whose line of work `line` the forge holds: its work would start again from the beginning over what was pushed (`R-WORK-55`). */
 export const LINE_HELD = (line) => `the forge holds its line of work, ${line}, so its work would not start from the beginning`;
 
+/**
+ * The reason codes only a pull's answer for a blocked card carries. The pull alone applies the
+ * blocker gate, so the Service never stores one (the architect's P4 on #1815).
+ */
+export const BLOCKED_CODES = Object.freeze(['blocked', 'blockers-unread']);
+
+/** Whether `blocker`, as L0's blockers read answers one, holds its card: open, or closed for any reason but completed (`R-SCHED-143`). */
+export const holds = (blocker) => blocker.state === 'open' || blocker.reason !== 'COMPLETED';
+
+/** Whether `card`'s facts are a pull's of a Ready card its blockers keep it from: one holds it, or their read failed. */
+const heldBack = (card) => card.forge?.stage === 'ready' && (card.forge.blockersUnread !== undefined || (card.forge.blockers ?? []).some(holds));
+
+/**
+ * `answer`, L2's answer for `card` but for its blockers, where the card's facts are a pull's of a
+ * Ready card, whose blockers they hold as `blockers` or whose blockers read failed, as
+ * `blockersUnread` (`factsCall`). A card no blocker holds and whose read answered keeps `answer`.
+ * For a card a blocker holds, an ignore, and an answer carrying the escalated status, govern alone
+ * (`### R-SCHED-145`, step 1); a refusal or an escalation stands, carrying as `blockedBy` each
+ * blocker that holds it; and any other answer, the card would be pulled, is `{ action: 'blocked',
+ * card, blockedBy }`. A card whose read failed is not known to be blocked, so each answer that
+ * pulls nothing stands, carrying the failure as `blockersUnread` beside it, but for the status
+ * issue's, which is no card's (`R-SCHED-27`). An escalation, which that pull must not make, is the
+ * refusal it was raised from, and any other answer is `{ action: 'blocked', card, blockersUnread }`
+ * (`R-SCHED-143`, `R-SCHED-145`, `R-SCHED-146`). A claim asks with the facts its pull read, in
+ * which no blocker held the card, so no claim is ever answered `blocked` (the architect's P4 on
+ * #1815).
+ */
+function gated(card, answer) {
+  if (!heldBack(card)) return answer;
+  const { blockers, blockersUnread: unread } = card.forge;
+  const alone = answer.action === 'ignore' || answer.escalated;
+  if (unread !== undefined) {
+    if (carries(card, FIXED_LABELS.status)) return answer;
+    if (alone || answer.action === 'refuse') return recoded(answer, { ...answer, blockersUnread: unread });
+    if (answer.action === 'escalate') return recoded(answer, { action: 'refuse', card: card.number, reason: answer.reason, blockersUnread: unread });
+    return coded('blockers-unread', { action: 'blocked', card: card.number, blockersUnread: unread }, `card #${card.number}'s blockers could not be read, so it is not pulled at this pull: ${unread}`);
+  }
+  if (alone) return answer;
+  const holding = blockers.filter(holds);
+  if (answer.action === 'refuse' || answer.action === 'escalate') return recoded(answer, { ...answer, blockedBy: holding });
+  return coded('blocked', { action: 'blocked', card: card.number, blockedBy: holding }, `card #${card.number} is held by ${holding.map((blocker) => `${blocker.repository}#${blocker.number}`).join(', ')}, so it is not pulled`);
+}
+
 /** The maker action selected by L2, before L3 allocates any dispatch id. */
 export const actionIdentity = (answer) => JSON.stringify(answer);
 
@@ -104,6 +147,11 @@ const selecting = (card, kinds) =>
  * Whether a verdict covers a Coding or Review card is read from its pull request's markers, never
  * injected: L2 takes no `fresh` input.
  *
+ * A Ready card whose facts are a pull's, its blockers read beside them, is answered as `gated` says:
+ * a blocker that holds it, or a read of its blockers that failed, keeps any pull from taking it. No
+ * other answer applies that gate, so a claim runs on whatever blocker appears after it
+ * (`R-SCHED-143`; the architect's P4 on #1815).
+ *
  * `continuing` is L2's continuing-attempt answer for the card, `{ action: 'continue', pull, head,
  * markers }`, which L3 hands back unread within that attempt. With it, L2 answers within the attempt
  * as below, and its maker answer is the continuing one `makerAnswer` composes.
@@ -124,7 +172,12 @@ const selecting = (card, kinds) =>
  * `makerAnswer` composes from `roles`, under `topic`, the rule naming the card's line of work, the
  * default rule where none is given.
  */
-export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTopic(), provisioning, outcomes = [], sink, attempt = 1, firstFailure, workspace, maker, forge, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) {
+export function nextAction(given, kinds, epicLabel, options = {}) {
+  return gated(given, answerFor(given, kinds, epicLabel, options));
+}
+
+/** L2's next action for `given` but for its blockers, as `nextAction` says. */
+function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), provisioning, outcomes = [], sink, attempt = 1, firstFailure, workspace, maker, forge, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) {
   // A card carrying a hand label is never worked by a maker (`R-SCHED-44`, `R-SCHED-48`).
   if (judgeSettled !== undefined) return routed(settledJudge(given, judgeSettled, sink));
   // The facts L2's settle answered are of a card it moved to review.
@@ -141,7 +194,14 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
   if (given.hand?.length > 0) return handRefusal(given, nextAction({ ...given, hand: [] }, kinds, epicLabel, arguments[3]), forge !== undefined);
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
   // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`).
-  if (card.answered?.failed !== undefined) return coded('answer-unread', { action: 'refuse', card: card.number, reason: card.answered.failed });
+  // A card held back for its blockers is reported for each row that reaches it, so no refusal reason
+  // hides another (`### R-SCHED-145`, step 3); any other card keeps the first reason, as at the base.
+  const whole = escalation === undefined && heldBack(card);
+  const { kind, answer } = kindOf(card, kinds, epicLabel);
+  if (card.answered?.failed !== undefined) {
+    const unanswered = coded('answer-unread', { action: 'refuse', card: card.number, reason: card.answered.failed });
+    return whole ? everyReason(card, unanswered, [unanswered.reason, answer?.reason], kinds, roles) : unanswered;
+  }
   const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
     && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
   /** Carries the ordinary answer through an eligible closed-card removal, preserving its origin. */
@@ -163,8 +223,8 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
     }
     return recoded(following, { action: 'remove', following });
   };
-  const { kind, answer } = kindOf(card, kinds, epicLabel);
-  if (answer !== undefined) return removing(escalation === undefined ? answer : recoded(answer, { ...answer, ...escalation }));
+  const unkinded = whole && answer?.action === 'refuse' ? everyReason(card, answer, [answer.reason], kinds, roles) : answer;
+  if (unkinded !== undefined) return removing(escalation === undefined ? unkinded : recoded(unkinded, { ...unkinded, ...escalation }));
   if (continuing !== undefined) {
     const tier = roles === undefined ? undefined : tierOf(card, kinds[kind].maker, roles[kinds[kind].maker]);
     return within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker, continuing });
@@ -175,12 +235,11 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
   const form = checkAcceptanceForm(card);
   const makerRole = kinds[kind].maker;
   const tier = roles === undefined ? undefined : tierOf(card, makerRole, roles[makerRole]);
-  const provider = roles === undefined ? undefined : providerOf(card, makerRole, roles[makerRole]);
-  const conflicts = [tier?.conflict, provider?.conflict].filter((conflict) => conflict !== undefined);
+  const conflicts = conflictsOf(card, makerRole, roles);
   // Without a tier or provider conflict, what the forge holds is refused before the acceptance's
   // form, as at the base. With one, no reason replaces another, so the one refusal names every
   // reason that applies (`R-LOOP-13`, `R-LOOP-16`, `R-WORK-19`; the amended acceptance of #484).
-  const reasons = conflicts.length === 0
+  const reasons = conflicts.length === 0 && !whole
     ? [held?.reason ?? (form.admitted ? undefined : form.reason)]
     : [...conflicts, held?.reason, form.admitted ? undefined : form.reason];
   const named = reasons.filter((reason) => reason !== undefined);
@@ -206,6 +265,25 @@ function handRefusal(card, answer, settled) {
 function handRefused(card) {
   const names = card.hand.map((label) => `\`${label}\``).join(', ');
   return coded('hand-label', { action: 'refuse', card: card.number, reason: card.hand.length === 1 ? `it carries the hand label ${names}, which marks work a person does` : `it carries the hand labels ${names}, which mark work a person does` });
+}
+
+/** Each reason `card`'s labels refuse it for its maker, the role named `name`: their selecting two tiers for it, or two providers (`R-LOOP-13`, `R-LOOP-16`). */
+const conflictsOf = (card, name, roles) => (roles === undefined ? [] : [tierOf(card, name, roles[name]), providerOf(card, name, roles[name])])
+  .map(({ conflict }) => conflict).filter((conflict) => conflict !== undefined);
+
+/**
+ * `refusal`, L2's refusal of `card`, naming the reasons `own` and then each other one that refuses
+ * it: its labels' conflicts, where every kind selecting it names the
+ * one maker, as kinds naming different makers leave it none; what the forge holds of its line of
+ * work, unless the owner's answer that would settle that is unread (`R-WORK-57`); and its
+ * acceptance's form.
+ */
+function everyReason(card, refusal, own, kinds, roles) {
+  const makers = new Set(selecting(card, kinds).map((name) => kinds[name].maker));
+  const held = card.forge === undefined || card.answered?.failed !== undefined ? undefined : fromTheForge(card);
+  const form = checkAcceptanceForm(card);
+  const reasons = [...own, ...(makers.size === 1 ? conflictsOf(card, [...makers][0], roles) : []), held?.action === 'refuse' ? held.reason : undefined, form.admitted ? undefined : form.reason];
+  return recoded(refusal, { ...refusal, reason: reasons.filter((reason) => reason !== undefined).join('; and ') });
 }
 
 /** L2's answer for `card`, which no kind selects. */

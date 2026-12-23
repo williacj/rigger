@@ -423,6 +423,12 @@ export function referenceHeadings(reference) {
  * set in that world it runs nothing and exits 255, as a refused connection does. It takes no
  * option, and exits 255 on an argument that would be one.
  */
+// With `hangup` set in that world, the command leads its own process group and the stand-in sends that
+// group SIGHUP, signal(3)'s "terminal line hangup", as it returns. #1880's acceptance fixes that
+// answer: it stands for a host whose session ends with its connection. Without it nothing is signalled.
+// With `drops` set, the command runs to its end and the stand-in then exits 255, ssh(1)'s status
+// where "an error occurred", as for a connection lost after the command's output has arrived. With
+// `cuts` set too, the last line the command printed never arrives.
 const SSH = (node) => `#!${node}
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -430,9 +436,10 @@ const path = require('node:path');
 const here = path.dirname(process.argv[1]);
 const args = process.argv.slice(2);
 fs.appendFileSync(path.join(here, 'ssh-calls'), JSON.stringify(args) + '\\n');
-const world = JSON.parse(fs.readFileSync(path.join(here, 'ssh-world.json'), 'utf8'));
+const worlds = JSON.parse(fs.readFileSync(path.join(here, 'ssh-world.json'), 'utf8'));
 const [destination, ...command] = args;
-if (world.unreachable) {
+const world = Object.hasOwn(worlds, destination) ? worlds[destination] : worlds[''];
+if (!world || world.unreachable) {
   process.stderr.write('ssh: connect to host ' + destination + ' port 22: Connection refused\\n');
   process.exit(255);
 }
@@ -440,9 +447,15 @@ if (destination === undefined || destination.startsWith('-') || command.length =
   process.stderr.write('ssh stand-in: takes a destination and a command, and no option\\n');
   process.exit(255);
 }
+if (world.cuts) command.push("| sed '$d'");
+if (world.hangup) command.unshift("exec perl -e 'setpgrp(0, 0); exec @ARGV'");
 const shell = spawn('/bin/sh', ['-c', command.join(' ')], { cwd: world.home, env: world.env, stdio: ['inherit', 'pipe', 'pipe'] });
 shell.stdout.pipe(process.stdout);
 shell.stderr.pipe(process.stderr);
+if (world.drops) shell.on('close', () => process.exit(255));
+if (world.hangup) shell.on('close', () => {
+  try { process.kill(-shell.pid, 'SIGHUP'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+});
 shell.on('close', (code) => process.exit(code ?? 255));
 `;
 
@@ -507,15 +520,22 @@ const LOGIN_SHELL = [
  * an empty `~/GitHub/rigger-worktrees`; and a `bin` holding the recording `git` (`GIT_ARGV`),
  * the `npm` stand-in and the recording login shell. The `ssh` stand-in goes first on the world's
  * PATH, and runs every command with `HOME` that home, `PATH` that `bin` before the system's,
- * `SHELL` that login shell, and a load command reading 1.
+ * `SHELL` that login shell, and the slot's load command. A named destination has its own
+ * home and reachability. An unnamed host answers any destination without its own entry.
  * `hooksPath` is the repository's `core.hooksPath`, or none where it is null.
  */
-export function secondHost(w, { hooksPath = '.githooks' } = {}) {
-  const home = join(w.base, 'second-home');
-  const bin = join(w.base, 'second-bin');
+export function secondHost(w, { hooksPath = '.githooks', destination = '', loadCommand = 'echo 1' } = {}) {
+  const file = join(w.bin, 'ssh-world.json');
+  const base = scratch('coord-second-');
+  const save = (host) => {
+    const worlds = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+    writeFileSync(file, JSON.stringify({ ...worlds, [destination]: host }));
+  };
+  const home = join(base, 'home');
+  const bin = join(base, 'bin');
   mkdirSync(join(home, 'GitHub', 'rigger-worktrees'), { recursive: true });
   mkdirSync(bin);
-  const seed = repositoryAt(join(w.base, 'second-seed'), {
+  const seed = repositoryAt(join(base, 'seed'), {
     README: 'seed\n', 'package-lock.json': '{ "lock": 1 }\n', '.gitignore': 'ignored/\n',
   });
   mkdirSync(join(seed, 'tools', 'coordinator'), { recursive: true });
@@ -524,15 +544,15 @@ export function secondHost(w, { hooksPath = '.githooks' } = {}) {
   gitIn(seed, 'add', '-A');
   gitIn(seed, 'commit', '-qm', 'the slot');
   gitIn(seed, 'branch', '-M', 'main');
-  const origin = bareCloneInto(seed, join(w.base, 'second-origin.git'));
+  const origin = bareCloneInto(seed, join(base, 'origin.git'));
   const repo = cloneInto(origin, join(home, 'GitHub', 'rigger'));
   if (hooksPath !== null) gitIn(repo, 'config', 'core.hooksPath', hooksPath);
   fixture(bin, 'git', GIT_ARGV);
   fixture(bin, 'npm', NPM);
   fixture(bin, 'login-shell', LOGIN_SHELL);
   executable(join(w.bin, 'ssh'), SSH(process.execPath));
-  const sshWorld = { home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: join(bin, 'login-shell'), SUITE_SLOT_LOAD_CMD: 'echo 1' } };
-  writeFileSync(join(w.bin, 'ssh-world.json'), JSON.stringify(sshWorld));
+  const sshWorld = { home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: join(bin, 'login-shell'), SUITE_SLOT_LOAD_CMD: loadCommand } };
+  save(sshWorld);
 
   /** Commits `files` on `branch` of the seed, starting from `from`, and pushes it to `origin`; returns the commit. */
   const advance = (branch, files, from = 'main') => {
@@ -543,7 +563,7 @@ export function secondHost(w, { hooksPath = '.githooks' } = {}) {
     gitIn(seed, 'push', '-q', origin, `HEAD:refs/heads/${branch}`);
     return gitIn(seed, 'rev-parse', 'HEAD').trim();
   };
-  const unreachable = () => writeFileSync(join(w.bin, 'ssh-world.json'), JSON.stringify({ ...sshWorld, unreachable: true }));
+  const unreachable = () => save({ ...sshWorld, unreachable: true });
   const sshCalls = () => {
     const file = join(w.bin, 'ssh-calls');
     return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
@@ -566,4 +586,69 @@ export function secondHost(w, { hooksPath = '.githooks' } = {}) {
     return calls;
   };
   return { home, bin, repo, origin, advance, unreachable, sshCalls, npmCalls, shellCalls, gitCalls };
+}
+
+/**
+ * Each Codex launcher's stand-in on the second host. Its source is the launchers' own headers in
+ * `tools/coordinator/`: each takes its arguments positionally, reads its options from the environment
+ * and runs for as long as its session does. It records, under `$HOME/launches/<pid>/`, its name,
+ * arguments, environment (both NUL-terminated), working directory, the checkout's HEAD, and the
+ * bytes of the message file `codex-resume.sh` is given, then `ready`. It prints one line on each of
+ * standard output and error. It runs until `$HOME/release` appears, or the test's directory has been
+ * removed, and ends by writing `ended`.
+ */
+const LAUNCHER = `#!/bin/sh
+d="$HOME/launches/$$"; mkdir -p "$d"
+printf '%s' "\${0##*/}" > "$d/name"
+[ $# = 0 ] || printf '%s\\0' "$@" > "$d/args"
+perl -e 'print map { "$_=$ENV{$_}\\0" } keys %ENV' > "$d/env"
+pwd -P > "$d/cwd"; git rev-parse HEAD > "$d/head"
+[ "\${0##*/}" != codex-resume.sh ] || cat "$3" > "$d/message"
+echo 'launcher stand-in: output'; echo 'launcher stand-in: error' >&2
+: > "$d/ready"
+while [ ! -e "$HOME/release" ] && [ -d "$d" ]; do sleep 0.05; done
+: > "$d/ended"
+`;
+
+/**
+ * A second host for `tools/coordinator/codex-remote.sh`: `secondHost`, whose `origin` gains the
+ * launcher stand-ins in one commit on `main` that its checkout does not hold yet. `launches()` is
+ * what each stand-in that is ready recorded. `release()` writes the file each stand-in runs until,
+ * and is called here unless `held` is set. `hangup()` makes the `ssh` stand-in signal as it returns,
+ * `drops()` makes it exit 255 then, `cuts()` does so with the host's last line lost, and
+ * `variables()` adds to the host's environment.
+ */
+export function launcherHost(w, options = {}) {
+  const host = secondHost(w, options);
+  const base = dirname(host.origin);
+  const seed = cloneInto(host.origin, join(base, 'launcher-seed'));
+  for (const name of ['maker', 'judge', 'resume']) executable(join(seed, 'tools', 'coordinator', `codex-${name}.sh`), LAUNCHER);
+  gitIn(seed, 'add', '-A');
+  gitIn(seed, 'commit', '-qm', 'the launchers');
+  gitIn(seed, 'push', '-q', host.origin, 'HEAD:main');
+  const head = gitIn(seed, 'rev-parse', 'HEAD').trim();
+  const dir = join(host.home, 'launches');
+  const launches = () => (existsSync(dir) ? readdirSync(dir) : []).filter((pid) => existsSync(join(dir, pid, 'ready'))).map((pid) => {
+    const at = (name) => readFileSync(join(dir, pid, name));
+    const list = (name) => (existsSync(join(dir, pid, name)) ? at(name).toString().split('\0').slice(0, -1) : []);
+    return {
+      pid: Number(pid), name: `${at('name')}`, args: list('args'), cwd: `${at('cwd')}`.trim(), head: `${at('head')}`.trim(),
+      env: Object.fromEntries(list('env').map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)])),
+      message: existsSync(join(dir, pid, 'message')) ? at('message') : null,
+      ended: () => existsSync(join(dir, pid, 'ended')),
+    };
+  });
+  const change = (facts) => {
+    const file = join(w.bin, 'ssh-world.json');
+    const worlds = JSON.parse(readFileSync(file, 'utf8'));
+    const key = options.destination ?? '';
+    writeFileSync(file, JSON.stringify({ ...worlds, [key]: { ...worlds[key], ...facts } }));
+  };
+  const hangup = () => change({ hangup: true });
+  const drops = () => change({ drops: true });
+  const cuts = () => change({ drops: true, cuts: true });
+  const release = () => writeFileSync(join(host.home, 'release'), '');
+  if (!options.held) release();
+  const variables = (env) => change({ env: { ...JSON.parse(readFileSync(join(w.bin, 'ssh-world.json'), 'utf8'))[options.destination ?? ''].env, ...env } });
+  return { ...host, head, launches, release, hangup, drops, cuts, variables };
 }

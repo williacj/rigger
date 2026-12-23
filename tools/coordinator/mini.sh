@@ -1,8 +1,10 @@
 #!/bin/bash
-# ABOUTME: Runs one of four fixed actions on a second host over ssh, so one permission rule naming
-# this script covers an engineer's evidence runs there. RIGGER_SECOND_HOST may list several hosts
-# separated by spaces; a call opening with --host <host> picks one of them, and --host is required
-# when more than one is listed. Each action may follow --host <host>:
+# ABOUTME: Chooses a second host or runs a fixed action there over ssh. RIGGER_SECOND_HOST lists
+# hosts separated by spaces.
+#   mini.sh pick              print the least busy host as listed, on one line
+# Pick compares suite-slot holders plus waiters, then one-minute load, then list order. It takes
+# no arguments and reserves nothing. Pass its answer as --host <host> before any action below.
+# These actions require --host when more than one host is listed.
 #   mini.sh worktree <card>   fetch origin; a worktree detached at origin/main; npm ci in it
 #   mini.sh sync <card>       fetch origin; move the clean worktree to origin/rigger-<card>
 #   mini.sh run <card> -- npm test|npm run test:host [-- <test path>...]
@@ -12,44 +14,59 @@
 # run's output goes to ~/GitHub/rigger-worktrees/<card>-engineer-mini.log. No caller-supplied
 # command reaches the second host: an action or argument outside this set is refused before ssh.
 # Exits 0 done; 1 the action failed on the second host; 2 refused, with one line on stderr and no
-# ssh call; 3 the second host could not be reached (ssh exited 255).
+# ssh call; 3 no listed host could be reached or gave a usable answer for pick, or ssh exited
+# 255 for the selected host.
 
-VARIABLE=RIGGER_SECOND_HOST
-# refuse <what> <reason>: one stderr line, with what was refused shown printable and at most 120
-# characters, so no caller-supplied byte can start a second line.
-refuse() {
-  local what=${1//[^[:print:]]/?}
-  [ ${#what} -le 120 ] || what="${what:0:120}..."
-  printf 'mini.sh: refused %s: %s\n' "$what" "$2" >&2; exit 2
-}
+script=$(realpath "${BASH_SOURCE[0]}")
+. "${script%/*}/second-host.sh" mini.sh || exit 1
 
-LISTED=${RIGGER_SECOND_HOST-}
-# No accepted value starts with '-', in the user part either, so ssh reads it as the destination.
-HOST_FORM='^([A-Za-z0-9._][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$'
-# Only a space separates two values, so a tab or newline is refused rather than read as one.
-[[ $LISTED != *[[:cntrl:]]* ]] || refuse "$VARIABLE=$LISTED" "it holds a control character; spaces separate its hosts"
-IFS=' ' read -r -a HOSTS <<< "$LISTED"
-[ ${#HOSTS[@]} -gt 0 ] || refuse "$VARIABLE" "it is unset, empty or only spaces; it names the second hosts"
-for listed in "${HOSTS[@]}"; do
-  [[ $listed =~ $HOST_FORM ]] || refuse "$VARIABLE value $listed" "not a host name, or user@host"
-done
-
-# --host, ahead of the action, picks one listed value; with one listed, that value is the default.
-if [ "${1-}" = --host ]; then
-  [ $# -ge 2 ] || refuse "--host with no value" "--host takes one of the hosts $VARIABLE lists"
-  HOST=
-  for listed in "${HOSTS[@]}"; do [ "$listed" != "$2" ] || HOST=$2; done
-  [ -n "$HOST" ] || refuse "--host $2" "not one of the hosts $VARIABLE lists"
-  shift 2
-elif [ ${#HOSTS[@]} -eq 1 ]; then
-  HOST=${HOSTS[0]}
-else
-  refuse "a call with no --host" "$VARIABLE lists ${#HOSTS[@]} hosts, so --host must pick one"
+if [ "${1-}" = pick ]; then
+  [ $# = 1 ] || refuse "argument $2" "pick takes no arguments"
+  for host in "${HOSTS[@]}"; do
+    # Check the whole byte stream before Bash can discard NULs or trailing newlines.
+    # A failed ssh still disqualifies a host that printed a complete status.
+    answer=$(
+      set -o pipefail
+      ssh "$host" '"$SHELL"' -l -c "'cd && exec GitHub/rigger/tools/coordinator/suite-slot.sh --status'" </dev/null 2>/dev/null |
+        perl -C0 -0777 -ne 'print "$1 $2 $3" if /\Aholder=([01]) waiters=([0-9]+) load=([0-9]+(?:\.[0-9]+)?)\n\z/'
+    )
+    status=$?
+    case $status in
+      0)
+        if [ -n "$answer" ]; then
+          printf '%s %s\n' "$host" "$answer"
+          continue
+        fi
+        reason='malformed suite-slot.sh status' ;;
+      255) reason='ssh could not reach the host (255)' ;;
+      126|127) reason="cannot execute suite-slot.sh (exit $status)" ;;
+      *) reason="status probe exited $status" ;;
+    esac
+    printf 'mini.sh: skipping %s: %s\n' "$host" "$reason" >&2
+  done | LC_ALL=C awk '
+    { busy = $2 + $3 }
+    NR == 1 || busy < least || (busy == least && $4 < load) { best = $1; least = busy; load = $4 }
+    END { if (!NR) exit 3; print best }
+  '
+  exit $?
 fi
 
-[ $# -ge 1 ] || refuse "no action" "the action is one of worktree, sync, run or remove"
+# --host, ahead of the action, picks one listed value; with one listed, that value is the default.
+actions='worktree, sync, run or remove'
+if [ "${1-}" = --host ]; then
+  select_host "${@:2}"
+  shift 2
+  [ "${1-}" != pick ] || refuse "--host $HOST" "pick must be used without --host"
+elif [ ${#HOSTS[@]} -eq 1 ]; then
+  HOST=${HOSTS[0]}
+  actions="pick, $actions"
+else
+  refuse "a call with no --host" "$VARIABLE lists ${#HOSTS[@]} hosts, so use pick alone or --host for $actions"
+fi
+
+[ $# -ge 1 ] || refuse "no action" "the action is one of $actions"
 ACTION=$1; shift
-case $ACTION in worktree|sync|run|remove) ;; *) refuse "action $ACTION" "the action is one of worktree, sync, run or remove" ;; esac
+case $ACTION in worktree|sync|run|remove) ;; *) refuse "action $ACTION" "the action is one of $actions" ;; esac
 [ $# -ge 1 ] || refuse "$ACTION with no card" "a card is an issue number"
 CARD=$1; shift
 [[ $CARD =~ ^[1-9][0-9]*$ ]] || refuse "card $CARD" "a card is a decimal issue number with no leading zero"

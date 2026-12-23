@@ -1,6 +1,7 @@
 // ABOUTME: Tests the coordinator's Codex launchers in tools/coordinator/ against stub `codex` and
 // `gh`: where each clones, logs and writes, and that each hands Codex what the source copy did.
 // It also starts the `gh` function, as a Claude Code and a Codex session would, with a stand-in `gh`,
+// tests mini.sh pick across hosts as a fifth action that cannot follow --host,
 // and runs mini.sh's four actions against a fixture second host reached through a stand-in `ssh`.
 
 // The launchers are read from `CODEX_TOOLS_DIR` where it is set, and from tools/coordinator/
@@ -38,6 +39,7 @@ import { renameSync } from 'node:fs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { lstatSync, readlinkSync } from 'node:fs';
 import { cpSync, linkSync } from 'node:fs';
+import { launcherHost } from './coordinator-fixtures.mjs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
 const REAL_TOOLS = realpathSync.native(LAUNCHERS);
@@ -1472,6 +1474,131 @@ test('mini.sh hands ssh a user@host value of the variable as the destination', (
 const FIRST = 'first.fixture.invalid';
 const SECOND = 'second.fixture.invalid';
 
+const slotScript = host => join(host.repo, 'tools', 'coordinator', 'suite-slot.sh');
+
+/** Run pick with the listed destinations, checking each ssh destination in order. */
+function pick(w, host, listed, winner, skipped = []) {
+  const before = host.sshCalls().length;
+  const result = run(w, MINI, ['pick'], { env: { [VARIABLE]: listed.join(' ') } });
+  assert.equal(result.status, winner ? 0 : 3, result.stderr);
+  assert.equal(result.stdout, winner ? `${winner}\n` : '');
+  const calls = host.sshCalls().slice(before);
+  assert.deepEqual(calls.map(([destination]) => destination), listed);
+  const lines = result.stderr.split('\n');
+  assert.equal(lines.pop(), '');
+  assert.equal(lines.length, skipped.length, result.stderr);
+  const messages = skipped.map(name => {
+    const matching = lines.filter(line => line.includes(name));
+    assert.equal(matching.length, 1, result.stderr);
+    return matching[0].replaceAll(name, '');
+  });
+  return { commands: calls.map(call => call.slice(1)), messages };
+}
+
+/** suite-slot.sh writes a pid in each lock and ticket. This test process stays live through pick. */
+function occupy(host, holder, waiters) {
+  const slot = slotDir(host);
+  mkdirSync(join(slot, 'queue'), { recursive: true });
+  const live = `pid=${process.pid}\n`;
+  if (holder) writeFileSync(join(slot, 'lock'), live);
+  for (let i = 1; i <= waiters; i++) writeFileSync(join(slot, 'queue', String(i)), live);
+}
+
+// Host reason: wiring; the login shell and suite slot under ssh depend on no decision Rigger makes.
+test('mini.sh pick queries each login shell once with a fixed command and prefers fewer holders plus waiters', () => {
+  const w = world('coord-mini-busy-');
+  const first = secondHost(w, { destination: FIRST });
+  const second = secondHost(w, { destination: SECOND, loadCommand: 'echo 10' });
+  occupy(first, true, 2);
+  const { commands } = pick(w, first, [FIRST, SECOND], SECOND);
+  for (const host of [first, second]) {
+    assert.equal(host.shellCalls().length, 1);
+    assert.match(host.shellCalls()[0], /^-l -c /);
+  }
+  const { commands: [single] } = pick(w, first, [SECOND], SECOND);
+  assert.deepEqual(commands, [single, single]);
+  for (const name of [FIRST, SECOND]) assert.ok(!single.join(' ').includes(name));
+  occupy(second, true, 0);
+  pick(w, first, [FIRST, SECOND], SECOND);
+  rmSync(dirname(slotDir(first)), { recursive: true });
+  pick(w, first, [SECOND, FIRST], FIRST);
+  assert.ok(!existsSync(dirname(slotDir(first))));
+});
+
+// Host reason: wiring; the slot's load reading over ssh depends on no decision Rigger makes.
+test('mini.sh pick breaks equal slot counts by numeric load and then list order', () => {
+  const w = world('coord-mini-tie-');
+  const first = secondHost(w, { destination: FIRST, loadCommand: 'echo 9.5' });
+  const second = secondHost(w, { destination: SECOND, loadCommand: 'echo 2.0' });
+  const third = secondHost(w, { destination: DESTINATION, loadCommand: 'echo 2' });
+  const high = 'high.fixture.invalid';
+  occupy(secondHost(w, { destination: high, loadCommand: 'echo 10' }), true, 0);
+  occupy(first, false, 1);
+  occupy(second, true, 0);
+  occupy(third, true, 0);
+  pick(w, first, [FIRST, SECOND], SECOND);
+  pick(w, first, [high, FIRST], FIRST);
+  pick(w, first, [SECOND, DESTINATION], SECOND);
+  pick(w, first, [DESTINATION, SECOND], DESTINATION);
+});
+
+// Host reason: wiring; ssh and remote command exit statuses depend on no decision Rigger makes.
+test('mini.sh pick skips failed probes even with plausible output and exits 3 when none answer', () => {
+  const w = world('coord-mini-failed-');
+  const first = secondHost(w, { destination: FIRST });
+  const second = secondHost(w, { destination: SECOND });
+  const third = secondHost(w, { destination: DESTINATION, loadCommand: 'false' });
+  // Fault injection against suite-slot.sh --status, including a complete line before failure.
+  writeFileSync(slotScript(first), '#!/bin/sh\necho "holder=0 waiters=0 load=0"\nexit 1\n');
+  chmodSync(slotScript(second), 0o644);
+  pick(w, first, [SECOND], null, [SECOND]);
+  rmSync(slotScript(second));
+  const good = 'fixture-user@ready.fixture.invalid';
+  secondHost(w, { destination: good });
+  const { messages: [failed, missing] } = pick(w, first, [FIRST, SECOND, good], good, [FIRST, SECOND]);
+  assert.notEqual(failed, missing, 'without host names the messages must distinguish exit 1 from a missing script');
+  pick(w, first, [DESTINATION, good], good, [DESTINATION]);
+  third.unreachable();
+  pick(w, first, [DESTINATION, good], good, [DESTINATION]);
+  first.unreachable();
+  pick(w, first, [FIRST, DESTINATION], null, [FIRST, DESTINATION]);
+});
+
+// Host reason: wiring; the slot's stdout over ssh depends on no decision Rigger makes.
+test('mini.sh pick rejects malformed or extra status lines and reports every unusable answer', () => {
+  const w = world('coord-mini-parse-');
+  const first = secondHost(w, { destination: FIRST });
+  const second = secondHost(w, { destination: SECOND });
+  secondHost(w, { destination: DESTINATION });
+  // Let printf emit the damaged bytes on stdout, including NULs a shell variable cannot hold.
+  const corrupt = (host, line) => writeFileSync(slotScript(host),
+    `#!/bin/sh\nprintf '%b\\n' '${line}'\n`);
+  for (const [left, right] of [
+    ['holder=0 waiters=0 load=0.1.2', 'holder=0 waiters=0 load=0\n'],
+    ['holder=0 waiters=0 load=0\\000.1', 'hol\\000der=0 waiters=0 load=1'],
+  ]) {
+    corrupt(first, left);
+    corrupt(second, right);
+    pick(w, first, [FIRST, DESTINATION], DESTINATION, [FIRST]);
+    pick(w, first, [SECOND, DESTINATION], DESTINATION, [SECOND]);
+    pick(w, first, [FIRST, SECOND], null, [FIRST, SECOND]);
+  }
+});
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh pick refuses arguments, --host and invalid host lists before ssh', () => {
+  const { host, mini } = miniSetup('coord-mini-pick-refuse-');
+  for (const args of [['--host', FIRST, 'pick'], ['pick', 'anything'], ['pick', '--host', FIRST]]) {
+    assertRefused(host, mini(args, {}, { destination: FIRST }), null, args.join(' '));
+  }
+  for (const value of [undefined, '', '   ', `${FIRST}\t${SECOND}`, `${FIRST} -bad`]) {
+    assertRefused(host, mini(['pick'], {}, { destination: value }), VARIABLE, JSON.stringify(value));
+  }
+  for (const args of [[], ['typo'], ['--host', DESTINATION], ['--host', DESTINATION, 'typo']]) {
+    assertRefused(host, mini(args), null, args.join(' '));
+  }
+});
+
 /** Calls mini.sh with `listed` as the variable's value and expects ssh to reach `destination`. */
 const listedCall = (mini, args, listed, destination) => mini(args, { [VARIABLE]: listed }, { destination });
 
@@ -2096,3 +2223,341 @@ exec /bin/mkdir "$@"
     assert.deepEqual(recorded(), [...expected, ['competing'], last]);
   });
 }
+
+const REMOTE = launcher('codex-remote.sh');
+const SESSION = '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+
+/**
+ * A world whose variable lists `FIRST` and `SECOND`, each a host holding the launcher stand-ins, and
+ * a `remote` that runs codex-remote.sh in it. `launched` is the one launch on `host`, once it has ended.
+ */
+function remoteSetup(prefix, { first: firstOptions, second: secondOptions } = {}) {
+  const w = world(prefix);
+  const first = launcherHost(w, { destination: FIRST, ...firstOptions });
+  const second = launcherHost(w, { destination: SECOND, ...secondOptions });
+  const remote = (args, env = {}, options = {}) => run(w, REMOTE, args, { env: { [VARIABLE]: `${FIRST} ${SECOND}`, ...env }, ...options });
+  const launched = async (host, { pid }) => {
+    assert.ok(await gone(pid), 'the stand-in has ended');
+    const launches = host.launches();
+    assert.deepEqual(launches.map((launch) => launch.pid), [pid], 'the one launch on that host is the pid printed');
+    return launches[0];
+  };
+  return { w, first, second, remote, launched };
+}
+
+/** The four values codex-remote.sh prints, asserting stdout is exactly those lines and the exit 0. */
+function startReport(result) {
+  assert.equal(result.status, 0, result.stderr);
+  const lines = /^host=(.*)\npid=([1-9][0-9]*)\nlog=(.*)\njsonl=(.*)\n$/.exec(result.stdout);
+  assert.ok(lines, `the four lines: ${result.stdout}`);
+  return { host: lines[1], pid: Number(lines[2]), log: lines[3], jsonl: lines[4] };
+}
+
+/** A path the host printed, with `~` as its home. */
+const onHost = (host, path) => path.replace(/^~(?=\/)/, host.home);
+
+/** Asserts a call failed with `status`, one non-empty stderr line and no stdout. */
+function assertFailed(result, status, label) {
+  assert.equal(result.status, status, `${label}: ${result.stderr}`);
+  assert.match(result.stderr, /^[^\n]*\S[^\n]*\n$/, `${label}: one non-empty line on stderr`);
+  assert.equal(result.stdout, '', `${label}: nothing on stdout`);
+}
+
+// Host reason: wiring; the launcher ssh starts on a second host depends on no decision Rigger makes.
+test('codex-remote.sh judge starts codex-judge.sh with its arguments in the chosen host\'s fast-forwarded checkout, and prints where', async () => {
+  const { first, second, remote, launched } = remoteSetup('coord-remote-judge-');
+  assert.notEqual(headOf(second.repo), second.head, 'the checkout starts behind origin/main');
+  const printed = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1']));
+  const launch = await launched(second, printed);
+  assert.deepEqual(second.sshCalls().map(([destination]) => destination), [SECOND]);
+  assert.deepEqual([launch.name, launch.args, launch.cwd], ['codex-judge.sh', ['12', '7', '1'], second.repo]);
+  assert.equal(launch.head, second.head, 'HEAD was origin/main when the launcher started');
+  assert.equal(printed.host, SECOND);
+  const logs = join(second.home, 'GitHub', 'rigger-worktrees', 'coordinator-logs');
+  assert.equal(onHost(second, printed.log), join(logs, 'remote-judge-12-codex-r1.out'));
+  assert.equal(onHost(second, printed.jsonl), join(logs, 'judge-12-codex-r1.jsonl'));
+  const output = readFileSync(onHost(second, printed.log), 'utf8');
+  for (const stream of ['output', 'error']) assert.ok(output.includes(`launcher stand-in: ${stream}\n`), output);
+  assert.deepEqual(first.launches(), []);
+});
+
+// Host reason: wiring; the launcher ssh starts on a second host depends on no decision Rigger makes.
+test('codex-remote.sh maker starts codex-maker.sh with its card and branch on the first host', async () => {
+  const { first, second, remote, launched } = remoteSetup('coord-remote-maker-');
+  const printed = startReport(remote(['--host', FIRST, 'maker', '7', 'rigger-7']));
+  const launch = await launched(first, printed);
+  assert.deepEqual([launch.name, launch.args], ['codex-maker.sh', ['7', 'rigger-7']]);
+  assert.match(printed.log, /\/remote-codex-7\.out$/);
+  assert.match(printed.jsonl, /\/codex-7\.jsonl$/);
+  assert.deepEqual(second.launches(), []);
+});
+
+// Host reason: wiring; the bytes ssh carries to a second host depend on no decision Rigger makes.
+test('codex-remote.sh resume hands codex-resume.sh a file on the host holding the message file\'s exact bytes', async () => {
+  const { w, second, remote, launched } = remoteSetup('coord-remote-resume-');
+  const file = join(w.base, 'a message.md');
+  const every = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+  const message = Buffer.concat([Buffer.from('It\'s "caf\u00e9"\n$HOME `id` \\n\nend\n__END__\r\n'), every, Buffer.from('\n\n')]);
+  writeFileSync(file, message);
+  const printed = startReport(remote(['--host', SECOND, 'resume', '7', SESSION, file]));
+  const launch = await launched(second, printed);
+  assert.equal(launch.name, 'codex-resume.sh');
+  assert.deepEqual(launch.args.slice(0, 2), ['7', SESSION]);
+  assert.equal(launch.args.length, 3);
+  assert.ok(launch.args[2].startsWith(`${second.home}/`), launch.args[2]);
+  assert.ok(launch.message.equals(message), 'the same bytes');
+});
+
+/** A value for each variable codex-remote.sh passes, awkward in each way a shell or a line could spoil. */
+const PASSED = {
+  JUDGE_ROLE: 'architect', JUDGE_NOTE: ' two  words, \'single\' "double"\nline 2 \\n $HOME `id` caf\u00e9\n\n', JUDGE_BRIEF: '55512345',
+  NO_SUITE: '', NO_POST: '1', MAKER_NOTE: 'a marmalade note',
+};
+
+// Host reason: wiring; ssh's recorded arguments depend on no decision Rigger makes.
+test('codex-remote.sh sends every ssh call the same command, whatever the action, arguments, variables and message', async () => {
+  const { w, first, second, remote } = remoteSetup('coord-remote-argv-');
+  const file = join(w.base, 'message.md');
+  writeFileSync(file, 'tangerine\n');
+  const secrets = ['987654', '876543', '765432', SESSION, 'tangerine', 'message.md', ...Object.values(PASSED).filter((value) => value.length > 1)];
+  const env = { ...PASSED, NO_POST: 'quince', NO_SUITE: 'medlar' };
+  const calls = [
+    ['--host', SECOND, 'maker', '987654', 'rigger-987654'], ['--host', SECOND, 'judge', '876543', '987654', '765432'],
+    ['--host', SECOND, 'resume', '987654', SESSION, file], ['--host', 'auto', 'judge', '876543', '987654', '765433'],
+  ];
+  occupy(first, true, 0);
+  for (const args of calls) assert.ok(await gone(startReport(remote(args, env)).pid));
+  const sent = second.sshCalls();
+  for (const argv of sent) {
+    for (const secret of [...secrets, 'quince', 'medlar']) assert.ok(!argv.join(' ').includes(secret), `${JSON.stringify(argv)} holds ${JSON.stringify(secret)}`);
+    for (const action of ['maker', 'judge', 'resume']) assert.ok(!argv.join(' ').includes(action), `${JSON.stringify(argv)} holds ${action}`);
+  }
+  // The auto call's two probes come between the third start and the last.
+  assert.deepEqual(sent.map(([destination]) => destination), [SECOND, SECOND, SECOND, FIRST, SECOND, SECOND]);
+  assert.deepEqual([sent[1], sent[2], sent[5]], [sent[0], sent[0], sent[0]]);
+});
+
+// Host reason: wiring; the suite slot read over ssh depends on no decision Rigger makes.
+test('codex-remote.sh --host auto starts the launcher on the host mini.sh pick prints', async () => {
+  const { first, second, remote, launched } = remoteSetup('coord-remote-auto-');
+  occupy(first, true, 1);
+  const printed = startReport(remote(['--host', 'auto', 'judge', '12', '7', '1']));
+  assert.equal(printed.host, SECOND);
+  assert.equal((await launched(second, printed)).name, 'codex-judge.sh');
+  assert.deepEqual(first.launches(), []);
+});
+
+// Host reason: wiring; ssh's exit 255 depends on no decision Rigger makes.
+test('codex-remote.sh --host auto passes on pick\'s line naming an unreachable host, and exits 3 where no host answers', async () => {
+  const { first, second, remote, launched } = remoteSetup('coord-remote-auto-down-');
+  first.unreachable();
+  const result = remote(['--host', 'auto', 'judge', '12', '7', '1']);
+  const printed = startReport(result);
+  assert.equal(printed.host, SECOND);
+  assert.ok(result.stderr.split('\n').some((line) => line.includes(FIRST)), result.stderr);
+  await launched(second, printed);
+  second.unreachable();
+  const none = remote(['--host', 'auto', 'judge', '12', '7', '2']);
+  assert.equal(none.status, 3, none.stderr);
+  assert.equal(none.stdout, '');
+  assert.equal(second.launches().length + first.launches().length, 1, 'no second launch');
+});
+
+// Host reason: wiring; the environment a launcher gets over ssh depends on no decision Rigger makes.
+test('codex-remote.sh passes the launcher each listed variable\'s exact value and no other variable', async () => {
+  const { second, remote, launched } = remoteSetup('coord-remote-env-');
+  const others = { RIGGER_WORKTREE_ROOT: '/caller/root', CODEX_LOG_DIR: '/caller/logs', RIGGER_REPO_URL: '/caller/repo', KUMQUAT: 'caller' };
+  const printed = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1'], { ...PASSED, ...others }));
+  const { env } = await launched(second, printed);
+  assert.deepEqual(Object.fromEntries(Object.keys(PASSED).map((name) => [name, env[name]])), PASSED);
+  for (const name of Object.keys(others)) assert.equal(env[name], undefined, name);
+  assert.match(printed.log, /\/remote-judge-12-codex-architect-r1\.out$/);
+  assert.match(printed.jsonl, /\/judge-12-codex-architect-r1\.jsonl$/);
+});
+
+// Host reason: wiring; the environment a launcher gets over ssh depends on no decision Rigger makes.
+test('codex-remote.sh leaves a listed variable the caller has not set unset, and the host\'s own log directory in force', async () => {
+  const { second, remote, launched } = remoteSetup('coord-remote-unset-');
+  const logs = join(second.home, 'other-logs');
+  second.variables({ JUDGE_NOTE: 'the host\'s', CODEX_LOG_DIR: logs });
+  const printed = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1']));
+  const { env } = await launched(second, printed);
+  for (const name of Object.keys(PASSED)) assert.ok(!Object.hasOwn(env, name), `${name} is unset`);
+  assert.equal(env.CODEX_LOG_DIR, logs);
+  assert.equal(onHost(second, printed.jsonl), join(logs, 'judge-12-codex-r1.jsonl'));
+});
+
+/** The checkout with the launchers in it, so only the check under test keeps one from starting. */
+const caughtUp = (host) => { gitIn(host.repo, 'pull', '-q', '--ff-only'); assert.equal(headOf(host.repo), host.head); };
+
+/** Each state in which the host starts nothing: how it is made, and the words any of which names it. */
+const BLOCKED_STARTS = {
+  'whose HEAD is detached': [({ repo }) => gitIn(repo, 'checkout', '-q', '--detach'), /detached|branch/i],
+  'on another branch': [({ repo }) => gitIn(repo, 'checkout', '-q', '-b', 'plum-branch'), /branch|\bmain\b/i],
+  'with a changed tracked file': [({ repo }) => writeFileSync(join(repo, 'README'), 'mine\n'), /README|chang|modif|clean/i],
+  'with a staged tracked file': [({ repo }) => { writeFileSync(join(repo, 'README'), 'mine\n'); gitIn(repo, 'add', 'README'); }, /README|chang|modif|clean/i],
+  'whose main is ahead of origin/main': [({ repo }) => ownCommit(repo), /\bmain\b|ahead|commit/i],
+  'whose main has diverged from origin/main': [({ repo }) => { gitIn(repo, 'reset', '-q', '--soft', 'HEAD^'); ownCommit(repo); }, /\bmain\b|diverge|fast-forward/i],
+  'whose fetch fails': [({ origin }) => renameSync(origin, `${origin}.away`), /fetch|origin/i],
+  'whose launcher cannot be executed': [({ repo }) => {
+    gitIn(repo, 'config', 'core.fileMode', 'false');
+    chmodSync(join(repo, 'tools', 'coordinator', 'codex-judge.sh'), 0o644);
+  }, /codex-judge\.sh|launch|start|exec/i],
+  'whose log cannot be opened': [({ home }) => mkdirSync(join(home, 'GitHub', 'rigger-worktrees', 'coordinator-logs', 'remote-judge-12-codex-r1.out'), { recursive: true }), /\blog\b|output|\.out\b/i],
+};
+for (const [state, [make, named]] of Object.entries(BLOCKED_STARTS)) {
+  // Host reason: wiring; the real git and exec on a second host depend on no decision Rigger makes.
+  test(`codex-remote.sh exits 1 naming the cause and starts nothing for a host ${state}`, () => {
+    const { second, remote } = remoteSetup('coord-remote-blocked-');
+    caughtUp(second);
+    make(second);
+    const head = headOf(second.repo);
+    const result = remote(['--host', SECOND, 'judge', '12', '7', '1']);
+    assertFailed(result, 1, state);
+    assert.match(result.stderr, named);
+    assert.equal(headOf(second.repo), head, 'HEAD is where it was');
+    assert.ok(!existsSync(join(second.home, 'launches')), 'no launcher ran');
+  });
+}
+
+// Host reason: OS behaviour; SIGHUP to a remote process group depends on no decision Rigger makes.
+test('codex-remote.sh starts a launcher that outlives a SIGHUP to ssh\'s remote process group', async (t) => {
+  const { second, remote } = remoteSetup('coord-remote-hup-', { second: { held: true } });
+  t.after(second.release);
+  second.hangup();
+  const { pid } = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1']));
+  await until(() => second.launches().length === 1 || !alive(pid), t);
+  assert.ok(alive(pid), 'the launcher is alive after the call returned');
+  const [launch] = second.launches();
+  assert.equal(launch.pid, pid);
+  assert.ok(!launch.ended(), 'it is still running, unreleased');
+  second.release();
+  assert.ok(await gone(pid), 'the launcher ended once released');
+  assert.ok(launch.ended(), 'it ended by itself, not by the signal');
+});
+
+/**
+ * An environment in which codex-remote.sh and what it runs in bash can write no byte to a file, as on a
+ * full disk, from the moment ssh has returned, or from the start where `whole` is set. bash reads
+ * `BASH_ENV` before a script. The limit is `ulimit -f 0`, whose signal is ignored so that a write
+ * fails as one to a full disk does. ssh itself, which stands for another machine, is never limited.
+ * `confirm()` asserts a write was refused.
+ */
+function withoutStorage(w, { whole = false } = {}) {
+  const [file, probe] = ['no-storage.sh', 'no-storage-probe'].map((name) => join(w.base, name));
+  const calls = join(w.bin, 'ssh-calls');
+  rmSync(calls, { force: true });
+  rmSync(probe, { force: true });
+  const limit = `trap - DEBUG; trap '' XFSZ; ulimit -S -f 0; /bin/echo x 2>/dev/null > '${probe}'`;
+  // The DEBUG trap runs in the script's own shell, which waits for ssh, so it first sees the call after it.
+  writeFileSync(file, whole
+    ? `${limit}\nssh() { ulimit -S -f unlimited; command ssh "$@"; }\n`
+    : `limit() { ${limit}; }\ntrap '[ ! -e "${calls}" ] || limit' DEBUG\n`);
+  return { env: { BASH_ENV: file }, confirm: () => assert.equal(readFileSync(probe, 'utf8'), '', 'a write was refused') };
+}
+
+// Host reason: wiring; ssh's exit status and a closed pipe depend on no decision Rigger makes.
+test('codex-remote.sh exits 0 for a started launcher though the connection then drops, its stdout or stderr is closed or no file can be written', async (t) => {
+  const { w, first, second, remote, launched } = remoteSetup('coord-remote-late-');
+  second.drops();
+  assert.equal(startReport(remote(['--host', SECOND, 'judge', '12', '7', '1'])).host, SECOND);
+  const unwritableAfter = withoutStorage(w);
+  const after = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1'], unwritableAfter.env));
+  unwritableAfter.confirm();
+  assert.ok(await gone(after.pid));
+  assert.ok(second.launches().some(({ pid }) => pid === after.pid), 'the reported launcher ran');
+  // The dropped connection rules the second host out of pick, so auto starts this one on the first.
+  const unwritable = withoutStorage(w, { whole: true });
+  const throughout = startReport(remote(['--host', 'auto', 'judge', '12', '7', '1'], unwritable.env));
+  unwritable.confirm();
+  assert.equal(throughout.host, FIRST);
+  assert.equal((await launched(first, throughout)).name, 'codex-judge.sh');
+  let launches = 2;
+  for (const closed of ['>&-', '2>&-', '>&- 2>&-', '> >(exec true)']) {
+    const result = run(w, '/bin/bash', ['-c', `"$0" --host "$1" judge 12 7 2 ${closed}`, REMOTE, SECOND], { env: { [VARIABLE]: SECOND } });
+    assert.equal(result.status, 0, `${closed}: ${result.stderr}`);
+    launches += 1;
+    await until(() => second.launches().length === launches && second.launches().every((launch) => launch.ended()), t);
+    if (closed === '>&-') assert.match(result.stderr, /^[^\n]+\n$/, 'one stderr line holds the report');
+    if (closed === '>&-') assert.ok(second.launches().some(({ pid }) => new RegExp(`\\b${pid}\\b`).test(result.stderr)), `names the pid: ${result.stderr}`);
+  }
+});
+
+// Host reason: wiring; ssh's exit 255 depends on no decision Rigger makes.
+test('codex-remote.sh exits 3 with one line naming the host where ssh exits 255', () => {
+  const { second, remote } = remoteSetup('coord-remote-unreachable-');
+  second.unreachable();
+  const result = remote(['--host', SECOND, 'judge', '12', '7', '1']);
+  assertFailed(result, 3, 'unreachable');
+  assert.ok(result.stderr.includes(SECOND), result.stderr);
+});
+
+// Host reason: wiring; a connection lost under ssh depends on no decision Rigger makes.
+test('codex-remote.sh exits 3 with one line naming the host where the connection ends while the launcher is starting', async (t) => {
+  const { second, remote } = remoteSetup('coord-remote-midstart-');
+  second.cuts();
+  const result = remote(['--host', SECOND, 'judge', '12', '7', '1']);
+  assertFailed(result, 3, 'cut off');
+  assert.ok(result.stderr.includes(SECOND), result.stderr);
+  await until(() => second.launches().length === 1 && second.launches()[0].ended(), t);
+});
+
+// Host reason: wiring; ssh's exit 255 depends on no decision Rigger makes.
+test('codex-remote.sh exits 1 naming the cause where a check failed on the host and the connection then drops', () => {
+  const { w, second, remote } = remoteSetup('coord-remote-failed-drop-');
+  caughtUp(second);
+  gitIn(second.repo, 'checkout', '-q', '-b', 'plum-branch');
+  second.drops();
+  const result = remote(['--host', SECOND, 'judge', '12', '7', '1']);
+  assertFailed(result, 1, 'failed, then dropped');
+  assert.match(result.stderr, /branch|\bmain\b/i);
+  const unwritable = withoutStorage(w);
+  const full = remote(['--host', SECOND, 'judge', '12', '7', '1'], unwritable.env);
+  unwritable.confirm();
+  assertFailed(full, 1, 'failed, then dropped, with no local storage');
+  assert.match(full.stderr, /branch|\bmain\b/i);
+  assert.deepEqual(second.launches(), []);
+});
+
+const SOME_FILE = 'message.md';
+/** Each call codex-remote.sh refuses, with what the variable lists where it is not both hosts. */
+const REFUSED_CALLS = {
+  '--host missing': [['judge', '12', '7', '1']],
+  '--host missing with one host listed': [['judge', '12', '7', '1'], SECOND],
+  '--host with an unlisted value': [['--host', DESTINATION, 'judge', '12', '7', '1']],
+  '--host with no value': [['--host']],
+  'an invalid host list': [['--host', SECOND, 'judge', '12', '7', '1'], `${SECOND} -bad`],
+  'no action': [['--host', SECOND]],
+  'an unknown action': [['--host', SECOND, 'retry', '7', 'rigger-7']],
+  'judge with two arguments': [['--host', SECOND, 'judge', '12', '7']],
+  'judge with four arguments': [['--host', SECOND, 'judge', '12', '7', '1', '1']],
+  'maker with another card\'s branch': [['--host', SECOND, 'maker', '7', 'rigger-8']],
+  ...Object.fromEntries(['012', '-1', '1a'].flatMap((bad) => [
+    [`a judge's PR of ${bad}`, [['--host', SECOND, 'judge', bad, '7', '1']]],
+    [`a judge's card of ${bad}`, [['--host', SECOND, 'judge', '12', bad, '1']]],
+    [`a judge's round of ${bad}`, [['--host', SECOND, 'judge', '12', '7', bad]]],
+    [`a maker's card of ${bad}`, [['--host', SECOND, 'maker', bad, `rigger-${bad}`]]],
+    [`a resume's card of ${bad}`, [['--host', SECOND, 'resume', bad, SESSION, SOME_FILE]]],
+  ])),
+  'a session id holding /': [['--host', SECOND, 'resume', '7', 'a/b', SOME_FILE]],
+  'a session id holding a space': [['--host', SECOND, 'resume', '7', 'a b', SOME_FILE]],
+  'a message file that does not exist': [['--host', SECOND, 'resume', '7', SESSION, 'absent.md']],
+  'a judge role that is no file name': [['--host', SECOND, 'judge', '12', '7', '1'], undefined, { JUDGE_ROLE: 'a/b\nc' }],
+};
+for (const [call, [args, listed = `${FIRST} ${SECOND}`, env = {}]] of Object.entries(REFUSED_CALLS)) {
+  // Host reason: wiring; codex-remote.sh's refusals before ssh depend on no decision Rigger makes.
+  test(`codex-remote.sh refuses ${call} before any ssh call`, () => {
+    const w = world('coord-remote-refuse-');
+    const host = secondHost(w);
+    writeFileSync(join(w.base, SOME_FILE), 'go on\n');
+    assertRefused(host, run(w, REMOTE, args, { env: { [VARIABLE]: listed, ...env } }), null, call);
+  });
+}
+
+// Host reason: wiring; codex-remote.sh's refusals before ssh depend on no decision Rigger makes.
+test('codex-remote.sh refuses to resume on an automatically chosen host, naming resume', () => {
+  const w = world('coord-remote-resume-auto-');
+  const host = secondHost(w);
+  writeFileSync(join(w.base, SOME_FILE), 'go on\n');
+  assertRefused(host, run(w, REMOTE, ['--host', 'auto', 'resume', '7', SESSION, SOME_FILE], { env: { [VARIABLE]: `${FIRST} ${SECOND}` } }), 'resume', 'resume with auto');
+});

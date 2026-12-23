@@ -65,16 +65,31 @@ const rulePage = (page) => `rules/branches/main?per_page=100&page=${page}`;
 const policyPage = (page) => `actions/policies?per_page=100&page=${page}`;
 
 // Table R. Breaks caught: an inactive ruleset left out, a field the forge answered dropped, or a
-// ruleset's rules not read from its detail.
-test('Table R: the rulesets read answers each of the repository\'s own rulesets, active or not, with its id, name, enforcement and rules', async () => {
-  const { reads, sent } = forge({ rulesets: [ruleset(21), ruleset(22, 'disabled'), ruleset(23, 'evaluate')] });
+// ruleset's rules or branch conditions not read from its detail.
+test('Table R: the rulesets read answers each of the repository\'s own rulesets, active or not, with its id, name, enforcement, branch conditions and rules', async () => {
+  const scoped = { ...ruleset(24), conditions: { ref_name: { exclude: ['refs/heads/old'], include: ['~DEFAULT_BRANCH', 'refs/heads/release'] } } };
+  const { conditions, ...unscoped } = ruleset(25);
+  const { reads, sent } = forge({ rulesets: [ruleset(21), ruleset(22, 'disabled'), ruleset(23, 'evaluate'), scoped, unscoped] });
   const rules = [{ type: 'deletion', parameters: null }, { type: 'required_status_checks', parameters: RULES[1].parameters }];
+  const branches = { include: ['~DEFAULT_BRANCH'], exclude: [] };
   assert.deepEqual(await reads.readRulesets(), [
-    { id: 21, name: 'ruleset 21', enforcement: 'active', rules },
-    { id: 22, name: 'ruleset 22', enforcement: 'disabled', rules },
-    { id: 23, name: 'ruleset 23', enforcement: 'evaluate', rules },
+    { id: 21, name: 'ruleset 21', enforcement: 'active', branches, rules },
+    { id: 22, name: 'ruleset 22', enforcement: 'disabled', branches, rules },
+    { id: 23, name: 'ruleset 23', enforcement: 'evaluate', branches, rules },
+    { id: 24, name: 'ruleset 24', enforcement: 'active', branches: { include: ['~DEFAULT_BRANCH', 'refs/heads/release'], exclude: ['refs/heads/old'] }, rules },
+    { id: 25, name: 'ruleset 25', enforcement: 'active', branches: null, rules },
   ]);
-  assert.deepEqual(sent.map((args) => args[1]), [rulesetPage(1), 'rulesets/21', 'rulesets/22', 'rulesets/23'].map((path) => `repos/${BOARD.repo}/${path}`));
+  assert.deepEqual(sent.map((args) => args[1]), [rulesetPage(1), 'rulesets/21', 'rulesets/22', 'rulesets/23', 'rulesets/24', 'rulesets/25'].map((path) => `repos/${BOARD.repo}/${path}`));
+});
+
+// Breaks caught: the list read sending a detail request, or one refused detail failing another's.
+test('Table R: the rulesets\' list read answers each of the repository\'s own rulesets\' id, and one ruleset\'s detail read answers that ruleset, or that ruleset\'s read refused alone', async () => {
+  const { reads, sent } = forge({ rulesets: [ruleset(21), ruleset(22, 'disabled'), ruleset(23)], rulesetFailures: { 22: refusal(403, 'Forbidden') } });
+  assert.deepEqual(await reads.readRulesetList(), [21, 22, 23]);
+  assert.deepEqual(sent.map((args) => args[1]), [`repos/${BOARD.repo}/${rulesetPage(1)}`]);
+  const details = [];
+  for (const id of [21, 22, 23]) details.push(await reads.readRuleset(id).then(({ id: held, enforcement }) => [held, enforcement], (error) => error.message));
+  assert.deepEqual(details, [[21, 'active'], 'readRuleset on board 6 failed: reading the ruleset 22 in acme/widgets, gh: Forbidden (HTTP 403)', [23, 'active']]);
 });
 
 // Breaks caught: two rules for one context merged into one, a rule's source dropped, classic
@@ -142,13 +157,28 @@ test('readEventPolicies answers doctor as at the merge base, on a list with no r
   assert.deepEqual(await lenient.reads.readEventPolicies().catch((error) => error.message), [{ id: 1, name: 'policy 1', enforcement: 'active', workflowPath: { include: ['.github/workflows/rigger-gate.yml'], exclude: [] }, events: [] }]);
 });
 
+// Breaks caught: a refused protection request discarding the ruleset rules answered, or the reverse.
+test('Table R: the ruleset-rules read and the classic protection read each answer their own request, each refused alone', async () => {
+  const rules = { main: [branchRule(21, [{ context: 'rigger/gate', integration_id: 1001 }])] };
+  const noProtection = forge({ rules }, { 'branches/main/protection': failed(403, 'Forbidden') });
+  assert.deepEqual(await noProtection.reads.readRulesetRules('main'), [{ source: 'ruleset', ruleset: 21, sourceType: 'Repository', checks: [{ context: 'rigger/gate', integrationId: 1001 }] }]);
+  await assert.rejects(noProtection.reads.readProtection('main'), /^Error: readProtection on board 6 failed: reading the classic protection of branch main in acme\/widgets, gh: Forbidden \(HTTP 403\)$/);
+  const noRules = forge({ rules, ruleFailures: { main: refusal(403, 'Forbidden') }, protections: { main: protection([{ context: 'ci', app_id: 1 }]) } });
+  await assert.rejects(noRules.reads.readRulesetRules('main'), /^Error: readRulesetRules on board 6 failed: reading the ruleset rules for branch main in acme\/widgets, gh: Forbidden \(HTTP 403\)$/);
+  assert.deepEqual(await noRules.reads.readProtection('main'), [{ source: 'protection', checks: [{ context: 'ci', integrationId: 1 }] }]);
+});
+
 /**
  * Each read Table R names, called, with its first request's path and what its refusal names, and
  * for a request the fake gh refuses, the seed that has it refuse with `body`.
  */
 const READS = {
   readRulesets: { call: (reads) => reads.readRulesets(), first: rulesetPage(1), names: 'readRulesets on board 6 failed: reading the rulesets in acme/widgets, ' },
+  readRulesetList: { call: (reads) => reads.readRulesetList(), first: rulesetPage(1), names: 'readRulesetList on board 6 failed: reading the rulesets in acme/widgets, ' },
+  readRuleset: { call: (reads) => reads.readRuleset(21), first: 'rulesets/21', names: 'readRuleset on board 6 failed: reading the ruleset 21 in acme/widgets, ', refused: (body) => ({ rulesets: [ruleset(21)], rulesetFailures: { 21: body } }) },
   readBranchRules: { call: (reads) => reads.readBranchRules('main'), first: rulePage(1), names: 'readBranchRules on board 6 failed: reading the rules for branch main in acme/widgets, ', refused: (body) => ({ ruleFailures: { main: body } }) },
+  readRulesetRules: { call: (reads) => reads.readRulesetRules('main'), first: rulePage(1), names: 'readRulesetRules on board 6 failed: reading the ruleset rules for branch main in acme/widgets, ', refused: (body) => ({ ruleFailures: { main: body } }) },
+  readProtection: { call: (reads) => reads.readProtection('main'), first: 'branches/main/protection', names: 'readProtection on board 6 failed: reading the classic protection of branch main in acme/widgets, ' },
   readEventPolicyList: { call: (reads) => reads.readEventPolicyList(), first: policyPage(1), names: 'readEventPolicyList on board 6 failed: reading the Actions event policies in acme/widgets, ' },
   readEventPolicy: { call: (reads) => reads.readEventPolicy(12504), first: 'actions/policies/12504', names: 'readEventPolicy on board 6 failed: reading the Actions event policy 12504 in acme/widgets, ', refused: (body) => ({ policyFailures: { 12504: body } }) },
 };
@@ -195,6 +225,7 @@ test('Table M: each read refuses each malformed answer its row names, naming the
     ['readRulesets', 'a listed ruleset\'s id is not a positive integer', rulesets({ ...ruleset(21), id: '21' }), {}, rulesetPage(1), /a ruleset with no id$/],
     ['readRulesets', 'a ruleset lacks id', rulesets(ruleset(21)), { 'rulesets/21': ok(without(ruleset(21), 'id')) }, 'rulesets/21', /ruleset 21, gh answered no id$/],
     ...[['name', 'name'], ['enforcement', 'enforcement'], ['rules', 'list of rules']].map(([field, named]) => ['readRulesets', `a ruleset lacks ${field}`, rulesets(without(ruleset(21), field)), {}, 'rulesets/21', new RegExp(`ruleset 21, gh answered no ${named}$`)]),
+    ['readRulesets', 'a ruleset\'s branch conditions are not lists of patterns', rulesets({ ...ruleset(21), conditions: { ref_name: { include: '~DEFAULT_BRANCH', exclude: [] } } }), {}, 'rulesets/21', /ruleset 21, gh answered a ref_name that is not lists of patterns$/],
     ['readRulesets', 'a ruleset\'s rules are not a list', rulesets({ ...ruleset(21), rules: {} }), {}, 'rulesets/21', /ruleset 21, gh answered no list of rules$/],
     ['readRulesets', 'a ruleset\'s rule lacks a string type', rulesets({ ...ruleset(21), rules: [{ type: 7 }] }), {}, 'rulesets/21', /ruleset 21, gh answered a rule with no type$/],
     ['readRulesets', 'an active ruleset\'s required check lacks a string context', rulesets(contextless('active')), {}, 'rulesets/21', /ruleset 21, gh answered a required check with no context$/],
