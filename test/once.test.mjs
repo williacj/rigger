@@ -1775,8 +1775,9 @@ test('once prints each closer in the words it printed at #944\'s head, and those
     `rigger once: admission is closed by hold: environment hold; time ${TIME}`,
     `rigger once: admission is closed by owner: owner pause; time ${TIME}`,
   ], ran.out);
-  assert.equal(lines.length, 3, ran.out);
-  assert.match(lines[2], /^ {2}refuse {2}#11 {2}missing acceptance/, ran.out);
+  assert.equal(lines.length, 4, ran.out);
+  assert.equal(lines[2], 'rigger once: the board holds work: 1 card waits on the owner, 1 card refused', ran.out);
+  assert.match(lines[3], /^ {2}refuse {2}#11 {2}missing acceptance/, ran.out);
 
   const sources = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory()
     ? sources(join(dir, entry.name)) : entry.name.endsWith('.mjs') ? [join(dir, entry.name)] : []));

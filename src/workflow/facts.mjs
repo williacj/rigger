@@ -115,11 +115,11 @@ export function factsCall({ config, reads, decide, answers }) {
     }
     /** `card` with what L2 read of the owner's answers to it beside it, where it read any, and its hand labels, as `handed` says. */
     const answering = (card) => ({ ...handed(card), ...(answered.has(card.number) ? { answered: answered.get(card.number) } : {}) });
-    // A card whose return its pull request already holds has its issue's comments read, so L2
-    // says the return there where the issue holds none (`R-LOOP-45`).
+    // A card whose acceptance a judge returned has its issue's comments read, so L2 says the
+    // return there once, whatever its pull request holds (`R-LOOP-45`).
     for (const card of offered) {
       const facts = held.get(card.number);
-      if (facts.comments === undefined || codeOf({ ...answering(card), forge: facts }, config) !== 'coverage-returned') continue;
+      if (facts.comments === undefined || !RETURNS.includes(codeOf({ ...answering(card), forge: facts }, config))) continue;
       [facts.issueComments] = await Promise.allSettled([(async () => reads.readIssueComments(card.number))()]);
     }
     return Object.assign((card, ...rest) => decide(held.has(card.number) ? { ...answering(card), forge: held.get(card.number) } : card, ...rest), { answering });
@@ -152,6 +152,9 @@ function answerReading(card, config) {
   const refused = action.action === 'refuse' && String(action.reason).includes(LINE_HELD(card.forge.line));
   return makerAction(action) || action.action === 'escalate' || refused ? 'other' : undefined;
 }
+
+/** The codes of L2's answers for a card whose acceptance a judge returned, said or not. */
+const RETURNS = ['coverage-insufficient', 'coverage-returned'];
 
 /**
  * The code of L2's own next action for `card`, a card with its forge facts, under `config`,

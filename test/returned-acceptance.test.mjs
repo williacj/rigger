@@ -89,33 +89,41 @@ test('given the owner rules coverage insufficient for a card in the owner\'s col
 
 // proves R-LOOP-45
 test('given the return is already said on the card\'s issue and pull request, once at the same head and acceptance posts no second comment on either', async (t) => {
-  const world = returnedWorld(t, { comments: [uncovered('reviewer', HEAD)] });
-  assert.equal((await world.start()).code, 0);
-  const first = said(world);
-  assert.equal(first.issue.length, 1, 'the first once said the return on the issue, so the test proves nothing otherwise');
+  for (const column of ['Review', 'Owner']) {
+    await t.test(column, async (t) => {
+      const world = returnedWorld(t, { column, comments: [uncovered('reviewer', HEAD)] });
+      assert.equal((await world.start()).code, 0);
+      const first = said(world);
+      assert.equal(first.issue.length, 1, 'the first once said the return on the issue, so the test proves nothing otherwise');
 
-  const again = await world.start();
+      const again = await world.start();
 
-  assert.equal(again.code, 0, again.text);
-  assert.deepEqual(said(world), first);
+      assert.equal(again.code, 0, again.text);
+      assert.deepEqual(said(world), first);
+    });
+  }
 });
 
 // proves R-LOOP-45
 test('given the return is on the pull request and the forge refused it on the issue, once again at the same head says it on the issue and not again on the pull request', async (t) => {
-  const world = returnedWorld(t, { comments: [uncovered('reviewer', HEAD)], refused: true });
-  const refused = await world.start();
-  assert.notEqual(refused.code, 0, 'the refused issue comment is reported');
-  const first = said(world);
-  assert.deepEqual(first, { issue: [], pull: [uncovered('reviewer', HEAD).body, pullText('reviewer', HEAD)] }, 'the pull request holds the return and the issue none');
-  reseed(world, { comments: world.state().repository.pullRequests[0].comments });
+  for (const column of ['Review', 'Owner']) {
+    await t.test(column, async (t) => {
+      const world = returnedWorld(t, { column, comments: [uncovered('reviewer', HEAD)], refused: true });
+      const refused = await world.start();
+      assert.notEqual(refused.code, 0, 'the refused issue comment is reported');
+      const first = said(world);
+      assert.deepEqual(first, { issue: [], pull: [uncovered('reviewer', HEAD).body, pullText('reviewer', HEAD)] }, 'the pull request holds the return and the issue none');
+      reseed(world, { comments: world.state().repository.pullRequests[0].comments });
 
-  const again = await world.start();
+      const again = await world.start();
 
-  assert.equal(again.code, 0, again.text);
-  const { issue, pull } = said(world);
-  assert.equal(issueReturns(issue, 'reviewer', HEAD).length, 1, issue.join('\n---\n'));
-  assert.equal(issue.length, 1);
-  assert.deepEqual(pull, first.pull, 'no second return comment on the pull request');
+      assert.equal(again.code, 0, again.text);
+      const { issue, pull } = said(world);
+      assert.equal(issueReturns(issue, 'reviewer', HEAD).length, 1, issue.join('\n---\n'));
+      assert.equal(issue.length, 1);
+      assert.deepEqual(pull, first.pull, 'no second return comment on the pull request');
+    });
+  }
 });
 
 // proves R-LOOP-45
@@ -142,6 +150,40 @@ test('given a return already said on the card\'s issue, a return at a new head, 
       const { issue } = said(world);
       assert.equal(issue.length, 2, issue.join('\n---\n'));
       assert.equal(issueReturns(issue.slice(1), 'reviewer', head, digest).length, 1, issue[1]);
+    });
+  }
+});
+
+// proves R-LOOP-45
+test('given an agent judge rules coverage insufficient for a card in the owner\'s column, once says the return on the card\'s issue and on its pull request', async (t) => {
+  const world = returnedWorld(t, { column: 'Owner', comments: [uncovered('reviewer', HEAD)] });
+
+  const ran = await world.start();
+
+  assert.equal(ran.code, 0, ran.text);
+  const { issue, pull } = said(world);
+  assert.equal(issue.length, 1, `${ran.text}\n${issue.join('\n---\n')}`);
+  assert.equal(issueReturns(issue, 'reviewer', HEAD).length, 1, issue[0]);
+  assert.deepEqual(pull.slice(1), [pullText('reviewer', HEAD)]);
+});
+
+// proves R-LOOP-45
+test('given the return still on the card\'s issue and gone from its pull request, once at the same head and acceptance says it again on the pull request alone', async (t) => {
+  for (const column of ['Review', 'Owner']) {
+    await t.test(column, async (t) => {
+      const marker = uncovered('reviewer', HEAD);
+      const world = returnedWorld(t, { column, comments: [marker] });
+      assert.equal((await world.start()).code, 0);
+      const issued = world.state().repository.issues[0].comments;
+      assert.equal(issued.length, 1, 'the first once said the return on the issue, so the test proves nothing otherwise');
+      reseed(world, { comments: [marker], issued });
+
+      const ran = await world.start();
+
+      assert.equal(ran.code, 0, ran.text);
+      const { issue, pull } = said(world);
+      assert.deepEqual(issue, issued.map(({ body }) => body), 'no second return on the issue');
+      assert.deepEqual(pull, [marker.body, pullText('reviewer', HEAD)], 'the pull request holds the return again');
     });
   }
 });

@@ -21,8 +21,7 @@ import { failed, nextAction } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD, columnChanges } from '../workflow/transitions.mjs';
 import { CONFIG } from './init.mjs';
 import { PACKAGE, closerLine, outsideText, consumerConfig, gitAnswer, real, sameTree, settled, unreadableAdmission, within } from './doctor.mjs';
-import { boardState, escalatedOf, refusalLine } from './plan.mjs';
-import { pullOrder } from '../scheduling/pull-order.mjs';
+import { boardSaid, refusalLine } from './plan.mjs';
 import { STATE, recording } from './recording.mjs';
 import { reportText } from './report.mjs';
 
@@ -304,31 +303,10 @@ async function claiming(verb, limit, opened, {
     }
   };
   // L2 reads the owner's answers through the same reads, against the event record, which is read here and handed it unread.
-  // The cards the last pull read, and L2's answer for each it asked about, which say what the
-  // board holds where that pull found no card to pull (`R-SCHED-151`).
-  let lastPull = { cards: [], answers: new Map() };
-  const facts = async (cards, options) => {
+  const facts = (cards, options) => {
     const handed = cards.length === 1 ? cardReads(cards[0].number) : reads;
-    const answered = await factsCall({ config, reads: handed, decide, answers: { reads: handed, record: readRecord, sink } })(cards, options);
-    if (options?.judge !== undefined) return answered;
-    const pull = { cards, answers: new Map() };
-    lastPull = pull;
-    return Object.assign((card, ...rest) => {
-      const next = answered(card, ...rest);
-      if (rest.length === 0) pull.answers.set(card.number, next);
-      return next;
-    }, { answering: answered.answering });
+    return factsCall({ config, reads: handed, decide, answers: { reads: handed, record: readRecord, sink } })(cards, options);
   };
-  /** What `plan` would say of the board the last pull read, as `boardState` says it (`R-SCHED-151`). */
-  const lastState = () => {
-    const { cards, answers } = lastPull;
-    const order = pullOrder({ items: cards, columns: config.board.columns, declared: null }, (card) => answers.get(card.number) ?? { action: 'ignore' });
-    const escalated = escalatedOf(cards, answers);
-    const refused = order.refusals.filter(({ card }) => !answers.get(card)?.escalated).length;
-    return `rigger ${verb}: ${boardState({ items: cards, columns: config.board.columns, ignored: order.ignored, escalated: escalated.length, refused })}`;
-  };
-  // The board state a clock-held run last wrote, so a later idle poll writes it again only where it changed.
-  let idleWritten;
   const state = join(named, STATE);
   const kill = () => killRecordedGroups({ directory: state, sink, host, readTimeout });
   // L3's read of the event record, handed down as the sink is: its events in order, none where no
@@ -450,7 +428,12 @@ async function claiming(verb, limit, opened, {
     for (const line of fresh) handedRefusals.add(line);
     return fresh;
   };
-  const rendered = (settled, refused = freshRefusals()) => {
+  /**
+   * What the board holds as `held`, L3's account of it where its last pull claimed no card, says
+   * it, as one line, in each render L3 hands it to (`R-SCHED-151`).
+   */
+  const boardLine = (held) => (held === undefined ? [] : [`rigger ${verb}: ${boardSaid(held)}`]);
+  const rendered = (settled, refused = freshRefusals(), held = undefined) => {
     // Zero only where every card's maker delivered, its card in review; any other outcome is short
     // of what the README promises of this verb, and a zero exit would read to whoever called it as
     // work that was done (the owner's O8 on #423).
@@ -477,7 +460,7 @@ async function claiming(verb, limit, opened, {
       const named = new Set(holding.flatMap(({ closer }) => (closer === undefined ? [] : [closer.id])));
       const closers = failure.admission?.state === 'closed' ? failure.admission.closers.filter(({ id }) => !named.has(id)) : [];
       return {
-        text: [...said(outcomes(reachedCards)), ...failuresIn(failure).filter((held) => !carried.has(held)).map(failureLine), ...holdLines(holding), ...closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...(failure.notices ?? []).map((failed) => noticeLine(verb, failed.id, failed)), ...refused].join('\n'),
+        text: [...said(outcomes(reachedCards)), ...failuresIn(failure).filter((held) => !carried.has(held)).map(failureLine), ...holdLines(holding), ...closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...boardLine(held), ...(failure.notices ?? []).map((failed) => noticeLine(verb, failed.id, failed)), ...refused].join('\n'),
         code: 1,
       };
     }
@@ -488,43 +471,38 @@ async function claiming(verb, limit, opened, {
       // counts toward the status, as it would without the closer.
       const worked = outcomes(reached.reached ?? []);
       return {
-        text: [...reached.admission.closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...notices, ...said(worked), ...refused].join('\n'),
+        text: [...reached.admission.closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...boardLine(held), ...notices, ...said(worked), ...refused].join('\n'),
         code: notices.length === 0 && delivered(worked) ? 0 : 1,
       };
     }
     // Nothing to pull is the one outcome this verb meets in full, so it alone exits zero (U29).
-    if (reached.length === 0) {
-      idleWritten = lastState();
-      return { text: [`rigger ${verb}: from board ${project}, no card was pullable`, idleWritten, ...refused].join('\n'), code: 0 };
-    }
+    if (reached.length === 0) return { text: [`rigger ${verb}: from board ${project}, no card was pullable`, ...boardLine(held), ...refused].join('\n'), code: 0 };
     const worked = outcomes(reached);
-    return { text: [...said(worked), ...refused].join('\n'), code: delivered(worked) ? 0 : 1 };
+    return { text: [...said(worked), ...boardLine(held), ...refused].join('\n'), code: delivered(worked) ? 0 : 1 };
   };
   /** Writes one hand-over of a kept-up `run` as it settles: a report, a firing's failure, or what settled since the last. */
-  const handOver = ({ report, failure, push, settled: each }) => {
+  const handOver = ({ report, failure, push, settled: each, board: held }) => {
     if (push !== undefined) {
       write(failedPushLine(push).slice(0, -1));
       return;
     }
     const { text, code } = report !== undefined ? { text: reportText(report), code: 0 }
-      : failure !== undefined ? { text: failureLine(failure), code: 1 } : rendered(each);
+      : failure !== undefined ? { text: failureLine(failure), code: 1 } : rendered(each, undefined, held);
     handed.code = Math.max(handed.code ?? 0, code);
     write(text);
   };
-  /** Writes, at a later idle poll of a kept-up `run`, what the board holds, only where it changed since last written (`R-SCHED-151`). */
-  const idled = () => {
-    const now = lastState();
-    if (now !== idleWritten) write(now);
-    idleWritten = now;
-  };
+  /** Writes what the board holds where a kept-up `run`'s later idle poll finds it changed (`R-SCHED-151`). */
+  const idled = (held) => write(boardLine(held).join('\n'));
+  // What the board held at the last pull of a `once`, or of a `run` with no clock, as L3 saw it.
+  let seen;
   // The verb hands L3 the process's own environment, which L3 hands every dispatch it makes
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.
   const [settledRun] = await Promise.allSettled([(async () => {
     const drained = push === undefined ? undefined : (handOver) => push({ sink, run: opened.run, config, repository: named, directory: state, handOver });
     const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord, environment: process.env, run: opened.run, clock, drained });
-    return verb === 'run' ? l3.run({ handOver, idled, stop }) : l3.pull(limit);
+    return verb === 'run' ? l3.run({ handOver, idled, seen: (held) => { seen = held; }, stop }) : l3.pull(limit, { seen: (held) => { seen = held; } });
   })()]);
-  if (handed.code === undefined) return rendered(settledRun);
+  if (handed.code === undefined) return rendered(settledRun, undefined, seen);
   // A kept-up run that ended answers only what it had not yet handed over (the architect's ruling 1175#6560236393, (b)).
   const refused = freshRefusals();
   const nothing = settledRun.status === 'fulfilled' && Array.isArray(settledRun.value) && settledRun.value.length === 0 && refused.length === 0;

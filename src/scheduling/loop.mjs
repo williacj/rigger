@@ -21,7 +21,7 @@ import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { causeOf } from '../workflow/status-issue.mjs';
 import { admission, admissionPath, admissions } from './admission.mjs';
 import { lane } from './lane.mjs';
-import { pullOrder } from './pull-order.mjs';
+import { boardHeld, pullOrder } from './pull-order.mjs';
 import { DEFAULT_CONCURRENCY } from '../config/validate.mjs';
 import { schedule } from '../config/validate.mjs';
 import { report as deriveReport } from '../observation/report.mjs';
@@ -64,6 +64,9 @@ const noticeFailure = ({ id, step, cause, made, unrecorded }) => Object.assign(n
 function eventsOf(unrecorded) {
   return unrecorded.map(({ event }) => causeOf(event)).join(', ');
 }
+
+/** What a verb says of `held`, a `boardHeld` account, as one comparable value: all of it but the cards it names. */
+const boardKey = ({ worked, waits, escalated, refused }) => JSON.stringify({ worked, waits, escalated, refused });
 
 /** L2's newly selected action, omitting only identities this no-clock invocation already remembers. */
 function eligible(card, next, memory) {
@@ -187,6 +190,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
   const generations = new Map();
   let order = 0;
   let killing;
+  // What the board held at the last read that claimed nothing, as `boardHeld` answers it.
+  let held;
 
   /**
    * Settles once the start's kill has settled, calling it on this handle's first call and never
@@ -213,6 +218,7 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
    * `take` does with `failures` and `notices` beside them.
    */
   const claim = async (limit, setAsides, read, failures, notices, memory) => {
+    held = undefined;
     const columns = await board.readColumns();
     const { items, declared } = await board.readPriority();
     /** A board item neither claimed nor skipped by this run's memory of the cards it set aside. */
@@ -225,18 +231,25 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     const unclaimed = offered.filter((item) => available(item) && generations.get(item.number) === offeredAt.get(item.number));
     // Each card's answer is kept as L2 gave it at the pull, so L3 asks nothing again to begin.
     const answers = new Map();
-    const { pulls } = pullOrder({ items: unclaimed, columns, declared }, (card) => {
+    const ordered = pullOrder({ items: unclaimed, columns, declared }, (card) => {
       const next = eligible(card, decide(card), memory);
       answers.set(card.number, next);
       return next;
     });
+    const { pulls } = ordered;
     if (halted()) return { claims: [], failures, notices };
     const admissionState = readAdmission();
     if (admissionState.state === 'unreadable') {
       const { unreadable } = admissionState;
       throw Object.assign(new Error(`admission cannot be read, so this pull claims nothing: ${unreadable.map(({ path, cause }) => `${path} (${cause})`).join(', ')}`), { unreadable });
     }
-    if (admissionState.state === 'closed') return { claims: [], failures, admission: admissionState, notices };
+    // What the whole board holds, a card claimed or set aside among it, for a pull that claims
+    // nothing, the verb saying it (`R-SCHED-151`).
+    const holding = () => { held = boardHeld({ items, columns, order: ordered, answers, admission: admissionState }); };
+    if (admissionState.state === 'closed') {
+      holding();
+      return { claims: [], failures, admission: admissionState, notices };
+    }
     const taken = [];
     for (const pull of pulls) {
       if (limit !== undefined && taken.length >= limit) break;
@@ -252,12 +265,15 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       setAsides?.claimed(card.number, card.column, read);
       taken.push({ ...pull, card, next, decide, order: order++, scope: memory === undefined ? undefined : { memory }, queueDepth: pulls.length - taken.length - 1, inFlight: slots.size });
     }
+    if (taken.length === 0) holding();
     return { claims: taken, failures, notices };
   };
 
   return {
     concurrency,
     claims,
+    /** What the board held at the last read since which no card was claimed, as `boardHeld` answers it, if any. */
+    held: () => held,
     killed,
     record,
     refused,
@@ -558,7 +574,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       throw stopped();
     }
   };
-  const { concurrency, claims, killed, record, refused, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
+  const { concurrency, claims, held, killed, record, refused, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
   // The column each merge's end left its card in, by card, which `merged` takes for the run's memory.
   const mergeEnds = new Map();
   const endedAt = (card, column) => {
@@ -1455,11 +1471,17 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     /**
      * Fires the pull trigger once, as `trigger` says, claiming no more than `limit` cards where one
      * is given, merges among them, and never more slots than N. A limit that is not a positive whole number is refused,
-     * naming it, before the board is read.
+     * naming it, before the board is read. Once it settles, `seen` is called with what the whole
+     * board held, as `boardHeld` answers it, where the pull claimed nothing, and otherwise with
+     * nothing (`R-SCHED-151`).
      */
-    pull: async (limit) => {
+    pull: async (limit, { seen = () => {} } = {}) => {
       refuseLimit(limit);
-      return trigger(() => {}, limit);
+      try {
+        return await trigger(() => {}, limit);
+      } finally {
+        seen(held());
+      }
     },
 
     /**
@@ -1486,20 +1508,25 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
      * no claim, polls the board every `clock.poll` milliseconds: each poll fires the pull trigger,
      * and the next fires that long after it settles, unless it claimed a card, which ends the idle
      * period. Each settled hand-over goes to `handOver` as it settles: a report as `{ report }`, a
-     * firing's failure as `{ failure }`, and, once its pulls have settled, at each drain or where
-     * a pull failed or read admission closed, what settled since the previous hand-over as
+     * firing's failure as `{ failure }`, and, once its pulls have settled, at each drain, where a
+     * pull failed or a card settled, or where a pull read admission closed by closers other than
+     * the last it handed over, what settled since the previous hand-over as
      * `{ settled }`, `{ status, value }` or `{ status, reason }` in the shapes this run ends on
      * with no clock trigger, a closed admission's value as `pull` answers it; a failure carries as
      * `reached` every card that settled, its failed pulls' cards among them, and as `admission`
-     * the closers a pull read. Each later poll of the same idle period that settles with nothing
-     * to hand over calls `idled`, unread, so the verb can say what changed since. It ends only where a
+     * the closers a pull read. Where the run holds no claim in an idle period, the hand-over also
+     * carries as `board` what the whole board held at the last read, as `boardHeld` answers it. A
+     * later poll with nothing else to hand over, a closed admission handed over already among it,
+     * calls `idled` with that account only where it differs from the last the run handed on, so the
+     * verb says what changed (`R-SCHED-151`). With no clock trigger, `seen` is called with that
+     * account once the run's pulls settle, where its last read claimed nothing. It ends only where a
      * hold's closer could not be saved, or once `stop`, an `AbortSignal`, fires: it then polls and
      * fires no more, cancels its timer, pulls at no further slot release, and ends once its claims
      * finish, on what settled since the previous hand-over, in those shapes.
      *
      * A start's kill that failed rejects the run with its failure, before `run.start`.
      */
-    run: async ({ handOver = () => {}, idled = () => {}, stop } = {}) => {
+    run: async ({ handOver = () => {}, idled = () => {}, seen = () => {}, stop } = {}) => {
       // A trigger of any shape keeps `run` up; this is the one place that decides it.
       const kept = Object.keys(config.clock?.triggers ?? {}).length > 0;
       // The run's memory of the cards it set aside, which a firing's recovery moves update too.
@@ -1710,6 +1737,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       };
       if (!kept) {
         await fire();
+        seen(held());
         return ended();
       }
       let finish;
@@ -1717,6 +1745,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       // The pulls in flight that no slot release fired: the first, and each poll's.
       let flying = 0;
       let handed = drains;
+      // What the run last said of the board, and of a closed admission's closers, so a later poll
+      // that would say the same says nothing (`R-SCHED-151`).
+      let saidBoard;
+      let saidClosers;
       /** A first or polled pull's end, with all it claimed: hands over, or ends the run. Answers whether `run` goes on. */
       const settled = () => {
         flying -= 1;
@@ -1724,13 +1756,22 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
           finish();
           return false;
         }
-        if (drains > handed || failures.length > 0 || closed !== undefined || notices.length > 0) {
+        const board = idle && claims.size === 0 ? held() : undefined;
+        const boardNews = board !== undefined && boardKey(board) !== saidBoard;
+        const closers = closed === undefined ? undefined : JSON.stringify(closed.closers);
+        if (drains > handed || failures.length > 0 || notices.length > 0 || reached.length > 0 || (closers !== undefined && closers !== saidClosers)) {
           handed = drains;
-          handOver({ settled: since() });
-        } else if (idle) {
-          // A later poll of the same idle period found nothing, so the verb can say what changed
-          // since the drain's hand-over (`R-SCHED-151`).
-          idled();
+          saidClosers = closers;
+          saidBoard = board === undefined ? undefined : boardKey(board);
+          handOver({ settled: since(), ...(board === undefined ? {} : { board }) });
+          return true;
+        }
+        // A closed admission said already is taken unsaid, and an open one is no longer said.
+        if (closers !== undefined) since();
+        else saidClosers = undefined;
+        if (boardNews) {
+          saidBoard = boardKey(board);
+          idled(board);
         }
         return true;
       };

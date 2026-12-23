@@ -362,7 +362,7 @@ export function columnChanges({
 
     /**
      * Posts L2's return comment on its pull request, where the answer holds one, and then its
-     * comment on the card's issue, without changing the card's column (`R-LOOP-45`). The pull
+     * comment on the card's issue, where it holds one, without changing the card's column (`R-LOOP-45`). The pull
      * request's comes first, so a later pull that finds it there and not the issue's posts the
      * issue's alone.
      */
@@ -377,7 +377,7 @@ export function columnChanges({
       };
       const writes = repositoryFor(card);
       if (next.comment !== undefined) await posted(`pull request #${next.pull}`, () => writes.postComment(next.pull, next.comment));
-      await posted(`its issue, for pull request #${next.pull}`, () => writes.postIssueComment(card.number, next.issue));
+      if (next.issue !== undefined) await posted(`its issue, for pull request #${next.pull}`, () => writes.postIssueComment(card.number, next.issue));
     },
 
     /** Posts the route before L3 makes any directory or dispatches the role. */

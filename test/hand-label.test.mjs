@@ -176,9 +176,6 @@ const refusalOf = (text) => text.split('\n').find((line) => line.startsWith('  r
 /** Asserts `text`, what `rigger plan` printed, holds no line for card 10. */
 const silent = (text, what) => assert.deepEqual(text.split('\n').filter((line) => /#10\b/.test(line)), [], `${what}: plan reports nothing for the card: ${text}`);
 
-/** Asserts `text`, what `rigger plan` printed, never refuses card 10 and names it only as not Rigger's work, for `reason` (`R-SCHED-149`, row T9). */
-const notRiggers = (reason) => (text, what) => assert.deepEqual(text.split('\n').filter((line) => /#10\b/.test(line)), [`  next    #10  no one: not Rigger's work: card #10: ${reason}`], `${what}: plan names the card only as not Rigger's work: ${text}`);
-
 /** Asserts `line` refuses card 10 for the hand labels `labels` it carries, and, where `alone`, for nothing else. */
 function refusedFor(line, labels = [HAND, NEEDS], what = '', alone = true) {
   assert.ok(line !== undefined, `${what}: plan reports the card as refused`);
@@ -216,8 +213,8 @@ const READY_ROWS = [
   { row: 'carries the escalation label, with a merged pull request from its line of work', labels: withHand('type:change', 'rigger:escalated'), arrange: (world) => merged(world), planned: (text, what) => {
     assert.deepEqual(text.split('\n').filter((line) => /#10\b/.test(line)).map((line) => line.split('  ')[1]), ['escalated #10'], `${what}: reported as escalated alone: ${text}`);
   } },
-  { row: 'carries the epic label', labels: withHand('type:change', 'type:epic'), settings: { ...handConfig(), epicLabel: 'type:epic' }, planned: notRiggers('the card is an epic') },
-  { row: 'is selected by no kind', labels: withHand(), planned: notRiggers('no kind selects the card') },
+  { row: 'carries the epic label', labels: withHand('type:change', 'type:epic'), settings: { ...handConfig(), epicLabel: 'type:epic' }, planned: silent },
+  { row: 'is selected by no kind', labels: withHand(), planned: silent },
   { row: 'is reached by no other row', planned: (text, what) => refusedFor(refusalOf(text), [HAND, NEEDS], what) },
   { row: 'has no acceptance', body: 'Why this matters, and nothing more.', planned: (text, what) => refusedFor(refusalOf(text), [HAND, NEEDS], what) },
   { row: 'has an acceptance that only restates its title', body: '## Acceptance\n\n- Card 10\n', planned: (text, what) => refusedFor(refusalOf(text), [HAND, NEEDS], what) },

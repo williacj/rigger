@@ -474,9 +474,10 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
     // answer: the owner's own such fault too, at its full verdict, where its marker names no provider (`D24` rule 2).
     const ruling = governing.has(OWNER) && !namesProvider(governing.get(OWNER)) ? stateOf(governing.get(OWNER)) : undefined;
     const owner = before(OWNER, ruling) ? [OWNER] : [];
-    // An agent ruling the acceptance's coverage insufficient returns it to its author first (`R-LOOP-6`).
+    // An agent ruling the acceptance's coverage insufficient returns it to its author first, from
+    // this column, so the return is said on the card's issue at this pull (`R-LOOP-6`, `R-LOOP-45`).
     const uncovered = agents.find((role, at) => states[at] === 'insufficient');
-    if ((older.length > 0 || owner.length > 0) && uncovered !== undefined) return returned(card, pull, comments, governing.get(uncovered).marker);
+    if (uncovered !== undefined) return returned(card, pull, comments, governing.get(uncovered).marker);
     if (older.length > 0 || owner.length > 0) return continued(pull, [...agents.filter((role, at) => states[at] === 'revision'), ...owner].map((role) => governing.get(role)), items);
     // The owner's own fault that must not merge is escalated by `ownerAnswer` whatever its agent judges rule (`R-ESCALATE-6`).
     if (!states.every((state) => state === 'sound') && ruling !== 'critical') return coded('agents-unsound', { action: 'move', to: 'review' }, agents.map((role, at) => `${role}: ${states[at]}`).join('; '));
@@ -598,13 +599,13 @@ function gateWaits(pull, refusals) {
  * insufficient: one comment on `pull`, the card's open pull request, quoting the marker's role and
  * its `coverageReason` (`R-LOOP-6`), and one on the card's issue naming the pull request, the
  * role, its reason, and the head and digest it ruled on (`R-LOOP-45`). The first line of each names
- * the marker's role, head and digest, so each comment is the one return for that marker: where
- * `comments` already hold the pull request's, written by an account with write access and its text
- * the same but for line endings and trailing whitespace, L2 posts no second one. Its issue comment
- * is then posted alone where `card.forge.issueComments`, the issue's comments as L2's facts call
- * read them, hold no such copy of it; where they hold one, or were not read or the read failed,
- * L2 answers `ignore`. A copy by any other account, or another comment opening on that line, is no
- * return and stops none. Its second line opens no marker block, so it parses as no marker and
+ * the marker's role, head and digest, so each comment is the one return for that marker in its
+ * place. L2 answers each comment its place lacks: the pull request's where `comments` hold no copy
+ * written by an account with write access and its text the same but for line endings and trailing
+ * whitespace, and the issue's where `card.forge.issueComments`, the issue's comments as L2's facts
+ * call read them, hold no such copy. An issue whose comments were not read, or whose read failed,
+ * is answered no comment. Where neither place lacks its comment, L2 answers `ignore`. A copy by any
+ * other account, or another comment opening on that line, is no return and stops none. Its second line opens no marker block, so it parses as no marker and
  * never governs.
  */
 function returned(card, pull, comments, { role, head, digest, coverageReason }) {
@@ -613,9 +614,10 @@ function returned(card, pull, comments, { role, head, digest, coverageReason }) 
   const issue = [`Rigger returns this card's acceptance to its author: on pull request #${pull.number}, the judge ${role} ruled its coverage insufficient at head ${head}, acceptance digest ${digest}.`,
     '', `${role}'s reason: ${coverageReason}`, '', 'The acceptance returns to its author, who revises it. No judge rewrites it.', ''].join('\n');
   const holds = (held, text) => held.some((each) => each.author !== null && WRITERS.includes(each.permission) && String(each.body).replace(/\r\n/g, '\n').trimEnd() === text.trimEnd());
-  if (!holds(comments, comment)) return coded('coverage-insufficient', { action: 'return', pull: pull.number, comment, issue }, comment);
+  // Each copy is said where its own place lacks it; the issue's only where its comments were read.
   const issued = card.forge.issueComments;
-  if (issued?.status === 'fulfilled' && !holds(issued.value, issue)) return coded('coverage-insufficient', { action: 'return', pull: pull.number, issue }, issue);
+  const said = { ...(holds(comments, comment) ? {} : { comment }), ...(issued?.status === 'fulfilled' && !holds(issued.value, issue) ? { issue } : {}) };
+  if (Object.keys(said).length > 0) return coded('coverage-insufficient', { action: 'return', pull: pull.number, ...said }, said.comment ?? said.issue);
   return waiting(coded('coverage-returned', { action: 'ignore', reason: `pull request #${pull.number} already holds the comment returning the acceptance for ${role}'s marker at head ${head}, acceptance digest ${digest}` }),
     [{ on: 'author', names: `pull request #${pull.number}'s judge ${role} returned its acceptance: ${coverageReason}` }]);
 }

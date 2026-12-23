@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { parse } from 'acorn';
 import { join } from 'node:path';
 
 import { plan as planVerb } from '../src/cli/plan.mjs';
@@ -30,7 +31,7 @@ const CI = { main: [{ type: 'required_status_checks', parameters: { required_sta
  */
 const settings = () => {
   const config = minimalConfig();
-  return { ...config, epicLabel: 'type:epic', kinds: { change: { ...config.kinds.change, judges: ['reviewer'] }, spec: { select: { labels: ['type:spec'] }, maker: 'engineer', judges: ['reviewer', 'owner'] } } };
+  return { ...config, epicLabel: 'type:epic', handLabels: ['hand-work'], kinds: { change: { ...config.kinds.change, judges: ['reviewer'] }, spec: { select: { labels: ['type:spec'] }, maker: 'engineer', judges: ['reviewer', 'owner'] } } };
 };
 
 /** A sound marker of `role`'s on card `number`'s pull request at its head. */
@@ -64,9 +65,33 @@ const ROWS = [
     who: ['no one yet: the forge'], names: [['#106', 'mergeability', 'unknown']] },
   { row: 'T7', card: card(7, 'Review'), pull: pullFor(7, [], { declined: 'the diff is too large' }),
     who: ['no one yet: the forge'], names: [['#107', 'the diff is too large']] },
+  { row: 'T8', card: card(8, 'Review'), pull: pullFor(8, [], { sha: headOf(7) }), arrange: movedBetweenReads,
+    who: ['no one yet: Rigger, at its next pull'], names: [['#108', 'no judge of reviewer owes a marker', headOf(8)]] },
   { row: 'T9', card: card(9, 'Ready', { labels: ['type:epic', 'type:change'] }),
     who: ['no one: not Rigger\'s work'], names: [['#9', 'epic']] },
 ];
+
+/**
+ * Moves pull request #108 to card 8's own head, with the reviewer's sound marker there, once the
+ * forge has answered L2's facts call the branch listing and before it answers the merge-base read:
+ * the facts call reads the head twice, and L2 finds the marker owed at the first and none at the
+ * second (row T8).
+ */
+function movedBetweenReads(world) {
+  const answer = world.store.answer;
+  world.store.answer = async (args, context) => {
+    const result = await answer(args, context);
+    if (args.join(' ').includes('pullRequests(headRefName:')) {
+      const state = world.state();
+      const pull = state.repository.pullRequests.find(({ number }) => number === 108);
+      if (pull.sha === headOf(7)) {
+        Object.assign(pull, { sha: headOf(8), comments: [sound(8)] });
+        writeFileSync(world.statePath, JSON.stringify(state));
+      }
+    }
+    return result;
+  };
+}
 
 /** A world over `items`, its forge holding what each row in `rows` says, the rule requiring `ci` among it. */
 function strandedWorld(t, items, rows = []) {
@@ -88,11 +113,15 @@ function strandedWorld(t, items, rows = []) {
 const nextOf = (text, number) => text.split('\n').filter((line) => new RegExp(`^\\s*next\\s+#${number}\\s`).test(line))
   .map((line) => line.replace(new RegExp(`^\\s*next\\s+#${number}\\s+`), ''));
 
+/** The lines of `text` naming card `number` under any of `plan`'s headings, each as its heading. */
+const headingsOf = (text, number) => text.split('\n').filter((line) => new RegExp(`^\\s*(pull|refuse|escalated|next)\\s+#${number}\\b`).test(line)).map((line) => line.trim().split(/\s/)[0]);
+
 // proves R-SCHED-149
 test('for each row of the table "Cards nothing would pull", plan names the card with who acts next and what the row names, and writes nothing', async (t) => {
   for (const row of ROWS) {
     await t.test(row.row, async (t) => {
       const world = strandedWorld(t, [row.card], [row]);
+      row.arrange?.(world);
 
       const ran = await world.plan();
 
@@ -155,7 +184,7 @@ test('given a board holding only cards of row T1, plan\'s first line differs fro
   assert.match(first, /the board holds work: 1 card waits on its author$/, ran.text);
 });
 
-// proves R-SCHED-149, R-SCHED-18
+// proves R-SCHED-149, R-SCHED-153, R-SCHED-18
 test('given admission closed, plan names its reason as at the merge base and still lists the cards nothing would pull', async (t) => {
   const rows = ROWS.filter(({ row }) => ['T1', 'T2'].includes(row));
   const world = strandedWorld(t, [...rows.map((row) => row.card), card(30, 'Ready')], rows);
@@ -169,6 +198,9 @@ test('given admission closed, plan names its reason as at the merge base and sti
   assert.doesNotMatch(ran.text, /^\s*pull\s/m, ran.text);
   assert.equal(nextOf(ran.text, 1).length, 1, ran.text);
   assert.equal(nextOf(ran.text, 2).length, 1, ran.text);
+  assert.deepEqual(headingsOf(ran.text, 30), ['next'], 'the Ready card the next run would pull were admission open is named once, and not as a pull');
+  assert.deepEqual(nextOf(ran.text, 30), ['the owner: admission is closed'], ran.text);
+  assert.match(ran.text.split('\n')[0], /the board holds work: 1 card waits on its author, 2 cards wait on the owner$/, ran.text);
   assert.deepEqual(ran.writes, []);
 });
 
@@ -190,17 +222,39 @@ test('given a card of row T1 whose author then changes the acceptance, plan no l
   assert.deepEqual(ran.writes, []);
 });
 
-/** The codes of L2's `ignore` answers in `src/workflow/`, each written as `coded('<code>', { action: 'ignore'`, and every other ignore written there. */
+/** Each node of `node`, a parsed module, with the node holding it, depth first. */
+function* nodesOf(node, parent = null) {
+  yield [node, parent];
+  for (const value of Object.values(node)) {
+    for (const child of Array.isArray(value) ? value : [value]) {
+      if (child !== null && typeof child === 'object' && typeof child.type === 'string') yield* nodesOf(child, node);
+    }
+  }
+}
+
+/** The value of `node` where it is a string written as a literal, and otherwise undefined. */
+const literal = (node) => (node?.type === 'Literal' && typeof node.value === 'string' ? node.value : undefined);
+
+/**
+ * The codes of L2's `ignore` answers in `src/workflow/`, read from each module's syntax, so its
+ * layout and quoting do not matter: each object whose `action` is `'ignore'`, given to `coded`
+ * as its answer under a literal code. An ignore written any other way is listed in `unread`.
+ */
 function ignoresInWorkflow() {
   const directory = new URL('../src/workflow/', import.meta.url);
   const codes = new Set();
   const unread = [];
   for (const name of readdirSync(directory).filter((each) => each.endsWith('.mjs'))) {
-    for (const line of readFileSync(new URL(name, directory), 'utf8').split('\n')) {
-      if (/^\s*(\*|\/\/|\/\*)/.test(line) || !line.includes("action: 'ignore'")) continue;
-      const found = [...line.matchAll(/coded\('([a-z-]+)', \{ action: 'ignore'/g)].map((match) => match[1]);
-      if (found.length === (line.match(/action: 'ignore'/g) ?? []).length) found.forEach((code) => codes.add(code));
-      else unread.push(`${name}: ${line.trim()}`);
+    const program = parse(readFileSync(new URL(name, directory), 'utf8'), { ecmaVersion: 'latest', sourceType: 'module', locations: true });
+    const holders = new Map([...nodesOf(program)].map(([node, parent]) => [node, parent]));
+    for (const [node] of holders) {
+      if (node.type !== 'ObjectExpression') continue;
+      const ignores = node.properties.some((property) => property.type === 'Property' && (property.key.name ?? property.key.value) === 'action' && literal(property.value) === 'ignore');
+      if (!ignores) continue;
+      const call = holders.get(node);
+      const code = call?.type === 'CallExpression' && call.callee.name === 'coded' && call.arguments[1] === node ? literal(call.arguments[0]) : undefined;
+      if (code === undefined) unread.push(`${name}:${node.loc.start.line}`);
+      else codes.add(code);
     }
   }
   return { codes, unread };
@@ -210,23 +264,39 @@ function ignoresInWorkflow() {
 const TABLED = ['coverage-returned', 'owner-owed', 'gate-refuses', 'mergeability-unknown', 'diff-refused', 'judges-settled', 'no-kind'];
 const RULED_OUT = ['judge-ended', 'panel-ended', 'status-issue', 'escalated'];
 
-// proves R-SCHED-149
+/**
+ * Cards carrying the hand label: in Ready with the epic label, in Ready with no kind selecting it,
+ * and in Review with the epic label.
+ */
+const HANDED = [card(40, 'Ready', { labels: ['hand-work', 'type:epic', 'type:change'] }), card(41, 'Ready', { labels: ['hand-work'] }), card(42, 'Review', { labels: ['hand-work', 'type:epic', 'type:change'] })];
+
+// proves R-SCHED-149, R-SCHED-152, R-SCHED-153, R-SCHED-154, R-SCHED-155, R-SCHED-156
 test('plan names each card on the board in a column Rigger works exactly once, and L2 has no reason to leave a card out of a pull that the table gives no row', async (t) => {
   const { codes, unread } = ignoresInWorkflow();
-  assert.deepEqual(unread, [], 'every ignore in src/workflow is written as a coded answer the guard can read');
-  assert.deepEqual([...codes].filter((code) => ![...TABLED, ...RULED_OUT].includes(code)), [], 'a reason L2 leaves a card out of a pull for has a row');
-  const items = [...ROWS.map((row) => row.card), ESCALATED, card(30, 'Ready'), card(31, 'Ready', { body: 'Why this matters, and nothing more.' })];
+  assert.deepEqual(unread, [], 'every ignore in src/workflow is a coded answer the guard can read');
+  assert.deepEqual([...codes].sort(), [...TABLED, ...RULED_OUT].sort(), 'each reason L2 leaves a card out of a pull for has a row or is ruled out, and each listed reason is L2\'s');
+  const items = [...ROWS.map((row) => row.card), ESCALATED, card(30, 'Ready'), card(31, 'Ready', { body: 'Why this matters, and nothing more.' }), ...HANDED];
   const world = strandedWorld(t, items, ROWS);
+  for (const row of ROWS) row.arrange?.(world);
 
   const ran = await world.plan();
 
   assert.equal(ran.code, 0, ran.text);
   for (const { number } of items) {
-    const kinds = new Set(ran.text.split('\n').filter((line) => new RegExp(`^\\s*(pull|refuse|escalated|next)\\s+#${number}\\b`).test(line)).map((line) => line.trim().split(/\s/)[0]));
-    assert.equal(kinds.size, 1, `card #${number} is named under one heading: ${ran.text}`);
-    const [kind] = kinds;
-    if (kind !== 'next') assert.equal(ran.text.split('\n').filter((line) => new RegExp(`^\\s*${kind}\\s+#${number}\\b`).test(line)).length, 1, ran.text);
+    const expected = HANDED.some((each) => each.number === number) ? [] : [{ 30: 'pull', 31: 'refuse', 5: 'escalated' }[number] ?? 'next'];
+    assert.deepEqual(headingsOf(ran.text, number), expected, `card #${number}: ${ran.text}`);
   }
+  assert.deepEqual(ran.writes, []);
+});
+
+// proves R-SCHED-155, R-SCHED-44
+test('given a card in Ready carrying a hand label and the epic label, and one carrying a hand label that no kind selects, plan names neither', async (t) => {
+  const world = strandedWorld(t, HANDED);
+
+  const ran = await world.plan();
+
+  assert.equal(ran.code, 0, ran.text);
+  assert.doesNotMatch(ran.text, /#4[012]\b/, ran.text);
   assert.deepEqual(ran.writes, []);
 });
 
@@ -236,9 +306,14 @@ const boardSaid = (text) => text.split('\n')[0].replace(/^rigger plan: from boar
 // proves R-SCHED-151
 test('given no card to pull, once says what plan says of the same board, and once and run exit 0', async (t) => {
   const rows = ROWS.filter(({ row }) => ['T1', 'T2'].includes(row));
-  for (const [what, items, held] of [['a board holding work', [...rows.map((row) => row.card), ESCALATED, card(31, 'Ready', { body: 'Why this matters, and nothing more.' })], rows], ['an empty board', [card(20, 'Backlog')], []]]) {
+  for (const [what, items, held, closed] of [
+    ['a board holding work', [...rows.map((row) => row.card), ESCALATED, card(31, 'Ready', { body: 'Why this matters, and nothing more.' })], rows],
+    ['an empty board', [card(20, 'Backlog')], []],
+    ['admission closed', [...rows.map((row) => row.card), card(30, 'Ready')], rows, true],
+  ]) {
     await t.test(what, async (t) => {
       const world = strandedWorld(t, items, held);
+      if (closed) seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
       const planned = await world.plan();
       assert.equal(planned.code, 0, planned.text);
 
@@ -248,9 +323,10 @@ test('given no card to pull, once says what plan says of the same board, and onc
       for (const [verb, ran] of [['once', once], ['run', run]]) {
         assert.equal(ran.code, 0, ran.text);
         const lines = ran.text.split('\n');
-        assert.ok(lines.includes(`rigger ${verb}: from board 3, no card was pullable`), ran.text);
+        const opening = closed ? `rigger ${verb}: admission is closed by owner: owner pause; time 1760000000123` : `rigger ${verb}: from board 3, no card was pullable`;
+        assert.ok(lines.includes(opening), ran.text);
         const said = lines.find((line) => line.startsWith(`rigger ${verb}: the board holds`));
-        const expected = boardSaid(planned.text) + (what === 'an empty board' ? '' : ', 1 card refused');
+        const expected = boardSaid(planned.text) + (what === 'a board holding work' ? ', 1 card refused' : '');
         assert.equal(said, `rigger ${verb}: ${expected}`, `${ran.text}\n${planned.text}`);
       }
     });
@@ -294,4 +370,58 @@ test('a clock-held run says what the board holds at its first poll that finds no
 
   const ended = await world.stop();
   assert.equal(ended.code, 0, ended.text);
+});
+
+/** Starts a clock-held run over `world` and waits until its first poll has settled and it waits on its clock. */
+async function firstPoll(world) {
+  world.start(optionalRun);
+  await optionalUntil(() => world.settled() || (pullsOf(world) > 0 && world.written.length > 0 && world.clock.pending() > 0));
+  return world.written.join('\n').split('\n');
+}
+
+// proves R-SCHED-151, R-SCHED-18
+test('a clock-held run under closed admission says its reason and what the board holds at its first poll, nothing at a poll that would say the same, and only the new board at one that would say something different', async (t) => {
+  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: QUIET_CLOCK }, items: [card(9, 'Ready', { labels: ['type:epic', 'type:change'] })], plan: {} });
+  seedRepositoryAt(world.statePath, {});
+  seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
+
+  const first = await firstPoll(world);
+  assert.ok(first.includes('rigger run: admission is closed by owner: owner pause; time 1760000000123'), first.join('\n'));
+  assert.ok(first.includes('rigger run: the board holds work: 1 card is not Rigger\'s work'), first.join('\n'));
+
+  const quiet = world.written.length;
+  await nextPoll(world);
+  assert.deepEqual(world.written.slice(quiet), [], 'a closed poll that would say the same prints nothing');
+
+  const state = world.state();
+  state.model.items[0].column = 'Backlog';
+  writeFileSync(world.statePath, JSON.stringify(state));
+  const changed = world.written.length;
+  await nextPoll(world);
+  assert.deepEqual(world.written.slice(changed), ['rigger run: the board holds no work']);
+
+  const ended = await world.stop();
+  assert.equal(ended.code, 0, ended.text);
+});
+
+// proves R-SCHED-151
+test('a clock-held run counts a card it set aside as work the board holds', async (t) => {
+  const [row] = ROWS;
+  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: QUIET_CLOCK }, items: [row.card], plan: {} });
+  seedRepositoryAt(world.statePath, {
+    rules: CI,
+    issues: [{ number: 1, title: row.card.title, body: row.card.body, labels: row.card.labels, comments: [] }],
+    pullRequests: [row.pull],
+    commentReplies: { 1: { status: '403', message: 'the forge refuses the comment' } },
+  });
+
+  const first = await firstPoll(world);
+  assert.ok(first.some((line) => line.includes('the forge refuses the comment')), `the issue comment was refused, so the card is set aside: ${first.join('\n')}`);
+  const later = world.written.length;
+  await nextPoll(world);
+  await nextPoll(world);
+
+  const said = world.written.slice(later).join('\n');
+  assert.doesNotMatch(said, /the board holds no work/, said);
+  await world.stop();
 });

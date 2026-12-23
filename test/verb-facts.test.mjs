@@ -211,7 +211,8 @@ test('plan under a closed admission hides a converted forge escalation and retai
 
   assert.equal(result.code, 0, result.text);
   assert.match(result.text, /admission is closed by owner: owner pause/);
-  assert.doesNotMatch(result.text, /#701\b/);
+  // The card is named only as waiting on the owner while admission is closed (`R-SCHED-149`), never as a pull, an escalation or a refusal.
+  assert.deepEqual(result.text.split('\n').filter((line) => /#701\b/.test(line)), ['  next    #701  the owner: admission is closed'], result.text);
   assert.match(refusalOf(result.text, 709), /missing acceptance/);
   assert.deepEqual(result.model.writes(), []);
 });
