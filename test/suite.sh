@@ -60,6 +60,7 @@ test/loop-host.test.mjs
 test/loop-pull-host.test.mjs
 test/loop-world-host.test.mjs
 test/maker-dispatch.test.mjs
+test/merge-activity-host.test.mjs
 test/mutation-receipt.test.mjs
 test/never-stop.test.mjs
 test/once-host.test.mjs

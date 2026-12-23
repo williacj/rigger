@@ -1,8 +1,9 @@
 // ABOUTME: L0's Temporal adapter, the one module that reaches the Temporal Service: what the
 // `temporal` key's API key and TLS files hold at a start, the client's and the worker's connection,
-// a worker with the identity it polls under and its heartbeat throttle, whether the Service still
-// awaits an activity, whether a worker's connection reaches the Service, and the Namespace's
-// description and search attributes `doctor` reads.
+// a worker with the identity it polls under and its heartbeat throttle, the one-slot `rigger-merge`
+// worker, whether the Service still awaits an activity and the last heartbeat of it it holds,
+// whether a worker's connection reaches the Service, and the Namespace's description and search
+// attributes `doctor` reads.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -139,6 +140,19 @@ export const temporalWorker = (connection, { namespace, taskQueue, bundle, activ
   maxHeartbeatThrottleInterval: LEAST_HEARTBEAT_INTERVAL, defaultHeartbeatThrottleInterval: LEAST_HEARTBEAT_INTERVAL,
 });
 
+/**
+ * The `rigger-merge` worker, polling its own task queue in `namespace` through `connection`, the
+ * worker's: it runs the merge activity `activities` holds one at a time, so no two merges overlap
+ * (`R-SCHED-15`), and no workflow, under the identity of `bundle`, the workflow bundle the `rigger`
+ * worker beside it loads. It sends each heartbeat to the Service within a second of the one before,
+ * not the SDK's default of up to a minute, so the heartbeat the Service holds is the merge's latest
+ * and its write is not cut short of its time (`guarded`). `create` stands in for the SDK's own where
+ * a test hands one.
+ */
+export const mergeWorker = (connection, { namespace, bundle, activities, create = (options) => Worker.create(options) }) => create({
+  connection, namespace, taskQueue: 'rigger-merge', activities, identity: workerIdentity(bundle), maxConcurrentActivityTaskExecutions: 1, maxHeartbeatThrottleInterval: 1_000,
+});
+
 /** How long a read of an activity's standing waits for the Service, in milliseconds. A judgment: a reachable Service answers in far less. */
 const DESCRIBE_TIMEOUT = 5_000;
 
@@ -158,10 +172,37 @@ const RUNNING = 1;
  * Service has ended the activity, and undefined where the Service did not answer. `now` is the clock
  * the read's deadline is set by.
  */
-export async function activityAwaited(connection, { namespace, workflowId, runId, activityId, now = Date.now }) {
+export async function activityAwaited(connection, activity) {
+  const pending = await pendingOf(connection, activity);
+  return pending === undefined ? undefined : pending !== false;
+}
+
+/**
+ * The Service's record of activity `activityId` of run `runId` of `workflowId`, read through
+ * `connection`, the client's: `details`, the first detail of the last heartbeat it holds, null where
+ * it holds none or one that is not JSON; `heartbeatAt`, when it holds that heartbeat from; and
+ * `startedAt`, when it started the attempt; both in milliseconds on the Service's clock, and
+ * undefined where it gives none. False where the Service no longer awaits the activity, and
+ * undefined where it did not answer, as `activityAwaited`. The SDK's default converter writes a
+ * detail that is an object as JSON, its encoding named `json/plain`.
+ */
+export async function activityBeat(connection, activity) {
+  const pending = await pendingOf(connection, activity);
+  if (pending === undefined || pending === false) return pending;
+  const [payload] = pending.heartbeatDetails?.payloads ?? [];
+  const json = Buffer.from(payload?.metadata?.encoding ?? []).toString('utf8') === 'json/plain';
+  return { details: json ? JSON.parse(Buffer.from(payload.data).toString('utf8')) : null, heartbeatAt: millisecondsOf(pending.lastHeartbeatTime), startedAt: millisecondsOf(pending.lastStartedTime) };
+}
+
+/** A protobuf `Timestamp` in milliseconds, or undefined where there is none. */
+const millisecondsOf = (time) => (time?.seconds === undefined || time?.seconds === null ? undefined : Number(time.seconds) * 1_000 + (time.nanos ?? 0) / 1e6);
+
+/** The Service's record of the activity while it awaits it, false where it does not, and undefined where it did not answer. */
+async function pendingOf(connection, { namespace, workflowId, runId, activityId, now = Date.now }) {
   try {
     const described = await connection.withDeadline(now() + DESCRIBE_TIMEOUT, () => connection.workflowService.describeWorkflowExecution({ namespace, execution: { workflowId, runId } }));
-    return described.workflowExecutionInfo?.status === RUNNING && (described.pendingActivities ?? []).some((pending) => pending.activityId === activityId);
+    if (described.workflowExecutionInfo?.status !== RUNNING) return false;
+    return (described.pendingActivities ?? []).find((pending) => pending.activityId === activityId) ?? false;
   } catch (failure) {
     if (UNANSWERED.includes(failure.code)) return undefined;
     if (failure.code === NOT_FOUND) return false;
