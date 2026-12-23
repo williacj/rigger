@@ -538,8 +538,17 @@ check "start records the ceiling" grep -Eq 'event=start label=ceiling .*limit=18
 # The real deadline starts after the load gate. Even a nested call with a longer
 # limit must receive TERM, and its handler returning success must not mask expiry.
 setup load-limit
+cat > "$T/date" <<'EOF'
+#!/bin/bash
+# ABOUTME: Hold the first timestamp after admission, then return the real date.
+if [ "$1" = -u ] && [ -e "$SUITE_SLOT_DIR/admit" ] && mkdir "$SUITE_SLOT_DIR/stamping" 2>/dev/null; then
+  perl -e 'alarm 12; until (-e "$ENV{SUITE_SLOT_DIR}/resume") { select undef, undef, undef, 0.05 }'
+fi
+exec /bin/date "$@"
+EOF
+chmod +x "$T/date"
 echo 30 > "$T/load"
-"$SLOT" --limit 2 load-bound -- "$SLOT" --limit 60 inner -- perl -MPOSIX=pause -MTime::HiRes=time -e '
+PATH="$T:$PATH" "$SLOT" --limit 2 load-bound -- "$SLOT" --limit 60 inner -- perl -MPOSIX=pause -MTime::HiRes=time -e '
   $SIG{TERM} = sub { print time, "\n"; exit 0 };
   alarm 7;
   pause();
@@ -549,7 +558,11 @@ elapsed() { awk -v start="$1" -v end="$2" -v bound="$3" 'BEGIN { exit !(end-star
 past() { elapsed "$1" "$(now)" "$2"; }
 check "the load gate held past the limit" wait_for 8 past "$(now)" 2.2
 check "no start while overloaded" test "$(grep -c 'event=start ' "$LOG")" = 0
-low=$(now); echo 5 > "$T/load"
+touch "$SUITE_SLOT_DIR/admit"; echo 5 > "$T/load"
+check "start timestamp requested" wait_for 8 test -d "$SUITE_SLOT_DIR/stamping"
+check "timestamp held past allowance" wait_for 8 past "$(now)" 2.2
+check "start still pending" test "$(grep -c 'event=start ' "$LOG")" = 0
+low=$(now); touch "$SUITE_SLOT_DIR/resume"
 reap "$PA"; check "expiry overrides a handler returning zero" [ $? = 124 ]
 check "nested command ran" has "$LOG" 'event=nested label=inner '
 check "TERM after the full run allowance" elapsed "$low" "$(cat "$T/term")" 2
@@ -569,42 +582,133 @@ held_until_gone() {
   fi
   dead "$survivor"
 }
-for phase in none before during; do
-  setup "survivor-$phase"
-  "$SLOT" --limit 2 stubborn -- perl -MTime::HiRes=time -MPOSIX=pause -e '
-    chdir $ARGV[0] or die;
-    alarm 25;
-    if (fork() == 0) {
-      $SIG{TERM} = "IGNORE";
-      alarm 25;
-      open my $f, ">", "child.pid" or die;
-      print $f "$$\n"; close $f;
-      pause();
-    } else {
+# Exercise the writer with a normal sink, no reader, a full pipe or no fd 2.
+# The test alone holds the full pipe open for reading. Closing it also unblocks
+# a broken writer after a failed deadline check.
+open_sink() {
+  case "$sink" in
+    normal) exec 9>"$T/err" ;;
+    absent) exec 9>&- ;;
+    closed|full)
+      mkfifo "$T/err"
+      exec 8<>"$T/err" 9>"$T/err"
+      if [ "$sink" = closed ]; then
+        exec 8>&-
+      else
+        perl -MFcntl=:DEFAULT -e '
+          alarm 5;
+          my $flags = fcntl(STDOUT, F_GETFL, 0);
+          fcntl(STDOUT, F_SETFL, $flags | O_NONBLOCK) or die;
+          for my $size (4096, 1) {
+            while (defined syswrite STDOUT, "x" x $size) {}
+            die unless $!{EAGAIN};
+          }
+          fcntl(STDOUT, F_SETFL, $flags) or die;
+        ' >&9
+        check "filled the pipe" [ $? = 0 ]
+      fi ;;
+  esac
+}
+# The waiter observes the group directly at entry, even if a bad handoff
+# happens between two observations of the lock.
+queue_observer() {
+  perl -e 'alarm 32; exec @ARGV' "$SLOT" waiter -- perl -e '
+    alarm 5;
+    exit 1 if kill(0, -$ARGV[0]) || !$!{ESRCH};
+    print "serialized\n";
+  ' "$group" >"$T/ran" 2>"$T/w.err" 8>&- & PW=$!; bg_track "$PW"
+  check "$case_name waiter queued" wait_for 8 queued waiter
+}
+# In the ignore and signal cases the entire group ignores TERM. Otherwise
+# its leader exits on TERM and leaves the ignoring member in the group.
+survivor_case() {
+  case_name="$sink-$phase"
+  setup "survivor-$case_name"
+  open_sink
+  (
+    if [ "$sink" = absent ]; then exec 2>&-; else exec 2>&9; fi
+    exec 8>&- 9>&-
+    exec perl -e 'alarm 26; exec @ARGV' "$SLOT" --limit 2 stubborn -- perl -MTime::HiRes=time -MPOSIX=pause -e '
+      chdir $ARGV[0] or die;
+      alarm 22;
+      open my $f, ">", "leader" or die;
+      print $f "$$ ", getppid(), "\n"; close $f;
       $SIG{TERM} = sub { print time, "\n"; exit 7 };
+      $SIG{TERM} = "IGNORE" if $ARGV[1] =~ /^(ignore|signal)$/;
+      my $child = fork() // die;
+      if (!$child) {
+        alarm 22;
+        $SIG{TERM} = "IGNORE";
+        open my $c, ">", "child.pid" or die;
+        print $c "$$\n"; close $c;
+      }
       pause();
-    }
-  ' "$T" >"$T/term" 2>"$T/err" & PA=$!; bg_track "$PA"
-  check "survivor ready" wait_for 8 test -s "$T/child.pid"
+    ' "$T" "$phase"
+  ) >"$T/term" & PA=$!; bg_track "$PA"
+  exec 9>&-
+  check "$case_name member ready" wait_for 8 test -s "$T/child.pid"
+  read -r group helper < "$T/leader"
   survivor=$(cat "$T/child.pid")
-  start_waiter
-  check "waiter queued behind stubborn" wait_for 8 queued waiter
+  queue_observer
   expected=124
-  if [ "$phase" = before ]; then kill -TERM "$PA"; expected=143; fi
-  check "group leader received TERM" wait_for 8 test -s "$T/term"
+  case "$phase" in
+    before|signal) kill -TERM "$PA"; expected=143 ;;
+  esac
+  case "$phase" in
+    ignore|signal) grace_from=$(now) ;;
+    *)
+      check "$case_name leader received TERM" wait_for 8 test -s "$T/term"
+      grace_from=$(cat "$T/term")
+      check "$case_name member survived TERM" alive "$survivor" ;;
+  esac
   if [ "$phase" = during ]; then kill -TERM "$PA"; expected=143; fi
-  check "member survived TERM" alive "$survivor"
-  lost=
-  check "$phase surviving member was killed" wait_for 15 held_until_gone
-  check "ten seconds of grace" elapsed "$(cat "$T/term")" "$(now)" 10
-  check "$phase holder kept the lock through group exit" [ -z "$lost" ]
-  reap "$PA"; check "wrapper status for signal $phase" [ $? = "$expected" ]
-  if [ "$phase" = none ]; then
-    check "only the timeout line on stderr" awk 'END { exit NR != 1 }' "$T/err"
+  if [ "$phase" = crash ]; then
+    # The command recorded its launcher at startup. A launcher failure must
+    # leave the lock reclaimable only after the surviving member exits.
+    if [ "$(echo $(/bin/ps -o ppid= -p "$helper"))" = "$PA" ]; then
+      kill -KILL "$helper"
+      check "launcher gone" wait_for 5 dead "$helper"
+      wait_for 3 dead "$PA"
+      check "live group retains lock after launcher death" has "$SUITE_SLOT_DIR/lock" "^pid=$PA$"
+    else
+      bad "launcher was not a child of the wrapper"
+    fi
+    kill -KILL "$survivor" 2>/dev/null
+    reap "$PA"
+  elif [ "$phase" = kill ]; then
+    kill -KILL "$PA"; reap "$PA" 2>/dev/null
+    check "full pipe timer stopped on wrapper death" wait_for 5 dead "$helper"
+    check "orphan still alive" alive "$survivor"
+    exec 8>&-
+    kill -KILL "$survivor" 2>/dev/null
+  else
+    lost=
+    check "$case_name surviving member was killed" wait_for 16 held_until_gone
+    check "$case_name ten seconds of grace" elapsed "$grace_from" "$(now)" 10
+    check "$case_name lock held through group exit" [ -z "$lost" ]
+    check "$case_name wrapper finished without draining" wait_for 4 dead "$PA"
+    exec 8>&-
+    reap "$PA"; check "$case_name wrapper status" [ $? = "$expected" ]
+    check "$case_name end status" has "$LOG" "event=end label=stubborn .* status=$expected "
+    if [ "$expected" = 124 ]; then
+      check "$case_name end cause" has "$LOG" 'event=end label=stubborn .* reason=limit'
+    else
+      check "$case_name end signal" has "$LOG" 'event=end label=stubborn .* signal=TERM'
+    fi
+    if [ "$sink" = normal ]; then
+      check "$case_name diagnostic" awk '/stubborn/ && /(^|[^0-9])2([^0-9]|$)/ && /--limit/ { n++ }
+        END { exit !(NR == 1 && n == 1) }' "$T/err"
+    fi
   fi
-  reap "$PW"; check "waiter took the released slot" test -e "$T/ran"
-  check "lock gone after waiter" [ ! -e "$SUITE_SLOT_DIR/lock" ]
+  reap "$PW"; check "$case_name waiter started after group exit" has "$T/ran" serialized
+  check "$case_name lock gone after waiter" [ ! -e "$SUITE_SLOT_DIR/lock" ]
+}
+for sink in normal closed full absent; do
+  for phase in none ignore signal; do survivor_case; done
 done
+sink=normal
+for phase in before during crash; do survivor_case; done
+sink=full; phase=kill; survivor_case
 
 # A timer must not keep the output pipe open. For KILL, close the command's
 # descriptors so we can observe EOF independently of the orphaned command.
