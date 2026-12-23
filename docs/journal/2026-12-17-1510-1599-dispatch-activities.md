@@ -475,3 +475,44 @@ Runs at 91573f54:
 - **Deterministic suite.** `npm test` ran 7488 tests: 7486 pass, 0 fail, 2 todo.
 - **The commit hook.** Since main's #1816 it runs only the touched tests, so `npm test` was run on
   its own.
+
+## Round 7 of review
+
+Both final-pass judges found B1 and B2 fixed, and one more wrong behaviour, B3.
+- **The case.** A dispatch is not cancelled, and the sink refuses the kills its earlier-attempt
+  cleanup records.
+- **What happened.** Group ending folds the refusals into an ordinary error, and
+  `earlierAttemptsEnded` wraps that as NOT_STARTED. The role reaches the cleanup before
+  preparation, and the step reaches it inside L1's `dispatch`. `beating` rethrew only an outer
+  EVENT_REFUSED or SIGN_STOPPED on the uncancelled path. So both activities kept the rejection
+  locally and returned `ran`, and the failure never reached `leaving`. Each refusal did reach the
+  host's log.
+
+**The fix.**
+- **A typed signal from the refusal source.** `beating` hands each dispatch's `run` its own sink,
+  `noting(sink, refusals)`. Over the reporting sink, it adds each refused event to the dispatch's
+  list as the sink refuses it.
+- **The rule.** Where any record was refused and nothing cancelled the dispatch, `beating` fails
+  with EVENT_REFUSED, whatever L1 answered and however it wrapped the refusal, keeping L1's
+  rejection as its cause. `leaving` then logs it and hands the Service the sanitized `unrecorded`
+  failure.
+- **What reaches the noting sink.** The role's earlier-attempt cleanup, its preparation, its
+  dispatch and its kept output all record through it, and so does the step's dispatch.
+- **Unchanged.** A cancelled dispatch still leaves as the cancellation.
+
+**The test.** Two rows join the refusal table: the role and the step, each with an earlier
+attempt's group whose kill the sink refuses and nothing cancelled. Each asserts the sanitized
+failure, the log entry, and that the dispatch started no command.
+
+**Evidence**, from one suite-slot hold:
+- **Red at 63451071.** The two new rows failed with "it leaves as its failure: {"outcome":"ran"}",
+  and the other rows passed (17/19).
+- **Receipt at 807b489d.** A guarded `mutation:receipt` turned `if (refusals.length > 0) throw`
+  into `if (false) throw`. Status: killed. The unmutated table passed 6/6. The mutant passed 4/6,
+  with both uncancelled rows failing. The restored table passed 6/6.
+- **Runs at 807b489d.**
+  - The focused run of `dispatch-activities`, `network-boundary`, `layer-boundaries` and
+    `verdict-surface` passed 166/166.
+  - `npm test` ran 7490 tests: 7488 pass, 0 fail, 2 todo.
+  - `test/dispatch-activities-host.test.mjs` on the host tier, with `--test-timeout=900000`, passed
+    10/10.
