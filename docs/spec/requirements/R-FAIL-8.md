@@ -20,7 +20,6 @@ Each failure is one of three classes:
 | a required step that exited non-zero or ran past its time | host | it is the same step | in |
 | the maker's dispatch never started, its scratch directory made, or its scratch directory not made because the file system gave no answer, or none in time | host | always | in |
 | the directory at the card's workspace path, refused under `R-WORK-13` | card-local | — | in: `R-ESCALATE-12` |
-| the card's workspace, left by an undelivered exit at which Rigger could not read it (`### R-LOOP-41 — States at an undelivered exit`) | card-local | — | in: `R-ESCALATE-12` |
 | a role's scratch directory refused under `R-WORK-26`, the maker's or a judge's | card-local | — | in: `R-ESCALATE-12` |
 | a judge's directory refused under `R-WORK-20` | card-local | — | in: `R-ESCALATE-12` |
 | the card's branch checked out in a worktree elsewhere (`R-WORK-25`) | card-local | — | in: `R-ESCALATE-12` |
@@ -67,7 +66,7 @@ Each failure is one of three classes:
 | a judge's dispatch that never started because its working directory was replaced, so that its real path lies outside the judge's directory | host | always | in |
 | a judge's dispatch that never started because another dispatch's entry in Rigger's record of process groups held the judge's directory | host | always | in |
 | Rigger's record of process groups that cannot be read, or that holds no list of entries Rigger can read, when a judge's dispatch is about to start | out | — | out: a sign under `R-STATE-33`, so `R-STATE-39` holds |
-| a dispatch that never started because a sign under `R-STATE-30` stood, whatever its role or card | out | — | out: `R-STATE-39`; this row governs over any other row that names the same dispatch |
+| a dispatch that never started because a sign under `R-STATE-40` stood, whatever its role or card | out | — | out: `R-STATE-39`; this row governs over any other row that names the same dispatch |
 | Claude Code settings on the main line holding a permission rule Rigger cannot read as text, for a judge on Claude Code | host | always | in |
 | the owner's home directory that cannot be found, for a judge on Codex where `CODEX_HOME` is not set | host | always | in |
 | a configuration naming, as a judge's agent file, a value that is no string | host | always | in |

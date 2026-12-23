@@ -93,7 +93,11 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-GATE-77 | `rigger setup-gate`, given the gate App's id and the file holding its private key, makes these settings hold on the repository the config names, and changes no other setting. What it does in each state it meets is in `### R-GATE-77 — The states setup-gate meets`: |  | 2026-12-16 | R-GATE-106 |
 | R-GATE-100 | `rigger setup-gate` asks the owner once to confirm the gate App's creation in the browser, and creates the App only after that confirmation, in a run for which all of these hold. Its states are in `### R-GATE-100 — Creating the gate App`: |  | 2026-12-16 | R-GATE-107 |
 | R-GATE-107 | `rigger setup-gate` asks the owner once to confirm the gate App's creation in the browser, and creates the App only after that confirmation, in a run for which all of these hold. Its states are in `### R-GATE-107 — Creating the gate App`: |  | 2026-12-17 | R-GATE-119 |
-| R-WORK-47 | Once each dispatch of a card has ended, Rigger keeps no more under the worktree root for that card than what follows, however many dispatches the card has had. That is its workspace, one directory for each judge role and each escalation role dispatched for it, and the leftovers `### R-WORK-44 — A dispatch's scratch directory once it ends` retains. The directories on the path to each of them count among it. | | 2026-12-22 | R-WORK-77 |
+| R-STATE-30 | While a sign below stands in its record, Rigger starts no dispatch for the repository it works on that host, whatever role or card the dispatch is for. `### R-STATE-30 — Signs Rigger stops on` bounds each sign. A sign is any of these, each until the condition it names: | | 2026-12-20 | R-STATE-40 |
+| R-STATE-32 | — a process group, a dispatch's directory, or a dispatch, recorded in place of processes Rigger could not read, until a later read of it shows none of them alive, or shows it is not the one recorded; | | 2026-12-20 | R-STATE-46, R-STATE-41 to R-STATE-45, R-STATE-48 |
+| R-STATE-36 | A dispatch is running once its command has started. A dispatch running when a sign arises runs to its own end, whatever role or card it is for. A Rigger that finds a sign while running claims no card after it, and ends its run once no dispatch it started still runs. `### R-STATE-36 — Work beside a sign` bounds this. | | 2026-12-20 | R-STATE-47, R-STATE-48 |
+| R-WORK-44 | Once a dispatch has ended, and before Rigger acts on its outcome, Rigger removes the dispatch's scratch directory and every leftover in it, whatever role the dispatch was for. A leftover is anything under that directory, a git repository among them, that was not there when the dispatch began. Rigger removes a git checkout, or a worktree of the repository Rigger works, only where it shows that the dispatch made it. A dispatch has ended once Rigger has ended its processes, or recorded those it could not end, as `R-STATE-17`, `R-STATE-19` and `R-STATE-29` oblige. Rigger retains only what a row of `### R-WORK-44 — A dispatch's scratch directory once it ends` retains. | | 2026-12-20 | R-WORK-71 |
+| R-WORK-47 | Once each dispatch of a card has ended, Rigger keeps no more under the worktree root for that card than what follows, however many dispatches the card has had. That is its workspace, one directory for each judge role and each escalation role dispatched for it, and the leftovers `### R-WORK-71 — A dispatch's scratch directory once it ends` retains. The directories on the path to each of them count among it. | | 2026-12-23 | R-WORK-77 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 
@@ -879,3 +883,84 @@ The spike report `docs/spikes/app-owner-and-installation-read.md`, under "Scope 
 | creates the App | an organization | every one holds | any | — | — | neither waits nor checks. It names where to install the App, says it did not check whether the App is installed, and exits 0 unless another row it meets has it exit non-zero | `R-GATE-24`, `R-GATE-85`, `R-GATE-117`, `R-GATE-118` | in |
 | keeps an App, as `R-GATE-60` has it | any | any | any | — | — | neither waits nor checks, since it holds no key of that App. It says it cannot tell whether the App is installed, and can exit 0 with the App not installed | `R-GATE-60`, `R-GATE-117` | in |
 | is given an App id and key file | any | any | any | — | — | neither waits nor checks, since it did not create that App, which may belong to any account, an organization included, and may have been installed long before. It says it cannot tell whether the App is installed, and can exit 0 with the App not installed | `R-GATE-55`, `R-GATE-56`, `R-GATE-117` | in |
+
+### R-STATE-30 — Signs Rigger stops on
+
+Each row is one thing Rigger knows of an earlier dispatch's process, or of its record, at the moment it would start a dispatch. A read of a dispatch is a read of its process group, of each of its directories, and of each process Rigger recorded as descended from it. A read that fails shows nothing.
+
+| What Rigger has | Scope |
+|---|---|
+| a process of a dispatch that Rigger could not end, and a later read shows a process at its pid that is still the one Rigger recorded | in: a sign |
+| a process of a dispatch that Rigger could not end, and a later read cannot tell whether the process at its pid is still the one Rigger recorded | in: a sign |
+| a process of a dispatch that Rigger could not end, where the sink refused the event recording it | in: a sign, as any process Rigger could not end |
+| a process of a dispatch that Rigger could not end, and a later read lists no process at its pid, or one that is not the one Rigger recorded | out: shown gone, so no sign |
+| a process of a dispatch that Rigger could not end, now exited and not yet reaped by its parent | out: shown gone, so no sign |
+| a descendant a later start cannot confirm is still the one recorded because a read shows it is another process, recorded as not ended under `### R-STATE-29 — A dispatch's descendants` | out: shown gone, so no sign |
+| a group, directory or dispatch recorded in place of the processes Rigger could not read, and every later read of it failed | in: a sign |
+| a group, directory or dispatch recorded in place of the processes Rigger could not read, and a later read of it succeeded and showed none of its processes alive | out: no sign |
+| a group, directory or dispatch recorded in place of the processes Rigger could not read, still the one recorded, and a later read of it succeeded and showed processes of it alive | in: a sign. A start ends those processes, as `R-STATE-35` has it, and the sign stands until a later read shows none of them alive |
+| a group recorded in place of the processes Rigger could not read, whose id a later read shows is now another group's | out: no longer the one recorded, so no sign |
+| a directory recorded in place of the processes Rigger could not read, gone from its path or replaced there | out: no longer the one recorded, so no sign |
+| a process still working in such a directory after it left its path | out: no read can find it there, as no read showed it |
+| a record Rigger cannot read, at a start or while it runs | in: a sign, and at a start `R-STATE-11` holds as well |
+| a recorded group Rigger cannot confirm is the one it recorded | out of `R-STATE-30`: `R-STATE-11` governs alone, and has the start start no work |
+| a write of the record that failed while Rigger runs, leaving the record without a process the write would have named | in: a sign, until that process is shown gone |
+| at a start, a write of the record that did not complete, where Rigger can read what that write would have named | in: a sign, until each process it named and the record does not is shown gone |
+| at a start, a write of the record that did not complete, where Rigger cannot read what that write would have named | in: a record Rigger cannot read |
+| a write of the record that failed outright, after which Rigger was killed outright | out: the next start has nothing to read the failure from |
+| a write that left the record without a process the write would have named, where each later write of it failed, no unfinished write remained at Rigger's own exit, and Rigger had not shown the process gone by then | out: the next start has nothing to read the failure from. Rigger names the sign on standard error at that exit, as `R-STATE-37` names it |
+| a process Rigger saw and had not yet recorded when it was killed outright, as `### R-STATE-29 — A dispatch's descendants` has it | out: no record of it survives |
+| a dispatch's start in the event record with no end, whose process group Rigger was killed outright before recording | out: the start event names no group and no directory identity, so no read could show the sign gone |
+| a process no read showed, where no read failed; an immediate double fork's grandchild is the known case | out: a known escape, which `### R-STATE-29 — A dispatch's descendants` names |
+| a process that started after the last read before Rigger ended its dispatch's process group | out: no read could show it |
+| a record removed by anyone but Rigger | out: Rigger cannot tell it from no record |
+| a process of a command that is not a dispatch, which Rigger could not end | out: it belongs to no dispatch. `R-STATE-19` still records it |
+| a sign another engine holds, for another repository on the same host | out: each engine stops on the signs in its own record |
+| a dispatch on another host | out: `D11` keeps one engine per repository, and `D13` makes macOS v0's only host |
+
+### R-STATE-36 — Work beside a sign
+
+Each row is one piece of work other than the dispatch whose process is the sign. A panel's judges run together, so each judge of a panel is a row here, as a step or another card's maker is.
+
+| The other work | Scope |
+|---|---|
+| a dispatch Rigger would start after the sign arose, in the same run, for any role or card: the same card's next attempt, its next round, a judge, a provisioning step, or an escalation's role | in: not started |
+| a dispatch whose start Rigger recorded, and whose command had not started when the sign arose | in: its command does not start, and `R-STATE-39` holds |
+| a judge's dispatch whose start Rigger recorded, and whose command never started because of a sign | out of `R-LOOP-25`, which covers a judge's dispatch that started: it is no judge failure, and counts toward no escalation under `R-LOOP-26` |
+| a dispatch whose command had started when the sign arose, for any role or card, a judge of the same panel among them | out of the refusal: it runs to its own end |
+| a card Rigger would claim after the sign arose, in the same run | in: not claimed |
+| a board move, an escalation note or a merge for a card already claimed, that is not a dispatch | out of the refusal: the rows refuse dispatches and claims only |
+| a dispatch Rigger would start in a later run, where a sign still stands once the start has tried again to end each process a sign names | in: not started, since the start starts no work |
+| a dispatch Rigger would start in a later run, where the start has shown every sign gone | out: started as any dispatch is |
+| `rigger plan` while a sign stands | out: `plan` reads no process table, so it lists cards a start held by a sign will not pull |
+
+### R-WORK-44 — A dispatch's scratch directory once it ends
+
+Each row is one thing under a dispatch's scratch directory once the dispatch has ended, or one way that end or its removal goes. Each row that retains a leftover names the event that removes it.
+
+| Situation | Scope |
+|---|---|
+| a dispatch of any role, on any provider Rigger ships, whose command exits on its own, runs past its time, or ends by a signal | in: its scratch directory removed, every leftover with it, before Rigger acts on the outcome |
+| a dispatch whose command never started, its scratch directory made | in: its scratch directory removed; `### R-FAIL-8 — Environment failures and the hold` classes the failure as it otherwise would |
+| a git repository whose git directory lies inside the scratch directory, which Rigger shows the dispatch made, with or without commits, a remote or alternates | in: removed |
+| a worktree of the repository Rigger works, which Rigger shows the dispatch added under the scratch directory | in: removed, with the repository's registration of it; any branch it held kept |
+| a git checkout, or a worktree of the repository Rigger works, under the scratch directory, that Rigger cannot show the dispatch made, a process outside the dispatch having put it there or Rigger being unable to tell | in: `R-WORK-26`'s outcome holds for it: Rigger dispatches no role with that directory, names the path, and changes nothing in the checkout. The scratch directory holding it is retained and left for a person, whose removal of it ends the retention. It is named under `R-WORK-46` and `R-WORK-49` |
+| a worktree of another repository, or any other git checkout whose git directory lies outside the scratch directory | in: retained and left for a person, whose removal of it ends the retention; named under `R-WORK-46` and `R-WORK-49` |
+| a symbolic link the session made | in: the link removed, never what it points to |
+| a file a judge wrote holding its verdict, of which the verdict file M8-U192 kept by hand is an instance | in: removed with the rest; the verdict Rigger reads is the judge's marker on the pull request |
+| what Rigger made in the scratch directory for the dispatch, before or while it ran | in: removed with the rest |
+| anything other than a git checkout or a worktree of the repository Rigger works, put under the scratch directory by a process outside the dispatch while the dispatch ran | in: a leftover, since it was not there when the dispatch began; removed or retained as the rows above answer it |
+| a git checkout, or a worktree of the repository Rigger works, at or under the scratch directory's path before the dispatch began | out of `R-WORK-44`: `R-WORK-26` answers it, so no role is dispatched with that directory, the path is named, and nothing changes |
+| a removal that fails wholly or partway through, or a check that git or the file system gives no answer to, or none in time | in: each remaining path retained and named under `R-WORK-46`, and Rigger acts on the outcome as it otherwise would. The next dispatch of that card and role proceeds under `R-WORK-45`, and Rigger removes again at each event `R-WORK-46` names. The failure fails no dispatch, and counts toward no hold under `R-FAIL-8` |
+| Rigger cannot record an event of the removal | in: Rigger says in its output what went unrecorded, and acts on the outcome as it otherwise would |
+| a process `R-STATE-17` or `R-STATE-29` obliges Rigger to end, working in a leftover, which Rigger ends | in: the dispatch ends once that process is ended, and the leftover is then removed |
+| a sign under `R-STATE-31` or `R-STATE-32` naming a process of the dispatch, its process group, its scratch directory or the dispatch, because Rigger could not end a process under `R-STATE-19` or could not read which processes worked there | in: the scratch directory retained and named, since its removal would end a sign with no read showing its processes gone. Rigger removes it at the first event `R-WORK-46` names once no sign names it, as `R-STATE-35`'s start shows. Where `R-WORK-35` or `R-WORK-56` removes the card's directories first, `### R-WORK-35`'s table answers it as a process in a directory |
+| a process `R-STATE-17` does not oblige Rigger to end, working in a leftover | out: removal proceeds, as `### R-WORK-35`'s table has it for a process Rigger did not start |
+| Rigger stopped, or killed outright, while the dispatch ran or after it ended and before its scratch directory was removed | in: the leftovers stay until Rigger next starts; that start ends what remains of the dispatch as `R-STATE-10` and `R-STATE-35` have it; Rigger then removes them at the first event `R-WORK-46` names |
+| Rigger's own exit running past the fixed time of `R-STATE-28` before the removal | in: as for Rigger killed outright |
+| a card carrying the escalation label when its dispatch ends, whoever added it | in: the scratch directory retained and named, since `R-ESCALATE-10` and `D27` rule 1 have Rigger act on no such card; removed at the first event `R-WORK-46` names after the owner removes the label, or when `R-WORK-35` removes the card's directories |
+| a leftover a dispatch left before Rigger met `R-WORK-44`, of which the git repositories under a reviewer's temporary directory for card 95 of the Emend engine on 2026-11-27 are an instance | in: retained and left for a person, since Rigger cannot show which dispatch made it; named under `R-WORK-49`. No later dispatch uses its directory, and `R-WORK-45` refuses none for it. `R-WORK-35` and `R-WORK-56` answer it as `R-WORK-26` lets them |
+| two dispatches of one card and role, one after the other | in: the later dispatch's scratch directory holds nothing the earlier one left, under `R-WORK-45` |
+| judges of one panel running together | in: removing one judge's scratch directory changes nothing in another's |
+| a file the session wrote outside its scratch directory | out: `R-WORK-31` bounds where it lands, and `R-WORK-44` removes nothing outside the scratch directory |
+| anything in the directory the dispatch ran in: the card's workspace, a judge's directory, or an escalation directory | out: `R-WORK-13`, `R-WORK-20`, `R-WORK-32`, `R-WORK-35` and `R-WORK-56` answer it |
