@@ -1,8 +1,10 @@
 #!/bin/bash
-# ABOUTME: Runs one of four fixed actions on a second host over ssh, so one permission rule naming
-# this script covers an engineer's evidence runs there. RIGGER_SECOND_HOST may list several hosts
-# separated by spaces; a call opening with --host <host> picks one of them, and --host is required
-# when more than one is listed. Each action may follow --host <host>:
+# ABOUTME: Chooses a second host or runs a fixed action there over ssh. RIGGER_SECOND_HOST lists
+# hosts separated by spaces.
+#   mini.sh pick              print the least busy host as listed, on one line
+# Pick compares suite-slot holders plus waiters, then one-minute load, then list order. It takes
+# no arguments and reserves nothing. Pass its answer as --host <host> before any action below.
+# These actions require --host when more than one host is listed.
 #   mini.sh worktree <card>   fetch origin; a worktree detached at origin/main; npm ci in it
 #   mini.sh sync <card>       fetch origin; move the clean worktree to origin/rigger-<card>
 #   mini.sh run <card> -- npm test|npm run test:host [-- <test path>...]
@@ -12,7 +14,8 @@
 # run's output goes to ~/GitHub/rigger-worktrees/<card>-engineer-mini.log. No caller-supplied
 # command reaches the second host: an action or argument outside this set is refused before ssh.
 # Exits 0 done; 1 the action failed on the second host; 2 refused, with one line on stderr and no
-# ssh call; 3 the second host could not be reached (ssh exited 255).
+# ssh call; 3 no listed host could be reached or gave a usable answer for pick, or ssh exited
+# 255 for the selected host.
 
 VARIABLE=RIGGER_SECOND_HOST
 # refuse <what> <reason>: one stderr line, with what was refused shown printable and at most 120
@@ -34,6 +37,33 @@ for listed in "${HOSTS[@]}"; do
   [[ $listed =~ $HOST_FORM ]] || refuse "$VARIABLE value $listed" "not a host name, or user@host"
 done
 
+if [ "${1-}" = pick ]; then
+  [ $# = 1 ] || refuse "argument $2" "pick takes no arguments"
+  status_line='^holder=([01]) waiters=([0-9]+) load=([0-9]+([.][0-9]+)?)$'
+  for host in "${HOSTS[@]}"; do
+    # Preserve trailing blank lines through command substitution. Strip only one line ending.
+    answer=$(ssh "$host" '"$SHELL"' -l -c "'cd && exec GitHub/rigger/tools/coordinator/suite-slot.sh --status'" </dev/null 2>/dev/null && printf .)
+    status=$?
+    case $status in
+      0)
+        if [[ ${answer%$'\n.'} =~ $status_line ]]; then
+          printf '%s %s %s %s\n' "$host" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+          continue
+        fi
+        reason='malformed suite-slot.sh status' ;;
+      255) reason='ssh could not reach the host (255)' ;;
+      126|127) reason="cannot execute suite-slot.sh (exit $status)" ;;
+      *) reason="status probe exited $status" ;;
+    esac
+    printf 'mini.sh: skipping %s: %s\n' "$host" "$reason" >&2
+  done | LC_ALL=C awk '
+    { busy = $2 + $3 }
+    NR == 1 || busy < least || (busy == least && $4 < load) { best = $1; least = busy; load = $4 }
+    END { if (!NR) exit 3; print best }
+  '
+  exit $?
+fi
+
 # --host, ahead of the action, picks one listed value; with one listed, that value is the default.
 if [ "${1-}" = --host ]; then
   [ $# -ge 2 ] || refuse "--host with no value" "--host takes one of the hosts $VARIABLE lists"
@@ -41,6 +71,7 @@ if [ "${1-}" = --host ]; then
   for listed in "${HOSTS[@]}"; do [ "$listed" != "$2" ] || HOST=$2; done
   [ -n "$HOST" ] || refuse "--host $2" "not one of the hosts $VARIABLE lists"
   shift 2
+  [ "${1-}" != pick ] || refuse "--host $HOST" "pick checks every listed host"
 elif [ ${#HOSTS[@]} -eq 1 ]; then
   HOST=${HOSTS[0]}
 else
