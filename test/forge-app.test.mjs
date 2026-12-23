@@ -215,7 +215,8 @@ const CARRIERS = [
  * What `value` is as a byte carrier, or nothing: its kind, its bytes as text and, for a typed array, its
  * element count. A carrier's kind is the one whose intrinsic byteLength getter takes it without a throw,
  * never what `instanceof`, its prototype or an own property says; its bytes are the range the intrinsic
- * buffer, byteOffset and byteLength getters give.
+ * buffer, byteOffset and byteLength getters give, and none where that length is 0, as it is for a
+ * detached buffer and a view over one.
  */
 function carrier(value) {
   for (const { kind, length, buffer, offset, count } of CARRIERS) {
@@ -225,7 +226,7 @@ function carrier(value) {
     } catch {
       continue;
     }
-    const bytes = kind === 'buffer' ? new Uint8Array(value, 0, size) : new Uint8Array(buffer.call(value), offset.call(value), size);
+    const bytes = size === 0 ? new Uint8Array() : kind === 'buffer' ? new Uint8Array(value, 0, size) : new Uint8Array(buffer.call(value), offset.call(value), size);
     return { kind, text: Buffer.from(bytes).toString('utf8'), count: count ? count.call(value) : 0 };
   }
   return undefined;
@@ -238,20 +239,22 @@ function carrier(value) {
  * array's index keys, the canonical ones below its intrinsic length, are read as its bytes; every other
  * own key, a DataView's digit keys among them, is read as a key. An error's stack, which V8 keeps behind
  * an accessor, is read through it, and is left out unless `stacks`, as it differs between two calls that
- * build the same failure. `skip` names `[object, key]` pairs whose key and value are left out. Out of
- * scope: prototypes, and what is reachable only through a Map's or Set's entries, a WeakMap or WeakSet, a
- * Promise, a Proxy's target or a closure.
+ * build the same failure. `skip` names paths of own keys from `value`, each leaving out the key and value
+ * at its end on that path alone: the same object reached by any other path is read whole, as an object
+ * read with a key left out is never taken as already read. Out of scope: prototypes, and what is
+ * reachable only through a Map's or Set's entries, a WeakMap or WeakSet, a Promise, a Proxy's target or a
+ * closure.
  */
-function reachable(value, { stacks = false, skip = [] } = {}, seen = new Set()) {
+function reachable(value, { stacks = false, skip = [] } = {}, seen = new Set(), path = []) {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return [value];
   if (seen.has(value)) return [];
-  seen.add(value);
+  const skipped = (key) => skip.some((each) => each.length === path.length + 1 && each.every((name, at) => name === (at < path.length ? path[at] : key)));
+  const keys = Reflect.ownKeys(value).filter((key) => stacks || key !== 'stack');
+  if (!keys.some(skipped)) seen.add(value);
   const carried = carrier(value);
   const index = (key) => carried?.kind === 'typed' && typeof key === 'string' && String(Number(key)) === key && Number(key) < carried.count;
-  const skipped = (key) => skip.some(([object, name]) => object === value && name === key);
-  const keys = Reflect.ownKeys(value).filter((key) => (stacks || key !== 'stack') && !index(key) && !skipped(key));
-  return [value, ...(carried ? [carried.text] : []),
-    ...keys.flatMap((key) => [typeof key === 'symbol' ? key.description : key, ...reachable(ownValue(value, key), { stacks, skip }, seen)])];
+  return [value, ...(carried ? [carried.text] : []), ...keys.filter((key) => !index(key) && !skipped(key))
+    .flatMap((key) => [typeof key === 'symbol' ? key.description : key, ...reachable(ownValue(value, key), { stacks, skip }, seen, [...path, key])])];
 }
 
 /** The value of `value`'s own property `key`: its value, or what its getter gives, as V8 gives an error's stack, or nothing where the getter throws. */
@@ -265,9 +268,9 @@ function ownValue(value, key) {
   }
 }
 
-/** Each of `secrets` some text `value` holds anywhere, its stacks included and `skip`'s pairs left out, contains. */
+/** Each of `secrets` some text or number `value` holds anywhere, read as text, its stacks included and `skip`'s paths left out, contains. */
 const holding = (value, secrets, skip = []) => {
-  const texts = reachable(value, { stacks: true, skip }).filter((each) => typeof each === 'string');
+  const texts = reachable(value, { stacks: true, skip }).filter((each) => typeof each === 'string' || typeof each === 'number').map(String);
   return secrets.filter((secret) => texts.some((each) => each.includes(secret)));
 };
 
@@ -501,6 +504,7 @@ function refusedEnd(answer) {
 test("where the sink refuses a call's call.end, the side hands the verb the same answer with the unrecorded event beside it", async () => {
   const whole = planting();
   const pem = whole.secrets.filter((each) => KEY.text.includes(each));
+  const app = [String(whole.app.id), whole.app.slug, whole.app.login, ...pem];
   const confirmed = (extra) => {
     const answer = { outcome: 'confirmed', app: { id: whole.app.id, slug: whole.app.slug, owner: { login: whole.app.login, kind: 'User' }, key: whole.app.key },
       unrecorded: [{ event: 'call.end', system: 'forge', side: 'app', ms: 3, outcome: 'ok', cause: SINK }] };
@@ -513,6 +517,9 @@ test("where the sink refuses a call's call.end, the side hands the verb the same
     ["the App's key on the unrecorded event, not enumerable", confirmed((answer) => hidden(answer.unrecorded[0], whole.app.key)), pem],
     ["the App's slug beside the App, not enumerable", confirmed((answer) => hidden(answer, whole.app.slug)), [whole.app.slug]],
     ["the App's id at the slug's field", confirmed((answer) => { answer.app.slug = String(whole.app.id); }), [String(whole.app.id)]],
+    ['the App itself on the unrecorded event, not enumerable', confirmed((answer) => hidden(answer.unrecorded[0], answer.app)), app],
+    ["the App's owner itself on the unrecorded event, not enumerable", confirmed((answer) => hidden(answer.unrecorded[0], answer.app.owner)), [whole.app.login]],
+    ['the App itself again beside the App, not enumerable', confirmed((answer) => hidden(answer, answer.app)), app],
   ];
   for (const [named, answer, held] of cases) assert.deepEqual(beyondApp(answer, whole, true), held, `the exemption, for ${named}`);
   const read = planting({ app_id: READ.id });
@@ -570,17 +577,16 @@ function planting(changes = {}) {
 
 /**
  * Each of `planted`'s strings `answer` holds beyond the App a confirmed creation hands the verb. Where
- * `confirmed`, the exemption is the four Table K values, each only at its own field of `answer.app`, and
- * only where that field holds it: the id at `id`, the slug at `slug`, the owner's login at `owner.login`
- * and the key at `key`. Everything else, the unrecorded event and every property that is not enumerable
- * among it, is scanned with no exemption.
+ * `confirmed`, the exemption is the four Table K values, each only on its own path from `answer`, and
+ * only where that path holds it: the id at `app.id`, the slug at `app.slug`, the owner's login at
+ * `app.owner.login` and the key at `app.key`. Everything else, the same App or owner reached by any
+ * other path, the unrecorded event and every property that is not enumerable among them, is scanned
+ * with no exemption.
  */
 function beyondApp(answer, planted, confirmed) {
-  const app = confirmed ? ownValue(answer, 'app') : undefined;
-  const owner = app && typeof app === 'object' ? ownValue(app, 'owner') : undefined;
-  const fields = [[app, 'id', planted.app.id], [app, 'slug', planted.app.slug], [owner, 'login', planted.app.login], [app, 'key', planted.app.key]];
-  const skip = fields.filter(([object, name, held]) => object && typeof object === 'object' && Object.hasOwn(object, name) && ownValue(object, name) === held)
-    .map(([object, name]) => [object, name]);
+  const at = (path) => path.reduce((object, name) => (object && typeof object === 'object' && Object.hasOwn(object, name) ? ownValue(object, name) : undefined), answer);
+  const fields = [[['app', 'id'], planted.app.id], [['app', 'slug'], planted.app.slug], [['app', 'owner', 'login'], planted.app.login], [['app', 'key'], planted.app.key]];
+  const skip = confirmed ? fields.filter(([path, held]) => at(path) === held).map(([path]) => path) : [];
   return holding(answer, planted.strings, skip);
 }
 
@@ -596,6 +602,16 @@ test("each failure the side builds holds only the kind of request, curl's exit a
     new Uint8Array(buffer).set(Buffer.from(carried));
     return buffer;
   };
+  const detached = () => {
+    const buffer = filled(ArrayBuffer);
+    buffer.transfer();
+    return buffer;
+  };
+  const detachedView = () => {
+    const view = new Uint8Array(filled(ArrayBuffer));
+    view.buffer.transfer();
+    return view;
+  };
   const carriers = [
     ["a typed array's own key that is no index", Object.assign(new Uint8Array(2), { '01': carried })],
     ["a DataView's own digit key", Object.assign(new DataView(new ArrayBuffer(2)), { 5: carried })],
@@ -607,6 +623,8 @@ test("each failure the side builds holds only the kind of request, curl's exit a
     ["a DataView's bytes with no prototype", Object.setPrototypeOf(new DataView(filled(ArrayBuffer)), null)],
     ["an ArrayBuffer's bytes with no prototype", { buf: Object.setPrototypeOf(filled(ArrayBuffer), null) }],
     ["a SharedArrayBuffer's bytes with no prototype", { sab: Object.setPrototypeOf(filled(SharedArrayBuffer), null) }],
+    ['a detached ArrayBuffer, read as no bytes, and its own key', Object.assign(detached(), { held: carried })],
+    ['a typed array over a detached ArrayBuffer, read as no bytes, and its own key', Object.assign(detachedView(), { held: carried })],
   ];
   for (const [named, carrier] of carriers) assert.deepEqual(holding(carrier, [carried]), [carried], `the scan reads ${named}`);
   const whole = planting();
