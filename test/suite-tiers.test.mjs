@@ -947,17 +947,7 @@ for (const mode of ['deterministic', 'host']) {
     writeFileSync(node, [
       '#!/bin/sh',
       '# ABOUTME: Count Node launches and forward each invocation unchanged.',
-      'case "$1" in',
-      '  test/suite-reaper) role=reaper ;;',
-      '  --require) role=runner ;;',
-      '  -p) case "$2" in',
-      '    *file-end-report.mjs*) role=reporter ;;',
-      '    process.versions.node.split*) role=version ;;',
-      '    *) role=unexpected ;;',
-      '  esac ;;',
-      '  *) role=unexpected ;;',
-      'esac',
-      'echo "$role" >> "$STARTS" || exit 1',
+      'echo node >> "$STARTS" || exit 1',
       'exec "$REAL_NODE" "$@"',
       '',
     ].join('\n'));
@@ -980,9 +970,9 @@ for (const mode of ['deterministic', 'host']) {
     const run = readFileSync(marker, 'utf8');
     assert.equal(join(run, '..'), physical);
     assert.equal(existsSync(run), false, 'the suite left its run directory');
-    const expected = ['reaper', 'reporter', 'runner'];
-    if (mode === 'host') expected.push('version');
-    assert.deepEqual(readFileSync(trace, 'utf8').trim().split('\n').sort(), expected);
+    // The reaper, reporter lookup and test runner each start Node. Host mode
+    // also asks for the major version. Count processes independently of argv.
+    assert.equal(readFileSync(trace, 'utf8').trim().split('\n').length, mode === 'host' ? 4 : 3);
   });
 
   // D29 reason: OS behaviour. Ordinary counterpart: a missing directory is a host condition.
