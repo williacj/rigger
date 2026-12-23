@@ -112,7 +112,9 @@ const running = (ran, body) => `import { writeFileSync } from 'node:fs';\nimport
  * reaches it; an `import()` and a `require` whose failure the config catches, exporting
  * `fallback` instead, so a reader that only watched the import's own failure would go on; and an
  * `import()` and a `require` whose failure the config rethrows as an error of its own, so a reader
- * that only reported the error the load ended with would lose the import's name.
+ * that only reported the error the load ended with would lose the import's name; and an `import()`
+ * and a `require` whose failure the config edits in place and rethrows, so a reader that reported
+ * the error it threw would report the config's edit instead.
  */
 export const ROUTES = {
   'static import': (specifier, ran) => `import sibling from ${JSON.stringify(specifier)};\nimport { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(ran)}, '');\nexport default sibling;\n`,
@@ -125,4 +127,6 @@ export const ROUTES = {
   'require(), its failure caught': (specifier, ran, fallback) => running(ran, `let sibling = ${JSON.stringify(fallback)};\ntry { sibling = createRequire(import.meta.url)(${JSON.stringify(specifier)}).default; } catch {}`),
   'import(), its failure caught and rethrown with context': (specifier, ran) => running(ran, `let sibling;\ntry { sibling = (await import(${JSON.stringify(specifier)})).default; } catch (cause) { throw new Error('settings unavailable', { cause }); }`),
   'require(), its failure caught and rethrown with context': (specifier, ran) => running(ran, `let sibling;\ntry { sibling = createRequire(import.meta.url)(${JSON.stringify(specifier)}).default; } catch (cause) { throw new Error('settings unavailable', { cause }); }`),
+  'import(), its failure caught, edited and rethrown': (specifier, ran) => running(ran, `let sibling;\ntry { sibling = (await import(${JSON.stringify(specifier)})).default; } catch (error) { error.message = 'settings unavailable'; throw error; }`),
+  'require(), its failure caught, edited and rethrown': (specifier, ran) => running(ran, `let sibling;\ntry { sibling = createRequire(import.meta.url)(${JSON.stringify(specifier)}).default; } catch (error) { error.message = 'settings unavailable'; throw error; }`),
 };
