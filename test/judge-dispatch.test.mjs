@@ -947,6 +947,7 @@ test('1663 row C: a retried escalation refused again is escalated again by the i
   built.agent.plan(7, 'reviewer', { exit: 7 });
   const trace = [];
   const retried = await pulled(built, { l2: changesWith(built, tracedRefusals(trace)) });
+  assert.ok(retried !== undefined, 'the retried escalation met the refusing forge');
   assert.match(messagesOf(retried), /refuses postIssueComment/);
   await escalatedAgain(built, escalation, { before: 1, dispatches: 2, trace });
   await commentRefused(built, retried);
