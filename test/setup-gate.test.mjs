@@ -2159,12 +2159,18 @@ async function slowAsking(world) {
   return { running, clock, asked, form: formOf(body) };
 }
 
-/** Advances `clock` to the hour's last millisecond from `asked`, then to the hour, and answers how many timers each left pending. */
+/**
+ * Advances `clock` to the hour's last millisecond from `asked`, then to the hour, and answers how many
+ * timers each left pending. Where the run still waits at the hour, it advances a further hour, so the
+ * run settles and the test reports that fact rather than waiting on it.
+ */
 async function waitedFrom(clock, asked) {
   await clock.advance(asked + HOUR - 1);
   const lastMs = clock.pending();
   await clock.advance(asked + HOUR);
-  return { lastMs, hour: clock.pending() };
+  const hour = clock.pending();
+  if (hour > 0) await clock.advance(asked + 2 * HOUR);
+  return { lastMs, hour };
 }
 
 // proves R-GATE-49, R-GATE-119
