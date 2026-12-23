@@ -1484,7 +1484,7 @@ test('S4-S6: a later start works after an exited or reused unended pid, includin
 
 // Host reason: OS behaviour; a macOS table read must show that a tracked pid of a dispatch whose census failed now holds a real process of another start, without signalling it.
 // Deterministic counterpart: test/sign-refusal.test.mjs :: C1 C2 C6 C9 Z1: a start goes ahead past a read sign whose tracked pids a whole-table read shows are not the processes recorded
-// proves R-STATE-32, R-STATE-38
+// proves R-STATE-38
 test('C1: a later start goes ahead past a dispatch read sign whose tracked pid now holds another process, leaving that process alive', SETTLES_WITHIN, async (t) => {
   const { dispatch } = await import('../src/execution/run.mjs');
   const directory = holding(t);

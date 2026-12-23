@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { run as runVerb } from '../src/cli/run.mjs';
 import { admissionOf, closerText, seed, TIME } from './admission-world.mjs';
 import { COLUMNS, FIELDS, KINDS, PROJECT, REFUSED, REPO, card, consumerConfig } from './verb-consumer.mjs';
-import { assertSinglePull, assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
+import { transitionsIn, assertSinglePull, assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
 import { claim, consumerHolding, columnsOf, movesOf, eventsOf, claimBoard, claimWithAgent, plannedAgent, refusingJudgeStart as refuseJudge } from './claim-world.mjs';
 import { run as surface } from '../src/cli/verbs.mjs';
 import { forgeAt, seedRepositoryAt } from './fake-gh.mjs';
@@ -18,11 +18,6 @@ const config = (concurrency) => consumerConfig(concurrency);
 function run(board, { concurrency, record }) {
   return claimBoard(board, { settings: config(concurrency), initial: runVerb, record });
 }
-
-/** The L2 transition events in `events`, each as the card and the column keys it left and entered. */
-const transitionsIn = (events) => events
-  .filter((event) => event.layer === 'L2' && event.event === 'transition')
-  .map(({ card, from, to }) => ({ card, from, to }));
 
 // proves R-SCHED-6
 test('once at N three pulls only card ten from four Ready cards without starting a run', async () => {

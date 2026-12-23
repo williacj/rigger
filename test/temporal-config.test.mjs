@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { TEMPORAL_KEYS, TLS_KEYS, validate } from '../src/config/validate.mjs';
+import { heartbeatOf } from '../src/config/validate.mjs';
 import rigger from '../rigger.config.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,7 +46,7 @@ test('a temporal key lacking address, namespace or tls is refused, naming each k
 
 // proves R-SCHED-10
 test('a temporal key holding a key other than address, namespace, tls and apiKeyEnv is refused, naming it', () => {
-  for (const key of ['heartbeat', 'port', 'toString', 'hostPort']) {
+  for (const key of ['port', 'toString', 'hostPort']) {
     const temporal = { ...LOCAL };
     Object.defineProperty(temporal, key, { value: { timeout: 60000 }, enumerable: true, configurable: true, writable: true });
     const refusals = validate(holding(temporal));
@@ -118,6 +119,50 @@ test('apiKeyEnv beside tls: false is refused, naming both keys, and is accepted 
   assert.ok(refusals[0].includes('`temporal.apiKeyEnv`') && refusals[0].includes('`temporal.tls`'), refusals[0]);
   assert.deepEqual(validate(holding({ ...NAMED, tls: true, apiKeyEnv: 'TEMPORAL_API_KEY' })), []);
   assert.deepEqual(validate(holding({ ...NAMED, tls: { caFile: 'ca.pem', certFile: 'client.pem', keyFile: 'client.key' }, apiKeyEnv: 'TEMPORAL_API_KEY' })), []);
+});
+
+// proves R-CONFIG-10, R-CONFIG-11
+test('the heartbeat values are accepted or refused as card #1599\'s table gives each row, and default to a timeout of 60,000 and four fifths of it', () => {
+  const beating = (heartbeat) => holding({ ...LOCAL, heartbeat });
+  // Accepted rows, each with the pair in force the row gives.
+  for (const [heartbeat, timeout, interval] of [
+    [undefined, 60_000, 48_000],
+    [{}, 60_000, 48_000],
+    [{ timeout: 10_000 }, 10_000, 8_000],
+    [{ timeout: 86_400_000 }, 86_400_000, 69_120_000],
+    [{ interval: 1_000 }, 60_000, 1_000],
+    [{ timeout: 10_001 }, 10_001, 8_000],
+  ]) {
+    const config = heartbeat === undefined ? holding(LOCAL) : beating(heartbeat);
+    assert.deepEqual(validate(config), [], `${JSON.stringify(heartbeat)} is accepted`);
+    assert.deepEqual(heartbeatOf(config), { timeout, interval }, `${JSON.stringify(heartbeat)} puts that pair in force`);
+  }
+  // Refused rows, each naming its key alone.
+  for (const [heartbeat, key] of [
+    [{ timeout: 9_999 }, 'timeout'], [{ timeout: 86_400_001 }, 'timeout'], [{ timeout: 10_000.5 }, 'timeout'], [{ timeout: '60000' }, 'timeout'],
+    [{ interval: 999 }, 'interval'], [{ interval: 1_000.5 }, 'interval'],
+  ]) {
+    const refusals = validate(beating(heartbeat));
+    assert.equal(refusals.length, 1, `${JSON.stringify(heartbeat)}: ${refusals.join('; ')}`);
+    assert.equal(naming(refusals, `temporal.heartbeat.${key}`).length, 1, `${JSON.stringify(heartbeat)} names temporal.heartbeat.${key}: ${refusals[0]}`);
+    const other = key === 'timeout' ? 'interval' : 'timeout';
+    assert.equal(naming(refusals, `temporal.heartbeat.${other}`).length, 0, `${JSON.stringify(heartbeat)} names temporal.heartbeat.${other} too: ${refusals[0]}`);
+  }
+  // An interval at or above the timeout, the timeout given and left to its default, names both keys.
+  for (const heartbeat of [{ timeout: 20_000, interval: 20_000 }, { timeout: 20_000, interval: 20_001 }, { interval: 60_000 }, { interval: 60_001 }]) {
+    const refusals = validate(beating(heartbeat));
+    assert.equal(refusals.length, 1, `${JSON.stringify(heartbeat)}: ${refusals.join('; ')}`);
+    assert.ok(refusals[0].includes('`temporal.heartbeat.timeout`') && refusals[0].includes('`temporal.heartbeat.interval`'), `${JSON.stringify(heartbeat)} names both keys: ${refusals[0]}`);
+  }
+  assert.deepEqual(validate(beating({ timeout: 20_000, interval: 19_999 })), [], 'an interval just below the timeout is accepted');
+  // A key other than the two, named under temporal.heartbeat.
+  for (const key of ['ttl', 'throttle', 'valueOf']) {
+    const heartbeat = { timeout: 60_000 };
+    Object.defineProperty(heartbeat, key, { value: 1_000, enumerable: true, configurable: true, writable: true });
+    const refusals = validate(beating(heartbeat));
+    assert.equal(refusals.length, 1, `${key}: ${refusals.join('; ')}`);
+    assert.equal(naming(refusals, `temporal.heartbeat.${key}`).length, 1, `${key} is named: ${refusals[0]}`);
+  }
 });
 
 test('a temporal key that holds no declarations is refused once, naming temporal', () => {

@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY } from './layer-boundaries.mjs';
+import { LIVE_REREAD } from './layer-boundaries.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /**
@@ -1590,6 +1591,20 @@ test('the code-generation rule: a module importing node:worker_threads or worker
     "export const go = async (path) => new (await import('node:' + 'worker_threads')).Worker(path);",
   ];
   for (const source of imports) assertBreaks({ 'src/execution/build.mjs': source }, 'src/execution/build.mjs', 'the code-generation rule');
+});
+
+test('the live settings\' re-read imports node:worker_threads by its one reviewed line to run itself, and any other worker, module or import of it is reported', () => {
+  const reported = (file, source) => boundaryReport(new Map(sourceTree()).set(file, source)).violations.filter((violation) => violation.file === file);
+  const source = sourceTree().get(LIVE_REREAD.file);
+  assert.ok(source.includes(LIVE_REREAD.text) && source.includes(LIVE_REREAD.worker));
+  assert.deepEqual(reported(LIVE_REREAD.file, source), []);
+  for (const changed of [
+    source.replace(LIVE_REREAD.worker, 'new Worker(workerData.path,'),
+    source.replace(LIVE_REREAD.worker, 'new Worker(new URL(import.meta.url), { eval: true },'),
+    `${source}\nexport const other = (path) => new Worker(path);\n`,
+    source.replace(LIVE_REREAD.text, "import * as threads from 'node:worker_threads';\nconst { isMainThread, parentPort, Worker, workerData } = threads;"),
+  ]) assert.notDeepEqual(reported(LIVE_REREAD.file, changed), [], changed.slice(0, 200));
+  assert.notDeepEqual(reported('src/config/other.mjs', `${LIVE_REREAD.text}\nexport const go = () => ${LIVE_REREAD.worker} {});\n`), []);
 });
 
 /*
