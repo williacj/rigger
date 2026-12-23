@@ -54,9 +54,6 @@ const observed = ({ outcome, status, reason }) => ({
   unconfirmed: status === undefined ? 'no answer before the run stopped waiting' : `answered with status ${status}, which confirms nothing`,
 })[outcome];
 
-/** Whether a ruleset's branch condition surely leaves out `name`: none of its includes could name it, or an exclude names it plainly. */
-const offBranch = (branches, name) => branches !== null && (!branches.include.some((ref) => ['~DEFAULT_BRANCH', '~ALL', `refs/heads/${name}`].includes(ref) || /[*?[\]]/.test(ref))
-  || branches.exclude.some((ref) => ref === '~DEFAULT_BRANCH' || ref === `refs/heads/${name}`));
 /** Whether `rules`, a ruleset's, require the gate's context. */
 const requiresGate = (rules) => rules.some((rule) => rule.type === 'required_status_checks' && rule.parameters.required_status_checks.some((check) => check.context === GATE_CONTEXT));
 
@@ -180,6 +177,9 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   // It holds only where every pin the default branch's rules give the gate from it is the App's (`R-GATE-14`).
   const pins = rules.filter((rule) => rule.ruleset === mine?.id).flatMap((rule) => rule.checks.filter(({ context }) => context === GATE_CONTEXT).map(({ integrationId }) => integrationId));
   const holding = mine && pins.length > 0 && pins.every((pin) => pin !== null && Number(pin) === app);
+  // Where the rules request was refused, what the ruleset's own detail shows: active, its gate check pinned to the App alone.
+  const pinsHeld = (mine?.rules ?? []).filter(({ type }) => type === 'required_status_checks').flatMap((rule) => rule.parameters.required_status_checks.filter(({ context }) => context === GATE_CONTEXT).map(({ integration_id: pin = null }) => pin));
+  const detailHolds = mine?.enforcement === 'active' && pinsHeld.length > 0 && pinsHeld.every((pin) => pin !== null && Number(pin) === app);
 
   const named_ = (ruleset) => `the ruleset "${printable(ruleset.name)}" (${ruleset.id})`;
   const unshown = 'and nothing earlier runs kept shows rigger setup-gate wrote it';
@@ -212,7 +212,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
     ...(gate === null ? ['variable GATE_APP_ID', 'secret GATE_APP_PRIVATE_KEY'].map((setting) => [`the ${setting} in ${GATE_ENVIRONMENT}`, `${GATE_ENVIRONMENT} is absent`]) : []),
     visibility === 'public' && ids !== undefined && (myPolicy ? !holdsPolicy(myPolicy) : policies.length === ids.length)
       && [myPolicy ? `the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})` : `the Actions event policy "${POLICY_NAME}"`, myPolicy ? 'it is not active, surely covering the gate\'s workflow and allowing the gate\'s events' : none],
-    listed !== undefined && branch && (mine ? (ruled !== undefined ? !holding : mine.enforcement !== 'active' || !requiresGate(mine.rules) || offBranch(mine.branches, branch.name)) : rulesets.length === listed.length)
+    listed !== undefined && branch && (mine ? (ruled !== undefined ? !holding : !detailHolds) : rulesets.length === listed.length)
       && [mine ? named_(mine) : `the ruleset "${RULESET_NAME}"`, mine ? `it does not require ${GATE_CONTEXT} pinned to the App ${id} alone, active on the default branch` : none],
   ].filter(Boolean).map(([setting, why]) => `it left ${setting} not holding: ${why}`);
   if (refusals.length > 0) return said('wrote no setting', [...refusals, ...unheld, ...notes, owner], 1);
