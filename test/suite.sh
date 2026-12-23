@@ -35,6 +35,7 @@ test/directory-census.test.mjs
 test/dispatch-activities-host.test.mjs
 test/dispatch.test.mjs
 test/doctor-claude-live.test.mjs
+test/doctor-temporal-host.test.mjs
 test/escalation-directory-host.test.mjs
 test/escalation-loop-host.test.mjs
 test/escalation-once-host.test.mjs
