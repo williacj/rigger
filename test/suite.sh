@@ -50,6 +50,7 @@ test/hold-close-verbs.test.mjs
 test/host-contract.test.mjs
 test/in-process-fixtures-host.test.mjs
 test/init.test.mjs
+test/judge-dispatch-host.test.mjs
 test/judge-head-live.test.mjs
 test/judge-leftovers.test.mjs
 test/kill-recorded.test.mjs
@@ -113,7 +114,6 @@ test/init.test.mjs
 test/judge-head-live.test.mjs
 test/kill-recorded.test.mjs
 test/listing-stand-in.test.mjs
-test/maker-dispatch.test.mjs
 test/never-stop.test.mjs
 test/package.test.mjs
 test/process-fixtures.test.mjs
@@ -125,7 +125,6 @@ test/push-hook.test.mjs
 test/record-commit.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs
-test/stand-in-agent.test.mjs
 test/step-restart-kill.test.mjs
 test/suite-reaper.test.mjs
 test/suite-record.test.mjs
@@ -153,7 +152,6 @@ test/forge-read.test.mjs
 test/gate-check.test.mjs
 test/git-environment.test.mjs
 test/judge-directory.test.mjs
-test/judge-dispatch.test.mjs
 test/judge-head-cleanup.test.mjs
 test/lane.test.mjs
 test/mixed-judges.test.mjs
