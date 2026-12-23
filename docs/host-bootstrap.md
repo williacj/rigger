@@ -145,6 +145,45 @@ git config core.hooksPath .githooks
 git remote set-head origin -a
 ~~~
 
+### Try a different Node build for verification
+
+On macOS, two builds of the same Node version can have different startup costs.
+This matters when a suite launches many short-lived processes. Measure both tiers
+on the same checkout before choosing a build for this host.
+
+This comparison is optional. Start from a working Node and npm installation.
+Use the [Node.js release archive](https://nodejs.org/dist/) to locate the official
+macOS distribution matching `node --version` and `node -p process.arch`. Verify
+the archive against the release's authenticated checksums before extracting it.
+Put just the verified `node` executable in a dedicated directory outside the
+checkout. Keep the existing npm on PATH.
+
+In the test clone, run `sh` to open a disposable shell. In that shell, replace
+the example directory with its absolute path and run this block.
+
+~~~sh
+node_dir='/absolute/path/to/verified Node'
+original_npm=$(command -v npm) || exit 1
+npm_version=$(npm --version) || exit 1
+build=$(node -p 'process.version + " " + process.arch') || exit 1
+node -p 'process.execPath' || exit 1
+test -x "$node_dir/node" || exit 1
+export PATH="$node_dir:$PATH"
+test "$(command -v node)" = "$node_dir/node" || exit 1
+test "$(command -v npm)" = "$original_npm" || exit 1
+test "$(npm --version)" = "$npm_version" || exit 1
+test "$(node -p 'process.version + " " + process.arch')" = "$build" || exit 1
+node -p '[process.execPath, process.version, process.arch]' || exit 1
+npm --version || exit 1
+~~~
+
+Check that the second executable path is the one you selected. A failed check
+exits the disposable shell. On success, follow the verification procedure below
+in that shell, including dependency installation, `npm test` and
+`npm run test:host`. Keep separate receipts for each build. Run `exit` when
+finished and check `node -p 'process.execPath'` in the parent shell. The parent
+keeps its original PATH. Leave startup files, the installed engine and CI alone.
+
 ### Retained verification receipts
 
 The shipped [TDD skill](../.claude/skills/tdd/SKILL.md) owns the mandatory reusable receipt
