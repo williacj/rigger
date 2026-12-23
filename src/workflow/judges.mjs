@@ -107,6 +107,32 @@ function record(sink, card, name, fields, what, dispatch) {
   }
 }
 
+/** The role, head and acceptance digest the reason of a judge-failure escalation names, as `settledJudge` writes it (`R-LOOP-26`). */
+const FAILED_TWICE = /^Judge (\S+) failed twice at head (\S+), acceptance (\S+): dispatches \S+ and \S+\.$/;
+
+/**
+ * L2's answer for a Review card whose newest recorded escalation is a judge-failure escalation
+ * (`R-LOOP-26`) the board does not show finished: `events`, the card's events in the record, hold
+ * no `transition` with cause `escalated` after that `review.escalate`. Its comment or its move was
+ * refused, or the engine stopped between them, so the card is escalated again with the same
+ * category and reason (`R-ESCALATE-9`, its row "the comment"), before any judge or merge. An
+ * escalation is a judge-failure one where its reason is the one `settledJudge` writes, and the
+ * record holds two failures of that judge at that head and acceptance before it. Any other card is
+ * answered undefined.
+ */
+export function unfinishedEscalation(card, events) {
+  const at = events.findLastIndex((event) => event.layer === 'L2' && event.event === 'review.escalate');
+  if (at < 0) return undefined;
+  const escalation = events[at];
+  if (events.slice(at + 1).some((event) => event.layer === 'L2' && event.event === 'transition' && event.cause === 'escalated')) return undefined;
+  const [, role, head, digest] = FAILED_TWICE.exec(escalation.reason ?? '') ?? [];
+  const failures = events.slice(0, at).filter((event) => event.layer === 'L2' && event.event === 'judge.failed' && event.role === role && event.head === head && event.digest === digest);
+  if (failures.length < 2) return undefined;
+  const { category, raiser, reason } = escalation;
+  return coded('judge-failed-twice', { action: 'escalate', category, raiser, pull: escalation.pull, head: escalation.head, reason },
+    `card #${card.number}'s escalation in category ${category} was recorded, and the board shows it unfinished, so it is escalated again: ${reason}`);
+}
+
 /** L2 records a started judge's failure after L3 obtains the settle read under its claim. */
 export function settledJudge(card, { judge, outcome, comments, record: history }, sink) {
   if (comments.status !== 'fulfilled') return coded('judge-ended', { action: 'ignore' }, `judge ${judge.role}'s dispatch ended, and its pull request's comments could not be read: ${comments.reason?.message}`);
@@ -407,6 +433,9 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  * `markerRead` says: every agent judge's, and in Owner the owner's too. In Review the owner's marker
  * is never read.
  *
+ * At the pull, a Review card whose recorded judge-failure escalation the board shows unfinished is
+ * escalated again before anything else, as `unfinishedEscalation` says (`R-ESCALATE-9`).
+ *
  * First, in every column, a card whose labels select two providers for its maker or one of its
  * judges is refused, naming the role and each label, as the panel function answers it (`R-LOOP-16`).
  * A Coding card is answered as `codingAnswer` says, and an Owner card whose agent judges are all
@@ -436,6 +465,9 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  * `{ action: 'ignore', reason }`, which L3 carries out.
  */
 export function reviewAnswer(card, kinds, epicLabel, options = {}) {
+  // At the pull, the facts call hands a Review card's events in the record as `history`.
+  const unfinished = card.forge.stage === 'review' && card.history !== undefined ? unfinishedEscalation(card, card.history) : undefined;
+  if (unfinished !== undefined) return unfinished;
   if (panelDecisions(options.outcomes) !== undefined) return judgeAnswer(card, kinds, epicLabel, options);
   const { kind, answer } = kindOf(card, kinds, epicLabel);
   if (answer !== undefined) return answer;

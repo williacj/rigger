@@ -1,0 +1,22 @@
+ABOUTME: Card #1663 makes a judge-failure escalation whose write the forge refused escalate again, not dispatch the judge again.
+
+# A refused judge-failure escalation was forgiven by its own record
+
+[Card #1663](https://github.com/williacj/rigger/issues/1663) fixes a judge-failure escalation that
+was lost. L2 records `review.escalate` before it posts the comment. `settledJudge` treats any
+recorded `review.escalate` as the point where it starts counting a judge's failures again. So when
+the forge refused the comment, the next invocation found no failures to count, dispatched the
+judge again and never retried the escalation.
+
+L2 now reads a Review card's events at the pull. Suppose the newest `review.escalate` is a
+judge-failure escalation and the record holds no `transition` with cause `escalated` after it.
+Then the card is escalated again, with the same category and reason, before any judge is
+dispatched or any merge is tried. The record's `transition` is what tells an unfinished
+escalation from one the owner answered by moving the card back to Review. The board alone cannot
+tell these apart, because both cases show the card in Review with no label.
+
+The facts call already read the record for the owner's answers in v0's verbs. The judge harness
+hands only L3 a record, so L3 now hands its record to the facts call at the pull, as it already
+does at a judge's settle. Two snags came from the network boundary's name inventory. First, the
+inventoried lines of `claiming` could not change, so `loop` wraps the facts call it was handed.
+Second, the new answer names the pull request once, which needed one new inventory entry.
