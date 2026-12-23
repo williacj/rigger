@@ -172,12 +172,12 @@ async function judgedAndWritten(named, sink, given, send) {
   };
   const branch = await read('readDefaultBranch');
   const visibility = (await read('readVisibility'))?.visibility;
-  if (!given) {
-    // `R-GATE-52`: GATE_APP_ID as decimal digits beside GATE_APP_PRIVATE_KEY, the secret read by name alone.
-    const held = await read('readEnvironmentVariable', GATE_ENVIRONMENT, 'GATE_APP_ID');
-    const secret = await read('readEnvironmentSecret', GATE_ENVIRONMENT, 'GATE_APP_PRIVATE_KEY');
-    if (secret === true && typeof held === 'string' && /^[0-9]+$/.test(held)) taken(held, keepsSteps);
-  }
+  // `R-GATE-52`: GATE_APP_ID as decimal digits beside GATE_APP_PRIVATE_KEY, the secret read by name alone.
+  const credentials = given ? {} : {
+    held: await read('readEnvironmentVariable', GATE_ENVIRONMENT, 'GATE_APP_ID'),
+    secret: await read('readEnvironmentSecret', GATE_ENVIRONMENT, 'GATE_APP_PRIVATE_KEY'),
+  };
+  if (credentials.secret === true && typeof credentials.held === 'string' && /^[0-9]+$/.test(credentials.held)) taken(credentials.held, keepsSteps);
   const workflow = branch && await read('readFileAt', branch.head, GATE_WORKFLOW);
   if (workflow === null) refusals.push(`${GATE_WORKFLOW} is not on the default branch ${printable(branch.name)}, and the gate needs it there`);
   const listed = await read('readRulesetList');
@@ -241,6 +241,8 @@ async function judgedAndWritten(named, sink, given, send) {
     gate !== undefined && gate?.policies !== null && branch && !(keep && besides.length === 0) && [`the deployment-branch policy admitting ${printable(branch.name)} in ${GATE_ENVIRONMENT}`,
       gate === null ? `${GATE_ENVIRONMENT} is absent` : keep ? `${GATE_ENVIRONMENT} also admits ${besides.map(({ type, name }) => `the ${printable(type)} ${printable(name)}`).join(', ')}` : `${GATE_ENVIRONMENT} holds no such policy`],
     ...(gate === null ? ['variable GATE_APP_ID', 'secret GATE_APP_PRIVATE_KEY'].map((setting) => [`the ${setting} in ${GATE_ENVIRONMENT}`, `${GATE_ENVIRONMENT} is absent`]) : []),
+    // A run given no App id that keeps none names a credential its read showed absent; a refused read shows nothing.
+    gate !== null && id === undefined && credentials.secret === false && [`the secret GATE_APP_PRIVATE_KEY in ${GATE_ENVIRONMENT}`, `${GATE_ENVIRONMENT} holds no such secret`],
     visibility === 'public' && ids !== undefined && (myPolicy ? !holdsPolicy(myPolicy) : policies.length === ids.length)
       && [myPolicy ? `the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})` : `the Actions event policy "${POLICY_NAME}"`, myPolicy ? 'it is not active, surely covering the gate\'s workflow and allowing the gate\'s events' : none],
     listed !== undefined && branch && (mine ? (ruled !== undefined ? !holding : !detailHolds) : rulesets.length === listed.length)

@@ -334,13 +334,13 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-40 | **gap** |
 | R-GATE-41 | **gap** |
 | R-GATE-42 | **gap** |
-| R-GATE-43 | `test/setup-gate.test.mjs` a run given no App id, keeping an App, would ask, or refused before asking, neither asks for a key file nor names a file |
+| R-GATE-43 | `test/setup-gate.test.mjs` the oracles for a kept App, a confirmation and a key file: each judges a judge's probe and the run's own wording as R-GATE-60, R-GATE-52 and R-GATE-43 have them<br>`test/setup-gate.test.mjs` a run given no App id, keeping an App, would ask, or refused before asking, neither asks for a key file nor names a file |
 | R-GATE-44 | **gap** |
 | R-GATE-45 | **gap** |
 | R-GATE-46 | **gap** |
 | R-GATE-49 | **gap** |
 | R-GATE-50 | **gap** |
-| R-GATE-52 | `test/setup-gate.test.mjs` given no App id, gate holding both credentials: the run keeps that App, sending the writes and exiting with the status a run given that App id and a key file does, less the key's write |
+| R-GATE-52 | `test/setup-gate.test.mjs` the oracles for a kept App, a confirmation and a key file: each judges a judge's probe and the run's own wording as R-GATE-60, R-GATE-52 and R-GATE-43 have them<br>`test/setup-gate.test.mjs` given no App id, gate holding both credentials: the run keeps that App, sending the writes and exiting with the status a run given that App id and a key file does, less the key's write |
 | R-GATE-53 | **gap** |
 | R-GATE-54 | **gap** |
 | R-GATE-55 | `test/setup-gate.test.mjs` a run given an App id whose read after its first write is refused stops unsure, naming that read, and sends nothing after it<br>`test/setup-gate.test.mjs` each run given an App id names the two steps it leaves to the owner and says it cannot tell whether the App is installed |
@@ -348,7 +348,7 @@ reports no gap of its own; the register carries the reason.
 | R-GATE-57 | **gap** |
 | R-GATE-58 | `test/setup-gate.test.mjs` given no App id, gate holding both credentials: the run keeps that App, sending the writes and exiting with the status a run given that App id and a key file does, less the key's write |
 | R-GATE-59 | `test/setup-gate.test.mjs` given no App id, gate holding both credentials: the run keeps that App, sending the writes and exiting with the status a run given that App id and a key file does, less the key's write |
-| R-GATE-60 | `test/setup-gate.test.mjs` given no App id, gate holding both credentials: the run keeps that App, sending the writes and exiting with the status a run given that App id and a key file does, less the key's write<br>`test/setup-gate.test.mjs` a run that keeps an App names the App id GATE_APP_ID holds and says it cannot tell whether that App is installed on the repository<br>`test/setup-gate.test.mjs` a run that keeps an App whose GATE_APP_ID is decimal digits naming no App, 0 or past Number.MAX_SAFE_INTEGER: the App id named as refused, no setting written, non-zero<br>`test/setup-gate.test.mjs` a run that keeps an App, the forge refusing its later read of GATE_APP_ID after its first write, stops unsure and sends nothing after it<br>`test/setup-gate.test.mjs` a run that keeps an App sends the later read of GATE_APP_ID after its first write, as a run given that App id does<br>`test/setup-gate.test.mjs` a run that keeps an App, and a run that would ask, send each read "Before the run asks" names before their first write |
+| R-GATE-60 | `test/setup-gate.test.mjs` the oracles for a kept App, a confirmation and a key file: each judges a judge's probe and the run's own wording as R-GATE-60, R-GATE-52 and R-GATE-43 have them<br>`test/setup-gate.test.mjs` given no App id, gate holding both credentials: the run keeps that App, sending the writes and exiting with the status a run given that App id and a key file does, less the key's write<br>`test/setup-gate.test.mjs` a run that keeps an App names the App id GATE_APP_ID holds and says it cannot tell whether that App is installed on the repository<br>`test/setup-gate.test.mjs` a run that keeps an App whose GATE_APP_ID is decimal digits naming no App, 0 or past Number.MAX_SAFE_INTEGER: the App id named as refused, no setting written, non-zero<br>`test/setup-gate.test.mjs` a run that keeps an App, the forge refusing its later read of GATE_APP_ID after its first write, stops unsure and sends nothing after it<br>`test/setup-gate.test.mjs` a run that keeps an App sends the later read of GATE_APP_ID after its first write, as a run given that App id does<br>`test/setup-gate.test.mjs` a run that keeps an App, and a run that would ask, send each read "Before the run asks" names before their first write |
 | R-GATE-61 | **gap** |
 | R-GATE-62 | **gap** |
 | R-GATE-63 | **gap** |
