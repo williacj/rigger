@@ -11737,6 +11737,7 @@ src/cli/setup-gate.mjs:141:  const { config, problem } = await consumerConfig(na
 
 - `src/cli/setup-gate.mjs` came from `main` and has this fault: `rigger setup-gate` refuses in a checkout with a
   valid pin. It is outside the card's "Lands in", so it is reported and not changed here.
+  Ruling [PV-K98](https://github.com/williacj/rigger/issues/1542#issuecomment-7999005334) gives it and `temporalChecks` to #1928.
 - `temporalChecks` in `src/cli/doctor.mjs` came from `main` too. `doctor` runs its checks in order, and
   `configValidity` has by then read the same pinned commit with an emitter, so `consumerConfig` answers from what
   it holds. Called alone it would answer nothing. It is reported and not changed here.
