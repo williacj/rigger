@@ -39,15 +39,19 @@ done
 
 if [ "${1-}" = pick ]; then
   [ $# = 1 ] || refuse "argument $2" "pick takes no arguments"
-  status_line='^holder=([01]) waiters=([0-9]+) load=([0-9]+([.][0-9]+)?)$'
   for host in "${HOSTS[@]}"; do
-    # Preserve trailing blank lines through command substitution. Strip only one line ending.
-    answer=$(ssh "$host" '"$SHELL"' -l -c "'cd && exec GitHub/rigger/tools/coordinator/suite-slot.sh --status'" </dev/null 2>/dev/null && printf .)
+    # Check the whole byte stream before Bash can discard NULs or trailing newlines.
+    # A failed ssh still disqualifies a host that printed a complete status.
+    answer=$(
+      set -o pipefail
+      ssh "$host" '"$SHELL"' -l -c "'cd && exec GitHub/rigger/tools/coordinator/suite-slot.sh --status'" </dev/null 2>/dev/null |
+        perl -C0 -0777 -ne 'print "$1 $2 $3" if /\Aholder=([01]) waiters=([0-9]+) load=([0-9]+(?:\.[0-9]+)?)\n\z/'
+    )
     status=$?
     case $status in
       0)
-        if [[ ${answer%$'\n.'} =~ $status_line ]]; then
-          printf '%s %s %s %s\n' "$host" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+        if [ -n "$answer" ]; then
+          printf '%s %s\n' "$host" "$answer"
           continue
         fi
         reason='malformed suite-slot.sh status' ;;
@@ -65,22 +69,24 @@ if [ "${1-}" = pick ]; then
 fi
 
 # --host, ahead of the action, picks one listed value; with one listed, that value is the default.
+actions='worktree, sync, run or remove'
 if [ "${1-}" = --host ]; then
   [ $# -ge 2 ] || refuse "--host with no value" "--host takes one of the hosts $VARIABLE lists"
   HOST=
   for listed in "${HOSTS[@]}"; do [ "$listed" != "$2" ] || HOST=$2; done
   [ -n "$HOST" ] || refuse "--host $2" "not one of the hosts $VARIABLE lists"
   shift 2
-  [ "${1-}" != pick ] || refuse "--host $HOST" "pick checks every listed host"
+  [ "${1-}" != pick ] || refuse "--host $HOST" "pick must be used without --host"
 elif [ ${#HOSTS[@]} -eq 1 ]; then
   HOST=${HOSTS[0]}
+  actions="pick, $actions"
 else
-  refuse "a call with no --host" "$VARIABLE lists ${#HOSTS[@]} hosts, so --host must pick one"
+  refuse "a call with no --host" "$VARIABLE lists ${#HOSTS[@]} hosts, so use pick alone or --host for $actions"
 fi
 
-[ $# -ge 1 ] || refuse "no action" "the action is one of worktree, sync, run or remove"
+[ $# -ge 1 ] || refuse "no action" "the action is one of $actions"
 ACTION=$1; shift
-case $ACTION in worktree|sync|run|remove) ;; *) refuse "action $ACTION" "the action is one of worktree, sync, run or remove" ;; esac
+case $ACTION in worktree|sync|run|remove) ;; *) refuse "action $ACTION" "the action is one of $actions" ;; esac
 [ $# -ge 1 ] || refuse "$ACTION with no card" "a card is an issue number"
 CARD=$1; shift
 [[ $CARD =~ ^[1-9][0-9]*$ ]] || refuse "card $CARD" "a card is a decimal issue number with no leading zero"

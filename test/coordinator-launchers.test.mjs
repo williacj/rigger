@@ -1,6 +1,7 @@
 // ABOUTME: Tests the coordinator's Codex launchers in tools/coordinator/ against stub `codex` and
 // `gh`: where each clones, logs and writes, and that each hands Codex what the source copy did.
 // It also starts the `gh` function, as a Claude Code and a Codex session would, with a stand-in `gh`,
+// tests mini.sh pick across hosts as a fifth action that cannot follow --host,
 // and runs mini.sh's four actions against a fixture second host reached through a stand-in `ssh`.
 
 // The launchers are read from `CODEX_TOOLS_DIR` where it is set, and from tools/coordinator/
@@ -1488,7 +1489,9 @@ function pick(w, host, listed, winner, skipped = []) {
   for (const name of skipped) {
     const matching = lines.filter(line => line.includes(name));
     assert.equal(matching.length, 1, result.stderr);
-    assert.match(matching[0].replace(name, ''), /[a-z]/i);
+    const [line] = matching;
+    const reason = line.slice(line.indexOf(name) + name.length);
+    assert.match(reason, /[a-z0-9]/i, `missing reason in ${line}`);
   }
   return calls.map(call => call.slice(1));
 }
@@ -1567,13 +1570,19 @@ test('mini.sh pick rejects malformed or extra status lines and reports every unu
   const first = secondHost(w, { destination: FIRST });
   const second = secondHost(w, { destination: SECOND });
   secondHost(w, { destination: DESTINATION });
-  // Corrupt the single line documented by suite-slot.sh --status.
+  // Let printf emit the damaged bytes on stdout, including NULs a shell variable cannot hold.
   const corrupt = (host, line) => writeFileSync(slotScript(host),
-    `#!/bin/sh\nprintf '%s\\n' '${line}'\n`);
-  corrupt(first, 'holder=0 waiters=0 load=0.1.2');
-  corrupt(second, 'holder=0 waiters=0 load=0\n');
-  pick(w, first, [FIRST, DESTINATION], DESTINATION, [FIRST]);
-  pick(w, first, [FIRST, SECOND], null, [FIRST, SECOND]);
+    `#!/bin/sh\nprintf '%b\\n' '${line}'\n`);
+  for (const [left, right] of [
+    ['holder=0 waiters=0 load=0.1.2', 'holder=0 waiters=0 load=0\n'],
+    ['holder=0 waiters=0 load=0\\000.1', 'hol\\000der=0 waiters=0 load=1'],
+  ]) {
+    corrupt(first, left);
+    corrupt(second, right);
+    pick(w, first, [FIRST, DESTINATION], DESTINATION, [FIRST]);
+    pick(w, first, [SECOND, DESTINATION], DESTINATION, [SECOND]);
+    pick(w, first, [FIRST, SECOND], null, [FIRST, SECOND]);
+  }
 });
 
 // Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
@@ -1584,6 +1593,13 @@ test('mini.sh pick refuses arguments, --host and invalid host lists before ssh',
   }
   for (const value of [undefined, '', '   ', `${FIRST}\t${SECOND}`, `${FIRST} -bad`]) {
     assertRefused(host, mini(['pick'], {}, { destination: value }), VARIABLE, JSON.stringify(value));
+  }
+  for (const args of [[], ['typo']]) {
+    const bare = mini(args);
+    assertRefused(host, bare, 'pick', args.join(' '));
+    const selected = mini(['--host', DESTINATION, ...args]);
+    assertRefused(host, selected, null, args.join(' '));
+    assert.doesNotMatch(selected.stderr, /\bpick\b/);
   }
 });
 
