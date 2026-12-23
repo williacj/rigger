@@ -2343,7 +2343,7 @@ test('a run ending after each write of a credential leaves gate holding no pair 
   }
 });
 
-// proves R-GATE-88, R-GATE-84, R-GATE-82, R-GATE-91, R-GATE-119
+// proves R-GATE-88, R-GATE-82, R-GATE-119
 test('first table: the run\'s request to create the App unconfirmed, by a status that confirms nothing or no answer: it stops unsure, sends nothing further, lists that request with the answer it observed, names the page listing the account\'s Apps, and writes no setting', async (t) => {
   for (const [name, answer, observedAs] of [
     ['a 502', { status: 0, timedOut: false, stderr: '', stdout: 'Bad Gateway\n502' }, /answered with status 502, which confirms nothing/],
@@ -2355,7 +2355,7 @@ test('first table: the run\'s request to create the App unconfirmed, by a status
   });
 });
 
-// proves R-GATE-87, R-GATE-84, R-GATE-82, R-GATE-91, R-GATE-46, R-GATE-119
+// proves R-GATE-87, R-GATE-82, R-GATE-46, R-GATE-119
 test('first table: the forge refusing the later read of GATE_APP_ID after GitHub\'s answer names the App: the run stops unsure, lists its request and writes with their answers, and has named the App and where its owner deletes it', async (t) => {
   for (const [name, seed] of [['with no write sent before that read', heldGate({ variables: {}, secrets: [] })], ['with gate absent, its environment and policy written first', {}]]) await t.test(name, async (t) => {
     let reads = 0;
@@ -2560,7 +2560,7 @@ test('the run\'s order: each step "Before the run asks", "Opening the browser" a
   });
 });
 
-// proves R-GATE-119, R-GATE-82, R-GATE-84, R-GATE-81
+// proves R-GATE-119, R-GATE-82, R-GATE-81
 test('order rules 2 and 4: where two rows of the App table apply, a run that stops unsure does what that row gives, and any other run does what each row gives', async (t) => {
   // Rule 2, with a row creating an App: gate holding GATE_APP_ID alone ("creates an App as where gate holds neither"), and the forge refusing the later read after GitHub's answer names the App.
   await t.test('rule 2: one credential held alone, and a read refused after the answer names the App', async (t) => {
