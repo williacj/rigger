@@ -1379,8 +1379,7 @@ function miniSetup(prefix, options) {
     if (host.unreached) unreached += host.sshCalls().length - sent;
     mainUnchanged(`mini.sh ${args.join(' ')}`);
     for (const call of host.sshCalls().slice(sent)) assert.equal(call[0], destination, `an ssh call's destination: ${JSON.stringify(call)}`);
-    const action = args[0] === '--host' ? args[2] : args[0];
-    for (const call of host.gitCalls()) assertAllowedGit(call, action);
+    for (const call of host.gitCalls()) assertAllowedGit(call);
     for (const call of host.shellCalls()) assert.match(call, /^-l -c /, `a remote step started without the login option: ${call}`);
     assert.equal(host.shellCalls().length, host.sshCalls().length - unreached, 'each ssh call that reached the second host ran under its login shell');
     return result;
@@ -1400,7 +1399,7 @@ const ALLOWED_GIT = {
  * the subcommand, whose operand `-C` takes is skipped, an allowed subcommand, and none of the
  * barred arguments anywhere.
  */
-function assertAllowedGit(argv, action) {
+function assertAllowedGit(argv) {
   const call = JSON.stringify(argv);
   let at = 0;
   while (argv[at]?.startsWith('-')) {
@@ -1408,9 +1407,8 @@ function assertAllowedGit(argv, action) {
     at += argv[at] === '-C' ? 2 : 1;
   }
   const subcommand = argv[at] === 'worktree' ? `worktree ${argv[at + 1]}` : argv[at];
-  const allowed = action === 'run-file' ? { ...ALLOWED_GIT, 'ls-tree': [] } : ALLOWED_GIT;
-  assert.ok(Object.hasOwn(allowed, subcommand), `git call ${call}: subcommand ${subcommand} is not allowed`);
-  for (const needed of allowed[subcommand]) assert.ok(argv.slice(at).includes(needed), `git call ${call} carries ${needed}`);
+  assert.ok(Object.hasOwn(ALLOWED_GIT, subcommand), `git call ${call}: subcommand ${subcommand} is not allowed`);
+  for (const needed of ALLOWED_GIT[subcommand]) assert.ok(argv.slice(at).includes(needed), `git call ${call} carries ${needed}`);
   for (const barred of ['--no-verify', '--force', '-f', '-D']) assert.ok(!argv.includes(barred), `git call ${call} carries ${barred}`);
 }
 

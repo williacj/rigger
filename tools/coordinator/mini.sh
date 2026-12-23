@@ -167,13 +167,18 @@ open my $reply, ">&", \*STDOUT or abort_run("cannot open the reply");
 open STDOUT, ">&", $log and open STDERR, ">&", $log or abort_run("cannot write $tag.log");
 # Git tree entries omit empty and single-dot components. Keep the original operand for npm.
 my $tracked = File::Spec->canonpath($file);
-# A checkout hook can replace a tree or symlink with a regular file on disk.
-open my $tree, "-|", "git", "ls-tree", $head, "--", $tracked
-  or abort_run("cannot inspect $file at $head");
-my @entries = <$tree>;
-close $tree && @entries == 1 && $entries[0] =~ /^100(?:644|755) blob [0-9a-f]+\t\Q$tracked\E\n\z/
-  && -f $tracked && !-l $tracked
-  or abort_run("$file is not a file at $head");
+# Compare the commit to an empty index so a checkout hook cannot supply the mode.
+# A regular file gives one deletion at this exact path, a directory gives descendants.
+{
+  my $empty = eval { File::Temp->newdir(DIR => $root) } or abort_run("cannot inspect $file at $head");
+  local $ENV{GIT_INDEX_FILE} = "$empty/index";
+  open my $diff, "-|", "git", "diff", "--cached", "--raw", "--no-renames", "--no-ext-diff", $head, "--", $tracked
+    or abort_run("cannot inspect $file at $head");
+  my @entries = <$diff>;
+  close $diff && @entries == 1 && $entries[0] =~ /^:100(?:644|755) 000000 [0-9a-f]+ 0+ D\t\Q$tracked\E\n\z/
+    && -f $tracked && !-l $tracked
+    or abort_run("$file is not a file at $head");
+}
 system("npm", "ci") == 0 or abort_run("npm ci failed in $tag");
 my @args = $tier eq "test" ? ("test", "--") : ("run", "test:host", "--");
 push @args, "--test-name-pattern=$name" if length $name;
