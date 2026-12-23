@@ -994,19 +994,28 @@ check is made at every start of `run` and of `once`, before any worker polls:
    - the running runs each `trigger-` Schedule names in its describe, read from the Schedule's own
      state, not from the lagging list (J6, J15 in
      `docs/journal/2026-12-22-2330-1638-schedule-measurements.md`). The Schedules are each declared
-     trigger's, by id, and each one the list of Schedules returns.
+     trigger's, by id, each one the list of Schedules returns, and each id the event record shows
+     Rigger created, in `trigger.schedule` `{ id }`, with no later `trigger.schedule.deleted`
+     `{ id }`. The record supplies the ids both lists may miss, a Schedule of a trigger since
+     removed among them.
 
    Steps 2 and 3 treat each run found as any other open run (`D41` rule 4): a run whose replay fails
    is terminated, and one that replays stays open. A replayed trigger run fires nothing a start has
    not decided, as "A start under `run`" says.
 
-   Rigger never makes a trigger run that both sources omit. It deletes a Schedule only at step 4 of
-   "A start under `run`", after this check has replayed that Schedule's running runs, and it sets
-   `Skip`, under which the Service tracks a Schedule's running run (J6). The one run both can omit is
-   one the Service started within the list's lag before the start, for a Schedule the owner deleted,
-   or set to `AllowAll`, by hand within that same lag. Such a run holds no firing. If its replay
-   would fail, its workflow task fails when the worker polls, so it calls no activity, and the next
-   start's list finds it and terminates it.
+   Rigger never makes a trigger run that every source omits. It sets `Skip`, under which the Service
+   tracks a Schedule's running run (J6). It deletes a Schedule only once that Schedule, paused, names
+   no running run, and records the delete only then (step 4 of "A start under `run`"). A Schedule it
+   created therefore stays in the record until no run of it is open. The one run every source can
+   omit is one the Service started within the list's lag before the start, for a Schedule the owner
+   deleted, or set to `AllowAll`, by hand within that same lag. Such a run holds no firing. If its
+   replay would fail, its workflow task fails when the worker polls, so it calls no activity, and
+   the next start's list finds it and terminates it.
+
+   A start that cannot read the event record lacks the record's ids. Its release check replays each
+   run the list and the declared and listed Schedules name, and terminates each failure. That start
+   starts no `rigger-trigger` worker (`R-SCHED-133`), so no trigger run is polled in it. The next
+   start that reads the record checks the rest before its worker polls.
 2. It replays each one's history against this install's workflow bundle, with no worker polling.
 3. It terminates each one whose replay fails, by id, with the reason `release <version>:
    replay-incompatible: <failure type>`. The failure type comes from the replay's error class,
@@ -1137,7 +1146,7 @@ Each declared trigger has one Schedule in the repository's Namespace, with the i
 - **Policies.** The overlap policy `Skip`, a catch-up window of 365 days, pause on failure off and
   no jitter (`D43` rule 4). These are also the Service's defaults (J1), and Rigger writes each
   explicitly.
-- **State.** Unpaused. Each start under `run` lifts a pause (`D43` rule 7).
+- **State.** Unpaused while the trigger is declared. Each start under `run` lifts a pause (`D43` rule 7).
 
 The Schedule holds no memo, note or search attribute of Rigger's. Its id and its action's ids are
 made of fixed literals and a trigger name, and its spec holds times and durations.
@@ -1209,8 +1218,9 @@ meeting. Meeting one occurrence late, or during an outage, makes no other occurr
 outage that opens after an occurrence came due leaves it on time.
 
 **What a meeting does.** An on-time occurrence is **owed**. L3 records `trigger.owed` `{ name,
-occurrence }` at its meeting, and a sink that refuses it is the halt ("Failure model"). It joins the
-firing queue, which holds owed occurrences of every trigger in the order of their occurrences, and
+occurrence }` for each occurrence that joins the firing queue: an on-time one at its meeting, and
+one a catch-up selects at that selection. A sink that refuses it is the halt ("Failure model"). An
+owed occurrence joins the firing queue, which holds owed occurrences of every trigger in the order of their occurrences, and
 by trigger name in code-unit order where two tie. It fires once its turn comes while the outage
 boundary is closed. It stays owed through a later delivery, a later outage, a later pause and a
 restart, until it fires. A missed
@@ -1222,11 +1232,12 @@ its occurrence, as in v0, and the engine begins no firing for an occurrence whos
 holds.
 
 **Owed across a restart.** At a start under `run`, the trigger's owed occurrences are those the
-record holds a `trigger.owed` for, after its newest arming, with no firing's start. L3 queues them
-in order before the start's catch-up, under either catch-up policy, and they fire once each as
-owed. They are no missed occurrences. An occurrence met on time whose `trigger.owed` the record
-does not hold, because Rigger stopped between the meeting and the append, is treated as one met at
-the start.
+record holds a `trigger.owed` for, after its newest arming, with no firing's start. They include
+an occurrence a catch-up selected. L3 queues them in order before the start's catch-up, under
+either catch-up policy, and they fire once each as owed. The start therefore restores the queue as
+the record holds it. This design assumes no stop between an on-time meeting and its `trigger.owed`
+append. A stop in that window is outside #1638's acceptance, by the narrowing the card records on
+#1638.
 
 **Answering a delivery.** The engine answers each delivery in this order, taking the first that
 holds:
@@ -1259,7 +1270,7 @@ Service delivered any. Then, while the boundary is closed, it decides the missed
 since the previous moment:
 
 - `fire` makes one firing, for the newest of them, unless it came due more than 365 days before. It
-  joins the firing queue at its occurrence's place;
+  joins the firing queue at its occurrence's place, and L3 records its `trigger.owed`;
 - `skip` makes none.
 
 At the start, the missed occurrences are each one before the start and after all three of: the
@@ -1304,11 +1315,13 @@ At a start under `run`, at its first try that reaches the Service, L3 takes thes
 2. The release check replays each open run of the trigger workflow with every other open run, and
    terminates only one whose replay fails (`D41` rule 4, step 1 of "The release check").
 3. It reconciles each declared trigger's Schedule:
-   - absent: it creates the Schedule;
+   - absent: it creates the Schedule, and records `trigger.schedule` `{ id }`;
    - holding another spec, action or policy than the declaration's: it updates the Schedule;
    - paused: it lifts the pause.
-4. It deletes each Schedule whose id begins with `trigger-` and names no declared trigger. It
-   leaves every other Schedule, and any run one starts fires nothing.
+4. For each Schedule whose id begins with `trigger-` and names no declared trigger, it pauses the
+   Schedule and describes it. Where the describe names no running run, it deletes the Schedule and
+   records `trigger.schedule.deleted` `{ id }`. Where it names one, the Schedule stays paused, and a
+   later start deletes it. Every other Schedule it leaves, and any run one starts fires nothing.
 5. It queues each trigger's owed occurrences from the record, then applies each trigger's catch-up
    policy.
 6. It starts the `rigger-trigger` worker.
@@ -1318,9 +1331,11 @@ catch-up met, or a time the declaration no longer names, so it fires nothing. Un
 starts no other run of its Schedule (J6, J15), and the backstop fires each occurrence meanwhile.
 
 The Service may refuse a create or an update. L3 then names the refusal and the trigger, `run`
-hands the failure to the verb, and the backstop alone fires that trigger for the run's life. A start
+hands the failure to the verb, and the backstop alone fires that trigger for the run's life. A sink
+that refuses `trigger.schedule` or `trigger.schedule.deleted` is the halt ("Failure model"). A start
 that cannot read the event record takes none of steps 1 and 3 to 6, and fires no trigger for that
-run's life (`R-SCHED-133`). The release check, step 2, still replays the open trigger runs.
+run's life (`R-SCHED-133`). Its release check, step 2, still replays the open trigger runs it can
+find, as "The release check" says.
 
 `once` takes none of these steps and starts no `rigger-trigger` worker, so no trigger fires under
 it (`R-SCHED-35`). Its release check finds and replays each open trigger run before any worker
@@ -1385,8 +1400,8 @@ means the trigger's catch-up policy, applied as above.
 | its card template or internal job changed | not newly declared; the next firing uses the template or job the start read. A pending firing settles as "How a clock trigger fires" says |
 | its catch-up policy changed | not newly declared; the new policy governs the occurrences missed across the change |
 | renamed | the old name is removed, as below, and the new name is newly declared |
-| removed | the start records its disarming and deletes its Schedule, and it fires nothing after that start. Declared again at a later start, it is newly declared |
-| a Schedule in the Namespace that names no declared trigger | it creates nothing: its runs answer `other schedule` or `not declared`. The start deletes it where its id begins with `trigger-`, and leaves it otherwise |
+| removed | the start records its disarming, pauses its Schedule, and deletes it once it names no running run; the trigger fires nothing after that start. Declared again at a later start, it is newly declared |
+| a Schedule in the Namespace that names no declared trigger | it creates nothing: its runs answer `other schedule` or `not declared`. The start pauses and then deletes it, as step 4 of "A start under `run`" says, where its id begins with `trigger-`, and leaves it otherwise |
 | any of the second, fifth, seventh or eighth rows, with a trigger run from before the stop open | the release check replays that run, and its delivery fires nothing: an occurrence before the start, a time the new schedule does not name, or a removed name. The declaration change governs, and the next firing uses the template the start read |
 
 **How `R-SCHED-5`, `R-SCHED-31`, `R-SCHED-32`, `R-SCHED-33` and `R-SCHED-34` hold on a Schedule.**
