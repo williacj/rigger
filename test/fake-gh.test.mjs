@@ -416,6 +416,7 @@ test('the fake gh does not model an options write that changes a held option\'s 
  */
 const ADAPTER_TESTS = ['forge-read.test.mjs', 'forge-adapter.test.mjs', 'forge-runners.test.mjs', 'forge-board-owner.test.mjs', 'forge-priority.test.mjs', 'forge-board-sharing.test.mjs'];
 ADAPTER_TESTS.push('acceptance-history.test.mjs');
+ADAPTER_TESTS.push('settings-write.test.mjs');
 
 /**
  * The arguments of every `gh` request the forge adapter issues while `file` runs, recorded by
@@ -987,7 +988,7 @@ test('the fake repository environment reads agree with the real adapter through 
   const seed = { environments: { release: {
     can_admins_bypass: false,
     deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
-    branch_policies: [{ name: 'trunk', type: 'branch' }],
+    branch_policies: [{ id: 31, name: 'trunk', type: 'branch' }],
     variables: { APP_ID: '12345' },
     secrets: ['APP_KEY'],
   } } };
