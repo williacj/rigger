@@ -16,6 +16,7 @@ import { chmodSync, lstatSync, readlinkSync, statSync } from 'node:fs';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { renameSync, rmSync } from 'node:fs';
 import { realHost } from '../src/substrate/host.mjs';
+import { manualClock } from './clock-report-world.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { gitIn, repositoryAt, worktreeAt, worktreeList } from './git-repository.mjs';
 import { dirname } from 'node:path';
@@ -28,6 +29,7 @@ import { evidenceDigest } from '../src/workflow/marker.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { OUTLIVED, TAIL, alive, fixture, leaveWorking, read, scratch, until } from './process-fixtures.mjs';
+import { preparationStop } from '../src/execution/run.mjs';
 
 
 /** `answer` with the digest of its evidence L2's evidence digest answers, which L2 hands beside it, unless it carries one. */
@@ -1713,4 +1715,27 @@ test('workspace tip survivor events retain the completed maker dispatch through 
   const tip = await withFirstOnPath(directory, () => handle.tip({ card: 1412, path, branch: 'rigger-1412', dispatch: 'd-tip' }));
   assert.equal(tip, expected);
   assertCommandContext(commandKills(directory, eventsIn(here.state), 'git'), (args) => args.includes('rev-parse'), 1412, 'd-tip', 'workspace tip');
+});
+
+test('roleDispatch hands its stop to the role\'s scratch make, to the adapter and to its git-directory read, so a stopped dispatch makes no git call and asks for no invocation', async (t) => {
+  const { directory, cwd, sink, state } = layout(t);
+  const running = standIn('/usr/bin/true');
+  const stopping = new AbortController();
+  // The scratch make's git runs under a manual clock, so its bounds arm no real timer.
+  const clock = manualClock();
+  clock.pause = (delay) => clock.advance(clock.now() + delay);
+  const host = { ...realHost, clock };
+  const prepared = preparationStop({ id: 'd-role', card: 1412, stopping: stopping.signal, directory: state, sink, host });
+  await roleDispatch({ host, answer: answerOf(), cwd, directory, scratch: scratchOf(directory), repository: repositoryOf(directory), reach: [], maker: true, env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': running.adapter }, stopping: prepared });
+  assert.equal(running.requests[0]?.stopping, prepared, 'the adapter was handed the dispatch\'s stop');
+  stopping.abort();
+  const unread = await running.requests[0].gitDirectories().then(() => undefined, (error) => error);
+  assert.equal(unread?.code, NOT_STARTED, `the adapter's git-directory read stops with its dispatch: ${unread?.message}`);
+
+  const stopped = standIn('/usr/bin/true');
+  const failure = await roleDispatch({ host, answer: answerOf(), cwd, directory, scratch: scratchOf(directory), repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-stopped', card: 1412, adapters: { 'stand-in': stopped.adapter }, stopping: preparationStop({ id: 'd-stopped', card: 1412, stopping: AbortSignal.abort(), directory: state, sink, host }) }).then(() => undefined, (reason) => reason);
+  assert.equal(failure?.code, NOT_STARTED, `it rejects as not started: ${failure?.message}`);
+  assert.deepEqual(stopped.requests, [], 'the adapter was asked for an invocation');
+  const gitEnds = eventsIn(state).filter((each) => each.dispatch === 'd-stopped' && each.event === 'call.end' && each.outcome === 'ok');
+  assert.deepEqual(gitEnds, [], 'a git call of the stopped dispatch ran');
 });

@@ -3,18 +3,25 @@
 # Usage: suite-slot.sh <label> -- <command> [args...]. Lock, log and the first-come-first-served
 # queue of waiters live in $SUITE_SLOT_DIR, by default $RIGGER_WORKTREE_ROOT/suite-slot.
 # RIGGER_WORKTREE_ROOT defaults to $HOME/GitHub/rigger-worktrees.
+# suite-slot.sh --status prints one line, holder=<0|1> waiters=<n> load=<x>: whether a live
+# process holds the slot, how many live waiters are queued, and the one-minute load. It creates,
+# removes and changes nothing, and exits 0, or 75 if the load is unreadable.
 # Exits with the command's status (128+N for signal N); 2 usage; 71 cannot record or take the
 # lock; 75 load average unreadable after retries; 128+N if the wrapper itself gets signal N.
 
-usage() { echo "usage: suite-slot.sh <label> -- <command> [args...]" >&2; exit 2; }
-[ $# -ge 3 ] && [ "$2" = "--" ] && [ -n "$1" ] || usage
-LABEL=$1; shift 2
+usage() { printf 'usage: suite-slot.sh <label> -- <command> [args...]\n       suite-slot.sh --status\n' >&2; exit 2; }
+STATUS=
+if [ "$1" = --status ]; then
+  [ $# = 1 ] || usage; STATUS=1
+else
+  [ $# -ge 3 ] && [ "$2" = "--" ] && [ -n "$1" ] || usage
+  LABEL=$1; shift 2
+fi
 
 DIR=${SUITE_SLOT_DIR:-${RIGGER_WORKTREE_ROOT:-$HOME/GitHub/rigger-worktrees}/suite-slot}
 LOCK=$DIR/lock; LOG=$DIR/suite-slot.log; CAND=$DIR/.cand.$$; RECLAIM=$DIR/reclaim.d
 QUEUE=$DIR/queue
 MAX=${SUITE_SLOT_MAX_LOAD:-24}; POLL=${SUITE_SLOT_POLL:-5}; TRIES=3
-mkdir -p "$DIR" || exit 71
 
 iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 lstart() { local s; s=$(ps -o lstart= -p "$1" 2>/dev/null) || return 1; echo $s; }
@@ -54,6 +61,18 @@ dead() {
 }
 nap() { sleep "$POLL" & SLEEPER=$!; wait $SLEEPER; SLEEPER=; }
 tickets() { ls "$QUEUE" 2>/dev/null | sort -n; }
+# status: the --status line. It only reads; a missing slot or queue counts as empty.
+status() {
+  local holder=0 waiters=0 rec t l
+  rec=$(cat "$LOCK" 2>/dev/null) && ! dead "$rec" && holder=1
+  for t in $(tickets); do
+    rec=$(cat "$QUEUE/$t" 2>/dev/null) && ! dead "$rec" && waiters=$((waiters + 1))
+  done
+  l=$(load); [ -n "$l" ] || { echo "suite-slot: cannot read the load average" >&2; exit 75; }
+  printf 'holder=%s waiters=%s load=%s\n' "$holder" "$waiters" "$l"
+}
+[ -n "$STATUS" ] && { status; exit 0; }
+mkdir -p "$DIR" || exit 71
 # enqueue: link our record into the queue as one more than the highest ticket, so a caller that
 # arrives while anyone waits, including one that has just released, lines up behind them all.
 enqueue() {
