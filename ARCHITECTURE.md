@@ -473,7 +473,9 @@ L2 reads the key wherever its next action for a card would begin a maker's attem
   `src/workflow/next-action.mjs` and on the routes in `src/workflow/judges.mjs` that continue a
   card's work.
 
-`R-SCHED-47` and `R-SCHED-49` bound the hand-label refusal. This placement reads a label and never
+`R-SCHED-47` and `R-SCHED-49` bound the hand-label refusal. L2 also reads the key where it would
+escalate a card in coding for the forge's hold on its line of work, which `R-ESCALATE-36` bars.
+This placement reads a label and never
 a card's paths, so it leaves `D37`'s Notes true. What would reverse this: cards needing hand work dispatched because nobody
 applied the label, often enough that telling them from their paths costs less.
 
@@ -1713,9 +1715,9 @@ reads:
 - the card's markers, its acceptance and its labels.
 
 The script hands the rule no required checks, because the forge enforces those itself. One run of
-the script rules on one pull request. It exits 0 to admit, and prints the head SHA it read and its
-reasons. On an `issues` event the script maps the card to its open pull requests itself, because the
-event names none.
+the script rules on one pull request. To admit, it prints the line `admitted` and exits 0. It prints
+the head SHA it read, and each reason it refuses on a line beginning `refused: `. On an `issues`
+event the script maps the card to its open pull requests itself, because the event names none.
 
 The gate workflow's posting job declares `environment: gate`, which admits it only from the default branch.
 Its steps run in this order:
@@ -1723,8 +1725,14 @@ Its steps run in this order:
 1. The gate script runs once for each pull request the event concerns. On an `issues` event, those
    are the card's open pull requests the script mapped.
 2. An inline step, with no third-party action, mints the gate App's token.
-3. For each run of the script, a step posts `rigger/gate` on the SHA that run printed. Its state is
-   taken from that run's exit status alone.
+3. For each run of the script, a step posts `rigger/gate` on the SHA that run printed. It posts
+   success only where the run exited 0, printed the line `admitted`, and printed no line beginning
+   `refused: `. It posts failure for every other run that printed a SHA.
+
+The config's code runs in the script's process, so the exit status alone does not show that the rule
+admitted. A config can end the process before the rule answers, or change the exit status after it
+refuses. Step 3 is no defence against a config written to defeat the gate, which can print the line
+`admitted` itself. The default branch selects the config, so a pull request cannot supply its own.
 
 With no pull request open, the script rules on none and the workflow posts nothing. With several
 open, the workflow posts on each one's head the state of that pull request's own run.
@@ -1742,6 +1750,9 @@ the pull request's head. It takes the gate script's card resolution, mapping and
 that tree, the read of the config pin included. It reads the lists at the default-branch commit the
 run reads at its start, whether or not that commit holds a config pin, and reaches the forge
 through L0's read side alone. The lists never follow the pin (`D38` rule 2).
+
+The check's workflow takes the state it posts as the gate workflow's step 3 does, with the line
+`passed` in place of `admitted`. The same limit holds.
 
 The check's code and the lists it reads therefore come from different commits. Where the lists
 take a form the pinned code cannot read, the check refuses, naming why. A pull request that
@@ -4403,14 +4414,14 @@ CLI and config row.
 | Budget | Production lines |
 |---|---|
 | L0 | 3,960 |
-| L1 | 1,430 |
-| L2 | 1,800 |
+| L1 | 1,620 |
+| L2 | 2,130 |
 | The gate | 50 |
-| L3 | 2,000 |
+| L3 | 2,480 |
 | L5 | 550 |
-| L6 | 110 |
-| CLI and config | 2,830 |
-| **Package** | **12,730** |
+| L6 | 60 |
+| CLI and config | 3,130 |
+| **Package** | **13,980** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -4420,6 +4431,16 @@ moves are judgments, and that move left the package total unchanged.
 row and L5's each give 50 they do not spend, and the package total rises by 730. The sizes are
 judgments. Their premise is the estimate in card 1763's journal entry, beside the lines measured there.
 L0's and L3's rows keep what the re-platform moved to them, since its cards are still landing.
+
+The work in flight raises L1's row by 190, L2's by 330, L3's by 480 and the CLI and config row by 300.
+L6's row gives 50 it does not spend, and the package total rises by 1,250. The sizes are judgments.
+Their premise is the table in card 1921's journal entry: the lines measured on `main` and in the open
+pull requests, and an estimate for each other card it names, up to the card workflow (#1600). Work that
+table does not name is outside the premise.
+
+#1602 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
+L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
+adds there, as `npm run budget:package` counts them.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.

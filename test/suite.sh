@@ -50,6 +50,7 @@ test/hold-close-verbs.test.mjs
 test/host-contract.test.mjs
 test/in-process-fixtures-host.test.mjs
 test/init.test.mjs
+test/judge-dispatch-host.test.mjs
 test/judge-head-live.test.mjs
 test/judge-leftovers.test.mjs
 test/kill-recorded.test.mjs
@@ -59,6 +60,7 @@ test/loop-host.test.mjs
 test/loop-pull-host.test.mjs
 test/loop-world-host.test.mjs
 test/maker-dispatch.test.mjs
+test/merge-activity-host.test.mjs
 test/mutation-receipt.test.mjs
 test/never-stop.test.mjs
 test/once-host.test.mjs
@@ -81,6 +83,7 @@ test/record-commit.test.mjs
 test/release-workflow.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs
+test/run.test.mjs
 test/stand-in-agent.test.mjs
 test/step-restart-kill.test.mjs
 test/suite-reaper.test.mjs
@@ -111,7 +114,6 @@ test/init.test.mjs
 test/judge-head-live.test.mjs
 test/kill-recorded.test.mjs
 test/listing-stand-in.test.mjs
-test/maker-dispatch.test.mjs
 test/never-stop.test.mjs
 test/package.test.mjs
 test/process-fixtures.test.mjs
@@ -123,7 +125,6 @@ test/push-hook.test.mjs
 test/record-commit.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs
-test/stand-in-agent.test.mjs
 test/step-restart-kill.test.mjs
 test/suite-reaper.test.mjs
 test/suite-record.test.mjs
@@ -151,7 +152,6 @@ test/forge-read.test.mjs
 test/gate-check.test.mjs
 test/git-environment.test.mjs
 test/judge-directory.test.mjs
-test/judge-dispatch.test.mjs
 test/judge-head-cleanup.test.mjs
 test/lane.test.mjs
 test/mixed-judges.test.mjs
@@ -163,7 +163,6 @@ test/report.test.mjs
 test/restart.test.mjs
 test/retry.test.mjs
 test/role-dispatch.test.mjs
-test/run.test.mjs
 test/scratch-teardown.test.mjs
 test/self-hosting-check.test.mjs
 test/setup-board.test.mjs
@@ -261,8 +260,18 @@ RIGGER_SUITE_CONVERTING_FILES=$converting_tests
 export RIGGER_SUITE_MODE RIGGER_SUITE_HOST_FILES RIGGER_SUITE_AWAITING_FILES RIGGER_SUITE_CONVERTING_FILES
 
 
+# Use a subshell at each call so the suite keeps its working directory.
+physical_directory() {
+  case $1 in
+    /*) ;;
+    *) set -- "./$1" ;;
+  esac
+  # The macOS shell builtin can retain the caller’s case on APFS.
+  CDPATH= cd -P "$1" && /bin/pwd -P
+}
+
 # Keep Mac control originals beside, not inside, the suite's disposable TMPDIR.
-suite_caller_tmpdir=$(node -p "require('node:fs').realpathSync.native(process.argv[1])" "${TMPDIR:-/tmp}") || exit 1
+suite_caller_tmpdir=$(physical_directory "${TMPDIR:-/tmp}") || exit 1
 suite_auto_evidence_root=
 cleanup_auto_evidence_root() {
   if [ -n "$suite_auto_evidence_root" ]; then
@@ -278,7 +287,7 @@ if [ "${C615_EVIDENCE_ROOT+x}" != x ]; then
 fi
 
 run=$(mktemp -d "$suite_caller_tmpdir/rigger-suite.XXXXXX") || exit 1
-run=$(node -p "require('node:fs').realpathSync.native(process.argv[1])" "$run") || exit 1
+run=$(physical_directory "$run") || exit 1
 TMPDIR=$run
 export TMPDIR
 RIGGER_SUITE_TIMER_REFUSALS="$run/timer-refusals"
