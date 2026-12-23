@@ -159,9 +159,12 @@ function standIn({ send, statePath, clock }) {
     const code = /app-manifests\/([^/]+)\/conversions/.exec(options.input)?.[1];
     if (code !== undefined) stand.converted.push(code);
     stand.requested.push({ at: clock?.now(), timeout: options.timeout });
-    const answer = await counted(`curl ${code === undefined ? 'installation' : 'conversion'}`, () => stand.github({ command, args, options, code }));
-    stand.log.push('curl answered');
-    return answer;
+    // The answer, or the sink's refusal of an event of the call, ends the call either way.
+    try {
+      return await counted(`curl ${code === undefined ? 'installation' : 'conversion'}`, () => stand.github({ command, args, options, code }));
+    } finally {
+      stand.log.push('curl answered');
+    }
   };
   stand.browser = async (page) => {
     const { body } = await fetched(page);
@@ -1753,11 +1756,16 @@ const ORG_FORM = 'https://github.com/organizations/acme/settings/apps/new';
 /** The page where the owner of `app` deletes it, for a user or an organization, as "The pages the run names" gives them. */
 const removePage = (app) => (app.type === 'Organization' ? `https://github.com/organizations/${app.login}/settings/apps/${app.slug}/advanced` : userRemovePage(app.slug));
 
-/** Whether `text` names the page `url` itself, and not a page whose path goes on beneath it, as the creation page `…/new` does. */
-const namesPage = (text, url) => new RegExp(`${url.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?![/\\w-])`).test(text);
+/**
+ * Whether `text` names the page `url` itself, as a whole address: begun at the start of a line, after a
+ * space or a parenthesis, and ended at the end of a line, a space, `;`, `,`, `)` or a full stop. A longer
+ * address holding `url`, such as `…/new` beneath it, `…/confirmed` beside the form page, or one with a
+ * query or a fragment, is another destination.
+ */
+const namesPage = (text, url) => new RegExp(`(?<![^\\s(])${url.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?=$|[\\s;,)]|\\.(?:\\s|$))`, 'm').test(text);
 
 /** Whether `text` names where to install the App `slug` and tells the owner to install it on the configured repository alone, on one line (R-GATE-85). */
-const namesInstall = (text, slug) => text.split('\n').some((line) => line.includes(installPage(slug)) && line.includes(`${REPO} alone`));
+const namesInstall = (text, slug) => text.split('\n').some((line) => namesPage(line, installPage(slug)) && line.includes(`${REPO} alone`));
 
 /** The address a form posts to, less its query: where the browser asks GitHub for the App. */
 const postedTo = (action) => `${new URL(action).origin}${new URL(action).pathname}`;
@@ -1766,7 +1774,10 @@ const postedTo = (action) => `${new URL(action).origin}${new URL(action).pathnam
 const saysUnchecked = (text) => /did not check whether the App is installed/.test(text) && !/\bsaw the App installed\b/.test(text);
 
 /** The records of the stand-in a run adds to, each read from a mark onward. */
-const MARKED = ['said', 'times', 'log', 'opened', 'pages', 'converted', 'issued', 'apps', 'actions', 'requested'];
+const MARKED = ['said', 'times', 'log', 'opened', 'pages', 'converted', 'issued', 'apps', 'actions', 'requested', 'answered'];
+
+/** Whether an entry of the stand-in's log is a request: to the forge, or to GitHub. */
+const REQUEST = (entry) => /^(forge|curl) /.test(entry) && entry !== 'curl answered';
 
 /** Where each record of `world` stands now, so a later run's own entries can be read apart. */
 const mark = (world) => ({ ...Object.fromEntries(MARKED.map((name) => [name, world.run.stand[name].length])), requests: world.requests.length });
@@ -1784,7 +1795,7 @@ function seenOf(world, done, { from = {}, ...given } = {}) {
 }
 
 /** The line of `c`'s run that asks the owner to confirm at its own receiver's page, apart from a line saying no browser opened. */
-const questionOf = (c) => c.seen.said.findIndex((line) => line.includes(c.seen.pages.at(-1)?.page) && asksToConfirm(line) && !/could not open a browser/.test(line));
+const questionOf = (c) => c.seen.said.findIndex((line) => c.seen.pages.length > 0 && namesPage(line, c.seen.pages.at(-1).page) && asksToConfirm(line) && !/could not open a browser/.test(line));
 
 /** The line telling the owner of earlier Apps (R-GATE-101), and its clause saying what one is: the clause that says GitHub created them. */
 const earlierLine = (c) => c.seen.said.find((line) => /earlier (GitHub )?Apps?\b[^\n]*\bmay exist/i.test(line)) ?? '';
@@ -1824,6 +1835,7 @@ const FACT = {
     assert.ok(c.seen.pages.length > 0, 'the premise: a receiver listened');
     assert.ok(questionOf(c) >= 0, c.text);
     assert.equal(c.seen.said.filter((line) => line.includes(c.seen.pages.at(-1).page) && asksToConfirm(line) && !/could not open a browser/.test(line)).length, 1, c.text);
+    assert.ok(namesPage(c.seen.said[questionOf(c)], c.seen.pages.at(-1).page), c.text);
   },
   'opens the browser at that address': (c) => assert.deepEqual(c.seen.opened, [c.seen.pages.at(-1).page]),
   'asks before it requests the App': (c) => {
@@ -1846,8 +1858,21 @@ const FACT = {
   },
   'sends no request to create the App': (c) => assert.deepEqual(c.seen.converted, []),
   'creates no App': (c) => assert.deepEqual(c.seen.apps, []),
-  'sends nothing after GitHub\'s answer': (c) => assert.equal(c.seen.log.at(-1), 'curl answered', 'a request followed the answer'),
-  'sends nothing after the refused read': (c) => assert.equal(spelled(c.seen.requests.at(-1)), VARIABLE_READ, 'a request followed the refused read'),
+  // A request of any kind, to the forge or to GitHub, after the decisive answer: another of the same kind included.
+  'sends nothing after GitHub\'s answer': (c) => {
+    const answered = c.seen.log.indexOf('curl answered');
+    assert.ok(answered >= 0, 'the premise: GitHub answered the request to create the App');
+    assert.deepEqual(c.seen.log.slice(answered + 1).filter(REQUEST), [], 'a request followed GitHub\'s answer');
+  },
+  'sends nothing after the refused read': (c) => {
+    // The forge's requests, each beside its answer: the read refused is the first of GATE_APP_ID after GitHub's answer the forge did not answer with exit 0.
+    const forge = c.seen.log.flatMap((entry, at) => (entry.startsWith('forge ') ? [at] : []));
+    assert.equal(forge.length, c.seen.answered.length, 'the premise: each request to the forge answered in turn');
+    const answered = c.seen.log.indexOf('curl answered');
+    const refused = forge.find((at, k) => at > answered && spelled(c.seen.answered[k]) === VARIABLE_READ && c.seen.answered[k].status !== 0);
+    assert.ok(answered >= 0 && refused !== undefined, 'the premise: the forge refused a read of GATE_APP_ID after GitHub\'s answer');
+    assert.deepEqual(c.seen.log.slice(refused + 1).filter(REQUEST), [], 'a request followed the refused read');
+  },
 
   // What the hour holds.
   'waits until one hour from asking': (c) => assert.ok(c.waited.lastMs > 0, 'the run stopped waiting before one hour from asking'),
@@ -1883,7 +1908,7 @@ const FACT = {
 
   // The App, its owner and its installation.
   'names the App, by its id and slug': (c) => assert.ok(c.text.includes(String(c.app.id)) && c.text.includes(c.app.slug), c.text),
-  'names where its owner deletes the App': (c) => assert.ok(c.text.includes(removePage(c.app)), c.text),
+  'names where its owner deletes the App': (c) => assert.ok(namesPage(c.text, removePage(c.app)), c.text),
   'names the App and where its owner deletes it before its first write': (c) => assert.ok(namedBeforeWrites({ run: { stand: { log: c.seen.log } } }, c.app), c.seen.log.join('\n')),
   'names the App it keeps': (c) => assert.ok(new RegExp(`\\bApp ${c.app.id}\\b`).test(c.text) && /keeps|keep/.test(c.text), c.text),
   'names both accounts': (c) => assert.ok(c.report.includes(c.app.login) && /\bacme\b/.test(c.report.replaceAll(REPO, '')), `both accounts\n${c.text}`),
@@ -1911,7 +1936,11 @@ const FACT = {
   'stops unsure, naming the unconfirmed request': (c) => assert.match(c.report, /^rigger setup-gate: stopped unsure: the request to create the gate App/),
   'stops unsure, naming the refused read': (c) => assert.match(c.report, /^rigger setup-gate: stopped unsure: [^\n]*readEnvironmentVariable[^\n]*HTTP 503/),
   'says it cannot tell what state the repository and the App are in': (c) => assert.match(c.report, /cannot tell what state the repository and (any|the) App[^\n]* are in/),
-  'lists the request to create the App with the answer it observed': (c) => assert.ok(c.report.split('\n').some((line) => /request to create the gate App/.test(line) && (c.observedAs ?? /: confirmed$/).test(line)), c.report),
+  'lists the request to create the App with the answer it observed': (c) => {
+    const listed = c.report.split('\n').filter((line) => /^\s+the request to create the gate App: /.test(line));
+    assert.equal(listed.length, c.seen.converted.length, `each request to create the App it sent, listed once\n${c.report}`);
+    for (const line of listed) assert.match(line, c.observedAs ?? /: confirmed$/);
+  },
   'lists each write it sent with the answer the forge gave': (c) => {
     for (const write of writesOf(c.seen.requests)) {
       assert.ok(WRITTEN[write], `the premise: a write this oracle names: ${write}`);
@@ -1921,7 +1950,7 @@ const FACT = {
   },
   'names the unrecorded event': (c) => assert.match(c.text, c.event),
   'says it could not open a browser': (c) => assert.ok(noBrowserLine(c), c.text),
-  'names the address where the owner confirms': (c) => assert.ok(noBrowserLine(c).includes(c.seen.pages.at(-1).page), c.text),
+  'names the address where the owner confirms': (c) => assert.ok(namesPage(noBrowserLine(c), c.seen.pages.at(-1).page), c.text),
   'names the run given an App id and key file as the other route': (c) => assert.match(noBrowserLine(c), /the run given an App id and key file/),
   'neither asks for a key file nor names one': (c) => assert.ok(!asksForKeyFile(c.text, c.world.root), c.text),
   'names why': (c) => assert.match(c.text, c.why),
@@ -1937,6 +1966,7 @@ const FACT = {
     const telling = c.seen.said.indexOf(earlierLine(c));
     const named = c.seen.said.findIndex((line) => line.includes(c.seen.pages.at(-1)?.page));
     assert.ok(telling >= 0 && named >= 0 && telling < named, c.seen.said.join('\n'));
+    assert.ok(namesPage(c.seen.said[named], c.seen.pages.at(-1).page), c.seen.said.join('\n'));
   },
 
   // "The run's order", each step apart.
@@ -1946,11 +1976,12 @@ const FACT = {
     for (const step of [(e) => e === 'receiver started', (e) => e.startsWith('open '), (e) => e.startsWith('said ') && /confirm/.test(e)]) assert.ok(c.seen.log.findIndex(step) > lastRead, c.seen.log.join('\n'));
   },
   'names the confirmation address before the opener starts': (c) => {
-    const named = c.seen.log.findIndex((e) => e.startsWith('said ') && e.includes(c.seen.pages[0].page));
+    const named = c.seen.log.findIndex((e) => e.startsWith('said ') && namesPage(e, c.seen.pages[0].page));
     assert.ok(named >= 0 && named < c.seen.log.findIndex((e) => e.startsWith('open ')), c.seen.log.join('\n'));
   },
   'sends no read between asking and the request to create the App': (c) => {
     const asked = c.seen.log.findIndex((e) => e.startsWith('said ') && e.includes(c.seen.pages[0].page));
+    assert.ok(asked >= 0 && namesPage(c.seen.log[asked], c.seen.pages[0].page), c.seen.log.join('\n'));
     assert.deepEqual(c.seen.log.slice(asked, c.seen.log.indexOf('curl conversion')).filter((e) => e.startsWith('forge ')), []);
   },
   'sends nothing between the request to create the App and its answer': (c) => {
@@ -1977,8 +2008,11 @@ const EARLIER = [
   'says an earlier App is one for this repository', 'names the user\'s Apps page, where to look for them', 'tells of earlier Apps before asking',
 ];
 
+/** A run that asks, seen in its own output and the opener's record. */
+const ASKED = ['asks once, at its own receiver\'s address', 'opens the browser at that address'];
+
 /** A run that asks and takes the confirmation it asked for. */
-const ASKS = ['asks once, at its own receiver\'s address', 'opens the browser at that address', 'asks before it requests the App', 'requests the App with the code just issued'];
+const ASKS = [...ASKED, 'asks before it requests the App', 'requests the App with the code just issued'];
 
 /** A creating run whose settings hold: the first table's first two rows, and R-GATE-46 before its writes. */
 const CREATES = [...ASKS, ...SETTINGS, 'names the App and where its owner deletes it before its first write', 'names where to install the App on the repository alone', 'says it did not check whether the App is installed'];
@@ -1995,22 +2029,22 @@ const LATER_KEEPS = ['sends no request to create the App', 'writes no GATE_APP_P
 
 /** A run that stops unsure after GitHub's answer named the App, the forge refusing its later read. */
 const UNSURE_AFTER_ANSWER = [
-  'stops unsure, naming the refused read', 'says it cannot tell what state the repository and the App are in', 'lists the request to create the App with the answer it observed',
+  ...ASKED, 'stops unsure, naming the refused read', 'says it cannot tell what state the repository and the App are in', 'lists the request to create the App with the answer it observed',
   'lists each write it sent with the answer the forge gave', 'names the App, by its id and slug', 'names where its owner deletes the App', 'gives no installation page', 'sends nothing after the refused read', 'exits non-zero',
 ];
 
 /** A run whose App GitHub created under another account. */
-const ANOTHER_ACCOUNT = ['names the App, by its id and slug', 'names where its owner deletes the App', 'writes no setting', 'names both accounts', ...REMAINS_UNKEPT, 'gives no installation page'];
+const ANOTHER_ACCOUNT = ['sends nothing after GitHub\'s answer', 'names the App, by its id and slug', 'names where its owner deletes the App', 'writes no setting', 'names both accounts', ...REMAINS_UNKEPT, 'gives no installation page'];
 
 /** A run no browser opens for. */
-const NO_BROWSER = ['says it could not open a browser', 'names the address where the owner confirms', 'names the run given an App id and key file as the other route'];
+const NO_BROWSER = [...ASKED, 'says it could not open a browser', 'names the address where the owner confirms', 'names the run given an App id and key file as the other route'];
 
 /** A run whose answer created an App it does not take. */
-const CREATED_UNTAKEN = ['names that GitHub created an App', 'writes no setting', ...REMAINS_UNKEPT];
+const CREATED_UNTAKEN = ['sends nothing after GitHub\'s answer', 'names that GitHub created an App', 'writes no setting', ...REMAINS_UNKEPT];
 
 /** A run the forge refuses a write of a credential for the App it created. */
 const CREDENTIAL_REFUSED = [
-  'leaves gate holding no pair naming two Apps', 'sends no second credential after the first is refused', 'names the refused setting with the forge\'s reason',
+  ...ASKED, 'leaves gate holding no pair naming two Apps', 'sends no second credential after the first is refused', 'names the refused setting with the forge\'s reason',
   'names the credential it did not send, and why', ...REMAINS_UNKEPT, 'gives no installation page', 'names the App and where its owner deletes it before its first write',
 ];
 
@@ -2024,36 +2058,36 @@ const ROWS = {
   'first table: an organization\'s repository, confirmed in the browser': [...CREATES, 'posts the form to the owner\'s page', 'exits 0'],
   'first table: gate holding one credential alone, or GATE_APP_ID not as decimal digits': [...CREATES, ...REMAINS_KEPT],
   'first table: the App created under another account': [...ASKS, ...ANOTHER_ACCOUNT],
-  'first table: no confirmation returned within the hour': ['waits until one hour from asking', 'waits no longer than one hour from asking', 'says no confirmation arrived', 'writes no setting', 'leaves gate as it found it', 'sends no request to create the App', 'creates no App', 'answers no confirmation after the hour', 'exits non-zero'],
-  'first table: a confirmation at the hour\'s last millisecond': ['requests the App with its own confirmation\'s code alone', 'bounds its request to create the App by the end of the hour from asking'],
-  'first table: GitHub refusing to create the App': ['sends nothing after GitHub\'s answer', 'writes no setting', 'names GitHub\'s status', 'names GitHub\'s reason, or says it withholds it', 'creates no App', 'keeps the confirmation\'s code out of its output', 'exits non-zero'],
-  'first table: a confirmation not this run\'s, then its own': ['names a confirmation not this run\'s as refused', 'sends no request from that confirmation', 'requests the App with its own confirmation\'s code alone', ...SETTINGS],
-  'first table: a confirmation not this run\'s, then the hour passing': ['names a confirmation not this run\'s as refused', 'sends no request from that confirmation', 'waits until one hour from asking', 'waits no longer than one hour from asking', 'writes no setting', 'leaves gate as it found it', 'exits non-zero'],
-  'first table: the run ending after the owner confirms and before it requests the App': ['sends no request to create the App', 'creates no App', 'leaves gate as it found it', 'later: asks once, at its own receiver\'s address', 'later: asks before it requests the App', 'later: requests the App with the code just issued', 'later: names the App and where its owner deletes it before its first write'],
-  'first table: the run ending after it names the App and before both credentials name it': ['names the App, by its id and slug', 'names where its owner deletes the App', 'leaves gate holding no pair naming two Apps', 'a later run creates another App', 'later: requests the App with the code just issued', ...SETTINGS.map((fact) => `later: ${fact}`)],
-  'first table: both credentials naming the App, and the run ending before its other settings hold': ['names the App, by its id and slug', 'names where its owner deletes the App', 'leaves gate holding no pair naming two Apps', ...LATER_KEEPS],
+  'first table: no confirmation returned within the hour': [...ASKED, 'waits until one hour from asking', 'waits no longer than one hour from asking', 'says no confirmation arrived', 'writes no setting', 'leaves gate as it found it', 'sends no request to create the App', 'creates no App', 'answers no confirmation after the hour', 'exits non-zero'],
+  'first table: a confirmation at the hour\'s last millisecond': [...ASKED, 'requests the App with its own confirmation\'s code alone', 'bounds its request to create the App by the end of the hour from asking'],
+  'first table: GitHub refusing to create the App': [...ASKED, 'sends nothing after GitHub\'s answer', 'writes no setting', 'names GitHub\'s status', 'names GitHub\'s reason, or says it withholds it', 'creates no App', 'keeps the confirmation\'s code out of its output', 'exits non-zero'],
+  'first table: a confirmation not this run\'s, then its own': [...ASKED, 'names a confirmation not this run\'s as refused', 'sends no request from that confirmation', 'requests the App with its own confirmation\'s code alone', ...SETTINGS],
+  'first table: a confirmation not this run\'s, then the hour passing': [...ASKED, 'names a confirmation not this run\'s as refused', 'sends no request from that confirmation', 'waits until one hour from asking', 'waits no longer than one hour from asking', 'writes no setting', 'leaves gate as it found it', 'exits non-zero'],
+  'first table: the run ending after the owner confirms and before it requests the App': [...ASKED, 'sends no request to create the App', 'creates no App', 'leaves gate as it found it', 'later: asks once, at its own receiver\'s address', 'later: asks before it requests the App', 'later: requests the App with the code just issued', 'later: names the App and where its owner deletes it before its first write'],
+  'first table: the run ending after it names the App and before both credentials name it': [...ASKED, 'names the App, by its id and slug', 'names where its owner deletes the App', 'leaves gate holding no pair naming two Apps', 'a later run creates another App', 'later: requests the App with the code just issued', ...SETTINGS.map((fact) => `later: ${fact}`)],
+  'first table: both credentials naming the App, and the run ending before its other settings hold': [...ASKED, 'names the App, by its id and slug', 'names where its owner deletes the App', 'leaves gate holding no pair naming two Apps', ...LATER_KEEPS],
   'first table: the forge refusing a write of a credential for the App the run created': CREDENTIAL_REFUSED,
-  'first table: both credentials naming the App, and a later write refused': ['names the refused setting with the forge\'s reason', 'names where to install the App on the repository alone', 'says it did not check whether the App is installed', ...REMAINS_KEPT, 'holds GATE_APP_ID as the App\'s id', 'holds GATE_APP_PRIVATE_KEY as the key GitHub\'s answer carried', 'names the App and where its owner deletes it before its first write'],
-  'first table: the request to create the App unconfirmed': ['stops unsure, naming the unconfirmed request', 'says it cannot tell what state the repository and the App are in', 'lists the request to create the App with the answer it observed', 'names the page listing the account\'s Apps', 'sends nothing after GitHub\'s answer', 'writes no setting', 'exits non-zero'],
+  'first table: both credentials naming the App, and a later write refused': [...ASKED, 'names the refused setting with the forge\'s reason', 'names where to install the App on the repository alone', 'says it did not check whether the App is installed', ...REMAINS_KEPT, 'holds GATE_APP_ID as the App\'s id', 'holds GATE_APP_PRIVATE_KEY as the key GitHub\'s answer carried', 'names the App and where its owner deletes it before its first write'],
+  'first table: the request to create the App unconfirmed': [...ASKED, 'stops unsure, naming the unconfirmed request', 'says it cannot tell what state the repository and the App are in', 'lists the request to create the App with the answer it observed', 'names the page listing the account\'s Apps', 'sends nothing after GitHub\'s answer', 'writes no setting', 'exits non-zero'],
   'first table: the forge refusing the later read after GitHub\'s answer names the App': UNSURE_AFTER_ANSWER,
   'first table: no browser can be opened': [...NO_BROWSER, 'requests the App with the code just issued', 'neither asks for a key file nor names one'],
-  'second table: GitHub creating no App': ['leaves gate as it found it', 'its output names no App', 'creates no App', ...LATER_ASKS],
-  'second table: GitHub creating the App after or before the run stopped': ['leaves gate as it found it', 'its output names no App', 'a later run creates another App', ...LATER_ASKS],
+  'second table: GitHub creating no App': [...ASKED, 'leaves gate as it found it', 'its output names no App', 'creates no App', ...LATER_ASKS],
+  'second table: GitHub creating the App after or before the run stopped': [...ASKED, 'leaves gate as it found it', 'its output names no App', 'a later run creates another App', ...LATER_ASKS],
   'third table: a run that asks': [...EARLIER, 'asks once, at its own receiver\'s address'],
   'order rule 2: one credential held alone, and a read refused after the answer names the App': [...UNSURE_AFTER_ANSWER, 'writes no setting', 'leaves gate as it found it'],
   'order rule 4: one credential held alone, and the first credential\'s write refused': [...ASKS, ...CREDENTIAL_REFUSED],
   'order rule 4: no browser, and the App created under another account': [...NO_BROWSER, ...ANOTHER_ACCOUNT],
-  'order rule 2: a refused write, then a read refused after it': ['stops unsure, naming the refused read', 'lists the request to create the App with the answer it observed', 'lists each write it sent with the answer the forge gave', 'sends nothing after the refused read', 'exits non-zero'],
+  'order rule 2: a refused write, then a read refused after it': [...ASKED, 'stops unsure, naming the refused read', 'lists the request to create the App with the answer it observed', 'lists each write it sent with the answer the forge gave', 'sends nothing after the refused read', 'exits non-zero'],
   'states: the receiver cannot listen': ['asks nothing', 'says nothing of earlier Apps', 'writes no setting', 'sends no request to create the App', 'names why', 'exits non-zero'],
-  'states: the request to create the App never sent': ['creates no App', 'writes no setting', 'names why', 'exits non-zero'],
-  'states: a confirmed answer not whole': [...CREATED_UNTAKEN, 'names the page listing the account\'s Apps'],
-  'states: a whole answer lacking the slug or the owner': [...CREATED_UNTAKEN, 'names each of the id, slug and owner it was handed', 'names the page listing the account\'s Apps'],
-  'states: a whole answer lacking the id or the key, or holding a key that does not load': [...CREATED_UNTAKEN, 'names each of the id, slug and owner it was handed', 'names where its owner deletes the App'],
+  'states: the request to create the App never sent': [...ASKED, 'creates no App', 'writes no setting', 'names why', 'exits non-zero'],
+  'states: a confirmed answer not whole': [...ASKED, ...CREATED_UNTAKEN, 'names the page listing the account\'s Apps'],
+  'states: a whole answer lacking the slug or the owner': [...ASKED, ...CREATED_UNTAKEN, 'names each of the id, slug and owner it was handed', 'names the page listing the account\'s Apps'],
+  'states: a whole answer lacking the id or the key, or holding a key that does not load': [...ASKED, ...CREATED_UNTAKEN, 'names each of the id, slug and owner it was handed', 'names where its owner deletes the App'],
   'states: the sink refusing call.end of the request to create the App, its answer confirmed and whole': ['names the unrecorded event', ...CREATES, 'posts the form to the owner\'s page', ...REMAINS_KEPT],
-  'states: the sink refusing call.end of the request to create the App, its answer refused': ['names the unrecorded event', 'writes no setting', 'names GitHub\'s status', 'names GitHub\'s reason, or says it withholds it', 'exits non-zero'],
+  'states: the sink refusing call.end of the request to create the App, its answer refused': [...ASKED, 'names the unrecorded event', 'sends nothing after GitHub\'s answer', 'writes no setting', 'names GitHub\'s status', 'names GitHub\'s reason, or says it withholds it', 'exits non-zero'],
   'states: the sink refusing an event of the opener\'s command, the opener answering that it opened the address': ['names the unrecorded event', ...CREATES, 'posts the form to the owner\'s page', ...REMAINS_KEPT],
   'states: the sink refusing an event of the opener\'s command, the opener answering that it could not': ['names the unrecorded event', ...NO_BROWSER, ...CREATES, 'posts the form to the owner\'s page', ...REMAINS_KEPT],
-  'states: GitHub\'s answer naming the owner by a login differing only in case': [...SETTINGS, 'names the App and where its owner deletes it before its first write', 'exits 0'],
+  'states: GitHub\'s answer naming the owner by a login differing only in case': [...ASKS, ...SETTINGS, 'names the App and where its owner deletes it before its first write', 'exits 0'],
   'order 1': ['starts the receiver, the opener and the question after the last read before asking'],
   'order 2': EARLIER,
   'order 3': ['names the confirmation address before the opener starts'],
@@ -2099,12 +2133,12 @@ test('first table: a repository a user owns, and one an organization owns, confi
 });
 
 /** Whether `text` asks for a confirmation: names the page on the loopback where the owner confirms. */
-const asksAt = (text, world) => world.run.stand.pages.length > 0 && text.includes(world.run.stand.pages.at(-1).page);
+const asksAt = (text, world) => world.run.stand.pages.length > 0 && namesPage(text, world.run.stand.pages.at(-1).page);
 
 /** Whether the run of `world` named the App `app` and where its owner deletes it before its first write of a setting (R-GATE-46). */
 function namedBeforeWrites(world, app) {
   const { log } = world.run.stand;
-  const named = log.findIndex((e) => e.startsWith('said ') && e.includes(String(app.id)) && e.includes(removePage(app)));
+  const named = log.findIndex((e) => e.startsWith('said ') && e.includes(String(app.id)) && namesPage(e, removePage(app)));
   const firstWrite = log.findIndex((e) => e.startsWith('forge ') && !/^forge (GET |graphql )/.test(e));
   return named >= 0 && (firstWrite < 0 || named < firstWrite);
 }
