@@ -205,6 +205,8 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
     },
     /** Each effective rule as a rule of its own ruleset, numbered from 1 in order; the fake models no classic protection here. */
     readBranchRules: async () => (rules ?? []).map(({ context, integration_id: pin = null }, index) => ({ source: 'ruleset', ruleset: index + 1, sourceType: 'Repository', checks: [{ context, integrationId: pin }] })),
+    readRulesetRules: async () => (rules ?? []).map(({ context, integration_id: pin = null }, index) => ({ source: 'ruleset', ruleset: index + 1, sourceType: 'Repository', checks: [{ context, integrationId: pin }] })),
+    readProtection: async () => [],
     readPullRequests: async (branch) => {
       const from = held.pullRequests.filter((candidate) => candidate.head === branch && candidate.from === null && !candidate.headRepositoryDeleted);
       const inState = (state) => from.filter((candidate) => pullStateOf(candidate) === state).map(asAnswered);

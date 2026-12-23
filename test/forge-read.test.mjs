@@ -1279,6 +1279,8 @@ const REPOSITORY_READS = {
   readRulesetList: { call: (reads) => reads.readRulesetList(), names: 'the rulesets' },
   readRuleset: { call: (reads) => reads.readRuleset(1), names: 'the ruleset 1' },
   readBranchRules: { call: (reads) => reads.readBranchRules('main'), names: 'the rules for branch main' },
+  readRulesetRules: { call: (reads) => reads.readRulesetRules('main'), names: 'the ruleset rules for branch main' },
+  readProtection: { call: (reads) => reads.readProtection('main'), names: 'the classic protection of branch main' },
 };
 
 test('the table of repository reads names every read the repository side offers', () => {
@@ -1301,7 +1303,8 @@ test('a repository read that gh answers without the repository, issue or pull re
   // gh exits 1 where GitHub resolves nothing, so this is the answer read defensively: data that
   // does not hold what was asked is never read as an empty answer.
   for (const [name, { call, names }] of Object.entries(REPOSITORY_READS)) {
-    if (name === 'readDiff') continue;
+    // Protection answered `{}` holds no required check, which is an answer, not data lacking what was asked.
+    if (name === 'readDiff' || name === 'readProtection') continue;
     const send = (command, args) => ({ status: 0, stdout: JSON.stringify(args[1] === 'graphql' ? { data: { repository: null } } : {}), stderr: '' });
     await assert.rejects(call(repositoryReads(BOARD, { send })), (error) => error.message.includes(names) || assert.fail(error.message), name);
   }

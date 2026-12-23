@@ -301,20 +301,32 @@ test('a read of steps 4 to 7 the forge refuses after an earlier one answered: th
     ['the workflow, after the visibility', READS['the workflow']],
     ['the rulesets, after the workflow', READS['a ruleset']],
     ['a ruleset\'s detail, after the list and a kept ruleset\'s detail read disabled', [is('GET rulesets/22'), 'readRuleset'], { rulesets: [ownRuleset(21, { enforcement: 'disabled' }), ownRuleset(22)] }, [['ruleset', 21]], [unpinned]],
-    ['the branch rules, after an empty ruleset list', [is('GET rules/branches/main?per_page=100&page=1'), 'readBranchRules'], {}, [], [noRuleset]],
+    ['the branch rules, after an empty ruleset list', READS['branch rules'], {}, [], [noRuleset]],
+    ['the branch rules, after a kept ruleset on release alone', READS['branch rules'], rulesetSeed(21, { include: ['refs/heads/release'] }), [['ruleset', 21]], [unpinned]],
     ['branch protection, after an empty ruleset list', READS['branch protection'], {}, [], [noRuleset]],
     ['branch protection, after a kept ruleset read disabled', READS['branch protection'], rulesetSeed(21, { enforcement: 'disabled' }), [['ruleset', 21]], [unpinned]],
+    ['branch protection, after a kept ruleset on release alone', READS['branch protection'], rulesetSeed(21, { include: ['refs/heads/release'] }), [['ruleset', 21]], [unpinned]],
     ['the event policy list, after no ruleset', READS['an Actions event policy'], {}, [], [noRuleset]],
     ['policy 42, after a kept policy 41 read disabled', [is('GET actions/policies/42'), 'readEventPolicy'], { policies: [policy(41, { enforcement: 'disabled' }), policy(42)] }, [['policy', 41]],
       [noRuleset, leftUnheld('the Actions event policy "policy 41" (41)', 'it is not active, surely covering the gate\'s workflow and allowing the gate\'s events')]],
   ];
+  // What each refused request's line names it by, which no other request of steps 4 to 7 shares.
+  const described = {
+    readVisibility: 'the visibility', readFileAt: `${WORKFLOW} at`, readRulesetList: 'the rulesets', readRuleset: 'the ruleset 22',
+    readRulesetRules: 'the ruleset rules for branch main', readProtection: 'the classic protection of branch main',
+    readEventPolicyList: 'the Actions event policies', readEventPolicy: 'the Actions event policy 42',
+  };
+  const refusedLines = new Map();
   for (const [name, [matches, operation], seed = {}, created = [], unheld = []] of rows) {
     await t.test(name, async (t) => {
       const world = await keptWorld(t, { seed, script: answering(matches, printed(403, 'Forbidden')) }, created);
       const { text, code } = await world.run();
       assert.notEqual(code, 0);
       wroteNothing(world, name);
-      assert.match(text, new RegExp(`the forge refused a read: ${operation} on board 3 failed: .*HTTP 403`));
+      const [refused] = text.split('\n').filter((line) => line.includes('the forge refused a read'));
+      assert.ok(refused?.includes(`the forge refused a read: ${operation} on board 3 failed: reading ${described[operation]}`) && refused.includes('(HTTP 403)'), text);
+      for (const [other, line] of refusedLines) if (other !== operation) assert.notEqual(refused, line, `${operation} and ${other} are refused alike`);
+      refusedLines.set(operation, refused);
       for (const line of unheld) assert.ok(text.includes(line), `${line}\n---\n${text}`);
     });
   }
@@ -326,7 +338,8 @@ const READS = {
   'the visibility': [is('graphql visibility'), 'readVisibility'],
   'the workflow': [is('graphql object'), 'readFileAt'],
   'a ruleset': [is('GET rulesets?includes_parents=false&per_page=100&page=1'), 'readRulesetList'],
-  'branch protection': [is('GET branches/main/protection'), 'readBranchRules'],
+  'branch rules': [is('GET rules/branches/main?per_page=100&page=1'), 'readRulesetRules'],
+  'branch protection': [is('GET branches/main/protection'), 'readProtection'],
   'an Actions event policy': [is('GET actions/policies?per_page=100&page=1'), 'readEventPolicyList'],
   'a setting the verb writes': [is('GET environments/gate'), 'readEnvironment'],
 };
