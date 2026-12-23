@@ -1758,11 +1758,12 @@ const removePage = (app) => (app.type === 'Organization' ? `https://github.com/o
 
 /**
  * Whether `text` names the page `url` itself, as a whole address: begun at the start of a line, after a
- * space or a parenthesis, and ended at the end of a line, a space, `;`, `,`, `)` or a full stop. A longer
+ * space or a parenthesis, and ended at the end of a line, a space, or one of `.`, `,`, `;`, `)` or `:` that
+ * a space or the end of a line follows. A longer
  * address holding `url`, such as `…/new` beneath it, `…/confirmed` beside the form page, or one with a
  * query or a fragment, is another destination.
  */
-const namesPage = (text, url) => new RegExp(`(?<![^\\s(])${url.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?=$|[\\s;,)]|\\.(?:\\s|$))`, 'm').test(text);
+const namesPage = (text, url) => new RegExp(`(?<![^\\s(])${url.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?=$|\\s|[.,;):](?:\\s|$))`, 'm').test(text);
 
 /** Whether `text` names where to install the App `slug` and tells the owner to install it on the configured repository alone, on one line (R-GATE-85). */
 const namesInstall = (text, slug) => text.split('\n').some((line) => namesPage(line, installPage(slug)) && line.includes(`${REPO} alone`));
@@ -1942,10 +1943,17 @@ const FACT = {
     for (const line of listed) assert.match(line, c.observedAs ?? /: confirmed$/);
   },
   'lists each write it sent with the answer the forge gave': (c) => {
-    for (const write of writesOf(c.seen.requests)) {
+    const sent = writesOf(c.seen.requests);
+    for (const write of sent) {
       assert.ok(WRITTEN[write], `the premise: a write this oracle names: ${write}`);
       const answer = c.refused?.[write] ?? /: confirmed$/;
       assert.ok(c.report.split('\n').some((line) => /^ {2}/.test(line) && WRITTEN[write].test(line) && answer.test(line)), `${write}\n${c.report}`);
+    }
+    // And the other way: each kind of write it lists, as many times as it sent one (R-GATE-84).
+    const listed = c.report.split('\n').filter((line) => /^ {2}/.test(line));
+    for (const kind of new Set(Object.values(WRITTEN).map(({ source }) => source))) {
+      const naming = new RegExp(kind);
+      assert.equal(listed.filter((line) => naming.test(line)).length, sent.filter((write) => WRITTEN[write].source === kind).length, `${kind}: a write listed that it did not send, or sent and not listed once\n${c.report}`);
     }
   },
   'names the unrecorded event': (c) => assert.match(c.text, c.event),
@@ -2022,10 +2030,13 @@ const REMAINS_KEPT = ['says the App remains on GitHub', 'says a later run keeps 
 const REMAINS_UNKEPT = ['says the App remains on GitHub', 'says a later run does not keep it', 'exits non-zero'];
 
 /** A later run on a user's repository after a run left its request interrupted, or ended before it: it tells of earlier Apps, asks afresh and creates from its own confirmation. */
+/** A later run that asks, seen in its own output and the opener's record, before its request. */
+const LATER_ASKED = [...ASKED, 'asks before it requests the App'].map((fact) => `later: ${fact}`);
+
 const LATER_ASKS = [...EARLIER, ...ASKS, 'names the App and where its owner deletes it before its first write'].map((fact) => `later: ${fact}`);
 
 /** A later run keeping the App `c.app`, and making its other settings hold. */
-const LATER_KEEPS = ['sends no request to create the App', 'writes no GATE_APP_PRIVATE_KEY', 'names the App it keeps', ...SETTINGS].map((fact) => `later: ${fact}`);
+const LATER_KEEPS = ['asks nothing', 'sends no request to create the App', 'writes no GATE_APP_PRIVATE_KEY', 'names the App it keeps', ...SETTINGS].map((fact) => `later: ${fact}`);
 
 /** A run that stops unsure after GitHub's answer named the App, the forge refusing its later read. */
 const UNSURE_AFTER_ANSWER = [
@@ -2063,12 +2074,12 @@ const ROWS = {
   'first table: GitHub refusing to create the App': [...ASKED, 'sends nothing after GitHub\'s answer', 'writes no setting', 'names GitHub\'s status', 'names GitHub\'s reason, or says it withholds it', 'creates no App', 'keeps the confirmation\'s code out of its output', 'exits non-zero'],
   'first table: a confirmation not this run\'s, then its own': [...ASKED, 'names a confirmation not this run\'s as refused', 'sends no request from that confirmation', 'requests the App with its own confirmation\'s code alone', ...SETTINGS],
   'first table: a confirmation not this run\'s, then the hour passing': [...ASKED, 'names a confirmation not this run\'s as refused', 'sends no request from that confirmation', 'waits until one hour from asking', 'waits no longer than one hour from asking', 'writes no setting', 'leaves gate as it found it', 'exits non-zero'],
-  'first table: the run ending after the owner confirms and before it requests the App': [...ASKED, 'sends no request to create the App', 'creates no App', 'leaves gate as it found it', 'later: asks once, at its own receiver\'s address', 'later: asks before it requests the App', 'later: requests the App with the code just issued', 'later: names the App and where its owner deletes it before its first write'],
-  'first table: the run ending after it names the App and before both credentials name it': [...ASKED, 'names the App, by its id and slug', 'names where its owner deletes the App', 'leaves gate holding no pair naming two Apps', 'a later run creates another App', 'later: requests the App with the code just issued', ...SETTINGS.map((fact) => `later: ${fact}`)],
+  'first table: the run ending after the owner confirms and before it requests the App': [...ASKED, 'sends no request to create the App', 'creates no App', 'leaves gate as it found it', ...LATER_ASKED, 'later: requests the App with the code just issued', 'later: names the App and where its owner deletes it before its first write'],
+  'first table: the run ending after it names the App and before both credentials name it': [...ASKED, 'names the App, by its id and slug', 'names where its owner deletes the App', 'leaves gate holding no pair naming two Apps', 'a later run creates another App', ...LATER_ASKED, 'later: requests the App with the code just issued', ...SETTINGS.map((fact) => `later: ${fact}`)],
   'first table: both credentials naming the App, and the run ending before its other settings hold': [...ASKED, 'names the App, by its id and slug', 'names where its owner deletes the App', 'leaves gate holding no pair naming two Apps', ...LATER_KEEPS],
   'first table: the forge refusing a write of a credential for the App the run created': CREDENTIAL_REFUSED,
   'first table: both credentials naming the App, and a later write refused': [...ASKED, 'names the refused setting with the forge\'s reason', 'names where to install the App on the repository alone', 'says it did not check whether the App is installed', ...REMAINS_KEPT, 'holds GATE_APP_ID as the App\'s id', 'holds GATE_APP_PRIVATE_KEY as the key GitHub\'s answer carried', 'names the App and where its owner deletes it before its first write'],
-  'first table: the request to create the App unconfirmed': [...ASKED, 'stops unsure, naming the unconfirmed request', 'says it cannot tell what state the repository and the App are in', 'lists the request to create the App with the answer it observed', 'names the page listing the account\'s Apps', 'sends nothing after GitHub\'s answer', 'writes no setting', 'exits non-zero'],
+  'first table: the request to create the App unconfirmed': [...ASKED, 'lists each write it sent with the answer the forge gave', 'stops unsure, naming the unconfirmed request', 'says it cannot tell what state the repository and the App are in', 'lists the request to create the App with the answer it observed', 'names the page listing the account\'s Apps', 'sends nothing after GitHub\'s answer', 'writes no setting', 'exits non-zero'],
   'first table: the forge refusing the later read after GitHub\'s answer names the App': UNSURE_AFTER_ANSWER,
   'first table: no browser can be opened': [...NO_BROWSER, 'requests the App with the code just issued', 'neither asks for a key file nor names one'],
   'second table: GitHub creating no App': [...ASKED, 'leaves gate as it found it', 'its output names no App', 'creates no App', ...LATER_ASKS],
