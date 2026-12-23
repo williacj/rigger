@@ -26,7 +26,9 @@ export async function orderedSteps(judgeWorld) {
   // Each step ran in its judge's own head, which its output there shows.
   for (const role of ['reviewer', 'architect']) {
     const head = join(realpathSync.native(judgeDirectoryOf(built, 7, role)), 'head');
-    assert.equal(readFileSync(join(head, 'second.out'), 'utf8').trim(), head, role);
+    for (const output of ['first.out', 'second.out']) {
+      assert.equal(readFileSync(join(head, output), 'utf8'), head + '\n', role + ' ' + output);
+    }
   }
 }
 
