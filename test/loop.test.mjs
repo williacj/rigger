@@ -18,7 +18,7 @@ import { dirname } from 'node:path';
 import config from '../rigger.config.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
-import { completedCommands, nativeCalls, verbWorld } from './loop-agent.mjs';
+import { controlJudgeCleanup, completedCommands, nativeCalls, verbWorld } from './loop-agent.mjs';
 import { forgeAt } from './fake-gh.mjs';
 import { until } from './process-fixtures.mjs';
 import { BACKSTOP } from './process-fixtures.mjs';
@@ -37,7 +37,6 @@ import { readSide } from '../src/substrate/forge/read.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { makeJudgeDirectory } from '../src/execution/workspace.mjs';
-import { fakeHost } from './fake-host.mjs';
 import { forgeStore, logicalCodex } from './in-process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { heldCard } from './stop-failure.mjs';
@@ -64,28 +63,7 @@ import { consumerConfig } from './verb-consumer.mjs';
 import { commandOf } from './fake-gh.mjs';
 import { gitIn, worktreeAt } from './git-repository.mjs';
 
-const nativeClock = realHost.clock;
-const nativeSignal = realHost.signal;
-test.after(() => {
-  assert.strictEqual(realHost.clock, nativeClock);
-  assert.strictEqual(realHost.signal, nativeSignal);
-});
-
-// L1 judge cleanup opens its own Git adapter on the default host.
-test.beforeEach(t => {
-  if (t.fullName !== t.name) return;
-  assert.strictEqual(realHost.clock, nativeClock);
-  assert.strictEqual(realHost.signal, nativeSignal);
-  realHost.clock = manualClock();
-  realHost.signal = fakeHost().host.signal;
-});
-test.afterEach(t => {
-  // Register last so the transcript's own restoration and world teardown run first.
-  if (t.fullName === t.name) t.after(() => {
-    realHost.clock = nativeClock;
-    realHost.signal = nativeSignal;
-  });
-});
+controlJudgeCleanup(test);
 
 import { cardsOf, numbersOf, LIMITS, singlePull, targetBoundary, completedWorldResults, childOutcome, recordedStandInPids, recordedStandInAbsence, heldChildCustody, checkDirectory } from './loop-pull.mjs';
 const claimOnce = singlePull.bind(null, world);
@@ -1724,6 +1702,10 @@ const pendingMergeReplies = [
   // the contract case "an issue's timeline, a page and the page after it" ties, holding the label the
   // card was opened with and no escalation.
   {"request":"gh api graphql -f query=query { repository(owner: _, name: _) { issue(number: _) { timelineItems(itemTypes: [], first: _) { pageInfo { hasNextPage endCursor } nodes { __typename ... on IssueComment { body createdAt id author { login } lastEditedAt includesCreatedEdit } ... on LabeledEvent { createdAt actor { login } label { name } } ... on UnlabeledEvent { createdAt actor { login } label { name } } ... on ClosedEvent { createdAt actor { login } } ... on ReopenedEvent { createdAt actor { login } } } } } } }","replies":[{"phase":0,"status":0,"stdout":"{\"data\":{\"repository\":{\"issue\":{\"timelineItems\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"MQ\"},\"nodes\":[{\"__typename\":\"LabeledEvent\",\"createdAt\":\"2026-10-01T00:00:00Z\",\"actor\":{\"login\":\"williacj\"},\"label\":{\"name\":\"type:change\"}}]}}}}}\n","stderr":""}]},
+  // Not among the measured responses: the read of the card's blockers a pull's facts call makes, in
+  // the form the contract case "an issue's blockers, a page and the page after it" ties, as real gh
+  // answered it on 2026-12-22 for an issue holding no blocker.
+  {"request":"gh api graphql -f query=query { repository(owner: _, name: _) { issue(number: _) { blockedBy(first: _) { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } } } }","replies":[{"phase":0,"status":0,"stdout":"{\"data\":{\"repository\":{\"issue\":{\"blockedBy\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":[]}}}}}\n","stderr":""}]},
   {"request":"gh api repos/_/_/pulls/_/merge -X PUT -f sha=_ -f merge_method=merge","replies":[{"phase":2,"status":1,"stdout":"{\"status\":\"405\",\"message\":\"Repository rule violations found\\n\\nRequired status check \\\"ci\\\" is pending.\"}","stderr":"gh: Method Not Allowed (HTTP 405)\n"}]},
 ];
 

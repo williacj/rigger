@@ -8,6 +8,7 @@ import { register } from 'node:module';
 // runner itself, which `forge-read.test.mjs` reads off the stack.
 import { itemWriteRunner as itemWrite, readRunner as read, schemaWriteRunner as schemaWrite } from '../src/substrate/forge/runners.mjs';
 import { repositoryWriteRunner as repositoryWrite } from '../src/substrate/forge/runners.mjs';
+import { settingsWriteRunner as settingsWrite } from '../src/substrate/forge/runners.mjs';
 
 export * from '../src/substrate/forge/runners.mjs';
 
@@ -43,6 +44,9 @@ export const itemWriteRunner = recordingSends(itemWrite);
 
 /** The repository-write runner, with the head-guarded write recorded. */
 export const repositoryWriteRunner = recordingSends(repositoryWrite);
+
+/** The settings-write runner, recording each write of the gate's settings. */
+export const settingsWriteRunner = recordingSends(settingsWrite);
 
 // Run as `node --import gh-recording.mjs <test file> <record path>`. `node --test` also runs this
 // file, as it runs every module under test/, and names no record path, so it records nothing.

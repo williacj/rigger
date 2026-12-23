@@ -1,8 +1,6 @@
 // ABOUTME: Exercises once decisions with isolated consumers, real Git and controlled process answers.
 
-import { test, mock } from 'node:test';
-import fs, { rmSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { run as runVerb } from '../src/cli/run.mjs';
@@ -12,7 +10,6 @@ import { run as surface } from '../src/cli/verbs.mjs';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
 import template from '../templates/rigger.config.mjs';
 import { once as onceVerb } from '../src/cli/once.mjs';
 import { openSink, readEvents } from '../src/observation/sink.mjs';
@@ -23,9 +20,8 @@ import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { fakeHost } from './fake-host.mjs';
 import { forgeStore, logicalAgent, logicalCodex } from './in-process-fixtures.mjs';
-import { forgeAt, seedRepositoryAt } from './fake-gh.mjs';
+import { answerFakeGh, forgeAt, seedRepositoryAt } from './fake-gh.mjs';
 import { headIn, markerComment } from './fake-repository.mjs';
-import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { consumerRepository } from './once-consumer.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { readdirSync } from 'node:fs';
@@ -36,6 +32,7 @@ import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { parseDocument } from '../src/substrate/forge/graphql.mjs';
 import { admissionOf, closerText, seed, TIME } from './admission-world.mjs';
 import { ADMITTED, COLUMNS, FIELDS, KINDS, PROJECT, REFUSED, REPO, card, consumerConfig } from './verb-consumer.mjs';
+import { claim, claimBoard as once, columnsOf, eventsOf, movesOf, plannedAgent, claimWithAgent as onceWithAgent, refusingAppend, refusingJudgeStart } from './claim-world.mjs';
 
 // Keep the original backstop on the callable cases.
 const { 60_000: SETTLES_WITHIN } = BOUNDS;
@@ -44,167 +41,6 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** The consumer's config: the template's, with its repository, its board and N 3 filled in, and kinds listing no provisioning. */
 const config = () => consumerConfig(3);
-
-/** Run the callable verb with real Git, the shared process host and the scripted agent. */
-async function claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, verb = onceVerb, env = {} } = {}) {
-  const table = [];
-  const { host, exit, close, advance } = fakeHost({ table, starts: Array.from({ length: 16 }, (_, index) => ({ pid: 810 + index })) });
-  host.stat = realHost.stat;
-  host.realpath = realHost.realpath;
-  host.access = realHost.access;
-  const spawnChild = host.spawn;
-  const failures = [];
-  host.spawn = (command, args, options) => {
-    const child = spawnChild(command, args, options);
-    if (command === 'git') {
-      if (agent.refuseAfterJudgeMake && args.some(arg => arg.includes('/widgets-worktrees/judges/'))) {
-        child.once('exit', () => {
-          if (existsSync(stream) && lstatSync(stream).isDirectory()) return;
-          rmSync(stream, { force: true });
-          mkdirSync(stream, { recursive: true });
-        });
-      }
-      return child;
-    }
-    assert.ok(['claude', 'codex', '/bin/sh'].includes(command), command);
-    const { pid } = child;
-    table.push({ pid, group: pid, state: 'S', name: command, command, ppid: 17, started: 'Thu Oct 29 12:00:00 2026' });
-    const start = async () => {
-      if (command === '/bin/sh') {
-        if (args[1] === '! git log -1 --format=%s | grep -q "stand-in"') {
-          assert.deepEqual(args, ['-c', args[1]]);
-          return Number(gitIn(options.cwd, 'log', '-1', '--format=%s').includes('stand-in'));
-        }
-        assert.deepEqual(args, ['-c', 'test "$(basename "$(dirname "$PWD")")" != pm']);
-        return Number(dirname(options.cwd).endsWith('/pm'));
-      }
-      const chunks = [];
-      if (child.stdin) for await (const bytes of child.stdin) chunks.push(bytes);
-      const input = Buffer.concat(chunks).toString();
-      const request = { executable: command, args, input, cwd: options.cwd, env: options.env, pid };
-      if (command === 'codex') {
-        const run = agent.codex.start({ ...request, home: options.env.CODEX_HOME });
-        const code = await run.completed;
-        for (const text of run.output()) child.stdout.write(text);
-        return code;
-      }
-      await beforeAgent?.(request);
-      const run = agent.start(request);
-      run.held.then(({ release }) => agent.held?.(release));
-      await run.completed;
-      for (const text of run.output()) child.stdout.write(text);
-      if (!run.exits().length) {
-        // Only the deliberately held one-second reviewer can outlive its deadline.
-        assert.equal(agent.runs().find(run => run.pid === pid)?.role, 'reviewer');
-        await advance(1000);
-        return;
-      }
-      return run.exits().at(-1);
-    };
-    start().catch(error => { failures.push(error); return 1; }).then(code => {
-      if (code === undefined) return;
-      table.splice(table.findIndex(row => row.pid === pid), 1);
-      exit(child, code);
-      close(child);
-    });
-    return child;
-  };
-  const ask = (command, args) => {
-    assert.equal(command, 'git');
-    return spawnSync(command, args, { encoding: 'utf8', env: gitEnvironment() });
-  };
-  const send = async (command, args) => {
-    assert.equal(command, 'gh');
-    const answer = await fake.store.answer(args, { cwd: consumer, now: () => new Date(host.clock.now()).toISOString() });
-    afterAnswer?.(args);
-    return answer;
-  };
-  const lines = [];
-  // judgeSwept opens its own Git adapter on the default host. Keep real Git and
-  // control its timer and process group probes after Git exits. Every change
-  // below is confined to this invocation.
-  const previous = { clock: realHost.clock, signal: realHost.signal };
-  const saved = new Map(Object.keys(env).map(key => [key, process.env[key]]));
-  const stream = join(consumer, '.rigger', 'events.jsonl');
-  const append = fs.appendFileSync;
-  const refusal = refuse && mock.method(fs, 'appendFileSync', (path, data, ...rest) => {
-    if (path === stream) refuse(JSON.parse(String(data)), path);
-    return append(path, data, ...rest);
-  });
-  if (refusal) syncBuiltinESMExports();
-  let answer;
-  try {
-    Object.assign(process.env, env);
-    realHost.clock = host.clock;
-    realHost.signal = host.signal;
-    answer = await verb({ target: consumer, ask, send, host, clock: host.clock, write: line => lines.push(line) });
-  } finally {
-    Object.assign(realHost, previous);
-    for (const [key, value] of saved) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    if (refusal) {
-      refusal.mock.restore();
-      syncBuiltinESMExports();
-    }
-  }
-  const { code, text } = answer;
-  if (failures.length) throw new AggregateError(failures);
-  const out = lines.map(line => line + '\n').join('');
-  return { code, out: code === 0 ? out + text + '\n' : out, err: code === 0 ? '' : text + '\n' };
-}
-
-async function once(board, { record = 'accepting', seed, extraEnv = {}, refuse, settings, prepare = () => {} } = {}) {
-  const consumer = consumerRepository(settings);
-  const dir = temporaryDirectory('rigger-once-gh-');
-  const fake = forgeAt(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, ...board } });
-  fake.store = forgeStore(fake.statePath);
-  if (seed !== undefined) seedRepositoryAt(fake.statePath, seed);
-  await prepare({ consumer, fake });
-  const stream = join(consumer, '.rigger', 'events.jsonl');
-  if (record === 'refusing') mkdirSync(stream, { recursive: true });
-  const agent = logicalAgent({}, { store: fake.store });
-  let armed = false;
-  const afterAnswer = args => {
-    if (record === 'refusing-after-board' && args.join(' ').includes('items(')) armed = true;
-    if (record === 'refusing-after-move' && args.join(' ').includes('updateProjectV2ItemFieldValue')) {
-      rmSync(stream, { force: true });
-      mkdirSync(stream, { recursive: true });
-    }
-  };
-  const beforeAgent = async ({ input, cwd }) => {
-    if (!extraEnv.RIGGER_TEST_ESCALATE) return;
-    const dispatch = /^dispatch: (d-[a-f0-9-]+)$/m.exec(input)?.[1];
-    assert.ok(dispatch);
-    const category = extraEnv.RIGGER_TEST_ESCALATE_AMBIGUOUS ? 'ambiguous' : 'critical';
-    const body = ['I cannot meet acceptance item 1.', '```rigger-escalation', 'category: ' + category,
-      'item: 1', 'reason: The required condition failed.', 'dispatch: ' + dispatch, '```'].join('\n');
-    const reply = await fake.store.answer(['api', 'repos/acme/widgets/issues/10/comments', '-X', 'POST', '-f', 'body=' + body], { cwd, now: () => '2026-10-29T12:00:00Z' });
-    assert.equal(reply.status, 0, reply.stderr);
-  };
-  const agentRuns = () => agent.runs().map(({ args }) => args.join(' '));
-  if (record === 'refusing-after-board') refuse = event => {
-    if (!armed || event.event !== 'pull') return;
-    armed = false;
-    rmSync(stream, { force: true });
-    mkdirSync(stream, { recursive: true });
-  };
-  const invoke = async (verb = onceVerb) => {
-    const result = await claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, verb });
-    return { ...result, consumer, model: fake.model, agentRuns, fake, rerun: invoke };
-  };
-  return invoke();
-}
-
-/** Each card on the fake board by number, with the display name of the column it is in now. */
-const columnsOf = async (ran) => Object.fromEntries((await (await ran.model()).operations.readItems()).map((item) => [item.number, item.column]));
-
-/** The events the run recorded in the consumer's state directory, in order. */
-const eventsOf = (ran) => readEvents(join(ran.consumer, '.rigger'));
-
-/** The moves in the fake board's write record, each as the item moved and the column it entered. */
-const movesOf = async (ran) => (await ran.model()).writes().filter(({ operation }) => operation === 'moveItem').map(({ args }) => args);
 
 test('once, given N 3 and two ready cards L2 would dispatch and none in coding or review, claims exactly one card, which ends in the coding column', async () => {
   // #10 is the older card, so it is the one pulled first, and #20 stays where it was.
@@ -678,42 +514,6 @@ test('--help\'s line for once says it claims one card, provisions its workspace 
 
 // The maker, dispatched through L1 to the stand-in agent (#486).
 
-/**
- * A consumer's repository holding `settings`, its main line on `main`, with a local bare `origin`
- * beside it, in a directory of its own; `files` are committed with the config.
- */
-function consumerHolding(settings, files = {}) {
-  const directory = temporaryDirectory('rigger-once-maker-');
-  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...files });
-  gitIn(repository, 'branch', '-M', 'main');
-  const origin = join(directory, 'origin.git');
-  return { consumer: withOrigin(repository, origin), origin };
-}
-
-function plannedAgent(plan = {}) {
-  return { actions: plan, plan(card, role, action) { plan[card][role] = action; } };
-}
-
-function onceWithAgent(agent, board, { settings = config(), files = {}, env = {}, refuse, prepare = () => {} } = {}) {
-  const { consumer, origin } = consumerHolding(settings, files);
-  const dir = temporaryDirectory('rigger-once-maker-gh-');
-  const fake = forgeAt(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, ...board }, origin });
-  fake.store = forgeStore(fake.statePath);
-  const preparation = prepare({ consumer, origin, fake });
-  const logical = logicalAgent(agent.actions, { store: fake.store, keepAlive: () => {}, now: () => '2026-10-29T12:00:00Z' });
-  logical.refuseAfterJudgeMake = agent.refuseAfterJudgeMake;
-  agent.runs = logical.runs;
-  const held = Promise.withResolvers();
-  logical.held = held.resolve;
-  agent.held = held.promise;
-  const perform = () => claim(consumer, fake, logical, { beforeAgent: agent.beforeAgent, env, refuse });
-  const invoke = async () => {
-    const { code, out, err } = await perform();
-    return { status: code, stdout: out, stderr: err };
-  };
-  return { consumer, origin, fake, ran: Promise.resolve(preparation).then(perform), invoke };
-}
-
 /** The line `once` prints for card `number` claimed from the consumer's board, with `outcome` and the workspace at its end. */
 const makerLine = (consumer, number, outcome) => `rigger once: claimed #${number} from board ${PROJECT}; ${outcome}, in its workspace, ${join(dirname(realpathSync(consumer)), 'widgets-worktrees', `rigger-${number}`)}`;
 
@@ -994,14 +794,6 @@ test('given once where a judge is not dispatched because a required step failed 
   assert.ok(err.split('\n').includes(judgeLine(10, 'reviewer', 'was not dispatched, because its required step `check` failed in its head: it exited 1')), err);
   assert.deepEqual(agent.runs().map(({ role }) => role), ['engineer']);
 });
-
-function refusingAppend(matches, what) {
-  return (event, path) => {
-    if (matches(event)) throw Object.assign(new Error(`EACCES: the test refuses ${what} on ${path}`), { code: 'EACCES' });
-  };
-}
-
-const refusingJudgeStart = role => refusingAppend(event => event.layer === 'L3' && event.event === 'dispatch' && event.role === role, `L3's dispatch of ${role}`);
 
 test('given once where a judge\'s start event is refused, once prints the judge\'s role and the refused event, and exits non-zero', SETTLES_WITHIN, async (t) => {
   const agent = plannedAgent({ 10: { engineer: { pr: true } } });
@@ -2207,23 +1999,7 @@ test('Table O O17 step.timeout: once dispatches the step for 1800000 millisecond
 });
 
 import { spentRounds } from './judge-world.mjs';
-import { acceptanceBoard, assertAcceptance } from './acceptance-world.mjs';
-
-async function acceptedSibling(t, row) {
-  const settings = consumerConfig(1);
-  settings.worktrees = { ...settings.worktrees, root: join(realpathSync(temporaryDirectory('rigger-acceptance-')), 'worktrees') };
-  const agent = plannedAgent({ 12: { engineer: { exit: 7 } } });
-  const refusedPath = join(settings.worktrees.root, 'rigger-11');
-  const { consumer, fake, ran } = onceWithAgent(agent, { items: acceptanceBoard(row) }, {
-    settings, async prepare({ fake }) {
-      assert.equal(existsSync(refusedPath), false);
-      const items = await (await fake.model()).operations.readItems();
-      assert.deepEqual(items.map(({ number, column }) => [number, column]), [[11, 'Ready'], [12, 'Ready']]);
-    },
-  });
-  const result = await ran;
-  await assertAcceptance(t, { settings, consumer, fake, agent, refusedPath, ran: { code: result.code, text: result.out + result.err }, written: [] });
-}
+import { acceptedSibling } from './claim-world.mjs';
 
 // proves R-CARD-1
 test('acceptance-first: once C1 gives no work to a heading inside a fence', SETTLES_WITHIN, (t) => acceptedSibling(t, 'C1'));
@@ -2433,4 +2209,192 @@ test('1437 C4 C8: oversized paths escalate without invoking Codex and the labell
     assert.equal(built.stand.runs().length, before, 'no judge starts after the escalation label is present');
     assert.doesNotMatch(built.ran.stdout + built.ran.stderr, /judge `reviewer` undefined/);
   });
+});
+
+/**
+ * Runs `verb` in process, as `claim` does, over a fresh consumer whose board holds `items` and whose
+ * repository holds `issues`. Answers its exit code and printed text, the trigger events its run
+ * recorded, its pull events, and the writes the board was sent.
+ */
+async function drained(verb, items, issues = []) {
+  const consumer = consumerRepository(config());
+  const fake = forgeAt(temporaryDirectory('rigger-blocked-drain-gh-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items } });
+  fake.store = forgeStore(fake.statePath);
+  seedRepositoryAt(fake.statePath, { issues });
+  const { code, out, err } = await claim(consumer, fake, logicalAgent({}, { store: fake.store }), { verb });
+  const events = readEvents(join(consumer, '.rigger'));
+  return {
+    code, out, err,
+    triggers: events.filter(({ event }) => event === 'trigger').map(({ trigger }) => trigger),
+    pulls: events.filter(({ event }) => event === 'pull'),
+    writes: (await fake.model()).writes(),
+  };
+}
+
+/** Two Ready cards, each held by an open blocker, and the issues the repository holds for them. */
+const BLOCKED = [card(31, 'Ready'), card(32, 'Ready')];
+const HELD = [31, 32].map((number) => ({ number, title: `Card ${number}`, body: ADMITTED, labels: ['type:change'], blockedBy: [{ number: 900, state: 'OPEN' }] }));
+
+/** Asserts `verb` ends over a Ready column holding only blocked cards as it ends over an empty board (`R-SCHED-148`). */
+async function endsAsEmpty(verb) {
+  const empty = await drained(verb, []);
+  const blocked = await drained(verb, BLOCKED, HELD);
+
+  assert.equal(blocked.code, 0, blocked.err);
+  assert.deepEqual(blocked.pulls, []);
+  assert.deepEqual(blocked.writes, []);
+  assert.deepEqual(blocked.triggers, empty.triggers);
+  assert.equal(blocked.triggers.filter((trigger) => trigger === 'drain').length, 1);
+  // Its output may name the blocked cards (the PM's C7 on #1815): with any such line left out, it is
+  // the empty board's.
+  const unnamed = blocked.out.split('\n').filter((line) => !/^\s*blocked\s+#3[12]\b/.test(line)).join('\n');
+  assert.equal(unnamed, empty.out);
+}
+
+// proves R-SCHED-148
+test('rigger once over a Ready column holding only blocked cards exits 0, claims nothing and records the drain once, as over an empty board', () => endsAsEmpty(onceVerb));
+
+// proves R-SCHED-148
+test('rigger run over a Ready column holding only blocked cards exits 0, claims nothing and records the drain once, as over an empty board', () => endsAsEmpty(runVerb));
+
+/** The role each account but the judge's own holds on the repository; `stranger`, unlisted, holds none. */
+const ROLES = { outsider: 'read', triager: 'triage', maintainer: 'maintain', admin: 'admin' };
+
+/**
+ * What each row of "Naming an unreadable verdict" does to a failed dispatch's comment as it is
+ * posted, or `posts: false` where the dispatch posts none, and how the escalation says no comment
+ * names that dispatch, where the row has it say so.
+ */
+const NAMING_ROWS = {
+  N1: {},
+  N2: { change: (held) => { held.body = held.body.split('\n').filter((line) => !line.startsWith('dispatch: ')).join('\n'); }, unnamed: 'No comment names dispatch' },
+  N3: { change: (held) => { held.body = held.body.replace('\n', ' Edited after posting.\n'); held.lastEditedAt = '2026-12-22T12:00:00Z'; } },
+  N4: { change: (held, comments) => { comments.splice(comments.indexOf(held), 1); }, unnamed: 'No comment names dispatch' },
+  N5: { posts: false, unnamed: 'No comment names dispatch' },
+  N6: { change: (held) => { held.author = { login: 'outsider' }; }, unnamed: 'No comment by an account with write access names dispatch' },
+};
+
+/**
+ * Card 10's Review run twice by `rigger once` over the fake forge, its reviewer failing each time:
+ * by posting its verdict with a blank line before the block (row V4), which the dispatch's entry of
+ * `rows` then changes; or, where that entry posts none, by exiting 7. `remarks` are the comments
+ * already on the pull request. It answers the escalation comment on the card's issue, the pull request's comments after
+ * it, the bodies as each dispatch posted them, and the two dispatches in order.
+ */
+async function namingRun(rows, remarks = []) {
+  const settings = config();
+  settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer'] } };
+  const consumer = consumerRepository(settings);
+  const head = gitIn(consumer, 'rev-parse', 'HEAD').trim();
+  gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-10');
+  const fake = forgeAt(temporaryDirectory('rigger-naming-once-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Review')] } });
+  seedRepositoryAt(fake.statePath, { pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: head, diff: '', comments: remarks }] });
+  const posted = [];
+  // The fake answers every account as a writer where its state names no roles, and a write it
+  // makes drops the roles, so they are written back before each answer, one answer at a time.
+  const roles = () => {
+    const state = JSON.parse(readFileSync(fake.statePath, 'utf8'));
+    if (state.repository.permissions === undefined) writeFileSync(fake.statePath, JSON.stringify({ ...state, repository: { ...state.repository, permissions: { 'rigger-fake': 'write', ...ROLES } } }));
+  };
+  let last = Promise.resolve();
+  const answered = (args, context) => {
+    const answer = last.then(() => { roles(); return answerFakeGh(fake.statePath, args, context); });
+    last = answer.then(() => {}, () => {});
+    return answer;
+  };
+  // The reviewer's comment, as the stand-in composes it from its instruction, with one blank line after its first line.
+  fake.store = { answer: (args, context) => {
+    if (args[0] !== 'pr' || args[1] !== 'comment') return answered(args, context);
+    const at = args.indexOf('--body') + 1;
+    const [first, ...rest] = args[at].split('\n');
+    posted.push([first, '', ...rest].join('\n'));
+    return answered(args.with(at, posted.at(-1)), context).then((answer) => {
+      const state = held();
+      const { comments } = state.repository.pullRequests[0];
+      row.change?.(comments.at(-1), comments);
+      writeFileSync(fake.statePath, JSON.stringify(state));
+      return answer;
+    });
+  } };
+  let tick = 0;
+  const now = () => new Date(Date.UTC(2026, 11, 22, 11, 0, tick++)).toISOString();
+  const held = () => JSON.parse(readFileSync(fake.statePath, 'utf8'));
+  let row;
+  for (row of rows) await claim(consumer, fake, logicalAgent({ 10: { reviewer: row.posts === false ? { exit: 7 } : { exit: 0, findings: true } } }, { store: fake.store, now }));
+  const dispatches = readEvents(join(consumer, '.rigger')).filter(({ event }) => event === 'judge.failed').map(({ dispatch }) => dispatch);
+  const after = held();
+  const issue = after.repository.issues.find(({ number }) => number === 10);
+  const raised = (issue?.comments ?? []).filter(({ body }) => body.startsWith('Rigger escalates card #10'));
+  return { head, dispatches, posted, raised, comments: after.repository.pullRequests[0].comments ?? [] };
+}
+
+/** The id and time the fake forge answers for the comment at `index` among pull request 11's, as `commentOf` names them. */
+const commentName = (comment, index) => `comment ${comment.id ?? `IC_11_${index + 1}`}, by ${comment.author?.login ?? 'rigger-fake'} at ${comment.createdAt}`;
+
+// Each dispatch's row is varied against each of the other's, so neither can hide what the other
+// owes. An edit (N3) changes no naming, so it is paired with N1 alone. Where no comment is left on the pull request, the escalation names none.
+// proves R-LOOP-48, R-LOOP-25
+test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dispatch\'s id, and each dispatch none names, for every pair of rows of "Naming an unreadable verdict"', SETTLES_WITHIN, async (t) => {
+  for (const [one, first] of Object.entries(NAMING_ROWS)) for (const [two, second] of Object.entries(NAMING_ROWS)) if ((one !== 'N3' && two !== 'N3') || one === 'N1' || two === 'N1') await t.test(`${one} then ${two}`, async () => {
+    const run = await namingRun([first, second]);
+    assert.equal(run.dispatches.length, 2, 'both dispatches failed');
+    assert.equal(run.raised.length, 1, 'one escalation');
+    const said = run.raised[0].body.split('\n').filter((line) => /^(Rigger could not read|No) comment/.test(line));
+    const rows = [first, second];
+    const named = run.dispatches.flatMap((dispatch, at) => {
+      if (rows[at].unnamed !== undefined) return [];
+      const index = run.comments.findIndex(({ body }) => body.includes(dispatch));
+      return [`Rigger could not read ${commentName(run.comments[index], index)}, as judge reviewer's verdict.`];
+    });
+    const unnamed = run.comments.length === 0 ? [] : run.dispatches.flatMap((dispatch, at) => (rows[at].unnamed === undefined ? [] : [`${rows[at].unnamed} ${dispatch}.`]));
+    assert.deepEqual(said, [...named, ...unnamed]);
+    if (one === 'N1' && two === 'N1') assert.deepEqual(run.comments.map(({ body }) => body), run.posted, 'the escalation edits and deletes no comment');
+  });
+});
+
+// Write access is a class of roles, and one dispatch may leave more than one comment (rows N1, N6).
+// proves R-LOOP-48
+test('the R-LOOP-26 escalation names every comment by an account of each role with write access, and by none without it, that holds a failed dispatch\'s id', SETTLES_WITHIN, async (t) => {
+  const by = (login) => ({ change: (held) => { held.author = { login }; } });
+  for (const login of ['maintainer', 'admin']) await t.test(login, async () => {
+    const { raised, comments } = await namingRun([by(login), NAMING_ROWS.N1]);
+    for (const [index, comment] of comments.entries()) assert.ok(raised[0].body.includes(`Rigger could not read ${commentName(comment, index)}, as judge reviewer's verdict.`), raised[0].body);
+    assert.deepEqual([comments.length, comments[0].author.login], [2, login]);
+    assert.doesNotMatch(raised[0].body, /No comment/);
+  });
+  for (const login of ['triager', 'stranger']) await t.test(login, async () => {
+    const { raised, dispatches } = await namingRun([by(login), NAMING_ROWS.N1]);
+    assert.ok(raised[0].body.includes(`No comment by an account with write access names dispatch ${dispatches[0]}.`), raised[0].body);
+    assert.ok(!raised[0].body.includes(`by ${login} at`), raised[0].body);
+  });
+  await t.test('two comments from one dispatch', async () => {
+    const twice = { change: (held, comments) => { comments.push({ ...held, id: 'IC_again' }); } };
+    const { raised, comments } = await namingRun([twice, NAMING_ROWS.N1]);
+    assert.equal(comments.length, 3);
+    const named = raised[0].body.split('\n').filter((line) => line.startsWith('Rigger could not read comment '));
+    assert.deepEqual(named, comments.map((comment, index) => `Rigger could not read ${commentName(comment, index)}, as judge reviewer's verdict.`));
+  });
+});
+
+// Silence is for a pull request holding no comment, so anyone's remark there ends it (rows N2, N4).
+// proves R-LOOP-48
+test('with only another account\'s remark on the pull request, the R-LOOP-26 escalation says no comment names each failed dispatch', SETTLES_WITHIN, async () => {
+  for (const row of ['N5', 'N4']) {
+    const run = await namingRun([NAMING_ROWS[row], NAMING_ROWS[row]], [{ id: 'IC_remark', author: { login: 'outsider' }, body: 'A remark on the change.', createdAt: '2026-12-22T10:00:00Z' }]);
+    assert.deepEqual(run.comments.map(({ id }) => id), ['IC_remark'], row);
+    const said = run.raised.flatMap(({ body }) => body.split('\n')).filter((line) => /^(Rigger could not read|No) comment/.test(line));
+    assert.deepEqual(said, run.dispatches.map((dispatch) => `No comment names dispatch ${dispatch}.`), row);
+    assert.equal(run.dispatches.length, 2, row);
+  }
+});
+
+// proves R-LOOP-48
+test('with no comment from the failed dispatches, the R-LOOP-26 escalation is the merge base\'s, naming no comment', SETTLES_WITHIN, async () => {
+  const run = await namingRun([NAMING_ROWS.N5, NAMING_ROWS.N5]);
+  assert.equal(run.comments.length, 0);
+  const [first, second] = run.dispatches;
+  const digest = createHash('sha256').update('The widget turns blue when pressed.\n').digest('hex');
+  assert.deepEqual(run.raised.map(({ body }) => body), [
+    `Rigger escalates card #10 to the owner (ambiguous).\n\nJudge reviewer failed twice at head ${run.head}, acceptance ${digest}: dispatches ${first} and ${second}.\n\nPull request: #11\nHead: ${run.head}\n`,
+  ]);
 });

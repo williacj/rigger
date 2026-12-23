@@ -1612,13 +1612,13 @@ test('gate line keeps its whole verdict for every deployment policy answer', asy
 test('readEnvironment answers every deployment policy shape without forge field names', async () => {
   const normal = { protected_branches: false, custom_branch_policies: true };
   const cases = [
-    ['default branch', normal, [{ name: 'main', type: 'branch' }]],
+    ['default branch', normal, [{ id: 1, name: 'main', type: 'branch' }]],
     ['no policy', null, []],
     ['protected branches', { protected_branches: true, custom_branch_policies: true }, []],
     ['no custom policies', { protected_branches: false, custom_branch_policies: false }, []],
-    ['another branch', normal, [{ name: 'other', type: 'branch' }]],
-    ['tag', normal, [{ name: 'main', type: 'tag' }]],
-    ['two policies', normal, [{ name: 'main', type: 'branch' }, { name: 'other', type: 'branch' }]],
+    ['another branch', normal, [{ id: 2, name: 'other', type: 'branch' }]],
+    ['tag', normal, [{ id: 3, name: 'main', type: 'tag' }]],
+    ['two policies', normal, [{ id: 1, name: 'main', type: 'branch' }, { id: 2, name: 'other', type: 'branch' }]],
     ['unreadable list', normal, [], true],
     ['missing protected flag', { custom_branch_policies: true }, []],
     ['non-boolean protected flag', { protected_branches: 'false', custom_branch_policies: true }, []],
