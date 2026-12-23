@@ -327,6 +327,32 @@ on wording in the reason assertions, is not among the three, so it is not taken 
 - **The commit hook.** Since the fifth merge of `main`, it runs only the deterministic test files a
   change touches. CI `fast` is the full run.
 
+## Round 8 (PV-U97)
+
+Both judges ruled items 11 and 19 unmet at 8620bf18 in round 6, on one case. Owner ruling PV-U97
+allowed one restricted fix for it and nothing else. The card was narrowed under PV-U94 first: items 11,
+12 and 19 cover only imports made while the config module loads, and post-load getters and deferred
+callbacks went to #1891, so neither is touched here. The test commit is 2c2e09c1 and the code commit is
+a2759187.
+
+- **The case.** Inside a top-level `try`, a config catches the refusal of `await import(sibling)` or of
+  `createRequire(import.meta.url)(sibling)`, sets `error.message = 'settings unavailable'` and rethrows
+  the same error. The guard kept the Error object it had thrown and threw it again once `load()`
+  settled, so the config's edit was what the reader reported.
+- **The fix, by the invariant.** The guard now keeps the first refused specifier, a string the config
+  never holds, and builds a fresh refusal from it once `load()` settles. Each refusal the hook throws
+  is a new Error too, so nothing a config does to an error it caught reaches the answer.
+- **The routes.** `ROUTES` gains an `import()` and a `require()` whose failure the config edits in
+  place and rethrows. The reader table runs them through every reader with all its checks: no sibling
+  loaded, no config returned, no admission, no forge call from the sweep and nothing removed.
+- **Red.** The red run through the suite slot was stopped unrun when the slot queue grew, and a push of
+  the test commit alone was refused by the pre-push suite, which is red there by design. The red
+  evidence is receipt r8-01: its mutant makes every refusal one saved Error, which is how the guard
+  behaved before a2759187, and the new routes fail under it.
+- **The seventh merge of `main`.** `main` moved `test/suite.sh`, so `ci.yml` pins the merged file's
+  SHA-256, `e3d82804…effb8` (PV-U80). `test/verdict-surface.test.mjs` keeps `main`'s re-read exclusion
+  beside this branch's `pin.mjs` hook import, under PV-U87.
+
 ## Runs
 
 Every run below is on macOS 27.2.1, arm64, Node 26.13.0 and git 2.54.0, in the card's worktree, on
@@ -12224,12 +12250,207 @@ exit 0
 
 ### `r7-21-proof-diff-host`
 
+Superseded by `r8-21-proof-diff-host`, run over the same file at 611527f8, and removed in round 8 so that
+the entry stays under the push hook's 500 000 bytes. Its result is the one its round's prose states.
+
+### Round 8: the commit hooks
+
+Round 8's runs are on 2026-12-23, on the same host and versions. At a2759187 the hook ran the deterministic
+test files the change touches:
+
+````text
+ℹ tests 1727
+ℹ pass 1726
+ℹ fail 0
+````
+
+At 611527f8, the seventh merge of `main`, the hook ran the full set:
+
+````text
+ℹ tests 7513
+ℹ pass 7511
+ℹ fail 0
+ℹ cancelled 0
+ℹ todo 2
+````
+
+### Round 8: receipt and proof diff
+
+Run in order through the suite slot at 611527f8. The receipt's unmutated and restored runs pass, and its
+mutant fails on the new edit-in-place route, reporting "settings unavailable" where the import's name
+belongs. The proof diff gives "no verdict at the base" for all 18 tests of the reader file, each passing at
+the head, which is the green run of that host-tier file at 611527f8.
+
+| receipt | mutation | status |
+|---|---|---|
+| `r8-01-guard-saved-error` | every refusal is one saved Error, as before a2759187 | killed |
+
+### `r8-01-guard-saved-error`
+
+````text
+$ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anchor" "const refusal = (specifier) => new Error(" "--count" "1" "--replacement" "let saved; const refusal = (specifier) => saved ??= new Error(" "--test" "test/config-pin-readers.test.mjs" "--test-name-pattern" "^every reader" "--timeout" "1500"
+{
+"tool": "mutation:receipt",
+"head": "611527f8c0acdb661a3f39254bf9107b1ae23dcd",
+"base": "81709dd85cc0b5042b6c308eba63b190586dc0eb",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "killed",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 6512,
+"sha256": "93ec827a92d0077abbee48dcd68ef61ea7b2ef7e8a676fb1766cc8b4faca3434"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "fe040b6cf0bfb1bec76332038fdc94a2bbeb5421b74ffa4ff694ecc417dd5d23"
+},
+"process": {
+"group": <pid>,
+"started": 1798004429
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 232,
+"sha256": "89fcf9c785971b716fc4f607ce4dd0f32ebdec16669d56f86a682679b1fdf60e"
+},
+"command": {
+"bytes": 286,
+"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
+},
+"count": 1,
+"tests": {
+"bytes": 1257,
+"sha256": "6de7bc6ce16bff985f06ebce5962daa0d46585015cbb697e5245ebc346a0ce74"
+},
+"fileVerdicts": [],
+"events": []
+},
+"anchor": {
+"text": "const refusal = (specifier) => new Error(",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "25eac99ec3cefc08623e72037a05a1fbe370df22e7c8e067b2aabafcedb1be53",
+"beforeRunHash": "25eac99ec3cefc08623e72037a05a1fbe370df22e7c8e067b2aabafcedb1be53",
+"afterRunHash": "25eac99ec3cefc08623e72037a05a1fbe370df22e7c8e067b2aabafcedb1be53",
+"status": ""
+},
+"readBack": {
+"bytes": 5879,
+"sha256": "3f234bada8fe64d0a08fe3ca3e00d8592f60bde18ebd2e50533f910397944e1e"
+},
+"diff": "diff --git a/src/config/pin.mjs b/src/config/pin.mjs\nindex b7af795a..11b83480 100644\n--- a/src/config/pin.mjs\n+++ b/src/config/pin.mjs\n@@ -79,7 +79,7 @@ export async function pinnedText(commit, path, git) {\n  */\n export async function refusingImports(url, load) {\n   let refused;\n-  const refusal = (specifier) => new Error(`the pinned \\`rigger.config.mjs\\` imports ${JSON.stringify(specifier)}, a module that is not built in, and a pinned config is read alone`);\n+  let saved; const refusal = (specifier) => saved ??= new Error(`the pinned \\`rigger.config.mjs\\` imports ${JSON.stringify(specifier)}, a module that is not built in, and a pinned config is read alone`);\n   const refuse = (specifier) => {\n     refused ??= specifier;\n     return refusal(specifier);\n",
+"mutant": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 10113,
+"sha256": "ab5203f157efbe68aff568ddb6b644f8a80a11e6ce0c5a7a6ae47456d2ead14a"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "1e1d0b42ffdc4f523ae7eea57fe506f6836ca301d984f4288e7dacb5dde8867b"
+},
+"process": {
+"group": <pid>,
+"started": 1798004547
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 233,
+"sha256": "2dc38ad306ac5a8d895b3dc70943868a62d220e4dc86d8ccfe278cdb2fb4bd7d"
+},
+"command": {
+"bytes": 286,
+"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
+},
+"count": 1,
+"tests": {
+"bytes": 1354,
+"sha256": "14e330e3d84be2ca3caf07f39d424f9444b0c49288656684e0a3a74f1bbf64d6"
+},
+"fileVerdicts": [],
+"events": []
+},
+"failures": [
+{
+"name": "every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure or rethrows it, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static",
+"error": {
+"name": "AssertionError",
+"message": "rigger plan, import(), its failure caught, edited and rethrown, parent-relative: rigger plan: `rigger.config.mjs` at 8d9dd3ebae551dbd1d934d4d34b557c4d00fb39e, which `rigger.pin.json` names: `rigger.config.mjs` could not be read: settings unavailable\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 637,
+"sha256": "ce96b96fb2211df0bf9e020230c6c1e2807473caf45586e3249ce39e2dc54172"
+},
+"actual": "false",
+"expected": "true"
+},
+"kind": "assertion"
+}
+],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 6512,
+"sha256": "58f0c8b51f1bd59cd97f1e7d4f7055f528cfad9cc1f2c5e82560a80d385d3f71"
+},
+"stderr": {
+"bytes": 287,
+"sha256": "a702c0999ce5b5e3a91759c1e2c361fcb56496fbe94ce31b8c2f7ac7dc269e5e"
+},
+"process": {
+"group": <pid>,
+"started": 1798004573
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 232,
+"sha256": "45b67c2f20cb5c85c92c38b59b4ad9eccbfcd5e0cfbdb766f93ecab3d4ee28f5"
+},
+"command": {
+"bytes": 286,
+"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
+},
+"count": 1,
+"tests": {
+"bytes": 1257,
+"sha256": "1f0389c9a4d00aef8808d22bb2e4bb7d4f66ff4c40a807632369cb05e14bb00d"
+},
+"fileVerdicts": [],
+"events": []
+}
+}
+
+exit 0
+````
+
+### `r8-21-proof-diff-host`
+
 ````text
 $ npm "run" "-s" "proof:diff" "--" "test/config-pin-readers.test.mjs" "--timeout" "1800"
 {
 "tool": "proof:diff",
-"head": "c99be993da76a04e29e5fdd2e1c15647b433d88f",
-"base": "5f300bbd9d9bf3456998bbff1011dd3f0f223d20",
+"head": "611527f8c0acdb661a3f39254bf9107b1ae23dcd",
+"base": "81709dd85cc0b5042b6c308eba63b190586dc0eb",
 "dependencyChanges": [],
 "runs": {
 "base": {
@@ -12237,15 +12458,15 @@ $ npm "run" "-s" "proof:diff" "--" "test/config-pin-readers.test.mjs" "--timeout
 "timedOut": false,
 "stdout": {
 "bytes": 8774,
-"sha256": "f574b62c280e773de845031e750e153307508ec449a460faa4b0a3f20d8c9b51"
+"sha256": "0e2924f204e2663b114e14f0f5de8dd8432d1ec7bc032c20c98cd57c8fbb4f17"
 },
 "stderr": {
 "bytes": 287,
-"sha256": "192dfcc4c0691567a1b2b21deb8bd0bc52979459de66923c506ba4f6822d8fda"
+"sha256": "99f32abe7b6332328435f96bc0513989a39230cedb3b035847fbe593696105d4"
 },
 "process": {
 "group": <pid>,
-"started": 1797981882
+"started": 1798004693
 },
 "native": {
 "pid": <pid>,
@@ -12254,7 +12475,7 @@ $ npm "run" "-s" "proof:diff" "--" "test/config-pin-readers.test.mjs" "--timeout
 },
 "capture": {
 "bytes": 232,
-"sha256": "031dad196bf7ccc2bab44c483fdd2c2907215f3037a29b9c286faf0b7690d43f"
+"sha256": "5fad2e6c5fdb80c41e39a35f4af3bb4864e4c6e992b3622028338adb577c078c"
 },
 "command": [
 "sh",
@@ -12277,7 +12498,7 @@ $ npm "run" "-s" "proof:diff" "--" "test/config-pin-readers.test.mjs" "--timeout
 "testId": 1,
 "parentId": 0,
 "details": {
-"duration_ms": 108.192542,
+"duration_ms": 97.208625,
 "type": "test",
 "error": {
 "name": "Error",
@@ -12298,7 +12519,7 @@ $ npm "run" "-s" "proof:diff" "--" "test/config-pin-readers.test.mjs" "--timeout
 "tags": [],
 "line": 1,
 "column": 1,
-"file": "<tmp-root>/T/rigger-proof-UFlKrp/tree/test/config-pin-readers.test.mjs",
+"file": "<tmp-root>/T/rigger-proof-IH0kEv/tree/test/config-pin-readers.test.mjs",
 "outcome": "fail",
 "identity": [
 "test/config-pin-readers.test.mjs",
@@ -12321,16 +12542,16 @@ $ npm "run" "-s" "proof:diff" "--" "test/config-pin-readers.test.mjs" "--timeout
 "exit": 0,
 "timedOut": false,
 "stdout": {
-"bytes": 54522,
-"sha256": "67414d0fec73cb3690dfc4aef59c50bd727e3e5bf2a964ad46c367201f5ba4ca"
+"bytes": 54529,
+"sha256": "a4300fac2a5fcc9282dc5b967d8c8c5a53bf394120586c58fc1bc88124a9a0f8"
 },
 "stderr": {
 "bytes": 287,
-"sha256": "c725922ffc1973a28b59259dc0045f1ef905c75162b63cddd7cfd60ca32ce1d0"
+"sha256": "cb6caf87d66ff447a6dd8af65063dc6f058f52b4881593b235818100fd7b3eca"
 },
 "process": {
 "group": <pid>,
-"started": 1797981886
+"started": 1798004697
 },
 "native": {
 "pid": <pid>,
@@ -12339,7 +12560,7 @@ $ npm "run" "-s" "proof:diff" "--" "test/config-pin-readers.test.mjs" "--timeout
 },
 "capture": {
 "bytes": 233,
-"sha256": "b0aac7719cca6cefa99390f45387ec14c20c5383cb3a8811f374dd97780398f2"
+"sha256": "06144cbfd00fd3bc426577fcc86c97a21903a69efb0e2b1a997747ff1ef8df46"
 },
 "command": [
 "sh",
@@ -12351,8 +12572,8 @@ $ npm "run" "-s" "proof:diff" "--" "test/config-pin-readers.test.mjs" "--timeout
 ],
 "count": 18,
 "tests": {
-"bytes": 15391,
-"sha256": "6cd13caf321790736e0f5b40d62fb8df830aa8354524b5bf9232bdb7320632e3"
+"bytes": 15394,
+"sha256": "7efc2a0ccc19d120b6589917b6696a6c5ea6e81308be5cbd68e3e6b284fe3f06"
 },
 "fileVerdicts": [],
 "events": [],
