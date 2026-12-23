@@ -163,6 +163,7 @@ async function judgedAndWritten(named, sink, given, sides) {
   const emitter = sink.emitter({ layer: 'L0' });
   const reads = sides.reads(board, { emitter });
   let carried = false;
+  let made;
   const sent = [];
   const notes = [];
   const lost = [];
@@ -176,7 +177,7 @@ async function judgedAndWritten(named, sink, given, sides) {
         notes.push(`the event sink refused to record ${events.join(', ') || 'an event'} of the read ${name}`);
         why = `${why}; the forge answered: ${printable(answered(failure))}`;
       }
-      if (carried) throw new Unsure(`the forge refused a read after its first write: ${why}`);
+      if (carried || made) throw new Unsure(`the forge refused a read after ${made ? 'GitHub created the App' : 'its first write'}: ${why}`);
       refusals.push(`the forge refused a read: ${why}`);
       return undefined;
     }
@@ -262,7 +263,6 @@ async function judgedAndWritten(named, sink, given, sides) {
   ].filter(Boolean).map(([setting, why]) => `it left ${setting} not holding: ${why}`);
   if (refusals.length > 0) return said('wrote no setting', [...refusals, ...unheld, ...notes, ...owner], 1);
   const requested = [];
-  let made;
   if (id === undefined) {
     const asked = await asking(config.repo, seen.owner, emitter, sides, notes, requested);
     if (asked.text) return asked;

@@ -1998,13 +1998,22 @@ test('first table: the run\'s request to create the App unconfirmed, by a status
 
 // proves R-GATE-87, R-GATE-84, R-GATE-82, R-GATE-91, R-GATE-46, R-GATE-119
 test('first table: the forge refusing the later read of GATE_APP_ID after GitHub\'s answer names the App: the run stops unsure, lists its request and writes with their answers, and has named the App and where its owner deletes it', async (t) => {
+  await t.test('with no write sent before that read', async (t) => {
+    let reads = 0;
+    const world = gateWorld(t, { seed: heldGate({ variables: {}, secrets: [] }), script: (request) => (is(VARIABLE_READ)(request) && (reads += 1) === 2 ? printed(503, 'Service Unavailable') : undefined) });
+    const done = await world.run([]);
+    assert.deepEqual(writesOf(world.requests), [], 'the premise: no write before the refused read');
+    assert.notEqual(done.code, 0, done.text);
+    assert.match(done.text, /^rigger setup-gate: stopped unsure: [^\n]*readEnvironmentVariable[^\n]*HTTP 503/);
+    assert.match(done.text, /the request to create the gate App: confirmed/);
+  });
   let reads = 0;
   const world = gateWorld(t, { script: (request) => (is(VARIABLE_READ)(request) && (reads += 1) === 2 ? printed(503, 'Service Unavailable') : undefined) });
   const done = await world.run([]);
   const text = printedBy(world, done);
   const [app] = world.run.stand.apps;
   assert.notEqual(done.code, 0, text);
-  assert.match(done.text, /^rigger setup-gate: stopped unsure: the forge refused a read after its first write/);
+  assert.match(done.text, /^rigger setup-gate: stopped unsure: the forge refused a read after [^\n]*HTTP 503/);
   assert.match(done.text, /the request to create the gate App: confirmed/);
   assert.match(done.text, /the environment gate, with can_admins_bypass false and selected branches: confirmed/);
   assert.match(done.text, /cannot tell what state the repository and the App it created are in/);
@@ -2186,8 +2195,8 @@ async function laterRunAsks(world) {
 // proves R-GATE-119, R-GATE-101, R-GATE-102, R-GATE-103, R-GATE-104, R-GATE-105, R-GATE-46, R-GATE-53
 test('second table: a run ending after its request to create the App, GitHub creating none, or creating one after or before the run stopped: gate as the run found it, and a later run says earlier Apps may exist, names the user\'s Apps page, asks and sends a new request', async (t) => {
   const rows = {
-    'never: the request never reaches GitHub': (stand) => { throw fault(); },
-    'never: GitHub refuses it': () => { throw fault(); },
+    'never: the request never reaches GitHub': () => { throw fault(); },
+    'never: GitHub refuses it, the run ending before its answer arrives': () => { throw fault(); },
     'after the run has stopped': (stand) => { queueMicrotask(() => stand.create()); throw fault(); },
     'before the run has stopped': (stand) => { stand.create(); throw fault(); },
   };
@@ -2303,7 +2312,7 @@ test('order rules 2 and 4: a refused write then a refused later read stops the r
     const world = gateWorld(t, { script: (request) => (is('POST environments/gate/deployment-branch-policies')(request) ? printed(403, 'Forbidden') : is(VARIABLE_READ)(request) && (reads += 1) === 2 ? printed(503, 'Service Unavailable') : undefined) });
     const done = await world.run([]);
     assert.notEqual(done.code, 0);
-    assert.match(done.text, /^rigger setup-gate: stopped unsure: the forge refused a read after its first write/);
+    assert.match(done.text, /^rigger setup-gate: stopped unsure: the forge refused a read after [^\n]*HTTP 503/);
     assert.match(done.text, /the deployment-branch policy admitting main in gate: refused, 403/);
     assert.match(done.text, /the request to create the gate App: confirmed/);
     assert.doesNotMatch(done.text, /do not all hold/);
