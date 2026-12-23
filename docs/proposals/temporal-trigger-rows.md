@@ -61,7 +61,9 @@ Every row lands with #1601 (card 6).
 ```markdown
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
-| R-SCHED-134 | An occurrence of a clock trigger that Rigger missed fires as the trigger's catch-up setting says. Under `fire`, Rigger fires once, for the newest missed occurrence, unless it came due more than 365 days before. Under `skip`, Rigger fires none of them. It never fires once for each missed occurrence. It begins no firing while `rigger run` cannot reach the Temporal Service. A missed occurrence is outside R-SCHED-31. The occurrences Rigger missed are in `### R-SCHED-134 — Occurrences Rigger missed
+| R-SCHED-134 | An occurrence of a clock trigger that Rigger missed fires as the trigger's catch-up setting says. Under `fire`, Rigger fires once, for the newest missed occurrence, unless it came due more than 365 days before. Under `skip`, Rigger fires none of them. It never fires once for each missed occurrence. It begins no firing while `rigger run` cannot reach the Temporal Service. A missed occurrence is outside R-SCHED-31. The occurrences Rigger missed are in `### R-SCHED-134 — Occurrences Rigger missed`. Withdraws R-SCHED-8. | the engine | the test suite | D43 |
+
+### R-SCHED-134 — Occurrences Rigger missed
 
 An outage is as `R-SCHED-132` defines one. "Late" means more than 60 seconds after the occurrence
 came due, measured when `rigger run` could first act on it. Each occurrence is missed or not on its
@@ -73,9 +75,11 @@ the late moment.
 | The occurrence | Scope |
 |---|---|
 | came due while `rigger run` was not running, whether stopped, never started or only `rigger once` running | in: missed |
-| came due while the host was asleep, or while `rigger run` could act on nothing until it was late, awake and connected included (the owner's ruling at 1638#7990761246) | in: missed |
+| came due while the host was asleep, and Rigger acted on it late | in: missed |
+| came due while `rigger run` could act on nothing until it was late, awake and connected included (the owner's ruling at 1638#7990761246) | in: missed |
 | came due during an outage | in: missed |
 | came due while `rigger run` was up and reached the Service, and Rigger could act on it before it was late | out: it fires as R-SCHED-31 has it, even where a later occurrence was acted on first, an outage began after it came due, or the Schedule was paused |
+| came due while `rigger run` was up and reached the Service, Rigger acted on it in time, and `rigger run` stopped before its firing began | out: it fires once after the next start under `rigger run`, under either catch-up setting |
 | came due before its trigger was newly declared | out: it never fires, as `R-SCHED-135` has it |
 | Rigger has fired it | out: R-SCHED-32 governs it |
 ```
@@ -85,7 +89,9 @@ the late moment.
 ```markdown
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
-| R-SCHED-135 | A clock trigger is newly declared at a start under `rigger run` where no earlier start under `rigger run` declared it under its name, where the latest such start read it under another schedule, or where a start under `rigger run` since that latest one did not declare it. It first fires at its first scheduled occurrence after that start, and never for an occurrence before that start. Its states are in `### R-SCHED-135 — When a trigger is newly declared
+| R-SCHED-135 | A clock trigger is newly declared at a start under `rigger run` unless the latest earlier such start declared it under the same schedule and every such start since declared it. It first fires at its first scheduled occurrence after that start, and never for an occurrence before that start. Its states are in `### R-SCHED-135 — When a trigger is newly declared`. Withdraws R-SCHED-36. | the engine | the test suite | D43 |
+
+### R-SCHED-135 — When a trigger is newly declared
 
 "The latest start" means the latest earlier start under `rigger run` that declared the trigger's
 name, v0's starts included.
@@ -176,11 +182,12 @@ observes.
 | several due, delivered out of order | deterministic | interval 2 s, a firing holding 0 to 5: no delivery of 2 and 4, a delivery of 6 at 6 that settles at 7; cards for 2, 4 and 6 open in that order, and the backstops at 12 and 14 open nothing more (`R-SCHED-31`, `R-SCHED-32`) |
 | admission closed | deterministic | a firing under a closed admission opens its card in Ready, and `report` runs (`R-SCHED-33`, `R-SCHED-34`) |
 | `run` down, the Service up, a run from before open | host | a run left open with no worker: the next start's release check replays it, the record holds one firing for the newest missed occurrence under `fire` and none under `skip`, and the run's delivery adds none |
+| a trigger run the first list omits | deterministic | the list double omits an open trigger run that its Schedule's describe names: under `run` and under `once`, its replay runs before any worker polls; one whose replay fails is terminated, and one that replays stays open (`D41` rule 4) |
 | `run` down, no run open | deterministic | missed occurrences before the start: one firing under `fire`, none under `skip` (`R-SCHED-134`) |
 | `run` up, the Service unreachable | deterministic | the boundary opened by a failed call: no firing begins, and at its close one firing under `fire`, none under `skip` |
 | a short outage over one occurrence | deterministic | the boundary open from 1 s before an occurrence to 2 s after, its delivery at 3 s: at the close one firing under `fire`, none under `skip`, and the delivery answers without a second firing (`R-SCHED-134`) |
 | host asleep | deterministic | the clocks advanced past several occurrences at once: each met late counts as missed, and one catch-up firing follows under `fire` |
-| exactly one missed | deterministic | each of the four cases above with one occurrence: one firing under `fire`, none under `skip` |
+| exactly one missed | deterministic | each of C4 to C7 with one occurrence: one firing under `fire`, none under `skip` |
 | catch-up setting changed while missed | deterministic | missed under `skip`, the next start reading `fire`: one firing; the reverse: none (`R-SCHED-170`) |
 | missed span longer than 365 days | deterministic | a span past 365 days: no firing for an occurrence older, and the catch-up rule for the rest |
 | firing begun before the boundary opened | deterministic | the boundary opens after a `report` firing's start is recorded and again after a card firing's: one issue opens, `report` is called once, counted at its double, and neither repeats at the close or at a restart that follows (`R-SCHED-166`) |
@@ -190,6 +197,7 @@ observes.
 | a sign standing | deterministic | a sign stands while a dispatch runs: an occurrence due then opens its card (`R-SCHED-162`) |
 | the board drained | deterministic | a drained board under a declared trigger: the occurrence fires |
 | only `once` | host | `rigger once` with a declared trigger: no `rigger-trigger` worker polls and no firing is recorded. The next start under `run` then records one firing for that occurrence under `fire`, and none under `skip` |
+| owed occurrences outstanding at a restart | deterministic | interval 20 s, the firing at 0 still running at 51, no delivery of 20 or 40, their backstops at 30 and 50; stop at 51, start unchanged at 52: cards for 20 and 40 open once each, in order, under `skip` and under `fire`, and no catch-up firing follows; the same with a `report` trigger and with admission closed (`R-SCHED-31`, `R-SCHED-33`, `R-SCHED-34`) |
 | a late delivery while an on-time occurrence awaits its backstop | deterministic | interval 60 s under `skip`: a firing holds 70 s, so the Service skips the next occurrence; at 5 s after it, a delivery more than 60 s late answers `missed`, and at the backstop the skipped occurrence opens its card (`R-SCHED-31`, `R-SCHED-134`) |
 | the owner pauses | host | a Schedule paused on the dev server: no run starts, the backstop opens each occurrence's card 10 s after it, including one due before the pause, and the next start's describe shows the Schedule unpaused (`R-SCHED-161`) |
 | the owner deletes | host | the Schedule deleted mid-run: the backstop fires the next occurrence, and the next start creates the Schedule (`R-SCHED-163`) |
@@ -251,9 +259,9 @@ tests named in their cases above. Each of `R-SCHED-160` to `R-SCHED-170` and `R-
 ```markdown
 <!-- Lands with #1601. "Configuration", after "Scheduled work is declared the same way: a clock trigger creates a card on your board, and that card goes through the loop like any other." -->
 Each clock trigger fires from a Temporal Schedule in your repository's Namespace, named
-`trigger-<name>`, which you can watch in Temporal's UI. Rigger fires every occurrence the
-declaration names, even one the Schedule misses, and puts the Schedule back as declared at each
-start. Pausing the Schedule there does not stop the trigger: Rigger still fires it, and lifts the
+`trigger-<name>`, which you can watch in Temporal's UI. Rigger fires each occurrence the
+declaration names that it can act on in time, even one the Schedule misses, and catches up the ones
+it misses as the trigger's `catchUp` says. It puts the Schedule back as declared at each start. Pausing the Schedule there does not stop the trigger: Rigger still fires it, and lifts the
 pause at the next start. To stop a trigger, remove it from your configuration.
 
 <!-- Lands with #1601. "Upgrading Rigger", the subsection docs/proposals/temporal-rows.md adds with #1603, a new paragraph; or, where #1601 lands first, a paragraph under "Configuration" -->
@@ -261,8 +269,9 @@ A clock trigger's `interval` must now be a whole number of seconds, from 1,000 t
 milliseconds, and its `anchor` must fall on a whole second no later than
 `2099-12-31T00:00:00Z`. Rigger refuses a configuration that
 declares any other, naming the key, and starts nothing until you change it. Round the `interval`
-to whole seconds, drop the `anchor`'s fraction of a second, and move a later `anchor` to an
-earlier occurrence of the same schedule. A trigger whose schedule you change
+to whole seconds, drop the `anchor`'s fraction of a second, and move a later `anchor` to
+`2099-12-31T00:00:00Z` or before. A trigger whose `anchor` moves first fires at the new anchor, or
+at its first occurrence after the start. A trigger whose schedule you change
 is newly declared, so it fires first at its next occurrence.
 ```
 

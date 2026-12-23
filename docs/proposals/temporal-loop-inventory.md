@@ -114,7 +114,7 @@ or `-` at the top level.
 | 398 | `name` | - | `CLOCK_EVENTS`: the check on a `trigger.outcome` event's name | engine: clock | 6 |
 | 398 | `outcome` | - | `CLOCK_EVENTS`: the check on a `trigger.outcome` event's outcome | engine: clock | 6 |
 | 407 | `unlikeEvent` | - | Says why a recorded event is not a well-formed clock event | engine: clock | 6 |
-| 427 | `triggerRecord` | - | Reads each trigger's arming, last firing and pending firing from the event record | engine: clock | 6 |
+| 427 | `triggerRecord` | - | Reads each trigger's arming, last firing and pending firing from the event record | engine: clock; from card 6 it also reads each `trigger.owed` with no firing's start | 6 |
 | 430 | `of` | `triggerRecord` | Gets or makes one trigger's entry in that read | engine: clock | 6 |
 | 542 | `loop` | - | L3's entry point: builds the engine and answers `pull` and `run` | engine | 5 |
 | 542 | `readRecord` | `loop` | The default read of the event record, answering no events where the verb hands no reader | deleted; `decide` reads the event record for itself in the engine's process. The trigger record's read stays the engine's, as engine: clock | 5, 6 |

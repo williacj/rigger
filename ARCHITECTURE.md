@@ -988,10 +988,25 @@ check is made at every start of `run` and of `once`, before any worker polls:
    - Where a claim's release went unrecorded, because L0's exit cleanup ended it or the sink
      refused its release event, it may describe that claim, but only until the card's next `pull`.
 
-   Step 1 also lists each open run of the trigger workflow, which steps 2 and 3 treat as any other
-   open run (`D41` rule 4). A replayed trigger run fires nothing a start has not decided, as "A start
-   under `run`" says, so replaying it costs no due work. A run the lagging list omits is replayed by
-   the `rigger-trigger` worker once it polls, with the same result.
+   Step 1 also finds each open run of the trigger workflow, at every start of `run` and of `once`,
+   whatever triggers the configuration declares:
+   - the list of open runs of the trigger workflow;
+   - the running runs each `trigger-` Schedule names in its describe, read from the Schedule's own
+     state, not from the lagging list (J6, J15 in
+     `docs/journal/2026-12-22-2330-1638-schedule-measurements.md`). The Schedules are each declared
+     trigger's, by id, and each one the list of Schedules returns.
+
+   Steps 2 and 3 treat each run found as any other open run (`D41` rule 4): a run whose replay fails
+   is terminated, and one that replays stays open. A replayed trigger run fires nothing a start has
+   not decided, as "A start under `run`" says.
+
+   Rigger never makes a trigger run that both sources omit. It deletes a Schedule only at step 4 of
+   "A start under `run`", after this check has replayed that Schedule's running runs, and it sets
+   `Skip`, under which the Service tracks a Schedule's running run (J6). The one run both can omit is
+   one the Service started within the list's lag before the start, for a Schedule the owner deleted,
+   or set to `AllowAll`, by hand within that same lag. Such a run holds no firing. If its replay
+   would fail, its workflow task fails when the worker polls, so it calls no activity, and the next
+   start's list finds it and terminates it.
 2. It replays each one's history against this install's workflow bundle, with no worker polling.
 3. It terminates each one whose replay fails, by id, with the reason `release <version>:
    replay-incompatible: <failure type>`. The failure type comes from the replay's error class,
@@ -1193,19 +1208,25 @@ Any other occurrence is **on time**. Each test reads only the occurrence's own d
 meeting. Meeting one occurrence late, or during an outage, makes no other occurrence missed, and an
 outage that opens after an occurrence came due leaves it on time.
 
-**What a meeting does.** An on-time occurrence is **owed**. It joins the firing queue, which holds
-owed occurrences of every trigger in the order of their occurrences, and by trigger name in
-code-unit order where two tie. It fires once its turn comes while the outage boundary is closed. It
-stays owed through a later delivery, a later outage and a later pause, until it fires. A missed
+**What a meeting does.** An on-time occurrence is **owed**. L3 records `trigger.owed` `{ name,
+occurrence }` at its meeting, and a sink that refuses it is the halt ("Failure model"). It joins the
+firing queue, which holds owed occurrences of every trigger in the order of their occurrences, and
+by trigger name in code-unit order where two tie. It fires once its turn comes while the outage
+boundary is closed. It stays owed through a later delivery, a later outage, a later pause and a
+restart, until it fires. A missed
 occurrence fires nothing at its meeting. It joins the trigger's missed occurrences, which the next
 catch-up decides.
 
 **Once only.** An occurrence fires at most once. The event record holds each firing's start under
 its occurrence, as in v0, and the engine begins no firing for an occurrence whose start the record
-holds. A restart before an owed occurrence's firing starts leaves it to the next start's catch-up,
-as an occurrence missed while Rigger was down. Because the engine meets and fires each trigger's
-occurrences in order, no owed occurrence lies before the trigger's last firing. The start's
-catch-up, below, therefore reads the last firing as v0 does.
+holds.
+
+**Owed across a restart.** At a start under `run`, the trigger's owed occurrences are those the
+record holds a `trigger.owed` for, after its newest arming, with no firing's start. L3 queues them
+in order before the start's catch-up, under either catch-up policy, and they fire once each as
+owed. They are no missed occurrences. An occurrence met on time whose `trigger.owed` the record
+does not hold, because Rigger stopped between the meeting and the append, is treated as one met at
+the start.
 
 **Answering a delivery.** The engine answers each delivery in this order, taking the first that
 holds:
@@ -1215,8 +1236,8 @@ holds:
 3. A delivered time the declaration does not name fires nothing: `not scheduled`.
 4. A delivered occurrence after the present fires nothing, and the engine has not met it: `not
    due`.
-5. An occurrence the engine has met, or one before the run's start, which the start's catch-up
-   met, makes no second meeting. The answer is that occurrence's outcome once it has one, or
+5. An occurrence the engine has met, or one before the run's start, which the start queued as owed
+   or its catch-up met, makes no second meeting. The answer is that occurrence's outcome once it has one, or
    `missed`.
 6. Any other occurrence is met at this delivery, as above. The answer is its outcome once it fires,
    or `missed`.
@@ -1241,8 +1262,11 @@ since the previous moment:
   joins the firing queue at its occurrence's place;
 - `skip` makes none.
 
-At the start, the missed occurrences are each one after the newest arming and the last firing, and
-before the start. A late meeting while the boundary is open leaves its missed occurrences to the
+At the start, the missed occurrences are each one before the start and after all three of: the
+newest arming, the last firing, and the newest `trigger.owed`. They are the occurrences that came
+due while `run` was down, or that the run before it missed and had not yet decided. Where the
+previous run decided some under `skip` and this start reads `fire`, the start decides them again,
+as `R-SCHED-170` allows, and at most one firing follows. A late meeting while the boundary is open leaves its missed occurrences to the
 boundary's close. The policy in force is the one the start read, since `catchUp` is not live. Where
 the policy changed while occurrences were missed, the new one therefore governs them, and at most
 one firing follows. An interval is at most 365 days, so the newest missed occurrence always falls
@@ -1285,7 +1309,8 @@ At a start under `run`, at its first try that reaches the Service, L3 takes thes
    - paused: it lifts the pause.
 4. It deletes each Schedule whose id begins with `trigger-` and names no declared trigger. It
    leaves every other Schedule, and any run one starts fires nothing.
-5. It applies each trigger's catch-up policy.
+5. It queues each trigger's owed occurrences from the record, then applies each trigger's catch-up
+   policy.
 6. It starts the `rigger-trigger` worker.
 
 A trigger run from before the start, once the worker polls, delivers an occurrence the start's
@@ -1294,11 +1319,12 @@ starts no other run of its Schedule (J6, J15), and the backstop fires each occur
 
 The Service may refuse a create or an update. L3 then names the refusal and the trigger, `run`
 hands the failure to the verb, and the backstop alone fires that trigger for the run's life. A start
-that cannot read the event record takes none of these steps, and fires no trigger for that run's
-life (`R-SCHED-133`).
+that cannot read the event record takes none of steps 1 and 3 to 6, and fires no trigger for that
+run's life (`R-SCHED-133`). The release check, step 2, still replays the open trigger runs.
 
 `once` takes none of these steps and starts no `rigger-trigger` worker, so no trigger fires under
-it (`R-SCHED-35`). Its release check replays each open trigger run as any other. An occurrence that
+it (`R-SCHED-35`). Its release check finds and replays each open trigger run before any worker
+polls, as under `run`. An occurrence that
 falls while only `once` runs is met by the next start under `run` as one before its start.
 
 #### What the owner does on the Service
@@ -1332,7 +1358,7 @@ means the trigger's catch-up policy, applied as above.
 | `run` stopped, the Service up, a trigger run from before the stop open | the start's release check replays the run; catch-up at the start decides the occurrences before it, and the run's delivery fires nothing more |
 | `run` stopped, the Service up, no trigger run open | catch-up at the start decides them |
 | `run` up and unable to reach the Service | each occurrence due while the boundary is open is missed; at the close L3 meets them, delivered or not, and catch-up decides them |
-| `run` and the Service both down, the host asleep among the causes | each occurrence of the gap is missed, whether met at the next start or late at the wake; catch-up decides them once the boundary is closed |
+| `run` and the Service both down, the host asleep among the causes | each occurrence of the gap is missed where it came due while `run` was down or the boundary was open, or is met more than 60 seconds late at the wake; catch-up decides them once the boundary is closed |
 | exactly one occurrence missed in any of the four rows above | catch-up decides it: `fire` fires it, and `skip` does not |
 | the catch-up policy changed while occurrences were missed | the policy the start read governs them, and at most one firing follows |
 | the missed span longer than 365 days | no firing for an occurrence older than 365 days; catch-up decides the rest |
@@ -1346,6 +1372,7 @@ means the trigger's catch-up policy, applied as above.
 | an on-time occurrence queued behind another firing, then the boundary opens before its turn | it stays owed, and fires once the boundary closes, under `skip` as under `fire` |
 | the boundary open for a few seconds over one occurrence, its delivery arriving after the close | the occurrence is missed, and the close meets it: `fire` fires it once, `skip` fires none, and the later delivery answers without a second meeting |
 | the owner pauses the Schedule while an occurrence due before the pause awaits its backstop | the pause changes nothing: the backstop meets the occurrence, and it fires |
+| owed occurrences queued behind a long firing when Rigger restarts, none due while it was down | the start queues them from their `trigger.owed`, and each fires once, under `skip` as under `fire`; catch-up finds no missed occurrence |
 
 **Declaration changes,** read at a start under `run`:
 
