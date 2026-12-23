@@ -37,6 +37,7 @@ import { settingsWriteRunner } from '../src/substrate/forge/runners.mjs';
 import { settingsWriteSide } from '../src/substrate/forge/settings-write.mjs';
 import { keyFile } from './settings-key.mjs';
 import { readFileSync } from 'node:fs';
+import { appSide } from '../src/substrate/forge/app.mjs';
 import { keeping } from './provider-codex-fixtures.mjs';
 
 const moduleAt = (path) => JSON.stringify(new URL(path, import.meta.url).href);
@@ -689,4 +690,42 @@ test('each settings-write call records one call.end with side settings-write, an
   assert.deepEqual(emitter.events.filter(({ event }) => event === 'settings.created'), [{ event: 'settings.created', kind: 'ruleset', id: 7 }, { event: 'settings.created', kind: 'policy', id: 7 }]);
   const recorded = JSON.stringify(emitter.events);
   assert.deepEqual(lines.filter((line) => recorded.includes(line)), [], 'no event of a call holds a line of the key');
+});
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/forge-app.test.mjs :: the App runner sends each request Table Q admits once, as curl -q --config - with its configuration on standard input.
+// Breaks caught: an App side call recording no call.end, another side, or an outcome other than
+// curl's exit gives; or the code or the token reaching an argument, a variable or an event of the call.
+test("each App side call records one call.end with side app and the outcome curl's exit gives, and the code and token reach curl on standard input alone", async (t) => {
+  const { text } = keyFile();
+  const code = 'Code-Never-Issued_0123';
+  // Each exit and output pair is curl 8.7.1's on macOS, as #1763 measured it with `curl -q --config -`
+  // (docs/journal/2026-12-16-1839-1763-creating-the-gate-app.md, "What was measured for it"): a 404
+  // exits 0, a 201 cut short prints its status and exits 18, and a refused connection prints 000 and exits 7.
+  const cases = [
+    ['a whole 404', `printf '{"message":"Not Found"}\\n404'`, 'ok'],
+    ['a 201 cut short', `printf '{"id":\\n201'; exit 18`, 'failed'],
+    ['a refused connection', `printf '\\n000'; exit 7`, 'failed'],
+    ['killed at its timeout', 'echo ready; exec /usr/bin/tail -f "$here/hold"', 'timed-out'],
+  ];
+  for (const [named, answer, outcome] of cases) {
+    const directory = holding(t);
+    fixture(directory, 'curl', `/bin/cat > "$here/input"; printf "%s\\n" "$@" > "$here/args"; /usr/bin/env > "$here/variables"; ${answer}`);
+    const emitter = keeping();
+    const side = appSide({ clock: { now: () => Date.now() }, emitter });
+    for (const ask of [(until) => side.create(code, until), (until) => side.installed({ id: 6220611, key: text, owner: 'acme', name: 'widgets' }, until)]) {
+      const ends = () => emitter.events.filter(({ event }) => event === 'call.end');
+      const before = ends().length;
+      const began = performance.now();
+      await withFirstOnPath(directory, () => ask(Date.now() + (outcome === 'timed-out' ? OUTLIVED : 60_000)));
+      assert.equal(ends().length, before + 1, `${named}: one call.end`);
+      callEnd(ends().at(-1), { system: 'forge', side: 'app', outcome }, performance.now() - began);
+      const input = readFileSync(join(directory, 'input'), 'utf8');
+      const secret = /app-manifests\/([^/]+)\/conversions/.exec(input)?.[1] ?? /Authorization: Bearer ([^"]+)/.exec(input)[1];
+      assert.ok(secret === code || secret.split('.').length === 3, `${named}: the code or a token reached curl's standard input`);
+      assert.equal(readFileSync(join(directory, 'args'), 'utf8'), '-q\n--config\n-\n');
+      assert.ok(!readFileSync(join(directory, 'variables'), 'utf8').includes(secret), `${named}: a variable holds the code or the token`);
+      assert.ok(!JSON.stringify(emitter.events).includes(secret), `${named}: an event holds the code or the token`);
+    }
+  }
 });
