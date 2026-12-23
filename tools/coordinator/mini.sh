@@ -16,6 +16,16 @@
 # Exits 0 done; 1 the action failed on the second host; 2 refused, with one line on stderr and no
 # ssh call; 3 no listed host could be reached or gave a usable answer for pick, or ssh exited
 # 255 for the selected host.
+#
+#   mini.sh [--host <host>] run-file <branch> test|test:host <test file> [--name <pattern>] [--limit <seconds>]
+# Branch and file use ASCII letters, digits, dot, underscore, slash and hyphen.
+# A branch is nonempty, cannot start with - or / and cannot contain two consecutive dots.
+# A file starts with test/, ends in .test.mjs and has no .. path segment.
+# A nonempty name pattern also allows spaces, colon and | and cannot start with /.
+# The limit is decimal seconds from 1 through 18000 without leading zeros.
+# Each call installs in a separate worktree detached at the fetched commit and reports
+# the slot pid and log when started. After the slot exits, even on failure, the monitor
+# removes a clean worktree and keeps a dirty one. The adjacent .log always stays.
 
 script=$(realpath "${BASH_SOURCE[0]}")
 . "${script%/*}/second-host.sh" mini.sh || exit 1
@@ -52,7 +62,7 @@ if [ "${1-}" = pick ]; then
 fi
 
 # --host, ahead of the action, picks one listed value; with one listed, that value is the default.
-actions='worktree, sync, run or remove'
+actions='worktree, sync, run, run-file or remove'
 if [ "${1-}" = --host ]; then
   select_host "${@:2}"
   shift 2
@@ -66,6 +76,129 @@ fi
 
 [ $# -ge 1 ] || refuse "no action" "the action is one of $actions"
 ACTION=$1; shift
+if [ "$ACTION" = run-file ]; then
+  LC_ALL=C
+  trap '' PIPE
+  [ $# -ge 3 ] || refuse "run-file with $# arguments" "give a branch, tier and test file"
+  branch=$1 tier=$2 file=$3 name= limit=
+  shift 3
+  case "$branch" in ''|-*|/*|*..*|*[!A-Za-z0-9._/-]*) refuse "branch $branch" "expected a branch name without .. or a leading - or /" ;; esac
+  case "$tier" in test|test:host) ;; *) refuse "tier $tier" "expected test or test:host" ;; esac
+  [[ $file =~ ^test/[A-Za-z0-9._/-]*\.test\.mjs$ && $file != */../* ]] ||
+    refuse "file $file" "expected a .test.mjs path under test/ without a .. segment"
+  if [ "$1" = --name ]; then
+    name=$2
+    pattern='^[A-Za-z0-9 ._:/|-]+$'
+    [[ $name =~ $pattern && $name != /* ]] || refuse "pattern $name" "expected a nonempty name pattern without a leading /"
+    shift 2
+  fi
+  if [ "$1" = --limit ]; then
+    limit=$2
+    case "$limit" in ''|0*|*[!0-9]*|??????*) refuse "limit $limit" "expected 1 to 18000 seconds" ;; esac
+    [ "$limit" -le 18000 ] || refuse "limit $limit" "expected 1 to 18000 seconds"
+    shift 2
+  fi
+  [ $# = 0 ] || refuse "argument $1" "run-file takes only --name then --limit after the file"
+
+  # Each validated field fits on one line. Keep both the program and its data off the
+  # command line and out of temporary files, including bash 3.2 here-documents.
+  program='
+use strict;
+use File::Temp qw(tempdir);
+use POSIX ();
+open my $diagnostic, ">&", \*STDERR or exit 1;
+sub fail { print $diagnostic "mini.sh: @_\n"; exit 1 }
+my @call = <DATA>;
+@call == 6 && pop(@call) eq "end\n" or fail("incomplete run-file call");
+chomp @call;
+my ($branch, $tier, $file, $name, $limit) = @call;
+my $home = $ENV{HOME};
+my $repo = "$home/GitHub/rigger";
+my $root = "$home/GitHub/rigger-worktrees";
+my $slot = "$repo/tools/coordinator/suite-slot.sh";
+-f $slot && -x $slot or fail("suite-slot.sh is not executable");
+chdir $repo or fail("cannot enter the main checkout");
+open STDERR, ">", "/dev/null" or fail("cannot redirect git diagnostics");
+# Read this fetch result directly. Another call can overwrite FETCH_HEAD immediately.
+open my $fetch, "-|", "git", "fetch", "--porcelain", "--verbose", "--no-tags", "--refmap=", "origin", "refs/heads/$branch"
+  or fail("cannot fetch branch $branch");
+my @refs = <$fetch>;
+close $fetch && @refs == 1 && $refs[0] =~ /^. \w+ ([0-9a-f]+) FETCH_HEAD\n\z/
+  or fail("cannot fetch branch $branch from origin");
+my $head = $1;
+-d $root || mkdir $root || -d $root or fail("cannot create the worktree directory");
+my $wt = tempdir("run-file-XXXXXXXX", DIR => $root);
+my $tag = substr($wt, length($root) + 1);
+system("git", "worktree", "add", "--quiet", "--detach", $wt, $head) == 0
+  or do { rmdir $wt; fail("cannot add worktree for $branch") };
+
+sub remove_tree {
+  chdir $repo or fail("kept $tag, cannot enter the main checkout");
+  # worktree remove alone can discard untracked files when status hides them.
+  open my $status, "-|", "git", "-C", $wt, "status", "--porcelain", "--untracked-files=all"
+    or fail("kept $tag, cannot check status");
+  my @changed = <$status>;
+  close $status or fail("kept $tag, cannot check status");
+  if (@changed) {
+    print STDERR "mini.sh: kept worktree $tag with changes\n", @changed;
+    return;
+  }
+  system("git", "worktree", "remove", $wt) == 0 or print STDERR "mini.sh: kept worktree $tag\n";
+}
+sub abort_run { remove_tree(); fail(@_) }
+chdir $wt or abort_run("cannot enter $tag");
+open my $log, ">>", "$wt.log" or abort_run("cannot open $tag.log");
+open my $reply, ">&", \*STDOUT or abort_run("cannot open the reply");
+open STDOUT, ">&", $log and open STDERR, ">&", $log or abort_run("cannot write $tag.log");
+-f $file && !-l $file && system("git", "rev-parse", "--verify", "--quiet", "$head:$file") == 0
+  or abort_run("$file is not a file at $head");
+system("npm", "ci") == 0 or abort_run("npm ci failed in $tag");
+my @args = $tier eq "test" ? ("test", "--") : ("run", "test:host", "--");
+push @args, "--test-name-pattern=$name" if length $name;
+push @args, $file;
+my @limits = length $limit ? ("--limit", $limit) : ();
+
+# The monitor leaves the ssh session before starting the slot. Only the slot owns
+# the lock. The monitor waits for its exit and removes the worktree afterwards.
+pipe my $read, my $write or abort_run("cannot open the start pipe");
+my $monitor = fork // abort_run("cannot start the monitor");
+if ($monitor) {
+  close $write;
+  my $pid = <$read>;
+  defined $pid && $pid =~ /^[1-9]\d*$/ or fail("cannot start suite-slot.sh");
+  my $shown = "~" . substr($wt, length $home);
+  print $reply "pid=$pid\nlog=$shown.log\n";
+  exit 0;
+}
+close $read;
+close $reply;
+open $diagnostic, ">&", $log or abort_run("cannot redirect diagnostics");
+$SIG{HUP} = "IGNORE";
+POSIX::setsid() >= 0 or abort_run("cannot detach the monitor");
+open STDIN, "<", "/dev/null" or abort_run("cannot redirect the run");
+# The error pipe closes on exec, so a failed exec never earns a receipt.
+pipe my $started, my $error or abort_run("cannot open the exec pipe");
+my $pid = fork // abort_run("cannot fork the slot");
+if (!$pid) {
+  exec { $slot } $slot, @limits, $tag, "--", "npm", @args or syswrite $error, "$!";
+  POSIX::_exit(1);
+}
+close $error;
+my $why = <$started>;
+if (defined $why) { waitpid($pid, 0); abort_run("cannot start suite-slot.sh: $why") }
+syswrite $write, "$pid";
+close $write;
+waitpid($pid, 0);
+remove_tree();
+__END__'
+  printf '%s\n' "$program" "$branch" "$tier" "$file" "$name" "$limit" end |
+    ssh "$HOST" '"$SHELL"' -l -c "'perl -'"
+  case $? in
+    0) exit 0 ;;
+    255) printf 'mini.sh: ssh exited 255\n' >&2; exit 3 ;;
+    *) exit 1 ;;
+  esac
+fi
 case $ACTION in worktree|sync|run|remove) ;; *) refuse "action $ACTION" "the action is one of $actions" ;; esac
 [ $# -ge 1 ] || refuse "$ACTION with no card" "a card is an issue number"
 CARD=$1; shift

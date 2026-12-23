@@ -488,6 +488,8 @@ const NPM = [
   'elif [ -p "$here/npm-hold" ]; then',
   '  read line < "$here/npm-hold"',
   'fi',
+  // npm run test:host propagates the failing test exit 1, observed on the run-file refusal test.
+  'if [ "$1" != ci ] && [ -e "$here/npm-test-fails" ]; then exit 1; fi',
   'exit 0',
 ].join('\n');
 
@@ -552,11 +554,14 @@ export function secondHost(w, { hooksPath = '.githooks', destination = '', loadC
   fixture(bin, 'login-shell', LOGIN_SHELL);
   executable(join(w.bin, 'ssh'), SSH(process.execPath));
   const sshWorld = { home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: join(bin, 'login-shell'), SUITE_SLOT_LOAD_CMD: loadCommand } };
+  // Exercise sshd closing the session as soon as the launch receipt arrives.
+  if (arguments[1]?.hangup) sshWorld.hangup = true;
   save(sshWorld);
 
   /** Commits `files` on `branch` of the seed, starting from `from`, and pushes it to `origin`; returns the commit. */
   const advance = (branch, files, from = 'main') => {
     gitIn(seed, 'checkout', '-q', '-B', branch, `${from}`);
+    for (const name of Object.keys(files)) mkdirSync(dirname(join(seed, name)), { recursive: true });
     for (const [name, text] of Object.entries(files)) writeFileSync(join(seed, name), text);
     gitIn(seed, 'add', '-A');
     gitIn(seed, 'commit', '-qm', `advance ${branch}`);
