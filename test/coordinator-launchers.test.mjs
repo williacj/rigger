@@ -1,6 +1,7 @@
 // ABOUTME: Tests the coordinator's Codex launchers in tools/coordinator/ against stub `codex` and
 // `gh`: where each clones, logs and writes, and that each hands Codex what the source copy did.
 // It also starts the `gh` function, as a Claude Code and a Codex session would, with a stand-in `gh`,
+// tests mini.sh pick across hosts as a fifth action that cannot follow --host,
 // and runs mini.sh's four actions against a fixture second host reached through a stand-in `ssh`.
 
 // The launchers are read from `CODEX_TOOLS_DIR` where it is set, and from tools/coordinator/
@@ -1471,6 +1472,131 @@ test('mini.sh hands ssh a user@host value of the variable as the destination', (
 /** Two valid host values for a variable that lists several second hosts. */
 const FIRST = 'first.fixture.invalid';
 const SECOND = 'second.fixture.invalid';
+
+const slotScript = host => join(host.repo, 'tools', 'coordinator', 'suite-slot.sh');
+
+/** Run pick with the listed destinations, checking each ssh destination in order. */
+function pick(w, host, listed, winner, skipped = []) {
+  const before = host.sshCalls().length;
+  const result = run(w, MINI, ['pick'], { env: { [VARIABLE]: listed.join(' ') } });
+  assert.equal(result.status, winner ? 0 : 3, result.stderr);
+  assert.equal(result.stdout, winner ? `${winner}\n` : '');
+  const calls = host.sshCalls().slice(before);
+  assert.deepEqual(calls.map(([destination]) => destination), listed);
+  const lines = result.stderr.split('\n');
+  assert.equal(lines.pop(), '');
+  assert.equal(lines.length, skipped.length, result.stderr);
+  const messages = skipped.map(name => {
+    const matching = lines.filter(line => line.includes(name));
+    assert.equal(matching.length, 1, result.stderr);
+    return matching[0].replaceAll(name, '');
+  });
+  return { commands: calls.map(call => call.slice(1)), messages };
+}
+
+/** suite-slot.sh writes a pid in each lock and ticket. This test process stays live through pick. */
+function occupy(host, holder, waiters) {
+  const slot = slotDir(host);
+  mkdirSync(join(slot, 'queue'), { recursive: true });
+  const live = `pid=${process.pid}\n`;
+  if (holder) writeFileSync(join(slot, 'lock'), live);
+  for (let i = 1; i <= waiters; i++) writeFileSync(join(slot, 'queue', String(i)), live);
+}
+
+// Host reason: wiring; the login shell and suite slot under ssh depend on no decision Rigger makes.
+test('mini.sh pick queries each login shell once with a fixed command and prefers fewer holders plus waiters', () => {
+  const w = world('coord-mini-busy-');
+  const first = secondHost(w, { destination: FIRST });
+  const second = secondHost(w, { destination: SECOND, loadCommand: 'echo 10' });
+  occupy(first, true, 2);
+  const { commands } = pick(w, first, [FIRST, SECOND], SECOND);
+  for (const host of [first, second]) {
+    assert.equal(host.shellCalls().length, 1);
+    assert.match(host.shellCalls()[0], /^-l -c /);
+  }
+  const { commands: [single] } = pick(w, first, [SECOND], SECOND);
+  assert.deepEqual(commands, [single, single]);
+  for (const name of [FIRST, SECOND]) assert.ok(!single.join(' ').includes(name));
+  occupy(second, true, 0);
+  pick(w, first, [FIRST, SECOND], SECOND);
+  rmSync(dirname(slotDir(first)), { recursive: true });
+  pick(w, first, [SECOND, FIRST], FIRST);
+  assert.ok(!existsSync(dirname(slotDir(first))));
+});
+
+// Host reason: wiring; the slot's load reading over ssh depends on no decision Rigger makes.
+test('mini.sh pick breaks equal slot counts by numeric load and then list order', () => {
+  const w = world('coord-mini-tie-');
+  const first = secondHost(w, { destination: FIRST, loadCommand: 'echo 9.5' });
+  const second = secondHost(w, { destination: SECOND, loadCommand: 'echo 2.0' });
+  const third = secondHost(w, { destination: DESTINATION, loadCommand: 'echo 2' });
+  const high = 'high.fixture.invalid';
+  occupy(secondHost(w, { destination: high, loadCommand: 'echo 10' }), true, 0);
+  occupy(first, false, 1);
+  occupy(second, true, 0);
+  occupy(third, true, 0);
+  pick(w, first, [FIRST, SECOND], SECOND);
+  pick(w, first, [high, FIRST], FIRST);
+  pick(w, first, [SECOND, DESTINATION], SECOND);
+  pick(w, first, [DESTINATION, SECOND], DESTINATION);
+});
+
+// Host reason: wiring; ssh and remote command exit statuses depend on no decision Rigger makes.
+test('mini.sh pick skips failed probes even with plausible output and exits 3 when none answer', () => {
+  const w = world('coord-mini-failed-');
+  const first = secondHost(w, { destination: FIRST });
+  const second = secondHost(w, { destination: SECOND });
+  const third = secondHost(w, { destination: DESTINATION, loadCommand: 'false' });
+  // Fault injection against suite-slot.sh --status, including a complete line before failure.
+  writeFileSync(slotScript(first), '#!/bin/sh\necho "holder=0 waiters=0 load=0"\nexit 1\n');
+  chmodSync(slotScript(second), 0o644);
+  pick(w, first, [SECOND], null, [SECOND]);
+  rmSync(slotScript(second));
+  const good = 'fixture-user@ready.fixture.invalid';
+  secondHost(w, { destination: good });
+  const { messages: [failed, missing] } = pick(w, first, [FIRST, SECOND, good], good, [FIRST, SECOND]);
+  assert.notEqual(failed, missing, 'without host names the messages must distinguish exit 1 from a missing script');
+  pick(w, first, [DESTINATION, good], good, [DESTINATION]);
+  third.unreachable();
+  pick(w, first, [DESTINATION, good], good, [DESTINATION]);
+  first.unreachable();
+  pick(w, first, [FIRST, DESTINATION], null, [FIRST, DESTINATION]);
+});
+
+// Host reason: wiring; the slot's stdout over ssh depends on no decision Rigger makes.
+test('mini.sh pick rejects malformed or extra status lines and reports every unusable answer', () => {
+  const w = world('coord-mini-parse-');
+  const first = secondHost(w, { destination: FIRST });
+  const second = secondHost(w, { destination: SECOND });
+  secondHost(w, { destination: DESTINATION });
+  // Let printf emit the damaged bytes on stdout, including NULs a shell variable cannot hold.
+  const corrupt = (host, line) => writeFileSync(slotScript(host),
+    `#!/bin/sh\nprintf '%b\\n' '${line}'\n`);
+  for (const [left, right] of [
+    ['holder=0 waiters=0 load=0.1.2', 'holder=0 waiters=0 load=0\n'],
+    ['holder=0 waiters=0 load=0\\000.1', 'hol\\000der=0 waiters=0 load=1'],
+  ]) {
+    corrupt(first, left);
+    corrupt(second, right);
+    pick(w, first, [FIRST, DESTINATION], DESTINATION, [FIRST]);
+    pick(w, first, [SECOND, DESTINATION], DESTINATION, [SECOND]);
+    pick(w, first, [FIRST, SECOND], null, [FIRST, SECOND]);
+  }
+});
+
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh pick refuses arguments, --host and invalid host lists before ssh', () => {
+  const { host, mini } = miniSetup('coord-mini-pick-refuse-');
+  for (const args of [['--host', FIRST, 'pick'], ['pick', 'anything'], ['pick', '--host', FIRST]]) {
+    assertRefused(host, mini(args, {}, { destination: FIRST }), null, args.join(' '));
+  }
+  for (const value of [undefined, '', '   ', `${FIRST}\t${SECOND}`, `${FIRST} -bad`]) {
+    assertRefused(host, mini(['pick'], {}, { destination: value }), VARIABLE, JSON.stringify(value));
+  }
+  for (const args of [[], ['typo'], ['--host', DESTINATION], ['--host', DESTINATION, 'typo']]) {
+    assertRefused(host, mini(args), null, args.join(' '));
+  }
+});
 
 /** Calls mini.sh with `listed` as the variable's value and expects ssh to reach `destination`. */
 const listedCall = (mini, args, listed, destination) => mini(args, { [VARIABLE]: listed }, { destination });
