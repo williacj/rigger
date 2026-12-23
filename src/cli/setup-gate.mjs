@@ -1,6 +1,7 @@
-// ABOUTME: The `setup-gate` verb, given the gate App's id and its key file: it refuses a run descended
-// from a dispatch, reads what earlier runs kept and the repository's settings, judges conflicts and
-// ownership, then writes the gate's settings one at a time through L0's settings-write side.
+// ABOUTME: The `setup-gate` verb, given the gate App's id and its key file or given nothing: it refuses a
+// run descended from a dispatch, reads what earlier runs kept and the repository's settings, judges
+// conflicts and ownership, then writes the gate's settings one at a time through L0's settings-write
+// side, keeping the App `gate` holds where it was given nothing.
 
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -29,6 +30,18 @@ const said = (first, lines, code) => ({ text: [`rigger setup-gate: ${first}`, ..
 
 /** The line `R-GATE-55` and `R-GATE-56` have every run given the App id `app` print. */
 const ownerSteps = (app) => `left to you: creating the gate App, and installing it on the repository; it cannot tell whether the App ${app} is installed there`;
+
+/** The line `R-GATE-60` has a run that keeps the App `app` print. */
+const keepsSteps = (app) => `it keeps the App ${app} that GATE_APP_ID in gate names; it cannot tell whether the App ${app} is installed on the repository`;
+
+/** Why `R-GATE-23` refuses `appId` as an App id, or null where it names an App. */
+function appIdRefusal(appId) {
+  if (!/^[0-9]+$/.test(appId)) return `the App id ${printable(appId)} is not decimal digits`;
+  // The App is its number: `0424242` names the App 424242, and a number past exact integers names none for certain.
+  if (!Number.isSafeInteger(Number(appId))) return `the App id ${appId} is larger than any whole number rigger setup-gate can carry exactly`;
+  if (Number(appId) === 0) return `the App id ${appId} names no App, as an App's id is at least 1`;
+  return null;
+}
 
 /** What `failure`, or the first of its causes holding one, carries as `field`. */
 function onCauses(failure, field) {
@@ -87,6 +100,7 @@ async function settingUp(opened, { args = [], target = process.cwd(), send, env 
   const descended = await descent({ env, pid, repository: named, state: STATE, sink, host, readTimeout });
   if (descended.outcome === 'descends') return said(`refuses, because its process descends from a dispatch (by its ${descended.by}), so it wrote no setting`, [], 1);
   if (descended.outcome === 'unread') return said(`could not read the ${descended.input} to tell whether its process descends from a dispatch: ${printable(descended.reason)}; so it wrote no setting`, [], 1);
+  if (args.length === 0) return judgedAndWritten(named, sink, null, send);
   if (args.length !== 2) {
     const extra = args.length > 2 ? `, and was also given ${args.slice(2).map(printable).join(' ')}` : '';
     return said(`takes the gate App's id and the file holding its private key${extra}; so it wrote no setting and read nothing of the forge`, args.length > 0 ? [ownerSteps(printable(args[0]))] : [], 1);
@@ -94,24 +108,36 @@ async function settingUp(opened, { args = [], target = process.cwd(), send, env 
   return judgedAndWritten(named, sink, args, send);
 }
 
-/** The run past descent and its arguments: its inputs, its reads and tests, and its writes. */
-async function judgedAndWritten(named, sink, [appId, keyFile], send) {
+/**
+ * The run past descent and its arguments: its inputs, its reads and tests, and its writes. `given` is
+ * the App id and key file, or null for a run given neither, which keeps the App `gate` holds.
+ */
+async function judgedAndWritten(named, sink, given, send) {
   const refusals = [];
-  // The App is its number: `0424242` names the App 424242, and a number past exact integers names none for certain.
-  const app = Number(appId);
-  const digits = /^[0-9]+$/.test(appId);
-  const valid = digits && Number.isSafeInteger(app);
-  if (!digits) refusals.push(`the App id ${printable(appId)} is not decimal digits`);
-  else if (!Number.isSafeInteger(app)) refusals.push(`the App id ${appId} is larger than any whole number rigger setup-gate can carry exactly`);
-  else if (app === 0) refusals.push(`the App id ${appId} names no App, as an App's id is at least 1`);
-  const id = valid ? String(app) : printable(appId);
   let key;
-  try {
-    key = readFileSync(resolve(keyFile), 'utf8');
-    if (key === '') refusals.push(`the key file ${printable(keyFile)} is empty`);
-  } catch (cause) {
-    refusals.push(`the key file ${printable(keyFile)} could not be read: ${printable(cause.message)}`);
+  if (given) {
+    const [, keyFile] = given;
+    try {
+      key = readFileSync(resolve(keyFile), 'utf8');
+      if (key === '') refusals.push(`the key file ${printable(keyFile)} is empty`);
+    } catch (cause) {
+      refusals.push(`the key file ${printable(keyFile)} could not be read: ${printable(cause.message)}`);
+    }
   }
+  // The App id and what follows from it, once the run has one: given, or read from `gate`.
+  let app = NaN;
+  let valid = !given;
+  let id;
+  let owner = [];
+  const taken = (appId, steps) => {
+    const refused = appIdRefusal(appId);
+    if (refused) refusals.unshift(refused);
+    valid = /^[0-9]+$/.test(appId) && Number.isSafeInteger(Number(appId));
+    app = Number(appId);
+    id = valid ? String(app) : printable(appId);
+    owner = [steps(id)];
+  };
+  if (given) taken(given[0], ownerSteps);
   const { config, problem } = await consumerConfig(named);
   const invalid = problem ?? (validate(config).length > 0 ? `\`${CONFIG}\` earns refusals: ${validate(config).join('; ')}` : null);
   const kept = { ruleset: [], policy: [] };
@@ -120,8 +146,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   } catch (cause) {
     if (cause.code !== 'ENOENT') refusals.push(`what earlier runs kept could not be read: ${printable(cause.message)}`);
   }
-  const owner = ownerSteps(id);
-  if (invalid) return said('wrote no setting', [printable(invalid), ...refusals, owner], 1);
+  if (invalid) return said('wrote no setting', [printable(invalid), ...refusals, ...owner], 1);
 
   const board = { repo: config.repo, ...config.board };
   const emitter = sink.emitter({ layer: 'L0' });
@@ -147,6 +172,12 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
   };
   const branch = await read('readDefaultBranch');
   const visibility = (await read('readVisibility'))?.visibility;
+  if (!given) {
+    // `R-GATE-52`: GATE_APP_ID as decimal digits beside GATE_APP_PRIVATE_KEY, the secret read by name alone.
+    const held = await read('readEnvironmentVariable', GATE_ENVIRONMENT, 'GATE_APP_ID');
+    const secret = await read('readEnvironmentSecret', GATE_ENVIRONMENT, 'GATE_APP_PRIVATE_KEY');
+    if (secret === true && typeof held === 'string' && /^[0-9]+$/.test(held)) taken(held, keepsSteps);
+  }
   const workflow = branch && await read('readFileAt', branch.head, GATE_WORKFLOW);
   if (workflow === null) refusals.push(`${GATE_WORKFLOW} is not on the default branch ${printable(branch.name)}, and the gate needs it there`);
   const listed = await read('readRulesetList');
@@ -193,7 +224,7 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
       const where = rule.source === 'protection' ? `classic branch protection on ${printable(branch.name)}`
         : rule.sourceType === 'Repository' ? named_(rulesets.find(({ id }) => id === rule.ruleset) ?? { name: '', id: rule.ruleset }) : `the ${printable(rule.sourceType)} ruleset ${rule.ruleset}`;
       for (const { integrationId } of rule.checks.filter(({ context, integrationId: pin }) => context === GATE_CONTEXT && pin !== null && Number(pin) !== app)) {
-        refusals.push(`${where} requires ${GATE_CONTEXT} pinned to integration ${integrationId}, not the App ${id}, ${unshown}`);
+        refusals.push(`${where} requires ${GATE_CONTEXT} pinned to integration ${integrationId}, ${id === undefined ? 'not the App this run would create' : `not the App ${id}`}, ${unshown}`);
       }
     }
   }
@@ -213,9 +244,11 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
     visibility === 'public' && ids !== undefined && (myPolicy ? !holdsPolicy(myPolicy) : policies.length === ids.length)
       && [myPolicy ? `the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})` : `the Actions event policy "${POLICY_NAME}"`, myPolicy ? 'it is not active, surely covering the gate\'s workflow and allowing the gate\'s events' : none],
     listed !== undefined && branch && (mine ? (ruled !== undefined ? !holding : !detailHolds) : rulesets.length === listed.length)
-      && [mine ? named_(mine) : `the ruleset "${RULESET_NAME}"`, mine ? `it does not require ${GATE_CONTEXT} pinned to the App ${id} alone, active on the default branch` : none],
+      && [mine ? named_(mine) : `the ruleset "${RULESET_NAME}"`, mine ? `it does not require ${GATE_CONTEXT} pinned to ${id === undefined ? 'the App this run would create' : `the App ${id}`} alone, active on the default branch` : none],
   ].filter(Boolean).map(([setting, why]) => `it left ${setting} not holding: ${why}`);
-  if (refusals.length > 0) return said('wrote no setting', [...refusals, ...unheld, ...notes, owner], 1);
+  if (refusals.length > 0) return said('wrote no setting', [...refusals, ...unheld, ...notes, ...owner], 1);
+  // Until the run can ask the owner and create the App, a run that would ask names the other route.
+  if (id === undefined) return said('wrote no setting, because gate holds no App for it to keep and it does not yet create one; the route is the run given an App id and key file', [...notes], 1);
 
   const side = settingsWriteSide(board, { emitter, send });
   const write = async (what, call, creates) => {
@@ -248,17 +281,17 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
       await write(`the removal of the deployment-branch policy for the ${printable(policy.type)} ${printable(policy.name)} from ${GATE_ENVIRONMENT}`, () => side.removeBranchPolicy(policy.id));
     }
     const variable = await read('readEnvironmentVariable', GATE_ENVIRONMENT, 'GATE_APP_ID');
-    if (variable === undefined) return said('wrote no setting', [...refusals, ...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...unheld, ...notes, ...lost, owner], 1);
+    if (variable === undefined) return said('wrote no setting', [...refusals, ...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...unheld, ...notes, ...lost, ...owner], 1);
     if (variable === null) await write(`the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${id}`, () => side.createVariable(id));
     else if (variable !== id) await write(`the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${id}`, () => side.updateVariable(id));
-    await write(`the secret GATE_APP_PRIVATE_KEY in ${GATE_ENVIRONMENT}`, () => side.writeKey(key));
+    if (given) await write(`the secret GATE_APP_PRIVATE_KEY in ${GATE_ENVIRONMENT}`, () => side.writeKey(key));
     if (visibility === 'public') {
       const body = { name: POLICY_NAME, enforcement: 'active', conditions: { workflow_path: { include: [GATE_WORKFLOW], exclude: [] } }, rules: [{ type: 'restrict_action_events', parameters: { allowed_events: GATE_EVENTS } }] };
       if (!myPolicy) await write(`the Actions event policy "${POLICY_NAME}"`, () => side.createPolicy(body), 'policy');
       else if (!holdsPolicy(myPolicy)) await write(`the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})`, () => side.changePolicy(myPolicy.id, widened(myPolicy)));
     }
     if (sent.some(({ reply }) => reply.outcome === 'refused')) {
-      return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), `wrote no ruleset requiring ${GATE_CONTEXT}, because the forge refused a write above`, ...notes, ...lost, owner], 1);
+      return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), `wrote no ruleset requiring ${GATE_CONTEXT}, because the forge refused a write above`, ...notes, ...lost, ...owner], 1);
     }
     // A repair keeps every rule and other required check the ruleset holds, the gate's pinned to the App once.
     const pinned = { context: GATE_CONTEXT, integration_id: app };
@@ -280,9 +313,9 @@ async function judgedAndWritten(named, sink, [appId, keyFile], send) {
     else if (!holding) await write(`${named_(mine)}, active and requiring ${GATE_CONTEXT} pinned to ${id}`, () => side.changeRuleset(mine.id, { ...body, name: mine.name }));
   } catch (stop) {
     if (!(stop instanceof Unsure)) throw stop;
-    return said(`stopped unsure: ${stop.message}`, ['it cannot tell what state the repository is in', 'the writes it sent, with the answer it observed:', ...sent.map(({ what, reply }) => `  ${what}: ${observed(reply)}`), ...notes, ...lost, owner], 1);
+    return said(`stopped unsure: ${stop.message}`, ['it cannot tell what state the repository is in', 'the writes it sent, with the answer it observed:', ...sent.map(({ what, reply }) => `  ${what}: ${observed(reply)}`), ...notes, ...lost, ...owner], 1);
   }
-  if (sent.some(({ reply }) => reply.outcome === 'refused')) return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...notes, ...lost, owner], 1);
+  if (sent.some(({ reply }) => reply.outcome === 'refused')) return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...notes, ...lost, ...owner], 1);
   const code = notes.length + lost.length > 0 ? 1 : 0;
-  return said(`${code === 0 ? 'made' : 'wrote'} the gate's settings ${code === 0 ? 'hold ' : ''}on ${config.repo}`, [...sent.map(({ what }) => `wrote ${what}`), ...notes, ...lost, owner], code);
+  return said(`${code === 0 ? 'made' : 'wrote'} the gate's settings ${code === 0 ? 'hold ' : ''}on ${config.repo}`, [...sent.map(({ what }) => `wrote ${what}`), ...notes, ...lost, ...owner], code);
 }
