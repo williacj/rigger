@@ -118,7 +118,7 @@ Rigger merges code without a person in the loop, so this section is explicit.
 
 - creates cards on your board, from a clock trigger or from a role decomposing larger work;
 - creates the board's columns, fields and labels, when you run `setup-board`;
-- writes the gate's environment, variable, secret and ruleset, and in a public repository its event policy, when you run `setup-gate`;
+- writes the gate's environment, variable, secret and ruleset, and in a public repository its event policy, and creates the gate App once you confirm it in the browser, when you run `setup-gate`;
 - creates branches and worktrees, and runs the provisioning steps you configured;
 - dispatches your agent CLI;
 - opens and comments on pull requests, and merges the ones that pass the gate;
@@ -136,8 +136,9 @@ Rigger merges code without a person in the loop, so this section is explicit.
 - continue past an ambiguity it cannot resolve.
 
 **Credentials.** Rigger stores none. It calls `gh` and your agent CLI, each authenticated by you,
-and inherits exactly the permissions you gave them. Scope those permissions with each tool's own
-settings.
+and inherits exactly the permissions you gave them. `rigger setup-gate` also calls `curl`, and hands
+it none of your credentials. It sends only the confirmation's one-time code and a token signed with
+the new App's key, and holds both in memory. Scope those permissions with each tool's own settings.
 
 **Agents run as you.** A maker or judge runs with your user's access to the machine and to the
 repository. Rigger contains the process groups it creates, and the processes of your user that
@@ -199,6 +200,7 @@ evidence that would bring it back.
   and labels.
 - [`gh`](https://cli.github.com/) version 2.97.0 or later, authenticated with access to that
   repository and board.
+- `curl`, which `rigger setup-gate` uses to ask GitHub to create the gate App.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
 - A Temporal Service for Rigger to connect to: one on your Mac, Temporal Cloud, or one you host.
@@ -230,7 +232,7 @@ the ordinary test suite; engine installation and supported engine hosts are sepa
 npx @williacj/rigger init          # write the core by default: a starter config with one example kind of work, its maker and judge, the agent settings, the hooks and the gate workflow; `init --starter engineering` adds the engineering roles and skills, with a config declaring them in place of the example
 npx @williacj/rigger doctor        # check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
 npx @williacj/rigger setup-board   # create the board columns, fields, and labels
-npx @williacj/rigger setup-gate <app-id> <key-file>  # write the gate's environment, variable, secret and ruleset, and a public repository's event policy
+npx @williacj/rigger setup-gate [<app-id> <key-file>]  # create the gate App once you confirm it in the browser, or take the one you name; write the gate's environment, variable, secret and ruleset, and a public repository's event policy
 npx @williacj/rigger plan          # show what the next run would pull, and what it refuses, though no sign that would stop that run
 npx @williacj/rigger once          # pull and finish one card, then exit
 npx @williacj/rigger run           # run until the board drains, or, while a clock trigger is declared, until stopped
@@ -378,8 +380,8 @@ the engine on its own. The improvement loops land after v0; the measurement is t
 Rigger writes one JSONL event stream to your repository's state directory: dispatches, verdicts,
 merges, escalations, holds, and every other layer's events. It is sent to nobody. If you turn it
 on, Rigger also pushes that stream to a data ref in your own repository so it survives the machine.
-Rigger makes no network calls except through `gh`, `git` and your agent CLI, and to the Temporal
-Service your configuration names.
+Rigger makes no network calls except through `gh`, `git`, `curl` and your agent CLI, and to the
+Temporal Service your configuration names.
 
 ## Contributing
 

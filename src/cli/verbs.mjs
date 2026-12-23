@@ -30,7 +30,7 @@ export const VERBS = [
     'check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job',
   ],
   ['setup-board', 'create the board columns, fields, and labels'],
-  ['setup-gate', "write the gate's environment, variable, secret and ruleset, and a public repository's event policy, given the gate App's id and key file"],
+  ['setup-gate', "create the gate App once you confirm it in the browser, or take the one you name; write the gate's environment, variable, secret and ruleset, and a public repository's event policy"],
   ['plan', 'show what the next run would pull, and what it refuses'],
   ['once', 'claim one card, provision its workspace and dispatch its maker, then exit'],
   ['run', 'claim cards and dispatch their makers until the board drains, or, while a clock trigger is declared, until stopped'],

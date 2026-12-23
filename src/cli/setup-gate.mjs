@@ -1,7 +1,7 @@
 // ABOUTME: The `setup-gate` verb, given the gate App's id and its key file or given nothing: it refuses a
 // run descended from a dispatch, reads what earlier runs kept and the repository's settings, judges
 // conflicts and ownership, then writes the gate's settings one at a time through L0's settings-write
-// side, keeping the App `gate` holds where it was given nothing.
+// side. Given nothing, it keeps the App `gate` holds, or asks the owner to confirm one and creates it.
 
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -9,8 +9,12 @@ import { join, resolve } from 'node:path';
 import { validate } from '../config/validate.mjs';
 import { descent } from '../execution/run.mjs';
 import { readEvents } from '../observation/sink.mjs';
+import { receiveConfirmation } from '../substrate/confirmation.mjs';
+import { openBrowser } from '../substrate/browser.mjs';
+import { appSide, manifest, pages } from '../substrate/forge/app.mjs';
 import { repositoryReads } from '../substrate/forge/read.mjs';
 import { settingsWriteSide } from '../substrate/forge/settings-write.mjs';
+import { realHost } from '../substrate/host.mjs';
 import { printable } from '../substrate/printable.mjs';
 import { EVENT_REFUSED, NOT_STARTED } from '../substrate/process.mjs';
 import { GATE_CONTEXT } from '../workflow/gate.mjs';
@@ -24,6 +28,9 @@ export const POLICY_NAME = 'rigger gate events';
 
 /** The deployment-branch policy mode `gate` holds: selected branches, which its one policy names. */
 const SELECTED = { protected_branches: false, custom_branch_policies: true };
+
+/** How long a run waits for the owner's confirmation, from asking: `R-GATE-49`'s hour. */
+const HOUR = 3_600_000;
 
 /** What the verb prints and exits with: its first line, then each of `lines` indented. */
 const said = (first, lines, code) => ({ text: [`rigger setup-gate: ${first}`, ...lines.map((line) => `  ${line}`)].join('\n'), code });
@@ -88,31 +95,35 @@ function widened({ name, workflowPath, events }) {
 
 /**
  * What the command prints for a `setup-gate` run, and the status it exits with. Every read and
- * write goes through L0 with an `L0` emitter on the sink `recording` opens.
+ * write goes through L0 with an `L0` emitter on the sink `record` opens. Besides the plain values,
+ * each option is a dependency a test may replace: the read, settings-write and App sides, the
+ * receiver, the opener, L5's reader `kept` and its writer `record`, the output writer `say`, and
+ * `host`, which carries L1's process table and L0's clock, the one the verb times its hour by.
  */
-export const setupGate = (options) => recording((opened) => settingUp(opened, options));
+export const setupGate = ({ record = recording, ...options } = {}) => record((opened) => settingUp(opened, options));
 
 /** `setupGate`'s work, in the order "Before its first write" gives, then its writes. */
-async function settingUp(opened, { args = [], target = process.cwd(), send, env = process.env, pid = process.pid, host, readTimeout } = {}) {
+async function settingUp(opened, { args = [], target = process.cwd(), env = process.env, pid = process.pid, host, readTimeout, ...sides } = {}) {
   const { named, refusal } = await settled('setup-gate', opened, { target });
   if (refusal) return refusal;
   const { sink } = opened;
   const descended = await descent({ env, pid, repository: named, state: STATE, sink, host, readTimeout });
   if (descended.outcome === 'descends') return said(`refuses, because its process descends from a dispatch (by its ${descended.by}), so it wrote no setting`, [], 1);
   if (descended.outcome === 'unread') return said(`could not read the ${descended.input} to tell whether its process descends from a dispatch: ${printable(descended.reason)}; so it wrote no setting`, [], 1);
-  if (args.length === 0) return judgedAndWritten(named, sink, null, send);
+  const with_ = { reads: repositoryReads, writes: settingsWriteSide, app: appSide, receive: receiveConfirmation, open: openBrowser, kept: readEvents, say: (line) => process.stdout.write(`${line}\n`), clock: (host ?? realHost).clock, ...sides };
+  if (args.length === 0) return judgedAndWritten(named, sink, null, with_);
   if (args.length !== 2) {
     const extra = args.length > 2 ? `, and was also given ${args.slice(2).map(printable).join(' ')}` : '';
     return said(`takes the gate App's id and the file holding its private key${extra}; so it wrote no setting and read nothing of the forge`, args.length > 0 ? [ownerSteps(printable(args[0]))] : [], 1);
   }
-  return judgedAndWritten(named, sink, args, send);
+  return judgedAndWritten(named, sink, args, with_);
 }
 
 /**
  * The run past descent and its arguments: its inputs, its reads and tests, and its writes. `given` is
  * the App id and key file, or null for a run given neither, which keeps the App `gate` holds.
  */
-async function judgedAndWritten(named, sink, given, send) {
+async function judgedAndWritten(named, sink, given, sides) {
   const refusals = [];
   let key;
   if (given) {
@@ -142,7 +153,7 @@ async function judgedAndWritten(named, sink, given, send) {
   const invalid = problem ?? (validate(config).length > 0 ? `\`${CONFIG}\` earns refusals: ${validate(config).join('; ')}` : null);
   const kept = { ruleset: [], policy: [] };
   try {
-    for (const event of readEvents(join(named, STATE))) if (event.event === 'settings.created' && Array.isArray(kept[event.kind])) kept[event.kind].push(event.id);
+    for (const event of sides.kept(join(named, STATE))) if (event.event === 'settings.created' && Array.isArray(kept[event.kind])) kept[event.kind].push(event.id);
   } catch (cause) {
     if (cause.code !== 'ENOENT') refusals.push(`what earlier runs kept could not be read: ${printable(cause.message)}`);
   }
@@ -150,7 +161,7 @@ async function judgedAndWritten(named, sink, given, send) {
 
   const board = { repo: config.repo, ...config.board };
   const emitter = sink.emitter({ layer: 'L0' });
-  const reads = repositoryReads(board, { send, emitter });
+  const reads = sides.reads(board, { emitter });
   let carried = false;
   const sent = [];
   const notes = [];
@@ -171,7 +182,8 @@ async function judgedAndWritten(named, sink, given, send) {
     }
   };
   const branch = await read('readDefaultBranch');
-  const visibility = (await read('readVisibility'))?.visibility;
+  const seen = await read('readVisibility');
+  const visibility = seen?.visibility;
   // `R-GATE-52`: GATE_APP_ID as decimal digits beside GATE_APP_PRIVATE_KEY, the secret read by name alone.
   const credentials = given ? {} : {
     held: await read('readEnvironmentVariable', GATE_ENVIRONMENT, 'GATE_APP_ID'),
@@ -249,10 +261,18 @@ async function judgedAndWritten(named, sink, given, send) {
       && [mine ? named_(mine) : `the ruleset "${RULESET_NAME}"`, mine ? `it does not require ${GATE_CONTEXT} pinned to ${id === undefined ? 'the App this run would create' : `the App ${id}`} alone, active on the default branch` : none],
   ].filter(Boolean).map(([setting, why]) => `it left ${setting} not holding: ${why}`);
   if (refusals.length > 0) return said('wrote no setting', [...refusals, ...unheld, ...notes, ...owner], 1);
-  // Until the run can ask the owner and create the App, a run that would ask names the other route.
-  if (id === undefined) return said('wrote no setting, because gate holds no App for it to keep and it does not yet create one; the route is the run given an App id and key file', [...notes], 1);
+  const requested = [];
+  let made;
+  if (id === undefined) {
+    const asked = await asking(config.repo, seen.owner, emitter, sides, notes, requested);
+    if (asked.text) return asked;
+    ({ made } = asked);
+    app = made.id;
+    id = String(app);
+    key = made.key;
+  }
 
-  const side = settingsWriteSide(board, { emitter, send });
+  const side = sides.writes(board, { emitter });
   const write = async (what, call, creates) => {
     let reply;
     let failure;
@@ -284,9 +304,17 @@ async function judgedAndWritten(named, sink, given, send) {
     }
     const variable = await read('readEnvironmentVariable', GATE_ENVIRONMENT, 'GATE_APP_ID');
     if (variable === undefined) return said('wrote no setting', [...refusals, ...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...unheld, ...notes, ...lost, ...owner], 1);
-    if (variable === null) await write(`the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${id}`, () => side.createVariable(id));
-    else if (variable !== id) await write(`the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${id}`, () => side.updateVariable(id));
-    if (given) await write(`the secret GATE_APP_PRIVATE_KEY in ${GATE_ENVIRONMENT}`, () => side.writeKey(key));
+    const holding_ = `the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${id}`;
+    const idWrite = () => (variable === null ? write(holding_, () => side.createVariable(id)) : variable !== id ? write(holding_, () => side.updateVariable(id)) : { outcome: 'confirmed' });
+    const keyWrite = () => write(`the secret GATE_APP_PRIVATE_KEY in ${GATE_ENVIRONMENT}`, () => side.writeKey(key));
+    // A creating run writes first the credential `gate` already holds, and the second only once the first is confirmed (`R-GATE-53`).
+    const [first, second] = made && credentials.secret === true ? [keyWrite, idWrite] : [idWrite, given || made ? keyWrite : null];
+    const firstReply = await first();
+    const paired = firstReply.outcome === 'confirmed' && (given || made) && (await second()).outcome === 'confirmed';
+    if (given && firstReply.outcome !== 'confirmed') await second();
+    key = undefined;
+    if (made) owner = paired ? [`install the App ${made.slug} on ${config.repo} alone, at ${pages.install(made.slug)}; it did not check whether the App is installed`, 'the App remains on GitHub, and a later run given no App id keeps it']
+      : ['the App remains on GitHub, and a later run given no App id does not keep it'];
     if (visibility === 'public') {
       const body = { name: POLICY_NAME, enforcement: 'active', conditions: { workflow_path: { include: [GATE_WORKFLOW], exclude: [] } }, rules: [{ type: 'restrict_action_events', parameters: { allowed_events: GATE_EVENTS } }] };
       if (!myPolicy) await write(`the Actions event policy "${POLICY_NAME}"`, () => side.createPolicy(body), 'policy');
@@ -315,9 +343,68 @@ async function judgedAndWritten(named, sink, given, send) {
     else if (!holding) await write(`${named_(mine)}, active and requiring ${GATE_CONTEXT} pinned to ${id}`, () => side.changeRuleset(mine.id, { ...body, name: mine.name }));
   } catch (stop) {
     if (!(stop instanceof Unsure)) throw stop;
-    return said(`stopped unsure: ${stop.message}`, ['it cannot tell what state the repository is in', 'the writes it sent, with the answer it observed:', ...sent.map(({ what, reply }) => `  ${what}: ${observed(reply)}`), ...notes, ...lost, ...owner], 1);
+    return said(`stopped unsure: ${stop.message}`, [`it cannot tell what state the repository${made ? ' and the App it created are' : ' is'} in`, 'the writes it sent, with the answer it observed:', ...[...requested, ...sent].map(({ what, reply }) => `  ${what}: ${observed(reply)}`), ...notes, ...lost, ...(made ? [] : owner)], 1);
   }
   if (sent.some(({ reply }) => reply.outcome === 'refused')) return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...notes, ...lost, ...owner], 1);
-  const code = notes.length + lost.length > 0 ? 1 : 0;
-  return said(`${code === 0 ? 'made' : 'wrote'} the gate's settings ${code === 0 ? 'hold ' : ''}on ${config.repo}`, [...sent.map(({ what }) => `wrote ${what}`), ...notes, ...lost, ...owner], code);
+  const holds = notes.length + lost.length === 0;
+  // Until a run can wait for the installation (`R-GATE-108`), a run that would wait exits non-zero.
+  const code = holds && !(made && seen.owner === 'user') ? 0 : 1;
+  return said(`${holds ? 'made' : 'wrote'} the gate's settings ${holds ? 'hold ' : ''}on ${config.repo}`, [...sent.map(({ what }) => `wrote ${what}`), ...notes, ...lost, ...owner], code);
+}
+
+/** The page where an App's owner deletes it, as the App side composes it. */
+const deletion = pages.remove;
+
+/** The events the sink refused of `what`, named, where `answer` carries any. */
+const unrecordedOf = (answer, what) => (answer.unrecorded?.length > 0 ? [`the event sink refused to record ${[...new Set(answer.unrecorded.map(({ event }) => event))].join(', ')} of ${what}`] : []);
+
+/**
+ * The run given no App id that keeps none, from its question to the App GitHub created: it starts the
+ * receiver, tells a user of earlier Apps, names the page where the owner confirms, opens the browser,
+ * waits for the confirmation until the hour from asking, then asks GitHub to create the App
+ * ("Creating the gate App"). It answers `{ made }`, the App and its key, or what the run prints and
+ * exits with where it goes no further.
+ */
+async function asking(repo, kind, emitter, { app, receive, open, say, clock }, notes, requested) {
+  const account = { login: repo.split('/')[0], kind };
+  const listed = `GitHub lists the Apps of ${account.login} at ${pages.list(account)}`;
+  const receiver = await receive({
+    form: (confirmation) => ({ manifest: manifest({ page: `https://github.com/${repo}`, receiver: confirmation, name: `rigger gate ${repo}` }), address: pages.form(account) }),
+    refused: (why) => say(`rigger setup-gate: refused a confirmation, and goes on waiting for its own: ${why}`),
+  });
+  if (receiver.why) return said(`asked for nothing and wrote no setting: ${printable(receiver.why)}`, notes, 1);
+  if (kind === 'user') say(`rigger setup-gate: earlier Apps may exist on GitHub: Apps GitHub created under ${account.login} from an earlier run's request for ${repo}. It cannot tell whether any does; look for them where ${listed}`);
+  const asked = clock.now();
+  say(`rigger setup-gate: confirm the gate App's creation in the browser, at ${receiver.page}; it waits for that confirmation until one hour from now`);
+  const opened = await open(receiver.page, { emitter });
+  notes.push(...unrecordedOf(opened, 'the opener\'s command'));
+  if (!opened.opened) say(`rigger setup-gate: could not open a browser: ${printable(opened.why)}; confirm at ${receiver.page}, or take the other route, the run given an App id and key file`);
+  let timer;
+  const code = await Promise.race([receiver.confirmed, new Promise((resolve) => { timer = clock.schedule(() => resolve(undefined), asked + HOUR - clock.now()); })]);
+  clock.cancel(timer);
+  if (code === undefined) {
+    await receiver.stop();
+    return said('wrote no setting and created no App, because no confirmation arrived within one hour of asking', notes, 1);
+  }
+  const answer = await app({ clock, emitter }).create(code, asked + HOUR);
+  const request = 'the request to create the gate App';
+  notes.push(...unrecordedOf(answer, request));
+  requested.push({ what: request, reply: answer });
+  const remains = 'the App remains on GitHub, and a later run given no App id does not keep it';
+  if (answer.outcome === 'unsent') return said(`created no App and wrote no setting: ${answer.failure.message}`, notes, 1);
+  if (answer.outcome === 'refused') return said(`created no App and wrote no setting: GitHub refused ${request}, with status ${answer.status}`, [answer.reason ? `GitHub's reason: ${answer.reason}` : 'it withholds GitHub\'s reason, as it could carry part of a secret', ...notes], 1);
+  if (answer.outcome === 'unconfirmed') {
+    return said(`stopped unsure: ${request} stayed unconfirmed`, ['it cannot tell what state the repository and any App the request created are in', 'the requests it sent, with the answer it observed:', `  ${request}: ${observed(answer)}`, `${listed}, where you find and delete any App the request created`, ...notes], 1);
+  }
+  const { id, slug, owner, key } = answer.app;
+  if (!key) {
+    const handed = [id && `the id ${id}`, slug && `the slug ${printable(slug)}`, owner && `the owner ${printable(owner.login)}`].filter(Boolean);
+    const where = slug && owner ? `its owner deletes it at ${deletion(slug, owner)}` : listed;
+    return said(`GitHub created an App, and it wrote no setting: GitHub's answer ${handed.length > 0 ? `named ${handed.join(', ')}, and ` : ''}was not whole, lacked a field or held a key that does not load`, [where, remains, ...notes], 1);
+  }
+  say(`rigger setup-gate: GitHub created the gate App ${slug} (${id}), owned by ${owner.login}; its owner deletes it at ${deletion(slug, owner)}`);
+  if (owner.login.toLowerCase() !== account.login.toLowerCase() || owner.kind !== kind) {
+    return said(`wrote no setting, because GitHub created the App under the ${owner.kind} ${printable(owner.login)}, not the ${kind} ${account.login} that owns ${repo}`, [remains, ...notes], 1);
+  }
+  return { made: { id, slug, key } };
 }
