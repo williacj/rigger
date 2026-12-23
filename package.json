@@ -18,6 +18,7 @@
     "templates/",
     "scripts/doc-reference-check.mjs",
     "scripts/gate-check.mjs",
+    "scripts/verdict-check.mjs",
     "scripts/record-commit.mjs",
     "scripts/lib/pack-result.mjs"
   ],
