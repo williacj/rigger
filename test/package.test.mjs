@@ -486,8 +486,8 @@ for (const [row, consumer, files] of [
   });
 }
 
-test('the package is version 0.1.0, the first release M8-U2 Q9 a rules', () => {
-  assert.equal(manifest.version, '0.1.0');
+test('the package is version 0.2.0, the release PV-U99 rules', () => {
+  assert.equal(manifest.version, '0.2.0');
 });
 
 test('the package publishes with public access, so npx can serve the scoped name', () => {
