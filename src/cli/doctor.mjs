@@ -414,7 +414,8 @@ const UNLISTED = ['PERMISSION_DENIED', 'UNIMPLEMENTED'];
  * refusal. The connection is a worker's, whose failure carries the transport's own reason, where
  * the client's says only that it could not connect before its deadline. `connectTemporal` stands in
  * for the SDK's connection in tests. The API key is never in a line: the refusals name the variable
- * and never what it holds, and the Service's own refusals carry none of it.
+ * and never what it holds, and each copy of the key in a failure the Service or the SDK reports is
+ * replaced by the variable's name.
  *
  * `temporalAdapter` is L0's Temporal adapter, which the `doctor` verb hands in. This module does not
  * import it: `scripts/gate-check.mjs` imports this module, and the self-hosting workflow runs that
@@ -432,11 +433,18 @@ export async function temporalChecks({ target = process.cwd(), temporalAdapter, 
   } = temporalAdapter;
   const { refusals, credentials } = readCredentials(temporal, { root: target });
   if (refusals.length > 0) return [service(false, `a start would be refused: ${refusals.join('; ')}`)];
+  // What a failure from the Service or the SDK says, with each copy of the API key in it replaced
+  // by the variable's name: a Service or gateway may repeat a credential it refused, and the SDK
+  // carries the Service's message into the error it throws.
+  const said = (failure) => {
+    const text = wentWrong(failure);
+    return credentials.apiKey === undefined ? text : text.split(credentials.apiKey).join(`<the value of ${temporal.apiKeyEnv}>`);
+  };
   let connection;
   try {
     connection = await workerConnection(temporal, credentials, connectTemporal ? { connect: connectTemporal } : {});
   } catch (failure) {
-    return [service(false, `${temporal.address} could not be reached: ${wentWrong(failure)}`)];
+    return [service(false, `${temporal.address} could not be reached: ${said(failure)}`)];
   }
   try {
     const lines = [service(true, `${temporal.address} is reached`)];
@@ -446,7 +454,7 @@ export async function temporalChecks({ target = process.cwd(), temporalAdapter, 
       lines.push(namespace(true, `the Service holds the Namespace ${temporal.namespace}`));
     } catch (failure) {
       lines.push(namespace(false, statusOf(failure) === 'NOT_FOUND' ? `the Service holds no Namespace ${temporal.namespace}`
-        : `the Service did not describe the Namespace ${temporal.namespace}: ${wentWrong(failure)}`));
+        : `the Service did not describe the Namespace ${temporal.namespace}: ${said(failure)}`));
       return lines;
     }
     const stepLine = (ok, detail) => line(`Temporal ${STEP_ATTRIBUTE}`, ok, detail);
@@ -455,9 +463,9 @@ export async function temporalChecks({ target = process.cwd(), temporalAdapter, 
       lines.push(stepLine(registered, `the Namespace ${temporal.namespace} ${registered ? 'registers' : 'does not register'} the search attribute ${STEP_ATTRIBUTE}`));
     } catch (failure) {
       const status = statusOf(failure);
-      if (UNLISTED.includes(status)) lines.push(stepLine(UNKNOWN, `the Service refused to list the Namespace's search attributes (${status}): ${wentWrong(failure)}`));
+      if (UNLISTED.includes(status)) lines.push(stepLine(UNKNOWN, `the Service refused to list the Namespace's search attributes (${status}): ${said(failure)}`));
       else if (UNANSWERED_STATUSES.includes(status)) lines.push(stepLine(false, `the Service never answered the list of the Namespace's search attributes (${status})`));
-      else lines.push(stepLine(false, `the Service did not list the Namespace's search attributes: ${wentWrong(failure)}`));
+      else lines.push(stepLine(false, `the Service did not list the Namespace's search attributes: ${said(failure)}`));
     }
     return lines;
   } finally {

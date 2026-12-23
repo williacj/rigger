@@ -106,11 +106,14 @@ test('S1: no temporal key prints no Service line, opens no connection, and leave
  * keyword; and a refusal is an error whose `code` is the gRPC status's number and whose message is
  * the Service's own words. The statuses a permission refusal, an unimplemented call, a call never
  * answered and a refused key carry are gRPC's documented codes, which the dev server cannot produce.
- * `opened` records the options each connection was opened with.
+ * Each refusal repeats the API key the connection was opened with, where there is one, as a Service
+ * or gateway that echoes a rejected credential would; the SDK carries the Service's message into
+ * the error it throws (`@temporalio/core-bridge`'s `client.rs`, and the worker connection's
+ * `connection.js`). `opened` records the options each connection was opened with.
  */
 function errorDouble(refuse = {}) {
   const opened = [];
-  const refusal = (call) => Object.assign(new Error(`the Service refuses ${call} in this test`), { code: refuse[call] });
+  const refusal = (call) => Object.assign(new Error(`the Service refuses ${call} in this test${opened.at(-1)?.apiKey ? ` for the key ${opened.at(-1).apiKey}` : ''}`), { code: refuse[call] });
   const connect = async (options) => {
     opened.push(options);
     if (refuse.connect !== undefined) throw refusal('connect');
@@ -135,7 +138,7 @@ function errorDouble(refuse = {}) {
 }
 
 /** gRPC's status codes, as its documentation numbers them. */
-const GRPC = { DEADLINE_EXCEEDED: 4, PERMISSION_DENIED: 7, UNIMPLEMENTED: 12, UNAVAILABLE: 14, UNAUTHENTICATED: 16 };
+const GRPC = { DEADLINE_EXCEEDED: 4, PERMISSION_DENIED: 7, UNIMPLEMENTED: 12, INTERNAL: 13, UNAVAILABLE: 14, UNAUTHENTICATED: 16 };
 
 // proves R-CONFIG-21
 test('S6b: the Namespace\'s description refused with PERMISSION_DENIED fails the Namespace check with the Service\'s reason, prints no RiggerStep line, and exits non-zero', async () => {
@@ -174,9 +177,27 @@ test('S10: a Service with TLS on refusing the API key with UNAUTHENTICATED fails
   const ran = await doctorOn(consumerWith({ ...SECURED, apiKeyEnv: KEY_VARIABLE }), { variables: { [KEY_VARIABLE]: KEY }, connectTemporal: connect });
   assert.equal(connect.opened.length, 1, 'doctor opened no connection');
   assert.equal(connect.opened[0].apiKey, KEY, 'the connection was not opened with the API key, so the Service had none to refuse');
-  assert.match(ran.service ?? '', /^\s*failed\s+Temporal Service: .*temporal\.example\.test:7233.*the Service refuses connect in this test/, ran.text);
+  assert.match(ran.service ?? '', /^\s*failed\s+Temporal Service: .*temporal\.example\.test:7233.*the Service refuses connect in this test for the key \S/, ran.text);
   assert.equal(ran.namespace, undefined, ran.text);
   assert.equal(ran.step, undefined, ran.text);
   assert.notEqual(ran.code, 0, ran.text);
   assert.ok(!ran.text.includes(KEY), `the report carries the API key:\n${ran.text}`);
+});
+
+/** Each print site after the connection opens whose refusal `doctor` prints, by the call refused, its gRPC status and the line it prints on. */
+const ECHO_SITES = [
+  ['describeNamespace', 'PERMISSION_DENIED', 'namespace'],
+  ['listSearchAttributes', 'PERMISSION_DENIED', 'step'],
+  ['listSearchAttributes', 'INTERNAL', 'step'],
+];
+
+// proves R-CONFIG-21
+test('a Service refusal after the connection opens that repeats the API key is printed without the key, at each line that prints one', async () => {
+  for (const [call, status, at] of ECHO_SITES) {
+    const connect = errorDouble({ [call]: GRPC[status] });
+    const ran = await doctorOn(consumerWith({ ...SECURED, apiKeyEnv: KEY_VARIABLE }), { variables: { [KEY_VARIABLE]: KEY }, connectTemporal: connect });
+    assert.equal(connect.opened[0]?.apiKey, KEY, `${call} ${status}: the connection was not opened with the API key, so no refusal repeated it`);
+    assert.match(ran[at] ?? '', new RegExp(`the Service refuses ${call} in this test for the key \\S`), `${call} ${status}: the Service's refusal is not in the line:\n${ran.text}`);
+    assert.ok(!ran.text.includes(KEY), `${call} ${status}: the report carries the API key:\n${ran.text}`);
+  }
 });

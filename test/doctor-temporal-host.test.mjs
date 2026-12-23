@@ -34,7 +34,7 @@ before(async () => {
   unregistered = await fileNamespace(server, import.meta.url, 'unregistered');
   const connection = await clientConnection({ address: server.address, tls: false }, {});
   try {
-    // 2 is INDEXED_VALUE_TYPE_KEYWORD, the type `RiggerStep` holds (`R-SAFE-12`).
+    // 2 is INDEXED_VALUE_TYPE_KEYWORD, the type `RiggerStep` holds (`ARCHITECTURE.md`, "The Service").
     await connection.operatorService.addSearchAttributes({ namespace: registered, searchAttributes: { RiggerStep: 2 } });
   } finally {
     await connection.close();
@@ -165,7 +165,9 @@ test('S4b: a host name in temporal.address that does not resolve reports the Ser
 // proves R-CONFIG-21
 test('S4c: tls false against a TLS listener reports the Service unreachable, naming the address, with the connection\'s reason', SETTLES_WITHIN, async () => {
   const front = await endpoint();
-  unreachable(await doctorOn(consumer({ address: front.address, namespace: registered, tls: false })), front.address);
+  // The plain-text request reaches a TLS listener, which drops the stream: the connection reports
+  // the transport's failure, measured as a broken pipe from the SDK 1.27.0 worker connection.
+  unreachable(await doctorOn(consumer({ address: front.address, namespace: registered, tls: false })), front.address, /transport error|broken pipe|connection reset/i);
   assert.equal(front.hellos(), 0, 'the connection opened TLS where tls is false');
   // The premise: the same listener, reached over TLS trusting the authority that issued its certificate, reaches the Service.
   const control = await doctorOn(consumer({ address: front.address, namespace: registered, tls: { caFile: 'authority.pem' } }));
@@ -179,7 +181,9 @@ test('S4c: tls false against a TLS listener reports the Service unreachable, nam
 test('S4d: tls true against the shared helper\'s plain-text dev server reports the Service unreachable, naming the address, with the connection\'s reason', SETTLES_WITHIN, async () => {
   // A host name, because TLS to an IP address needs serverName (R-CONFIG-22).
   const address = `localhost:${server.address.split(':')[1]}`;
-  unreachable(await doctorOn(consumer({ address, namespace: registered, tls: true })), address);
+  // The TLS hello meets a plain-text HTTP/2 answer: the connection reports the TLS record it could
+  // not read, measured as `InvalidMessage(InvalidContentType)` from the SDK 1.27.0 worker connection.
+  unreachable(await doctorOn(consumer({ address, namespace: registered, tls: true })), address, /InvalidMessage|InvalidContentType|wrong version|handshake/i);
   const control = await doctorOn(consumer({ address, namespace: registered, tls: false }));
   assert.match(control.service ?? '', /^\s*ok\s+Temporal Service: /, `the premise: the same address reaches the dev server without TLS\n${control.text}`);
 });

@@ -26,3 +26,9 @@ launchd job" and the launchd steps' test holds unchanged.
 installed. The first draft imported the adapter there, and `test/gate-closure.test.mjs` failed on
 the three bare `@temporalio` imports it pulled into the gate's closure. The `doctor` verb in
 `src/cli/verbs.mjs` now hands the adapter in.
+
+Both round 1 judges found that a refusal repeating the API key reached the report: the SDK carries
+the Service's message into its error, and `printable` escapes controls but keeps the key. Every
+failure the Temporal checks print now has each copy of the key replaced by the variable's name.
+They also found that S4c and S4d took any text after "could not be reached:", so each now matches
+the cause family the real connection reports.
