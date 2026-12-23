@@ -134,7 +134,6 @@ const originalConverting = [
   'test/restart.test.mjs',
   'test/retry.test.mjs',
   'test/role-dispatch.test.mjs',
-  'test/run.test.mjs',
   'test/scratch-teardown.test.mjs',
   'test/self-hosting-check.test.mjs',
   'test/setup-board.test.mjs',
@@ -192,6 +191,7 @@ expectedLists.host.push('test/activities-host.test.mjs');
 expectedLists.host.push('test/dispatch-activities-host.test.mjs');
 expectedLists.host.push('test/once-host.test.mjs');
 expectedLists.host.push('test/doctor-temporal-host.test.mjs');
+expectedLists.host.push('test/run.test.mjs');
 expectedLists.host.sort();
 expectedLists.awaiting.push('test/claude-folder-live.test.mjs');
 expectedLists.awaiting.sort();
