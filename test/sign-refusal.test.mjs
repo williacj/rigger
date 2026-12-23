@@ -73,7 +73,7 @@ function assertNamedSigns(signs, output, expected, everySign = false) {
 }
 
 // S1's counterexample removes the entry when containment settles despite a refused descendant kill.
-// proves R-STATE-30, R-STATE-31, R-STATE-37
+// proves R-STATE-31, R-STATE-37
 test('S1: an unended dispatch process stays named and prevents the next dispatch command', { timeout: 10_000 }, async (t) => {
   const world = signWorld(t);
   world.table.get(world.escaped).refuses = true;
@@ -289,7 +289,6 @@ test('S13 take: a record unreadable at slot release permits no later pull or dis
 });
 
 // S12's counterexample treats settled containment as permission to forget its unread group.
-// proves R-STATE-32
  test('S12: a later start retains an unread group when the next read fails again', { timeout: 10_000 }, async (t) => {
   const { writeGroups } = await import('../src/execution/groups.mjs');
   const world = signWorld(t);
@@ -303,7 +302,7 @@ test('S13 take: a record unreadable at slot release permits no later pull or dis
 });
 
 // The S1 loop counterexample preserves the entry but pulls again or dispatches judges beside it.
-// proves R-STATE-30, R-STATE-31, R-STATE-37
+// proves R-STATE-31, R-STATE-37
  test('S1 run: a maker sign ends the run without pulling another card or starting its judges', { timeout: 20_000 }, async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   const world = await signLoopWorld(t);
@@ -376,7 +375,6 @@ async function roleContinuation(t, role, signed) {
   return world;
 }
 
-// proves R-STATE-30
 test('R1-R4: a provisioner maker judge or escalation predecessor sign prevents its next role', { timeout: 20_000 }, async (t) => {
   for (const role of ['provisioner', 'maker', 'judge', 'escalation predecessor']) for (const signed of [false, true]) {
     await t.test(`${role} ${signed ? 'sign' : 'control'}`, (t) => roleContinuation(t, role, signed));
@@ -391,7 +389,6 @@ test('R9: a provisioner sign spends no second attempt', { timeout: 20_000 }, asy
 });
 
 // R6/R7's counterexample stops a peer whose command started before the sign, or loses its own exit.
-// proves R-STATE-36
  test('R6-R7: a running panel judge or another card maker finishes with its own exit beside a sign', { timeout: 20_000 }, async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   const { minimalConfig } = await import('./optional-config.mjs');
@@ -501,7 +498,6 @@ async function failedWriteUntilGone(t) {
 });
 
 // R11's write-sign counterexample checks the record but overlooks a process left out in L1's memory.
-// proves R-STATE-36
  test('R11 write: the final dispatch check refuses a failed write after recording the dispatch start', { timeout: 10_000 }, async (t) => {
   const { mkdirSync, rmSync } = await import('node:fs');
   const { join } = await import('node:path');
@@ -527,7 +523,6 @@ async function failedWriteUntilGone(t) {
 });
 
 // S12's directory/dispatch cases must actually reread a settled entry's outstanding census.
-// proves R-STATE-32
  test('S12 directory and dispatch: settled entries keep a failed later directory census as a sign', { timeout: 10_000 }, async (t) => {
   const { writeGroups } = await import('../src/execution/groups.mjs');
   const { identityOf } = await import('../src/substrate/process.mjs');
@@ -543,7 +538,7 @@ async function failedWriteUntilGone(t) {
 });
 
 // S19's counterexample turns a successful census with a surviving process into a cleared read sign.
-// proves R-STATE-32, R-STATE-35
+// proves R-STATE-35
  test('S19: a start kills processes found under an unread group or directory and retains that read until none remain', { timeout: 10_000 }, async (t) => {
   const { writeGroups } = await import('../src/execution/groups.mjs');
   const { identityOf } = await import('../src/substrate/process.mjs');
@@ -632,7 +627,6 @@ test('S8: a successful gone read including an unreaped exit permits the next dis
 });
 
 // A failed identity read proves neither a directory gone nor a replacement at its path.
-// proves R-STATE-32
  test('S12 identity: an unread directory stays a sign when its identity cannot be read', { timeout: 10_000 }, async (t) => {
   const { writeGroups } = await import('../src/execution/groups.mjs');
   const { identityOf } = await import('../src/substrate/process.mjs');
@@ -646,7 +640,6 @@ test('S8: a successful gone read including an unreaped exit permits the next dis
 });
 
 // R5's counterexample waits on a new board read after the sign, delaying the run's end indefinitely.
-// proves R-STATE-36
  test('R5: a known sign ends the run without another board read or claim', { timeout: 20_000 }, async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   let signed = false;
@@ -723,7 +716,7 @@ async function takeAfterFailedWrite(t, clear) {
   }
 }
 
-// proves R-STATE-34, R-STATE-36, R-STATE-37
+// proves R-STATE-34, R-STATE-37
 test('S14a: take refuses an omitted live process and waits for the running dispatch, naming the failed write', { timeout: 20_000 }, async (t) => {
   await failedWriteUntilGone(t);
   await takeAfterFailedWrite(t, false);
@@ -799,7 +792,6 @@ test('S14b: a gone read before take permits a later dispatch after a failed writ
 });
 
 // S9's tracked-set census is a read of the dispatch, not an unnamed filesystem directory.
-// proves R-STATE-32
  test('S9 tracked set: a failed descendant identity read leaves a readable dispatch sign', { timeout: 10_000 }, async (t) => {
   const world = signWorld(t);
   const running = world.start('d-tracked-read');
@@ -863,7 +855,7 @@ async function planAfter(world) {
 });
 
 // R10's counterexample hands an unstarted judge to L2, pairing it with a real failure already at the same head/digest.
-// proves R-STATE-36, R-STATE-39
+// proves R-STATE-39
  test('R10: an unstarted judge adds no failed judge or attempt and cannot escalate a prior failure', { timeout: 20_000 }, async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   const { card } = await import('./verb-consumer.mjs');
@@ -895,7 +887,7 @@ async function planAfter(world) {
 });
 
 // R11 has already claimed work on attempt two when a read or write sign arises before its L1 start.
-// proves R-STATE-36, R-STATE-39
+// proves R-STATE-39
  test('R11: a claimed second attempt records its start after a mid-run sign and spends no failure on it', { timeout: 20_000 }, async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   const { addTracked } = await import('../src/execution/groups.mjs');
@@ -949,7 +941,6 @@ async function planAfter(world) {
 });
 
 // R12's counterexample extends the dispatch refusal to a claimed action that starts no command.
-// proves R-STATE-36
 test('R12: claimed board moves, escalation notes and merges reach the forge after a maker sign', { timeout: 20_000 }, async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   const { card } = await import('./verb-consumer.mjs');
@@ -1046,7 +1037,7 @@ test('S17: an unended command outside dispatch does not prevent dispatch work', 
 });
 
 // S9 must retain each failed scope at the dispatch ending, before another card can be claimed.
-// proves R-STATE-32, R-STATE-37
+// proves R-STATE-37
 test('S9: failed group directory and dispatch reads stop the same run before another pull', { timeout: 20_000 }, async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   for (const scope of ['group', 'directory', 'dispatch']) await t.test(scope, async (t) => {
@@ -1075,7 +1066,6 @@ test('S9: failed group directory and dispatch reads stop the same run before ano
 });
 
 // S10/S11 must distinguish a successful empty census or replaced identity from another failed read.
-// proves R-STATE-32
 test('S10-S11: a successful empty census or a replaced group or directory admits the next dispatch', { timeout: 10_000 }, async (t) => {
   const { writeGroups } = await import('../src/execution/groups.mjs');
   const { identityOf } = await import('../src/substrate/process.mjs');
@@ -1647,7 +1637,7 @@ async function readSignOver(t, cell) {
 
 // Each case's counterexample keeps the dispatch's read sign for a tracked pid a successful
 // whole-table read shows is another process, gone, or a zombie, as 6bfc4311 did.
-// proves R-STATE-32, R-STATE-38
+// proves R-STATE-38
 test('C1 C2 C6 C9 Z1: a start goes ahead past a read sign whose tracked pids a whole-table read shows are not the processes recorded', { timeout: 20_000 }, async (t) => {
   const cases = {
     'C1 another process at the pid': { pids: ['other'] },
@@ -1670,7 +1660,6 @@ test('C1 C2 C6 C9 Z1: a start goes ahead past a read sign whose tracked pids a w
 
 // Each case's counterexample clears the dispatch's read sign once a start-time read cannot match a
 // tracked pid, though no successful whole-table read shows that pid is another process.
-// proves R-STATE-32
 test('C3 C4 C7 C8 C10: a start keeps a read sign while no whole-table read shows a tracked pid it could not match is another process', { timeout: 20_000 }, async (t) => {
   const cases = {
     'C3 other start, unreadable whole-table start': { pids: ['other'], unreadable: [0] },

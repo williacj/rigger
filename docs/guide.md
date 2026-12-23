@@ -299,6 +299,10 @@ job starts as soon as you load it, and launchd starts it again one interval afte
 After a reboot it starts again at your next login, never at boot ([`ARCHITECTURE.md`, "Supervising
 `run`"](../ARCHITECTURE.md#supervising-run); [`D28`](spec/decisions/D28.md)).
 
+To see what the job is doing, read its log files and ask launchd whether it is loaded, both as
+[Installing the launchd job](../README.md#installing-the-launchd-job) says. [`rigger
+doctor`](../README.md#install-and-usage) reports on a loaded job.
+
 To unload the job for good, run `launchctl bootout` for it, then remove its plist from
 `~/Library/LaunchAgents/`, as [Installing the launchd
 job](../README.md#installing-the-launchd-job) says.
