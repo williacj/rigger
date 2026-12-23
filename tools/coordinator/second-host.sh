@@ -1,7 +1,7 @@
-# shellcheck shell=bash
 # ABOUTME: The checks on which second host a coordinator script reaches, sourced by bash as
 # `. second-host.sh <script name>`. It reads RIGGER_SECOND_HOST, which lists hosts separated by
 # spaces, into HOSTS, and refuses a value that is not a host. <script name> opens each refusal.
+# shellcheck shell=bash
 
 SCRIPT_NAME=$1
 VARIABLE=RIGGER_SECOND_HOST

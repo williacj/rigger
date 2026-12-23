@@ -16,8 +16,10 @@
 #   log=<the launcher's output, remote-<tag>.out>  jsonl=<the session's JSON stream>
 # If they cannot be written to stdout, one stderr line holds them, and the exit is still 0.
 # Exits 0 started; 1 the checkout check, the fetch, the fast-forward or the start failed there; 2
-# refused, with no ssh call; 3 the host could not be reached, or auto found no usable host. A
-# connection that drops while the launcher starts leaves the outcome unknown, and the line says so.
+# refused, with no ssh call; 3 the host could not be reached, the connection ended before the host
+# reported an outcome, or auto found no usable host. Once the host has reported that the launcher
+# started or that a check failed, that sets the status, whatever ssh then exits with. A connection
+# that ends while the launcher starts leaves the outcome unknown, and the line says so.
 
 # A caller that closes its end must not end this script while a launcher starts.
 trap '' PIPE

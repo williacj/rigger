@@ -2422,17 +2422,16 @@ for (const [state, [make, named]] of Object.entries(BLOCKED_STARTS)) {
 
 // Host reason: OS behaviour; SIGHUP to a remote process group depends on no decision Rigger makes.
 test('codex-remote.sh starts a launcher that outlives a SIGHUP to ssh\'s remote process group', async (t) => {
-  const { second, remote } = remoteSetup('coord-remote-hup-');
-  const hold = join(second.home, 'hold');
-  writeFileSync(hold, '');
-  t.after(() => rmSync(hold, { force: true }));
+  const { second, remote } = remoteSetup('coord-remote-hup-', { second: { held: true } });
+  t.after(second.release);
   second.hangup();
   const { pid } = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1']));
   await until(() => second.launches().length === 1 || !alive(pid), t);
   assert.ok(alive(pid), 'the launcher is alive after the call returned');
   const [launch] = second.launches();
   assert.equal(launch.pid, pid);
-  rmSync(hold);
+  assert.ok(!launch.ended(), 'it is still running, unreleased');
+  second.release();
   assert.ok(await gone(pid), 'the launcher ended once released');
   assert.ok(launch.ended(), 'it ended by itself, not by the signal');
 });
@@ -2459,6 +2458,28 @@ test('codex-remote.sh exits 3 with one line naming the host where ssh exits 255'
   const result = remote(['--host', SECOND, 'judge', '12', '7', '1']);
   assertFailed(result, 3, 'unreachable');
   assert.ok(result.stderr.includes(SECOND), result.stderr);
+});
+
+// Host reason: wiring; a connection lost under ssh depends on no decision Rigger makes.
+test('codex-remote.sh exits 3 with one line naming the host where the connection ends while the launcher is starting', async (t) => {
+  const { second, remote } = remoteSetup('coord-remote-midstart-');
+  second.cuts();
+  const result = remote(['--host', SECOND, 'judge', '12', '7', '1']);
+  assertFailed(result, 3, 'cut off');
+  assert.ok(result.stderr.includes(SECOND), result.stderr);
+  await until(() => second.launches().length === 1 && second.launches()[0].ended(), t);
+});
+
+// Host reason: wiring; ssh's exit 255 depends on no decision Rigger makes.
+test('codex-remote.sh exits 1 naming the cause where a check failed on the host and the connection then drops', () => {
+  const { second, remote } = remoteSetup('coord-remote-failed-drop-');
+  caughtUp(second);
+  gitIn(second.repo, 'checkout', '-q', '-b', 'plum-branch');
+  second.drops();
+  const result = remote(['--host', SECOND, 'judge', '12', '7', '1']);
+  assertFailed(result, 1, 'failed, then dropped');
+  assert.ok(result.stderr.includes('plum-branch'), result.stderr);
+  assert.deepEqual(second.launches(), []);
 });
 
 const SOME_FILE = 'message.md';
