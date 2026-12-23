@@ -397,6 +397,74 @@ export async function agentAuth({ ask = asked, adapters, target, emitter, timeou
   return { name, ok: folded(verdicts), detail: lines.join('; ') };
 }
 
+/** The search attribute Rigger's runs carry their step in, which `doctor` asks the Namespace for (`R-CONFIG-21`). */
+const STEP_ATTRIBUTE = 'RiggerStep';
+
+/** The refusals to list search attributes that leave the third check unknown rather than failed (`R-CONFIG-21`). */
+const UNLISTED = ['PERMISSION_DENIED', 'UNIMPLEMENTED'];
+
+/**
+ * The checks of the Temporal Service the config names, in order: whether `doctor` reaches it,
+ * whether it holds the configured Namespace, and whether that Namespace registers `RiggerStep`
+ * (`R-CONFIG-21`). Each reads the Service through the one before it, so a failure prints no line
+ * for the checks after it. A config that names no `temporal` key, cannot be read or is refused has
+ * none of these lines: the config check reports it.
+ *
+ * A start `R-CONFIG-20`, `R-CONFIG-23` or `R-CONFIG-24` would refuse fails the first check with the
+ * refusal. The connection is a worker's, whose failure carries the transport's own reason, where
+ * the client's says only that it could not connect before its deadline. `connectTemporal` stands in
+ * for the SDK's connection in tests. The API key is never in a line: the refusals name the variable
+ * and never what it holds, and the Service's own refusals carry none of it.
+ *
+ * `temporalAdapter` is L0's Temporal adapter, which the `doctor` verb hands in. This module does not
+ * import it: `scripts/gate-check.mjs` imports this module, and the self-hosting workflow runs that
+ * script from a tree with no dependency installed, where the adapter's Temporal SDK is absent.
+ */
+export async function temporalChecks({ target = process.cwd(), temporalAdapter, connectTemporal } = {}) {
+  const { config, problem } = await consumerConfig(target);
+  if (problem || config?.temporal === undefined || validate(config).length > 0) return null;
+  const { temporal } = config;
+  const line = (name, ok, detail) => ({ name, ok, detail: printable(detail) });
+  const service = (ok, detail) => line('Temporal Service', ok, detail);
+  if (temporalAdapter === undefined) return [service(null, 'the Service was not checked, because no Temporal adapter was handed to doctor')];
+  const {
+    readCredentials, workerConnection, namespaceDescription, customSearchAttributes, statusOf, UNANSWERED_STATUSES,
+  } = temporalAdapter;
+  const { refusals, credentials } = readCredentials(temporal, { root: target });
+  if (refusals.length > 0) return [service(false, `a start would be refused: ${refusals.join('; ')}`)];
+  let connection;
+  try {
+    connection = await workerConnection(temporal, credentials, connectTemporal ? { connect: connectTemporal } : {});
+  } catch (failure) {
+    return [service(false, `${temporal.address} could not be reached: ${wentWrong(failure)}`)];
+  }
+  try {
+    const lines = [service(true, `${temporal.address} is reached`)];
+    const namespace = (ok, detail) => line('Temporal Namespace', ok, detail);
+    try {
+      await namespaceDescription(connection, temporal.namespace);
+      lines.push(namespace(true, `the Service holds the Namespace ${temporal.namespace}`));
+    } catch (failure) {
+      lines.push(namespace(false, statusOf(failure) === 'NOT_FOUND' ? `the Service holds no Namespace ${temporal.namespace}`
+        : `the Service did not describe the Namespace ${temporal.namespace}: ${wentWrong(failure)}`));
+      return lines;
+    }
+    const stepLine = (ok, detail) => line(`Temporal ${STEP_ATTRIBUTE}`, ok, detail);
+    try {
+      const registered = (await customSearchAttributes(connection, temporal.namespace)).includes(STEP_ATTRIBUTE);
+      lines.push(stepLine(registered, `the Namespace ${temporal.namespace} ${registered ? 'registers' : 'does not register'} the search attribute ${STEP_ATTRIBUTE}`));
+    } catch (failure) {
+      const status = statusOf(failure);
+      if (UNLISTED.includes(status)) lines.push(stepLine(UNKNOWN, `the Service refused to list the Namespace's search attributes (${status}): ${wentWrong(failure)}`));
+      else if (UNANSWERED_STATUSES.includes(status)) lines.push(stepLine(false, `the Service never answered the list of the Namespace's search attributes (${status})`));
+      else lines.push(stepLine(false, `the Service did not list the Namespace's search attributes: ${wentWrong(failure)}`));
+    }
+    return lines;
+  } finally {
+    await connection.close();
+  }
+}
+
 /**
  * Whether the config the consumer holds is one Rigger accepts, which is the validator's answer.
  *
@@ -657,11 +725,15 @@ export async function boardChecks({ target = process.cwd(), ask, emitter } = {})
 /**
  * What a check answered, in the words the report writes it with.
  *
- * Three verdicts and not two. A check that could not reach the tool it asks has not passed, and
+ * Four verdicts and not two. A check that could not reach the tool it asks has not passed, and
  * saying so is the whole difference between a report a consumer can act on and one that claims
- * a green nobody measured.
+ * a green nobody measured. A check whose tool refused to answer it is unknown, which
+ * `R-CONFIG-21` keeps for the Service's refusal to list search attributes.
  */
-const SAYS = { true: 'ok', false: 'failed', null: 'not asked' };
+const SAYS = { true: 'ok', false: 'failed', null: 'not asked', unknown: 'unknown' };
+
+/** The verdict of a check whose tool refused to answer it, which leaves the exit status as it is (`R-CONFIG-21`). */
+const UNKNOWN = 'unknown';
 
 /** The owner-provisioned names the gate workflow declares, guarded against the template in tests. */
 const GATE_ENVIRONMENT = 'gate';
@@ -807,9 +879,10 @@ export async function gateCheck({ target = process.cwd(), ask, emitter } = {}) {
  * What a run of the checks prints, and the status it exits with.
  *
  * One line per check, the verdict first and then the check's own name, as `init` writes one line
- * per file under a heading that counts them. Zero only where every check passed: a check that
- * failed and one that could not be run are both "not passed", and either leaves a consumer with
- * a Rigger that is not ready.
+ * per file under a heading that counts them. Zero only where every check passed or is unknown: a
+ * check that failed and one that could not be run are both "not passed", and either leaves a
+ * consumer with a Rigger that is not ready. An unknown check leaves the status as it is
+ * (`R-CONFIG-21`).
  */
 export function report(where, results) {
   const passed = results.filter((result) => result.ok === true).length;
@@ -819,7 +892,7 @@ export function report(where, results) {
       `rigger doctor: ${passed} of ${results.length} checks passed in ${where}`,
       ...results.map((result) => `  ${SAYS[result.ok].padEnd(width)}  ${result.name}: ${result.detail}`),
     ].join('\n'),
-    code: passed === results.length ? 0 : 1,
+    code: results.every((result) => result.ok === true || result.ok === UNKNOWN) ? 0 : 1,
   };
 }
 
@@ -918,7 +991,7 @@ export async function launchdCheck({ target = process.cwd(), platform = process.
  * decides which checks there are and what order they are reported in. A check answers one line,
  * a list of lines, or null, which has nothing to report and prints no line.
  */
-export const CHECKS = [nodeVersion, ghVersion, ghAuth, agentAuth, configValidity, boardChecks, boardSharing, gateCheck, admissionCheck, launchdCheck];
+export const CHECKS = [nodeVersion, ghVersion, ghAuth, agentAuth, configValidity, temporalChecks, boardChecks, boardSharing, gateCheck, admissionCheck, launchdCheck];
 
 /**
  * What a verb named `verb` prints and exits with where `here` and the source tree this Rigger is
@@ -988,7 +1061,7 @@ export const doctor = (options) => recording((opened) => checking(opened, option
 
 /** `doctor`'s work, recording through the sink `opened` holds once `settled` has named its state directory. */
 async function checking(opened, {
-  target = process.cwd(), packageRoot = PACKAGE, ask, checks = CHECKS, platform = process.platform, readLaunchdJob,
+  target = process.cwd(), packageRoot = PACKAGE, ask, checks = CHECKS, platform = process.platform, readLaunchdJob, temporalAdapter, connectTemporal,
 } = {}) {
   const { named, refusal } = await settled('doctor', opened, { target, packageRoot, ask });
   if (refusal) return refusal;
@@ -996,7 +1069,7 @@ async function checking(opened, {
   const results = [];
   for (const check of checks) {
     try {
-      results.push(await check({ target: named, packageRoot, ask, emitter, sink: opened.sink, platform, readLaunchdJob }));
+      results.push(await check({ target: named, packageRoot, ask, emitter, sink: opened.sink, platform, readLaunchdJob, temporalAdapter, connectTemporal }));
     } catch (failure) {
       // A kill the sink refused stops the verb before its next call, and is never a failed check
       // (the architect's ruling 3, §4, on #332): the failure's kind says so, not its message.

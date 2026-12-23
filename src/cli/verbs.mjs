@@ -2,7 +2,7 @@
 // lists for them, and how a word that is no verb is refused.
 
 import { pushAtReturn } from '../observation/push.mjs';
-import { doctor } from './doctor.mjs';
+import { doctor as doctorOn } from './doctor.mjs';
 import { init } from './init.mjs';
 import { once } from './once.mjs';
 import { pause } from './pause.mjs';
@@ -12,6 +12,18 @@ import { resume } from './resume.mjs';
 import { run as runVerb } from './run.mjs';
 import { setupBoard } from './setup-board.mjs';
 import { verdict } from './verdict.mjs';
+import {
+  UNANSWERED_STATUSES, customSearchAttributes, namespaceDescription, readCredentials, statusOf, workerConnection,
+} from '../substrate/temporal.mjs';
+
+/**
+ * The `doctor` verb, handed what its Temporal checks read through L0's Temporal adapter.
+ * `doctor.mjs` cannot import the adapter itself, as `temporalChecks` there says.
+ */
+const doctor = (options) => doctorOn({
+  ...options,
+  temporalAdapter: { readCredentials, workerConnection, namespaceDescription, customSearchAttributes, statusOf, UNANSWERED_STATUSES },
+});
 
 /**
  * Every verb, in the order the README's "Install and usage" block lists them, each with the help
@@ -26,7 +38,7 @@ export const VERBS = [
   ['init', 'write a starter config, fork the role templates'],
   [
     'doctor',
-    'check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job',
+    'check Node, gh version, gh auth, agent CLI auth, config, Temporal Service, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job',
   ],
   ['setup-board', 'create the board columns, fields, and labels'],
   ['plan', 'show what the next run would pull, and what it refuses'],
