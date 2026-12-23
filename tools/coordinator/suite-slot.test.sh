@@ -488,6 +488,7 @@ check "status: that line ends load=9.5" grep -q ' load=9\.5$' "$ROOT/status-load
 setup status-noload; SUITE_SLOT_LOAD_CMD='true'
 "$SLOT" --status >/dev/null 2>&1; st=$?
 check "status: an unreadable load exits 75" [ "$st" = 75 ]
+check "status: an unreadable load creates no slot directory" [ ! -e "$SUITE_SLOT_DIR" ]
 
 setup status-readonly
 lock_is "$(holder deadholder "$GONE" "Thu Jan  1 00:00:00 1970")"
@@ -497,6 +498,10 @@ snap "$T" > "$ROOT/before"
 status_is readonly "holder=0 waiters=1 load=5"
 snap "$T" > "$ROOT/after"
 check "status: the slot's parent is unchanged" cmp -s "$ROOT/before" "$ROOT/after"
+SUITE_SLOT_LOAD_CMD=true "$SLOT" --status >/dev/null 2>&1; st=$?
+check "status: readonly with an unreadable load exits 75" [ "$st" = 75 ]
+snap "$T" > "$ROOT/after"
+check "status: an unreadable load leaves the slot's parent unchanged" cmp -s "$ROOT/before" "$ROOT/after"
 for args in "extra" "-- true" "--status"; do
   # shellcheck disable=SC2086
   "$SLOT" --status $args >/dev/null 2>"$ROOT/extra.err"; st=$?
