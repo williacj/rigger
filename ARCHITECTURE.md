@@ -28,7 +28,8 @@ every layer emits and derives signals. Improvement (L6) turns signals into propo
 (L7) decides what only the owner can.
 
 On Temporal, each claim runs as a workflow whose history the Temporal Service holds ("Running on
-Temporal"). Clock triggers move to Temporal Schedules by a mechanism #1638 settles.
+Temporal"). A clock trigger fires from its Temporal Schedule, and the engine decides which
+occurrences fire, firing one the Schedule did not deliver ("Clock triggers on Temporal").
 
 ## The layers
 
@@ -497,7 +498,10 @@ Each trigger under `triggers` declares these keys, and every key but `author` is
 
 - `interval` and `anchor`, its schedule. `interval` is the milliseconds between two occurrences,
   and `anchor` is an ISO 8601 date and time carrying its offset. A trigger's occurrences are the
-  anchor plus a whole number of intervals, so none falls before the anchor.
+  anchor plus a whole number of intervals, so none falls before the anchor. From #1601's merge, the
+  validator refuses an `interval` that is not a whole number of seconds from 1,000 to
+  31,536,000,000 milliseconds, and an `anchor` with fractional seconds (`R-CONFIG-25`,
+  `R-CONFIG-26`; "Clock triggers on Temporal").
 - `card`, its card template, or `job`, its internal job, and never both. `card` holds the card's
   `title`, `labels` and `acceptance`, and `author`, who writes that acceptance. `author` names
   `owner` or a declared role, and the author is `owner` where it is absent (`R-CARD-41`). `job`
@@ -715,8 +719,11 @@ names. Until #1603's switch-over, the v0 engine the rest of this document descri
 | The connection and client, the workers' construction, and describe. The entry point for the Service's answers | L0 | `src/substrate/temporal.mjs` | #1598 |
 | The activities, their classes and timeouts, and the wrapper at their boundary | L3 | `src/scheduling/activities.mjs` | #1599 |
 | The failure converter the workers and the workflow bundle load | L3 | `src/scheduling/failures.mjs` | #1600 |
-| The card workflow, and the trigger workflow | L3 | `src/scheduling/workflows.mjs` | #1600 for the card workflow; #1638 settles what the trigger workflow runs |
-| The two workers, and the replay at a start | L3 | `src/scheduling/workers.mjs` | #1602, #1603 |
+| The card workflow, and the trigger workflow, which runs the firing activity once | L3 | `src/scheduling/workflows.mjs` | #1600 for the card workflow; #1601 for the trigger workflow |
+| The firing activity, which hands an occurrence to the engine | L3 | `src/scheduling/activities.mjs` | #1601 |
+| The three workers, and the replay at a start | L3 | `src/scheduling/workers.mjs` | #1602, #1603; #1601 for `rigger-trigger` |
+| The engine's decisions on clock triggers: each occurrence's answer, the catch-up's firing, and the reconcile's plan for each Schedule | L3 | `src/scheduling/triggers.mjs` | #1601 |
+| Each Schedule's create, describe, update and delete. A trigger's Schedule has the id `trigger-<name>`, and its runs go to the `rigger-trigger` task queue | L0 | `src/substrate/temporal.mjs` | #1601 |
 | The engine: admission, pull order, N claims, holds, set-asides, drain and the board poll | L3 | `src/scheduling/loop.mjs`, as today | #1602 |
 | The live settings' re-read | config | `src/config/` | #1599, #1602 |
 | The local Service's job template, and `doctor`'s check of the Service and of that job | a verb, no layer | `templates/launchd/`, `src/cli/doctor.mjs` | #1617 |
@@ -755,14 +762,17 @@ released.
 
 ### The workers
 
-`rigger run` and `rigger once` each start both workers in their own process. Any worker clock
-triggers need is #1638's. Every worker and client carries one identity, `rigger-<version>-<hash>`,
-where the hash is of the bundled workflow code.
+`rigger run` and `rigger once` each start the first two workers in their own process, and `run`
+alone starts the third, from #1601's merge. A trigger's Schedule starts each run with the workflow
+id `trigger-<name>` and the time of its occurrence ("Clock triggers on Temporal"). Every worker and
+client carries one identity, `rigger-<version>-<hash>`, where the hash is of the bundled workflow
+code.
 
 | Worker, and its task queue | Runs | Under |
 |---|---|---|
 | `rigger` | the card workflow, and every activity but merge | `run` and `once` |
 | `rigger-merge` | the merge activity, one at a time | `run` and `once` |
+| `rigger-trigger` | the trigger workflow and the firing activity, in the engine's process | `run` alone |
 
 The engine's N bounds the dispatching claims, a maker's or a judge's, and no worker's slots bound
 them. A merge claim dispatches no role, so it takes no slot and counts toward no N, as in v0. Where
@@ -978,7 +988,18 @@ check is made at every start of `run` and of `once`, before any worker polls:
    - Where a claim's release went unrecorded, because L0's exit cleanup ended it or the sink
      refused its release event, it may describe that claim, but only until the card's next `pull`.
 
-   #1638 adds the workflows clock triggers start.
+   Step 1 replays no run of the trigger workflow. Every such run open at a start began before it,
+   so its occurrence counts as missed ("Clock triggers on Temporal"), and ending it loses nothing.
+   L3 terminates each by id, with the reason `release <version>: trigger run before the start`, at
+   every start of `run` and of `once`. It finds them in two places:
+   - each declared trigger's Schedule, whose describe names its running runs from the Schedule's
+     own state (J6, J15 in `docs/journal/2026-12-22-2330-1638-schedule-measurements.md`);
+   - the list of open runs of the trigger workflow, for a Schedule no longer there, whose runs carry
+     on after its delete (J12).
+
+   Under `Skip`, the Service starts no run of a Schedule while one is open (J6), so terminating the
+   open one at the start lets the next occurrence's run start (J15). A run the lagging list omits
+   fires nothing, because its occurrence falls before the start.
 2. It replays each one's history against this install's workflow bundle, with no worker polling.
 3. It terminates each one whose replay fails, by id, with the reason `release <version>:
    replay-incompatible: <failure type>`. The failure type comes from the replay's error class,
@@ -1023,9 +1044,9 @@ test of them may reach.
 
 | What is tested | Tier | Why |
 |---|---|---|
-| What the activities decide, `decide` itself, the reconcile's plan where #1638 gives one, the wrapper, and the engine with its injected clock | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
+| What the activities decide, `decide` itself, the engine's decisions on clock triggers in `src/scheduling/triggers.mjs` with the reconcile's plan among them, the wrapper, and the engine with its injected clock | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
 | A dispatch activity's effect on a real process, such as a group it ends | host | Its claim is what the operating system did (`D29` rule 2.3) |
-| The card workflow and the trigger workflow | host | Each runs on a real dev server, from the installed `temporal` CLI, and declares its reason under `D29` rule 11 |
+| The card workflow, the trigger workflow, and a Schedule's runs on the dev server | host | Each runs on a real dev server, from the installed `temporal` CLI, and declares its reason under `D29` rule 11 |
 | A replay of a history | deterministic where #1600 measures that it starts no process and arms no timer under `D29` rule 3, and host otherwise | It opens no connection |
 
 **Logic stays testable at commit.** The card workflow holds no decision logic, so the deterministic
@@ -1082,12 +1103,252 @@ in the two subsections below applies (M7-U2 Q12 on #1009).
 
 ### Clock triggers on Temporal
 
-Clock triggers move to Temporal Schedules, by the owner's ruling, item 4 at 1453#7461675490. #1638
-settles the mechanism before #1601. It decides what the Schedule and its workflow run, and how an
-occurrence counts as missed. It also decides what an outage does to a firing, and what the
-switch-over carries. Until #1638 merges,
-this section's v0 design stands, "How a clock trigger fires" among it, and `rigger run` fires
-clock triggers as v0 does.
+Clock triggers move to Temporal Schedules, by the owner's ruling, item 4 at 1453#7461675490, and
+`D43` records the mechanism. A trigger's Schedule fires it in the ordinary case, and the engine
+decides which occurrences fire. The engine fires an occurrence the Schedule did not deliver, and
+fires nothing the declaration does not name.
+
+The mechanism binds `rigger run` from #1601's merge. Until then `run` fires clock triggers as v0
+does: the timer in `src/scheduling/clock.mjs` wakes L3 at each occurrence, and "How a clock trigger
+fires" applies without the parts it marks as #1601's. Each claim below about how the Service runs a
+Schedule cites a measurement, J1 to J16, in
+`docs/journal/2026-12-22-2330-1638-schedule-measurements.md`.
+
+#### The Schedule
+
+Each declared trigger has one Schedule in the repository's Namespace, with the id `trigger-<name>`:
+
+- **Spec.** One interval, the trigger's `interval`. Its phase is the anchor's seconds since the Unix
+  epoch, modulo the interval, and its start time is the anchor. The Service acts at the anchor and
+  at each interval after it, and never before the anchor (J14).
+- **Action.** A run of the workflow type `trigger`, with the workflow id `trigger-<name>`, on the
+  task queue `rigger-trigger`, with no input. The Service names each run `trigger-<name>-<time>`,
+  the time being the occurrence in whole seconds. It sets the run's search attribute
+  `TemporalScheduledById` to the Schedule's id, and `TemporalScheduledStartTime` to the occurrence
+  (J8).
+- **Policies.** The overlap policy `Skip`, a catch-up window of 365 days, pause on failure off and
+  no jitter (`D43` rule 4). These are also the Service's defaults (J1), and Rigger writes each
+  explicitly.
+
+The Schedule holds no memo, note or search attribute of Rigger's. Its id and its action's ids are
+made of fixed literals and a trigger name, and its spec holds times and durations.
+
+**Declared schedules.** One function in `src/config/` computes a trigger's occurrences ("Extension
+points"). From #1601's merge, the validator refuses what the Service cannot keep:
+
+| Declared | What Rigger does, and what the Service does |
+|---|---|
+| `interval` a whole number of seconds, `anchor` on a whole second | Accepted. The occurrences are the anchor plus a whole number of intervals, and the Service's next action times are the same times (J14) |
+| `interval` under one second | Refused, naming the key (`R-CONFIG-25`). The Service refuses such an interval as too small (J3) |
+| `interval` over one second and not a whole number of seconds | Refused, naming the key (`R-CONFIG-25`). The Service acts at whole seconds: 1,500 ms acted every second, and 2,500 ms every two seconds (J3, J14) |
+| `anchor` with fractional seconds | Refused, naming the key (`R-CONFIG-26`). The Service acted at the whole second of a start time 250 ms past it, before the anchor (J14) |
+| `anchor` in the future at the start | The first occurrence is the anchor, and so is the Service's first action (J14) |
+| `anchor` in the past at the start | The first occurrence after the start is the anchor's first interval after it. The Service starts no run for a time before the Schedule exists, and first acts at that occurrence (J14) |
+| `interval` above 365 days | Refused, naming the key (`R-CONFIG-25`). The Service planned an action for 365 days, and none for intervals of 140 years or more (J4) |
+
+The refusals bind from #1601's merge. A configuration v0 accepted that declares any of them is
+refused at the first start after the upgrade, as any configuration the validator refuses. `run` and
+`once` then start nothing and exit non-zero naming the key, and `README.md` tells the consumer what
+to change. The Service also plans no action for a start time in 2111 (J16). Rigger refuses no such
+anchor, because the engine's backstop, below, fires each occurrence the Service does not deliver.
+
+#### The trigger workflow and the firing activity
+
+- **The trigger workflow** reads its two search attributes. It calls the firing activity once,
+  handing it the occurrence, a time, and whether the trigger's own Schedule started it. It answers
+  that only where `TemporalScheduledById` begins with `trigger-` and the run's id is that id, a
+  hyphen and the occurrence. It returns the activity's result. It holds no timer and no other
+  branch, ends only by returning or by a typed failure through the catch-all the card workflow has,
+  and has no execution timeout and no run timeout.
+- **The firing activity** takes the trigger's name from its run's id. It hands the engine the name,
+  the occurrence and the enum, and awaits the engine's answer for that occurrence. It returns that
+  answer as a typed result: the outcome `card` with its issue number, `job`, `failed`, `abandoned`
+  or `pending`, or `missed`, `paused`, `not scheduled`, `not due`, `not declared` or `other
+  schedule`. It has one attempt, like every activity.
+- **The firing is the engine's.** The engine opens the card or runs `report`, in its own process,
+  as "How a clock trigger fires" sets out. A run's end, by a timeout, a cancel or a terminate, ends
+  no firing the engine began, and the engine never begins a second firing for one occurrence.
+
+#### Which occurrences fire
+
+The engine, in `loop.mjs`'s `run`, decides each occurrence from plain inputs, which
+`src/scheduling/triggers.mjs` holds as functions. An occurrence here is a time the trigger's
+declaration names after its newest arming. The engine **meets** an occurrence at the first of two
+things: its run's delivery through the firing activity, or the backstop 10 seconds after it.
+
+The **connected period** begins at the latest of three moments, and ends when the outage boundary
+opens:
+
+- the run's start reaching the Service;
+- the outage boundary's last close;
+- the last late meeting, as below.
+
+The engine answers each delivery or backstop in this order, taking the first that holds:
+
+1. A delivery whose run the trigger's own Schedule did not start fires nothing: `other schedule`.
+2. A delivery naming a trigger the start did not declare fires nothing: `not declared`.
+3. A delivered time the declaration does not name fires nothing: `not scheduled`. A trigger by hand
+   delivers such a time, the moment of the trigger in whole seconds (J9).
+4. A delivered occurrence after the present fires nothing, and the engine has not met it: `not
+   due`.
+5. An occurrence at or before the trigger's last firing, or one the engine has already met,
+   answers that occurrence's outcome, and nothing more fires.
+6. An occurrence is **missed** where the outage boundary is open, where it falls before the
+   connected period began, or where the engine meets it more than 60 seconds after it came due
+   (`D43` rule 6). It fires nothing at its meeting.
+7. At the backstop, an occurrence whose Schedule describes as paused fires nothing: `paused`.
+8. Any other occurrence is **on time**. It fires once, after every firing queued before it.
+
+Meeting an occurrence more than 60 seconds late ends the connected period, and a new one begins at
+that meeting. Each occurrence before it that the engine has not met then counts as missed. A host
+asleep is the usual cause: on waking, the engine meets every occurrence of the sleep at once.
+
+An on-time firing begins only once its turn comes. Where the outage boundary is open at its turn,
+the occurrence counts as missed, and no firing begins (ruling 6, item 6 at 1453#7461675490).
+
+**The backstop.** The occurrence timer in `src/scheduling/clock.mjs` wakes L3 10 seconds after each
+occurrence in the connected period. Where its delivery has not come by then, L3 describes the
+trigger's Schedule, and acts on the answer:
+
+- paused: the occurrence is `paused`;
+- absent, holding another spec or action, or matching the declaration: L3 meets the occurrence;
+- no answer, because the call failed to reach the Service: the outage boundary opens, and the
+  occurrence counts as missed.
+
+The Service skips an occurrence under `Skip` while the trigger's previous run is open (J6), as
+during a long firing. The backstop fires it. It also fires the occurrences of a Schedule the owner
+deleted or edited by hand, until the next start restores it.
+
+**Catch-up.** L3 applies each trigger's catch-up policy to its missed occurrences at three moments:
+the start, each close of the outage boundary, and each late meeting. It acts only while the boundary
+is closed:
+
+- `fire` makes one firing, for the newest missed occurrence after the trigger's last firing, and
+  none older than 365 days;
+- `skip` makes none.
+
+At the start, the missed occurrences are each one after the newest arming and the last firing, and
+before the start. They count as none where the trigger's Schedule describes as paused at the start.
+The policy in force is the one the start read, since `catchUp` is not live. Where the policy changed
+while occurrences were missed, the new one therefore governs them, and at most one firing follows.
+An interval is at most 365 days, so the newest missed occurrence always falls within the window.
+
+#### The outage boundary
+
+The engine holds one outage boundary, which is `R-SCHED-132`'s outage:
+
+- It opens at a call of the engine's to the Service that fails to reach it. A call the Service
+  answers, with any answer, reaches it.
+- It closes at the next try that reaches the Service. While it is open, the engine tries at each of
+  the run's intervals, as "Redo on Temporal" says.
+
+The pull, the merge claim, the backstop, a firing at its turn, the catch-up and the settling of a
+pending firing all read that boundary, and nothing else. The firing activity's worker reaches the
+Service on its own connection, and the engine never reads that connection as the boundary. A
+delivery can therefore arrive while the boundary is open, and its occurrence counts as missed.
+
+A firing that began before the boundary opened runs to its end. Its writes go to the forge and to
+the event record, and neither needs the Service. The occurrence is then the trigger's last firing,
+or a pending one, so no later firing repeats its work.
+
+#### A start under `run`
+
+At a start under `run`, at its first try that reaches the Service, L3 takes these steps before the
+`rigger-trigger` worker polls:
+
+1. It arms each declared trigger, as "How a clock trigger fires" says.
+2. The release check terminates each open run of the trigger workflow (step 1 of "The release
+   check").
+3. It reconciles each declared trigger's Schedule:
+   - absent: it creates the Schedule;
+   - holding another spec, action or policy than the declaration's: it updates the Schedule, and
+     leaves any pause and its note as they stand;
+   - paused: it leaves the pause, and the trigger catches up nothing at this start.
+4. It deletes each Schedule whose id begins with `trigger-` and names no declared trigger. It
+   leaves every other Schedule, and any run one starts fires nothing.
+5. It applies each trigger's catch-up policy.
+6. It starts the `rigger-trigger` worker.
+
+The Service may refuse a create or an update. L3 then names the refusal and the trigger, `run`
+hands the failure to the verb, and the backstop alone fires that trigger for the run's life. A start
+that cannot read the event record takes none of these steps, and fires no trigger for that run's
+life (`R-SCHED-133`).
+
+`once` takes none of these steps and starts no `rigger-trigger` worker, so no trigger fires under
+it (`R-SCHED-35`). Its release check still terminates each open trigger run. An occurrence that
+falls while only `once` runs is met by the next start under `run` as one before its start.
+
+#### What the owner does on the Service
+
+Steering on the Service is cancel, terminate and describe (item 8 at 1453#7461675490). The owner may
+still act on a Schedule by hand:
+
+| The owner's act | What Rigger does then, and at the next start under `run` |
+|---|---|
+| pauses the Schedule | The Service starts no run while the pause stands (J11). The backstop finds the Schedule paused, so each occurrence due meanwhile fires nothing, and none fires later (`R-SCHED-161`). Where the pause stands at the next start, that start catches up nothing for the trigger and leaves the pause |
+| unpauses it | The Service starts no run for the paused span (J11). The next occurrence fires as on time |
+| deletes the Schedule | Its open runs carry on (J12). The backstop fires each occurrence as on time, and the next start creates the Schedule again |
+| triggers it by hand | The Service starts a run at the moment of the trigger, in whole seconds (J9). That time is no occurrence, so nothing fires |
+| backfills it | The Service starts a run for each occurrence in the range, at once (J10). Each is one the engine has met, or one before the run's start that the start's catch-up already decided, so nothing fires |
+| edits its spec or action | The Service acts at the edited times (J13), and a delivered time the declaration does not name fires nothing. The backstop fires each declared occurrence. The next start restores the spec, the action and the policies |
+| edits a policy | Nothing changes which occurrences fire. The next start restores the policy |
+| sets pause on failure, after which the Service pauses the Schedule itself | That pause is a pause, as in the first row. A run that timed out paused its Schedule, with a note naming the run (J7). Rigger never sets the policy, and the next start turns it off and leaves the pause |
+| terminates or cancels a trigger run | The run ends, and no firing the engine began ends with it. An occurrence not yet met is met by the backstop |
+
+#### Each case
+
+Every state below is under `run` with a readable record, unless its row says otherwise. "Catch-up"
+means the trigger's catch-up policy, applied as above.
+
+| State | What happens |
+|---|---|
+| a firing still runs when the next occurrence comes due | the later occurrence fires once the earlier settles, by its delivery or, where the Service skipped it, by the backstop |
+| several occurrences come due during one firing | each fires in turn: a card trigger opens one card for each, and a `report` trigger runs `report` once for each (`R-SCHED-160`) |
+| an occurrence comes due while admission is closed | it fires: a card trigger opens its card, and `report` runs (`R-SCHED-33`, `R-SCHED-34`) |
+| `run` stopped, the Service up, a trigger run from before the stop open | the start terminates the run, and catch-up decides the occurrences before the start |
+| `run` stopped, the Service up, no trigger run open | catch-up at the start decides them |
+| `run` up and unable to reach the Service | the boundary is open, so each occurrence counts as missed, and catch-up decides them at the boundary's close |
+| `run` and the Service both down, the host asleep among the causes | each occurrence of the gap counts as missed, whether met at the next start or late at the wake; catch-up decides them once the boundary is closed |
+| exactly one occurrence missed in any of the four rows above | catch-up decides it: `fire` fires it, and `skip` does not |
+| the catch-up policy changed while occurrences were missed | the policy the start read governs them, and at most one firing follows |
+| the missed span longer than 365 days | no firing for an occurrence older than 365 days; catch-up decides the rest |
+| a firing begun before the boundary opened | it runs to its end; no second issue for the occurrence, and `report` does not run again for it |
+| an occurrence delivered after the boundary opened | it counts as missed, and no firing begins until the boundary closes |
+| a start that cannot read the event record | no trigger fires for that run's life; Rigger names the record and why it could not read it (`R-SCHED-133`) |
+| a sign standing, `run` still up | each trigger fires until `run` ends, because a firing is neither a dispatch nor a claim (`R-SCHED-162`); occurrences after `run` ends are met by the next start |
+| the board drained | the trigger fires, since a declared trigger keeps `run` up (`R-SCHED-28`) |
+| only `once` running | nothing fires; the next start under `run` meets the occurrence as one before its start |
+
+**Declaration changes,** read at a start under `run`:
+
+| Change | What happens |
+|---|---|
+| a trigger newly declared | the start arms it and creates its Schedule; it first fires at its first occurrence after that start, and never for one before (`R-SCHED-135`) |
+| its schedule changed | newly declared, so armed again; the start updates the Schedule and terminates any run from before it, and no occurrence of the old schedule fires after that start |
+| its card template or internal job changed | not newly declared; the next firing uses the template or job the start read. A pending firing settles as "How a clock trigger fires" says |
+| its catch-up policy changed | not newly declared; the new policy governs the occurrences missed across the change |
+| renamed | the old name is removed, as below, and the new name is newly declared |
+| removed | the start records its disarming and deletes its Schedule, and it fires nothing after that start. Declared again at a later start, it is newly declared |
+| a Schedule in the Namespace that names no declared trigger | it creates nothing: its runs answer `other schedule` or `not declared`. The start deletes it where its id begins with `trigger-`, and leaves it otherwise |
+| any of the first, second, fifth or sixth rows, with a trigger run from before the stop open | the start terminates that run, so the declaration change governs: nothing fires for the old schedule or a removed name, and a changed template applies |
+
+**How `R-SCHED-5`, `R-SCHED-31`, `R-SCHED-32`, `R-SCHED-33` and `R-SCHED-34` hold on a Schedule.**
+
+- `R-SCHED-5`: a trigger run dispatches nothing, holds no card, and makes no firing of its own. The
+  engine's firing opens the card the trigger declares or runs `report`, and nothing else.
+- `R-SCHED-31`: each on-time occurrence fires, by its delivery or by the backstop, whatever the
+  previous firing's card or run is doing. `Skip` therefore loses no occurrence. A missed occurrence
+  follows `R-SCHED-134`, and one due while the owner's pause stands follows `R-SCHED-161`.
+- `R-SCHED-32`: the engine fires each occurrence once, however many runs or backstops meet it. The
+  event record holds the firing's start and outcome, and a pending firing settles by its mark, as in
+  v0. No run's end, the release check's termination among them, begins a second firing.
+- `R-SCHED-33` and `R-SCHED-34`: admission governs no firing, as in v0.
+
+**What would reverse each choice.** `D43` holds the reversal of each rule above. The module
+`src/scheduling/triggers.mjs` holds the engine's decisions apart from `loop.mjs`, so the
+deterministic tier tests them with injected clocks. What would reverse it: a second caller of those
+decisions outside `run`, such as `plan` showing the next occurrences, which would move them under
+`src/config/` beside the parser.
 
 ### While a clock trigger keeps `run` up
 
@@ -1123,7 +1384,8 @@ never overlaps it.
 
 The timer lives in `src/scheduling/clock.mjs`, with a clock its caller injects, so a test needs no
 sleeps. That one timer wakes L3 both for the poll and for each trigger's next occurrence.
-`loop.mjs` wires it into `run`, and holds no timer of its own. What would reverse it: a third
+`loop.mjs` wires it into `run`, and holds no timer of its own. From #1601's merge, the occurrence
+wake is the backstop, 10 seconds after each occurrence ("Clock triggers on Temporal"). What would reverse it: a third
 timer need unrelated to the clock, which would make the module a scheduling utility.
 
 A clock trigger's firing is no claim, so it never counts as in flight. That holds for an internal
@@ -1245,12 +1507,22 @@ in Done costs nothing. M7-24 on #1009 measures the figure on a fake forge.
 
 L3 arms and fires each clock trigger under `run` alone. The architect's r1 review on #1009 places
 the schedule and the job (S6), the last firing (S7) and the card's creation (S8). Its r2 review
-places the duplicate guard (§2, F3) and arming (§3, F4).
+places the duplicate guard (§2, F3) and arming (§3, F4). From #1601's merge, "Clock triggers on
+Temporal" decides which occurrences fire and when. This subsection keeps how a firing runs, how a
+pending one settles, and the arming both read. A paragraph or row marked #1601's binds from that
+merge.
 
 **Arming.** A start under `run` reads each declared trigger. L3 records `trigger.armed` `{ name,
 interval, anchor }` where the record holds no `trigger.armed` of that name, or where the newest one
 holds another `interval` or `anchor`. Arming acts on nothing outside Rigger, so it is no start. A
 sink that refuses it is the halt, and no trigger fires ("Failure model").
+
+**Disarming, #1601's.** A start under `run` also records `trigger.disarmed` `{ name }` for each
+trigger whose newest arming no disarming follows and that the start does not declare. Arming then
+also takes place where a disarming follows the trigger's newest arming. A trigger removed at one
+start and declared again at a later one is therefore newly declared (`R-SCHED-135`). The event
+record from before #1601 holds no disarming, so a trigger v0 removed and declared again keeps v0's
+answer, set out in the table below.
 
 **Identity.** A trigger is its name, the key it is declared under. A changed schedule re-arms it,
 and nothing else does: not its card template, its author included, nor its internal job, nor its
@@ -1271,9 +1543,12 @@ trigger's catch-up policy decides what follows:
 
 Neither makes one firing per missed occurrence (`R-SCHED-8`). After the start, L3 fires a trigger
 at each wake at which an occurrence after the start is due, carrying the newest such occurrence.
+From #1601's merge, "Clock triggers on Temporal" replaces this paragraph: it says which occurrences
+are missed, and each on-time occurrence fires once (`R-SCHED-134`).
 
 **When a firing runs.** The timer in `src/scheduling/clock.mjs` wakes L3 at each trigger's next
-occurrence. L3 fires it then, whether or not claims are held, because a firing claims no card and
+occurrence. From #1601's merge, the occurrence's delivery or its backstop wakes L3 instead, as
+"Clock triggers on Temporal" says. L3 fires it then, whether or not claims are held, because a firing claims no card and
 takes no slot. Two firings never run at once. Where several are due together, L3 fires them in the
 order of their occurrences, and by trigger name in code-unit order where two occurrences tie. A
 trigger with a pending firing, set out below, fires no other occurrence until that one settles.
@@ -1288,7 +1563,9 @@ crash never leaves two cards for one occurrence:
 2. L3 records the firing's start as `trigger` `{ trigger: 'clock', name, occurrence, after: k }`.
 3. L2 opens the card from the template and adds it to the board in Ready, recording the move under
    the cause `created`. The card's body opens with the mark line, which names the trigger and the
-   occurrence, outside the card's `## Acceptance` section.
+   occurrence, outside the card's `## Acceptance` section. From #1601's merge, where the board's
+   add answers an item a person already placed in a column, L2 leaves the card in that column and
+   records no move, as settling does.
 4. L3 records the outcome as `trigger.outcome` `{ name, occurrence, outcome: 'card', issue }`.
 5. A firing's start with no outcome is **pending**, and L3 settles each pending firing as the next
    paragraph says.
@@ -1321,6 +1598,35 @@ order, whatever the trigger now declares:
    the outcome as `trigger.outcome` `{ name, occurrence, outcome: 'abandoned' }`. The record keeps
    an arming across any later crash, so that exclusion holds at every later start.
 
+**A firing that stays pending, #1601's.** L3 names a card's firing that stays pending at its first
+failure, whether the firing's own write failed or a settling of it did:
+
+- `run` hands the verb that failure. It names the trigger and the occurrence, and the issue where
+  one was opened. Each later failed settling hands the verb its failure in the same way.
+- L3 records `trigger.unsettled` `{ name, occurrence, issue }` once for each pending firing in each
+  run, at that first failure. `issue` is absent where no issue was opened.
+
+The bound is therefore the firing's first failure, and L3 settles the firing again at each trigger
+of any kind until the board takes it. The event is once per run so that a board refusing writes for
+hours adds one line, not one per poll. What would reverse it: the record showing pending firings
+the owner learned of only from the verb's output.
+
+**Where the recovery lives.** The recovery of a card's firing is the engine's, in `loop.mjs`'s
+`run`, with L2's scan and placing in `src/workflow/transitions.mjs`. No workflow and no activity
+holds it, so a trigger run's end loses none of it. It runs only while the outage boundary is
+closed, since it reads the board (`R-SCHED-132`). From #1601's merge, each case of an issue the
+board did not take goes as follows:
+
+| What happened | What Rigger does |
+|---|---|
+| the issue opened, its board add refused once, the board then taking writes | the firing stays pending; the next trigger's settling finds the issue by its mark and places it in Ready. One issue |
+| the issue opened, its board add refused at every try | the firing stays pending, named at its first failure as above, with the issue's number. One issue, retried at each trigger |
+| the issue's opening refused at every try | the firing stays pending, named at its first failure as above, with the trigger and the occurrence. Each settling finds no issue and opens it again, as step 3 of the settling allows. No issue until one opens |
+| the issue opened, its board add refused, then Rigger restarted before the board takes writes | the start finds the firing pending in the record, and a settling after the board takes writes places the issue in Ready. One issue |
+| the issue opened, and the sink refused its outcome | the firing stays pending; the next trigger's settling finds the issue by its mark, places it where it is in no column, and records the outcome. One issue |
+| the issue opened, and a person placed it before Rigger's board add | L2 leaves it in the person's column, as step 3 above says, and L3 records the outcome. One issue |
+| Rigger killed, or the opening's answer lost, after the issue opened and before Rigger recorded it | the firing stays pending; the next start's settling finds the issue by its mark and places it in Ready. One issue (`R-SCHED-32`) |
+
 A pending firing whose work is `report` is settled as abandoned, whatever the trigger now declares,
 and the job does not run again. The next occurrence's report shows every event the lost one would
 have shown, so a late one adds nothing. Its start carries no `k`, so no card is opened for it even
@@ -1338,6 +1644,11 @@ Where L5's `report` throws, as on a line of the stream that does not parse, L3 r
 as `trigger.outcome` `{ name, occurrence, outcome: 'failed' }`. It hands the verb the failure in
 place of the report, as one hand-over. The firing is settled, so the job does not run again for
 that occurrence, and the trigger's next occurrence fires as any other.
+
+**A firing while `run` is ending, #1601's.** A firing goes on until `run` ends, a sign standing or a
+hold's closer unsaved among the states that end it. A firing is neither a dispatch nor a claim, so
+neither refusal holds it back (`R-SCHED-162`). Before #1601's merge, no trigger fires once either
+state stands. A `stop` ends the run at once, and the next start meets the occurrences after it.
 
 **Admission.** A firing is no pull, so admission does not govern it. Under a closed admission, a
 trigger whose work is a card still creates its card, and no pull claims that card until admission
@@ -1358,7 +1669,7 @@ its row says otherwise.
 | no `trigger.armed` of the trigger's name in the record | L3 records `trigger.armed`; no occurrence at or before it is ever due |
 | its schedule differs from its newest arming's | re-armed, as in the row above |
 | its schedule changed back to one an earlier arming holds | re-armed, because the newest arming holds another schedule (`R-SCHED-37`; M7-U7 Q31 (a) on #1009) |
-| removed, then declared again under its name and its newest arming's schedule | not re-armed, so a missed occurrence may fire once under its catch-up policy |
+| removed, then declared again under its name and its newest arming's schedule | not re-armed, so a missed occurrence may fire once under its catch-up policy. From #1601's merge, re-armed where a start between recorded its disarming |
 | its card template, its author included, internal job or catch-up policy changed, and its schedule did not | not re-armed |
 | a card-shaped occurrence comes due, admission open | steps 1 to 4; the card enters Ready |
 | a card-shaped occurrence comes due, admission closed | steps 1 to 4; the card enters Ready, and no pull claims it until admission reopens |
@@ -1370,7 +1681,7 @@ its row says otherwise.
 | a card's firing pending, its trigger unchanged | step 1's scan; a card found is placed as step 2 says; none found: L2 opens the card |
 | a card's firing pending, its trigger no longer declared under its name, as after its removal, its renaming or the clock declaration's removal | step 1's scan; a card found is placed as step 2 says; none found: the outcome is abandoned |
 | a card's firing pending, its schedule changed, or changed back, so that a `trigger.armed` of its name follows the pending start, at this or any earlier start | step 1's scan; a card found is placed as step 2 says; none found: the outcome is abandoned |
-| a card's firing pending, its trigger removed and declared again under its name and its newest arming's schedule | as with the trigger unchanged, because no arming follows the pending start |
+| a card's firing pending, its trigger removed and declared again under its name and its newest arming's schedule | as with the trigger unchanged, because no arming follows the pending start. From #1601's merge, where a start between recorded its disarming, an arming follows it, so a card not found is abandoned |
 | a card's firing pending, its trigger now declaring `job: 'report'` at an unchanged schedule | step 1's scan; a card found, as when the crash followed its opening, is placed as step 2 says; none found: the outcome is abandoned, because no template remains to open it from |
 | a card's firing pending, its card template changed, title, labels or acceptance, at an unchanged schedule | step 1's scan; a card found is placed as step 2 says, as it was opened; none found: L2 opens the card from the template the start reads now |
 | a card's firing pending, its template's author changed at an unchanged schedule | as for a changed template: a card not found is opened with the author the start reads now |
@@ -3421,7 +3732,11 @@ schedule next waits for the Service. `once` claims nothing where it cannot reach
 and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs on until
 the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker loses the
 Service"). The Service times it out once it returns, if the timeout has passed (#1599, #1602).
-#1638 settles what an outage does to a clock trigger.
+
+A clock trigger reads the same boundary, from #1601's merge. While it is open, no firing begins, and
+each occurrence that comes due or is delivered counts as missed. At the try that closes it, the
+engine applies each trigger's catch-up policy to them. A firing that began before the boundary
+opened runs to its end ("Clock triggers on Temporal", "The outage boundary").
 
 ## Telemetry
 
