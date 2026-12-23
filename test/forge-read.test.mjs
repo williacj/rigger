@@ -1276,7 +1276,11 @@ const REPOSITORY_READS = {
   readEventPolicyList: { call: (reads) => reads.readEventPolicyList(), names: 'the Actions event policies' },
   readEventPolicy: { call: (reads) => reads.readEventPolicy(12504), names: 'the Actions event policy 12504' },
   readRulesets: { call: (reads) => reads.readRulesets(), names: 'the rulesets' },
+  readRulesetList: { call: (reads) => reads.readRulesetList(), names: 'the rulesets' },
+  readRuleset: { call: (reads) => reads.readRuleset(1), names: 'the ruleset 1' },
   readBranchRules: { call: (reads) => reads.readBranchRules('main'), names: 'the rules for branch main' },
+  readRulesetRules: { call: (reads) => reads.readRulesetRules('main'), names: 'the ruleset rules for branch main' },
+  readProtection: { call: (reads) => reads.readProtection('main'), names: 'the classic protection of branch main' },
 };
 
 test('the table of repository reads names every read the repository side offers', () => {
@@ -1299,7 +1303,8 @@ test('a repository read that gh answers without the repository, issue or pull re
   // gh exits 1 where GitHub resolves nothing, so this is the answer read defensively: data that
   // does not hold what was asked is never read as an empty answer.
   for (const [name, { call, names }] of Object.entries(REPOSITORY_READS)) {
-    if (name === 'readDiff') continue;
+    // Protection answered `{}` holds no required check, which is an answer, not data lacking what was asked.
+    if (name === 'readDiff' || name === 'readProtection') continue;
     const send = (command, args) => ({ status: 0, stdout: JSON.stringify(args[1] === 'graphql' ? { data: { repository: null } } : {}), stderr: '' });
     await assert.rejects(call(repositoryReads(BOARD, { send })), (error) => error.message.includes(names) || assert.fail(error.message), name);
   }
@@ -1923,15 +1928,20 @@ test('every way each of the four reads ends without an answer, or answers null, 
 const environmentAnswer = { can_admins_bypass: false, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
 const environmentPath = 'repos/williacj/rigger/environments/release%2Fgate';
 
-test('readEnvironment answers the bypass setting and every custom deployment branch policy across pages', async () => {
-  const policies = Array.from({ length: 100 }, (_, index) => ({ name: `branch-${index}`, type: 'branch' }));
+// Each listed policy is shaped as GitHub's REST page "List deployment branch policies" documents
+// one: `id`, `node_id`, `name` and `type`. The break: a policy's id dropped, so setup-gate cannot
+// remove it (#1794).
+test('readEnvironment answers the bypass setting and every custom deployment branch policy across pages, each with its id, name and type', async () => {
+  const listed = (id, name, type) => ({ id, node_id: `MDE2OkdhdGVCcmFuY2hQb2xpY3k${id}`, name, type });
+  const policies = Array.from({ length: 100 }, (_, index) => listed(361400 + index, `branch-${index}`, 'branch'));
   const send = repositoryForge({
     [environmentPath]: JSON.stringify(environmentAnswer),
     [`${environmentPath}/deployment-branch-policies?per_page=100&page=1`]: JSON.stringify({ total_count: 101, branch_policies: policies }),
-    [`${environmentPath}/deployment-branch-policies?per_page=100&page=2`]: JSON.stringify({ total_count: 101, branch_policies: [{ name: 'extra', type: 'tag' }] }),
+    [`${environmentPath}/deployment-branch-policies?per_page=100&page=2`]: JSON.stringify({ total_count: 101, branch_policies: [listed(9, 'extra', 'tag')] }),
   });
   const held = await repositoryReads(BOARD, { send }).readEnvironment('release/gate');
-  assert.deepEqual(held, { canAdminsBypass: false, deploymentBranchPolicy: { protectedBranches: false, customBranchPolicies: true }, policies: [...policies, { name: 'extra', type: 'tag' }] });
+  const expected = [...Array.from({ length: 100 }, (_, index) => ({ id: 361400 + index, name: `branch-${index}`, type: 'branch' })), { id: 9, name: 'extra', type: 'tag' }];
+  assert.deepEqual(held, { canAdminsBypass: false, deploymentBranchPolicy: { protectedBranches: false, customBranchPolicies: true }, policies: expected });
   assert.equal(send.sent.length, 3);
 });
 
@@ -1978,10 +1988,10 @@ for (const [read, call] of [
 
 test('the environment reads cross the real fake gh executable and leave its write record empty', async () => {
   const fake = installFakeGh(temporaryDirectory('rigger-environment-gh-'), BOARD);
-  seedRepository(fake, { environments: { 'release/gate': { ...environmentAnswer, branch_policies: [{ name: 'trunk', type: 'branch' }], variables: { 'APP/ID': '12345' }, secrets: ['APP/KEY'] } } });
+  seedRepository(fake, { environments: { 'release/gate': { ...environmentAnswer, branch_policies: [{ id: 31, name: 'trunk', type: 'branch' }], variables: { 'APP/ID': '12345' }, secrets: ['APP/KEY'] } } });
   const send = (command, args) => spawnSync(fake.gh, args, { encoding: 'utf8', env: gitEnvironment() });
   const reads = repositoryReads(BOARD, { send });
-  assert.deepEqual((await reads.readEnvironment('release/gate')).policies, [{ name: 'trunk', type: 'branch' }]);
+  assert.deepEqual((await reads.readEnvironment('release/gate')).policies, [{ id: 31, name: 'trunk', type: 'branch' }]);
   assert.equal(await reads.readEnvironmentVariable('release/gate', 'APP/ID'), '12345');
   assert.equal(await reads.readEnvironmentSecret('release/gate', 'APP/KEY'), true);
   assert.deepEqual((await fake.model()).writes(), []);
