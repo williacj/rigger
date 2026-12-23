@@ -541,38 +541,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4812,
-"sha256": "d6fbe39ca1a06b7359d6f913f3bba4fbd6d935447b21cb68e991aa6bfa28394e"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746596
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "51cac6c83fa685743f01851d99aecda1a14b0c0321e284257480754289174e6e"
-},
-"command": {
-"bytes": 303,
-"sha256": "d63e03bdd0b91df47bb8936474aff63674a335277b8533263c1a3b4c20c1183f"
-},
 "count": 1,
-"tests": {
-"bytes": 618,
-"sha256": "9fcf94587d72056ac5120f7bda98f8116306dd0d6795213822ccad67850b1964"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "b96ee757ae2e932c124b3a6fd7a6b544cc74fd9532dafa7e9bde78363f93ee47"
+}
 },
 "anchor": {
 "text": "if (existsSync(pin)) return pinnedConfig(target, pin, options);",
@@ -646,38 +619,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4810,
-"sha256": "56a12cd0f0fcaa12c5e4791d8bd5d9aee66c8cd39123386d9c612daade136b90"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746598
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "e20ece976f79f874ef2d50c56755317250414f181b9390470e6da3f0861acdea"
-},
-"command": {
-"bytes": 303,
-"sha256": "d63e03bdd0b91df47bb8936474aff63674a335277b8533263c1a3b4c20c1183f"
-},
 "count": 1,
-"tests": {
-"bytes": 618,
-"sha256": "419320c008ba0b69fb38b1c8ba0baa18c77e9667700b261365efd37107acbe44"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "3f52a06584f1956cef1753e20c08777f9557f8d83e411d1c8c7b15d3d54e5293"
+}
 }
 }
 
@@ -699,38 +645,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5123,
-"sha256": "ea8388cad1b96a55baaf04ab6e59964d685fbcfd6ea9ff4703189d594c3d7a70"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746600
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "ef0a4c31740ce16dc53fc20ecf10be971e47b8110e6dcb107874c52d847987b1"
-},
-"command": {
-"bytes": 269,
-"sha256": "5c05050267bb70ac9469e765554092cbaf9ec37847950ccfeb137e396fded0dd"
-},
 "count": 1,
-"tests": {
-"bytes": 639,
-"sha256": "525704d23daefadfd0f487636a4fc6498eae7d147d15889afc442c904aa7871f"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "56e3692a260bcf31fd45d4b17346e4d6d275166049210258f8485cc19657d572"
+}
 },
 "anchor": {
 "text": "git(['--no-lazy-fetch', ...args])",
@@ -804,38 +723,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5127,
-"sha256": "52e1e23ec76b9c8ecbdd410e699b669cb54b44e3ccf91f7df7a296282922519f"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746602
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "0fbdd874fad486eebbb510cd5043a962c5dd3554f682a1b0389b8caca8290f05"
-},
-"command": {
-"bytes": 269,
-"sha256": "5c05050267bb70ac9469e765554092cbaf9ec37847950ccfeb137e396fded0dd"
-},
 "count": 1,
-"tests": {
-"bytes": 639,
-"sha256": "2a0abe7ec8e07be33717aa8e8f40cd135cd42dc17e519cb3b51ea5572d97853a"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "4e70c9ef6958df4344c96d22a2e760d835aaba3d4f7fd2941f582e03e41a3a01"
+}
 }
 }
 
@@ -857,38 +749,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4793,
-"sha256": "7a65036c3c4be915b790a890b8bc073f8f5a5694c8df92499068b1f7340c803a"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746605
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "a6afa6f43e166f6998494f0a8dfcd44aafbea56cabba70c658fc2dfe6b7e3b78"
-},
-"command": {
-"bytes": 293,
-"sha256": "1a5aca91532d016253592e2c4ed0336ee28b5748296fe42710b278fe55fff1d8"
-},
 "count": 1,
-"tests": {
-"bytes": 612,
-"sha256": "b8fdc5e4d68daf22f171da9bfc7475f13aa84478241c199bed951581500c3d09"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "89f04ff93a8c5391741fe6daf7904be9016e672e9604242aa683f2bb0aa99a4a"
+}
 },
 "anchor": {
 "text": "if (kind.stdout.trim() !== 'commit') return",
@@ -962,38 +827,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4798,
-"sha256": "ef5f5dc8727c9f2edea9392e546a92f03e9977dddcf3ce28539934df4ffb4bcc"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746609
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "72ea0f36aa0193d2fc8eebd6abe26f34f791ce20a71ca3c5b57fd76c6e542932"
-},
-"command": {
-"bytes": 293,
-"sha256": "1a5aca91532d016253592e2c4ed0336ee28b5748296fe42710b278fe55fff1d8"
-},
 "count": 1,
-"tests": {
-"bytes": 611,
-"sha256": "7297b0379e02cbda3dfa1666a03b6e7dbc345f74415dd3f93136fcb56d0cb30e"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "c6f4dadeb378a4a24e744ef68ae3b8a45961e0c51b511ad7770d5cd761f6001e"
+}
 }
 }
 
@@ -1015,38 +853,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7285,
-"sha256": "592b98668b09a1a0e7929b5195dc5ed6c429910f940d39de1ffe2925214fd998"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797750542
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "e47d26c92cae8bcb0d8bb4c9aabaf0c534a5094075cda45894e78e80653eebe3"
-},
-"command": {
-"bytes": 284,
-"sha256": "1dce181b52ae9e19666b21944592c12b9565c93819b6314ff3e3c773f26d5fb3"
-},
 "count": 2,
-"tests": {
-"bytes": 1223,
-"sha256": "04b26e4685cdce9c261a03d9e5a55e10d1d7e351fbe001a66ee374ec9f0c3298"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "285752a7975af6ab188dddcd2c850e936c3b7354f72834d6244ac0f5d47d1071"
+}
 },
 "anchor": {
 "text": "held.set(kept, await consumerConfig(directory));",
@@ -1120,38 +931,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7283,
-"sha256": "c61e9620f10a71cec8f5e2003193ffdf7b08316e0bceaa4c4c63e31fbee576d4"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797750545
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "c0a3666708da33dbb80fbda71d2e398d20edaaf96b11ae9ca451a94243a0538a"
-},
-"command": {
-"bytes": 284,
-"sha256": "1dce181b52ae9e19666b21944592c12b9565c93819b6314ff3e3c773f26d5fb3"
-},
 "count": 2,
-"tests": {
-"bytes": 1223,
-"sha256": "634eda05808721ab47e3eb7269473d2ff2c04fc974138c4cecd505aef0cc18ef"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "038263141f146803f4e239f76c6903f20f58468bd4451b77fbf5c1d7cd6e8306"
+}
 }
 }
 
@@ -1173,38 +957,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4735,
-"sha256": "6378319c9e07556d0e344c606bb39577cf3ee5753d98471eb5a9ce24f43b13f3"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746617
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "726d31e11fbcf03e399e0e47275bb15cd8a7c07f812b96941de1485b3b98228b"
-},
-"command": {
-"bytes": 277,
-"sha256": "b5aa7105de5152892fad3b32d470dead3f72d4b049c693e94e71691762eb36ce"
-},
 "count": 1,
-"tests": {
-"bytes": 588,
-"sha256": "509f589b86f629f1d2cc5ce16eb1593ccc2d80e9493ab16477e44da29dd4b22b"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "2c85cb1965e72c11303b48b66b303f66ee81687c9311e3bd48dc8193d4107d0a"
+}
 },
 "anchor": {
 "text": "if (refusals.length > 0) return { problem: `\\`${CONFIG}\\` at",
@@ -1278,38 +1035,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4735,
-"sha256": "939fa314adef020891c74cc72688c37f6e81974d89ed9436b562faa4fc087d51"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746619
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "28b8a8b1e2cf1c4e9029b86c06ca6dda3c318125a4d6441aacac551680754c10"
-},
-"command": {
-"bytes": 277,
-"sha256": "b5aa7105de5152892fad3b32d470dead3f72d4b049c693e94e71691762eb36ce"
-},
 "count": 1,
-"tests": {
-"bytes": 588,
-"sha256": "07fbdb61d5e9c1f18a6760f6c28271b07e14212074d025ab0f43f66a634b7e24"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "495f2aed1d6232761b42cfd3f89232fdb0561a8b7e694ec19717db2ef6dd32d3"
+}
 }
 }
 
@@ -1341,38 +1071,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5134,
-"sha256": "d1af1a91f8a60ccab93456fabfac502b20c932e9dccddbf4e087511ca05880b4"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746635
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "b7a5078fab9e3c5ba007de980a8400a13570c94cafa64feb47c6e3cebd5d1dab"
-},
-"command": {
-"bytes": 321,
-"sha256": "899955858346c1a08822aabdfb02c8d4d283aec558ed8b481dc77b7e1fd59658"
-},
 "count": 1,
-"tests": {
-"bytes": 746,
-"sha256": "34166f2830a3770fbbc1d0f54227b1fffcd3ea3fa22f3d934fa90b9eb88bad71"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "b82517b617a6e5a7b54337fe2b7717d51f41f6431e293e96b169b46eb86485c5"
+}
 },
 "anchor": {
 "text": "return { config: loaded.config, at, commit: branch.head };",
@@ -1446,38 +1149,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5134,
-"sha256": "e7e020806043d6782aa061080c21fcec1ce87d53a5a4508d8ed3a4337152f0b3"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746638
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "589b46fda058e93e674d866df99e87f9aaf240de02933f00b94afe3a9698093f"
-},
-"command": {
-"bytes": 321,
-"sha256": "899955858346c1a08822aabdfb02c8d4d283aec558ed8b481dc77b7e1fd59658"
-},
 "count": 1,
-"tests": {
-"bytes": 746,
-"sha256": "73c2fceab59381fae6182fc6049b3f93a7fd6aee33e15cc6d7cead2f32fe7f7f"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "3f28bfdc56b2211f726ea11ef283cdf846ba730aa902a65842e16069631d13d9"
+}
 }
 }
 
@@ -1499,38 +1175,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4800,
-"sha256": "50ccc0a4e2765d9ffe5b01b5d760c6cb558e62c3fe4b1e60f9ef78db5cbdc21d"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746640
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "2b44e6d81930da87918e208e46addbc27165b9dcc16f1b20e9f228eebc0e3c7b"
-},
-"command": {
-"bytes": 293,
-"sha256": "1a5aca91532d016253592e2c4ed0336ee28b5748296fe42710b278fe55fff1d8"
-},
 "count": 1,
-"tests": {
-"bytes": 612,
-"sha256": "c039641267786a7845f2cc719e9f2747037388906ad1f147190fe8d98fa19c98"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "93a53aeb02e6f9bc31c44410dd56b637049648d5147dc89787453905d9c5966b"
+}
 },
 "anchor": {
 "text": "if (listed.stdout === '') return",
@@ -1604,38 +1253,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4794,
-"sha256": "856f0a604551074156a43218623f79059f204cd847cd42db0b59852c9926157c"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746645
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "a78f31479b7235a28582fbbbd0070358bf7d484596a9cabb516e7cf14a2950da"
-},
-"command": {
-"bytes": 293,
-"sha256": "1a5aca91532d016253592e2c4ed0336ee28b5748296fe42710b278fe55fff1d8"
-},
 "count": 1,
-"tests": {
-"bytes": 610,
-"sha256": "97fe1a999c560d7fdda3773ee2d0956af4943da09ebb05318b20228512b30533"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "fd8a3fd4ba33b8ac7f158800b393d4a5abd1bc40d430b701d522b4c3839d46be"
+}
 }
 }
 
@@ -1657,38 +1279,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/init.mjs" "--anchor
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4582,
-"sha256": "e3d132f338205cf1b91b34f7872213edce2cdc70071fe9b3602f1d3276a7ed0b"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746648
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "625874536800f2c1b56e4ece5cf1a18b66193b9b0cbfcdf0f965d9b358f28940"
-},
-"command": {
-"bytes": 280,
-"sha256": "4b84d41e9500a2df8fcf896a33fb5e6a3a0c52232eecbaddd7b36a59f2852a44"
-},
 "count": 1,
-"tests": {
-"bytes": 526,
-"sha256": "a598ff8bb9fbb042bf97aadc9fb1b5b6c3ebad43708d49575ccbe94a25461245"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "38063c954fd83f63a1d3209d2863c12647094aa0965ff6e8502c69d6525154f5"
+}
 },
 "anchor": {
 "text": "    { path: CONFIG, content: fill(starter, { repo, project }) },",
@@ -1762,38 +1357,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/init.mjs" "--anchor
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4581,
-"sha256": "b15d918180e7b21e9537ef76c59b89164cd476330cc885e0073a8240c3dbb1d1"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797746650
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "12ba6ac916349654cc2b52af752b0eda0fa1337baa9da9b19498d68a83f55a52"
-},
-"command": {
-"bytes": 280,
-"sha256": "4b84d41e9500a2df8fcf896a33fb5e6a3a0c52232eecbaddd7b36a59f2852a44"
-},
 "count": 1,
-"tests": {
-"bytes": 526,
-"sha256": "e7f8faf10a4f2d633f9abcc5a5e29b854a4ff8db1744b60000f46cd627fc349f"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "74629a3d8ae1c7878bd0ea1e92beb5aa7266770698a2df61ec2a801d26280298"
+}
 }
 }
 
@@ -1815,38 +1383,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/plan.mjs" "--anchor
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4970,
-"sha256": "8fb34c73039f25c4b3b6a5120073471cdcf1fdee58787d899a390c418a18fec4"
-},
-"stderr": {
-"bytes": 285,
-"sha256": "8c645bcea3c067884008fbd04670b71a3e0cb6c7c0860cfd85f1d0ca28ebbcac"
-},
-"process": {
-"group": <pid>,
-"started": 1797746652
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "d31387999c25562259e9e8cd51538c036328677f642f4922656c11ff0523ca61"
-},
-"command": {
-"bytes": 317,
-"sha256": "1b0392961dc36c4c98b8aa767b60d22cb136fec49d9e53ccb20d5b07932bc059"
-},
 "count": 1,
-"tests": {
-"bytes": 646,
-"sha256": "8b2f90b1bfbc96e46ec950b77d465c27cde29634b2d647e2bdf840676c4246fc"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "3d3d50f953e61745ef2b3ab88cc77d972d0f8f06114863a9056618e6851c06eb"
+}
 },
 "anchor": {
 "text": "consumerConfig(named, { ask, emitter: sink.emitter({ layer: 'L0' }) })",
@@ -1920,38 +1461,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/plan.mjs" "--anchor
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4969,
-"sha256": "ff52de4405a26f22cc995429c75f705be9a70e0c95c74203e34d1954ea029254"
-},
-"stderr": {
-"bytes": 285,
-"sha256": "bb8cb9f3d69a3de593732bd734e79f7af4a5a506006b19350c3cc01bfa873717"
-},
-"process": {
-"group": <pid>,
-"started": 1797746661
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "6f65d243c4f53169aba0b54c086f3e9b5dcc8062c597850a4f307d514ca3a2d6"
-},
-"command": {
-"bytes": 317,
-"sha256": "1b0392961dc36c4c98b8aa767b60d22cb136fec49d9e53ccb20d5b07932bc059"
-},
 "count": 1,
-"tests": {
-"bytes": 643,
-"sha256": "8f98498c4a729fc52d402508367ab08488295bad9f03d5abb0a91867b098d7ad"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "34de4a60379f33aff8ca432b752308f580e7ac24f003394bd0b7b80c294d2ee5"
+}
 }
 }
 
@@ -1973,38 +1487,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 15824,
-"sha256": "4ec8758bf7debe19609e630d10e25e04bd81c2cfb02f7cd232c24bf88c98dcbb"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "889eacd568985f0fb9db7484fc24ca406334de251cb34d1d4278c127bcfd9100"
-},
-"process": {
-"group": <pid>,
-"started": 1797746667
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 233,
-"sha256": "7100ab020dad91bd65188055c8d752d32b7c7912fe6ac37fe90e4040abe72bf7"
-},
-"command": {
-"bytes": 333,
-"sha256": "3de0fed3e3c3c21594ad79151a80212efd067cb854cfc9a00f661d7a8c0e3a2c"
-},
 "count": 5,
-"tests": {
-"bytes": 3447,
-"sha256": "5dec7547755516dc3beb5b1a064239cf4881fb7955bee95c960bb4cafc4d5e87"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 683,
+"sha256": "902c0f434af555caf9a7a2b0e3a4467ffdd345ddb835381febb2cc21a8283ad1"
+}
 },
 "anchor": {
 "text": "pin = await reads.readFileAt(branch.head, PIN);",
@@ -2123,38 +1610,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 15824,
-"sha256": "f9a79ffe714e2b519edaaca54465a39721688537f45de16fa0f8555bfcd0d52d"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "c20966b6f104346db613a75fa00897331b2c4e24f6e33974772443742fccafc3"
-},
-"process": {
-"group": <pid>,
-"started": 1797746709
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 233,
-"sha256": "ebe553621ab734d9587006551e356ba3cbf86ced1aca9993e7df5f36e06011d7"
-},
-"command": {
-"bytes": 333,
-"sha256": "3de0fed3e3c3c21594ad79151a80212efd067cb854cfc9a00f661d7a8c0e3a2c"
-},
 "count": 5,
-"tests": {
-"bytes": 3447,
-"sha256": "5b7e351971e53881968c8b35247352dad8b7d3fe0edcbc698ac566c6552b9e32"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 683,
+"sha256": "c55c7a14e92f8b0483b69ee86b2181cc81dff6040dbaef698dd8c680f8bfdde7"
+}
 }
 }
 
@@ -2176,38 +1636,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 18489,
-"sha256": "d3c58b72f269e468dc1d8c194e2178d69bc81fb7f7600c08d7606f769475c1c0"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "1b4d1cbd6757f292eba8432d3f56a8feed5c75b24cc37e9f639c958542fef247"
-},
-"process": {
-"group": <pid>,
-"started": 1797746740
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 233,
-"sha256": "e5598f4995608b7b76b610c9a6e8c46f2688ae1ac9be9194084e8ae5e153208b"
-},
-"command": {
-"bytes": 282,
-"sha256": "d168942d6676e876d7a973200d99e9c9c8015076aca4e66f83edc6310fb119f9"
-},
 "count": 6,
-"tests": {
-"bytes": 4012,
-"sha256": "5fb9eddba910dfc7258d9e6310f06957aee0aa3eb540c1ccaa27cf4a0a0476b8"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 683,
+"sha256": "0f65850c4eeef6fd7d2c8b3acb0896006a0e62f7bd6139290be2019207ff6344"
+}
 },
 "anchor": {
 "text": "const { url, copy } = await configUrl(resolve(configPath));",
@@ -2341,38 +1774,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 18494,
-"sha256": "9d382407cd59113b662bf8974628b9112fe73797625b766909043b477994a0e6"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "4c74442705f770ec3405a7e19551d248fe9b53597c31146506f2ee7ca48d8fc4"
-},
-"process": {
-"group": <pid>,
-"started": 1797746753
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 233,
-"sha256": "813e992b1f5b672dd83ab8ca5c649f3c161f3dfd12a326ed2be71282d323d124"
-},
-"command": {
-"bytes": 282,
-"sha256": "d168942d6676e876d7a973200d99e9c9c8015076aca4e66f83edc6310fb119f9"
-},
 "count": 6,
-"tests": {
-"bytes": 4014,
-"sha256": "be0e4739b0133aa8e2383021a330cbb441b06fe56d3cd61a0bc7c04af5b1abd7"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 683,
+"sha256": "7a4bc7e541805d44196333c940e4660b8b03233219c62d3ae1f4d894fccc1971"
+}
 }
 }
 
@@ -2394,38 +1800,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5291,
-"sha256": "cd12e46c69c0d45581d2ca66d1b306df340e54120099f48612705047b24972d1"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "0e6c31199473af4eaf2485ddfb42e59a7c72f9c3f0fa9627307fd52635b143e8"
-},
-"process": {
-"group": <pid>,
-"started": 1797746763
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "87d5f32a0c25c5067dd61310f819825e42b1a6b0183d8e0faeb1454388bf1a4a"
-},
-"command": {
-"bytes": 331,
-"sha256": "9302c4604ef2b2f7d25fc273233a0387a412b8618719d641f53984e8b56a2ab2"
-},
 "count": 1,
-"tests": {
-"bytes": 661,
-"sha256": "01ac4d020329649eab20472db327ca4460be32585826834ff99082407eb754b1"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "c7ba584bf08b0f7cde857c6bbe2923f3371c9a4d2ecc07cac96b2f69b8bb8b2d"
+}
 },
 "anchor": {
 "text": "git(['--no-lazy-fetch', ...args])",
@@ -2499,38 +1878,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5293,
-"sha256": "30a42a620d95a5c910a8459f21988433c795570bae8fd8be49bb4e95ee7ac293"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "015577ea297019071f7f2ce67e0e2038b993c98d3f18736217baad7a16ed6db1"
-},
-"process": {
-"group": <pid>,
-"started": 1797746770
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "add3313c48b74d9e0704433d4a1cfd713a2634c0f4a5fd5f324555a3d44eda6e"
-},
-"command": {
-"bytes": 331,
-"sha256": "9302c4604ef2b2f7d25fc273233a0387a412b8618719d641f53984e8b56a2ab2"
-},
 "count": 1,
-"tests": {
-"bytes": 661,
-"sha256": "0da7a9954d0258c578bcadaabe951f94ab6804e85c10ed64c3ae0490bbd685b6"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "452c6b760d7b7fae26633a4efd76f7a13a56c95694ae512defa69d9966e8a5c8"
+}
 }
 }
 
@@ -2790,38 +2142,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7671,
-"sha256": "b4658233c23ba89aef0b02027af1da6d3fc420b6279252c069b21b4a9a6ffa8e"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797837588
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "33165d2b81c56b9bc3cd1a96026a9d7eab81e3eddedc44976897559e36248d02"
-},
-"command": {
-"bytes": 267,
-"sha256": "e4ff6674afda656519c310756be3528e76034cb0d89f185c0f28a81649c4b0d2"
-},
 "count": 2,
-"tests": {
-"bytes": 1378,
-"sha256": "20da7135f9e08d48d803491a1f9a4b79e31738dd219f0c65efa159138f618deb"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "83363197c1c018a4f483ce2d07c7118fea5d4e2bf23de3c470df4fab6e3c55f6"
+}
 },
 "anchor": {
 "text": "git(['--no-replace-objects', '--no-lazy-fetch', ...args])",
@@ -2910,38 +2235,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7671,
-"sha256": "a09480731884b8c7173fcbdd506b7b92d7cf12dffa97da73486f3fc31f301c85"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797837591
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "50d1e7f9122b7fb8f8494a0b4111ce19b1bbe4c8bf335f5ca2ec08461686560b"
-},
-"command": {
-"bytes": 267,
-"sha256": "e4ff6674afda656519c310756be3528e76034cb0d89f185c0f28a81649c4b0d2"
-},
 "count": 2,
-"tests": {
-"bytes": 1377,
-"sha256": "4f723c518203318e3b02a6706885773047beb6e9b4a60f566bd7a478bb881325"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "e4cdd60d14f7410526d67a1eec025a699892e8cf8e01dcb522b843d70266fb31"
+}
 }
 }
 
@@ -2963,38 +2261,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 11281,
-"sha256": "d8ea023ccda50030f967937c0972d586c45a0be949bcb958ea61641ab5d6d1e5"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "36bdf1cabc199995cf345bbdd8ce83be5388b6977f7078487e17cc8fb3ddd56c"
-},
-"process": {
-"group": <pid>,
-"started": 1797837593
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 233,
-"sha256": "efd918c722fb3944ec7e16fc4ee221c2e9773d2e2f355afdd521eff14e28ea6b"
-},
-"command": {
-"bytes": 288,
-"sha256": "861aae46915091482a04484dd65e3cd9e2ab49f5f315b25640ed4b1e042839dd"
-},
 "count": 3,
-"tests": {
-"bytes": 2398,
-"sha256": "861f8ca0ec25504a1c17cc0f711edad446fb2cd37e37c6a02638ddf654f187ca"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 683,
+"sha256": "1ffa12c7fbd4ccb404a6a2725f07518e5001952cbe1daca7506ed7c3d549b4fa"
+}
 },
 "anchor": {
 "text": "git(['--no-replace-objects', '--no-lazy-fetch', ...args])",
@@ -3098,38 +2369,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 11281,
-"sha256": "efb0a4826ad80b112549df044bed3c1c53ce2f45e6a38fb1b5aebbb302dc43c9"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "9daa3cfb6b735f9a6ac6d8192316616f3d3dc5640f23d8ff0bcd9bc23926453b"
-},
-"process": {
-"group": <pid>,
-"started": 1797837608
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 233,
-"sha256": "72421a23fe2e2f50ad3190f5642101eba738d83b00e045ba34be4fb461b7eb74"
-},
-"command": {
-"bytes": 288,
-"sha256": "861aae46915091482a04484dd65e3cd9e2ab49f5f315b25640ed4b1e042839dd"
-},
 "count": 3,
-"tests": {
-"bytes": 2398,
-"sha256": "9b58e8510c587e4b90ac6e835fac95442d0d0e38300bf714c117dd5d18a5b5e3"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 683,
+"sha256": "6f55d49ba9a53f2f46a73687419b435c25a3f66e498b043a483645bb4c949e25"
+}
 }
 }
 
@@ -3151,38 +2395,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 8463,
-"sha256": "eff7d439cd5dc19fe89692370c08bf20c3d9d4c5b280b4c15387f1cc0a2d3592"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "217c982923501358b8946114bc9a39040f318e54e60a8c93d328f6c8cfe71fd6"
-},
-"process": {
-"group": <pid>,
-"started": 1797837618
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "44172c834d2605da8532fa48b7b7d06593268bd447d2c5fefbf1cf69225eaace"
-},
-"command": {
-"bytes": 353,
-"sha256": "46d40ca2a6e0263e5a54cc5e0b937f5112b4af8e0979a2a0f8f82ec03de37826"
-},
 "count": 2,
-"tests": {
-"bytes": 1655,
-"sha256": "110ebeb5ffc1c36543ddebc0a950a93c44ebdeded217b03e4db1dab0752ef185"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "4d3069fb6d4f4fb55655784816923cedb42e1c0b5c190ec677d413c76de6e46b"
+}
 },
 "anchor": {
 "text": "env: gitEnvironment({ ...process.env, GIT_OPTIONAL_LOCKS: '0' })",
@@ -3271,38 +2488,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 8463,
-"sha256": "75497ba43feb8c9f714e8b962f3e96fdb7621ee7626b1b161146a9a1ff0d0c1d"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "b8682422f320422b8c822e4b22e36a1779d4629c734cc320c0a28fd222dc485c"
-},
-"process": {
-"group": <pid>,
-"started": 1797837628
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "624c84f29941223a7de7d1b73d2571c8ddc8929b4079a8f20ab76dbfd3aed2a5"
-},
-"command": {
-"bytes": 353,
-"sha256": "46d40ca2a6e0263e5a54cc5e0b937f5112b4af8e0979a2a0f8f82ec03de37826"
-},
 "count": 2,
-"tests": {
-"bytes": 1655,
-"sha256": "34364fec5a22fc39f1cfcedb92fde13c25aa032d8c72529445cfcb9ee9c7c0bd"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "76b060b840f470cfd8652417ff0239367a7f68053af94736adf647941db96403"
+}
 }
 }
 
@@ -3324,38 +2514,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 8459,
-"sha256": "b368b123b3c98fa7a81bd73b03c91c5c20d2d3e15ab37ee6f509a54fd551b45d"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "90301381cc6837d377a27b15c6dbd1017c6392031807914803c03829ba65efd0"
-},
-"process": {
-"group": <pid>,
-"started": 1797837636
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "c629a4904daf14a72b92d3295e1bba90c5656542665ed06d9aae8ba5ec38ea52"
-},
-"command": {
-"bytes": 353,
-"sha256": "46d40ca2a6e0263e5a54cc5e0b937f5112b4af8e0979a2a0f8f82ec03de37826"
-},
 "count": 2,
-"tests": {
-"bytes": 1653,
-"sha256": "c2829c7e7817babc5e7e6dab98bc0a0a4a138cccace138509ae15f5b12d29feb"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "e2b34d34e546c3a612ea36d912549606acd479a134e445c4a8d209279ee063c0"
+}
 },
 "anchor": {
 "text": "'--stdin'], { input: [...local].map((sha) => `^${sha}`).join('\\n') + '\\n', encoding: 'utf8', env: gitEnvironment() });",
@@ -3444,38 +2607,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 8461,
-"sha256": "857d7d8960553c7d996b66471e6a19934e5c233e0c3cd54e24e51daeb86ab3e3"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "ec3151c6c2cfc0cc34cdd9765cf33e1cf36f833a9c4d1aea41867413d641dfa8"
-},
-"process": {
-"group": <pid>,
-"started": 1797837648
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "decb91036b1307cf09c2406997aff64b53f60f462f55f20b2929284223e34c17"
-},
-"command": {
-"bytes": 353,
-"sha256": "46d40ca2a6e0263e5a54cc5e0b937f5112b4af8e0979a2a0f8f82ec03de37826"
-},
 "count": 2,
-"tests": {
-"bytes": 1654,
-"sha256": "5c53ef4dbb4b766010e7e7b5912474b5e3b5b171e0701a0cc8f0b92e17f2c7ab"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "3e2002e3de2dfefa7be3b917be0c5e9d5520c40139fce3280716167254874b3a"
+}
 }
 }
 
@@ -3497,38 +2633,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 10944,
-"sha256": "db91e0b62da62d3124e0c44415f213ff33e6de471a357fb935f1bdd67390fa6e"
-},
-"stderr": {
-"bytes": 283,
-"sha256": "7575b1bd37c5dd13f6b97d94ce2fe00764f22a0dfb75e89d5e735b0444accd7c"
-},
-"process": {
-"group": <pid>,
-"started": 1797837656
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 233,
-"sha256": "41ab056d746675a3f6c046d258a1ad56140ead872d6f9a9fd93a36f502a5e9d6"
-},
-"command": {
-"bytes": 288,
-"sha256": "7636ed90d49780a1636627d8d12085f3cfb9932afe35e5f6519724c1becb34b8"
-},
 "count": 3,
-"tests": {
-"bytes": 2262,
-"sha256": "e2b01e1bdffeafd91bf401e24b9d118e40a3c6a1902dbce7a763bffeb884559a"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 683,
+"sha256": "001ddc30d7a9760a00886f67445de7e22de2818645772c6be49aa65d3fbc624e"
+}
 },
 "anchor": {
 "text": "const topic = config?.worktrees?.topic;",
@@ -3617,38 +2726,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 10944,
-"sha256": "13195d461d432b85e46d9c9d9e65538e24caf52a2379860020ef91869f8c5511"
-},
-"stderr": {
-"bytes": 285,
-"sha256": "40353c50e7d14106609076e83a2d9111b7f331c5234bf9ef5ce36fd99c5d3164"
-},
-"process": {
-"group": <pid>,
-"started": 1797837669
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 233,
-"sha256": "72cd8746e1dd132d1372d70ea3a9048cee230c86c22ad217ca3785a659143dd7"
-},
-"command": {
-"bytes": 288,
-"sha256": "7636ed90d49780a1636627d8d12085f3cfb9932afe35e5f6519724c1becb34b8"
-},
 "count": 3,
-"tests": {
-"bytes": 2262,
-"sha256": "aeb62bf76ad783644215048efca553393aff12fd83fb5224c436f88a94a0aacf"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 683,
+"sha256": "26972a245444cb731b5dca23bcad5f12047b0c275b549d5770d6481197581d17"
+}
 }
 }
 
@@ -3670,38 +2752,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5200,
-"sha256": "fec383a9afc4b403cb26ee3bd061ba4705ba1dbe8c24b7bc8b65e1707ee8017b"
-},
-"stderr": {
-"bytes": 285,
-"sha256": "0158ecccaa1a03394d4fbcd32fd43dcb59eaa5c71918cd31dfd11cfcf17c1800"
-},
-"process": {
-"group": <pid>,
-"started": 1797837679
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "5d9072647a56dade475f46c1419012c8e7267434ce5abc4791e8479b79a050e1"
-},
-"command": {
-"bytes": 295,
-"sha256": "c002d05a9dfc61d9801e471abaa19c1ad473385f64f1403223fb08267ca5545d"
-},
 "count": 1,
-"tests": {
-"bytes": 736,
-"sha256": "683839bd4c4efb4ece1bcba2a2e8dd00adbd983c2572051c63718ed2062a5cde"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "73e4bdd7827c35200fc25a7244b3aa6fdd951991a9cfd797ada9a3fd10787f80"
+}
 },
 "anchor": {
 "text": "text = await reads.readFileAt(source, CONFIG);",
@@ -3775,38 +2830,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5200,
-"sha256": "91129c5cc7875577a372ef891c6976a55cd9750733ba2113600788e4e9b46b15"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "7a7ddd2a982eede3eab107cf7c105137a9cc830ee4b38ae2a211f01aa8a59c3f"
-},
-"process": {
-"group": <pid>,
-"started": 1797837696
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "3bbebb6561f639d2b498ddce2807dd873398fa5a9665ccc8936a827d5cc7bf89"
-},
-"command": {
-"bytes": 295,
-"sha256": "c002d05a9dfc61d9801e471abaa19c1ad473385f64f1403223fb08267ca5545d"
-},
 "count": 1,
-"tests": {
-"bytes": 736,
-"sha256": "04033c4decda22eee1104bb40b1e6d845210f8055f2da824101f2a47fa2eb092"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "ebf62af0c2eb8375eb8f3caf23f028708e611f52c1df8823f200621a96573420"
+}
 }
 }
 
@@ -3828,38 +2856,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5321,
-"sha256": "87c9f2ac9eca470949be2afc652bc4a8fd00e2513fc7c75007577c533d5c9817"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "19da06b88e4bb2f3f9f9c40e9ff59bbec5e838a8a6f03a54800c46ad2755cca1"
-},
-"process": {
-"group": <pid>,
-"started": 1797837706
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "f050d5c4877f5e9fcb7cfe3e7204d4ccae76977d2a466e0b1d72862ccbf7dc9b"
-},
-"command": {
-"bytes": 313,
-"sha256": "51572f2a9d096227ea3cae5fc616da308f2d331afeb138cea32911626c12a384"
-},
 "count": 1,
-"tests": {
-"bytes": 783,
-"sha256": "bc54fb41a70f1ee48d0f478739d06b01afeab182c3c7f14fe2cb712130b8a995"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "33034e3308e46c8cfe994ddae47ef3ee08877ecf0774ccfca6ed2b58779e9a09"
+}
 },
 "anchor": {
 "text": "if (problem) return refuse(problem);",
@@ -3933,38 +2934,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5321,
-"sha256": "c095b0b907d5a27128570ab5c98cb67770fc74c286925511147227abf94d01f5"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "1c7627282c8b4766ee86598aa232bcbf47922e478f086721e58311d71fbc6d57"
-},
-"process": {
-"group": <pid>,
-"started": 1797837756
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "40b003dd848fbc4028923ccd15a351e907182e4078772175fbe9e1af6d04f8b3"
-},
-"command": {
-"bytes": 313,
-"sha256": "51572f2a9d096227ea3cae5fc616da308f2d331afeb138cea32911626c12a384"
-},
 "count": 1,
-"tests": {
-"bytes": 783,
-"sha256": "b01a7fed91af9792ee4b8abbfb5f97c126ec6037092079aa2fdb91cef752b4ae"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "efb7e0d0ce83b735cf6e5fab10e735d9fbcab04097f0b6b42fddfc1cab3f6a0c"
+}
 }
 }
 
@@ -3986,38 +2960,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5290,
-"sha256": "6cc42bf6a03eea15e6d5218097b0df933e47a735f9f784931210d9f9e36d038f"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "f3acfc36ab327c3e10abfedc7b5a341eb255118b65dcd8ec96462f37c9e1e50c"
-},
-"process": {
-"group": <pid>,
-"started": 1797837782
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "0dffbad049461446bd4f8fa80928da5418cbae08029d20d902cc6789b5550c04"
-},
-"command": {
-"bytes": 299,
-"sha256": "1c4ff6fd65784f43d542b5e23637a50621a52da6f952e3ec163592300debe7e1"
-},
 "count": 1,
-"tests": {
-"bytes": 771,
-"sha256": "855f34ca5f92c621f9e2565e916dd201fb659f24091ecef9cf1003c12deeec66"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "2390a0d0b91427516b909fe268feb5f622c405c9e1b614f82fedad4fb377eb46"
+}
 },
 "anchor": {
 "text": "if (read.problem) fail(read.problem);",
@@ -4091,38 +3038,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5290,
-"sha256": "500434e6e438a60e6dbf7f16476ba488297613b7bec4439b59f6e1f72b0c8ac0"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "15855fc230bbe82ce8cba057e2b00a50408ab22da766078d76c027e8d1022b24"
-},
-"process": {
-"group": <pid>,
-"started": 1797837801
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "df8b6860104b54bbc19ba072f16f2f556f59471c85653550afe6a38fe13c6c3e"
-},
-"command": {
-"bytes": 299,
-"sha256": "1c4ff6fd65784f43d542b5e23637a50621a52da6f952e3ec163592300debe7e1"
-},
 "count": 1,
-"tests": {
-"bytes": 771,
-"sha256": "d95d088cef9ef574b72ead54e855fefdb4cdc6a76990961cb94996e79dff4487"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "b54cb8cad3d8cfe20b1835989da16a07a95af53eb3ffd7f5351489067cbcf1f6"
+}
 }
 }
 
@@ -4144,38 +3064,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 12808,
-"sha256": "503531e5833c5cba8845eb95d7c6af1a7dc585354df70a77a70a2a948b68a81b"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797837813
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 231,
-"sha256": "219d27e360c1231ce11a290af7207e4d512c5c868097ece9b52389fab539dc39"
-},
-"command": {
-"bytes": 271,
-"sha256": "96cc51347fb6b1293921f599027b303bea7cab4e2676b4c55275043974228231"
-},
 "count": 4,
-"tests": {
-"bytes": 2556,
-"sha256": "450febf89d1ab2967184d4674c472ca395cdbec2ed8bb7e4efdeaeb1e7d6ecb4"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "b4dd7ba49321714263276a87a1810d6dbb529980365aaac2ac57430d1b66af32"
+}
 },
 "anchor": {
 "text": "pin = await reads.readFileAt(branch.head, PIN);",
@@ -4279,38 +3172,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 12806,
-"sha256": "ee829e59e33b6b80cfc3664350a947efb8567153f2263d3c6872ddf9c425ddfd"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797837820
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 231,
-"sha256": "ea74143c4216758ceef874c1e35054c582ca42661cbadae68834881681370c6a"
-},
-"command": {
-"bytes": 271,
-"sha256": "96cc51347fb6b1293921f599027b303bea7cab4e2676b4c55275043974228231"
-},
 "count": 4,
-"tests": {
-"bytes": 2555,
-"sha256": "c5a88daf10d908de7027a7ef449121eb6b62b92f4de3e0f079b4dfa9557e7658"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "cad67a36c1a5112c4d8f80419c3c50c15045b3daf5f366549f5fbb3d0a4a4f84"
+}
 }
 }
 
@@ -4337,38 +3203,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7108,
-"sha256": "39f94bf8dc8d2aeebacc49b736f9bb3ef3d9ce7a124aa173618a5d61af152415"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797837833
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "b02bcb860ba47d86e73a0e00435a24eefad9dbb77df7c6a249184536f2dc59f0"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
 "count": 2,
-"tests": {
-"bytes": 1150,
-"sha256": "c3e608fff647f10d93e5fc45eb16d46a3516654aa1f7465a2c78a8619c2b13b8"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "76f7a4ff2b3d1489f0c0e5b1ab85278ce7befd25d094c6ca1707d85d4bef33a5"
+}
 },
 "anchor": {
 "text": "earns no refusals: validated ${validated}",
@@ -4426,38 +3265,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7098,
-"sha256": "33825c16954831ba4c33ef62710c6d7096e4cb3cda56a5a142dd9c30e1fdfea3"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797837835
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "58c94e8a829fe69d05e2a113b0e83e6999adab36bc9c7ad87cbb4204ce033127"
-},
-"command": {
-"bytes": 276,
-"sha256": "1bb314a8e61cf595836d19602de964812fdf124c7d6319c8f5ae6e6eadf300ac"
-},
 "count": 2,
-"tests": {
-"bytes": 1145,
-"sha256": "d86eef653620f22684d01791cb67e7f231c2687a43434e39b15469791e096cd4"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "fdee9d3d09884c850ac232af3f48d1809fe2e4c5a8c4bdc79b04ff9f7dcc5ad4"
+}
 }
 }
 
@@ -4719,38 +3531,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5569,
-"sha256": "4e6d6970a71eed657d3fc34a39aabbca9e41d886e07461fbd12ed7652853862d"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871517
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "97d60cb98e950b385ea0183b6a1d0ed79f642e9db43d7796c4ff6e3e76d34479"
-},
-"command": {
-"bytes": 304,
-"sha256": "f7f1e138b0307f43ad317a50dc680746a334baf56b200f84fa89d4631b00945f"
-},
 "count": 1,
-"tests": {
-"bytes": 922,
-"sha256": "6f763c56fef9acaabb00fecf8802797166f06704e9700d6ecca1a714956e87e1"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "7ccf7a7e429541adef4bd1666c30f3221bda9d1de70ea5fee018b2dc2b2c27e0"
+}
 },
 "anchor": {
 "text": "await refusingImports(pathToFileURL(join(real(directory), CONFIG)).href, () => consumerConfig(directory))",
@@ -4824,38 +3609,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5579,
-"sha256": "d091a602eacedc84dd1fdf6123fecbdde92f03501351b6c36009fdf382db690c"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871519
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "6ba37f6932f9a0b67a7fa4cbba656a98cce1b756e423997e0265a35de10cc2ff"
-},
-"command": {
-"bytes": 304,
-"sha256": "f7f1e138b0307f43ad317a50dc680746a334baf56b200f84fa89d4631b00945f"
-},
 "count": 1,
-"tests": {
-"bytes": 925,
-"sha256": "53d913e22b175243b747b5458c41d5033e302abe9c5edf09b0a94ae951ee26af"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "b2763426c5b3d2cc00496adfc2e32eebb3122f2a7aca6c632c32f9ada3bfbe9c"
+}
 }
 }
 
@@ -4882,38 +3640,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5579,
-"sha256": "def2cc8d037d9d1c1e908d895e53b4197f3ef2761e90ad7d47798a19ad0f656c"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797880469
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "5571d4d6a34a440bf1c7dd15b04e9f55b07cb3ae1d65954619edfa865f3e95cc"
-},
-"command": {
-"bytes": 304,
-"sha256": "f7f1e138b0307f43ad317a50dc680746a334baf56b200f84fa89d4631b00945f"
-},
 "count": 1,
-"tests": {
-"bytes": 925,
-"sha256": "6b05e22591e1e361ffad9ee7ae8c53beb59c6b3dbd10e218ad7768a49884800f"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "ec460640ab11d5df97abb52852558701168af5b2575577eae5ed9a75313d88bf"
+}
 },
 "anchor": {
 "text": "pathToFileURL(join(real(directory), CONFIG)).href",
@@ -4987,38 +3718,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5579,
-"sha256": "6ab464bf9268c80c0d6349148b808c340dc38dcd4326c9681d4b18a6798ee61e"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797880471
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "ab965a4a3fc1c31f454906e9b36c1dd771e791b0f72100c459a7d22ca9efe629"
-},
-"command": {
-"bytes": 304,
-"sha256": "f7f1e138b0307f43ad317a50dc680746a334baf56b200f84fa89d4631b00945f"
-},
 "count": 1,
-"tests": {
-"bytes": 925,
-"sha256": "6fc2eb53213091e2206a66ad52c9f5e502197d408bfe337db3b412a1e12f720a"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "b5de46cbc07defd2d8446020c9b4732d93a72f7ead5ab18d7b1b9498fc3abb3d"
+}
 }
 }
 
@@ -5040,38 +3744,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5575,
-"sha256": "c802fc6c068bd27eb42e513501ef002b4370b3d00de4faf34675d62f95afb784"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871527
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "7a9be98ac3d8cc40d30f2a3f1a437a70403b35541543d53573747c930eb27b85"
-},
-"command": {
-"bytes": 304,
-"sha256": "f7f1e138b0307f43ad317a50dc680746a334baf56b200f84fa89d4631b00945f"
-},
 "count": 1,
-"tests": {
-"bytes": 925,
-"sha256": "7375e67d93094090c98633ca8938b5b79e927555d815fa2ff52c69d374e6c05f"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "67766a0c936b6233fe8f4b61c557fd45d91d10435bac98e28f6e70bdab68a1e0"
+}
 },
 "anchor": {
 "text": "!isBuiltin(specifier)",
@@ -5145,38 +3822,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5579,
-"sha256": "816757b21383bca914ada845de2b7f5b82e8259fbbf71186184b4684b0884846"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871530
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "f9c8bcaf6a7c602d100534df4acf02238fc9a5db15c8ed1b62c91e6bd330670c"
-},
-"command": {
-"bytes": 304,
-"sha256": "f7f1e138b0307f43ad317a50dc680746a334baf56b200f84fa89d4631b00945f"
-},
 "count": 1,
-"tests": {
-"bytes": 925,
-"sha256": "b6be2b84df9cbccb59baf33affa9de916e02df64aad2c38d26370386d9c6e89a"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "0776fa1eb7011c043ba0687c3c7ef4701587de55bf5864e84a4490593480ff08"
+}
 }
 }
 
@@ -5198,38 +3848,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5229,
-"sha256": "af48476609065cd49672e2a8352d8a89d6add4838bef71af004807b510a9071e"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871532
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "21e59b6236692f669afb5fe39db86fd9c387c7ffbfdc0906d2599744b9629d00"
-},
-"command": {
-"bytes": 305,
-"sha256": "1f4b828e4bbb2dc738d9b889c5f043998abe2c866f793de7188513715c5253ec"
-},
 "count": 1,
-"tests": {
-"bytes": 784,
-"sha256": "49b639ab9d6d2cf840f5ba0d6e4cc602ba9fd19c8583cd249c163ac17ecd0145"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "2e07621d0f067cad5191d5af922b552cbeae2425c4c461aca5249f710124ba1d"
+}
 },
 "anchor": {
 "text": "pin === null ? await read() : await refusingImports(pathToFileURL(join(realpathSync(directory), CONFIG)).href, read)",
@@ -5303,38 +3926,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5229,
-"sha256": "47830da387869123a54b8abd83ef2f333fc3ec72c1844d0c5f665569f31a43ca"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871535
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "3f9e6bf1bced5964b85083d5a5489ea9c677e4e69ad6dd36de132bd396582073"
-},
-"command": {
-"bytes": 305,
-"sha256": "1f4b828e4bbb2dc738d9b889c5f043998abe2c866f793de7188513715c5253ec"
-},
 "count": 1,
-"tests": {
-"bytes": 784,
-"sha256": "28782285fe367e71c2b3a66619b63780c5568ddca3f305da2d85bf7f3ee8b772"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "739d7ee9a3b45caec21dd872f79ead67139d4f623bda3572e40a52c50207042d"
+}
 }
 }
 
@@ -5356,38 +3952,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5321,
-"sha256": "fa2bde7c67752368d1b474cb4ecf352fdccd9f00aabd4acd8e5bcb950af7ac5d"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "4f4facc024b3ede37bbb6844d34f190781b88e2413a39d13e6db3ecd693ba6a9"
-},
-"process": {
-"group": <pid>,
-"started": 1797871539
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "a74a338e22ce8db227a5da7b0c03db69212abef296407dc25e1109d3a1ecc640"
-},
-"command": {
-"bytes": 313,
-"sha256": "51572f2a9d096227ea3cae5fc616da308f2d331afeb138cea32911626c12a384"
-},
 "count": 1,
-"tests": {
-"bytes": 783,
-"sha256": "3904a8c42470c053096bf911f9a09b03f3e48beabfa8e66dd01362df5c3548a1"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "d547ade9dbc845747a57fd1c0368e3902611a98c3efb2958393dcf13cd6a30c2"
+}
 },
 "anchor": {
 "text": "pin === null ? await read() : await refusingImports(pathToFileURL(join(realpathSync(directory), CONFIG)).href, read)",
@@ -5461,38 +4030,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5320,
-"sha256": "b9162491c0e17fa18c4d513f963bf39d91ee88e73edec263fc59eaad8ca5cedf"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "142ccde700761b56943143f4f3fe1c712bff49d79992e34331bfded8a096715c"
-},
-"process": {
-"group": <pid>,
-"started": 1797871586
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "ad2eb00532f92b9c9e3645dd943d213dad56f6c9261b7e523e3f4f179b61891f"
-},
-"command": {
-"bytes": 313,
-"sha256": "51572f2a9d096227ea3cae5fc616da308f2d331afeb138cea32911626c12a384"
-},
 "count": 1,
-"tests": {
-"bytes": 783,
-"sha256": "914709a73ae3a881c2541591facb8f71d0151edb721077f65510b48f1891c8fb"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "a9284f933295ab5861c8e4b1f76db63d580aa1dcc16f2f667c0bf1d000aec5ba"
+}
 }
 }
 
@@ -5514,38 +4056,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5724,
-"sha256": "62af4f2b23b5b9a871cd37c65abc03a0472471f2a6815ac409fb1876761eff67"
-},
-"stderr": {
-"bytes": 285,
-"sha256": "1d617da7aca0aa2ee035edca2c10dc9383fd8fc21384c9f4451f773fd51a1f42"
-},
-"process": {
-"group": <pid>,
-"started": 1797871613
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "9ddcb907cf2489ace3aeeecb9a6fa8db94da9225ba516ef78f050a675a9c627b"
-},
-"command": {
-"bytes": 316,
-"sha256": "2323a192a30bbc819b7b1d852621bb7bdaa3d615dc86b54c93184109ffaa05c7"
-},
 "count": 1,
-"tests": {
-"bytes": 944,
-"sha256": "b5be1e2214a2f2c13bf8a3de682c460e8e7f2137bea9c8c75d31afca058642d5"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "af0ab7fa22366c8e353fb2a47a67d62b3996e98241c37a335ec6174bbb446f1f"
+}
 },
 "anchor": {
 "text": "copy === undefined ? await load() : await refusingImports(url, load)",
@@ -5619,38 +4134,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5723,
-"sha256": "f9fb1947991eec3f8014da24f67ee3979afbcfc73a10e97cd0fedd00fdd60a4c"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "001d8bb458e183499031a1792faf79888486288cf40f76dfe7fd56a511e65450"
-},
-"process": {
-"group": <pid>,
-"started": 1797871622
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "16aa630de0f65b38ea747aad9cabc37a5b78e2ed8a241b3411893bd3bdb5b2ea"
-},
-"command": {
-"bytes": 316,
-"sha256": "2323a192a30bbc819b7b1d852621bb7bdaa3d615dc86b54c93184109ffaa05c7"
-},
 "count": 1,
-"tests": {
-"bytes": 947,
-"sha256": "c7de5c7d27818b9249727664aefc181b2b2f967aeb9a89bf03ef07f514837118"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "3750f0414c871e3f13b43a06282243448db29a9bd1467e2bfe5a70d75207f6d1"
+}
 }
 }
 
@@ -5672,38 +4160,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/init.mjs" "--anchor
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5184,
-"sha256": "c638b0e2178f1b18b61db091fcc690bc160c54008b97bcc1292aadb08baf893f"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "15637a05be9f2f95597656ef9737cfc1fea88e88a4e558e90df83e0ae209ead8"
-},
-"process": {
-"group": <pid>,
-"started": 1797871628
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "eb96db112d0663979d681f6f0c10421507e14b414f14bd234f50f175fe356861"
-},
-"command": {
-"bytes": 300,
-"sha256": "1971f56ba4611edfcb3367c0e922e6d0152dd95b0e20bd670687b9f70f71ff24"
-},
 "count": 1,
-"tests": {
-"bytes": 731,
-"sha256": "d76ea08f99eca1d4f513c04392e7adcec197c0eb565ee1928a2851bfdab4140f"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "484d7ae3e7cfd84c3a87dcf3ac9c23f15ed5bb2648de28740147a0fe06a6d490"
+}
 },
 "anchor": {
 "text": "{ path: CONFIG, content: fill(starter, { repo, project }) },",
@@ -5777,38 +4238,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/init.mjs" "--anchor
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5186,
-"sha256": "858163116d3a7676b0ace703b8cf711e192a386a386c6af9911e96faaa7429ea"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "c109a27843c4c6bb787c19f6aa1d501a12e17ecdf5154ddb9e28138658960712"
-},
-"process": {
-"group": <pid>,
-"started": 1797871636
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "732455deecae856625b60eb6da16c3a042a176362a2b39c236ad4723da3fe65b"
-},
-"command": {
-"bytes": 300,
-"sha256": "1971f56ba4611edfcb3367c0e922e6d0152dd95b0e20bd670687b9f70f71ff24"
-},
 "count": 1,
-"tests": {
-"bytes": 731,
-"sha256": "3804545a7f08f1350a58051850769f0c9adb8ab8d851dfd46ab366cd32d6307e"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "4d9c5f122989daf6140bc7874645ff0782e729aa10f16c35da360b9931d42bd5"
+}
 }
 }
 
@@ -5830,38 +4264,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "test/layer-boundaries.mjs" 
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5012,
-"sha256": "da6b780ecc1f1a970348c1c84bd79f0bcf45772900003a3a39283e443741880c"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871641
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "21860fcf322adc7bd47ccc47cc44f56eb6cb4b554802eb63dc2cb5c4f0f70dce"
-},
-"command": {
-"bytes": 286,
-"sha256": "b294c018fa49aaca3431743a016142df1df95705a9e0643617d82a3b5a521d43"
-},
 "count": 1,
-"tests": {
-"bytes": 678,
-"sha256": "897d362ef0d87f886548f9a7cb744b03f9abe3067005143042f135e615ec6c3e"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "4b5b305e14ad5fd897b9e2252ce51fcb8d0ead34226e85a40c6e2dc0c8f91cdb"
+}
 },
 "anchor": {
 "text": "IMPORT_GUARD.names.includes(entry.imported)",
@@ -5935,38 +4342,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "test/layer-boundaries.mjs" 
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5012,
-"sha256": "490ae6e1e2da3bc3194287f2c22bed3b497d7eacb2445c180e345908abac0e0c"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871643
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "67777a6447063a23e0f51cfbbaf09a9dcb3d2c14107a6af86eae364650b715e4"
-},
-"command": {
-"bytes": 286,
-"sha256": "b294c018fa49aaca3431743a016142df1df95705a9e0643617d82a3b5a521d43"
-},
 "count": 1,
-"tests": {
-"bytes": 678,
-"sha256": "ff2596cbb759cfa033abba1e2f64678056b56ae994e8e64d990cebf3eebb7981"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "5ec2784357c33868690c282da2cdae4f9eb8844bc07273990affcca1711e6202"
+}
 }
 }
 
@@ -5988,38 +4368,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "test/layer-boundaries.mjs" 
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5008,
-"sha256": "3e4d2af6603c05446b71df29b9e008e402e9f6f06ae475da4a8cab66c07c9ea1"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871645
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "04bc99c59f30313f1e0160d7169a4508a255166402f6b6010ca8a498d5a5cf3a"
-},
-"command": {
-"bytes": 286,
-"sha256": "b294c018fa49aaca3431743a016142df1df95705a9e0643617d82a3b5a521d43"
-},
 "count": 1,
-"tests": {
-"bytes": 676,
-"sha256": "eae1e9f45031e15e8f359370022f951449222462c99e44aef02faf66e81331c3"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "5077a94b147449f774f41eb67a58f9f2170c6841a846a7a82663bddf16194e39"
+}
 },
 "anchor": {
 "text": "file === IMPORT_GUARD.file && module.imports",
@@ -6093,38 +4446,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "test/layer-boundaries.mjs" 
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5014,
-"sha256": "98c7468432fd0ba044ee713a09b426c818da0db8433823d76edcfba2d80bb6b5"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871647
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "4c9f3ced9b8f22535ca83af622dddfbe2301180f3f36a39019d3fba28b01efeb"
-},
-"command": {
-"bytes": 286,
-"sha256": "b294c018fa49aaca3431743a016142df1df95705a9e0643617d82a3b5a521d43"
-},
 "count": 1,
-"tests": {
+"rest": {
 "bytes": 679,
-"sha256": "2c49850c65c8a3dfc73f9c85925c48a68dd7b36df6cd2fb2342b5b5dd3544857"
-},
-"fileVerdicts": [],
-"events": []
+"sha256": "0fe2d2fbd00c0b91481ad41e86067594848c901a3fc403991eb5dad968c5ac34"
+}
 }
 }
 
@@ -6146,38 +4472,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "test/network-boundary.test.
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4642,
-"sha256": "04470d542d0c5ff5c54c64b7cd9eca73b0f84009c8fa1cd6f94fe183ba7ec418"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871649
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "8f5fe3baaa3b016ac2c72028c4d80439187486a7677b5cae31ff055a9e5d65b1"
-},
-"command": {
-"bytes": 283,
-"sha256": "03786e3586f7c27b7b069a95eb5d300945fffb31e97bcf88d42f1821c9916fc7"
-},
 "count": 1,
-"tests": {
-"bytes": 531,
-"sha256": "b5aee6a71f0e06be060ce24770e4c11671550864ebbc10d8c01b90d21a416678"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "faf25bdef7a245f154f39c4921d5b3617b8e7f3f0df18f403d16ea4d908908e6"
+}
 },
 "anchor": {
 "text": " || (builtin === 'node:module' && file !== 'src/config/pin.mjs')",
@@ -6251,38 +4550,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "test/network-boundary.test.
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4640,
-"sha256": "5f954cce1e9d740089b5eb6d92058cc693033f67885817911f1bc19039d3a03a"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871651
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "1df233e2330fc8778f7de90a31144d08373e983c1e6393baac22d9238ec816fc"
-},
-"command": {
-"bytes": 283,
-"sha256": "03786e3586f7c27b7b069a95eb5d300945fffb31e97bcf88d42f1821c9916fc7"
-},
 "count": 1,
-"tests": {
-"bytes": 531,
-"sha256": "2165bc03043478f0e50000ced17f83cb9512f78b69334b6575353c76dd064c48"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "cd8378390abbdbb1ad7a67241095d5c7669ce1d87b015ff86eb235a416848195"
+}
 }
 }
 
@@ -6304,38 +4576,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "test/verdict-surface.test.m
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5230,
-"sha256": "1da59a8e322812119ed8ec53f255c2ff161c6c8702062d1ab94a6e240fe27688"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871654
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "ed184801d9a76c677a85371a692628f43c1194ed20042d8d148899a7975dd79b"
-},
-"command": {
-"bytes": 305,
-"sha256": "3f641da68ff80e3d83c92e61fc6cc7f3232a5a4de0ced59e9d5f348af5487b91"
-},
 "count": 1,
-"tests": {
-"bytes": 767,
-"sha256": "5d872605bd864f537bbffc986f417a209227bf40899f5f72954b589c7ae70c62"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "4a647a6ba195fe3b20e09dd734bce9bec975891ea331c70940bf98e47501976d"
+}
 },
 "anchor": {
 "text": "tree.get(file).slice(node.start, node.end) === \"import { isBuiltin, registerHooks } from 'node:module';\"",
@@ -6409,38 +4654,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "test/verdict-surface.test.m
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5228,
-"sha256": "78660b99700c5a307d1023438b15e642091afa11748c1238068c40ad9f31b81c"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797871659
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "c144846f92d7025845651974f3847deb0ae4c20f747b421ef9a4df52c35dc97a"
-},
-"command": {
-"bytes": 305,
-"sha256": "3f641da68ff80e3d83c92e61fc6cc7f3232a5a4de0ced59e9d5f348af5487b91"
-},
 "count": 1,
-"tests": {
-"bytes": 767,
-"sha256": "ce367a6510c7bf13776d727b7df05f2ce505fdb0d8a3d4fb2b6713eb3bd220b4"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "992e478500184f359941b9c1059c759f45a104fdeadfeccee85744154d82f987"
+}
 }
 }
 
@@ -6467,38 +4685,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "test/verdict-surface.test.m
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5227,
-"sha256": "7ef5e9db0d0156b8b4d757907c3cdff8cd6cee8b51b8b7e33584816c06b58c1f"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797880474
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "29cdee418af8b992d380484c9d21f07c2d1022354b356997f10ecc039243ad5e"
-},
-"command": {
-"bytes": 305,
-"sha256": "1cbc9750742602c72fe4dd14e0c432c2169b50a9b1d5ec3fdc880e0910c03c25"
-},
 "count": 1,
-"tests": {
-"bytes": 767,
-"sha256": "c7f5e0c1d88747e345405fb32808a9187da6b1b2d82a7af277f972d2a0b79f82"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "e3b7858ca390a7d344dbf4ebedfec278ddfded4832372f483229e2156efba5c9"
+}
 },
 "anchor": {
 "text": "if (file === 'src/config/pin.mjs' && tree.get(file)",
@@ -6572,38 +4763,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "test/verdict-surface.test.m
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5228,
-"sha256": "b2303b2d9709538dec44321de607be957c29776878b9262af7dfb86d98895995"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797880480
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "7b15fbb3df7e42fa6b324f38eb5461271e06dfbe79812cd85b79cd9548986ba5"
-},
-"command": {
-"bytes": 305,
-"sha256": "1cbc9750742602c72fe4dd14e0c432c2169b50a9b1d5ec3fdc880e0910c03c25"
-},
 "count": 1,
-"tests": {
-"bytes": 767,
-"sha256": "ab8fd7f9b3f3052875f532c043e42429949ae43bc8ae73a5f6e1393a69640f22"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "bb61065441b029c8a31b2871de3c597e3858cfed83fba77acb0f4d6698889bbb"
+}
 }
 }
 
@@ -7334,38 +5498,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5716,
-"sha256": "4e3fea45dbb9a7104a24d6c74ab6cf7c075023814e173414e67c3cbe8e31b771"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "09e5c423d23c3f38bba24e5ed40e7c7406b66e156aeaf55c401e1b57fe5ec520"
-},
-"process": {
-"group": <pid>,
-"started": 1797896661
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "cb2fdbe6da0813a8ce026fa6a2df3e41172b336e0ef8c170b5d46e96631f0446"
-},
-"command": {
-"bytes": 313,
-"sha256": "9c70fc5eca1b678c9a4af407e326ab08f1949cdd92218f58770ac1dbc2964aae"
-},
 "count": 1,
-"tests": {
-"bytes": 943,
-"sha256": "3adfd76c9f7ef1b16902425aa3ecd581659a3be3614964616c1a69c310ea89ce"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "7d712d19389dd0ce815bca2f6489bc87674a873fae1bb270772802133dbbb3b6"
+}
 },
 "anchor": {
 "text": "'ls-tree', '--full-tree', '-z'",
@@ -7439,38 +5576,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5714,
-"sha256": "b33782488e267138390b7836d57aad678f18a41e56aaab5739b19927fa1a9d02"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "e0059663ab490d70e7229ae2915da1743487b9bcc64902dfc32689ff7b2105c3"
-},
-"process": {
-"group": <pid>,
-"started": 1797896672
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "87d0e947ba5a63a244371cd0bc6275708009bbed6409aacdc6a1897ccb957f8b"
-},
-"command": {
-"bytes": 313,
-"sha256": "9c70fc5eca1b678c9a4af407e326ab08f1949cdd92218f58770ac1dbc2964aae"
-},
 "count": 1,
-"tests": {
-"bytes": 943,
-"sha256": "6cfd5843f7e9e1797921cf107338609d35473881f9151b3f49249bc25308b14c"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "3c0319ec4004a6013733286fcaec033c6b45a88d5058496abc1771ddcd43ad9e"
+}
 }
 }
 
@@ -7497,38 +5607,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4877,
-"sha256": "b9ace6be73275b26c4a78fc5178d6a93b41537a49148b6e85dbc2ee2078c7a02"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "cf368e70daca8acd46d6726336a5daa4bd6ba54acf7aa09f732c283ed043398b"
-},
-"process": {
-"group": <pid>,
-"started": 1797896694
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "1dd43cbeb190974d9393a3dd11c65b7510c360f858e88cf9a1ee29214e3cf003"
-},
-"command": {
-"bytes": 297,
-"sha256": "e18d70f9b7933ecfac37571ec822c820753ffb2d472d1d1036939e7625fa0b23"
-},
 "count": 1,
-"tests": {
-"bytes": 608,
-"sha256": "7b9a6621cc9f8be522e9209be0af6223ab2ed60c3f0960e2af73d5d4f16ba403"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "40389c27a9d6358b301dcba86554a34f933e7988b66156ecaead9347d5ced515"
+}
 },
 "anchor": {
 "text": "const repo = config?.repo;",
@@ -7602,38 +5685,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4872,
-"sha256": "7fa61eb0315331de5ecc1bb87d7ce7b72dbadd59a973f8514075d77c7f66723f"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "141c10d26d008df4ee10d419db1c178bc770c9ecf2310a9464cc2bd2beba6bbb"
-},
-"process": {
-"group": <pid>,
-"started": 1797896703
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "51e5b1bf39a095ef8ee005923adcfa0531eeb2738ee32536b32dd5c18487e57d"
-},
-"command": {
-"bytes": 297,
-"sha256": "e18d70f9b7933ecfac37571ec822c820753ffb2d472d1d1036939e7625fa0b23"
-},
 "count": 1,
-"tests": {
-"bytes": 608,
-"sha256": "736996d863ea6434e2214d3fd4c5a97bce8ce7dca49aeedf76f408071a26741e"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "417037c69125ef54cc63b4ae38e6aecbb7183a3652bb996728faa54c59f7386f"
+}
 }
 }
 
@@ -7665,38 +5721,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6024,
-"sha256": "e82be491d35962521e66903986178675acb330f626003e4a8bb1d3357c55ac89"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "5b99030ccc4b08ec4af1e9a76f24b4d11239e5e4ce6284b0346f41afc1228082"
-},
-"process": {
-"group": <pid>,
-"started": 1797896718
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "6d786d5e6b880a7c32a37c804129e3f3c305df334788438debd7e4f47c70a40d"
-},
-"command": {
-"bytes": 304,
-"sha256": "7c507ac5734b9c3f9c47c4af1645334f6851997a64a510d04e13c4347ac89169"
-},
 "count": 1,
-"tests": {
-"bytes": 1066,
-"sha256": "f114791c011c9a221f343dc4f0b643bb4717e408ab7e6b6d269be5fa114ce64c"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "19d64fa1d3993d9d2f5b5973a93b6b738531d562c96713db2dcadf1c0061263e"
+}
 },
 "anchor": {
 "text": "await refusingImports(pathToFileURL(join(real(directory), CONFIG)).href, () => consumerConfig(directory))",
@@ -7770,38 +5799,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6027,
-"sha256": "1692e1dd0c8c1253f8bdd68427935cc70202e0cf1447fa8da29f45b0f9bd24dc"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "cc27fe98217c75b14c979ac73add7a9f33311aaee9d5c2ce3049a5750eb09534"
-},
-"process": {
-"group": <pid>,
-"started": 1797896752
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "7057c8e98402914e85d5a8387b1aabed141f49c7f110b72b2178c89059e6dd5a"
-},
-"command": {
-"bytes": 304,
-"sha256": "7c507ac5734b9c3f9c47c4af1645334f6851997a64a510d04e13c4347ac89169"
-},
 "count": 1,
-"tests": {
-"bytes": 1064,
-"sha256": "2f0299297e289cfe8dc7a1c03f0d2afa42600da9ccbbb457c4255b2b539e003e"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "e30f7018f93f64587f398abb01a86caedebd5915c16eb42a3df08ae39875a76f"
+}
 }
 }
 
@@ -7823,38 +5825,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6031,
-"sha256": "f78a2b7b4002796931e05e05b55e62a2a4d1aa3481087dea9fd0e7052ecc0d28"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "96982f4abfbdb625cee6ef78e97cb2ce1b54bad5371a2858926fc0fc2360a4d0"
-},
-"process": {
-"group": <pid>,
-"started": 1797896784
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "8e804075b158397522f1d39c5611d78f0cb2ccadcd5f55bcb80eb7e2abc14bbb"
-},
-"command": {
-"bytes": 304,
-"sha256": "7c507ac5734b9c3f9c47c4af1645334f6851997a64a510d04e13c4347ac89169"
-},
 "count": 1,
-"tests": {
-"bytes": 1066,
-"sha256": "9d506523d4d513082cca37b2a699396d5f2b47a946a293f5e7b62ce2272f23d5"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "c449df00701c68826871513f9dde2dbcc68735941d0ca55ee671aebf6f6bf3e6"
+}
 },
 "anchor": {
 "text": "pin === null ? await read() : await refusingImports(pathToFileURL(join(realpathSync(directory), CONFIG)).href, read)",
@@ -7928,38 +5903,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "scripts/gate-check.mjs" "--
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6031,
-"sha256": "6c3bd920d10c2d95c5102299c7c7279ddd4bb8b722341d4c3a60829ca6d83825"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "d307ab016386fb7ffeaa73042785a90cc3a165f931d20ba2edaf894355d3d156"
-},
-"process": {
-"group": <pid>,
-"started": 1797896825
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "7bda23476c356d9bb52b486822e4dc5acf07bf17b980962a36733941f32050fb"
-},
-"command": {
-"bytes": 304,
-"sha256": "7c507ac5734b9c3f9c47c4af1645334f6851997a64a510d04e13c4347ac89169"
-},
 "count": 1,
-"tests": {
-"bytes": 1066,
-"sha256": "05da72eea66273d8a84c40880d4603a381124c5e4deaf4c1ad4605469587ef6f"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "7f6029ac5f04a53ca2c91098b37c822e051e51db51374764e10ac1d61b3e8b93"
+}
 }
 }
 
@@ -7981,38 +5929,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6025,
-"sha256": "116c1e90cac946a1cb54ee1788931aa53f797c205c4538494d3c17dd9d22b694"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "257d66c2affd4aef8134388884249f1ec234f54ff4e5cf73cd724cad08ffcac0"
-},
-"process": {
-"group": <pid>,
-"started": 1797896858
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "2898fc5710f5efba7ffbfe8a8a9335bb44c43a7366f502e52b4884e48cfa2f84"
-},
-"command": {
-"bytes": 304,
-"sha256": "7c507ac5734b9c3f9c47c4af1645334f6851997a64a510d04e13c4347ac89169"
-},
 "count": 1,
-"tests": {
-"bytes": 1063,
-"sha256": "ad33dc66ff1b7b1fa3e4d26465470c7f88f9f5a1ab2de6701e9bed75dfb05b80"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "713cb7ffceae7e1ce52121c5d58379ef83124dad660d986df961906fcac37e49"
+}
 },
 "anchor": {
 "text": "copy === undefined ? await load() : await refusingImports(url, load)",
@@ -8086,38 +6007,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6031,
-"sha256": "480ef1475cf465c960abc4bdd331626491baefa63be09f5bb0336277bc79d7c1"
-},
-"stderr": {
-"bytes": 285,
-"sha256": "fc3c89e23934ee11cae080431282c65d35ac2822a909664974bdedc6dbdab843"
-},
-"process": {
-"group": <pid>,
-"started": 1797896914
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "edb8865f30c443d343cd69d542b8923ad671edbc7eab2a4cd046b6681c872baf"
-},
-"command": {
-"bytes": 304,
-"sha256": "7c507ac5734b9c3f9c47c4af1645334f6851997a64a510d04e13c4347ac89169"
-},
 "count": 1,
-"tests": {
-"bytes": 1066,
-"sha256": "a6571ba02cc23f1ae49f12a871efb02a7ee1b512e754427db0e4f78748d1e1fe"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "23d8d58375db2d7c29cb674fba05eee8e94fbc226826855b6895a476434c5519"
+}
 }
 }
 
@@ -8367,38 +6261,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/substrate/git-environme
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5154,
-"sha256": "a56bee2f8b6629c7c880f9aca4c70d7468903bc67d205d94d002e2ac00dc8d3a"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797948447
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "ce4639c71d95fae7a49d247e53776ba7e63a77953d9ac0242cf2bf7c1961e670"
-},
-"command": {
-"bytes": 319,
-"sha256": "b69caaa3d676812b7207e5f685f443753ad4a74261fa25e83226ed44fa31c621"
-},
 "count": 1,
-"tests": {
-"bytes": 738,
-"sha256": "9a37955c2994300343b79935429b39ebf0db9bc9976897d4f8f992a5a0622d7d"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "e9b0e26342811b2b2f71e94bb5f42df7fc49b79117270af46b53f33c57b71c78"
+}
 },
 "anchor": {
 "text": "'GIT_ALTERNATE_OBJECT_DIRECTORIES',",
@@ -8472,38 +6339,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/substrate/git-environme
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5153,
-"sha256": "236bc2b603acd2a210d19cdb15946943886fc0a809c5dd22fdcbb48fe0748990"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797948450
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "d9f5c9a6c407d76f62bdcd4096d0e8a612ce6200e07efab6b99aa06e155197e9"
-},
-"command": {
-"bytes": 319,
-"sha256": "b69caaa3d676812b7207e5f685f443753ad4a74261fa25e83226ed44fa31c621"
-},
 "count": 1,
-"tests": {
-"bytes": 738,
-"sha256": "ef7075e9a6b977e369be7ba3b51a9693d37e8d53cd2e8c0184985c98b6d8984e"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "acb7cc02f5cfc09c0f27400175bd1c458960c4bd5fa12a5c274a477cc6b2851e"
+}
 }
 }
 
@@ -8525,38 +6365,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/substrate/git-environme
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4963,
-"sha256": "3d4cf4f6baef731642e9b2796b52b09b76520c75455496407f5c3558383f7114"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797948453
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "5922ad570fd3503876b5d6e6c606d63425c66951519f50accd13114c4bdedc2f"
-},
-"command": {
-"bytes": 292,
-"sha256": "5c7953f9252e49a472a116c248ae41e675f0c01fea7d687a65320a67cc28431e"
-},
 "count": 1,
-"tests": {
+"rest": {
 "bytes": 679,
-"sha256": "859f1370fb48608f3c1369b43fde45938bac6dd9b494fa73714277cf28fbf6be"
-},
-"fileVerdicts": [],
-"events": []
+"sha256": "6144fbb24052cd5ececc3e6366ec2a35588cee88e4b75ff186a0aa33b6505280"
+}
 },
 "anchor": {
 "text": "'GIT_ALTERNATE_OBJECT_DIRECTORIES',",
@@ -8630,38 +6443,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/substrate/git-environme
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 4962,
-"sha256": "34682c4a572a0cd411a4187c65005639bba0542232f95dfdb3ddaa5113f25cf1"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797948455
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "b8e2268bfdbb1202f710c7818339e3452ee3667fb34537cb28d1865b26f18cdf"
-},
-"command": {
-"bytes": 292,
-"sha256": "5c7953f9252e49a472a116c248ae41e675f0c01fea7d687a65320a67cc28431e"
-},
 "count": 1,
-"tests": {
-"bytes": 678,
-"sha256": "d47a696334f89ae0cd98d974db93816dded088b1a11077d3b23f5f58352b9e41"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 679,
+"sha256": "35663619f156f56816c803db4e876f4c4597ed174305611174d6604a5cdd8c02"
+}
 }
 }
 
@@ -8683,38 +6469,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/substrate/git-environme
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5295,
-"sha256": "d13d4d0605e8a30b2a67c00d9993038dc4eded0ca073f5516e2362d943d69836"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "8b648b1a5adec29b8ac0d0abd5987ca218f87a00de587b278a3235bdd7b3cc2f"
-},
-"process": {
-"group": <pid>,
-"started": 1797948458
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "08cdda6ffdca0cf4db386187db768c76a6f36538bbf78596a1179713f4cff50d"
-},
-"command": {
-"bytes": 338,
-"sha256": "10ed862e98198d1b2aa3e880d03b137e7f615e2be2fbbf90d66dba47516e7446"
-},
 "count": 1,
-"tests": {
-"bytes": 774,
-"sha256": "86d09e530d594bc06cfc0c79fa465e627640704659e3ea1352031f9eef72c49c"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "b1614f48f44db7038d34b9418f05b662a8cd1433be6b70562cabd03493226c4d"
+}
 },
 "anchor": {
 "text": "'GIT_ALTERNATE_OBJECT_DIRECTORIES',",
@@ -8788,38 +6547,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/substrate/git-environme
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5287,
-"sha256": "a5fab3f25f02c18b17fb8a9d2860b8307b5fdde7ece4d2e3e3c50f0cfe476216"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "76673520550279911267ebac82ef8ee3651b0953b41480917f164e84de3ff9eb"
-},
-"process": {
-"group": <pid>,
-"started": 1797948467
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "63c5e1909e52c856199b38aeafe9b638a21f1cb24b026743d9e2c2be047f08a5"
-},
-"command": {
-"bytes": 338,
-"sha256": "10ed862e98198d1b2aa3e880d03b137e7f615e2be2fbbf90d66dba47516e7446"
-},
 "count": 1,
-"tests": {
-"bytes": 772,
-"sha256": "02c7ce58849bd8ef59b2a49cdb4b0cbff44f3e0d21c68f3bba775d4a5c79c0ef"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "e837ab231f7128590f57b7479ee30df8677f9000fa40be4d24eb474d77d9bfc3"
+}
 }
 }
 
@@ -8841,38 +6573,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/substrate/git-environme
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5240,
-"sha256": "b06fdef6c5b45e7877ea9d3ad77d29017b11be87f7caa1a8f9681fb7c9062493"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "3933bcfd155ba317641babb4f30ad10e671e2a004466006cab58f1c809283595"
-},
-"process": {
-"group": <pid>,
-"started": 1797948472
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "a402e807a0d744ab1c25f3ea1120df45ea3142642e8171278b647502df0a9f1f"
-},
-"command": {
-"bytes": 339,
-"sha256": "35c534ceb7671d4c65844caac08e820d0963f7607e59d6a4cd2bf23ac5b1a730"
-},
 "count": 1,
-"tests": {
-"bytes": 751,
-"sha256": "0f9fda666921f3bc402ac79b6e31ee8446560c045525138b06a4a70cf1027b67"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "a87b7d4c1c0f3afa90a62f8119b48e1fc9cb5dd9f29de714139d9acea9ddae6c"
+}
 },
 "anchor": {
 "text": "'GIT_ALTERNATE_OBJECT_DIRECTORIES',",
@@ -8946,38 +6651,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/substrate/git-environme
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5244,
-"sha256": "fd10f28f1d1a5f4894ac5e0353bf0c09f18be7da69ed485e2215a2d05c5a5f66"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "6c7d60493fdcfb5c5f9770941ac34c517cb68b6bcf2b4409455b3f72125a80ce"
-},
-"process": {
-"group": <pid>,
-"started": 1797948481
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "244c45e4e1bc9c139165afcf87a20bc0acfdf439c32bb230042431a5cb18e483"
-},
-"command": {
-"bytes": 339,
-"sha256": "35c534ceb7671d4c65844caac08e820d0963f7607e59d6a4cd2bf23ac5b1a730"
-},
 "count": 1,
-"tests": {
-"bytes": 754,
-"sha256": "3f89b118a923bf1f6e17f57b86d476cb1d97e117be4984eaacd6baa4870019b1"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "12ef8c6c584661da2945b7ee4a7a790abbb185ce5eff794fac5843fb955b80bb"
+}
 }
 }
 
@@ -9407,38 +7085,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6427,
-"sha256": "68b2fc9f4c78b61cc76d5f077eee10750d849dc714b2db09893603f730f169d1"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "9690d2cfbad0cbd4601a5ee169d8d202f592ad659135e36bbb1dfe03a04c7285"
-},
-"process": {
-"group": <pid>,
-"started": 1797961256
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "b3b7e57f93b343886cc234a745176be6d9d8732aceb93cfda69d9cb8be3b4eb5"
-},
-"command": {
-"bytes": 286,
-"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
-},
 "count": 1,
-"tests": {
-"bytes": 1226,
-"sha256": "8203b272c48d36d34e2374830c4fd7e845af524a5173579752b02520caade22b"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "bbfb5de2eebab1d13c484dd2deca923e252c11ab2d45650f2c007b22fc0ff79e"
+}
 },
 "anchor": {
 "text": "if (resolved.url !== url) throw refusal(specifier);",
@@ -9512,38 +7163,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6425,
-"sha256": "90c7f4a4fe951efcbb8010dfe251b259cbb7d0b59e99f46bd924512d9fe62ed2"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "528d5ad3f1451226598895d67b3af3bbf8b7bc7bba47d85c07f60f34aba81710"
-},
-"process": {
-"group": <pid>,
-"started": 1797961352
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "906465da054c6c297fb18786f0b6788eeda129d28615c7901fa0e698c5f64a09"
-},
-"command": {
-"bytes": 286,
-"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
-},
 "count": 1,
-"tests": {
-"bytes": 1226,
-"sha256": "f250704e88a5a6ec22c44a89e8f781ab5a021fc43638015200c4b08fd40e0061"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "dc9ea63bedd4e48a60b5512b0582df8455d51ee9c5d35087f205a7f435ac73d8"
+}
 }
 }
 
@@ -9565,38 +7189,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6431,
-"sha256": "e08718f29b298f4137aa94b357af505a62aff7e875d2c9a2fbf879e6b34a2747"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "927c5e3b86857b03a0f5680e5c0ef0a10944d7025c41495b9615cc591920d2b2"
-},
-"process": {
-"group": <pid>,
-"started": 1797961441
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "36f23390513f035688ab76d77c099cac7d43f0cae82fa168678de88af09f39c8"
-},
-"command": {
-"bytes": 286,
-"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
-},
 "count": 1,
-"tests": {
-"bytes": 1226,
-"sha256": "bd504a04bd2730884029e3355951f5155c34e02c03ccf1ec4e0f2b097c092928"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "1dc19e08420ec5f0257e573b78b1511c0663c7ccea57692d0c2217431acaf059"
+}
 },
 "anchor": {
 "text": "if (refused !== undefined) throw refused;",
@@ -9670,38 +7267,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6431,
-"sha256": "7cef6d742cf766feb9b88d5603e83cf406e5d01955f93103954d898809960b49"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "5b4a1ab049dbf1b04309fecf5242cc1a8852df7e10e610e927999b961ecc627a"
-},
-"process": {
-"group": <pid>,
-"started": 1797961536
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "56ac26815134935bc78170227d2cc1113effc300838a3905de0253439aea2d80"
-},
-"command": {
-"bytes": 286,
-"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
-},
 "count": 1,
-"tests": {
-"bytes": 1226,
-"sha256": "cdb1a6f729e742afd8ff19dc1df8a94dec1c3de78d017fe012c0dd03add4fafd"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "eb55556770e3a7e307b912e90a96454d04f8074ae69fdd786ed3a1709855d4cf"
+}
 }
 }
 
@@ -9723,38 +7293,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7108,
-"sha256": "4b22c203fb31fbae2fb6cef6cb8f64e822327dc9d921d46553db8fce0930eef5"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797961618
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "dd03e7a6c19d26df51709264c6af89c5c6a4e629d878dbd40c9eaa993ff03405"
-},
-"command": {
-"bytes": 263,
-"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
-},
 "count": 2,
-"tests": {
-"bytes": 1150,
-"sha256": "7571ffc3ac3f35b7760e68d9e126534d84db6d6200a29764533a6ccbb2e9f49c"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "4d7047ff161ff823b1c5dec0fa2223d953ffcb3c95f95aedec826748803de00e"
+}
 },
 "anchor": {
 "text": "earns no refusals: validated",
@@ -9812,38 +7355,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7104,
-"sha256": "30c7d406621d48c74f6a46b289bd8ba0c2e5a64a7ebb867d568a0f5192732b19"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797961620
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "83f783bda8e76d6137d644ec7d9a87f67201b70fa0c9e87ce922a6b60bb71a9c"
-},
-"command": {
-"bytes": 263,
-"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
-},
 "count": 2,
-"tests": {
-"bytes": 1149,
-"sha256": "0befdb19c79c93619c355ed32941a8c3f5c4e523f8ff724c609eb50b3bd6b273"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "b9b6e4ff971f6cfe325c300492ee75436b97076e6cf0a9d3321637b9ed8c8a43"
+}
 }
 }
 
@@ -9865,38 +7381,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7101,
-"sha256": "984ad9b2b6cb67962ff6e13293934fcc980cd24ded67322dd109558f0c1e3949"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797961623
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "64f217a2c17bcb0644fd9e705a05927e7234394f64a98ab6c6757498c746df7b"
-},
-"command": {
-"bytes": 263,
-"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
-},
 "count": 2,
-"tests": {
-"bytes": 1147,
-"sha256": "982d224275d44d0a99ac71be27ec0b90a9ad87ebf52ebead76e7033426fc7b19"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "67b32ff7637fcda6e854676fa95249a28c5e70d880805c7ed396ce2d14bc1e42"
+}
 },
 "anchor": {
 "text": "validated ${validated}",
@@ -9985,38 +7474,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7102,
-"sha256": "534a40ffb98b3c6193146c4f3b9bc1a61aefeedd83ee74169294800de07a3619"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797961625
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "99be17ed568ddccab09f3a41fad78151f45620eac2b045f7f53034074fe769da"
-},
-"command": {
-"bytes": 263,
-"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
-},
 "count": 2,
-"tests": {
-"bytes": 1147,
-"sha256": "f8be8b0630accdd6899eb42bf48b51a228beefbcdd4f3198ff71d0809ae77c84"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "452ff28faecd6549d79b4ce5ea52bc134b01e8b0df1e7580184f23087a24935c"
+}
 }
 }
 
@@ -10038,38 +7500,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7776,
-"sha256": "f233b550ed07b7bd26ca7860dc47338565e1a8fc34e157acf21afe435be05d32"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797961627
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "d3d0a6d5d607f35a6fcb94cd9c365bff91097d5e0c253d37359c0c2c46d4d55a"
-},
-"command": {
-"bytes": 318,
-"sha256": "f993fc2ecd1ff6de8a791176377cce32992ded06ee9a6436baadba48e259d307"
-},
 "count": 2,
-"tests": {
-"bytes": 1315,
-"sha256": "04666bbd3821abd49e648932fcb490e352d5d8b6a6eb2dc8be1981c643992cb9"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "3116fbe704780bc34cc53d5474854545b8d697389cae409357b9fc11e7206e90"
+}
 },
 "anchor": {
 "text": "if (read.problem) return { problem: read.problem };",
@@ -10158,38 +7593,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7782,
-"sha256": "fc9e4f4f89d5ce8766efeadbc4bd9459e86c61da97ad85917ed54062c4308cf8"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797961630
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "41708a19630b2a65aa4a555e9009a7d7efdbe970224817704c7da0ef30ab399d"
-},
-"command": {
-"bytes": 318,
-"sha256": "f993fc2ecd1ff6de8a791176377cce32992ded06ee9a6436baadba48e259d307"
-},
 "count": 2,
-"tests": {
-"bytes": 1317,
-"sha256": "6e0c7ac53dc7097a4d87584c629662ab8d06e29b46f498400cdc361af0b37cee"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "2ea354890c88924a7a20999a7d8f41f7c96a75d2ae0428b57161202e1567de37"
+}
 }
 }
 
@@ -10464,38 +7872,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6506,
-"sha256": "5feba7483cbfaa6d05f359d8b47b2bd4bbeeef7328e19c80cbb7cfba69ea2b0a"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "73e20bfc6180d72a459ffc40d82f3e5de7b9914fbcd428edc088118a9391881b"
-},
-"process": {
-"group": <pid>,
-"started": 1797981519
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "4d330a870902065d35983fb9b39965177eebb4bc12a80d59f1059c660dd97428"
-},
-"command": {
-"bytes": 286,
-"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
-},
 "count": 1,
-"tests": {
-"bytes": 1254,
-"sha256": "14b62c3228bba4ae0adf667e1336597b73041f29cc2d4b0e35dc99efdb2e5527"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "d15096744c31b5e516b622a7f3e4cfa734ee331a4fcad19efeb46190f222fb91"
+}
 },
 "anchor": {
 "text": "if (refused === undefined) throw failed;",
@@ -10569,38 +7950,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6506,
-"sha256": "843a2eb4b2cc393615c5375ca70784d474953aa7eb199f974201c51206bf0803"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "3c2f86db43e174c890d8675be1d343e1c0f11e29bea4aa0c7a62237a60043193"
-},
-"process": {
-"group": <pid>,
-"started": 1797981722
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "8da44cfc3b0e5e8151e2cf550b35dcd29e0c2eb9f9193cd34e630f6755dcde5e"
-},
-"command": {
-"bytes": 286,
-"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
-},
 "count": 1,
-"tests": {
-"bytes": 1256,
-"sha256": "cdfe40fa1ed17a29f8ad4055358a9c412e254ccbfe39717ffa3a88b3f900649b"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "797d9ab85a959ed89e12cf4f64b1cfae0af71187c617cbca572d62af42f8757e"
+}
 }
 }
 
@@ -10622,38 +7976,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7674,
-"sha256": "6c47d189b7238af2d6c9d4a52b42abfb4d1ccb5332e605eb2ceca6b8b53f9ce7"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797981825
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "de1249ac6640cc42ee51b68ddd98319d00c5b97d794fc6e336ae1562baaa352d"
-},
-"command": {
-"bytes": 263,
-"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
-},
 "count": 2,
-"tests": {
-"bytes": 1376,
-"sha256": "0bfad9b0c9bf9d5fa4f24d6a86646f14265df9b54c2c3049db1790aaba0353df"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "5ed2474b9996166f1352f634c0e42ef7de86e3b45fca03092539d685840c08f4"
+}
 },
 "anchor": {
 "text": "is refused, validating ${validated}: ",
@@ -10727,38 +8054,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/cli/doctor.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 7673,
-"sha256": "885f051828f82dbc0e20eba3b807e3161f768e56bb2e8287f85eecde25458483"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1797981827
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 230,
-"sha256": "69706c5352f8bacdbbf51c0b831a1784ba4a6e514cdfbba07774c8ee05eec714"
-},
-"command": {
-"bytes": 263,
-"sha256": "6c1b546bbd567736c795eeeb3f10be7addd0cfc344fcdab66964b228f12ec78d"
-},
 "count": 2,
-"tests": {
-"bytes": 1376,
-"sha256": "804c1ecea91272727f576739c04ac2a67af7f80678481343d53861a838c2a633"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 680,
+"sha256": "7004b8f172c5d5c741b79095c5486e3f0ef1a00caaa5f05c0873120dc0493162"
+}
 }
 }
 
@@ -10780,38 +8080,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5295,
-"sha256": "eaba0351628ddddaf060a140619e968423f358f6e25dfac7ea0f52c0299b2bd8"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "c9f4c039af0a26e4b708a8d9539ab53e8fe4724e37436b5678184b466be3bd14"
-},
-"process": {
-"group": <pid>,
-"started": 1797981830
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "a6478ef97645bc5ae69695733bde025b09ed86dffd6f70c4bf49aa715ddaf365"
-},
-"command": {
-"bytes": 331,
-"sha256": "9302c4604ef2b2f7d25fc273233a0387a412b8618719d641f53984e8b56a2ab2"
-},
 "count": 1,
-"tests": {
-"bytes": 662,
-"sha256": "83f0b8dfc63c6984d54f8f6a6418042117257965752ecae57d7cdc155f270254"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "a5ffb6064b63267436b8fbcfdd70eeec79785957f324865b2a0dd199f7b10cd5"
+}
 },
 "anchor": {
 "text": "if (read.problem) fail(read.problem);",
@@ -10885,38 +8158,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5295,
-"sha256": "caf557dcd9b95910fd57706c6e433e5cfb8df05f70ce2bc8410abd1a385d6b17"
-},
-"stderr": {
-"bytes": 283,
-"sha256": "fcb3f08d9c4c47034531a925ef8f53bc4d2af0227aef4667fcaad144df198bc5"
-},
-"process": {
-"group": <pid>,
-"started": 1797981838
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "e6350c37605f6f7478fa99e8fae290ed7116f8713ee2a4c5d50b02cb316c16b4"
-},
-"command": {
-"bytes": 331,
-"sha256": "9302c4604ef2b2f7d25fc273233a0387a412b8618719d641f53984e8b56a2ab2"
-},
 "count": 1,
-"tests": {
-"bytes": 662,
-"sha256": "25dc378007e44b8b2c6d55b2d4276b7c857f4feb9d0821aafe6419829c3bc2b0"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "4beab0030325d6b8870c4b1a8b388c020fcaa7826b6c6ad4de1121a69affc571"
+}
 }
 }
 
@@ -10938,38 +8184,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5295,
-"sha256": "8cab3cc8b2e310d21260983a9fadb4ca65dce9afcf3038d05b3bfb635e0b3d8f"
-},
-"stderr": {
-"bytes": 285,
-"sha256": "3973143f0b3c0bcdee086764dbfd82d97802b1c6b8c639cdda49880602b5d149"
-},
-"process": {
-"group": <pid>,
-"started": 1797981843
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "14f68536a13d30dd7420d93285ec9df0e408e05ff679f57238d09918907c1676"
-},
-"command": {
-"bytes": 331,
-"sha256": "9302c4604ef2b2f7d25fc273233a0387a412b8618719d641f53984e8b56a2ab2"
-},
 "count": 1,
-"tests": {
-"bytes": 662,
-"sha256": "d1a251516ad447bf43da0c6afa0cf598609cd96ec3d136f067fba3e1fe71447e"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "1bcc92bc3ab75ea3c8ac56cd385503d9d6f65242aec722ef67a4cfa863a8176d"
+}
 },
 "anchor": {
 "text": "if (read.problem) fail(read.problem);",
@@ -11043,38 +8262,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "tools/coordinator/sweep.mjs
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5295,
-"sha256": "2e34711f5b3207ba2a7508c2b57ac5aef5c7bce189fc447fff9d0914d83ac6c6"
-},
-"stderr": {
-"bytes": 285,
-"sha256": "d482b5898cef50757f96deb8bfc37dc1cbdb23f8ba8ab7bb6a4f8442441a79c7"
-},
-"process": {
-"group": <pid>,
-"started": 1797981850
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "2aeaa3631ead2c6be1074d79c663e64b5f6d457833716553516c64e8e32d581e"
-},
-"command": {
-"bytes": 331,
-"sha256": "9302c4604ef2b2f7d25fc273233a0387a412b8618719d641f53984e8b56a2ab2"
-},
 "count": 1,
-"tests": {
-"bytes": 662,
-"sha256": "3b0a7eafcee71ff1ec3e8318b521eac6444b12eec95d70cb8d63aa8680c38cc1"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "fce1264071b819cd5453cfab5717f0226a3af13d171dee24b117e7b678c00772"
+}
 }
 }
 
@@ -11096,38 +8288,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5728,
-"sha256": "a00417c7f88136c94522ae9b0016a56518d3548c7c1b613d53698faa9df9f4db"
-},
-"stderr": {
-"bytes": 285,
-"sha256": "2d5439386fa420506d2bada6f9ede1a0dbf6ca7b67adf178f2fc40cc1e2dd62c"
-},
-"process": {
-"group": <pid>,
-"started": 1797981855
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "4d52d607cf4733861efec56792452cef5aea803599a0db1584b6eb6fe18bc5f5"
-},
-"command": {
-"bytes": 316,
-"sha256": "2323a192a30bbc819b7b1d852621bb7bdaa3d615dc86b54c93184109ffaa05c7"
-},
 "count": 1,
-"tests": {
-"bytes": 947,
-"sha256": "4e2d0ce36a75c01785ec44e92606c3c75b76eb608a78f963d6ee8f13aac31370"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "fe115e4583f5f4e5f16d1c8e779e8a649a51c4d5391c235a5db815d485b37c7e"
+}
 },
 "anchor": {
 "text": "const kind = await reading('cat-file', '-t', commit);",
@@ -11201,38 +8366,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5730,
-"sha256": "142e8a5d3081b67cce3f3e60c93955d6c67a1c548f452a5ff2a0b9a05af562f0"
-},
-"stderr": {
-"bytes": 285,
-"sha256": "512d9faa510c49eaf40920d7ba86c27ae977c5c94e421d2645c59a4467c89d5e"
-},
-"process": {
-"group": <pid>,
-"started": 1797981865
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "f378c259a6b469d52a500970512707b83f16b2a02e7d1d77b2605f7bc17c7e27"
-},
-"command": {
-"bytes": 316,
-"sha256": "2323a192a30bbc819b7b1d852621bb7bdaa3d615dc86b54c93184109ffaa05c7"
-},
 "count": 1,
-"tests": {
-"bytes": 947,
-"sha256": "07f5d651cb88c59d5a8660c6094102f06db29592bab4d104234f248fb039bace"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "a9be32dfd8da617de228c050df5c9e8d8f12a3382ccb31d79ee703f0d27d108c"
+}
 }
 }
 
@@ -11559,38 +8697,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6512,
-"sha256": "93ec827a92d0077abbee48dcd68ef61ea7b2ef7e8a676fb1766cc8b4faca3434"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "fe040b6cf0bfb1bec76332038fdc94a2bbeb5421b74ffa4ff694ecc417dd5d23"
-},
-"process": {
-"group": <pid>,
-"started": 1798004429
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "89fcf9c785971b716fc4f607ce4dd0f32ebdec16669d56f86a682679b1fdf60e"
-},
-"command": {
-"bytes": 286,
-"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
-},
 "count": 1,
-"tests": {
-"bytes": 1257,
-"sha256": "6de7bc6ce16bff985f06ebce5962daa0d46585015cbb697e5245ebc346a0ce74"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "6f45a5eb880ce2971509195e3ccc8dbaca1db20d6f2eb261527d34c0886fbeec"
+}
 },
 "anchor": {
 "text": "const refusal = (specifier) => new Error(",
@@ -11664,38 +8775,11 @@ $ npm "run" "-s" "mutation:receipt" "--" "--source" "src/config/pin.mjs" "--anch
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 6512,
-"sha256": "58f0c8b51f1bd59cd97f1e7d4f7055f528cfad9cc1f2c5e82560a80d385d3f71"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "a702c0999ce5b5e3a91759c1e2c361fcb56496fbe94ce31b8c2f7ac7dc269e5e"
-},
-"process": {
-"group": <pid>,
-"started": 1798004573
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 232,
-"sha256": "45b67c2f20cb5c85c92c38b59b4ad9eccbfcd5e0cfbdb766f93ecab3d4ee28f5"
-},
-"command": {
-"bytes": 286,
-"sha256": "7599549674846422acecdc9fb44f17277a9fcba0cf5c8109e27ec904be53f6af"
-},
 "count": 1,
-"tests": {
-"bytes": 1257,
-"sha256": "1f0389c9a4d00aef8808d22bb2e4bb7d4f66ff4c40a807632369cb05e14bb00d"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 682,
+"sha256": "632ffa0b217c6d14e64a781d6b168acd2e23efcc4377fe3f66cc08b78a1b9731"
+}
 }
 }
 
@@ -11815,38 +8899,11 @@ $ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor 'consumer
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 10501,
-"sha256": "dee4e819d8b6a416095f2f5b86f1fd29292f3facae1c0ca7e0349f7717581c08"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1798038411
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 244,
-"sha256": "8f6f254c48de9a17537cf9bb4286428b7092fd025d147b01e4c46b438517ae04"
-},
-"command": {
-"bytes": 254,
-"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
-},
 "count": 3,
-"tests": {
-"bytes": 2484,
-"sha256": "00b64b2c818e72cf3be78f833a9abbd4325c2b9627c3ce939544d5282542bc8d"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "e4a2217341518c17df83e43fedce08c65a1004a8a0fa8989ff0143b08fced2ba"
+}
 },
 "anchor": {
 "text": "consumerConfig(target, { ask: askParent })",
@@ -11935,38 +8992,11 @@ $ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor 'consumer
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 10503,
-"sha256": "b0622a039f910183f54c6ffefd9774bc01da919c0ceb7e4159c1a7f08f5430d4"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1798038413
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 244,
-"sha256": "bb4909223feb9536eec4e9ff719d9fceea6ec38e98efc66205ba195196cddfbc"
-},
-"command": {
-"bytes": 254,
-"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
-},
 "count": 3,
-"tests": {
-"bytes": 2485,
-"sha256": "55d7ca649543c65f8fc4f029b89d83d5ada0f318ac2f656668415b876ad57c91"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "ba3e8ddfaca98d367b372f8c75ee4c5b162fc4f585e135e6087b26b4085f910c"
+}
 }
 }
 
@@ -11988,38 +9018,11 @@ $ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor '{ emitte
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5168,
-"sha256": "48e7cc82e30a86db203413e1220f1800a9570f2984c3347c7139df8e71f650aa"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "7c5a608cb841dacfd2cc57773cfb08c6e1083c80849abf55892bea0011fda759"
-},
-"process": {
-"group": <pid>,
-"started": 1798038416
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 245,
-"sha256": "861c2cbd67f098dadc80596491dab0be86072fe9370adbdb68ef8424f3ed3686"
-},
-"command": {
-"bytes": 310,
-"sha256": "2d7f361ea96436e6d2f3f64fcff3a83dc7150a7a38071f6117ad522183fdef42"
-},
 "count": 1,
-"tests": {
-"bytes": 846,
-"sha256": "86b7430723123fe4e57b5313df44e15ff6874aa0d291840ecbcf4f3417508fce"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "4d8c493013c9b17f624fd07c849d46d24ea9d3bf0ecc0adc5b4619bb85311ba9"
+}
 },
 "anchor": {
 "text": "{ emitter, timeout }",
@@ -12093,38 +9096,11 @@ $ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor '{ emitte
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 5167,
-"sha256": "e4979284dc30e6d2bbdc407528c7b0aef86e30b4b8c5e275e9d17a2690211864"
-},
-"stderr": {
-"bytes": 287,
-"sha256": "0bf5e9558efb6847e1953230c9b3c0e6ce6619e3a538c7c453e09cf94d9a3a0f"
-},
-"process": {
-"group": <pid>,
-"started": 1798038420
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 245,
-"sha256": "bc44ee5c2bd56b419becdecc7fce60bd910c4bd8f6a52dab01fd5af50e5f03e3"
-},
-"command": {
-"bytes": 310,
-"sha256": "2d7f361ea96436e6d2f3f64fcff3a83dc7150a7a38071f6117ad522183fdef42"
-},
 "count": 1,
-"tests": {
-"bytes": 846,
-"sha256": "dafe13ccbe4e731e0eba10264908324de268a88c73ee9fb05f935b49bdc67622"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "85720cebe54ddfc7cfa5bb49226c4700cfe52121300a78bf70d0de3c93166de8"
+}
 }
 }
 
@@ -12146,38 +9122,11 @@ $ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor 'if (fail
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 10505,
-"sha256": "e0054c1d6f7b925e92cb728d41eb04c8b47952beb1c0291fbc3d3425caff8ca8"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1798038422
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 244,
-"sha256": "4d827d251aeb0752219a4c00a02a0de035aa10804ae9a4dcb83bb1d5a755059a"
-},
-"command": {
-"bytes": 254,
-"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
-},
 "count": 3,
-"tests": {
-"bytes": 2485,
-"sha256": "d5b9b02061126672ac9eea91c6414d3cc14d0d13823998237dc515e28ac26e33"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "54dabc797fbb928fd81fe570c58ec779133c5540c83bae16e24d599794362157"
+}
 },
 "anchor": {
 "text": "if (failure.code === EVENT_REFUSED) reject(failure);",
@@ -12251,38 +9200,11 @@ $ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor 'if (fail
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 10501,
-"sha256": "5255af3e87a7dbdbfdbc7b007c46e9247bd3d04616a2f7935bcde12fe5e05732"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1798038425
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 244,
-"sha256": "6ccff033e6be2c4a5648016f1a694587ff8ffa7fab3958a88e65eaf4922416b2"
-},
-"command": {
-"bytes": 254,
-"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
-},
 "count": 3,
-"tests": {
-"bytes": 2483,
-"sha256": "4988307aecb5e7dd67f889c0850dab72c3b19cec5849900bfac8649a4f5dfc9f"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "f69c848e37197bc937adbb82e772ac235d94abe9ef0849b667f7ef363cdbf592"
+}
 }
 }
 
@@ -12304,38 +9226,11 @@ $ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor 'if (refu
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 10505,
-"sha256": "6b4bc7f02e4738f6e158afc46ad8ab3e8d74984e9f4eb5d55b2a9c9595f9dc19"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1798038427
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 244,
-"sha256": "1d14ee66b14784bf6dbbaf59db412996be6b293516ac00c68144483fd3621b57"
-},
-"command": {
-"bytes": 254,
-"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
-},
 "count": 3,
-"tests": {
-"bytes": 2485,
-"sha256": "e34a50b153fe97e690072c30fa55cbdd2b6290065e74c3911223f0880e73223e"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "95085c61832c314076ff75205bbe9905fc23927011dbf5d634502b55acaa6975"
+}
 },
 "anchor": {
 "text": "if (refused.length === 0) last = pair;",
@@ -12424,38 +9319,11 @@ $ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor 'if (refu
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 10505,
-"sha256": "83c61403a4b1c5f486072aabb65196852c5a104b01d2536bd1c30b4f833464ab"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1798038430
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 244,
-"sha256": "f318c153826524f526f41871f6555b488a06f72e779615dcf26728e4a865285b"
-},
-"command": {
-"bytes": 254,
-"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
-},
 "count": 3,
-"tests": {
-"bytes": 2485,
-"sha256": "c6bc6fca785bb19cbaade1001caeaf94e71edd54127261e9ee20adb76d75b617"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "8e8e43eeb185c88632a8fd206409b8f06057add0dcac6403205e43e0e0b064bc"
+}
 }
 }
 
@@ -12477,38 +9345,11 @@ $ npm run -s mutation:receipt -- --source src/config/pin.mjs --anchor 'which can
 "unmutated": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 10505,
-"sha256": "ec943ea5c9cc73830108f8f1dd22b3ffbea8cf2b59fe263e19091ba5738aee3d"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1798038432
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 244,
-"sha256": "2ee3c3c57290059e6be10e0c0292b833262ebbcab521f61502268573b2aef5a3"
-},
-"command": {
-"bytes": 254,
-"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
-},
 "count": 3,
-"tests": {
-"bytes": 2485,
-"sha256": "d989d6912e7872ba8eb6323474b9a20da2b7e3475f90e978c9780b265395bdf7"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "a57708c84ec1616d0587c1cab07136fa325be5040596c482a1f3bc18700d3440"
+}
 },
 "anchor": {
 "text": "which cannot be read here: ${kind.why}",
@@ -12566,38 +9407,11 @@ $ npm run -s mutation:receipt -- --source src/config/pin.mjs --anchor 'which can
 "restored": {
 "exit": 0,
 "timedOut": false,
-"stdout": {
-"bytes": 10498,
-"sha256": "ecfda72b500d7465f2d19239214f2ba468ee842e93604d8fb2243fa3f8feb90f"
-},
-"stderr": {
-"bytes": 0,
-"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-},
-"process": {
-"group": <pid>,
-"started": 1798038435
-},
-"native": {
-"pid": <pid>,
-"code": 0,
-"signal": null
-},
-"capture": {
-"bytes": 244,
-"sha256": "2960395624e6fbb5e5486558789a7e3bf60f74c0650a46c6cd3cdcad5f2fe12d"
-},
-"command": {
-"bytes": 254,
-"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
-},
 "count": 3,
-"tests": {
-"bytes": 2482,
-"sha256": "c8a4a3d9a3e78446dc3983e3e1ff01ff5aaf7415eb39609f77cbf4162b9ac8b6"
-},
-"fileVerdicts": [],
-"events": []
+"rest": {
+"bytes": 681,
+"sha256": "17c3a37e8f3d2bbf455e0312c1d7b80ed350ec3edf6fa0d071ea1e357c106184"
+}
 }
 }
 
@@ -12984,6 +9798,1015 @@ $ npm run -s proof:diff -- test/config-pin-readers.test.mjs --timeout 600
 "identity": {
 "bytes": 234,
 "sha256": "3ad522a0b14388461c32b6bf4532255b1663e083b7d4ceea93ff8a68f7083627"
+},
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+}
+]
+}
+
+exit 0
+````
+
+### Round 10: the re-read judges the heartbeat beside the start's settings
+
+Both round-8 verdicts name one blocker. A pinned read validates the whole newly pinned config, so a bad value in
+a setting that is not live refused a valid heartbeat, where the same edit saved to a live config changes the pair.
+`R-CONFIG-12`, `D40` rule 5 and `ARCHITECTURE.md`, "Live settings", have the re-read judge the live settings beside
+what the start read. The owner allowed one fix, limited to this case and its test.
+
+`consumerConfig` takes `judge`, true unless its caller passes false, and only the re-read does. The re-read then
+validates the configuration in effect, as it did for a live config. Every other pinned read still validates the
+whole config (item 14), and a pin or a config that cannot be read is still refused.
+
+The new test runs one table of edits through a live config and through a moved pin. It requires the expected pair
+from each, and the same refusals from both except where the module cannot be loaded, whose line names where it was
+read. It catches a re-read that lets a setting that is not live refuse a heartbeat, takes such a setting from the
+new config, or answers one path unlike the other.
+
+### Round 10: red, then green
+
+The test at the code before the fix, `npm test -- test/live-settings.test.mjs`, then the table's failing rows, each
+with the check that failed:
+
+````text
+✔ each read takes the heartbeat values from the config file as it is then, with no restart, and keeps the last valid pair where the file's is refused (225.454542ms)
+✔ each read takes the heartbeat values from the config at the commit the checkout's pin names as it is then, and keeps the last valid pair where the pin's is refused (505.25675ms)
+✔ a read whose git left a process the event sink refused to record rejects with that refusal, and the next read is made (340.989042ms)
+✖ a read judges the heartbeat beside the settings the start read, whatever a setting that is not live now holds, and answers the same for an edit saved to a live config and for one a pin moves to (1728.861167ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+
+a valid heartbeat beside an invalid setting that is not live: pinned
+a valid heartbeat beside a required setting removed: pinned
+a valid heartbeat beside an invalid `temporal` key that is not live: pinned
+an invalid heartbeat beside an invalid setting that is not live: Expected
+an invalid heartbeat beside a changed, valid setting that is not live: Expected
+a heartbeat removed beside an invalid setting that is not live: pinned
+a module with no default export: pinned
+a module that cannot be loaded: pinned
+a valid heartbeat after a refusal, beside an invalid setting that is not live: pinned
+````
+
+After the fix that file and `test/config-pin.test.mjs`: 21 tests, 21 pass.
+
+### Round 10: the two paths compared
+
+A scratch script gave 32 configs to the re-read as a live config and as a pinned one, over the source of 9c8f8813,
+starting from 20000/5000. Each line gives whether the pair and the refusals agree, less the words naming the
+commit, then the live path's pair and its number of refusals. 30 agree. The two that differ import or read a file
+beside the config. A pinned config is read alone, by the card's placement rulings, so its re-read refuses and keeps
+the last pair. They are recorded and not changed.
+
+A value that is not plain data, such as a function, refuses the read on both paths, whichever setting holds it,
+because `consumerConfig` hands on plain data only. That is how a live config was read before this card.
+
+````text
+same null export {"timeout":20000,"interval":5000} 1 
+same list {"timeout":20000,"interval":5000} 1 
+same string {"timeout":20000,"interval":5000} 1 
+same empty file {"timeout":20000,"interval":5000} 1 
+same temporal null {"timeout":60000,"interval":48000} 0 
+same temporal removed {"timeout":60000,"interval":48000} 0 
+same temporal string {"timeout":60000,"interval":48000} 0 
+same temporal list {"timeout":60000,"interval":48000} 0 
+same heartbeat null {"timeout":20000,"interval":5000} 1 
+same heartbeat string {"timeout":20000,"interval":5000} 1 
+same half pair {"timeout":15000,"interval":12000} 0 
+same extra heartbeat key {"timeout":20000,"interval":5000} 1 
+same out of range {"timeout":20000,"interval":5000} 2 
+same unknown key {"timeout":25000,"interval":4000} 0 
+same repo changed {"timeout":25000,"interval":4000} 0 
+same only temporal {"timeout":25000,"interval":4000} 0 
+same function non-live {"timeout":20000,"interval":5000} 1 
+same getter non-live {"timeout":20000,"interval":5000} 1 
+same proxy {"timeout":20000,"interval":5000} 1 
+same NaN non-live {"timeout":20000,"interval":5000} 1 
+same date non-live {"timeout":20000,"interval":5000} 1 
+same undefined non-live {"timeout":20000,"interval":5000} 1 
+same self-holding {"timeout":20000,"interval":5000} 1 
+same throws {"timeout":20000,"interval":5000} 1 
+same built-in import {"timeout":25000,"interval":4000} 0 
+same awaits {"timeout":25000,"interval":4000} 0 
+same bom {"timeout":25000,"interval":4000} 0 
+same crlf {"timeout":25000,"interval":4000} 0 
+same unicode {"timeout":25000,"interval":4000} 0 
+same argv/env {"timeout":25000,"interval":4000} 0 
+DIFF relative import {"timeout":25000,"interval":4000} 0 [[],{"timeout":20000,"interval":5000},["`rigger.config.mjs` at a11d45b2145b4e2bacd1592cfcb6b84192ce2bae, which `rigger.pin.json` names: `rigger.config.mjs` could not be read: the pinned `rigger.config.mjs` imports \"./sibling.mjs\", a module that is not built in, and a pinned config is read alone"]]
+DIFF dirname read {"timeout":25000,"interval":4000} 0 [[],{"timeout":20000,"interval":5000},["`rigger.config.mjs` at 52097730fbc524b176fe963b6e9f3b48eeaacee8, which `rigger.pin.json` names: `rigger.config.mjs` could not be read: ENOENT: no such file or directory, open '<tmp-root>/T/rigger-pinned-config-8fV51j/sibling.mjs'"]]
+rows 32 diffs 2
+````
+
+### Round 10: the final runs
+
+Every run here is at 5eff2a3c unless it says otherwise, on macOS with Node v26.15.1, through the suite slot. 5eff2a3c merges
+`main` at 049193c4 into 9c8f8813, the fix, and the commit after it adds this entry alone. The merge's one conflict was the
+`test/suite.sh` pin in `ci.yml`, now `d516a84033edcbc46272ff42f05cde9d616689b1d894e9a7271e1bd30911cb93`, the SHA-256 of the merged file (PV-U80).
+
+`npm test`, the whole deterministic tier:
+
+````text
+ℹ tests 7924
+ℹ pass 7922
+ℹ fail 0
+ℹ cancelled 0
+ℹ todo 2
+````
+
+`npm run test:host -- test/config-pin-readers.test.mjs test/dispatch-activities-host.test.mjs`:
+
+````text
+✔ rigger plan acts on the checkout's own config where it holds no pin (699.185167ms)
+✔ rigger plan acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place (843.643542ms)
+✔ rigger plan refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were (315.03425ms)
+✔ rigger plan refuses a pin naming a commit absent from the checkout, though an object store the environment names holds it, and leaves its refs and objects as they were (387.316209ms)
+✔ rigger init, run as it runs at this head, with no starter argument, writes its one template into a repository holding no config and leaves no pin (213.618208ms)
+✔ the gate script run as a process reads the config at the default branch's head where that commit holds no pin (1664.072375ms)
+✔ the gate script run as a process reads the config at the commit the default branch's pin names, though the pull request's head pins another (1715.100583ms)
+✔ the gate script run as a process refuses each pin a row of the table refuses, a pinned config importing a module included, exiting non-zero before it prints an admission (10007.595083ms)
+✔ the self-hosting check names the card by the topic rule of the config at the pinned commit, and reads its lists at the default branch's own commit (2320.249333ms)
+✔ the verdict verb rules under the topic rule of the config at the commit the default branch's pin names (966.5855ms)
+✔ the sweep reads repo and topic from the config at the commit the pin of the checkout holding it names, where RIGGER_CONFIG is unset, whatever a replacement ref or an inherited git variable says (771.836416ms)
+✔ the sweep reads the config RIGGER_CONFIG names at the commit the pin beside it names, from the repository holding that directory, at that repository's top level wherever in it the file is, whatever a replacement ref or an inherited git variable says (1475.0345ms)
+✔ the sweep reads the file RIGGER_CONFIG names live where its directory holds no pin (438.288292ms)
+✔ the sweep refuses each pin a row of the table refuses, exiting non-zero before any forge read or removal, and leaves the repository's refs and objects as they were (4398.177125ms)
+✔ the sweep refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loading no file of the working tree, before any forge read or removal (1617.389459ms)
+✔ every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure or rethrows it, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static (67553.154166ms)
+✔ the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal (470.327833ms)
+✔ the sweep refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing (509.785166ms)
+✔ the heartbeat re-read reads a pinned config through L0, which records a process its git left, and rejects where the sink refuses that record (301.535ms)
+✔ E1 and E2: a dispatch whose run is cancelled or terminated leaves no process of its groups within the interval and 60 seconds (9393.843459ms)
+✔ E3 to E6: a dispatch cut off from the Service, by a relay refusing or holding, whose run is cancelled or terminated, leaves no process of its groups within its bound (60936.856375ms)
+✔ E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat timeout no later than that timeout, the interval and 60 seconds after its last contact, and the worker that comes back leaves no process of its groups within its bound (54784.848125ms)
+✔ E9: a worker process sent SIGTERM leaves no process of its dispatch's groups within EXIT_BOUND (1740.131959ms)
+✔ W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off until the Service timed it out, closes only after the last process of its groups has ended (67612.517667ms)
+✔ W3 and W4: a run cancelled during a workspace preparation or removal closes only after the workspace's last change is made (1149.204708ms)
+✔ a card's second attempt starts no process until the first attempt's process in its group, the one outside it working in its directory, and the one descended from it outside both, have all ended (16292.613583ms)
+✔ a judge's dispatch starting while another judge of the same card runs in the same attempt ends no process of that other dispatch, and a later run's judges on the same worker start only once an earlier run's maker has ended (2571.733667ms)
+✔ a change to the heartbeat values in the config file a running worker process reads schedules its next dispatch under the new timeout, heartbeating at the new interval (36958.043584ms)
+✔ a dispatch scheduled on a queue no worker polls, whose heartbeat values change before a worker takes it, runs under the values `decide` read (24423.40325ms)
+ℹ tests 29
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ todo 0
+````
+
+That is the second attempt. The first, at 9c8f8813 on the same host, ended 28 pass and 1 fail, and stopped the
+job before anything was committed:
+
+````text
+✖ W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off until the Service timed it out, closes only after the last process of its groups has ended (63862.332916ms)
+  AssertionError [ERR_ASSERTION]: W2 while prepared: the maker wrote after the Service closed the cancelled run
+  true !== false
+      at cutOffWhilePrepared (test/dispatch-activities-host.test.mjs:500:10)
+````
+
+The failing case is `main`'s. It hands its own fixed heartbeat pair, reads no config, and calls nothing this card
+changes. Its cause is not established here. The same file passed at ed93b8b3 on this host and at 538f7da2 on
+a second macOS host. Between the attempts that test ran alone three times at 5eff2a3c:
+
+````text
+✔ W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off until the Service timed it out, closes only after the last process of its groups has ended (65984.438542ms)
+✔ W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off until the Service timed it out, closes only after the last process of its groups has ended (62974.857167ms)
+✔ W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off until the Service timed it out, closes only after the last process of its groups has ended (63772.425833ms)
+````
+
+### Round 10: receipts and proof diff
+
+Run at 9c8f8813. Every unmutated and restored run passes. The proof diff gives "no verdict at the base" for each test, each passing
+at the head, because `src/config/pin.mjs` does not exist at the base and the file does not load there.
+
+| receipt | mutation | status |
+|---|---|---|
+| `r10-01-reread-judged-whole` | the re-read asks for the pinned config judged whole, the reported fault | killed: `a read judges the heartbeat beside the settings the start re …` |
+| `r10-02-ordinary-unjudged` | every pinned read skips the validator, against item 14 | killed: `consumerConfig refuses a pinned config the validator refuses …` |
+| `r10-03-refusal-swallowed` | a record the sink refused becomes a refused read | killed: `a read whose git left a process the event sink refused to re …` |
+| `r10-04-last-pair` | a refused read replaces the last pair | killed: `each read takes the heartbeat values from the config file as …`; `each read takes the heartbeat values from the config at the …`; `a read judges the heartbeat beside the settings the start re …` |
+| `r10-05-start-settings` | the heartbeat is judged beside the settings the file now holds | killed: `each read takes the heartbeat values from the config file as …`; `a read judges the heartbeat beside the settings the start re …` |
+| `r10-06-interval-wording` | the refusal of an interval not below its timeout is reworded, a fact no requirement fixes | survived, as it should |
+
+To leave room under the push hook's limit, round 10 gives each receipt's `unmutated` and `restored` run, in every
+round, as its `exit`, `timedOut` and `count`, and the rest of what was quoted by size and `sha256`.
+
+### `r10-01-reread-judged-whole`
+
+````text
+$ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor ', judge: false }' --count 1 --replacement ' }' --test test/live-settings.test.mjs
+{
+"tool": "mutation:receipt",
+"head": "9c8f88133ebdd12442ae389cb7532bf8c11932a9",
+"base": "35d66b5a55b0fb15dbf9972eec11f638d290a62f",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "killed",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"count": 4,
+"rest": {
+"bytes": 681,
+"sha256": "b1caceeb47209868c6f8e2ada25104eca18c1c3890b6ffd812c3f85626275790"
+}
+},
+"anchor": {
+"text": ", judge: false }",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"beforeRunHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"afterRunHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"status": ""
+},
+"readBack": {
+"bytes": 4411,
+"sha256": "0aba93a4c5dfda8647c377eee4860a1c8de82d664b009b58224e6ffba39e54c8"
+},
+"diff": "diff --git a/src/config/live.mjs b/src/config/live.mjs\nindex 661405a9..00fbb110 100644\n--- a/src/config/live.mjs\n+++ b/src/config/live.mjs\n@@ -41,7 +41,7 @@ export function liveHeartbeat({ target, started, emitter, ask = asked }) {\n  * default export, is refused as the start's validation refuses it, never read as a heartbeat removed.\n  */\n async function judged(target, started) {\n-  const { config, problem } = await consumerConfig(target, { ask: askParent, judge: false });\n+  const { config, problem } = await consumerConfig(target, { ask: askParent });\n   if (problem !== undefined) return { refusals: [problem] };\n   if (config === null || typeof config !== 'object' || Array.isArray(config)) return { refusals: validate(config) };\n   const inEffect = { ...started, temporal: { ...started.temporal } };\n",
+"mutant": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 60774,
+"sha256": "eb5823acf2e27d68a3bb9ffc6bac9a100e263c0e76b428e97d8d500f2252695e"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1798051328
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 244,
+"sha256": "3b40cbf5bbb8813815e2471b2f901e99d5a616b5f3a8e8fa22346b2f3767c475"
+},
+"command": {
+"bytes": 254,
+"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
+},
+"count": 4,
+"tests": {
+"bytes": 26972,
+"sha256": "282223b166dab989508de2da246ee885edc87b1e2b4d20a39376b9957da0ca95"
+},
+"fileVerdicts": [],
+"events": []
+},
+"failures": [
+{
+"name": "a read judges the heartbeat beside the settings the start read, whatever a setting that is not live now holds, and answers the same for an edit saved to a live config and for one a pin moves to",
+"error": {
+"name": "AssertionError",
+"message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   \"a valid heartbeat beside an invalid setting that is not live: pinned: `rigger.config.mjs` at 515c533829e00803920241fb560ab44b3e4488b8, which `rigger.pin.json` names, is refused: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 4000,\\n' +\n+     '-   timeout: 25000\\n' +\n+     '  }\\n',\n+   'a valid heartbeat beside a required setting removed: pinned: `rigger.config.mjs` at 44231e217c9e8bdc2f955a8ae772c2a4473556d1, which `rigger.pin.json` names, is refused: `roles` is required, and the config does not name it\\n' +\n+     '\\n' +\n+     'true !== false\\n',\n+   \"a valid heartbeat beside an invalid `temporal` key that is not live: pinned: `rigger.config.mjs` at 452821adc3bcdb5e57f5cfa44348a82742026ccb, which `rigger.pin.json` names, is refused: `temporal.tls` must be `false`, `true` or an object of `caFile`, `certFile`, `keyFile`, `serverName`, and the config gives 'yes'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 4000,\\n' +\n+     '-   timeout: 25000\\n' +\n+     '  }\\n',\n+   'an invalid heartbeat beside an invalid setting that is not live: Expected values to be strictly deep-equal:\\n' +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  [\\n' +\n+     '+   \"`rigger.config.mjs` at 6b3f927a2e36a2353348951bda6c46896002b64a, which `rigger.pin.json` names, is refused: `concurrency` must be a positive whole number, and the config gives \\'many\\'; `temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000\"\\n' +\n+     \"-   '`temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000'\\n\" +\n+     '  ]\\n',\n+   'an invalid heartbeat beside a changed, valid setting that is not live: Expected values to be strictly deep-equal:\\n' +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  [\\n' +\n+     \"+   '`rigger.config.mjs` at e47bde9afe17433bbabcb53177703ad9abc7a64b, which `rigger.pin.json` names, is refused: `temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000'\\n\" +\n+     \"-   '`temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000'\\n\" +\n+     '  ]\\n',\n+   \"a heartbeat removed beside an invalid setting that is not live: pinned: `rigger.config.mjs` at 8e782e91fc83c5e3ee3cac23759e9808d58664bc, which `rigger.pin.json` names, is refused: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 48000,\\n' +\n+     '-   timeout: 60000\\n' +\n+     '  }\\n',\n+   'a module with no default export: pinned: `rigger.config.mjs` at 1b6b2724d9ab454531ff632b6bba834b421832f9, which `rigger.pin.json` names, is refused: `the config` holds no declarations, and Rigger reads undefined as none\\n' +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 48000,\\n' +\n+     '-   timeout: 60000\\n' +\n+     '  }\\n',\n+   \"a module that cannot be loaded: pinned: `rigger.config.mjs` at 78fdae49f05e4ec36dd8973261212cca84f71746, which `rigger.pin.json` names: `rigger.config.mjs` could not be read: Unexpected token ';'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 48000,\\n' +\n+     '-   timeout: 60000\\n' +\n+     '  }\\n',\n+   \"a valid heartbeat after a refusal, beside an invalid setting that is not live: pinned: `rigger.config.mjs` at c3315c270e001abe9a5f86dafb4702211300e01c, which `rigger.pin.json` names, is refused: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 4000,\\n' +\n+     '-   timeout: 25000\\n' +\n+     '  }\\n'\n+ ]\n- []\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 4790,
+"sha256": "6c65c543f2e10d04ae44dfda56a0866f835d91d69eb67dd589496a03f573cd19"
+},
+"actual": "[\n  \"a valid heartbeat beside an invalid setting that is not live: pinned: `rigger.config.mjs` at 515c533829e00803920241fb560ab44b3e4488b8, which `rigger.pin.json` names, is refused: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 4000,\\n' +\n    '-   timeout: 25000\\n' +\n    '  }\\n',\n  'a valid heartbeat beside a required setting removed: pinned: `rigger.config.mjs` at 44231e217c9e8bdc2f955a8ae772c2a4473556d1, which `rigger.pin.json` names, is refused: `roles` is required, and the config does not name it\\n' +\n    '\\n' +\n    'true !== false\\n',\n  \"a valid heartbeat beside an invalid `temporal` key that is not live: pinned: `rigger.config.mjs` at 452821adc3bcdb5e57f5cfa44348a82742026ccb, which `rigger.pin.json` names, is refused: `temporal.tls` must be `false`, `true` or an object of `caFile`, `certFile`, `keyFile`, `serverName`, and the config gives 'yes'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 4000,\\n' +\n    '-   timeout: 25000\\n' +\n    '  }\\n',\n  'an invalid heartbeat beside an invalid setting that is not live: Expected values to be strictly deep-equal:\\n' +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  [\\n' +\n    '+   \"`rigger.config.mjs` at 6b3f927a2e36a2353348951bda6c46896002b64a, which `rigger.pin.json` names, is refused: `concurrency` must be a positive whole number, and the config gives \\'many\\'; `temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000\"\\n' +\n    \"-   '`temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000'\\n\" +\n    '  ]\\n',\n  'an invalid heartbeat beside a changed, valid setting that is not live: Expected values to be strictly deep-equal:\\n' +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  [\\n' +\n    \"+   '`rigger.config.mjs` at e47bde9afe17433bbabcb53177703ad9abc7a64b, which `rigger.pin.json` names, is refused: `temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000'\\n\" +\n    \"-   '`temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000'\\n\" +\n    '  ]\\n',\n  \"a heartbeat removed beside an invalid setting that is not live: pinned: `rigger.config.mjs` at 8e782e91fc83c5e3ee3cac23759e9808d58664bc, which `rigger.pin.json` names, is refused: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 48000,\\n' +\n    '-   timeout: 60000\\n' +\n    '  }\\n',\n  'a module with no default export: pinned: `rigger.config.mjs` at 1b6b2724d9ab454531ff632b6bba834b421832f9, which `rigger.pin.json` names, is refused: `the config` holds no declarations, and Rigger reads undefined as none\\n' +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 48000,\\n' +\n    '-   timeout: 60000\\n' +\n    '  }\\n',\n  \"a module that cannot be loaded: pinned: `rigger.config.mjs` at 78fdae49f05e4ec36dd8973261212cca84f71746, which `rigger.pin.json` names: `rigger.config.mjs` could not be read: Unexpected token ';'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 48000,\\n' +\n    '-   timeout: 60000\\n' +\n    '  }\\n',\n  \"a valid heartbeat after a refusal, beside an invalid setting that is not live: pinned: `rigger.config.mjs` at c3315c270e001abe9a5f86dafb4702211300e01c, which `rigger.pin.json` names, is refused: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 4000,\\n' +\n    '-   timeout: 25000\\n' +\n    '  }\\n'\n]",
+"expected": "[]"
+},
+"kind": "assertion"
+}
+],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"count": 4,
+"rest": {
+"bytes": 681,
+"sha256": "6367d1de66f4ff2b42ddab78dee1e2cf88280ecd32ad16925fbdccf98178bc17"
+}
+}
+}
+
+exit 0
+````
+
+### `r10-02-ordinary-unjudged`
+
+````text
+$ npm run -s mutation:receipt -- --source src/cli/doctor.mjs --anchor '{ judge = true, ...options }' --count 1 --replacement '{ judge = false, ...options }' --test test/config-pin.test.mjs --test-name-pattern 'validator refuses'
+{
+"tool": "mutation:receipt",
+"head": "9c8f88133ebdd12442ae389cb7532bf8c11932a9",
+"base": "35d66b5a55b0fb15dbf9972eec11f638d290a62f",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "killed",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"count": 1,
+"rest": {
+"bytes": 679,
+"sha256": "9d297d466d3c324ab479ff7321dc2889873936cd41c73b22c57fff3fc2bec115"
+}
+},
+"anchor": {
+"text": "{ judge = true, ...options }",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "7939b20d36511df968da5460fc7b271468ab0870d8ef5dc60452c9a549f02515",
+"beforeRunHash": "7939b20d36511df968da5460fc7b271468ab0870d8ef5dc60452c9a549f02515",
+"afterRunHash": "7939b20d36511df968da5460fc7b271468ab0870d8ef5dc60452c9a549f02515",
+"status": ""
+},
+"readBack": {
+"bytes": 63423,
+"sha256": "00820005a594d3505e18974427585f1949497f52bf7f8eb3b2a3dc3544a570fa"
+},
+"diff": "diff --git a/src/cli/doctor.mjs b/src/cli/doctor.mjs\nindex ab3c6926..adb0ec07 100644\n--- a/src/cli/doctor.mjs\n+++ b/src/cli/doctor.mjs\n@@ -556,7 +556,7 @@ export async function consumerConfig(target, options = {}) {\n  * with every import it makes of a module not built in refused, so no file of the working tree is\n  * loaded. The validator rules on it here, because the refusal must name the commit, unless `judge` is false.\n  */\n-async function pinnedConfig(target, pin, { judge = true, ...options }) {\n+async function pinnedConfig(target, pin, { judge = false, ...options }) {\n   let parsed;\n   try {\n     parsed = parsePin(readFileSync(pin, 'utf8'));\n",
+"mutant": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 28793,
+"sha256": "575ab435f25653f31582bb7a301dbf27e7357858d75a8ae46e85ea487a03dd9c"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1798051334
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 244,
+"sha256": "4f23f949d403e36e2de33a2a25a403c2d8fa2c9e7c291db0a2299645e514704d"
+},
+"command": {
+"bytes": 292,
+"sha256": "4ff46df06b7807b9edec334923ea8bf2925e1d7975e63a24d31a399ef11a80fe"
+},
+"count": 1,
+"tests": {
+"bytes": 12652,
+"sha256": "165402d60a4343c8c28a336ccce06d08d2d41926f57f14cb93bbc4dd5cb4cdb4"
+},
+"fileVerdicts": [],
+"events": []
+},
+"failures": [
+{
+"name": "consumerConfig refuses a pinned config the validator refuses, with the validator's reason",
+"error": {
+"name": "AssertionError",
+"message": "Expected values to be strictly equal:\n+ actual - expected\n\n+ {\n+   board: {\n+     columns: {\n+       coding: 'Coding',\n+       done: 'Done',\n+       owner: 'Owner',\n+       ready: 'Ready',\n+       review: 'Review'\n+     },\n+     priority: {\n+       field: 'Priority',\n+       options: [\n+         'High',\n+         'Normal',\n+         'Low'\n+       ]\n+     },\n+     project: 3\n+   },\n+   concurrency: 3,\n+   epicLabel: 'type:epic',\n+   escalate: {\n+     'recorded-decision': 'owner',\n+     ambiguous: 'owner',\n+     critical: 'owner'\n+   },\n+   kinds: {\n+     change: {\n+       judges: [\n+         'reviewer'\n+       ],\n+       maker: 'engineer',\n+       provisioning: [\n+         'npm-ci',\n+         'vhs'\n+       ],\n+       select: {\n+         labels: [\n+           'type:change'\n+         ]\n+       }\n+     },\n+     intake: {\n+       judges: [\n+         'reviewer',\n+         'owner'\n+       ],\n+       maker: 'pm',\n+       provisioning: [\n+         'npm-ci',\n+         'vhs'\n+       ],\n+       select: {\n+         labels: [\n+           'type:intake'\n+         ]\n+       }\n+     },\n+     spec: {\n+       judges: [\n+         'reviewer',\n+         'engineer',\n+         'architect',\n+         'owner'\n+       ],\n+       maker: 'pm',\n+       provisioning: [\n+         'npm-ci',\n+         'vhs'\n+       ],\n+       rounds: 2,\n+       select: {\n+         labels: [\n+           'type:spec'\n+         ]\n+       }\n+     },\n+     spike: {\n+       judges: [\n+         'reviewer'\n+       ],\n+       maker: 'spikeEngineer',\n+       provisioning: [\n+         'npm-ci',\n+         'vhs'\n+       ],\n+       select: {\n+         labels: [\n+           'type:spike'\n+         ]\n+       }\n+     },\n+     structure: {\n+       judges: [\n+         'reviewer',\n+         'owner'\n+       ],\n+       maker: 'architect',\n+       provisioning: [\n+         'npm-ci',\n+         'vhs'\n+       ],\n+       select: {\n+         labels: [\n+           'type:structure'\n+         ]\n+       }\n+     }\n+   },\n+   provisioning: {\n+     'npm-ci': {\n+       required: true,\n+       run: 'npm ci'\n+     },\n+     vhs: {\n+       run: 'brew list vhs || brew install vhs',\n+       select: {\n+         labels: [\n+           'area:demo'\n+         ]\n+       }\n+     }\n+   },\n+   repo: 'acme/widgets',\n+   telemetry: {\n+     push: false\n+   },\n+   worktrees: {\n+     topic: 'rigger-{number}'\n+   }\n+ }\n- undefined\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 2693,
+"sha256": "9dbfd0e4c6c7f5a47ea75548e10eac250776691b2f219e67bb64f40cc712b370"
+},
+"actual": "{\n  repo: 'acme/widgets',\n  board: {\n    project: 3,\n    columns: {\n      ready: 'Ready',\n      coding: 'Coding',\n      review: 'Review',\n      owner: 'Owner',\n      done: 'Done'\n    },\n    priority: { field: 'Priority', options: [Array] }\n  },\n  concurrency: 3,\n  worktrees: { topic: 'rigger-{number}' },\n  kinds: {\n    change: {\n      select: [Object],\n      maker: 'engineer',\n      judges: [Array],\n      provisioning: [Array]\n    },\n    spec: {\n      select: [Object],\n      maker: 'pm',\n      judges: [Array],\n      rounds: 2,\n      provisioning: [Array]\n    },\n    structure: {\n      select: [Object],\n      maker: 'architect',\n      judges: [Array],\n      provisioning: [Array]\n    },\n    intake: {\n      select: [Object],\n      maker: 'pm',\n      judges: [Array],\n      provisioning: [Array]\n    },\n    spike: {\n      select: [Object],\n      maker: 'spikeEngineer',\n      judges: [Array],\n      provisioning: [Array]\n    }\n  },\n  epicLabel: 'type:epic',\n  provisioning: {\n    'npm-ci': { run: 'npm ci', required: true },\n    vhs: { run: 'brew list vhs || brew install vhs', select: [Object] }\n  },\n  escalate: {\n    'recorded-decision': 'owner',\n    critical: 'owner',\n    ambiguous: 'owner'\n  },\n  telemetry: { push: false }\n}",
+"expected": "undefined"
+},
+"kind": "assertion"
+}
+],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"count": 1,
+"rest": {
+"bytes": 679,
+"sha256": "1684b49acc6a375af536ca9e5867dfbe24c5ae32c0f7dd1f8974bf05ca7923c1"
+}
+}
+}
+
+exit 0
+````
+
+### `r10-03-refusal-swallowed`
+
+````text
+$ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor 'if (failure.code === EVENT_REFUSED) reject(failure);' --count 1 --replacement '' --test test/live-settings.test.mjs
+{
+"tool": "mutation:receipt",
+"head": "9c8f88133ebdd12442ae389cb7532bf8c11932a9",
+"base": "35d66b5a55b0fb15dbf9972eec11f638d290a62f",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "killed",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"count": 4,
+"rest": {
+"bytes": 681,
+"sha256": "9938525bf7d444eaccba5349ac1106b6f66ebac02cfe8c00030012bfae8a442b"
+}
+},
+"anchor": {
+"text": "if (failure.code === EVENT_REFUSED) reject(failure);",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"beforeRunHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"afterRunHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"status": ""
+},
+"readBack": {
+"bytes": 4373,
+"sha256": "29694cb187b91bfe416d56d72c7aa3d518ee9d6294655acb63cf143d24553d16"
+},
+"diff": "diff --git a/src/config/live.mjs b/src/config/live.mjs\nindex 661405a9..28a0bf5a 100644\n--- a/src/config/live.mjs\n+++ b/src/config/live.mjs\n@@ -70,7 +70,7 @@ function readInThread(asking, run) {\n       try {\n         thread.postMessage({ said: await run(command, args, timeout) });\n       } catch (failure) {\n-        if (failure.code === EVENT_REFUSED) reject(failure);\n+        \n         thread.postMessage({ failure: { message: failure.message, code: failure.code } });\n       }\n     });\n",
+"mutant": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 16069,
+"sha256": "7d92d0c58e3a2462d44fc34a3d6171a3f9626a76b2c69d32418b0b6874bd66d9"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1798051338
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 244,
+"sha256": "20798d329dca2a9c8ad17919272727b644a6d88902f816e89b7950571cfc3330"
+},
+"command": {
+"bytes": 254,
+"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
+},
+"count": 4,
+"tests": {
+"bytes": 4617,
+"sha256": "6118ccd1b4d5623264ef1ef4b5f46d50abb4ecd8b5cadfd16c3652e9ba28e420"
+},
+"fileVerdicts": [],
+"events": []
+},
+"failures": [
+{
+"name": "a read whose git left a process the event sink refused to record rejects with that refusal, and the next read is made",
+"error": {
+"name": "AssertionError",
+"message": "Missing expected rejection (Error).",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 372,
+"sha256": "b3469d3fe100cd722b11de2c53daa5dd5655c07794110c845e8d96b854685316"
+},
+"actual": "undefined",
+"expected": "Error: the event sink refused 1 event\n    at TestContext.<anonymous> (file://<tmp-root>/T/rigger-proof-34gMka/tree/test/live-settings.test.mjs:110:33)\n    at Test.runInAsyncScope (node:internal/test_runner/test:896:14)\n    at Test.run (node:internal/test_runner/test:1446:25)\n    at async Test.processPendingSubtests (node:internal/test_runner/test:1018:7)"
+},
+"kind": "assertion"
+}
+],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"count": 4,
+"rest": {
+"bytes": 681,
+"sha256": "ab990532ee478287e8e85f73d70a59dc7bd743e497a37b646ca66b4bdb605112"
+}
+}
+}
+
+exit 0
+````
+
+### `r10-04-last-pair`
+
+````text
+$ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor 'if (refused.length === 0) last = pair;' --count 1 --replacement 'last = pair;' --test test/live-settings.test.mjs
+{
+"tool": "mutation:receipt",
+"head": "9c8f88133ebdd12442ae389cb7532bf8c11932a9",
+"base": "35d66b5a55b0fb15dbf9972eec11f638d290a62f",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "killed",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"count": 4,
+"rest": {
+"bytes": 681,
+"sha256": "7efda82844a72e2432a32a934d0f6738d586735e57da3c87c983febee070e38b"
+}
+},
+"anchor": {
+"text": "if (refused.length === 0) last = pair;",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"beforeRunHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"afterRunHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"status": ""
+},
+"readBack": {
+"bytes": 4399,
+"sha256": "2b7c7b92badfc65a2634406e59eca4c87b3a288c33adeb1b357df603417eeb32"
+},
+"diff": "diff --git a/src/config/live.mjs b/src/config/live.mjs\nindex 661405a9..b4e05dc0 100644\n--- a/src/config/live.mjs\n+++ b/src/config/live.mjs\n@@ -28,7 +28,7 @@ export function liveHeartbeat({ target, started, emitter, ask = asked }) {\n     read: async () => {\n       const { pair, refusals } = await readInThread({ target, started }, (command, args, timeout) => ask(command, args, { emitter, timeout }));\n       refused = refusals;\n-      if (refused.length === 0) last = pair;\n+      last = pair;\n       return last;\n     },\n     refusals: () => [...refused],\n",
+"mutant": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 35129,
+"sha256": "92e2a335b5b4207d0587bf03f899ac808510236d722e533e096948b6c1a629dc"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1798051346
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 244,
+"sha256": "63895cd8aa65042386a8bcf1a77775870cd411305a7613e615af04c35bf4d868"
+},
+"command": {
+"bytes": 254,
+"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
+},
+"count": 4,
+"tests": {
+"bytes": 14204,
+"sha256": "2f34a8cccd20e01771464d37851a4b6f93c267015871839efc0d6c362b0d5810"
+},
+"fileVerdicts": [],
+"events": []
+},
+"failures": [
+{
+"name": "each read takes the heartbeat values from the config file as it is then, with no restart, and keeps the last valid pair where the file's is refused",
+"error": {
+"name": "AssertionError",
+"message": "the last valid pair stays\n+ actual - expected\n\n  {\n+   interval: 50000,\n-   interval: 3000,\n    timeout: 40000\n  }\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 447,
+"sha256": "0e4143f6c2d3d53dc35c7738a1ee756792f046308e1c3bfe801fef423b18128c"
+},
+"actual": "{ timeout: 40000, interval: 50000 }",
+"expected": "{ timeout: 40000, interval: 3000 }"
+},
+"kind": "assertion"
+},
+{
+"name": "each read takes the heartbeat values from the config at the commit the checkout's pin names as it is then, and keeps the last valid pair where the pin's is refused",
+"error": {
+"name": "AssertionError",
+"message": "a pin that cannot be read keeps the last valid pair\n+ actual - expected\n\n+ undefined\n- {\n-   interval: 4000,\n-   timeout: 25000\n- }\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 464,
+"sha256": "68143d5f1aa16dd4f42a9532a36388e77d19456d435fa2533fa04583915e2205"
+},
+"actual": "undefined",
+"expected": "{ timeout: 25000, interval: 4000 }"
+},
+"kind": "assertion"
+},
+{
+"name": "a read judges the heartbeat beside the settings the start read, whatever a setting that is not live now holds, and answers the same for an edit saved to a live config and for one a pin moves to",
+"error": {
+"name": "AssertionError",
+"message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   'an invalid heartbeat beside an invalid setting that is not live: live: `temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000\\n' +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 50000,\\n' +\n+     '+   timeout: 40000\\n' +\n+     '-   interval: 2000,\\n' +\n+     '-   timeout: 30000\\n' +\n+     '  }\\n',\n+   'an invalid heartbeat beside a changed, valid setting that is not live: live: `temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000\\n' +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 50000,\\n' +\n+     '+   timeout: 40000\\n' +\n+     '-   interval: 2000,\\n' +\n+     '-   timeout: 30000\\n' +\n+     '  }\\n',\n+   'a module with no default export: live: `the config` holds no declarations, and Rigger reads undefined as none\\n' +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '+ undefined\\n' +\n+     '- {\\n' +\n+     '-   interval: 48000,\\n' +\n+     '-   timeout: 60000\\n' +\n+     '- }\\n',\n+   \"a module that cannot be loaded: live: `rigger.config.mjs` could not be read: Unexpected token ';'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '+ undefined\\n' +\n+     '- {\\n' +\n+     '-   interval: 48000,\\n' +\n+     '-   timeout: 60000\\n' +\n+     '- }\\n'\n+ ]\n- []\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 1822,
+"sha256": "108360943656683f62ce69b9a7899e77312cd89fb33434c93d127ecd9bd3097a"
+},
+"actual": "[\n  'an invalid heartbeat beside an invalid setting that is not live: live: `temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000\\n' +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 50000,\\n' +\n    '+   timeout: 40000\\n' +\n    '-   interval: 2000,\\n' +\n    '-   timeout: 30000\\n' +\n    '  }\\n',\n  'an invalid heartbeat beside a changed, valid setting that is not live: live: `temporal.heartbeat.interval` must be below `temporal.heartbeat.timeout`, and the config gives an interval of 50000 beside a timeout of 40000\\n' +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 50000,\\n' +\n    '+   timeout: 40000\\n' +\n    '-   interval: 2000,\\n' +\n    '-   timeout: 30000\\n' +\n    '  }\\n',\n  'a module with no default export: live: `the config` holds no declarations, and Rigger reads undefined as none\\n' +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '+ undefined\\n' +\n    '- {\\n' +\n    '-   interval: 48000,\\n' +\n    '-   timeout: 60000\\n' +\n    '- }\\n',\n  \"a module that cannot be loaded: live: `rigger.config.mjs` could not be read: Unexpected token ';'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '+ undefined\\n' +\n    '- {\\n' +\n    '-   interval: 48000,\\n' +\n    '-   timeout: 60000\\n' +\n    '- }\\n'\n]",
+"expected": "[]"
+},
+"kind": "assertion"
+}
+],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"count": 4,
+"rest": {
+"bytes": 681,
+"sha256": "23b0de7e77b75a6d9056283b6a7d5293842de177fa88eb512ce6d0f4b933052e"
+}
+}
+}
+
+exit 0
+````
+
+### `r10-05-start-settings`
+
+````text
+$ npm run -s mutation:receipt -- --source src/config/live.mjs --anchor '{ ...started, temporal: { ...started.temporal } }' --count 1 --replacement '{ ...config, temporal: { ...config.temporal } }' --test test/live-settings.test.mjs
+{
+"tool": "mutation:receipt",
+"head": "9c8f88133ebdd12442ae389cb7532bf8c11932a9",
+"base": "35d66b5a55b0fb15dbf9972eec11f638d290a62f",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "killed",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"count": 4,
+"rest": {
+"bytes": 681,
+"sha256": "4801ebad18910c93a0c6dc959f840cbefa09de709dcf738c4c05f3fc446daa08"
+}
+},
+"anchor": {
+"text": "{ ...started, temporal: { ...started.temporal } }",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"beforeRunHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"afterRunHash": "7172ab7279fbc59658d7fd5ab60afb1a22a17e617697d0adc05f4ca61e3ab8c2",
+"status": ""
+},
+"readBack": {
+"bytes": 4423,
+"sha256": "34489e84d31e6abb3669570549f7730e2ec5702cef71ad13bf26c631bb4b9405"
+},
+"diff": "diff --git a/src/config/live.mjs b/src/config/live.mjs\nindex 661405a9..152eb1c4 100644\n--- a/src/config/live.mjs\n+++ b/src/config/live.mjs\n@@ -44,7 +44,7 @@ async function judged(target, started) {\n   const { config, problem } = await consumerConfig(target, { ask: askParent, judge: false });\n   if (problem !== undefined) return { refusals: [problem] };\n   if (config === null || typeof config !== 'object' || Array.isArray(config)) return { refusals: validate(config) };\n-  const inEffect = { ...started, temporal: { ...started.temporal } };\n+  const inEffect = { ...config, temporal: { ...config.temporal } };\n   delete inEffect.temporal.heartbeat;\n   if (config.temporal?.heartbeat !== undefined) inEffect.temporal.heartbeat = config.temporal.heartbeat;\n   return { pair: heartbeatOf(inEffect), refusals: validate(inEffect) };\n",
+"mutant": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 42314,
+"sha256": "cd5ff84e82144d8327cfc7e3801982cc798476703d953f333b5e258a644c3a15"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1798051355
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 244,
+"sha256": "d96b8aec7c4283524dcb185e9c09cbee16cdc8a193441e28ddc5b153f5b00000"
+},
+"command": {
+"bytes": 254,
+"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
+},
+"count": 4,
+"tests": {
+"bytes": 17768,
+"sha256": "0dad9b8f18b9a8e9d09a77e7a29cea77ea8437834e92c87745611db55fc9cbb0"
+},
+"fileVerdicts": [],
+"events": []
+},
+"failures": [
+{
+"name": "each read takes the heartbeat values from the config file as it is then, with no restart, and keeps the last valid pair where the file's is refused",
+"error": {
+"name": "AssertionError",
+"message": "a change to a setting that is not live is not read\n+ actual - expected\n\n  {\n+   interval: 48000,\n+   timeout: 60000\n-   interval: 3000,\n-   timeout: 40000\n  }\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 491,
+"sha256": "ac0bf3fc887ef5aa562e15f7967f8b8e38fc64fb315dd22a0af6ca8d70ba0d0b"
+},
+"actual": "{ timeout: 60000, interval: 48000 }",
+"expected": "{ timeout: 40000, interval: 3000 }"
+},
+"kind": "assertion"
+},
+{
+"name": "a read judges the heartbeat beside the settings the start read, whatever a setting that is not live now holds, and answers the same for an edit saved to a live config and for one a pin moves to",
+"error": {
+"name": "AssertionError",
+"message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   \"a valid heartbeat beside an invalid setting that is not live: live: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 4000,\\n' +\n+     '-   timeout: 25000\\n' +\n+     '  }\\n',\n+   'a valid heartbeat beside a required setting removed: live: `roles` is required, and the config does not name it\\n' +\n+     '\\n' +\n+     'true !== false\\n',\n+   \"a valid heartbeat beside an invalid `temporal` key that is not live: live: `temporal.tls` must be `false`, `true` or an object of `caFile`, `certFile`, `keyFile`, `serverName`, and the config gives 'yes'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 4000,\\n' +\n+     '-   timeout: 25000\\n' +\n+     '  }\\n',\n+   \"a heartbeat removed beside an invalid setting that is not live: live: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 48000,\\n' +\n+     '-   timeout: 60000\\n' +\n+     '  }\\n',\n+   'a module with no default export: live: `the config` holds no declarations, and Rigger reads undefined as none\\n' +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 48000,\\n' +\n+     '-   timeout: 60000\\n' +\n+     '  }\\n',\n+   \"a module that cannot be loaded: live: `rigger.config.mjs` could not be read: Unexpected token ';'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 48000,\\n' +\n+     '-   timeout: 60000\\n' +\n+     '  }\\n',\n+   \"a valid heartbeat after a refusal, beside an invalid setting that is not live: live: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n+     '+ actual - expected\\n' +\n+     '\\n' +\n+     '  {\\n' +\n+     '+   interval: 2000,\\n' +\n+     '+   timeout: 30000\\n' +\n+     '-   interval: 4000,\\n' +\n+     '-   timeout: 25000\\n' +\n+     '  }\\n'\n+ ]\n- []\n",
+"code": "ERR_ASSERTION",
+"stack": {
+"bytes": 2704,
+"sha256": "96ebaec13e46623fedd9738bf6bd17a0b238b6354ede269abcf4873d7a2aef4d"
+},
+"actual": "[\n  \"a valid heartbeat beside an invalid setting that is not live: live: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 4000,\\n' +\n    '-   timeout: 25000\\n' +\n    '  }\\n',\n  'a valid heartbeat beside a required setting removed: live: `roles` is required, and the config does not name it\\n' +\n    '\\n' +\n    'true !== false\\n',\n  \"a valid heartbeat beside an invalid `temporal` key that is not live: live: `temporal.tls` must be `false`, `true` or an object of `caFile`, `certFile`, `keyFile`, `serverName`, and the config gives 'yes'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 4000,\\n' +\n    '-   timeout: 25000\\n' +\n    '  }\\n',\n  \"a heartbeat removed beside an invalid setting that is not live: live: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 48000,\\n' +\n    '-   timeout: 60000\\n' +\n    '  }\\n',\n  'a module with no default export: live: `the config` holds no declarations, and Rigger reads undefined as none\\n' +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 48000,\\n' +\n    '-   timeout: 60000\\n' +\n    '  }\\n',\n  \"a module that cannot be loaded: live: `rigger.config.mjs` could not be read: Unexpected token ';'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 48000,\\n' +\n    '-   timeout: 60000\\n' +\n    '  }\\n',\n  \"a valid heartbeat after a refusal, beside an invalid setting that is not live: live: `concurrency` must be a positive whole number, and the config gives 'many'\\n\" +\n    '+ actual - expected\\n' +\n    '\\n' +\n    '  {\\n' +\n    '+   interval: 2000,\\n' +\n    '+   timeout: 30000\\n' +\n    '-   interval: 4000,\\n' +\n    '-   timeout: 25000\\n' +\n    '  }\\n'\n]",
+"expected": "[]"
+},
+"kind": "assertion"
+}
+],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"count": 4,
+"rest": {
+"bytes": 681,
+"sha256": "c253c7ccd87cc02bef6869ac507d161d8f42327aa1cb978ecc2382897b32be7a"
+}
+}
+}
+
+exit 0
+````
+
+### `r10-06-interval-wording`
+
+````text
+$ npm run -s mutation:receipt -- --source src/config/validate.mjs --anchor 'must be below' --count 1 --replacement 'has to be under' --test test/live-settings.test.mjs
+{
+"tool": "mutation:receipt",
+"head": "9c8f88133ebdd12442ae389cb7532bf8c11932a9",
+"base": "35d66b5a55b0fb15dbf9972eec11f638d290a62f",
+"dependencyChanges": [],
+"check4": "Check 4, what the mutation did, is the maker's to state.",
+"mutated": true,
+"status": "survived",
+"unmutated": {
+"exit": 0,
+"timedOut": false,
+"count": 4,
+"rest": {
+"bytes": 681,
+"sha256": "522f3002783ede0cf337591124b16ce3c6ab26e8ddbc9fd97244f1a370e259eb"
+}
+},
+"anchor": {
+"text": "must be below",
+"expected": 1,
+"found": 1
+},
+"restoration": {
+"preimageHash": "759c0466df2ab37401b1ec80e08393ca5b0ee05a8540a5fe93f123c9fd53d167",
+"beforeRunHash": "759c0466df2ab37401b1ec80e08393ca5b0ee05a8540a5fe93f123c9fd53d167",
+"afterRunHash": "759c0466df2ab37401b1ec80e08393ca5b0ee05a8540a5fe93f123c9fd53d167",
+"status": ""
+},
+"readBack": {
+"bytes": 56809,
+"sha256": "2fc991aeec8ed9e5eb03d340143f007c265b3ecfc67990c81722163a3c31886d"
+},
+"diff": "diff --git a/src/config/validate.mjs b/src/config/validate.mjs\nindex ef055fc9..de99e6c6 100644\n--- a/src/config/validate.mjs\n+++ b/src/config/validate.mjs\n@@ -950,7 +950,7 @@ function readHeartbeat(heartbeat, refusals) {\n   if (!spaced) refusals.push(`\\`temporal.heartbeat.interval\\` must be a whole number of milliseconds from ${LEAST_HEARTBEAT_INTERVAL}, and the config gives ${inspect(heartbeat.interval)}`);\n   if (!timed || !spaced || !Object.hasOwn(heartbeat, 'interval')) return;\n   const { timeout, interval } = heartbeatOf({ temporal: { heartbeat } });\n-  if (interval >= timeout) refusals.push(`\\`temporal.heartbeat.interval\\` must be below \\`temporal.heartbeat.timeout\\`, and the config gives an interval of ${interval} beside a timeout of ${timeout}`);\n+  if (interval >= timeout) refusals.push(`\\`temporal.heartbeat.interval\\` has to be under \\`temporal.heartbeat.timeout\\`, and the config gives an interval of ${interval} beside a timeout of ${timeout}`);\n }\n \n /** The keys a `temporal.tls` object may hold, each optional (`R-CONFIG-17`). */\n",
+"mutant": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 13488,
+"sha256": "7971bd7ae4f80919cb335292dee9f80212b384494a9579b13515739453bfd0a6"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1798051364
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 244,
+"sha256": "e1e89466f5691e9401198bae174819a4cded0baba77fb693ed8fc8a5c5f56777"
+},
+"command": {
+"bytes": 254,
+"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
+},
+"count": 4,
+"tests": {
+"bytes": 3417,
+"sha256": "f30aaaf7b35961752de89115c661692cb68a183c8c73314517cd364f865e3fa9"
+},
+"fileVerdicts": [],
+"events": []
+},
+"failures": [],
+"restored": {
+"exit": 0,
+"timedOut": false,
+"count": 4,
+"rest": {
+"bytes": 681,
+"sha256": "689708cb9c04e33d0f4c0f107c71e4ed8c207d1fde5cb6e8f1966c575db0dff3"
+}
+}
+}
+
+exit 0
+````
+
+### `r10-20-proof-diff-live`
+
+````text
+$ npm run -s proof:diff -- test/live-settings.test.mjs --timeout 600
+{
+"tool": "proof:diff",
+"head": "9c8f88133ebdd12442ae389cb7532bf8c11932a9",
+"base": "35d66b5a55b0fb15dbf9972eec11f638d290a62f",
+"dependencyChanges": [],
+"runs": {
+"base": {
+"exit": 1,
+"timedOut": false,
+"stdout": {
+"bytes": 8510,
+"sha256": "4fd3eca029663edd2f36e1103e7842b2e2f3cf94b19fafbe461ac6a48a82d99b"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1798051370
+},
+"native": {
+"pid": <pid>,
+"code": 1,
+"signal": null
+},
+"capture": {
+"bytes": 243,
+"sha256": "29bc2c04433c32668e466a2ba1b4d695b0290ff6023ee3fc71a5db6a5b2e90a4"
+},
+"command": {
+"bytes": 254,
+"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
+},
+"count": 1,
+"tests": [],
+"fileVerdicts": [
+{
+"name": "test/live-settings.test.mjs",
+"nesting": 0,
+"testNumber": 1,
+"testId": 1,
+"parentId": 0,
+"details": {
+"duration_ms": 43.729875,
+"type": "test",
+"error": {
+"name": "Error",
+"message": "test failed",
+"code": "ERR_TEST_FAILURE",
+"failureType": "testCodeFailure",
+"exitCode": 7,
+"signal": null,
+"cause": {
+"name": "string",
+"message": "'test failed'"
+},
+"actual": "undefined",
+"expected": "undefined"
+},
+"assertion": false
+},
+"tags": [],
+"line": 1,
+"column": 1,
+"file": "<tmp-root>/T/rigger-proof-LjGMlq/tree/test/live-settings.test.mjs",
+"outcome": "fail",
+"identity": {
+"bytes": 103,
+"sha256": "a6bc6773abf724e9c55e4b230d6f3f48f55ff04fd730c10deccf1f7dbae8d47b"
+}
+}
+],
+"events": [],
+"reason": "file verdict; no named tests reached a verdict",
+"status": "no verdict"
+},
+"head": {
+"exit": 0,
+"timedOut": false,
+"stdout": {
+"bytes": 13492,
+"sha256": "fbbab1f1f556cdd1278f2150a0bd68e2075a3a719cd5071fc227dbb05770065a"
+},
+"stderr": {
+"bytes": 0,
+"sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+},
+"process": {
+"group": <pid>,
+"started": 1798051371
+},
+"native": {
+"pid": <pid>,
+"code": 0,
+"signal": null
+},
+"capture": {
+"bytes": 244,
+"sha256": "5aa199133d10568a4db444d5a0bd76901cb2273e650ab258ef625e579cd204f9"
+},
+"command": {
+"bytes": 254,
+"sha256": "7f905174531dd9d8b8c1cb677c14f129463444addfdee5f2091470064031e040"
+},
+"count": 4,
+"tests": {
+"bytes": 3417,
+"sha256": "6a1d947b176372cf73cffccc3425cf6aaa8ee38aac446d183e944c3abe405d78"
+},
+"fileVerdicts": [],
+"events": [],
+"status": "pass"
+}
+},
+"tests": [
+{
+"name": "each read takes the heartbeat values from the config file as it is then, with no restart, and keeps the last valid pair where the file's is refused",
+"identity": {
+"bytes": 224,
+"sha256": "e2c9880be7c1e9ce527314999cb5d43c24be4599223df22f22a4f56fb335fb28"
+},
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "each read takes the heartbeat values from the config at the commit the checkout's pin names as it is then, and keeps the last valid pair where the pin's is refused",
+"identity": {
+"bytes": 240,
+"sha256": "366a1bc825ccc5f30a11ef83220ecdf0ec10e0a9e793cda63fcffd4ceabb9a56"
+},
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "a read whose git left a process the event sink refused to record rejects with that refusal, and the next read is made",
+"identity": {
+"bytes": 195,
+"sha256": "f52ceabd1b93ef27a2c0ce211f5c41195befdc90000411b077be1228029fd3e4"
+},
+"base": "no verdict",
+"head": "pass",
+"baseReason": "file verdict; no named tests reached a verdict",
+"status": "no verdict at the base"
+},
+{
+"name": "a read judges the heartbeat beside the settings the start read, whatever a setting that is not live now holds, and answers the same for an edit saved to a live config and for one a pin moves to",
+"identity": {
+"bytes": 271,
+"sha256": "b822795ec614c0bba774db25b980552731900c5e841519bbf406d9fc16374a7b"
 },
 "base": "no verdict",
 "head": "pass",
