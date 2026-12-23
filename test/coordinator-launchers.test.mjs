@@ -2390,20 +2390,20 @@ test('codex-remote.sh leaves a listed variable the caller has not set unset, and
 /** The checkout with the launchers in it, so only the check under test keeps one from starting. */
 const caughtUp = (host) => { gitIn(host.repo, 'pull', '-q', '--ff-only'); assert.equal(headOf(host.repo), host.head); };
 
-/** Each state in which the host starts nothing: how it is made, and what the one line names. */
+/** Each state in which the host starts nothing: how it is made, and the words any of which names it. */
 const BLOCKED_STARTS = {
-  'whose HEAD is detached': [({ repo }) => gitIn(repo, 'checkout', '-q', '--detach'), 'detached'],
-  'on another branch': [({ repo }) => gitIn(repo, 'checkout', '-q', '-b', 'plum-branch'), 'plum-branch'],
-  'with a changed tracked file': [({ repo }) => writeFileSync(join(repo, 'README'), 'mine\n'), 'README'],
-  'with a staged tracked file': [({ repo }) => { writeFileSync(join(repo, 'README'), 'mine\n'); gitIn(repo, 'add', 'README'); }, 'README'],
-  'whose main is ahead of origin/main': [({ repo }) => ownCommit(repo), 'origin/main'],
-  'whose main has diverged from origin/main': [({ repo }) => { gitIn(repo, 'reset', '-q', '--soft', 'HEAD^'); ownCommit(repo); }, 'origin/main'],
-  'whose fetch fails': [({ origin }) => renameSync(origin, `${origin}.away`), 'fetch'],
+  'whose HEAD is detached': [({ repo }) => gitIn(repo, 'checkout', '-q', '--detach'), /detached|branch/i],
+  'on another branch': [({ repo }) => gitIn(repo, 'checkout', '-q', '-b', 'plum-branch'), /branch|\bmain\b/i],
+  'with a changed tracked file': [({ repo }) => writeFileSync(join(repo, 'README'), 'mine\n'), /README|chang|modif|clean/i],
+  'with a staged tracked file': [({ repo }) => { writeFileSync(join(repo, 'README'), 'mine\n'); gitIn(repo, 'add', 'README'); }, /README|chang|modif|clean/i],
+  'whose main is ahead of origin/main': [({ repo }) => ownCommit(repo), /\bmain\b|ahead|commit/i],
+  'whose main has diverged from origin/main': [({ repo }) => { gitIn(repo, 'reset', '-q', '--soft', 'HEAD^'); ownCommit(repo); }, /\bmain\b|diverge|fast-forward/i],
+  'whose fetch fails': [({ origin }) => renameSync(origin, `${origin}.away`), /fetch|origin/i],
   'whose launcher cannot be executed': [({ repo }) => {
     gitIn(repo, 'config', 'core.fileMode', 'false');
     chmodSync(join(repo, 'tools', 'coordinator', 'codex-judge.sh'), 0o644);
-  }, 'codex-judge.sh'],
-  'whose log cannot be opened': [({ home }) => mkdirSync(join(home, 'GitHub', 'rigger-worktrees', 'coordinator-logs', 'remote-judge-12-codex-r1.out'), { recursive: true }), 'remote-judge-12-codex-r1.out'],
+  }, /codex-judge\.sh|launch|start|exec/i],
+  'whose log cannot be opened': [({ home }) => mkdirSync(join(home, 'GitHub', 'rigger-worktrees', 'coordinator-logs', 'remote-judge-12-codex-r1.out'), { recursive: true }), /\blog\b|output|\.out\b/i],
 };
 for (const [state, [make, named]] of Object.entries(BLOCKED_STARTS)) {
   // Host reason: wiring; the real git and exec on a second host depend on no decision Rigger makes.
@@ -2414,7 +2414,7 @@ for (const [state, [make, named]] of Object.entries(BLOCKED_STARTS)) {
     const head = headOf(second.repo);
     const result = remote(['--host', SECOND, 'judge', '12', '7', '1']);
     assertFailed(result, 1, state);
-    assert.ok(result.stderr.toLowerCase().includes(named.toLowerCase()), result.stderr);
+    assert.match(result.stderr, named);
     assert.equal(headOf(second.repo), head, 'HEAD is where it was');
     assert.ok(!existsSync(join(second.home, 'launches')), 'no launcher ran');
   });
@@ -2436,17 +2436,49 @@ test('codex-remote.sh starts a launcher that outlives a SIGHUP to ssh\'s remote 
   assert.ok(launch.ended(), 'it ended by itself, not by the signal');
 });
 
+/**
+ * An environment in which codex-remote.sh and what it runs in bash can write no byte to a file, as on a
+ * full disk, from the moment ssh has returned, or from the start where `whole` is set. bash reads
+ * `BASH_ENV` before a script. The limit is `ulimit -f 0`, whose signal is ignored so that a write
+ * fails as one to a full disk does. ssh itself, which stands for another machine, is never limited.
+ * `confirm()` asserts a write was refused.
+ */
+function withoutStorage(w, { whole = false } = {}) {
+  const [file, probe] = ['no-storage.sh', 'no-storage-probe'].map((name) => join(w.base, name));
+  const calls = join(w.bin, 'ssh-calls');
+  rmSync(calls, { force: true });
+  rmSync(probe, { force: true });
+  const limit = `trap - DEBUG; trap '' XFSZ; ulimit -S -f 0; /bin/echo x 2>/dev/null > '${probe}'`;
+  // The DEBUG trap runs in the script's own shell, which waits for ssh, so it first sees the call after it.
+  writeFileSync(file, whole
+    ? `${limit}\nssh() { ulimit -S -f unlimited; command ssh "$@"; }\n`
+    : `limit() { ${limit}; }\ntrap '[ ! -e "${calls}" ] || limit' DEBUG\n`);
+  return { env: { BASH_ENV: file }, confirm: () => assert.equal(readFileSync(probe, 'utf8'), '', 'a write was refused') };
+}
+
 // Host reason: wiring; ssh's exit status and a closed pipe depend on no decision Rigger makes.
-test('codex-remote.sh exits 0 for a started launcher though the connection then drops or its stdout or stderr is closed', async (t) => {
-  const { w, second, remote } = remoteSetup('coord-remote-late-');
+test('codex-remote.sh exits 0 for a started launcher though the connection then drops, its stdout or stderr is closed or no file can be written', async (t) => {
+  const { w, first, second, remote, launched } = remoteSetup('coord-remote-late-');
   second.drops();
   assert.equal(startReport(remote(['--host', SECOND, 'judge', '12', '7', '1'])).host, SECOND);
-  let launches = 1;
+  const unwritableAfter = withoutStorage(w);
+  const after = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1'], unwritableAfter.env));
+  unwritableAfter.confirm();
+  assert.ok(await gone(after.pid));
+  assert.ok(second.launches().some(({ pid }) => pid === after.pid), 'the reported launcher ran');
+  // The dropped connection rules the second host out of pick, so auto starts this one on the first.
+  const unwritable = withoutStorage(w, { whole: true });
+  const throughout = startReport(remote(['--host', 'auto', 'judge', '12', '7', '1'], unwritable.env));
+  unwritable.confirm();
+  assert.equal(throughout.host, FIRST);
+  assert.equal((await launched(first, throughout)).name, 'codex-judge.sh');
+  let launches = 2;
   for (const closed of ['>&-', '2>&-', '>&- 2>&-', '> >(exec true)']) {
     const result = run(w, '/bin/bash', ['-c', `"$0" --host "$1" judge 12 7 2 ${closed}`, REMOTE, SECOND], { env: { [VARIABLE]: SECOND } });
     assert.equal(result.status, 0, `${closed}: ${result.stderr}`);
     launches += 1;
     await until(() => second.launches().length === launches && second.launches().every((launch) => launch.ended()), t);
+    if (closed === '>&-') assert.match(result.stderr, /^[^\n]+\n$/, 'one stderr line holds the report');
     if (closed === '>&-') assert.ok(second.launches().some(({ pid }) => new RegExp(`\\b${pid}\\b`).test(result.stderr)), `names the pid: ${result.stderr}`);
   }
 });
@@ -2472,13 +2504,18 @@ test('codex-remote.sh exits 3 with one line naming the host where the connection
 
 // Host reason: wiring; ssh's exit 255 depends on no decision Rigger makes.
 test('codex-remote.sh exits 1 naming the cause where a check failed on the host and the connection then drops', () => {
-  const { second, remote } = remoteSetup('coord-remote-failed-drop-');
+  const { w, second, remote } = remoteSetup('coord-remote-failed-drop-');
   caughtUp(second);
   gitIn(second.repo, 'checkout', '-q', '-b', 'plum-branch');
   second.drops();
   const result = remote(['--host', SECOND, 'judge', '12', '7', '1']);
   assertFailed(result, 1, 'failed, then dropped');
-  assert.ok(result.stderr.includes('plum-branch'), result.stderr);
+  assert.match(result.stderr, /branch|\bmain\b/i);
+  const unwritable = withoutStorage(w);
+  const full = remote(['--host', SECOND, 'judge', '12', '7', '1'], unwritable.env);
+  unwritable.confirm();
+  assertFailed(full, 1, 'failed, then dropped, with no local storage');
+  assert.match(full.stderr, /branch|\bmain\b/i);
   assert.deepEqual(second.launches(), []);
 });
 

@@ -18,7 +18,12 @@ LISTED=${RIGGER_SECOND_HOST-}
 HOST_FORM='^([A-Za-z0-9._][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$'
 # Only a space separates two values, so a tab or newline is refused rather than read as one.
 [[ $LISTED != *[[:cntrl:]]* ]] || refuse "$VARIABLE=$LISTED" "it holds a control character; spaces separate its hosts"
-IFS=' ' read -r -a HOSTS <<< "$LISTED"
+# Splits with no filename expansion, and no here-string, which bash would keep in a temporary file.
+set -f
+IFS=' '
+HOSTS=($LISTED)
+unset IFS
+set +f
 [ ${#HOSTS[@]} -gt 0 ] || refuse "$VARIABLE" "it is unset, empty or only spaces; it names the second hosts"
 for listed in "${HOSTS[@]}"; do
   [[ $listed =~ $HOST_FORM ]] || refuse "$VARIABLE value $listed" "not a host name, or user@host"

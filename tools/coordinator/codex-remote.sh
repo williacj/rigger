@@ -86,8 +86,9 @@ fi
 # The second host's side. perl reads it from standard input, and the call from what follows
 # __END__. It answers in lines that open with "codex-remote ", so nothing else a login shell or git
 # prints there is taken for an answer.
-remote_side() {
-  cat <<'PERL'
+# This script writes no here-document or here-string. bash keeps those in temporary files, so on a full
+# disk one could lose the program sent here, or an answer already received.
+REMOTE_SIDE='
 use strict;
 use POSIX ();
 $| = 1;
@@ -98,7 +99,7 @@ sub failed {
   answer("failed", substr($cause, 0, 300));
   exit 1;
 }
-# set <name> <default>: the shell's ${name:-default}.
+# set <name> <default>: ${name:-default} in the shell.
 sub set { my ($name, $default) = @_; length($ENV{$name} // "") ? $ENV{$name} : $default }
 # git says why it failed on a line that opens "fatal:" or "error:".
 sub git {
@@ -138,7 +139,7 @@ sub main {
   my ($head, $main) = map { scalar qx{git rev-parse --verify --quiet $_ 2>/dev/null </dev/null} } "HEAD", "refs/remotes/origin/main";
   failed("main in $shown holds a commit origin/main lacks") if !length $head || $head ne $main;
 
-  # These follow the launchers' own names for their logs.
+  # These follow the names the launchers give their logs.
   my $tag = "codex-$args[0]";
   if ($action eq "judge") {
     my $role = set("JUDGE_ROLE", "reviewer");
@@ -158,7 +159,7 @@ sub main {
     push @args, $path;
   }
 
-  # The pipe closes when exec succeeds, and otherwise carries exec's error.
+  # The pipe closes when exec succeeds, and otherwise carries the error from exec.
   my $launcher = "$repo/tools/coordinator/codex-$action.sh";
   pipe my $started, my $error or failed("cannot start codex-$action.sh", "$!");
   answer("starting");
@@ -177,13 +178,11 @@ sub main {
   answer("started", $pid, $log, $jsonl);
 }
 main();
-__END__
-PERL
-}
+__END__'
 
 # ssh's own output is kept from the caller, and the last line that is no answer explains a failure.
 ANSWERS=$(
-  { remote_side; printf '%s\n' "$CALL"; } 2>/dev/null | ssh "$HOST" '"$SHELL"' -l -c "'perl -'" 2>&1 | perl -ne '
+  printf '%s\n%s\n' "$REMOTE_SIDE" "$CALL" 2>/dev/null | ssh "$HOST" '"$SHELL"' -l -c "'perl -'" 2>&1 | perl -ne '
     if (/^codex-remote (.*)\n/) { print "$1\n" }
     elsif (/\S/) { s/\s+\z//; s/[^ -~]+/?/g; $said = ": " . substr($_, 0, 300) }
     END { print "said\t$said\n" }
@@ -192,18 +191,26 @@ ANSWERS=$(
 )
 STATUS=$?
 OUTCOME= SAID=
-while IFS=$'\t' read -r kind first log jsonl; do
-  case $kind in
-    said) SAID=$first ;;
-    started) OUTCOME=started PID=$first LOG=$log JSONL=$jsonl ;;
-    *) OUTCOME=$kind CAUSE=$first ;;
+# Splits on newlines, then tabs, with no filename expansion.
+set -f
+IFS=$'\n'
+for line in $ANSWERS; do
+  IFS=$'\t'
+  set -- $line
+  case $1 in
+    said) SAID=${2-} ;;
+    started) OUTCOME=started PID=$2 LOG=$3 JSONL=$4 ;;
+    *) OUTCOME=$1 CAUSE=${2-} ;;
   esac
-done <<< "$ANSWERS"
+done
+unset IFS
+set +f
 
 # What the host reported decides, whatever became of the connection afterwards.
 case $OUTCOME in
   started)
-    printf 'host=%s\npid=%s\nlog=%s\njsonl=%s\n' "$HOST" "$PID" "$LOG" "$JSONL" 2>/dev/null ||
+    # In a subshell, because bash 3.2 would write what a failed printf still holds to stderr as well.
+    (printf 'host=%s\npid=%s\nlog=%s\njsonl=%s\n' "$HOST" "$PID" "$LOG" "$JSONL" 2>/dev/null) ||
       printf 'codex-remote.sh: started, but stdout could not be written: host=%s pid=%s log=%s jsonl=%s\n' "$HOST" "$PID" "$LOG" "$JSONL" >&2
     exit 0 ;;
   failed) fail 1 "$HOST: $CAUSE" ;;
