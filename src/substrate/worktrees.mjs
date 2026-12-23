@@ -6,7 +6,7 @@ import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { gitEnvironment } from './git-environment.mjs';
-import { EVENT_REFUSED, NOT_STARTED, runCommand } from './process.mjs';
+import { EVENT_REFUSED, NOT_STARTED, runUntilStopped } from './process.mjs';
 
 /**
  * How long L0 lets one git call run before it kills the call's group, where the caller passes no
@@ -84,17 +84,18 @@ function queued(step) {
 /**
  * The adapter over the repository whose working tree is at `repository`. Every git call it makes
  * runs through L0's process adapter under `gitEnvironment()`, in `repository`, as `git`, for at
- * most `timeout` milliseconds, with its kills recorded through `emitter`.
+ * most `timeout` milliseconds, with its kills recorded through `emitter`, and under a dispatch's
+ * preparation stop `stopping` where it is given (`runUntilStopped`).
  * Removal sets `rejectFailedChecks`: a check that gives no answer then rejects, while a missing
  * .git entry or administrative directory still reads as no linked worktree.
  */
-export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false }) {
+export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, stopping }) {
   /** Runs git one call at a time, records its end, and hands back its result or recording refusal. */
   const call = (args) => queued(async () => {
     const began = performance.now();
     let result, failure;
     try {
-      result = await runCommand({ host, command: git, args, cwd: repository, env: gitEnvironment(), timeout, emitter });
+      result = await runUntilStopped(stopping, { host, command: git, args, cwd: repository, env: gitEnvironment(), timeout, emitter });
     } catch (error) {
       if (![NOT_STARTED, EVENT_REFUSED].includes(error.code) || typeof emitter?.emit !== 'function' || error.startCause?.kind === 'dispatch-timeout') throw error;
       failure = error;

@@ -16,6 +16,7 @@ The [README prerequisites](../README.md#prerequisites) own the Node floor and su
 | `gh` | Forge and board operations; authentication and Git's HTTPS credential helper. | 2.102.0. |
 | Claude Code | Claude makers and judges. | 2.1.303. |
 | Codex CLI | Codex makers and judges through the repository launchers. | 0.162.1. |
+| `temporal` (the Temporal CLI) | `npm run test:host` starts a Temporal dev server through `test/temporal-dev-server.mjs` and needs `temporal` on PATH. | No version recorded. |
 | Homebrew | Install tools such as `gh` and `vhs` where chosen. | No version recorded. |
 | `vhs` | Demo cards labelled `area:demo`, through `rigger.config.mjs`. | Installed; no version recorded. |
 | `/bin/bash` | Run `tools/coordinator/suite-slot.sh`. | No version recorded. |
@@ -121,6 +122,7 @@ Set up only these host-local entries; the repository does not carry them:
 | User-level Codex configuration under `~/.codex/`, including project trust | Owner |
 | Suite slot directory beneath `$HOME/GitHub/rigger-worktrees` | `tools/coordinator/suite-slot.sh` on first use |
 | `gh` Git credential helper for HTTPS pushes | Host setup operator, by `gh auth setup-git` after owner sign-in |
+| The private list, `$HOME/.config/rigger/private-list`, on a host that pushes or posts through the checks | Owner |
 | Git user.name and user.email | Owner supplies their values |
 | `gh` sign-in as the owner's account with the scopes above | Owner |
 | Claude Code sign-in as the owner's account | Owner |
@@ -294,9 +296,11 @@ No matching script may be running when you pull. From `~/GitHub/rigger`, run `gi
 
 `.githooks/pre-push` runs `.githooks/refuse-private-content.mjs`, which refuses a push that would publish content of four shapes or an entry of the private list. Its header names what it reads.
 
-The list is one UTF-8 file, private-list in the .config/rigger directory under `HOME`, outside every checkout, on the owner's laptop, held by the owner. Each line is an entry; blank lines and lines that open with `#` are skipped, and an entry has at least four characters. It holds no name or handle the owner lets a commit carry. Only the owner edits it.
+The list is one UTF-8 file, private-list in the .config/rigger directory under `HOME`, outside every checkout, on each host that pushes or posts through the checks, held by the owner. Each line is an entry; blank lines and lines that open with `#` are skipped, and an entry has at least four characters. It holds no name or handle the owner lets a commit carry. Only the owner edits it.
 
-**Hosts.** The list is on the laptop only, so only the laptop can push through the hook. Any other host that runs the hook refuses every push with an update that is no deletion. A worktree of the laptop's checkout has that checkout's absolute path as `core.hooksPath`, so it runs that checkout's copy: a branch's edit has no effect there, and merging is not enough until that checkout holds the change. A clone whose `core.hooksPath` is relative, as the Codex launchers set it, runs its own branch's copy.
+When the owner edits the list, the owner copies the edited list to every host that holds it, because a host holding an out-of-date copy passes entries it lacks.
+
+**Hosts.** The list is on each host that pushes through the hook. A host without the list that runs the hook refuses every push with an update that is no deletion. A worktree of the checkout on the owner's laptop has that checkout's absolute path as `core.hooksPath`, so it runs that checkout's copy: a branch's edit has no effect there, and merging is not enough until that checkout holds the change. A clone whose `core.hooksPath` is relative, as the Codex launchers set it, runs its own branch's copy.
 
 **Limits.** The check does not see past any of these:
 
@@ -322,7 +326,7 @@ A clean result is no privacy check under the next section.
 | T4: an MCP connector, a browser, `curl`, a program other than `gh`, the web editor, or a session in a clone elsewhere | no |
 | T5: the engine's own forge calls, and `gh` run by a session the engine dispatches | no |
 
-**Hosts.** The list is on the laptop only, so only a session on the laptop can post through the function. A Codex session that a launcher starts on any other host can post nothing, because every post outside the reads is refused for want of the list.
+**Hosts.** The list is on each host that posts through the function, so a session on any host that holds the list can post through it. A Codex session that a launcher starts on a host without the list can post nothing, because every post outside the reads is refused for want of the list.
 
 **Limits.** The check does not see past any of these:
 
