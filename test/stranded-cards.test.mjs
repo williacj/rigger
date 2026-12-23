@@ -417,11 +417,10 @@ test('a clock-held run counts a card it set aside as work the board holds', asyn
 
   const first = await firstPoll(world);
   assert.ok(first.some((line) => line.includes('the forge refuses the comment')), `the issue comment was refused, so the card is set aside: ${first.join('\n')}`);
-  const later = world.written.length;
   await nextPoll(world);
   await nextPoll(world);
 
-  const said = world.written.slice(later).join('\n');
-  assert.doesNotMatch(said, /the board holds no work/, said);
+  const boards = world.written.join('\n').split('\n').filter((line) => line.startsWith('rigger run: the board holds'));
+  assert.deepEqual(boards, ['rigger run: the board holds work'], world.written.join('\n'));
   await world.stop();
 });
