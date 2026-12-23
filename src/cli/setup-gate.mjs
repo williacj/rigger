@@ -110,7 +110,7 @@ async function settingUp(opened, { args = [], target = process.cwd(), env = proc
   const descended = await descent({ env, pid, repository: named, state: STATE, sink, host, readTimeout });
   if (descended.outcome === 'descends') return said(`refuses, because its process descends from a dispatch (by its ${descended.by}), so it wrote no setting`, [], 1);
   if (descended.outcome === 'unread') return said(`could not read the ${descended.input} to tell whether its process descends from a dispatch: ${printable(descended.reason)}; so it wrote no setting`, [], 1);
-  const with_ = { reads: repositoryReads, writes: settingsWriteSide, app: appSide, receive: receiveConfirmation, open: openBrowser, kept: readEvents, say: (line) => process.stdout.write(`${line}\n`), clock: (host ?? realHost).clock, ...sides };
+  const with_ = { reads: repositoryReads, writes: settingsWriteSide, app: appSide, receive: receiveConfirmation, open: openBrowser, kept: readEvents, say: (line) => process.stdout.write(`${line}\n`), ...sides, clock: (host ?? realHost).clock };
   if (args.length === 0) return judgedAndWritten(named, sink, null, with_);
   if (args.length !== 2) {
     const extra = args.length > 2 ? `, and was also given ${args.slice(2).map(printable).join(' ')}` : '';
@@ -304,10 +304,13 @@ async function judgedAndWritten(named, sink, given, sides) {
     if (variable === undefined) return said('wrote no setting', [...refusals, ...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...unheld, ...notes, ...lost, ...owner], 1);
     const holding_ = `the variable GATE_APP_ID in ${GATE_ENVIRONMENT}, holding ${id}`;
     const idWrite = () => (variable === null ? write(holding_, () => side.createVariable(id)) : variable !== id ? write(holding_, () => side.updateVariable(id)) : { outcome: 'confirmed' });
-    const keyWrite = () => write(`the secret GATE_APP_PRIVATE_KEY in ${GATE_ENVIRONMENT}`, () => side.writeKey(key));
+    const secret = `the secret GATE_APP_PRIVATE_KEY in ${GATE_ENVIRONMENT}`;
+    const keyWrite = () => write(secret, () => side.writeKey(key));
     // A creating run writes first the credential `gate` already holds, and the second only once the first is confirmed (`R-GATE-53`).
-    const [first, second] = made && credentials.secret === true ? [keyWrite, idWrite] : [idWrite, given || made ? keyWrite : null];
+    const keyFirst = made && credentials.secret === true;
+    const [first, second] = keyFirst ? [keyWrite, idWrite] : [idWrite, given || made ? keyWrite : null];
     const firstReply = await first();
+    const skipped = made && firstReply.outcome !== 'confirmed' ? [`it left ${keyFirst ? `the variable GATE_APP_ID in ${GATE_ENVIRONMENT}` : secret} not holding: it sent no write of it, because the forge refused ${keyFirst ? secret : holding_}`] : [];
     const paired = firstReply.outcome === 'confirmed' && (given || made) && (await second()).outcome === 'confirmed';
     if (given && firstReply.outcome !== 'confirmed') await second();
     key = undefined;
@@ -319,7 +322,7 @@ async function judgedAndWritten(named, sink, given, sides) {
       else if (!holdsPolicy(myPolicy)) await write(`the Actions event policy "${printable(myPolicy.name)}" (${myPolicy.id})`, () => side.changePolicy(myPolicy.id, widened(myPolicy)));
     }
     if (sent.some(({ reply }) => reply.outcome === 'refused')) {
-      return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), `wrote no ruleset requiring ${GATE_CONTEXT}, because the forge refused a write above`, ...notes, ...lost, ...owner], 1);
+      return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...skipped, `wrote no ruleset requiring ${GATE_CONTEXT}, because the forge refused a write above`, ...notes, ...lost, ...owner], 1);
     }
     // A repair keeps every rule and other required check the ruleset holds, the gate's pinned to the App once.
     const pinned = { context: GATE_CONTEXT, integration_id: app };

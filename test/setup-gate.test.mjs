@@ -109,12 +109,16 @@ const conversion = ({ id, slug, login, type, pem }, status = 201) => ({
  * the verb takes, each over the world's `send`, and one `log` holding, in order, each forge request,
  * each `curl` request and its answer, the receiver's start, the opener's call and each line the verb
  * says. `browser` is what the owner's browser does with the page the opener is handed: by default it
- * reads the page and brings back a confirmation for its `state`, as GitHub's redirect does. `github`
- * answers each conversion: by default GitHub creates an App owned by the repository's owner and
- * answers the 201. Each App created is in `apps`. `opener` answers the opener's call.
+ * reads the page, posts its form to the address in its `action`, and brings back a confirmation for
+ * its `state` with a code GitHub issued, as GitHub's redirect does. Each action posted is in `actions`,
+ * each code issued in `issued` and each code a conversion carried in `converted`. `github` answers
+ * each conversion: by default GitHub creates an App owned by the account whose page the form posted
+ * to, as `ARCHITECTURE.md`'s "What the browser asks GitHub for" gives those pages, and answers the 201.
+ * A code GitHub did not issue gets GitHub's 404, an answer that documentation lists for that request. Each App created is in `apps`. Its slug holds no
+ * account's login, so a test can look for the owner apart from the App. `opener` answers the opener's call.
  */
 function standIn({ send, statePath }) {
-  const stand = { log: [], said: [], apps: [], manifests: [], pages: [], codes: 0, pending: 0, overlaps: [], opened: [], waiting: [] };
+  const stand = { log: [], said: [], apps: [], manifests: [], pages: [], codes: 0, pending: 0, overlaps: [], opened: [], waiting: [], actions: [], issued: [], converted: [] };
   /** Settles once the opener has been called `count` times in all. */
   stand.untilOpened = (count = 1) => new Promise((resolve) => {
     const check = () => (stand.opened.length >= count ? resolve() : stand.waiting.push(check));
@@ -128,14 +132,24 @@ function standIn({ send, statePath }) {
   };
   const logged = (command, args, options) => counted(`forge ${spelled({ args })}`, () => send(command, args, options));
   stand.create = () => {
-    const owner = JSON.parse(readFileSync(statePath, 'utf8')).repository.owner ?? 'User';
-    const app = { id: 5_000_001 + stand.apps.length, slug: `rigger-gate-acme-widgets-${stand.apps.length + 1}`, login: REPO.split('/')[0], type: owner, pem: keyFile().text };
+    // The account whose page the form last posted to; with no form posted, the repository's owner.
+    const action = stand.actions.at(-1);
+    const posted = action === undefined ? null : new URL(action);
+    const page = posted && `${posted.origin}${posted.pathname}`;
+    const organization = page && /^https:\/\/github\.com\/organizations\/([^/]+)\/settings\/apps\/new$/.exec(page)?.[1];
+    const owner = page === null ? { login: REPO.split('/')[0], type: JSON.parse(readFileSync(statePath, 'utf8')).repository.owner ?? 'User' }
+      : page === 'https://github.com/settings/apps/new' ? { login: REPO.split('/')[0], type: 'User' }
+        : organization ? { login: organization, type: 'Organization' } : { login: `no-account-at-${page}`, type: 'Unknown' };
+    const app = { id: 5_000_001 + stand.apps.length, slug: `gate-app-${stand.apps.length + 1}`, ...owner, pem: keyFile().text };
     stand.apps.push(app);
     return app;
   };
-  stand.github = () => conversion(stand.create());
+  stand.github = ({ code }) => (stand.issued.length > 0 && !stand.issued.includes(code)
+    ? { status: 0, timedOut: false, stderr: '', stdout: `${JSON.stringify({ message: 'Not Found' })}\n404` }
+    : conversion(stand.create()));
   const curl = async (command, args, options) => {
     const code = /app-manifests\/([^/]+)\/conversions/.exec(options.input)?.[1];
+    if (code !== undefined) stand.converted.push(code);
     const answer = await counted(`curl ${code === undefined ? 'installation' : 'conversion'}`, () => stand.github({ command, args, options, code }));
     stand.log.push('curl answered');
     return answer;
@@ -144,7 +158,9 @@ function standIn({ send, statePath }) {
     const { body } = await fetched(page);
     const form = formOf(body);
     stand.manifests.push(form.manifest);
+    stand.actions.push(form.action);
     stand.codes += 1;
+    stand.issued.push(`fixture-code-${stand.codes}`);
     return fetched(`${form.manifest.redirect_url}?code=fixture-code-${stand.codes}&state=${form.state}`);
   };
   stand.opener = () => ({ opened: true });
@@ -1537,16 +1553,22 @@ const WOULD_ASK = {
 /** The route "Until C6b lands" has a run that would ask name. */
 const ROUTE = /the route is the run given an App id and key file/;
 
-// proves R-GATE-119, R-GATE-52, R-GATE-68
+// proves R-GATE-119, R-GATE-68
 test('first table: gate holding neither credential, one of them alone, or GATE_APP_ID not as decimal digits: the run asks, creates an App as where gate holds neither, and makes its settings hold for it', async (t) => {
   for (const [name, seed] of Object.entries(WOULD_ASK)) await t.test(name, async (t) => {
     const world = gateWorld(t, { seed });
     const done = await world.run([]);
     const text = printedBy(world, done);
     assert.equal(world.run.stand.opened.length, 1, `the run did not ask\n${text}`);
+    assert.equal(questions(text, world).length, 1, `the run did not ask exactly once\n${text}`);
     assert.equal(world.run.stand.apps.length, 1, text);
-    assertHoldsFor(world, world.run.stand.apps[0]);
+    const [app] = world.run.stand.apps;
+    assertHoldsFor(world, app);
     assert.doesNotMatch(text, ROUTE);
+    // A user's repository, so the fourth table's row for a creating run: until C7, the install page, unchecked, non-zero.
+    assert.ok(namesInstall(text, app.slug), text);
+    assert.ok(saysUnchecked(text), text);
+    assert.notEqual(done.code, 0, text);
   });
 });
 
@@ -1747,18 +1769,28 @@ const ORG_APPS = 'https://github.com/organizations/acme/settings/apps';
 /** Whether `text` names where to install the App `slug` and tells the owner to install it on the configured repository alone (R-GATE-85). */
 const namesInstall = (text, slug) => text.includes(installPage(slug)) && new RegExp(`${REPO.replace('/', '\\/')} alone`).test(text);
 
+/** The address a form posts to, less its query: where the browser asks GitHub for the App. */
+const postedTo = (action) => `${new URL(action).origin}${new URL(action).pathname}`;
+
+/** The lines of `text` that ask the owner to confirm at the receiver's page, in a run whose browser opened. */
+const questions = (text, world) => text.split('\n').filter((line) => asksAt(line, world) && asksToConfirm(line));
+
 /** Whether `text` says the run did not check whether the App is installed (R-GATE-118), and claims no installation. */
 const saysUnchecked = (text) => /did not check whether the App is installed/.test(text) && !/\bsaw the App installed\b/.test(text);
 
 // proves R-GATE-119, R-GATE-65, R-GATE-69, R-GATE-90, R-GATE-85, R-GATE-89, R-GATE-93, R-GATE-94, R-GATE-95, R-GATE-118, R-GATE-66, R-GATE-68, R-GATE-99
 test('first table: a repository a user owns, and one an organization owns, confirming in the browser: the run creates the App under that owner, makes its settings hold for it, and names where to install it on that repository alone; the organization\'s run exits 0', async (t) => {
-  for (const [name, owner] of [['a user', 'User'], ['an organization', 'Organization']]) await t.test(name, async (t) => {
+  // Where the form posts, for each owner: `ARCHITECTURE.md`, "What the browser asks GitHub for".
+  for (const [name, owner, page] of [['a user', 'User', 'https://github.com/settings/apps/new'], ['an organization', 'Organization', 'https://github.com/organizations/acme/settings/apps/new']]) await t.test(name, async (t) => {
     const world = gateWorld(t, { seed: { owner } });
     const done = await world.run([]);
     const text = printedBy(world, done);
     const [app] = world.run.stand.apps;
     assert.equal(world.run.stand.apps.length, 1, text);
+    assert.deepEqual(world.run.stand.actions.map(postedTo), [page], 'the form did not post to the owner\'s page');
     assert.equal(app.type, owner);
+    assert.deepEqual(world.run.stand.converted, world.run.stand.issued, 'the conversion did not carry the code GitHub issued');
+    assert.equal(questions(text, world).length, 1, `the run did not ask exactly once\n${text}`);
     assertHoldsFor(world, app);
     assert.ok(namesInstall(text, app.slug), text);
     assert.ok(saysUnchecked(text), text);
@@ -1769,14 +1801,27 @@ test('first table: a repository a user owns, and one an organization owns, confi
 
 /**
  * Whether `text` tells the owner of earlier Apps as R-GATE-101 and R-GATE-102 have it: that earlier
- * Apps may exist on GitHub, that it cannot tell whether any does, and the page listing the user's
- * Apps, where to look for them.
+ * Apps may exist on GitHub, what they are (Apps created under the user from earlier requests for the
+ * repository), that it cannot tell whether any does, and the page listing the user's Apps, where to
+ * look for them. The meaning comes before the page: the user and the repository are named ahead of it.
  */
 // The Apps page itself, not an App's page beneath it, on the line telling of earlier Apps.
-const tellsEarlier = (text) => text.split('\n').some((line) => /earlier (GitHub )?Apps?\b[^\n]*\bmay exist/i.test(line) && /cannot tell whether any/i.test(line) && /\blook\b/i.test(line) && line.split(USER_APPS).slice(1).some((after) => !/^[/\w]/.test(after)));
+const tellsEarlier = (text) => text.split('\n').some((line) => {
+  const [ahead, ...after] = line.split(USER_APPS);
+  return /earlier (GitHub )?Apps?\b[^\n]*\bmay exist/i.test(line) && /cannot tell whether any/i.test(line) && /\blook\b/i.test(line)
+    && after.some((rest) => !/^[/\w]/.test(rest)) && /\bcreated\b/i.test(ahead) && ahead.includes(REPO) && /\bacme\b/.test(ahead.replaceAll(REPO, ''));
+});
 
 /** Whether `text` asks for a confirmation: names the page on the loopback where the owner confirms. */
 const asksAt = (text, world) => world.run.stand.pages.length > 0 && text.includes(world.run.stand.pages.at(-1).page);
+
+/** Whether the run of `world` named the App `app` and where its owner deletes it before its first write of a setting (R-GATE-46). */
+function namedBeforeWrites(world, app) {
+  const { log } = world.run.stand;
+  const named = log.findIndex((e) => e.startsWith('said ') && e.includes(String(app.id)) && e.includes(userRemovePage(app.slug)));
+  const firstWrite = log.findIndex((e) => e.startsWith('forge ') && !/^forge (GET |graphql )/.test(e));
+  return named >= 0 && (firstWrite < 0 || named < firstWrite);
+}
 
 /** The conversion requests the stand-in received. */
 const conversions = (world) => world.run.stand.log.filter((entry) => entry === 'curl conversion').length;
@@ -1818,7 +1863,8 @@ test('first table: GitHub creating the App under an account other than the one o
   assert.notEqual(done.code, 0, text);
   wroteNothing(world, 'another account');
   assert.ok(text.includes(String(app.id)) && text.includes(userRemovePage(app.slug)), text);
-  assert.ok(text.includes('someone-else') && /\bacme\b/.test(text.replace(REPO, '')), `both accounts\n${text}`);
+  // In the run's report, apart from the earlier-Apps line, which names the user before asking.
+  assert.ok(done.text.includes('someone-else') && /\bacme\b/.test(done.text.replaceAll(REPO, '')), `both accounts\n${text}`);
   assert.match(text, /remains on GitHub/);
   assert.match(text, /later run given no App id does not keep it/);
   assert.ok(!text.includes(installPage(app.slug)), text);
@@ -1909,13 +1955,16 @@ test('first table: a confirmation that does not answer this run\'s request is na
     assert.equal(refused.status, 400);
     assert.ok(world.run.stand.said.some((line) => /refused a confirmation/.test(line) && /not this run's/.test(line)), world.run.stand.said.join('\n'));
     assert.equal(conversions(world), 0);
+    assert.deepEqual(world.run.stand.converted, []);
     await clock.advance(asked + HOUR - 1);
     if (ownComes) await fetched(`${form.manifest.redirect_url}?code=own&state=${form.state}`);
     else await clock.advance(asked + HOUR);
     const done = await running;
     const text = printedBy(world, done);
-    if (ownComes) assertHoldsFor(world, world.run.stand.apps[0]);
-    else {
+    if (ownComes) {
+      assertHoldsFor(world, world.run.stand.apps[0]);
+      assert.deepEqual(world.run.stand.converted, ['own'], 'the conversion did not carry the accepted confirmation\'s code alone');
+    } else {
       assert.notEqual(done.code, 0, text);
       wroteNothing(world, 'refused then the hour');
       assert.deepEqual(world.forge().environments, before);
@@ -1935,9 +1984,13 @@ test('first table: the run ending after the owner confirms and before it request
   assert.equal(conversions(world), 0);
   assert.deepEqual(world.forge().environments, before);
   world.run.stand.sides.app = creating;
+  const from = world.run.stand.log.length;
   const done = await world.run([]);
   assert.equal(world.run.stand.codes, 2, 'the later run asked for no new confirmation');
   assert.equal(world.run.stand.apps.length, 1, printedBy(world, done));
+  // The later run names the App it created and where its owner deletes it before its first write.
+  const later = { run: { stand: { log: world.run.stand.log.slice(from) } } };
+  assert.ok(namedBeforeWrites(later, world.run.stand.apps[0]), later.run.stand.log.join('\n'));
 });
 
 /** A script that lets the request `matches` names through, then ends the run with a fault at the next request. */
@@ -1980,6 +2033,9 @@ test('a run ending after each write of a credential leaves gate holding no pair 
         if (both) {
           assert.equal(conversions(later), 0, text);
           assert.ok(new RegExp(`\\bApp ${app.id}\\b`).test(text) && /keeps|keep/.test(text), text);
+          // It keeps that App: GATE_APP_ID unchanged, no write of the secret, and its other settings held for that App.
+          assert.equal(later.requests.filter(KEY_WRITE).length, world.requests.filter(KEY_WRITE).length, 'the later run wrote the secret');
+          assertHoldsFor(later, app);
         } else {
           assert.equal(conversions(later), 1, text);
           assert.equal(later.run.stand.apps.length, 2);
@@ -2039,9 +2095,9 @@ test('first table: the forge refusing the later read of GATE_APP_ID after GitHub
 
 // proves R-GATE-81, R-GATE-86, R-GATE-53, R-GATE-119
 test('first table: the forge refusing the write of GATE_APP_ID or GATE_APP_PRIVATE_KEY for the App the run created: no pair naming two Apps, the refused setting and the forge\'s reason named, the App said to remain and not kept by a later run, no installation page, non-zero', async (t) => {
-  for (const [name, seed, refused, named] of [
-    ['GATE_APP_ID refused, gate absent', {}, VARIABLE_WRITES, /the variable GATE_APP_ID in gate, holding \d+: refused, 403: [^\n]*Forbidden/],
-    ['GATE_APP_PRIVATE_KEY refused, gate holding it', heldGate({ variables: {} }), KEY_WRITE, /the secret GATE_APP_PRIVATE_KEY in gate: refused, 403/],
+  for (const [name, seed, refused, named, other] of [
+    ['GATE_APP_ID refused, gate absent', {}, VARIABLE_WRITES, /the variable GATE_APP_ID in gate, holding \d+: refused, 403: [^\n]*Forbidden/, ['GATE_APP_PRIVATE_KEY', 'GATE_APP_ID']],
+    ['GATE_APP_PRIVATE_KEY refused, gate holding it', heldGate({ variables: {} }), KEY_WRITE, /the secret GATE_APP_PRIVATE_KEY in gate: refused, 403: [^\n]*Forbidden/, ['GATE_APP_ID', 'GATE_APP_PRIVATE_KEY']],
   ]) await t.test(name, async (t) => {
     const world = gateWorld(t, { seed, script: answering(refused, refusal(403, 'Forbidden')) });
     const done = await world.run([]);
@@ -2051,6 +2107,9 @@ test('first table: the forge refusing the write of GATE_APP_ID or GATE_APP_PRIVA
     assert.ok(!namesTwoApps(world), JSON.stringify(credentialsHeld(world)));
     assert.equal(world.requests.filter((request) => VARIABLE_WRITES(request) || KEY_WRITE(request)).length, 1, 'the second credential was sent after the first was refused');
     assert.match(text, named);
+    // The credential it did not send is named as not holding, with why: the refusal of the first.
+    const [unsent, first] = other;
+    assert.ok(done.text.split('\n').some((line) => line.includes(unsent) && /not holding/.test(line) && line.includes(first) && /refused/.test(line) && !/: refused, 403/.test(line)), `the credential it did not send is not named, with why\n${done.text}`);
     assert.match(text, /remains on GitHub/);
     assert.match(text, /later run given no App id does not keep it/);
     assert.ok(!text.includes(installPage(app.slug)), text);
@@ -2120,7 +2179,7 @@ test('the states ARCHITECTURE.md places and no live row names: each gives its re
     wroteNothing(world, 'no listener');
     assert.match(text, /could not listen on 127\.0\.0\.1: listen EADDRINUSE: fixture/);
     assert.deepEqual(world.run.stand.opened, []);
-    assert.ok(!tellsEarlier(text) && !/confirm/i.test(text), text);
+    assert.ok(!/earlier (GitHub )?Apps?\b[^\n]*may exist/i.test(text) && !/confirm/i.test(text), text);
     assert.equal(conversions(world), 0);
   });
   await t.test('the request never sent, curl not on the host', async (t) => {
@@ -2193,15 +2252,18 @@ test('the states ARCHITECTURE.md places and no live row names: each gives its re
 
 /**
  * Asserts a later run on `world`, a user's repository, says earlier Apps may exist and names the page
- * listing the user's Apps before it names where the owner confirms, asks, and sends a new request to
- * create the App.
+ * listing the user's Apps before it names where the owner confirms, asks, sends a new request to
+ * create the App, and names the App it created and where its owner deletes it before its first write.
  */
 async function laterRunAsks(world) {
   const before = conversions(world);
   const asked = world.run.stand.opened.length;
   const start = world.run.stand.said.length;
+  const from = world.run.stand.log.length;
   const done = await world.run([]);
   const said = world.run.stand.said.slice(start);
+  const later = { run: { stand: { log: world.run.stand.log.slice(from) } } };
+  assert.ok(namedBeforeWrites(later, world.run.stand.apps.at(-1)), `the later run did not name its App before its first write\n${later.run.stand.log.join('\n')}`);
   const telling = said.findIndex(tellsEarlier);
   const asking = said.findIndex((line) => line.includes(world.run.stand.pages.at(-1).page));
   assert.ok(telling >= 0 && asking > telling, `earlier Apps not told before asking\n${said.join('\n')}\n${done.text}`);
@@ -2261,7 +2323,7 @@ test('third table: a run that asks says earlier Apps may exist and names the use
   });
 });
 
-// proves R-GATE-119, R-GATE-80, R-GATE-83, R-GATE-46, R-GATE-53, R-GATE-101
+// proves R-GATE-119, R-GATE-83, R-GATE-46, R-GATE-53, R-GATE-101
 test('the run\'s order: each step "Before the run asks", "Opening the browser" and "From the answer to the first setting" give, in the stand-in\'s record and the output', async (t) => {
   const firstAt = (log, matches) => log.findIndex(matches);
   await t.test('1: the receiver, the opener and the question come after the last read "Before the run asks"', async (t) => {
@@ -2304,9 +2366,8 @@ test('the run\'s order: each step "Before the run asks", "Opening the browser" a
     const world = gateWorld(t);
     await world.run([]);
     const { log, apps: [app] } = world.run.stand;
-    const named = firstAt(log, (e) => e.startsWith('said ') && e.includes(String(app.id)) && e.includes(userRemovePage(app.slug)));
-    const firstWrite = firstAt(log, (e) => e.startsWith('forge ') && !/^forge (GET |graphql )/.test(e));
-    assert.ok(named >= 0 && named < firstWrite, log.join('\n'));
+    assert.ok(log.some((e) => e.startsWith('forge ') && !/^forge (GET |graphql )/.test(e)), 'the premise: the run wrote a setting');
+    assert.ok(namedBeforeWrites(world, app), log.join('\n'));
   });
   await t.test('7: the key first where gate holds GATE_APP_PRIVATE_KEY, the App id first where it does not, and the second only once the first is confirmed', async (t) => {
     for (const [seed, first] of [[heldGate({ variables: {} }), 'secret set GATE_APP_PRIVATE_KEY'], [heldGate({ secrets: [] }), 'PATCH environments/gate/variables/GATE_APP_ID'], [{}, 'POST environments/gate/variables']]) {
@@ -2323,8 +2384,63 @@ test('the run\'s order: each step "Before the run asks", "Opening the browser" a
 });
 
 // proves R-GATE-119, R-GATE-82, R-GATE-84, R-GATE-81
-test('order rules 2 and 4: a refused write then a refused later read stops the run unsure over the refused write\'s row; and the sink refusing call.end of the confirmed request beside an organization\'s run that holds makes it do what each row gives', async (t) => {
-  await t.test('rule 2', async (t) => {
+test('order rules 2 and 4: where two rows of the App table apply, a run that stops unsure does what that row gives, and any other run does what each row gives', async (t) => {
+  // Rule 2, with a row creating an App: gate holding GATE_APP_ID alone ("creates an App as where gate holds neither"), and the forge refusing the later read after GitHub's answer names the App.
+  await t.test('rule 2: one credential held alone, and a read refused after the answer names the App', async (t) => {
+    let reads = 0;
+    const world = gateWorld(t, { seed: heldGate({ secrets: [] }), script: (request) => (is(VARIABLE_READ)(request) && (reads += 1) === 2 ? printed(503, 'Service Unavailable') : undefined) });
+    const done = await world.run([]);
+    const text = printedBy(world, done);
+    const [app] = world.run.stand.apps;
+    assert.equal(world.run.stand.apps.length, 1, `the premise: the row for one credential alone created an App\n${text}`);
+    assert.notEqual(done.code, 0, text);
+    assert.match(done.text, /^rigger setup-gate: stopped unsure: the forge refused a read after [^\n]*HTTP 503/);
+    assert.match(done.text, /cannot tell what state the repository and the App it created are in/);
+    assert.match(done.text, /the request to create the gate App: confirmed/);
+    assert.ok(namedBeforeWrites(world, app), text);
+    assert.ok(!text.includes(installPage(app.slug)), text);
+    wroteNothing(world, 'unsure over one credential alone');
+    assert.equal(world.forge().environments.gate.variables.GATE_APP_ID, APP, 'GATE_APP_ID changed');
+    assert.equal(spelled(world.requests.at(-1)), VARIABLE_READ, 'a request followed the refused read');
+  });
+  // Rule 4, with a row creating an App: gate holding GATE_APP_PRIVATE_KEY alone, and the forge refusing the write of the first credential.
+  await t.test('rule 4: one credential held alone, and the first credential\'s write refused', async (t) => {
+    const world = gateWorld(t, { seed: heldGate({ variables: {} }), script: answering(KEY_WRITE, refusal(403, 'Forbidden')) });
+    const done = await world.run([]);
+    const text = printedBy(world, done);
+    const [app] = world.run.stand.apps;
+    assert.equal(world.run.stand.apps.length, 1, `the premise: the row for one credential alone created an App\n${text}`);
+    assert.ok(namedBeforeWrites(world, app), text);
+    assert.notEqual(done.code, 0, text);
+    assert.match(done.text, /the secret GATE_APP_PRIVATE_KEY in gate: refused, 403: [^\n]*Forbidden/);
+    assert.ok(done.text.split('\n').some((line) => line.includes('GATE_APP_ID') && /not holding/.test(line)), done.text);
+    assert.ok(!namesTwoApps(world), JSON.stringify(credentialsHeld(world)));
+    assert.match(text, /later run given no App id does not keep it/);
+    assert.ok(!text.includes(installPage(app.slug)), text);
+  });
+  // Rule 4, with two rows that create no setting between them: no browser can be opened, and GitHub creating the App under another account.
+  await t.test('rule 4: no browser, and the App created under another account', async (t) => {
+    const world = gateWorld(t);
+    world.run.stand.opener = () => ({ opened: false, why: 'no display on this host' });
+    world.run.stand.github = () => {
+      const app = { ...world.run.stand.create(), login: 'someone-else' };
+      world.run.stand.apps[world.run.stand.apps.length - 1] = app;
+      return conversion(app);
+    };
+    const done = await world.run([]);
+    const text = printedBy(world, done);
+    const [app] = world.run.stand.apps;
+    assert.match(text, /could not open a browser: no display on this host/);
+    assert.ok(text.split('\n').some((line) => asksAt(line, world) && /the run given an App id and key file/.test(line)), text);
+    assert.notEqual(done.code, 0, text);
+    wroteNothing(world, 'no browser, another account');
+    assert.ok(text.includes(String(app.id)) && text.includes(userRemovePage(app.slug)), text);
+    assert.ok(done.text.includes('someone-else') && /\bacme\b/.test(done.text.replaceAll(REPO, '')), `both accounts\n${text}`);
+    assert.match(text, /later run given no App id does not keep it/);
+    assert.ok(!text.includes(installPage(app.slug)), text);
+  });
+  // The rows for a refused event, kept beside the rules: the states ARCHITECTURE.md places and no live row names.
+  await t.test('a refused write, then a read refused after it', async (t) => {
     let reads = 0;
     const world = gateWorld(t, { script: (request) => (is('POST environments/gate/deployment-branch-policies')(request) ? printed(403, 'Forbidden') : is(VARIABLE_READ)(request) && (reads += 1) === 2 ? printed(503, 'Service Unavailable') : undefined) });
     const done = await world.run([]);
@@ -2335,7 +2451,7 @@ test('order rules 2 and 4: a refused write then a refused later read stops the r
     assert.doesNotMatch(done.text, /do not all hold/);
     assert.equal(spelled(world.requests.at(-1)), VARIABLE_READ);
   });
-  await t.test('rule 4', async (t) => {
+  await t.test('the sink refusing call.end of the confirmed request, an organization\'s run whose settings hold', async (t) => {
     const world = gateWorld(t, { seed: { owner: 'Organization' } });
     world.run.stand.github = () => { throw refusedEvent('call.end', { exit: 0, stdout: conversion(world.run.stand.create()).stdout }); };
     const done = await world.run([]);
@@ -2406,8 +2522,8 @@ function textOf(value, seen = new Set()) {
   return Object.values(value).map((each) => textOf(each, seen)).join('\n');
 }
 
-// proves R-GATE-119, R-GATE-65, R-GATE-69
-test('the canary key of the creation answer reaches the settings-write side\'s writeKey once, and no other dependency the verb takes', async (t) => {
+// proves R-GATE-69
+test('the canary key of the creation answer reaches the settings-write side\'s writeKey once, whole, and no other dependency the verb takes; a clock given apart from the host is not used', async (t) => {
   const world = gateWorld(t, { seed: { owner: 'Organization' } });
   const canary = keyFile();
   world.run.stand.github = () => conversion({ ...world.run.stand.create(), pem: canary.text });
@@ -2433,11 +2549,15 @@ test('the canary key of the creation answer reaches the settings-write side\'s w
       get: (sink, key) => (key === 'emitter' ? recorded('sink.emitter', (...args) => methodsOf('emitter', sink.emitter(...args))) : typeof sink[key] === 'function' ? sink[key].bind(sink) : sink[key]),
     }) }))),
   };
-  const done = await setupGate({ args: [], target: world.main, env: {}, pid: 700, host, ...doubles });
+  // A clock beside the host, outside the dependencies the verb takes: the verb times its hour by the host's alone.
+  const apart = methodsOf('clock', { now: () => 0, schedule: () => 0, cancel: () => undefined });
+  const done = await setupGate({ args: [], target: world.main, env: {}, pid: 700, host, ...doubles, clock: apart });
   assert.equal(done.code, 0, printedBy(world, done));
   assert.equal(world.run.stand.apps.length, 1, 'the premise: the run created the App');
+  assert.deepEqual([...handed.keys()].filter((name) => name.startsWith('clock.')), [], 'the verb used a clock given apart from the host');
   const reaching = [...handed].flatMap(([name, calls]) => calls.filter((args) => canary.lines.some((line) => textOf(args).includes(line))).map(() => name));
   assert.deepEqual(reaching, ['writes.writeKey']);
+  assert.deepEqual(handed.get('writes.writeKey'), [[canary.text]], 'writeKey was not handed the whole key of the answer, once');
   assert.ok(!canary.lines.some((line) => done.text.includes(line)), 'the returned output holds the key');
   for (const name of ['reads', 'writes', 'app', 'receive', 'open', 'kept', 'say', 'record', 'sink.emitter', 'emitter.emit', 'host.clock.now']) assert.ok(handed.has(name), `the premise: the ${name} double was used`);
 });
