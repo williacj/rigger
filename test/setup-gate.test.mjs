@@ -1079,9 +1079,9 @@ test('the reads of steps 4 to 7 of "Before its first write" are in the stand-in\
   assert.ok(Math.max(...at.flat()) < first, 'a read of steps 4 to 7 came after the first write');
 });
 
-// Table V's rows for none and for one argument. The break: a run given an App id alone reading the forge.
-test('Table V: given no argument or only the App id, the run writes no setting, reads nothing of the forge, names the App id and key file it needs, and exits non-zero', async (t) => {
-  for (const args of [[], [APP]]) {
+// Table V's row for one argument. The break: a run given an App id alone reading the forge.
+test('Table V: given only the App id, the run writes no setting, reads nothing of the forge, names the App id and key file it needs, and exits non-zero', async (t) => {
+  for (const args of [[APP]]) {
     const world = gateWorld(t);
     const { text, code } = await world.run(args);
     assert.notEqual(code, 0);
@@ -1304,4 +1304,299 @@ test('an App id of 0, refused, beside a kept ruleset requiring rigger/gate unpin
   wroteNothing(world, 'App id 0');
   assert.match(text, /the App id 0 names no App/);
   assert.ok(text.includes(leftUnheld('the ruleset "ruleset 21" (21)', 'it does not require rigger/gate pinned to the App 0 alone, active on the default branch')), text);
+});
+
+/** A `gate` holding both credentials, `GATE_APP_ID` as `app`, and nothing else the run makes hold. */
+const credentialsOnly = (app = APP) => ({ environments: { gate: { can_admins_bypass: true, deployment_branch_policy: null, branch_policies: [], variables: { GATE_APP_ID: app }, secrets: ['GATE_APP_PRIVATE_KEY'] } } });
+
+/** The states of #1911's "The run that keeps an App": the seed, what earlier runs kept, and what `GATE_APP_ID` holds. */
+const KEEPING = {
+  'a public repository whose gate holds both credentials and nothing else': { seed: credentialsOnly() },
+  'every setting already holding': { seed: { ...heldGate(), ...rulesetSeed(21), policies: [policy(41)] }, created: [['ruleset', 21], ['policy', 41]] },
+  'a ruleset it did not write requiring rigger/gate pinned to another integration': { seed: { ...credentialsOnly(), ...rulesetSeed(21, { checks: [check(OTHER_APP)] }) } },
+  'GATE_APP_ID 0': { seed: credentialsOnly('0'), app: '0' },
+  'GATE_APP_ID past Number.MAX_SAFE_INTEGER': { seed: credentialsOnly('9007199254740993'), app: '9007199254740993' },
+};
+
+/**
+ * Whether `text` says what R-GATE-60 has a run that keeps the App `APP` say: it names that App id,
+ * and says it cannot tell whether that App, named again or referred back to, is installed on the
+ * repository.
+ */
+const saysKept = (text) => new RegExp(`\\bApp ${APP}\\b`).test(text) && new RegExp(`cannot tell whether (?:the|this|that) App(?: ${APP})? is installed on the repository`).test(text);
+
+/** Whether `text` asks the owner to confirm anything, which R-GATE-52 has a run holding both credentials never do. */
+const asksToConfirm = (text) => /\bconfirm|\[y\/n\]|\?/i.test(text);
+
+/**
+ * Whether `text` asks for a file holding the App's key or names one (R-GATE-43). The interim route's
+ * description of the other run, "the run given an App id and key file", is neither.
+ */
+const asksForKeyFile = (text, root) => {
+  const said = text.replaceAll('the run given an App id and key file', '');
+  return /key[ -]?file|file holding its private key|\.(?:pem|key)\b/i.test(said) || (root !== undefined && said.includes(root));
+};
+
+/** The writes among `requests`, each as its arguments and standard input. */
+const writeRequests = (requests) => requests.filter((request) => writesOf([request]).length > 0).map(({ args, input }) => ({ args, input }));
+
+// proves R-GATE-60, R-GATE-52, R-GATE-58, R-GATE-59, R-GATE-119
+test('given no App id, gate holding both credentials: the run keeps that App, sending the writes and exiting with the status a run given that App id and a key file does, less the key\'s write', async (t) => {
+  for (const [name, { seed, created = [], app = APP }] of Object.entries(KEEPING)) await t.test(name, async (t) => {
+    const kept = await keptWorld(t, { seed }, created);
+    const given = await keptWorld(t, { seed }, created);
+    const keeps = await kept.run([]);
+    const takes = await given.run([app, given.keyPath]);
+    assert.ok(given.requests.some(({ args }) => args[0] === 'secret') || takes.code !== 0, `the premise: a run given ${app} that goes on writes the key`);
+    assert.deepEqual(writeRequests(kept.requests), writeRequests(given.requests).filter(({ args }) => args[0] !== 'secret'), `${keeps.text}\n---\n${takes.text}`);
+    assert.equal(keeps.code, takes.code, `${keeps.text}\n---\n${takes.text}`);
+    assert.ok(!asksToConfirm(keeps.text), keeps.text);
+    // A round-2 judges' probe: the same output with a confirmation question added is refused.
+    assert.ok(asksToConfirm(`${keeps.text}\n  Confirm creation of a gate App? [y/N]`), 'the oracle passed a confirmation question');
+  });
+});
+
+// proves R-GATE-60, R-GATE-119
+test('a run that keeps an App names the App id GATE_APP_ID holds and says it cannot tell whether that App is installed on the repository', async (t) => {
+  for (const [name, { seed, created = [] }] of Object.entries(KEEPING).slice(0, 3)) await t.test(name, async (t) => {
+    const world = await keptWorld(t, { seed }, created);
+    const { text } = await world.run([]);
+    assert.ok(saysKept(text), text);
+    // Round-2 judges' probes on this output: a reference back to the App named still says both facts; the caveat dropped does not.
+    assert.ok(saysKept(text.replace(`whether the App ${APP} is installed`, 'whether this App is installed')), 'the oracle refused a reference back to the App');
+    assert.ok(!saysKept(text.replace(/; it cannot tell whether [^\n]*/, '')), 'the oracle passed the caveat dropped');
+  });
+});
+
+// proves R-GATE-60, R-GATE-23
+test('a run that keeps an App whose GATE_APP_ID is decimal digits naming no App, 0 or past Number.MAX_SAFE_INTEGER: the App id named as refused, no setting written, non-zero', async (t) => {
+  for (const [app, named] of [['0', /the App id 0 names no App, as an App's id is at least 1/], ['9007199254740993', /the App id 9007199254740993 is larger than any whole number rigger setup-gate can carry exactly/]]) {
+    await t.test(app, async (t) => {
+      const world = gateWorld(t, { seed: credentialsOnly(app) });
+      const { text, code } = await world.run([]);
+      assert.notEqual(code, 0);
+      wroteNothing(world, app);
+      assert.match(text, named);
+    });
+  }
+});
+
+/** The request the run sends for its read of `GATE_APP_ID`. */
+const VARIABLE_READ = 'GET environments/gate/variables/GATE_APP_ID';
+
+// proves R-GATE-60, R-GATE-87, R-GATE-84, R-GATE-91
+test('a run that keeps an App, the forge refusing its later read of GATE_APP_ID after its first write, stops unsure and sends nothing after it', async (t) => {
+  let sent = 0;
+  const world = gateWorld(t, { seed: credentialsOnly(), script: (request) => (is(VARIABLE_READ)(request) && (sent += 1) === 2 ? printed(503, 'Service Unavailable') : undefined) });
+  const { text, code } = await world.run([]);
+  assert.notEqual(code, 0);
+  assert.equal(sent, 2, 'the premise: the run read GATE_APP_ID twice');
+  assert.match(text, /^rigger setup-gate: stopped unsure: the forge refused a read after its first write: readEnvironmentVariable on board 3 failed: .*HTTP 503/);
+  assert.match(text, /it cannot tell what state the repository is in/);
+  assert.match(text, /the environment gate, with can_admins_bypass false and selected branches: confirmed/);
+  assert.match(text, /the deployment-branch policy admitting main in gate: confirmed/);
+  assert.equal(spelled(world.requests.at(-1)), VARIABLE_READ, 'a request followed the refused read');
+});
+
+// proves R-GATE-60
+test('a run that keeps an App sends the later read of GATE_APP_ID after its first write, as a run given that App id does', async (t) => {
+  for (const given of [false, true]) {
+    const world = gateWorld(t, { seed: credentialsOnly() });
+    const args = given ? [APP, world.keyPath] : [];
+    const { text, code } = await world.run(args);
+    assert.equal(code, 0, text);
+    const order = world.requests.map(spelled);
+    const first = order.indexOf(writesOf(world.requests)[0]);
+    assert.ok(first >= 0, 'the premise: the run wrote');
+    assert.ok(order.slice(first).includes(VARIABLE_READ), `${args.length} argument(s): no read of GATE_APP_ID after the first write: ${order.join(', ')}`);
+  }
+});
+
+/** The states of `gate` in #1911's "The run that would ask", none of which a refusal meets. */
+const WOULD_ASK = {
+  'gate absent': {},
+  'GATE_APP_ID alone': heldGate({ secrets: [] }),
+  'GATE_APP_PRIVATE_KEY alone': heldGate({ variables: {} }),
+  'GATE_APP_PRIVATE_KEY beside a GATE_APP_ID not decimal digits': heldGate({ variables: { GATE_APP_ID: 'my-gate-app' } }),
+};
+
+/** The route "Until C6b lands" has a run that would ask name. */
+const ROUTE = /the route is the run given an App id and key file/;
+
+// The interim exit of #1911's "Until C6b lands", which C6b replaces with the question. The break: a run that would ask exiting 0.
+test('a run that would ask, until it can create the App: no setting written, the run given an App id and key file named as the route, non-zero', async (t) => {
+  for (const [name, seed] of Object.entries(WOULD_ASK)) await t.test(name, async (t) => {
+    const world = gateWorld(t, { seed });
+    const { text, code } = await world.run([]);
+    wroteNothing(world, name);
+    assert.match(text, ROUTE);
+    assert.notEqual(code, 0, text);
+  });
+});
+
+/** Each forge request "Before the run asks" names, as the stand-in spells it, for a public repository whose default branch is `main`. */
+const BEFORE_ASKING = [
+  'graphql visibility', `GET environments/gate/variables/GATE_APP_ID`, 'GET environments/gate/secrets/GATE_APP_PRIVATE_KEY',
+  'graphql defaultBranchRef', 'graphql object',
+  'GET rulesets?includes_parents=false&per_page=100&page=1', 'GET rules/branches/main?per_page=100&page=1', 'GET branches/main/protection', 'GET actions/policies?per_page=100&page=1',
+  'GET environments/gate',
+];
+
+// proves R-GATE-119, R-GATE-60
+test('a run that keeps an App, and a run that would ask, send each read "Before the run asks" names before their first write', async (t) => {
+  for (const [name, seed] of [['keeps an App', credentialsOnly()], ...Object.entries(WOULD_ASK).map(([state, held]) => [`would ask, ${state}`, held])]) await t.test(name, async (t) => {
+    const world = gateWorld(t, { seed });
+    const { text } = await world.run([]);
+    const order = world.requests.map(spelled);
+    const writes = writesOf(world.requests);
+    if (name === 'keeps an App') assert.ok(writes.length > 0, `the premise: a run that keeps an App here writes\n${text}`);
+    const before = writes.length > 0 ? order.slice(0, order.indexOf(writes[0])) : order;
+    for (const read of BEFORE_ASKING) assert.ok(before.includes(read), `${read} is not in the record before the first write: ${order.join(', ')}`);
+  });
+});
+
+// proves R-GATE-43
+test('a run given no App id, keeping an App, would ask, or refused before asking, neither asks for a key file nor names a file', async (t) => {
+  for (const [name, seed, workflow] of [['keeps an App', credentialsOnly(), true], ['would ask', {}, true], ['refused before asking', {}, false]]) await t.test(name, async (t) => {
+    const world = gateWorld(t, { seed, workflow });
+    const { text } = await world.run([]);
+    if (name === 'keeps an App') assert.ok(saysKept(text), `the premise\n${text}`);
+    if (name === 'refused before asking') assert.match(text, /is not on the default branch/, 'the premise');
+    assert.ok(!asksForKeyFile(text, world.root), text);
+    // Round-1 and round-2 judges' probes: this output with each request or file name added is refused.
+    for (const probe of ['Give a key file for this App', 'Please supply a key file named gate.key', 'Supply gate.pem']) assert.ok(asksForKeyFile(`${text}\n  ${probe}`, world.root), probe);
+  });
+});
+
+/** The process table answering `ps -A` with a failure, so L1 answers "unread" on descent. */
+const psRefused = (world) => world.world.inject((tool, argv) => (tool === world.world.host.ps && argv.includes('-A') ? { status: 1, stdout: '', stderr: 'ps: controlled failure\n' } : undefined));
+
+/** A read the stand-in refuses with 403, by what the run sends for it, and what the run's line names it by. */
+const refusedRead = (spelledAs, operation) => ({ script: answering(is(spelledAs), printed(403, 'Forbidden')), named: new RegExp(`the forge refused a read: ${operation} on board 3 failed: .*HTTP 403`) });
+
+/**
+ * #1911's "Refused before asking": each row's state, for a run given no arguments with `gate` holding
+ * no pair `R-GATE-52` names unless the refused read is one of that pair's, and what its output names.
+ */
+const REFUSED_BEFORE_ASKING = {
+  'the gate\'s workflow not on the default branch': { workflow: false, named: /\.github\/workflows\/rigger-gate\.yml is not on the default branch main, and the gate needs it there/ },
+  'the gate\'s workflow not on the default branch, gate holding GATE_APP_ID alone': {
+    workflow: false, seed: heldGate({ secrets: [] }),
+    named: /is not on the default branch main, and the gate needs it there[\s\S]*\n {2}it left the secret GATE_APP_PRIVATE_KEY in gate not holding: gate holds no such secret/,
+  },
+  'rigger.config.mjs absent': { arrange: (world) => rmSync(join(world.main, 'rigger.config.mjs')), named: /`rigger\.config\.mjs` is not in/ },
+  'a ruleset it did not write requiring rigger/gate pinned to an integration': { seed: rulesetSeed(21, { checks: [check(Number(APP))] }), named: /the ruleset "ruleset 21" \(21\) requires rigger\/gate pinned to integration 424242, not the App this run would create/ },
+  'an Actions event policy it did not write holding a conflict': { seed: { policies: [policy(41, { events: [['pull_request_target']] })] }, named: /the Actions event policy "policy 41" \(41\) may cover \.github\/workflows\/rigger-gate\.yml and does not allow every one of/ },
+  'what earlier runs kept, existing and unreadable': {
+    arrange: (world) => { mkdirSync(join(world.main, '.rigger')); writeFileSync(streamPath(join(world.main, '.rigger')), 'not an event\n'); },
+    named: /what earlier runs kept could not be read: .*line 1 is not a recorded event/,
+  },
+  'a run R-GATE-76 covers': { env: () => ({ RIGGER_DISPATCH: `d-${randomUUID()}` }), named: /^rigger setup-gate: refuses, because its process descends from a dispatch/ },
+  'a private repository on a plan without rulesets or environments': {
+    seed: { visibility: 'PRIVATE' }, script: answering(READS['a ruleset'][0], printed(403, 'Upgrade to GitHub Pro or make this repository public to enable this feature.')),
+    named: /the forge refused a read: readRulesetList on board 3 failed: .*Upgrade to GitHub Pro.*HTTP 403/,
+  },
+  'a ruleset of its own it cannot show it wrote, holding the name': { seed: rulesetSeed(21, { name: RULESET_NAME, checks: [check(null, 'ci/build')] }), named: /the ruleset "rigger gate" \(21\) holds the name rigger setup-gate gives its own, and nothing earlier runs kept shows rigger setup-gate wrote it/ },
+  'a ruleset of its own it cannot show it wrote, requiring rigger/gate with no conflict': { seed: rulesetSeed(21, { checks: [check(null)] }), named: /the ruleset "ruleset 21" \(21\) requires rigger\/gate, and nothing earlier runs kept shows rigger setup-gate wrote it/ },
+  'a public repository\'s Actions event policy it cannot show it wrote, holding the name': { seed: { policies: [policy(41, { name: POLICY_NAME })] }, named: /the Actions event policy "rigger gate events" \(41\) holds the name rigger setup-gate gives its own/ },
+  'L1 answering unread on descent': { arrange: psRefused, named: /^rigger setup-gate: could not read the process table to tell whether its process descends from a dispatch/ },
+  'rigger.config.mjs present and unreadable': { arrange: (world) => writeFileSync(join(world.main, 'rigger.config.mjs'), 'export default {;\n'), named: /`rigger\.config\.mjs` could not be read/ },
+  'the visibility refused': refusedRead('graphql visibility', 'readVisibility'),
+  'GATE_APP_ID refused': { seed: heldGate(), ...refusedRead(VARIABLE_READ, 'readEnvironmentVariable') },
+  'GATE_APP_PRIVATE_KEY refused, by name': { seed: heldGate(), ...refusedRead('GET environments/gate/secrets/GATE_APP_PRIVATE_KEY', 'readEnvironmentSecret') },
+  'the default branch refused': refusedRead('graphql defaultBranchRef', 'readDefaultBranch'),
+  'the ruleset list refused': refusedRead('GET rulesets?includes_parents=false&per_page=100&page=1', 'readRulesetList'),
+  'the rules on the default branch refused': refusedRead('GET rules/branches/main?per_page=100&page=1', 'readRulesetRules'),
+  'the environment gate refused': refusedRead('GET environments/gate', 'readEnvironment'),
+};
+
+// proves R-GATE-119, R-GATE-23, R-GATE-29, R-GATE-71, R-GATE-76, R-GATE-79
+test('each state refused before asking: a run given no App id writes no setting, exits non-zero, and names what that state\'s row gives', async (t) => {
+  for (const [name, { seed = {}, workflow = true, script, arrange = () => {}, env = () => ({}), named }] of Object.entries(REFUSED_BEFORE_ASKING)) await t.test(name, async (t) => {
+    const world = gateWorld(t, { seed, workflow, script });
+    arrange(world);
+    const { text, code } = await world.run([], { env: env() });
+    wroteNothing(world, name);
+    assert.notEqual(code, 0, text);
+    assert.match(text, named);
+    assert.doesNotMatch(text, ROUTE);
+  });
+});
+
+// proves R-GATE-119, R-GATE-76
+test('order rule 1: a run given no App id that R-GATE-76 covers, whose workflow is not on the default branch, gets the descent refusal alone', async (t) => {
+  const world = gateWorld(t, { workflow: false });
+  const { text, code } = await world.run([], { env: { RIGGER_DISPATCH: `d-${randomUUID()}` } });
+  assert.notEqual(code, 0);
+  assert.equal(text, 'rigger setup-gate: refuses, because its process descends from a dispatch (by its mark), so it wrote no setting');
+  assert.deepEqual(world.requests, [], 'a request reached the forge');
+});
+
+// proves R-GATE-119, R-GATE-29
+test('order rule 3: gate absent beside a ruleset conflict: the run writes no setting, names the conflict, and does not name the route', async (t) => {
+  const world = gateWorld(t, { seed: rulesetSeed(21, { checks: [check(OTHER_APP)] }) });
+  const { text, code } = await world.run([]);
+  assert.notEqual(code, 0);
+  wroteNothing(world, 'gate absent and a conflict');
+  assert.match(text, /the ruleset "ruleset 21" \(21\) requires rigger\/gate pinned to integration 777/);
+  assert.doesNotMatch(text, ROUTE);
+});
+
+// proves R-GATE-119
+test('third table: with a kept fact in the checkout and no interrupted or unsure request, a run that keeps an App and a run refused for its workflow do not say that earlier Apps may exist', async (t) => {
+  for (const [name, options, premise] of [['keeps an App', { seed: credentialsOnly() }, { test: saysKept }], ['exits without asking', { workflow: false }, /is not on the default branch/]]) await t.test(name, async (t) => {
+    const world = await keptWorld(t, options, [['ruleset', 99]]);
+    assert.ok(readEvents(join(world.main, '.rigger')).some(({ event }) => event === 'settings.created'), 'the premise: a kept fact');
+    const { text } = await world.run([]);
+    assert.ok(premise.test(text), `the premise\n${text}`);
+    assert.doesNotMatch(text, /earlier Apps? may exist/i);
+  });
+});
+
+/** What a refused request's line names it by, among the requests of steps 4 to 7, as C3's N3(c) has each named apart. */
+const REQUEST_NAMED = {
+  readVisibility: 'the visibility', readFileAt: `${WORKFLOW} at`, readRulesetList: 'the rulesets', readRuleset: 'the ruleset 22',
+  readRulesetRules: 'the ruleset rules for branch main', readProtection: 'the classic protection of branch main',
+  readEventPolicyList: 'the Actions event policies', readEventPolicy: 'the Actions event policy 42',
+};
+
+// proves R-GATE-119, R-GATE-81
+test('C3\'s N3(b) and N3(c) rows, run given no App id with gate holding no pair: the refused request named apart, each setting earlier reads showed not holding named with why, no setting written', async (t) => {
+  // The pin's words are the card's exception; the reason that it is not active on the default branch is not.
+  const kept21 = /\n {2}it left the ruleset "ruleset 21" \(21\) not holding: it does not require rigger\/gate pinned to [^\n]* alone, active on the default branch(\n|$)/;
+  const noSecret = leftUnheld('the secret GATE_APP_PRIVATE_KEY in gate', 'gate holds no such secret').trim();
+  const noRuleset = leftUnheld(`the ruleset "${RULESET_NAME}"`, UNSHOWN).trim();
+  const rows = [
+    ['the visibility, after the default branch', READS['the visibility']],
+    ['the workflow, after the visibility', READS['the workflow']],
+    ['the rulesets, after the workflow', READS['a ruleset']],
+    ['a ruleset\'s detail, after the list and a kept ruleset\'s detail read disabled', [is('GET rulesets/22'), 'readRuleset'], { rulesets: [ownRuleset(21, { enforcement: 'disabled' }), ownRuleset(22)] }, [['ruleset', 21]], [kept21]],
+    ['the branch rules, after an empty ruleset list', READS['branch rules'], {}, [], [noRuleset]],
+    ['the branch rules, after an empty ruleset list, gate holding GATE_APP_ID alone', READS['branch rules'], heldGate({ secrets: [] }), [], [noRuleset, noSecret]],
+    ['the branch rules, after a kept ruleset pinned to another App', READS['branch rules'], rulesetSeed(21, { checks: [check(999)] }), [['ruleset', 21]], [kept21]],
+    ['the branch rules, after a kept ruleset unpinned', READS['branch rules'], rulesetSeed(21, { checks: [check(null)] }), [['ruleset', 21]], [kept21]],
+    ['branch protection, after an empty ruleset list', READS['branch protection'], {}, [], [noRuleset]],
+    ['branch protection, after a kept ruleset read disabled', READS['branch protection'], rulesetSeed(21, { enforcement: 'disabled' }), [['ruleset', 21]], [kept21]],
+    ['branch protection, after a kept ruleset on release alone', READS['branch protection'], rulesetSeed(21, { include: ['refs/heads/release'] }), [['ruleset', 21]], [kept21]],
+    ['branch protection, after a kept ruleset on the default branch pinned to another App', READS['branch protection'], rulesetSeed(21, { checks: [check(999)] }), [['ruleset', 21]], [kept21]],
+    ['the event policy list, after no ruleset', READS['an Actions event policy'], {}, [], [noRuleset]],
+    ['policy 42, after a kept policy 41 read disabled', [is('GET actions/policies/42'), 'readEventPolicy'], { policies: [policy(41, { enforcement: 'disabled' }), policy(42)] }, [['policy', 41]],
+      [noRuleset, leftUnheld('the Actions event policy "policy 41" (41)', 'it is not active, surely covering the gate\'s workflow and allowing the gate\'s events').trim()]],
+  ];
+  const refusedLines = new Map();
+  for (const [name, [matches, operation], seed = {}, created = [], unheld = []] of rows) {
+    await t.test(name, async (t) => {
+      const world = await keptWorld(t, { seed, script: answering(matches, printed(403, 'Forbidden')) }, created);
+      const { text, code } = await world.run([]);
+      assert.notEqual(code, 0);
+      wroteNothing(world, name);
+      const gate = world.forge().environments.gate;
+      assert.ok(!(gate?.secrets?.includes('GATE_APP_PRIVATE_KEY') && /^[0-9]+$/.test(gate?.variables?.GATE_APP_ID ?? '')), 'the premise: gate holds no pair');
+      const [refused] = text.split('\n').filter((line) => line.includes('the forge refused a read'));
+      assert.ok(refused?.includes(`the forge refused a read: ${operation} on board 3 failed: reading ${REQUEST_NAMED[operation]}`) && refused.includes('(HTTP 403)'), text);
+      for (const [other, line] of refusedLines) if (other !== operation) assert.notEqual(refused, line, `${operation} and ${other} are refused alike`);
+      refusedLines.set(operation, refused);
+      for (const line of unheld) assert.ok(line instanceof RegExp ? line.test(text) : text.includes(`\n  ${line}`), `${line}\n---\n${text}`);
+    });
+  }
 });
