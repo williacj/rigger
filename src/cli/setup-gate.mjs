@@ -182,6 +182,12 @@ async function judgedAndWritten(named, sink, given, sides) {
       return undefined;
     }
   };
+  // Each detail the list `ids` names, read one at a time in its order; a refused read keeps none.
+  const each = async (ids, name) => {
+    const found = [];
+    for (const id of ids ?? []) found.push(await read(name, id));
+    return found.filter(Boolean);
+  };
   const branch = await read('readDefaultBranch');
   const seen = await read('readVisibility');
   const visibility = seen?.visibility;
@@ -194,20 +200,12 @@ async function judgedAndWritten(named, sink, given, sides) {
   const workflow = branch && await read('readFileAt', branch.head, GATE_WORKFLOW);
   if (workflow === null) refusals.push(`${GATE_WORKFLOW} is not on the default branch ${printable(branch.name)}, and the gate needs it there`);
   const listed = await read('readRulesetList');
-  const rulesets = [];
-  for (const id of listed ?? []) {
-    const ruleset = await read('readRuleset', id);
-    if (ruleset) rulesets.push(ruleset);
-  }
+  const rulesets = await each(listed, 'readRuleset');
   const ruled = branch && await read('readRulesetRules', branch.name);
   const guarded = branch && await read('readProtection', branch.name);
   const rules = [...(ruled ?? []), ...(guarded ?? [])];
   const ids = visibility === 'public' ? await read('readEventPolicyList') : [];
-  const policies = [];
-  for (const id of ids ?? []) {
-    const policy = await read('readEventPolicy', id);
-    if (policy) policies.push(policy);
-  }
+  const policies = await each(ids, 'readEventPolicy');
   const gate = await read('readEnvironment', GATE_ENVIRONMENT);
   if (gate?.policies === null) refusals.push(`the forge answered no deployment-branch policy list for the environment ${GATE_ENVIRONMENT}`);
 
@@ -393,9 +391,7 @@ async function asking(repo, kind, emitter, { app, receive, open, say, clock }, n
   const remains = 'the App remains on GitHub, and a later run given no App id does not keep it';
   if (answer.outcome === 'unsent') return said(`created no App and wrote no setting: ${answer.failure.message}`, notes, 1);
   if (answer.outcome === 'refused') return said(`created no App and wrote no setting: GitHub refused ${request}, with status ${answer.status}`, [answer.reason ? `GitHub's reason: ${answer.reason}` : 'it withholds GitHub\'s reason, as it could carry part of a secret', ...notes], 1);
-  if (answer.outcome === 'unconfirmed') {
-    return said(`stopped unsure: ${request} stayed unconfirmed`, ['it cannot tell what state the repository and any App the request created are in', 'the requests it sent, with the answer it observed:', `  ${request}: ${observed(answer)}`, `${listed}, where you find and delete any App the request created`, ...notes], 1);
-  }
+  if (answer.outcome === 'unconfirmed') return said(`stopped unsure: ${request} stayed unconfirmed`, ['it cannot tell what state the repository and any App the request created are in', 'the requests it sent, with the answer it observed:', `  ${request}: ${observed(answer)}`, `${listed}, where you find and delete any App the request created`, ...notes], 1);
   const { id, slug, owner, key } = answer.app;
   if (!key) {
     const handed = [id && `the id ${id}`, slug && `the slug ${printable(slug)}`, owner && `the owner ${printable(owner.login)}`].filter(Boolean);
@@ -403,8 +399,6 @@ async function asking(repo, kind, emitter, { app, receive, open, say, clock }, n
     return said(`GitHub created an App, and it wrote no setting: GitHub's answer ${handed.length > 0 ? `named ${handed.join(', ')}, and ` : ''}was not whole, lacked a field or held a key that does not load`, [where, remains, ...notes], 1);
   }
   say(`rigger setup-gate: GitHub created the gate App ${slug} (${id}), owned by ${owner.login}; its owner deletes it at ${deletion(slug, owner)}`);
-  if (owner.login.toLowerCase() !== account.login.toLowerCase() || owner.kind !== kind) {
-    return said(`wrote no setting, because GitHub created the App under the ${owner.kind} ${printable(owner.login)}, not the ${kind} ${account.login} that owns ${repo}`, [remains, ...notes], 1);
-  }
+  if (owner.login.toLowerCase() !== account.login.toLowerCase() || owner.kind !== kind) return said(`wrote no setting, because GitHub created the App under the ${owner.kind} ${printable(owner.login)}, not the ${kind} ${account.login} that owns ${repo}`, [remains, ...notes], 1);
   return { made: { id, slug, key } };
 }
