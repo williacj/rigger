@@ -1713,9 +1713,9 @@ reads:
 - the card's markers, its acceptance and its labels.
 
 The script hands the rule no required checks, because the forge enforces those itself. One run of
-the script rules on one pull request. It exits 0 to admit, and prints the head SHA it read and its
-reasons. On an `issues` event the script maps the card to its open pull requests itself, because the
-event names none.
+the script rules on one pull request. To admit, it prints the line `admitted` and exits 0. It prints
+the head SHA it read, and each reason it refuses on a line beginning `refused: `. On an `issues`
+event the script maps the card to its open pull requests itself, because the event names none.
 
 The gate workflow's posting job declares `environment: gate`, which admits it only from the default branch.
 Its steps run in this order:
@@ -1723,8 +1723,14 @@ Its steps run in this order:
 1. The gate script runs once for each pull request the event concerns. On an `issues` event, those
    are the card's open pull requests the script mapped.
 2. An inline step, with no third-party action, mints the gate App's token.
-3. For each run of the script, a step posts `rigger/gate` on the SHA that run printed. Its state is
-   taken from that run's exit status alone.
+3. For each run of the script, a step posts `rigger/gate` on the SHA that run printed. It posts
+   success only where the run exited 0, printed the line `admitted`, and printed no line beginning
+   `refused: `. It posts failure for every other run that printed a SHA.
+
+The config's code runs in the script's process, so the exit status alone does not show that the rule
+admitted. A config can end the process before the rule answers, or change the exit status after it
+refuses. Step 3 is no defence against a config written to defeat the gate, which can print the line
+`admitted` itself. The default branch selects the config, so a pull request cannot supply its own.
 
 With no pull request open, the script rules on none and the workflow posts nothing. With several
 open, the workflow posts on each one's head the state of that pull request's own run.
@@ -1742,6 +1748,9 @@ the pull request's head. It takes the gate script's card resolution, mapping and
 that tree, the read of the config pin included. It reads the lists at the default-branch commit the
 run reads at its start, whether or not that commit holds a config pin, and reaches the forge
 through L0's read side alone. The lists never follow the pin (`D38` rule 2).
+
+The check's workflow takes the state it posts as the gate workflow's step 3 does, with the line
+`passed` in place of `admitted`. The same limit holds.
 
 The check's code and the lists it reads therefore come from different commits. Where the lists
 take a form the pinned code cannot read, the check refuses, naming why. A pull request that
