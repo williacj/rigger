@@ -74,8 +74,8 @@ async function working(taskQueue, merge, use, release = () => {}) {
   return workflows.runUntil(merging === undefined ? using : () => merging.runUntil(using));
 }
 
-/** The test-only workflow's one step: the merge of the target, on `rigger-merge`, under the limits the source exports for it with `set` in their place. */
-const merging = (set = {}) => [{ name: 'merge', input: TARGET, limits: { ...LIMITS.merge, taskQueue: 'rigger-merge', ...set } }];
+/** The test-only workflow's one step: the merge of the target, on the step's task queue `rigger-merge`, under the limits the source exports for it with `set` in their place. */
+const merging = (set = {}) => [{ name: 'merge', input: TARGET, taskQueue: 'rigger-merge', limits: { ...LIMITS.merge, ...set } }];
 
 /** A run's history, as the Service writes it: `event(attributes, where)` is its first event carrying those attributes of which `where` holds, waited for on the Service's own long poll, or undefined where the run closes without one. */
 function historyOf(workflowId, runId) {
