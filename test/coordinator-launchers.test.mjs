@@ -2246,7 +2246,7 @@ function remoteSetup(prefix, { first: firstOptions, second: secondOptions } = {}
 }
 
 /** The four values codex-remote.sh prints, asserting stdout is exactly those lines and the exit 0. */
-function receipt(result) {
+function startReport(result) {
   assert.equal(result.status, 0, result.stderr);
   const lines = /^host=(.*)\npid=([1-9][0-9]*)\nlog=(.*)\njsonl=(.*)\n$/.exec(result.stdout);
   assert.ok(lines, `the four lines: ${result.stdout}`);
@@ -2267,7 +2267,7 @@ function assertFailed(result, status, label) {
 test('codex-remote.sh judge starts codex-judge.sh with its arguments in the chosen host\'s fast-forwarded checkout, and prints where', async () => {
   const { first, second, remote, launched } = remoteSetup('coord-remote-judge-');
   assert.notEqual(headOf(second.repo), second.head, 'the checkout starts behind origin/main');
-  const printed = receipt(remote(['--host', SECOND, 'judge', '12', '7', '1']));
+  const printed = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1']));
   const launch = await launched(second, printed);
   assert.deepEqual(second.sshCalls().map(([destination]) => destination), [SECOND]);
   assert.deepEqual([launch.name, launch.args, launch.cwd], ['codex-judge.sh', ['12', '7', '1'], second.repo]);
@@ -2284,7 +2284,7 @@ test('codex-remote.sh judge starts codex-judge.sh with its arguments in the chos
 // Host reason: wiring; the launcher ssh starts on a second host depends on no decision Rigger makes.
 test('codex-remote.sh maker starts codex-maker.sh with its card and branch on the first host', async () => {
   const { first, second, remote, launched } = remoteSetup('coord-remote-maker-');
-  const printed = receipt(remote(['--host', FIRST, 'maker', '7', 'rigger-7']));
+  const printed = startReport(remote(['--host', FIRST, 'maker', '7', 'rigger-7']));
   const launch = await launched(first, printed);
   assert.deepEqual([launch.name, launch.args], ['codex-maker.sh', ['7', 'rigger-7']]);
   assert.match(printed.log, /\/remote-codex-7\.out$/);
@@ -2299,7 +2299,7 @@ test('codex-remote.sh resume hands codex-resume.sh a file on the host holding th
   const every = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
   const message = Buffer.concat([Buffer.from('It\'s "caf\u00e9"\n$HOME `id` \\n\nend\n__END__\r\n'), every, Buffer.from('\n\n')]);
   writeFileSync(file, message);
-  const printed = receipt(remote(['--host', SECOND, 'resume', '7', SESSION, file]));
+  const printed = startReport(remote(['--host', SECOND, 'resume', '7', SESSION, file]));
   const launch = await launched(second, printed);
   assert.equal(launch.name, 'codex-resume.sh');
   assert.deepEqual(launch.args.slice(0, 2), ['7', SESSION]);
@@ -2326,7 +2326,7 @@ test('codex-remote.sh sends every ssh call the same command, whatever the action
     ['--host', SECOND, 'resume', '987654', SESSION, file], ['--host', 'auto', 'judge', '876543', '987654', '765433'],
   ];
   occupy(first, true, 0);
-  for (const args of calls) assert.ok(await gone(receipt(remote(args, env)).pid));
+  for (const args of calls) assert.ok(await gone(startReport(remote(args, env)).pid));
   const sent = second.sshCalls();
   for (const argv of sent) {
     for (const secret of [...secrets, 'quince', 'medlar']) assert.ok(!argv.join(' ').includes(secret), `${JSON.stringify(argv)} holds ${JSON.stringify(secret)}`);
@@ -2341,7 +2341,7 @@ test('codex-remote.sh sends every ssh call the same command, whatever the action
 test('codex-remote.sh --host auto starts the launcher on the host mini.sh pick prints', async () => {
   const { first, second, remote, launched } = remoteSetup('coord-remote-auto-');
   occupy(first, true, 1);
-  const printed = receipt(remote(['--host', 'auto', 'judge', '12', '7', '1']));
+  const printed = startReport(remote(['--host', 'auto', 'judge', '12', '7', '1']));
   assert.equal(printed.host, SECOND);
   assert.equal((await launched(second, printed)).name, 'codex-judge.sh');
   assert.deepEqual(first.launches(), []);
@@ -2352,7 +2352,7 @@ test('codex-remote.sh --host auto passes on pick\'s line naming an unreachable h
   const { first, second, remote, launched } = remoteSetup('coord-remote-auto-down-');
   first.unreachable();
   const result = remote(['--host', 'auto', 'judge', '12', '7', '1']);
-  const printed = receipt(result);
+  const printed = startReport(result);
   assert.equal(printed.host, SECOND);
   assert.ok(result.stderr.split('\n').some((line) => line.includes(FIRST)), result.stderr);
   await launched(second, printed);
@@ -2367,7 +2367,7 @@ test('codex-remote.sh --host auto passes on pick\'s line naming an unreachable h
 test('codex-remote.sh passes the launcher each listed variable\'s exact value and no other variable', async () => {
   const { second, remote, launched } = remoteSetup('coord-remote-env-');
   const others = { RIGGER_WORKTREE_ROOT: '/caller/root', CODEX_LOG_DIR: '/caller/logs', RIGGER_REPO_URL: '/caller/repo', KUMQUAT: 'caller' };
-  const printed = receipt(remote(['--host', SECOND, 'judge', '12', '7', '1'], { ...PASSED, ...others }));
+  const printed = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1'], { ...PASSED, ...others }));
   const { env } = await launched(second, printed);
   assert.deepEqual(Object.fromEntries(Object.keys(PASSED).map((name) => [name, env[name]])), PASSED);
   for (const name of Object.keys(others)) assert.equal(env[name], undefined, name);
@@ -2380,7 +2380,7 @@ test('codex-remote.sh leaves a listed variable the caller has not set unset, and
   const { second, remote, launched } = remoteSetup('coord-remote-unset-');
   const logs = join(second.home, 'other-logs');
   second.variables({ JUDGE_NOTE: 'the host\'s', CODEX_LOG_DIR: logs });
-  const printed = receipt(remote(['--host', SECOND, 'judge', '12', '7', '1']));
+  const printed = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1']));
   const { env } = await launched(second, printed);
   for (const name of Object.keys(PASSED)) assert.ok(!Object.hasOwn(env, name), `${name} is unset`);
   assert.equal(env.CODEX_LOG_DIR, logs);
@@ -2427,7 +2427,7 @@ test('codex-remote.sh starts a launcher that outlives a SIGHUP to ssh\'s remote 
   writeFileSync(hold, '');
   t.after(() => rmSync(hold, { force: true }));
   second.hangup();
-  const { pid } = receipt(remote(['--host', SECOND, 'judge', '12', '7', '1']));
+  const { pid } = startReport(remote(['--host', SECOND, 'judge', '12', '7', '1']));
   await until(() => second.launches().length === 1 || !alive(pid), t);
   assert.ok(alive(pid), 'the launcher is alive after the call returned');
   const [launch] = second.launches();
@@ -2441,7 +2441,7 @@ test('codex-remote.sh starts a launcher that outlives a SIGHUP to ssh\'s remote 
 test('codex-remote.sh exits 0 for a started launcher though the connection then drops or its stdout or stderr is closed', async (t) => {
   const { w, second, remote } = remoteSetup('coord-remote-late-');
   second.drops();
-  assert.equal(receipt(remote(['--host', SECOND, 'judge', '12', '7', '1'])).host, SECOND);
+  assert.equal(startReport(remote(['--host', SECOND, 'judge', '12', '7', '1'])).host, SECOND);
   let launches = 1;
   for (const closed of ['>&-', '2>&-', '>&- 2>&-', '> >(exec true)']) {
     const result = run(w, '/bin/bash', ['-c', `"$0" --host "$1" judge 12 7 2 ${closed}`, REMOTE, SECOND], { env: { [VARIABLE]: SECOND } });
