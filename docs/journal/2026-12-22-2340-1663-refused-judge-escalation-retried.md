@@ -50,3 +50,5 @@ The same command at this change's head passed:
 ```
 
 Merging `main` conflicted only in `src/workflow/facts.mjs`: `main` added blocker reads and a `pulled` set to the facts call. The merge keeps both, and this change's per-card hand-over, renamed `handedAt`, now takes its forge facts through `main`'s `factsAt`.
+
+A second merge of `main` conflicted only in the inventory of `test/network-boundary.test.mjs`: `main` replaced the judge-failure reason entry. The merge keeps that entry and this change's two, and the reason's opening, which recognition reads, is unchanged.
