@@ -26,7 +26,7 @@ const REPO = 'williacj/rigger';
  * timers an activity is handed. `next` moves it to the earliest timer due and fires it, answering
  * false where none is.
  */
-function steppedClock(start) {
+function steppedClock(start, tick) {
   let now = start;
   let made = 0;
   const due = new Map();
@@ -37,7 +37,8 @@ function steppedClock(start) {
     return { key: made, unref() {} };
   };
   return {
-    now: () => now,
+    // At `tick` past the start, the clock moves 1 ms as it is read, as a real one may between two reads.
+    now: () => (now === start + tick ? now++ : now),
     schedule,
     cancel: (timer) => due.delete(timer?.key),
     after: (delay) => new Promise((resolve) => { schedule(resolve, delay); }),
@@ -160,6 +161,25 @@ const CASES = [
     // and calls once that is held, at 99.6 s.
     took: 99_600,
   },
+  {
+    name: 'the second case on a worker busy from 5.9 s to 48.8 s, so the merge call\'s own heartbeat of 5 s, seen at 49 s, leaves it exactly the forge\'s minute, on a clock that moves 1 ms as it is read at 49 s',
+    mergeableFrom: 5_000, commenters: 0, permission: 0, head: 0, busy: [5_900, 48_800], tick: 49_000, lag: 500, describe: 200,
+    result: { outcome: 'merged' },
+    end: { outcome: 'merged', reads: 2, elapsedMs: 5_000 },
+    // The read again due at 6.2 s runs at 48.8 s and answers at 49 s with the heartbeat of 5 s, whose
+    // deadline less the margin is 109 s: the call needs no fresh heartbeat, and has its whole minute.
+    took: 49_001,
+  },
+  {
+    name: 'the second case on a worker that stalls 44.9 s in every 46 s from 5.9 s, thirty-eight times, 1,706.2 s in all, inside rule (a)\'s stall bounds, so each heartbeat the merge call sends is seen only once it is short of the forge\'s minute',
+    mergeableFrom: 5_000, commenters: 0, permission: 0, head: 0, stalls: Array.from({ length: 38 }, (_, n) => [5_900 + 46_000 * n, 50_800 + 46_000 * n]), lag: 500, describe: 200,
+    result: { outcome: 'merged' },
+    end: { outcome: 'merged', reads: 2, elapsedMs: 5_000 },
+    // Each stall ends as a read of the Service runs and sees the heartbeat sent before it, short again,
+    // so it beats again. The thirty-eighth ends at 1,752.8 s; the read then answers at 1,753 s, short
+    // again, and the call follows once the heartbeat sent then is held, at 1,754.4 s.
+    took: 1_754_400,
+  },
 ];
 
 /**
@@ -168,8 +188,8 @@ const CASES = [
  * and the rest go to `mergeWorld`. The Service holds a heartbeat sent just now unless `beaten` says
  * otherwise.
  */
-function caseWorld({ mergeableFrom, commenters, permission, head, headUnknown = false, atHead = () => {}, busy = [0, 0], stalls = [], ...given }) {
-  const clock = steppedClock(NOW);
+function caseWorld({ mergeableFrom, commenters, permission, head, headUnknown = false, atHead = () => {}, busy = [0, 0], stalls = [], tick, ...given }) {
+  const clock = steppedClock(NOW, tick);
   let last = false;
   const windows = [busy, ...stalls];
   const schedule = (call, delay) => {

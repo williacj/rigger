@@ -299,13 +299,20 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       // timeout less the margin is itself short of the write's timeout, no heartbeat could give the
       // whole of it, so the write takes what the one confirmed leaves.
       const renewable = heartbeatTimeoutMs - MARGIN >= via.timeout;
+      // One reading of the clock after each confirmation both decides whether to confirm again and
+      // gives what is left, so a tick between the two never leaves the write short.
       let beat = confirmed ? await confirming(activity) : undefined;
+      let at = now();
       while (confirmed && renewable && beat !== false && beat !== undefined && !ended() && ending(beat) !== undefined
-        && ending(beat).beat < ending(beat).attempt && ending(beat).beat - now() < via.timeout) beat = await confirming(activity);
+        && ending(beat).beat < ending(beat).attempt && ending(beat).beat - at < via.timeout) {
+        beat = await confirming(activity);
+        at = now();
+      }
       const standing = confirmed ? (beat === false || beat === undefined ? beat : true) : await awaited(activity);
+      if (!confirmed) at = now();
       const limits = standing === true && confirmed ? ending(beat) : undefined;
       const ends = confirmed ? limits && Math.min(limits.attempt, limits.beat) : until;
-      const left = ends - now();
+      const left = ends - at;
       const why = standing === false || (confirmed && ended()) ? 'the Temporal Service no longer awaits this activity'
         : confirmed && standing !== true ? 'the Temporal Service did not answer whether it still awaits this activity'
           : ends === undefined ? 'the Temporal Service holds no heartbeat of this activity'
