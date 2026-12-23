@@ -128,8 +128,9 @@ export function unfinishedEscalation(card, events) {
   const failedTwice = (line) => failures.some(({ role, head, digest }) => line.startsWith(`Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches `)
     && failures.filter((each) => each.role === role && each.head === head && each.digest === digest).length >= 2);
   if (!String(escalation.reason ?? '').split('\n').some(failedTwice)) return undefined;
+  // A panel's escalation is the first judge's, its class among it: a refused directory's is card-local.
   const { category, raiser, reason } = escalation;
-  return coded('judge-failed-twice', { action: 'escalate', category, raiser, pull: escalation.pull, head: escalation.head, reason },
+  return coded('judge-failed-twice', { action: 'escalate', ...(escalation.class === undefined ? {} : { class: escalation.class }), category, raiser, pull: escalation.pull, head: escalation.head, reason },
     `card #${card.number}'s escalation in category ${category} was recorded, and the board shows it unfinished, so it is escalated again: ${reason}`);
 }
 

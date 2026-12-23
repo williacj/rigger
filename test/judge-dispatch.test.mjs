@@ -891,6 +891,9 @@ async function escalatedAgain(built, escalation, { before, dispatches, trace }) 
   const later = escalationsOf(built).slice(before);
   assert.deepEqual(later.map(({ category, reason }) => ({ category, reason })), [{ category: escalation.category, reason: escalation.reason }],
     'the next invocation escalated the card again, once, with the same category and reason');
+  // Every field the escalation recorded survives the retry; only when and in which run differ.
+  const fields = ({ ts, run, ...rest }) => rest;
+  assert.deepEqual(fields(later[0]), fields(escalation), 'the retry records the escalation\'s every field');
   assert.equal(rolesDispatched(built, 7).length, dispatches, 'no judge was dispatched before the escalation');
   const named = (body) => body.includes(escalation.category) && body.includes(escalation.reason);
   if (trace !== undefined) {
@@ -952,31 +955,35 @@ test('1663 row A: a refused escalation comment is escalated again by the next in
     assert.equal(next, undefined, next?.message);
     await escalatedAgain(built, escalation, { before: 1, dispatches: 4 });
   });
-  await t.test('one judge failing twice beside another judge whose directory was refused, their reasons joined', async () => {
-    let refusing = false;
-    const built = escalatable({ kinds: panelOf(['reviewer', 'architect']) });
-    built.handed.judgeDirectory = refusingDirectory(built.scratch, 'architect', () => refusing);
-    // The architect's verdict stands at the first invocation, so only the reviewer fails there.
-    built.repository.comment(1007, judgeVerdict(undefined, 'architect'), '2026-11-21T00:00:00Z');
-    built.agent.plan(7, 'reviewer', { exit: 7 });
-    assert.equal(await pulled(built), undefined);
-    // An edited verdict governs no more, so the architect is owed again, and its directory is refused.
-    built.repository.update(1007, { comments: built.repository.pull(1007).comments.map((comment) => ({ ...comment, lastEditedAt: '2026-11-21T02:01:00Z' })) });
-    refusing = true;
-    const failure = await pulled(built);
-    const [escalation, ...more] = escalationsOf(built);
-    assert.ok(escalation !== undefined && more.length === 0, 'one escalation for the panel');
-    assert.equal(recorded(built, 'L2', 'judge.failed').length, 2, 'the reviewer failed twice');
-    assert.match(escalation.reason, /^Judge reviewer failed twice/m);
-    assert.match(escalation.reason, /architect/);
-    assert.ok(escalation.reason.includes('\n'), `the two reasons are joined: ${escalation.reason}`);
-    await commentRefused(built, failure);
-    refusing = false;
-    const dispatches = rolesDispatched(built, 7).length;
-    const next = await pulled(built, { l2: changesWith(built, built.repository) });
-    assert.equal(next, undefined, next?.message);
-    await escalatedAgain(built, escalation, { before: 1, dispatches });
-  });
+  // Whichever judge leads the panel, its escalation's class, or none, is the panel's.
+  for (const [panel, classes] of [[['reviewer', 'architect'], [undefined, undefined]], [['architect', 'reviewer'], ['card-local', 'card-local']]]) {
+    await t.test(`one judge failing twice beside another judge whose directory was refused, their reasons joined, the panel ${panel.join(', ')}`, async () => {
+      let refusing = false;
+      const built = escalatable({ kinds: panelOf(panel) });
+      built.handed.judgeDirectory = refusingDirectory(built.scratch, 'architect', () => refusing);
+      // The architect's verdict stands at the first invocation, so only the reviewer fails there.
+      built.repository.comment(1007, judgeVerdict(undefined, 'architect'), '2026-11-21T00:00:00Z');
+      built.agent.plan(7, 'reviewer', { exit: 7 });
+      assert.equal(await pulled(built), undefined);
+      // An edited verdict governs no more, so the architect is owed again, and its directory is refused.
+      built.repository.update(1007, { comments: built.repository.pull(1007).comments.map((comment) => ({ ...comment, lastEditedAt: '2026-11-21T02:01:00Z' })) });
+      refusing = true;
+      const failure = await pulled(built);
+      const [escalation, ...more] = escalationsOf(built);
+      assert.ok(escalation !== undefined && more.length === 0, 'one escalation for the panel');
+      assert.equal(recorded(built, 'L2', 'judge.failed').length, 2, 'the reviewer failed twice');
+      assert.match(escalation.reason, /^Judge reviewer failed twice/m);
+      assert.match(escalation.reason, /architect/);
+      assert.ok(escalation.reason.includes('\n'), `the two reasons are joined: ${escalation.reason}`);
+      await commentRefused(built, failure);
+      refusing = false;
+      const dispatches = rolesDispatched(built, 7).length;
+      const next = await pulled(built, { l2: changesWith(built, built.repository) });
+      assert.equal(next, undefined, next?.message);
+      await escalatedAgain(built, escalation, { before: 1, dispatches });
+      assert.deepEqual(escalationsOf(built).map((each) => each.class), classes);
+    });
+  }
 });
 
 /** The board's item writes, with `moveItem` refused. */
