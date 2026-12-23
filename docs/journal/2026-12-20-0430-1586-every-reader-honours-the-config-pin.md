@@ -10818,3 +10818,63 @@ $ npm run -s proof:diff -- test/live-settings.test.mjs --timeout 600
 
 exit 0
 ````
+
+### Round 11: `main` merged again, and the runs at that merge
+
+12208b50 merges `main` at 7ff9fa4a into 9899f8ff. The one conflict was the `test/suite.sh` pin in `ci.yml`, now
+`d30e979f697976fc86ef5f525679e974994ad162ddad7e55d30a5a9f4fd74acb`, computed from the merged file (PV-U80). `npm run matrix`
+regenerated the matrix. No other file was edited by hand, and the commit after the merge adds this entry alone.
+
+These ran at 12208b50 on macOS with Node v26.15.1, through the suite slot. `npm test`, the whole deterministic tier:
+
+````text
+ℹ tests 7990
+ℹ pass 7988
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+````
+
+`npm run test:host -- test/config-pin-readers.test.mjs test/dispatch-activities-host.test.mjs`:
+
+````text
+✔ rigger plan acts on the checkout's own config where it holds no pin (717.677292ms)
+✔ rigger plan acts on the config at the commit the checkout's pin names, whatever the working copy holds or a replacement ref puts in that commit's place (859.554ms)
+✔ rigger plan refuses a pin naming a commit absent from the checkout, and leaves its refs and objects as they were (316.426209ms)
+✔ rigger plan refuses a pin naming a commit absent from the checkout, though an object store the environment names holds it, and leaves its refs and objects as they were (408.0095ms)
+✔ rigger init, run as it runs at this head, with no starter argument, writes its one template into a repository holding no config and leaves no pin (230.571375ms)
+✔ the gate script run as a process reads the config at the default branch's head where that commit holds no pin (1724.146542ms)
+✔ the gate script run as a process reads the config at the commit the default branch's pin names, though the pull request's head pins another (1775.986833ms)
+✔ the gate script run as a process refuses each pin a row of the table refuses, a pinned config importing a module included, exiting non-zero before it prints an admission (10316.288084ms)
+✔ the self-hosting check names the card by the topic rule of the config at the pinned commit, and reads its lists at the default branch's own commit (2385.801ms)
+✔ the verdict verb rules under the topic rule of the config at the commit the default branch's pin names (1048.716959ms)
+✔ the sweep reads repo and topic from the config at the commit the pin of the checkout holding it names, where RIGGER_CONFIG is unset, whatever a replacement ref or an inherited git variable says (810.339875ms)
+✔ the sweep reads the config RIGGER_CONFIG names at the commit the pin beside it names, from the repository holding that directory, at that repository's top level wherever in it the file is, whatever a replacement ref or an inherited git variable says (1561.864917ms)
+✔ the sweep reads the file RIGGER_CONFIG names live where its directory holds no pin (473.617125ms)
+✔ the sweep refuses each pin a row of the table refuses, exiting non-zero before any forge read or removal, and leaves the repository's refs and objects as they were (4979.080834ms)
+✔ the sweep refuses a pinned config importing a module that is not built in, beside it, parent-relative, absolute or by file: URL, naming the import before the config's own code runs, loading no file of the working tree, before any forge read or removal (1798.554208ms)
+✔ every reader of a pinned config refuses it where it reaches a module of the working tree by a static import, import() or require(), whatever base createRequire is given and though the config catches the failure or rethrows it, and by a parent-relative, absolute or file: URL specifier, naming the import and loading no file of the working tree, before the config's own code runs where the import is static (71300.799959ms)
+✔ the sweep refuses a pin naming a commit absent from its repository, though an object store the environment names holds it, before any forge read or removal (497.46975ms)
+✔ the sweep refuses a pin naming a commit of a partial clone whose config it does not hold, and fetches nothing (528.337291ms)
+✔ the heartbeat re-read reads a pinned config through L0, which records a process its git left, and rejects where the sink refuses that record (304.414958ms)
+✔ E1 and E2: a dispatch whose run is cancelled or terminated leaves no process of its groups within the interval and 60 seconds (9440.332708ms)
+✔ E3 to E6: a dispatch cut off from the Service, by a relay refusing or holding, whose run is cancelled or terminated, leaves no process of its groups within its bound (61110.711292ms)
+✔ E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat timeout no later than that timeout, the interval and 60 seconds after its last contact, and the worker that comes back leaves no process of its groups within its bound (54803.613667ms)
+✔ E9: a worker process sent SIGTERM leaves no process of its dispatch's groups within EXIT_BOUND (1726.1875ms)
+✔ W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off until the Service timed it out, closes only after the last process of its groups has ended (67417.171875ms)
+✔ W3 and W4: a run cancelled during a workspace preparation or removal closes only after the workspace's last change is made (1131.846333ms)
+✔ a card's second attempt starts no process until the first attempt's process in its group, the one outside it working in its directory, and the one descended from it outside both, have all ended (16276.42275ms)
+✔ a judge's dispatch starting while another judge of the same card runs in the same attempt ends no process of that other dispatch, and a later run's judges on the same worker start only once an earlier run's maker has ended (2511.962417ms)
+✔ a change to the heartbeat values in the config file a running worker process reads schedules its next dispatch under the new timeout, heartbeating at the new interval (36917.344041ms)
+✔ a dispatch scheduled on a queue no worker polls, whose heartbeat values change before a worker takes it, runs under the values `decide` read (24406.755ms)
+ℹ tests 29
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+````
+
+The failure of `W1 and W2 …` that round 10 records stands as recorded, and is now card #1939. A pass here does not
+show it fixed.
