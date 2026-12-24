@@ -22,6 +22,7 @@ unset NODE_TEST_CONTEXT
 host_tests='
 test/activities-host.test.mjs
 test/build-test-matrix-host.test.mjs
+test/card-workflow-host.test.mjs
 test/call-events.test.mjs
 test/check-host-declarations-host.test.mjs
 test/claude-folder-live.test.mjs

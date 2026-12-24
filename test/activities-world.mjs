@@ -27,7 +27,7 @@ export const HEARTBEAT = Object.freeze({ timeout: 60_000, interval: 48_000 });
 export const NOW = 1_797_328_800_000;
 
 /**
- * The activities over card `CARD`, standing in the column `stage` keys with `labels` and `body`, in
+ * The activities over card `CARD`, titled `title`, standing in the column `stage` keys with `labels` and `body`, in
  * a config naming `handLabels`, beside the board items `beside`, and a repository seeded with `repository`. L2's next action answers for it
  * under `kinds`, `escalate` and `handed`, what L3 hands L2 beside the card, with the options L3 asks
  * it under, such as a judge's dispatch to prepare, and `answer` stands in
@@ -37,18 +37,22 @@ export const NOW = 1_797_328_800_000;
  * is `{ side, args, timeout, started }`, and gains `ended` once answered. The event record refuses
  * each event whose name `refuses` answers true for, as it does where its append fails. `calls` holds each in
  * order, and `alter` changes what the repository and the board hold, as a maker or a person does between two
- * activities. The rest go to `activities` as they are.
+ * activities. `at` names the world's directory where a test gives one: a world over a directory
+ * already holding a forge keeps it, as a worker started again over the same forge does. The rest go to
+ * `activities` as they are.
  */
-export function activitiesWorld({ stage = 'ready', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, readHeartbeat = async () => HEARTBEAT, dispatching = {}, ...given } = {}) {
-  const directory = realpathSync.native(temporaryDirectory('rigger-activities-'));
+export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, readHeartbeat = async () => HEARTBEAT, dispatching = {}, ...given } = {}) {
+  const directory = realpathSync.native(at ?? temporaryDirectory('rigger-activities-'));
   const statePath = join(directory, 'board.json');
   const config = { ...rigger, kinds, escalate, handLabels };
-  const card = { number: CARD, title: 'Add a verb', body, labels };
-  writeFileSync(statePath, JSON.stringify({
-    repo: config.repo, owner: config.board.owner, project: config.board.project,
-    model: { columns: Object.values(config.board.columns), labels: [], items: [{ type: 'issue', repository: config.repo, ...card, column: config.board.columns[stage] }, ...beside] }, writes: [], sent: [],
-  }));
-  seedRepositoryAt(statePath, { ...repository, issues: [card, ...(repository.issues ?? [])] });
+  const card = { number: CARD, title, body, labels };
+  if (!existsSync(statePath)) {
+    writeFileSync(statePath, JSON.stringify({
+      repo: config.repo, owner: config.board.owner, project: config.board.project,
+      model: { columns: Object.values(config.board.columns), labels: [], items: [{ type: 'issue', repository: config.repo, ...card, column: config.board.columns[stage] }, ...beside] }, writes: [], sent: [],
+    }));
+    seedRepositoryAt(statePath, { ...repository, issues: [card, ...(repository.issues ?? [])] });
+  }
   const store = forgeStore(statePath);
   const calls = [];
   const send = async (command, args, { side, timeout }) => {

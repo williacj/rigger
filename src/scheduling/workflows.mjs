@@ -1,0 +1,179 @@
+// ABOUTME: L3's card workflow, `card-<n>`: for a dispatching claim, `decide` then the activities its
+// answer names, until it answers something the workflow does not act on; for a merge claim, the merge
+// of its target and what follows it. It holds no decision logic, sets `RiggerStep` before each
+// activity, ends only by returning or with a typed failure, and schedules nothing once cancelled.
+
+import { ActivityFailure, ApplicationFailure, CancellationScope, CancelledFailure, isCancellation, proxyActivities, TimeoutFailure, upsertSearchAttributes, workflowInfo } from '@temporalio/workflow';
+
+import { FAILURE_TYPES, WORKFLOW_CODE } from './failures.mjs';
+
+/** The activities the card workflow schedules, by type name: the closed set `RiggerStep` names. */
+export const STEPS = Object.freeze(['decide', 'changeColumn', 'statusNotice', 'holdNotice', 'escalate', 'settleMaker', 'settleMerge', 'merge', 'prepareWorkspace', 'removeWorkspace', 'dispatchStep', 'dispatchRole', 'endGroups']);
+
+/** The Dispatch activities that run a role or a step, whose `RiggerStep` names the role and the round as well. */
+const DISPATCHES = Object.freeze(['dispatchStep', 'dispatchRole']);
+
+/** The search attribute the workflow sets before each activity (`ARCHITECTURE.md`, "The Service"). */
+const RIGGER_STEP = Object.freeze({ name: 'RiggerStep', type: 'KEYWORD' });
+
+/** The answers whose first act in a run is the claim's column change, as v0's claim makes it. */
+const CLAIMING = Object.freeze(['dispatch', 'continue', 'judge']);
+
+/** What `RiggerStep` holds before activity `name`: its name, and for a dispatch, the role it runs and the round, such as `dispatchRole:reviewer:2`. */
+export const riggerStep = (name, { role, round } = {}) => (DISPATCHES.includes(name) ? `${name}:${role}:${round}` : name);
+
+/** The run's ids, as a failure the workflow makes names them. */
+const runOf = () => `run ${workflowInfo().runId} of workflow ${workflowInfo().workflowId}`;
+
+/**
+ * Runs `code`, the workflow's code, so the run ends only by returning or with a typed failure: an
+ * activity's failure and a cancellation pass, and anything else the code throws becomes a failure
+ * of type `workflow-code` with fixed wording and the run's ids, so the engine never waits on a run
+ * whose tasks keep failing. A non-determinism error never reaches it.
+ */
+export async function typed(code) {
+  try {
+    return await code();
+  } catch (thrown) {
+    if (thrown instanceof ApplicationFailure || isCancellation(thrown)) throw thrown;
+    throw ApplicationFailure.create({ type: WORKFLOW_CODE, message: `${runOf()} failed in Rigger's workflow code; replaying its history against its bundle reproduces why`, nonRetryable: true });
+  }
+}
+
+/** The timeout type the Service ended an activity with, where `failure`, its failure, is one, or a cancellation one caused. */
+function timeoutOf(failure) {
+  for (let cause = failure; cause !== undefined && cause !== null; cause = cause.cause) if (cause instanceof TimeoutFailure) return cause.timeoutType;
+  return undefined;
+}
+
+/**
+ * Schedules activity `name` with `input` under `limits`, once `RiggerStep` names it, as `step`
+ * says of a dispatch. Once the run is cancelled it schedules nothing, and fails as the cancellation.
+ * An activity's own failure leaves as the failure the activity made, with its type and wording.
+ */
+async function act(name, input, limits, step) {
+  if (CancellationScope.current().consideredCancelled) throw new CancelledFailure(`${runOf()} was cancelled, so it schedules nothing more`);
+  upsertSearchAttributes([{ key: RIGGER_STEP, value: riggerStep(name, step) }]);
+  try {
+    return await proxyActivities(limits)[name](input);
+  } catch (failure) {
+    if (failure instanceof ActivityFailure && failure.cause instanceof ApplicationFailure) throw failure.cause;
+    throw failure;
+  }
+}
+
+/** What `dispatched` answers for a dispatch the Service ended by its heartbeat timeout, so the run decides again. */
+const REDO = Object.freeze({ outcome: 'redo' });
+
+/**
+ * Runs dispatch `name` of `card` with `input`, as `decision`, `decide`'s answer for it, schedules it:
+ * under the heartbeat timeout it read, and a start-to-close past the longest time L1 may run it by
+ * the dispatch's own limit in `limits`. Where the Service ends it by a timeout in a cancelled run,
+ * the dispatch's groups are ended outside the cancellation, and the run then fails as cancelled.
+ * Otherwise the timeout type decides ("Redo on Temporal"): a heartbeat timeout of a maker's dispatch
+ * is redone, answering `REDO`, and any other fails the run with a typed failure.
+ */
+async function dispatched(card, name, input, limits, decision, step) {
+  const scheduled = { ...limits[name], heartbeatTimeout: decision.heartbeatTimeout, startToCloseTimeout: decision.timeout + limits[name].startToCloseTimeout };
+  try {
+    return await act(name, { ...input, card, interval: decision.heartbeatInterval }, scheduled, step);
+  } catch (failure) {
+    const type = timeoutOf(failure);
+    if (type === undefined) throw failure;
+    if (CancellationScope.current().consideredCancelled) {
+      await CancellationScope.nonCancellable(() => act('endGroups', { card }, limits.endGroups));
+      throw new CancelledFailure(`${runOf()} was cancelled, and its timed-out dispatch's groups have ended`);
+    }
+    if (type === 'HEARTBEAT' && input.judge === undefined) return REDO;
+    throw ApplicationFailure.create({ type: FAILURE_TYPES.ended, message: `activity ${name} of ${runOf()} was ended by its ${type === 'HEARTBEAT' ? 'heartbeat' : 'start-to-close'} timeout`, nonRetryable: true });
+  }
+}
+
+/**
+ * One judge `judge` of the panel `decision` answered: its directory, each of its steps in turn until
+ * L2 withholds it, and its dispatch, which L2 may answer with an escalation and start nothing.
+ */
+async function judging(card, limits, decision, { role, steps }) {
+  const step = { role, round: decision.round };
+  await act('prepareWorkspace', { card, judge: role }, limits.prepareWorkspace);
+  for (const name of steps) {
+    if ((await dispatched(card, 'dispatchStep', { judge: role, step: name }, limits, decision, step)).outcome === 'withheld') return;
+  }
+  await dispatched(card, 'dispatchRole', { judge: role }, limits, decision, step);
+}
+
+/**
+ * The panel `decision` answered, its judges at once, each settled before the run goes on. Then
+ * `decide` answers L2's panel decision, and the run ends on it, writing it first where it is an
+ * escalation (the architect's ruling M6 on #1600).
+ */
+async function panel(card, limits, decision) {
+  const ran = await Promise.allSettled(decision.judges.map((judge) => judging(card, limits, decision, judge)));
+  const failed = ran.find(({ status }) => status === 'rejected');
+  if (failed !== undefined) throw CancellationScope.current().consideredCancelled ? new CancelledFailure(`${runOf()} was cancelled, and each of its judges' dispatches has settled`) : failed.reason;
+  const decided = await act('decide', { card }, limits.decide);
+  if (decided.action !== 'escalate') return decided;
+  return { ...decided, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+}
+
+/** A dispatching claim of `card`: `decide`, then what its answer names, until it answers something not acted on, which the run returns. */
+async function dispatching({ card, limits }) {
+  let claimed = false;
+  for (;;) {
+    const decision = await act('decide', { card }, limits.decide);
+    let { action } = decision;
+    if (action === 'remove') {
+      await act('removeWorkspace', { card }, limits.removeWorkspace);
+      action = decision.following;
+    }
+    if (!claimed && CLAIMING.includes(action)) {
+      await act('changeColumn', { card }, limits.changeColumn);
+      claimed = true;
+    }
+    if (action === 'dispatch' || action === 'continue') {
+      if (decision.prepare) {
+        await act('prepareWorkspace', { card }, limits.prepareWorkspace);
+        continue;
+      }
+      const ran = await dispatched(card, decision.step === undefined ? 'dispatchRole' : 'dispatchStep', {}, limits, decision, decision);
+      // A maker that ran is settled at once, as v0's loop settles it: the board still shows it in Coding.
+      if (decision.step !== undefined || ran.outcome !== 'ran') continue;
+    } else if (action === 'again') continue;
+    if (action === 'dispatch' || action === 'continue' || action === 'settled') {
+      const { outcome } = await act('settleMaker', { card }, limits.settleMaker);
+      if (outcome === 'review') continue;
+      if (outcome !== 'escalate') return { ...decision, outcome };
+      return { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+    }
+    if (action === 'judge') return panel(card, limits, decision);
+    if (action === 'hold') return { ...decision, outcome: (await act('holdNotice', { card }, limits.holdNotice)).outcome };
+    if (action === 'escalate') return { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+    if (action === 'move') {
+      if (decision.to === 'done') await act('removeWorkspace', { card }, limits.removeWorkspace);
+      return { ...decision, outcome: (await act('changeColumn', { card }, limits.changeColumn)).outcome };
+    }
+    return decision;
+  }
+}
+
+/**
+ * A merge claim of `card` for pull request `pull` at `head`: the merge, on `rigger-merge`; then, only
+ * where L2's merge call answered merged, already merged or refused, the card's directories removed
+ * for a merge made, and the merge's settle. Any other outcome settles nothing.
+ */
+async function merging({ card, pull, head, limits }) {
+  const merged = await act('merge', { card, pull, head }, { ...limits.merge, taskQueue: 'rigger-merge' });
+  if (!['merged', 'already merged', 'refused'].includes(merged.outcome)) return merged;
+  if (merged.outcome !== 'refused') await act('removeWorkspace', { card }, limits.removeWorkspace);
+  const settled = await act('settleMerge', { card, pull, outcome: merged.outcome, ...(merged.unknown ? { unknown: true } : {}) }, limits.settleMerge);
+  return { ...merged, ...(settled.to === undefined ? {} : { to: settled.to }) };
+}
+
+/**
+ * The card workflow, run as `card-<n>`, one run per claim. `input` holds the card's number `card`
+ * and `limits`, each activity's limits by name, a dispatch's start-to-close being what it runs past
+ * the longest time L1 may run it; and for a merge claim, its target, `pull` and `head`.
+ */
+export async function card(input) {
+  return typed(() => (input.pull === undefined ? dispatching(input) : merging(input)));
+}
