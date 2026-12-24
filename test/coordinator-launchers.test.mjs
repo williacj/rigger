@@ -1734,6 +1734,27 @@ test('mini.sh refuses every action or argument outside its set, before any ssh c
   for (const [args, rejected] of REFUSALS) assertRefused(host, mini(args), rejected, `mini.sh ${JSON.stringify(args)}`);
 });
 
+// Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
+test('mini.sh refuses a run --limit outside 1 to 18000 or out of its place, and one on any other card action, before ssh', () => {
+  const { host, mini } = miniSetup('coord-mini-limit-refuse-');
+  const command = ['--', 'npm', 'test'];
+  // bash 3.2 arithmetic wraps 18446744073709551617 to 1.
+  const values = ['', '0', '060', '-1', '1.5', '18001', '18446744073709551617', 'abc', '60;id'];
+  const calls = [
+    ...values.map((value) => ['run', '12', '--limit', value, ...command]),
+    ['run', '12', '--limit'],
+    ['run', '12', '--limit', '60'],
+    ['run', '12', '--limit', ...command],
+    ['run', '12', '--limit', '60', 'npm', 'test'],
+    ['run', '12', '--limit=60', ...command],
+    ['run', '12', '--limit', '60', '--limit', '60', ...command],
+    ['run', '--limit', '60', '12', ...command],
+    ['run', '12', ...command, '--limit', '60'],
+    ...['worktree', 'sync', 'remove'].map((action) => [action, '12', '--limit', '60']),
+  ];
+  for (const args of calls) assertRefused(host, mini(args), null, `mini.sh ${JSON.stringify(args)}`);
+});
+
 // Host reason: wiring; the real git and suite slot under the ssh stand-in depend on no decision Rigger makes.
 test('each accepted form reaches ssh exactly once, naming the second host, and is not refused', async (t) => {
   const s = miniSetup('coord-mini-accept-');
@@ -2217,6 +2238,28 @@ test('run starts the command detached through the second host slot, prints its p
   s.mainUnchanged('the detached host-suite run');
   const removed = s.mini(['remove', '12']);
   assert.equal(removed.status, 0, removed.stderr);
+});
+
+// Host reason: wiring; the limit the real suite slot logs under ssh depends on no decision Rigger makes.
+test('run gives the second host slot its --limit, or the slot default without one, and npm the same arguments either way', async (t) => {
+  const s = miniSetup('coord-mini-limit-');
+  made(s);
+  /** Runs `command` to its end on the second host, returning the slot's logged limit and that run's npm calls. */
+  const finished = async (options, command) => {
+    const [calls, over] = [s.host.npmCalls().length, ends(s.host, '12-engineer')];
+    const result = s.mini(['run', '12', ...options, '--', ...command]);
+    assert.equal(result.status, 0, `${options.join(' ')}: ${result.stderr}`);
+    await until(() => ends(s.host, '12-engineer') === over + 1, t);
+    const limit = / limit=(.*)$/.exec(slotEvents(s.host, 'start').at(-1))?.[1];
+    return { limit, npm: s.host.npmCalls().slice(calls).map(({ args }) => args) };
+  };
+  for (const command of [['npm', 'test'], ['npm', 'run', 'test:host', '--', 'test/a.mjs']]) {
+    const npm = [command.slice(1)];
+    assert.deepEqual(await finished([], command), { limit: '3600', npm });
+    assert.deepEqual(await finished(['--limit', '5400'], command), { limit: '5400', npm });
+  }
+  // The slot can end a one-second run before npm records its call, so only the limit is compared.
+  for (const limit of ['1', '18000']) assert.equal((await finished(['--limit', limit], ['npm', 'test'])).limit, limit);
 });
 
 /**
