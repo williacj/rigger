@@ -12,6 +12,7 @@ import { basename, join } from 'node:path';
 import {
   admissionOf, asRoot, closerText, fsWith, moduleOver, namesIn, picture, seed, stateOf,
 } from './admission-world.mjs';
+import { namesPath } from './judge-record.mjs';
 
 /** A closer name of `kind` and a temporary file's name, as the Terms state them. */
 const CLOSER = { owner: /^owner-[0-9a-z]+\.json$/, hold: /^hold-[0-9a-z]+\.json$/ };
@@ -110,7 +111,7 @@ test('a close where admission is a regular file or a symbolic link rejects namin
   mkdirSync(file, { recursive: true });
   writeFileSync(admissionOf(file), 'not a directory');
   const { events, ...onFile } = moduleOver(file);
-  await assert.rejects(onFile.close({ kind: 'owner', reason: 'x' }), (error) => error.message.includes(admissionOf(file)));
+  await assert.rejects(onFile.close({ kind: 'owner', reason: 'x' }), (error) => namesPath(error.message, admissionOf(file)));
   assert.equal(readFileSync(admissionOf(file), 'utf8'), 'not a directory');
   assert.deepEqual(events, []);
 
@@ -118,7 +119,7 @@ test('a close where admission is a regular file or a symbolic link rejects namin
   const elsewhere = join(linked, 'elsewhere');
   mkdirSync(elsewhere, { recursive: true });
   symlinkSync(elsewhere, admissionOf(linked));
-  await assert.rejects(moduleOver(linked).close({ kind: 'owner', reason: 'x' }), (error) => error.message.includes(admissionOf(linked)));
+  await assert.rejects(moduleOver(linked).close({ kind: 'owner', reason: 'x' }), (error) => namesPath(error.message, admissionOf(linked)));
   assert.deepEqual(picture(elsewhere), {});
 });
 
@@ -127,8 +128,8 @@ test('a close where the admission directory may not be written rejects naming th
   mkdirSync(admissionOf(state), { recursive: true });
   chmodSync(admissionOf(state), 0o500);
   t.after(() => chmodSync(admissionOf(state), 0o700));
-  const { events, ...admissions } = moduleOver(state);
-  await assert.rejects(admissions.close({ kind: 'owner', reason: 'x' }), (error) => error.message.includes(admissionOf(state)) && error.message.includes('EACCES'));
+  const { events, ...admissions } = moduleOver(state, { ids: idsFrom('c0de') });
+  await assert.rejects(admissions.close({ kind: 'owner', reason: 'x' }), (error) => namesPath(error.message, join(admissionOf(state), '.tmp-c0de')) && error.message.includes('EACCES'));
   assert.deepEqual(namesIn(state), []);
   assert.deepEqual(events, []);
 });
@@ -224,7 +225,7 @@ test('a close whose temporary file cannot be written rejects naming the path and
     // directory here refuses on demand.
     const fs = fsWith({ [at]: () => { throw failure(code, at); } });
     const { events, ...admissions } = moduleOver(state, { fs, ids: idsFrom('c0de') });
-    await assert.rejects(admissions.close({ kind: 'hold', reason: 'x' }), (error) => error.message.includes(join(admissionOf(state), '.tmp-c0de')) && error.message.includes(code));
+    await assert.rejects(admissions.close({ kind: 'hold', reason: 'x' }), (error) => namesPath(error.message, join(admissionOf(state), '.tmp-c0de')) && error.message.includes(code));
     assert.deepEqual(picture(admissionOf(state)), before, code);
     assert.deepEqual(events, []);
   }
@@ -237,7 +238,7 @@ test('a close whose link fails rejects naming the closer\'s path and cause, addi
   // Injected at the module's link, which no real directory here refuses on demand.
   const fs = fsWith({ linkSync: () => { throw failure('EMLINK', 'link'); } });
   const { events, ...admissions } = moduleOver(state, { fs, ids: idsFrom('11ac') });
-  await assert.rejects(admissions.close({ kind: 'owner', reason: 'x' }), (error) => error.message.includes(join(admissionOf(state), 'owner-11ac.json')) && error.message.includes('EMLINK'));
+  await assert.rejects(admissions.close({ kind: 'owner', reason: 'x' }), (error) => namesPath(error.message, join(admissionOf(state), 'owner-11ac.json')) && error.message.includes('EMLINK'));
   assert.deepEqual(picture(admissionOf(state)), before);
   assert.deepEqual(events, []);
 });
@@ -314,7 +315,7 @@ test('an opening by a hold closer\'s name whose entry is an unreadable closer re
     const before = picture(admissionOf(state));
     const inside = what === 'a directory holding a file' ? picture(path) : undefined;
     const { events, ...admissions } = moduleOver(state);
-    await assert.rejects(admissions.open('hold-a1.json'), (error) => error.message.includes(path), what);
+    await assert.rejects(admissions.open('hold-a1.json'), (error) => namesPath(error.message, path), what);
     assert.deepEqual(picture(admissionOf(state)), before, what);
     if (inside) assert.deepEqual(picture(path), inside, what);
     assert.deepEqual(events, [], what);
@@ -362,8 +363,8 @@ test('a resume removal where any closer is unreadable removes nothing, naming ea
   seed(state, 'stray.json');
   const before = picture(admissionOf(state));
   const { events, ...admissions } = moduleOver(state);
-  await assert.rejects(admissions.resume(), (error) => error.message.includes(join(admissionOf(state), 'hold-b1.json'))
-    && error.message.includes(join(admissionOf(state), 'stray.json')));
+  await assert.rejects(admissions.resume(), (error) => namesPath(error.message, join(admissionOf(state), 'hold-b1.json'))
+    && namesPath(error.message, join(admissionOf(state), 'stray.json')));
   assert.deepEqual(picture(admissionOf(state)), before);
   assert.deepEqual(events, []);
 });

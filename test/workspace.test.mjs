@@ -37,7 +37,7 @@ import { unlockWorktreeAt } from './git-repository.mjs';
 import { gitUnansweredWorktreeCheck } from './process-fixtures.mjs';
 import { gitFailingDetachedAdd } from './process-fixtures.mjs';
 import { HEAD_BESIDE_LINK, HEAD_LINKED, UNRESOLVED, UNRESOLVED_LOCKED, linkedElsewhere, linkedInPlace, replaceWithJudges, unsearchableElsewhere } from './unresolved-trees.mjs';
-import { damagedRecord, recordOf, secondEngineRecord, startRecorded, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
+import { damagedRecord, namesPath, recordOf, secondEngineRecord, startRecorded, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, a root for workspaces and a sink, in a
@@ -181,7 +181,7 @@ test('an answered workspace replace-rule refusal has its own code and names the 
   const branch = branchAt(here.repository, 'rigger-42');
 
   await assert.rejects(here.make(42), (error) => error.code === 'WORKSPACE_REFUSED'
-    && error.message.includes(path) && error.message.includes('R-WORK-13')
+    && namesPath(error.message, path) && error.message.includes('R-WORK-13')
     && error.message.includes('R-WORK-14'));
   assert.deepEqual(contents(path), before);
   assert.equal(branchAt(here.repository, 'rigger-42'), branch);
@@ -210,7 +210,7 @@ async function refusedNaming(attempt, path, code = WORKSPACE_NOT_MADE) {
   let failure;
   await attempt.then(() => assert.fail('the attempt made a workspace'), (thrown) => { failure = thrown; });
   assert.equal(failure.code, code, failure.stack);
-  assert.ok(failure.message.includes(path), `the failure does not name ${path}: ${failure.message}`);
+  assert.ok(namesPath(failure.message, path), `the failure does not name ${path}: ${failure.message}`);
   if (code === 'WORKSPACE_REFUSED') {
     assert.match(failure.message, /R-WORK-13/);
     assert.match(failure.message, /R-WORK-1[4-7]/);
@@ -655,7 +655,7 @@ test('a continuing attempt refuses when the card branch is checked out in a work
 
   const failure = await refusedNaming(here.make(42, { head }), path, 'BRANCH_ELSEWHERE');
 
-  assert.ok(failure.message.includes(elsewhere), failure.message);
+  assert.ok(namesPath(failure.message, elsewhere), failure.message);
   assert.deepEqual(contents(elsewhere), before);
   assert.equal(existsSync(path), false);
 });
@@ -1452,7 +1452,7 @@ test('given a worktree of the repository registered at rigger-42/a/b inside card
   if (existsSync(between)) chmodSync(between, 0o755);
   assert.ok(failure !== undefined, 'the attempt made a workspace');
   assert.equal(failure.code, WORKSPACE_NOT_MADE, failure.stack);
-  assert.ok(failure.message.includes(here.path), failure.message);
+  assert.ok(namesPath(failure.message, here.path), failure.message);
   assert.deepEqual(after, before);
   assert.equal(readFileSync(join(here.owner, 'uncommitted'), 'utf8'), 'the owner\'s work\n');
 });
@@ -2356,7 +2356,7 @@ test('escalation removal leaves files and symbolic links at each hierarchy level
     assert.equal(existsSync(before), false, `${level} ${shape}: earlier eligible role`);
     assert.equal(existsSync(after), false, `${level} ${shape}: later eligible role`);
     const named = level === 'role' ? path : base;
-    assert.ok(here.events().some(({ event, path: left, reason }) => event === 'workspace.left' && left === named && reason.includes(path)), `${level} ${shape}: refused path was not named`);
+    assert.ok(here.events().some(({ event, path: left, reason }) => event === 'workspace.left' && left === named && namesPath(reason, path)), `${level} ${shape}: refused path was not named`);
     assert.equal(here.events().some(({ event, path: removed }) => event === 'workspace.removed' && removed === path), false);
   }
 });
@@ -2395,7 +2395,7 @@ test('escalation replacement refusals preserve each guarded role before or after
     assert.equal(lstatSync(path).mode, mode);
     assert.equal(branchAt(here.repository, 'held'), branch);
     assert.equal(existsSync(eligible.path), false, `${cell} ${role}: eligible role was not tried`);
-    assert.ok(here.events().some(({ event, path: left, role: named, reason }) => event === 'workspace.left' && left === path && named === role && reason.includes(path)), `${cell} ${role}: no named refusal`);
+    assert.ok(here.events().some(({ event, path: left, role: named, reason }) => event === 'workspace.left' && left === path && named === role && namesPath(reason, path)), `${cell} ${role}: no named refusal`);
     assert.equal(here.events().some(({ event, path: removed }) => event === 'workspace.removed' && removed === path), false);
   }
 });
@@ -2736,7 +2736,7 @@ test('actual closed cleanup retains and names every person-locked path while rem
   const built = await closedRemoval(here);
   await assert.rejects(built.loop.pull(1), (failure) => {
     assert.ok(failure.errors[0] instanceof AggregateError);
-    for (const path of [made.path, kept.path]) assert.ok(failure.errors[0].errors.some(({ message }) => message.includes(path)), `${path} was lost from the actual failure`);
+    for (const path of [made.path, kept.path]) assert.ok(failure.errors[0].errors.some(({ message }) => namesPath(message, path)), `${path} was lost from the actual failure`);
     assert.equal(failure.reached[0].action, 'escalate');
     return true;
   });
@@ -2810,7 +2810,7 @@ const pulledWith = (t, built, unread, options) => {
 function leftNaming(here, before, judge, named) {
   const left = here.events().slice(before).filter(({ layer, event, path }) => layer === 'L1' && event === 'workspace.left' && path === judge.path);
   assert.equal(left.length, 1, JSON.stringify(left));
-  assert.ok(left[0].reason.includes(join(judge.path, named)), left[0].reason);
+  assert.ok(namesPath(left[0].reason, join(judge.path, named)), left[0].reason);
 }
 
 // proves R-WORK-35, R-WORK-67
@@ -2997,7 +2997,7 @@ test('the removal of a merged card changes nothing in a judge\'s directory and k
       assert.equal(outcome.status, 'rejected', 'the card moved past a check L1 could not make');
       assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.review });
       assert.deepEqual(held(judge.path), found);
-      assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && reason.includes(named)));
+      assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && namesPath(reason, named)));
       if (other !== undefined) assert.equal(existsSync(other), true, `L1 removed ${other} past a check it could not make`);
     });
   }
@@ -3063,7 +3063,7 @@ test('an escalation directory holding a head linked to itself, which git still l
   linkedInPlace(made.head);
   const found = held(made.path);
 
-  await assert.rejects(make(), (failure) => failure.code === 'WORKSPACE_REFUSED' && failure.message.includes(made.head));
+  await assert.rejects(make(), (failure) => failure.code === 'WORKSPACE_REFUSED' && namesPath(failure.message, made.head));
 
   assert.deepEqual(held(made.path), found);
   const before = here.events().length;
@@ -3089,7 +3089,7 @@ test('a gone worktree inside a judge\'s tree, on a branch and locked as an unfin
   assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.review });
   assert.equal(existsSync(judge.head), true);
   assert.match(worktreeList(here.repository), /locked initializing/);
-  assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && reason.includes(nested)));
+  assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && namesPath(reason, nested)));
 });
 
 // proves R-WORK-35
