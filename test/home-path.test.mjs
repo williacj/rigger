@@ -103,7 +103,7 @@ test('the check refuses an otherwise readable verdict exactly where its text nam
 // proves R-LOOP-49
 test('the check\'s refusal names each line that names the home directory and says to write ~, beside any other fault', async () => {
   const text = 'cd /Users/a\nnothing here\ncp /Users/a/x /Users/a/y';
-  const { faults } = await checked(verdictSaying(text));
+  const { faults = [] } = await checked(verdictSaying(text));
   assert.equal(faults.length, 2, faults.join('\n'));
   for (const [at, line] of [16, 18].entries()) {
     assert.match(faults[at], new RegExp(`\\bline ${line}\\b`));
