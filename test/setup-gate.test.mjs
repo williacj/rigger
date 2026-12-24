@@ -1873,7 +1873,8 @@ function settingNamed(what) {
     const admitted = /\badmitting (\S+)/.exec(what);
     const [type, name] = named ? [named[1], named[2]] : admitted ? ['branch', admitted[1]] : [];
     if (name === undefined) return undefined;
-    return `deployment-branch policy for the ${type} ${name}: ${/\b(remov|delet)\w*/.test(what) ? 'removal' : 'addition'}`;
+    const operation = /\b(remov|delet)\w*/.test(what) ? 'removal' : 'addition';
+    return `deployment-branch policy for the ${type} ${name}: ${operation}`;
   }
   if (/^the environment gate\b/.test(what)) return 'environment gate';
   if (/^the variable GATE_APP_ID\b/.test(what)) return 'variable GATE_APP_ID';
