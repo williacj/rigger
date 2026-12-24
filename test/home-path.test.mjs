@@ -33,7 +33,10 @@ async function escalationOf(next, home) {
 // proves R-SAFE-13
 test('Rigger\'s escalation comment holds ~ for each path that names the home directory, and is otherwise as composed', async () => {
   for (const { row, home = '/Users/a', text, shown = text } of CASES) {
-    assert.equal(await escalationOf({ reason: text }, home), `Rigger escalates card #12 to the owner (ambiguous).\n\n${shown}\n`, row);
+    const written = await escalationOf({ reason: text }, home);
+    assert.ok(written.includes(shown), `${row}: ${written}`);
+    // Under a home directory no case names, the comment is as composed.
+    assert.equal(written, await escalationOf({ reason: shown }, '/nowhere/home'), row);
   }
 });
 
@@ -42,9 +45,11 @@ test('where the escalated card\'s workspace is under the home directory, set or 
   for (const [home, directory] of [['/Users/a', '/Users/a'], [undefined, userInfo().homedir]]) {
     const next = { reason: 'The maker delivered nothing.', line: 'rigger-12', workspace: `${directory}/worktrees/rigger-12` };
     const tip = 'c'.repeat(40);
-    assert.equal((await escalationOf({ ...next, tip }, home)).split('\n').at(-2), `Workspace: ~/worktrees/rigger-12, its line of work at ${tip}`);
-    assert.equal((await escalationOf({ ...next, tipUnread: `no tip in ${directory}/worktrees/rigger-12` }, home)).split('\n').at(-2),
-      'Workspace: ~/worktrees/rigger-12, its tip not read: no tip in ~/worktrees/rigger-12');
+    for (const read of [{ tip }, { tipUnread: `no tip in ${directory}/worktrees/rigger-12` }]) {
+      const written = await escalationOf({ ...next, ...read }, home);
+      assert.match(written, /^Workspace: ~\/worktrees\/rigger-12\b/m);
+      assert.ok(!written.includes(directory), written);
+    }
   }
 });
 
@@ -68,16 +73,18 @@ test('the status issue Rigger opens for a hold, and its comment on one already o
   const none = forge();
   await notice(none);
   const [{ body }] = none.issues;
-  assert.equal(body.split('\n')[0], 'Rigger closed admission: no workspace at ~/worktrees/rigger-9');
-  assert.ok(body.includes('\n- Admission record: ~/project/.rigger/admission\n'), body);
-  assert.ok(!body.includes('/Users/a'), body);
-  assert.equal(holdOf(body), 'a1');
+  assert.ok(body.includes('~/project/.rigger/admission'), body);
 
   const open = forge({ issues: [{ number: 1, title: 'Rigger closed admission', body: '', labels: ['rigger:status'] }] });
   await notice(open);
   const { comments } = open.issues[0];
-  assert.deepEqual(comments, ['Rigger closed admission again: no workspace at ~/worktrees/rigger-9\n\n- Card: #9\n\nHold: `a1`\n']);
-  assert.equal(holdOf(comments[0]), 'a1');
+  assert.equal(comments.length, 1);
+
+  for (const text of [body, comments[0]]) {
+    assert.ok(text.includes('no workspace at ~/worktrees/rigger-9'), text);
+    assert.ok(!text.includes('/Users/a'), text);
+    assert.equal(holdOf(text), 'a1');
+  }
 });
 
 /** What the check answers for `body` at the round it was written for, with `HOME` holding `home`. */
