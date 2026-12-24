@@ -367,11 +367,11 @@ test('given one agent judge rules coverage insufficient in Review and another ow
       const { head } = world;
       reseed(world, { head, comments: [uncovered('reviewer', head)] });
       const running = world.start(optionalRun);
-      const markers = () => said(world).pull.length;
       if (clock !== undefined) {
         const events = (what) => world.events().filter(({ event, trigger }) => event === 'trigger' && trigger === what).length;
-        await optionalUntil(() => world.settled() || (markers() === 3 && world.clock.pending() > 0));
-        for (let poll = 0; poll < 3; poll += 1) {
+        // The waits are on polls, never on the judge, so a run that dispatches none still ends.
+        await optionalUntil(() => world.settled() || (events('pull') > 0 && world.clock.pending() > 0));
+        for (let poll = 0; poll < 5; poll += 1) {
           const before = events('pull');
           await world.clock.advance(world.clock.now() + 1000);
           await optionalUntil(() => world.settled() || (events('pull') > before && world.clock.pending() > 0));
