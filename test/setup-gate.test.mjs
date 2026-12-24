@@ -2020,13 +2020,13 @@ const FACT = {
     const [unsent, first] = c.unsent;
     assert.ok(c.report.split('\n').some((line) => line.includes(unsent) && /not holding/.test(line) && line.includes(first) && /refused/.test(line) && !/: refused, 403/.test(line)), `the credential it did not send is not named, with why\n${c.report}`);
   },
-  'stops unsure, naming the unconfirmed request': (c) => assert.match(c.report, /^rigger setup-gate: stopped unsure: the request to create the gate App/),
+  'stops unsure, naming the unconfirmed request': (c) => assert.equal(c.report.split('\n')[0], 'rigger setup-gate: stopped unsure: the request to create the gate App stayed unconfirmed', c.report),
   // The refused read named whole: the read of GATE_APP_ID in gate, in the configured repository, and the forge's 503.
   'stops unsure, naming the refused read': (c) => assert.ok(c.report.split('\n')[0] === `rigger setup-gate: stopped unsure: the forge refused a read after GitHub created the App: readEnvironmentVariable on board 3 failed: reading environment gate's variable GATE_APP_ID in ${REPO}, gh: Service Unavailable (HTTP 503)`, c.report),
   'says it cannot tell what state the repository and the App are in': (c) => assert.match(c.report, /cannot tell what state the repository and (any|the) App[^\n]* are in/),
   'lists the request to create the App with the answer it observed': (c) => {
-    // Every line after the headline that names the request, whatever its indent or shape, counts.
-    const listed = c.report.split('\n').slice(1).filter((line) => /request to create the gate App/.test(line));
+    // Every line after the headline that names the request, whatever its indent or shape, counts, besides a line NAMES_NO_WRITE knows, such as an event the sink refused for it.
+    const listed = c.report.split('\n').slice(1).filter((line) => /request to create the gate App/.test(line) && !NAMES_NO_WRITE.some((form) => form.test(line.replace(/^ +/, ''))));
     assert.equal(c.seen.converted.length, 1, 'the premise: the run sent one request to create the App');
     assert.equal(listed.length, c.seen.converted.length, `each request to create the App it sent, listed once\n${c.report}`);
     for (const line of listed) {
