@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { readFileSync } from 'node:fs';
 
@@ -155,7 +155,7 @@ const ROWS = [
     check: async (world, what) => {
       assert.equal(existsSync(world.leftover), false, `${what}: the card's directories were removed`);
       const events = world.events();
-      const removed = events.findIndex((event) => event.event === 'workspace.removed' && String(event.path).includes(join('scratch', world.line)));
+      const removed = events.findIndex((event) => event.event === 'workspace.removed' && event.path === dirname(world.leftover));
       const dispatched = events.findIndex((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role === 'engineer');
       assert.ok(removed !== -1 && removed < dispatched, `${what}: the removal came first, then the maker`);
       await startedFrom(world, mainHead(world), what);
