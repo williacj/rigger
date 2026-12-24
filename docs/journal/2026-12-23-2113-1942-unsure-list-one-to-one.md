@@ -188,3 +188,84 @@ write it sent once"`: the three added tests, 8 tests with their subtests.
 | unconfirmedRemoval | as above | 367 | killed | 2 |
 
 `npm test` at `2b3eb040`: 8077 tests, 8075 pass, 0 fail, exit 0.
+
+## Addendum: round 1's judges at `a0fec24e`
+
+Both judges ruled needs revision on items 1, 2, 3, 6 and 7. They found three classes in the
+checker, all test faults:
+
+- **Operation by default.** A recognised policy line counted as an addition unless a word began
+  with `remov` or `delet`. So `…for the branch main dropped from gate` and `…in gate (DELETE)`
+  passed for a POST.
+- **Setting identity.** `the environment gate\b` matched `gate-preview` and `gate-staging`. The
+  policy and variable patterns ignored the environment they named, so `staging` passed. The
+  headline naming the refused read or the unconfirmed write was not read for identity.
+- **The request to create the App.** It was counted only on indented lines and exempted after a
+  trim, so a second request line at column one, or one written `App : confirmed`, passed.
+
+At `314bcfa6`, finished at `2d6d8378`, the checker accepts only the shapes the verb prints, each whole:
+
+- `settingNamed` has one anchored shape per setting write, with the environment `gate` named in
+  full. The operation comes from the words that state it: a removal's `the removal of`, an
+  addition's `admitting`, or a change's id. A policy line that names no operation, or names it
+  in other words, reads as no write and fails the match.
+- Two rewordings stay allowed, because neither changes identity or operation: the description
+  after the environment's name (envWording), and `from` or `in` before `gate` in a removal
+  (removalWording, the judges' wording probe).
+- The variable now carries the value it was sent, read from the request's body.
+- Each line is read less its leading spaces and is never trimmed. Only the exact request shape is
+  exempt from the setting match.
+- "Lists the request to create the App…" counts every line after the headline that names the
+  request, whatever its indent or shape. Each such line must be the request's shape with the
+  observed answer.
+- "Stops unsure, naming the refused read" requires the headline whole: the read of `GATE_APP_ID`
+  in `gate` in the configured repository, and the forge's 503. "Naming the unconfirmed write"
+  already read the headline through `settingNamed`, which is now strict. "Naming the unconfirmed
+  request" requires its headline whole too, at `2d6d8378`.
+- The request count leaves out a line `NAMES_NO_WRITE` knows, such as the sink's refusal of an event
+  of the request. That line names the request without listing it.
+
+Class sweep. I reran the judges' search, `git grep -nE 'settingNamed\(|the request to create the
+gate App|lists each write it sent with the answer the forge gave' -- test/`. It finds the parser,
+its two uses, the request shape `CREATE_REQUEST` and its two uses, and the four rows, all in
+`test/setup-gate.test.mjs`. Within those, the sweep found two more instances of the identity
+class, each now caught and each with a receipt below:
+
+- a variable line naming another value (wrongValue);
+- the refused read's headline naming another environment (wrongStopRead);
+- the unconfirmed request's headline matched only by its opening words (wrongRequestStop);
+- a second request line in the unconfirmed-request report, a report the judges' duplicateApp did
+  not reach (dupUnconfirmed).
+
+These receipts ran at `2d6d8378`. Every one found its anchor 1/1, reported equal counts on the
+unmutated, mutant and restored runs, and restored the source byte-exact.
+
+- **Pattern runs (11 tests).** Run with `--test-name-pattern "lists each setting write it sent
+  once|request to create the App unconfirmed, by a status"`: the three added tests and C6b's
+  unconfirmed-request test, with their subtests. "Six cases" below means the six leaf cases of
+  the added tests.
+- **Anchors.** The list probes use `...[...requested, ...sent].map(({ what, reply }) => `
+  followed by `` `  ${what}: ${observed(reply)}`) ``, as the architect's reproduction gives it.
+  wrongStop and wrongStopRead use `` return said(`stopped unsure: ${stop.message}` ``, and
+  dupUnconfirmed uses the request line of the unconfirmed-request report.
+
+| Probe | Change | Tests | Status | Named failures, and the assertion |
+| --- | --- | --- | --- | --- |
+| dropped | `admitting main in gate` → `for the branch main dropped from gate` | 11 | killed | six cases: the list match |
+| reviewer A | `policy admitting main in gate` → `policy for the branch main in gate (DELETE)` | 11 | killed | six cases: the list match |
+| wrongEnv | `the environment gate,` → `the environment gate-preview,` | 11 | killed | addition alone (the one cell writing the environment): the list match |
+| reviewer B | `the environment gate,` → `the environment gate-staging,` | 11 | killed | addition alone: the list match |
+| wrongDest | ` in gate` → ` in staging` in each list line | 11 | killed | six cases: the list match |
+| wrongStop | the headline's `from gate`/`in gate` → `staging` | 11 | killed | the 502, no-answer and order-rule-2 cases: "stops unsure, naming the unconfirmed write" |
+| wrongStopRead (sweep) | the headline's `environment gate's` → `environment staging's` | 11 | killed | the three refused-read cells: "stops unsure, naming the refused read" |
+| wrongValue (sweep) | a variable line's `holding <id>` → `holding 1` | 11 | killed | order rule 2 (the one cell writing the variable): the list match |
+| duplicateApp | a second `the request to create the gate App: confirmed` at column one | 11 | killed | six cases: "lists the request to create the App with the answer it observed" |
+| reviewer C | a second request line written `App : confirmed` | 11 | killed | six cases: the request count and the list match |
+| dupUnconfirmed (sweep) | a second request line in the unconfirmed-request report | 11 | killed | that test's 502 and no-answer cases: the request count |
+| wrongRequestStop (sweep) | the unconfirmed request's headline names `the gate App-preview` | 11 | killed | that test's 502 and no-answer cases: "stops unsure, naming the unconfirmed request" |
+| M20 / M05 / M22 | as in the addendum above | 11 | killed | six cases each; M22 also by the claim fact |
+| envWording | as above | 11 | survived | none |
+| removalWording (the judges' wording) | as above | 11 | survived | none |
+| opposite / extraRemoval / unconfirmedRemoval | as above | 367 | killed | 8 / 7 / 2 |
+
+`npm test` at `2d6d8378`: 8077 tests, 8075 pass, 0 fail, exit 0.
