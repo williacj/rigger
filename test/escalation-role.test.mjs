@@ -108,6 +108,17 @@ test('a role exiting non-zero goes to the owner as a loop ambiguity without movi
   assert.deepEqual(here.fake.writes(), []);
 });
 
+// A role's note is read as a maker's is, so text after its block must not lose it.
+// proves R-ESCALATE-24
+test('a critical note with text after its block, under the role dispatch, goes to the owner with and without an open pull request', async (t) => {
+  for (const pull of [true, false]) await t.test(pull ? 'one open pull request' : 'no open pull request', async () => {
+    const note = postedNote(DISPATCH, 'critical');
+    const here = await escalationWorld({ pull, comments: [{ ...note, body: `${note.body}\n\nState of the work:\n\n- Nothing is pushed.` }] });
+    const next = await here.l2.roleSettled(here.card, here.next, { status: 'fulfilled', value: { exit: 0 } }, { dispatch: DISPATCH });
+    assert.deepEqual([next.action, next.category, next.item, next.reason, next.destination], ['escalate', 'critical', 2, REASON, 'owner']);
+  });
+});
+
 // A note under the role dispatch takes precedence over zero exit and preserves its category.
 // proves R-ESCALATE-21, R-ESCALATE-24
 test('a critical note under the role dispatch goes to the owner retaining its category and ordinal', async () => {

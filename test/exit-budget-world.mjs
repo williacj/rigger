@@ -13,6 +13,7 @@ import { readGroups } from '../src/execution/groups.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 // Read through the namespace so that `proof:diff` gets a verdict on each test at the merge base.
 import * as adapter from '../src/substrate/process.mjs';
+import { untilBackstop } from './process-fixtures.mjs';
 
 const { EXIT_BOUND, EXIT_CARE_BOUND, READ_TIMEOUT } = adapter;
 
@@ -194,7 +195,7 @@ export function budgetWorld(directory, plan, sink) {
       running.catch(() => {});
       started.set(groupOf(label), running);
     }
-    while (readGroups(state).length < groups.size) await turn();
+    await untilBackstop(() => readGroups(state).length >= groups.size);
     for (const [group, { emptied, contained, finishes }] of groups) {
       if (!emptied && !contained && !finishes) continue;
       emptyOf(group);
@@ -209,7 +210,7 @@ export function budgetWorld(directory, plan, sink) {
       await turn();
       await turn();
     }
-    if ([...groups.values()].some(({ contained }) => contained)) while (!schedules.includes(adapter.OUTPUT_BOUND)) await turn();
+    if ([...groups.values()].some(({ contained }) => contained)) await untilBackstop(() => schedules.includes(adapter.OUTPUT_BOUND));
   }
 
   return {

@@ -25,6 +25,6 @@ export const realHost = {
     listenerCount: name => process.listenerCount(name),
   },
   signal: (target, name) => process.kill(target, name),
-  // ARCHITECTURE.md defines the four-method L0 clock; these are Node's native timers.
-  clock: { get now() { return Date.now; }, pause, get schedule() { return setTimeout; }, get cancel() { return clearTimeout; } },
+  // ARCHITECTURE.md defines the L0 clock; these are Node's native timers, and `elapsed` a time that setting the clock does not move.
+  clock: { get now() { return Date.now; }, elapsed: () => Math.floor(performance.now()), pause, get schedule() { return setTimeout; }, get cancel() { return clearTimeout; } },
 };

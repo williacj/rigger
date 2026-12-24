@@ -1587,6 +1587,51 @@ test('mini.sh pick rejects malformed or extra status lines and reports every unu
   }
 });
 
+/** Makes a host answer `line`, in the form the header of suite-slot.sh gives for --status. */
+const answers = (host, line) => writeFileSync(slotScript(host), `#!/bin/sh\necho '${line}'\n`);
+
+// Host reason: wiring; the slot's stdout over ssh depends on no decision Rigger makes.
+test('mini.sh pick takes the host with the fewest jobs to finish before a new one starts, then the fewest jobs, then the lowest load', () => {
+  const w = world('coord-mini-slots-');
+  const winner = secondHost(w, { destination: FIRST });
+  const loser = secondHost(w, { destination: SECOND });
+  const picks = () => [[FIRST, SECOND], [SECOND, FIRST]].forEach(listed => pick(w, winner, listed, FIRST));
+  // The first row again, answered by suite-slot.sh itself.
+  occupy(winner, true, 0);
+  occupy(loser, true, 0);
+  writeFileSync(join(slotDir(winner), 'slots'), '2\n');
+  picks();
+  for (const [picked, over] of [
+    ['holder=1 waiters=0 load=1 slots=2', 'holder=1 waiters=0 load=1'],
+    ['holder=0 waiters=0 load=1', 'holder=1 waiters=0 load=1 slots=2'],
+    ['holder=1 waiters=0 load=1', 'holder=2 waiters=1 load=1 slots=2'],
+    ['holder=2 waiters=0 load=1 slots=2', 'holder=1 waiters=1 load=1'],
+    ['holder=0 waiters=0 load=1', 'holder=0 waiters=0 load=2 slots=2'],
+  ]) {
+    answers(winner, picked);
+    answers(loser, over);
+    picks();
+  }
+});
+
+// Host reason: wiring; the slot's stdout over ssh depends on no decision Rigger makes.
+test('mini.sh pick skips as malformed a status line with another slot count, or two holders and no count', () => {
+  const w = world('coord-mini-slots-parse-');
+  const first = secondHost(w, { destination: FIRST });
+  secondHost(w, { destination: SECOND, loadCommand: 'echo 9' });
+  const reason = line => {
+    answers(first, line);
+    return pick(w, first, [FIRST, SECOND], SECOND, [FIRST]).messages[0];
+  };
+  const malformed = reason('not a status line');
+  for (const line of [
+    'holder=0 waiters=0 load=1 slots=1',
+    'holder=0 waiters=0 load=1 slots=3',
+    'holder=0 waiters=0 load=1 slots=2 x',
+    'holder=2 waiters=0 load=1',
+  ]) assert.equal(reason(line), malformed, line);
+});
+
 // Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
 test('mini.sh pick refuses arguments, --host and invalid host lists before ssh', () => {
   const { host, mini } = miniSetup('coord-mini-pick-refuse-');
@@ -2274,6 +2319,175 @@ const contentsOf = (dir) => Object.fromEntries(tree(dir).map((name) => {
   const stat = lstatSync(at);
   return [name, [stat.mode, stat.isFile() ? readFileSync(at, 'base64') : stat.isSymbolicLink() ? readlinkSync(at) : null]];
 }));
+
+function taggedSetup() {
+  const s = miniSetup('coord-tag-');
+  const tagged = join(dirname(s.worktree), '12-attacker-mini');
+  const succeed = (...args) => {
+    const result = s.mini(args);
+    assert.equal(result.status, 0, result.stderr);
+    return result;
+  };
+  const callsSince = (index) => s.host.npmCalls().slice(index).map(({ args, cwd }) => ({ args, cwd }));
+  return { ...s, tagged, succeed, callsSince, paths: { '12': s.worktree, '12-attacker': tagged } };
+}
+
+// Host reason: wiring; real git worktrees and the npm stand-in depend on no decision Rigger makes.
+test('tagged worktree installs a second detached checkout of origin/main beside the bare card', () => {
+  const s = taggedSetup();
+  made(s);
+  const main = s.host.advance('main', { README: 'later\n' });
+  const before = s.host.npmCalls().length;
+  s.succeed('worktree', '12-attacker');
+  assert.equal(headOf(s.tagged), main);
+  assert.ok(detached(s.tagged));
+  assert.ok(worktreeList(s.host.repo).includes(`worktree ${s.worktree}\n`));
+  assert.deepEqual(s.callsSince(before), [{ args: ['ci'], cwd: s.tagged }]);
+});
+
+// Host reason: wiring; validation before ssh depends on no decision Rigger makes.
+test('tagged operands refuse engineer on every card action and malformed cards or tags before ssh', () => {
+  const { host, mini } = miniSetup('coord-tag-refuse-');
+  const invalid = ['12-', '12-engineer', '12-Attacker', '12-1a', '12-a.b', '12-a/b', '12-a b',
+    '12-a;id', '12-a\nb', '12-a-b', '012-a', 'attacker', '12-é', '12-' + 'a'.repeat(21)];
+  const calls = [
+    ...invalid.map((operand) => ['worktree', operand]),
+    ['sync', '12-engineer'], ['run', '12-engineer', '--', 'npm', 'test'], ['remove', '12-engineer'],
+  ];
+  for (const args of calls) assertRefused(host, mini(args), null, JSON.stringify(args));
+});
+
+const cardOrders = [['12-attacker', '12'], ['12', '12-attacker']];
+
+function bothWorktrees() {
+  const s = taggedSetup();
+  made(s);
+  s.succeed('worktree', '12-attacker');
+  return s;
+}
+
+const checkoutState = (path) => ({ head: headOf(path), files: contentsOf(path) });
+
+// Host reason: wiring; real git fetch and reset depend on no decision Rigger makes.
+test('tagged and bare sync each move only their own checkout to the card branch', () => {
+  for (const [target, other] of cardOrders) {
+    const { host, paths, succeed } = bothWorktrees();
+    const before = checkoutState(paths[other]);
+    assert.equal(headOf(paths[target]), before.head);
+    const next = host.advance('rigger-12', { README: 'advanced\n' });
+    assert.notEqual(next, before.head);
+    succeed('sync', target);
+    assert.equal(headOf(paths[target]), next);
+    assert.equal(readFileSync(join(paths[target], 'README'), 'utf8'), 'advanced\n');
+    assert.deepEqual(checkoutState(paths[other]), before, other);
+  }
+});
+
+// Host reason: OS behaviour; the detached slot, its log and concurrent git sync depend on no decision Rigger makes.
+test('tagged run keeps its checkout, log, slot label and limit during a bare sync', async (t) => {
+  const { host, worktree, tagged, succeed, callsSince } = bothWorktrees();
+  const before = checkoutState(tagged);
+  const next = host.advance('rigger-12', { README: 'next\n' });
+  writeFileSync(worktree + '.log', 'prior run\n');
+  const hold = holdPipe(host.bin);
+  t.after(hold.close);
+  const calls = host.npmCalls().length;
+  const run = fileLaunch(succeed('run', '12-attacker', '--limit', '5400', '--', 'npm', 'test'), host);
+  await until(() => host.npmCalls().length > calls, t);
+  assert.equal(run.log, tagged + '.log');
+  const start = slotEvents(host, 'start').at(-1);
+  assert.match(start, / label=12-attacker /);
+  assert.match(start, / limit=5400(?: |$)/);
+  assert.deepEqual(callsSince(calls), [{ args: ['test'], cwd: tagged }]);
+  succeed('sync', '12');
+  assert.equal(headOf(worktree), next);
+  assert.deepEqual(checkoutState(tagged), before);
+  assert.equal(slotEvents(host, 'end').length, 0);
+  hold.release();
+  await until(() => ends(host, '12-attacker') === 1, t);
+  assert.match(readFileSync(run.log, 'utf8'), /npm stand-in ran: test/);
+  assert.equal(readFileSync(worktree + '.log', 'utf8'), 'prior run\n');
+});
+
+// Host reason: wiring; git and the failed npm install on the second host depend on no decision Rigger makes.
+test('tagged and bare installs cannot clear each other’s retry after npm ci fails', () => {
+  for (const [target, other] of cardOrders) {
+    const { host, mini, succeed, paths, callsSince } = taggedSetup();
+    // The card branch already points at main, so only the pending install can trigger ci.
+    gitIn(host.origin, 'update-ref', 'refs/heads/rigger-12', 'refs/heads/main');
+    const failure = join(host.bin, 'npm-ci-fails');
+    writeFileSync(failure, '');
+    assert.equal(mini(['worktree', target]).status, 1);
+    const expected = [{ args: ['ci'], cwd: paths[target] }];
+    assert.deepEqual(callsSince(0), expected);
+    rmSync(failure);
+    succeed('worktree', other);
+    const before = host.npmCalls().length;
+    succeed('sync', target);
+    assert.deepEqual(callsSince(before), expected, target);
+  }
+});
+
+// Host reason: wiring; real git worktree removal depends on no decision Rigger makes.
+test('tagged and bare remove each leave the other checkout on disk and registered', () => {
+  for (const [target, other] of cardOrders) {
+    const { host, paths, succeed } = bothWorktrees();
+    const before = checkoutState(paths[other]);
+    succeed('remove', target);
+    const listed = worktreeList(host.repo);
+    assert.equal(existsSync(paths[target]), false);
+    assert.ok(!listed.includes(`worktree ${paths[target]}\n`));
+    assert.ok(listed.includes(`worktree ${paths[other]}\n`));
+    assert.deepEqual(checkoutState(paths[other]), before);
+  }
+});
+
+// Host reason: wiring; refusals based on real git registrations and files depend on no decision Rigger makes.
+test('tagged actions leave every checkout unchanged for a missing, duplicate or dirty worktree', () => {
+  const s = taggedSetup();
+  made(s);
+  s.host.advance('rigger-12', { 'stray.txt': 'branch copy\n' });
+  const state = () => ({
+    checkouts: worktreeList(s.host.repo), files: contentsOf(dirname(s.worktree)), calls: s.host.npmCalls().length,
+  });
+  const refused = (action, ...args) => {
+    const before = state();
+    const result = s.mini([action, '12-attacker', ...args]);
+    assert.equal(result.status, 1, action);
+    assert.deepEqual(state(), before, action);
+  };
+  refused('sync');
+  refused('run', '--', 'npm', 'test');
+  refused('remove');
+  s.succeed('worktree', '12-attacker');
+  refused('worktree');
+  writeFileSync(join(s.tagged, 'stray.txt'), 'local copy\n');
+  refused('sync');
+  refused('remove');
+});
+
+// Host reason: wiring; the accepted names of real git worktrees depend on no decision Rigger makes.
+test('tagged worktree accepts one letter, a digit after a letter and twenty letters', () => {
+  const { succeed, worktree } = taggedSetup();
+  for (const tag of ['a', 'a1', 'abcdefghijklmnopqrst']) {
+    succeed('worktree', '12-' + tag);
+    assert.ok(existsSync(join(dirname(worktree), `12-${tag}-mini`)));
+  }
+});
+
+// Host reason: wiring; the working directory of npm in the detached slot depends on no decision Rigger makes.
+test('tagged worktree names are excluded from run-file on card and tag shaped branches', async (t) => {
+  const { host, mini } = miniSetup('coord-tag-file-');
+  for (const branch of ['rigger-12', '12-attacker']) {
+    host.advance(branch, { [probeFile]: branch });
+    const before = host.npmCalls().length;
+    const run = fileLaunch(mini(['run-file', branch, 'test', probeFile]), host);
+    await removedRun(t, host, run);
+    const call = host.npmCalls().slice(before).find(({ args }) => args[0] === 'test');
+    assert.equal(call?.cwd, run.cwd);
+    assert.doesNotMatch(call.cwd.split('/').at(-1), /^[1-9][0-9]*-[a-z][a-z0-9]{0,19}-mini$/);
+  }
+});
 
 /**
  * Each state in which the path holds no mini worktree, as the card's "Terms" defines one, and how it

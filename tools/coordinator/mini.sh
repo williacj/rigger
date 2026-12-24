@@ -2,7 +2,9 @@
 # ABOUTME: Chooses a second host or runs a fixed action there over ssh. RIGGER_SECOND_HOST lists
 # hosts separated by spaces.
 #   mini.sh pick              print the least busy host as listed, on one line
-# Pick compares suite-slot holders plus waiters, then one-minute load, then list order. It takes
+# Pick ranks hosts by the jobs that must finish before a new one could start, which is suite-slot
+# holders plus waiters, less the host's slots, plus 1, and never below 0. The fewest wins, then the
+# fewest holders plus waiters, then the lowest one-minute load, then list order. It takes
 # no arguments and reserves nothing. Pass its answer as --host <host> before any action below.
 # These actions require --host when more than one host is listed.
 #   mini.sh worktree <card>   fetch origin; a worktree detached at origin/main; npm ci in it
@@ -12,8 +14,12 @@
 #                             which ends it at --limit, decimal seconds from 1 through 18000 without
 #                             leading zeros; without --limit, the default of suite-slot.sh applies
 #   mini.sh remove <card>     remove the clean worktree
-# The worktree is ~/GitHub/rigger-worktrees/<card>-engineer-mini of ~/GitHub/rigger there, and a
-# run's output goes to ~/GitHub/rigger-worktrees/<card>-engineer-mini.log. No caller-supplied
+# These four actions also accept <card>-<tag>. Use a different tag for each agent on a card.
+# A tag has 1 to 20 lowercase ASCII letters or digits, starting with a letter. The bare card
+# reserves engineer. Both forms sync from origin/rigger-<card>.
+# Relative to the second host's home, the worktree is GitHub/rigger-worktrees/<card>-<tag>-mini
+# (the bare card uses <card>-engineer-mini). Append .log for the run log and .ci-pending
+# for the pending install record. The slot label omits the final -mini. No caller-supplied
 # command reaches the second host: an action or argument outside this set is refused before ssh.
 # Exits 0 done; 1 the action failed on the second host; 2 refused, with one line on stderr and no
 # ssh call; 3 no listed host could be reached or gave a usable answer for pick, or ssh exited
@@ -36,11 +42,13 @@ if [ "${1-}" = pick ]; then
   [ $# = 1 ] || refuse "argument $2" "pick takes no arguments"
   for host in "${HOSTS[@]}"; do
     # Check the whole byte stream before Bash can discard NULs or trailing newlines.
-    # A failed ssh still disqualifies a host that printed a complete status.
+    # A failed ssh still disqualifies a host that printed a complete status. A line that gives no
+    # count is a one-slot host's, which never has two holders.
     answer=$(
       set -o pipefail
       ssh "$host" '"$SHELL"' -l -c "'cd && exec GitHub/rigger/tools/coordinator/suite-slot.sh --status'" </dev/null 2>/dev/null |
-        perl -C0 -0777 -ne 'print "$1 $2 $3" if /\Aholder=([01]) waiters=([0-9]+) load=([0-9]+(?:\.[0-9]+)?)\n\z/'
+        perl -C0 -0777 -ne 'print "$1 $2 $3 ", $4 ? 2 : 1
+          if /\Aholder=([012]) waiters=([0-9]+) load=([0-9]+(?:\.[0-9]+)?)( slots=2)?\n\z/ && ($4 || $1 < 2)'
     )
     status=$?
     case $status in
@@ -56,8 +64,10 @@ if [ "${1-}" = pick ]; then
     esac
     printf 'mini.sh: skipping %s: %s\n' "$host" "$reason" >&2
   done | LC_ALL=C awk '
-    { busy = $2 + $3 }
-    NR == 1 || busy < least || (busy == least && $4 < load) { best = $1; least = busy; load = $4 }
+    { busy = $2 + $3; ahead = busy - $5 + 1; if (ahead < 0) ahead = 0 }
+    NR == 1 || ahead < first || (ahead == first && (busy < least || (busy == least && $4 < load))) {
+      best = $1; first = ahead; least = busy; load = $4
+    }
     END { if (!NR) exit 3; print best }
   '
   exit $?
@@ -237,7 +247,10 @@ fi
 case $ACTION in worktree|sync|run|remove) ;; *) refuse "action $ACTION" "the action is one of $actions" ;; esac
 [ $# -ge 1 ] || refuse "$ACTION with no card" "a card is an issue number"
 CARD=$1; shift
-[[ $CARD =~ ^[1-9][0-9]*$ ]] || refuse "card $CARD" "a card is a decimal issue number with no leading zero"
+LC_ALL=C
+CARD_FORM='^[1-9][0-9]*(-[a-z][a-z0-9]{0,19})?$'
+[[ $CARD =~ $CARD_FORM ]] || refuse "card $CARD" "expected a positive issue number without leading zeros and an optional lowercase tag"
+[[ $CARD != *-engineer ]] || refuse "card $CARD" "engineer is reserved for the bare card"
 
 REMOTE=()
 if [ "$ACTION" = run ]; then
@@ -271,10 +284,11 @@ fi
 # login shell there, so it finds npm and node on the PATH that host's profile sets.
 ssh "$HOST" '"$SHELL"' -l -c "'sh -s -- $ACTION $CARD ${REMOTE[*]}'" <<'REMOTE'
 set -u
-action=$1 card=$2; shift 2
+action=$1 card=${2%%-*} label=$2; shift 2
+[ "$label" != "$card" ] || label=$card-engineer
 repo=$HOME/GitHub/rigger
-wt=$HOME/GitHub/rigger-worktrees/$card-engineer-mini
-shown="~/GitHub/rigger-worktrees/$card-engineer-mini"
+wt=${repo}-worktrees/$label-mini
+shown="~${wt#"$HOME"}"
 fail() { printf 'mini.sh: %s\n' "$*" >&2; exit 1; }
 # The mini worktree is the live checkout at its own path, detached, that holds no local branch.
 # git, asked there, must answer that the repository is ~/GitHub/rigger, and git's record of the
@@ -352,7 +366,7 @@ run)
   [ -f "$slot" ] && [ -x "$slot" ] || fail "cannot start ~/GitHub/rigger/tools/coordinator/suite-slot.sh: not an executable file"
   cd "$wt" || fail "cannot enter $shown"
   ( : > "$wt.log" ) 2>/dev/null || fail "cannot open the run log $shown.log"
-  nohup "$slot" ${limit:+--limit "$limit"} "$card-engineer" -- "$@" > "$wt.log" 2>&1 < /dev/null &
+  nohup "$slot" ${limit:+--limit "$limit"} "$label" -- "$@" > "$wt.log" 2>&1 < /dev/null &
   printf 'pid=%s\nlog=%s.log\n' "$!" "$shown"
   ;;
 remove)

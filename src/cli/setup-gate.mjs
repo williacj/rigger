@@ -1,7 +1,8 @@
 // ABOUTME: The `setup-gate` verb, given the gate App's id and its key file or given nothing: it refuses a
 // run descended from a dispatch, reads what earlier runs kept and the repository's settings, judges
 // conflicts and ownership, then writes the gate's settings one at a time through L0's settings-write
-// side. Given nothing, it keeps the App `gate` holds, or asks the owner to confirm one and creates it.
+// side. Given nothing, it keeps the App `gate` holds, or asks the owner to confirm one, creates it, and,
+// for a user's repository, waits for the owner to install it.
 
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -29,8 +30,11 @@ export const POLICY_NAME = 'rigger gate events';
 /** The deployment-branch policy mode `gate` holds: selected branches, which its one policy names. */
 const SELECTED = { protected_branches: false, custom_branch_policies: true };
 
-/** How long a run waits for the owner's confirmation, from asking: `R-GATE-49`'s hour. */
+/** How long a run waits for the owner's confirmation, from asking (`R-GATE-49`), and for the installation (`R-GATE-114`). */
 const HOUR = 3_600_000;
+
+/** The pause between one read of the installation and the next, and the end of the hour in which none starts. */
+const BETWEEN_READS = 10_000;
 
 /** What the verb prints and exits with: its first line, then each of `lines` indented. */
 const said = (first, lines, code) => ({ text: [`rigger setup-gate: ${first}`, ...lines.map((line) => `  ${line}`)].join('\n'), code });
@@ -149,7 +153,7 @@ async function judgedAndWritten(named, sink, given, sides) {
     owner = [steps(id)];
   };
   if (given) taken(given[0], ownerSteps);
-  const { config, problem } = await consumerConfig(named);
+  const { config, problem } = await consumerConfig(named, { emitter: sink.emitter({ layer: 'L0' }) });
   const invalid = problem ?? (validate(config).length > 0 ? `\`${CONFIG}\` earns refusals: ${validate(config).join('; ')}` : null);
   const kept = { ruleset: [], policy: [] };
   try {
@@ -167,6 +171,9 @@ async function judgedAndWritten(named, sink, given, sides) {
   const sent = [];
   const notes = [];
   const lost = [];
+  // Whether a waiting run saw the App installed, and undefined in a run that is not one.
+  let installed;
+  const sight = () => (installed === undefined ? [] : [installed ? `it saw the App ${made.slug} installed on ${config.repo}` : `it saw no installation of the App ${made.slug} on ${config.repo}`]);
   const read = async (name, ...on) => {
     try {
       return await reads[name](...on);
@@ -314,7 +321,9 @@ async function judgedAndWritten(named, sink, given, sides) {
     const paired = firstReply.outcome === 'confirmed' && (given || made) && (await second()).outcome === 'confirmed';
     if (given && firstReply.outcome !== 'confirmed') await second();
     key = undefined;
-    if (made) owner = paired ? [`install the App ${made.slug} on ${config.repo} alone, at ${pages.install(made.slug)}; it did not check whether the App is installed`, 'the App remains on GitHub, and a later run given no App id keeps it']
+    const install = made && `install the App ${made.slug} on ${config.repo} alone, at ${pages.install(made.slug)}`;
+    const keeps = 'the App remains on GitHub, and a later run given no App id keeps it';
+    if (made) owner = paired ? [`${install}; it did not check whether the App is installed`, keeps]
       : ['the App remains on GitHub, and a later run given no App id does not keep it'];
     if (visibility === 'public') {
       const body = { name: POLICY_NAME, enforcement: 'active', conditions: { workflow_path: { include: [GATE_WORKFLOW], exclude: [] } }, rules: [{ type: 'restrict_action_events', parameters: { allowed_events: GATE_EVENTS } }] };
@@ -342,15 +351,42 @@ async function judgedAndWritten(named, sink, given, sides) {
     };
     if (!mine) await write(`the ruleset "${RULESET_NAME}" requiring ${GATE_CONTEXT} on the default branch`, () => side.createRuleset(body), 'ruleset');
     else if (!holding) await write(`${named_(mine)}, active and requiring ${GATE_CONTEXT} pinned to ${id}`, () => side.changeRuleset(mine.id, { ...body, name: mine.name }));
+    // A waiting run (`R-GATE-108`): it created the App for a user's repository, and every setting holds.
+    if (made && seen.owner === 'user' && sent.every(({ reply }) => reply.outcome === 'confirmed')) {
+      sides.say(`rigger setup-gate: ${install}; it waits for that until one hour from now`);
+      owner = [keeps];
+      installed = false;
+      installed = await installation(sides.app({ clock: sides.clock, emitter }), made, config.repo, sides.clock, notes);
+    }
   } catch (stop) {
     if (!(stop instanceof Unsure)) throw stop;
-    return said(`stopped unsure: ${stop.message}`, [`it cannot tell what state the repository${made ? ' and the App it created are' : ' is'} in`, 'the writes it sent, with the answer it observed:', ...[...requested, ...sent].map(({ what, reply }) => `  ${what}: ${observed(reply)}`), ...notes, ...lost, ...(made ? [] : owner)], 1);
+    return said(`stopped unsure: ${stop.message}`, [`it cannot tell what state the repository${made ? ' and the App it created are' : ' is'} in`, 'the writes it sent, with the answer it observed:', ...[...requested, ...sent].map(({ what, reply }) => `  ${what}: ${observed(reply)}`), ...notes, ...lost, ...sight(), ...(made ? [] : owner)], 1);
   }
   if (sent.some(({ reply }) => reply.outcome === 'refused')) return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...notes, ...lost, ...owner], 1);
   const holds = notes.length + lost.length === 0;
-  // Until a run can wait for the installation (`R-GATE-108`), a run that would wait exits non-zero.
-  const code = holds && !(made && seen.owner === 'user') ? 0 : 1;
-  return said(`${holds ? 'made' : 'wrote'} the gate's settings ${holds ? 'hold ' : ''}on ${config.repo}`, [...sent.map(({ what }) => `wrote ${what}`), ...notes, ...lost, ...owner], code);
+  return said(`${holds ? 'made' : 'wrote'} the gate's settings ${holds ? 'hold ' : ''}on ${config.repo}`, [...sent.map(({ what }) => `wrote ${what}`), ...notes, ...lost, ...sight(), ...owner], holds && installed !== false ? 0 : 1);
+}
+
+/**
+ * Waits up to an hour from now for the owner to install the App `id` on `repo`, reading through the App
+ * side ("Waiting for the installation"). It answers whether a read showed it there, and throws `Unsure`
+ * on a refused read. The hour ends once the time of day or the elapsed time shows it passed, each read
+ * afresh after every read and pause: a host asleep lengthens a pause, and the clock can be set.
+ */
+async function installation(side, { id, key }, repo, clock, notes) {
+  const [owner, name] = repo.split('/');
+  const [from, began] = [clock.now(), clock.elapsed()];
+  const left = () => HOUR - Math.max(clock.now() - from, clock.elapsed() - began);
+  for (let rest = HOUR; rest > 0; rest = left()) {
+    if (rest >= BETWEEN_READS) {
+      const answer = await side.installed({ id, key, owner, name }, clock.now() + rest);
+      notes.push(...unrecordedOf(answer, 'the read of the App\'s installation').filter((note) => !notes.includes(note)));
+      if (answer.outcome === 'refused' || left() <= 0) throw new Unsure(`the read of the App's installation on ${repo} failed: ${answer.failure?.message ?? 'it had no answer as the hour passed'}`);
+      if (answer.outcome === 'installed') return true;
+    }
+    await clock.pause(Math.max(0, Math.min(BETWEEN_READS, left())));
+  }
+  return false;
 }
 
 /** The page where an App's owner deletes it, as the App side composes it. */

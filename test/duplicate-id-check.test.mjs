@@ -192,16 +192,43 @@ test('a requirement file whose first row names another id fails, naming the file
   assert.deepEqual(read.findings.map((found) => found.path), ['docs/spec/requirements/R-CARD-2.md']);
 });
 
+/** Two requirement files, the second holding exactly the lines given where its table would be. */
+function withTableLines(lines) {
+  const root = requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')] });
+  writeFileSync(join(root, 'docs', 'spec', 'requirements', 'R-CARD-2.md'), ['ABOUTME: A requirement.', '', ...lines, ''].join('\n'));
+  return root;
+}
+
+const header = '| id | requirement | made true by | checked by | from |';
+
 test('a requirement file holding no row table fails, naming the file', () => {
-  // A header and a row with no delimiter line between them render as text, not as a table, and
-  // so do a header and a delimiter of a different width.
-  const header = '| id | requirement | made true by | checked by | from |';
-  for (const lines of [[], [header, row('R-CARD-2')], [header, '|---|---|---|---|', row('R-CARD-2')]]) {
-    const root = requirementFiles({ 'R-CARD-1.md': [row('R-CARD-1')] });
-    writeFileSync(join(root, 'docs', 'spec', 'requirements', 'R-CARD-2.md'), ['ABOUTME: A requirement.', '', ...lines, ''].join('\n'));
-    const read = check(root);
-    assert.equal(read.failing, true, `no finding for ${lines.length} table lines`);
-    assert.deepEqual(read.findings.map((found) => found.path), ['docs/spec/requirements/R-CARD-2.md']);
+  // A header and a row with no delimiter line between them render as text, not as a table, and so
+  // do a header and a delimiter of the wrong width or with a cell that is no run of dashes.
+  const refused = {
+    'no table lines': [],
+    'no delimiter': [header, row('R-CARD-2')],
+    'an invalid final cell and no closing pipe': [header, '|---|---|---|---|---x', row('R-CARD-2')],
+    'an invalid final cell followed by a pipe': [header, '|---|---|---|---|---x|', row('R-CARD-2')],
+    'an invalid interior cell': [header, '|---|---x|---|---|---|', row('R-CARD-2')],
+    'one cell fewer than the header': [header, '|---|---|---|---|', row('R-CARD-2')],
+    'one cell more than the header': [header, '|---|---|---|---|---|---|', row('R-CARD-2')],
+  };
+  for (const [name, lines] of Object.entries(refused)) {
+    const read = check(withTableLines(lines));
+    assert.equal(read.failing, true, name);
+    assert.deepEqual(read.findings, [{ path: 'docs/spec/requirements/R-CARD-2.md', problem: 'holds no row table' }], name);
+  }
+});
+
+test('a requirement file whose delimiter GitHub Flavored Markdown reads as a table is no finding', () => {
+  // The closing pipe is optional, and a colon at either end of a cell aligns its column.
+  const accepted = {
+    'as committed': '|---|---|---|---|---|',
+    'valid cells and no closing pipe': '|---|---|---|---|---',
+    'alignment colons': '|:--|---|--:|:-:|---|',
+  };
+  for (const [name, delimiter] of Object.entries(accepted)) {
+    assert.deepEqual(check(withTableLines([header, delimiter, row('R-CARD-2')])), { findings: [], failing: false }, name);
   }
 });
 

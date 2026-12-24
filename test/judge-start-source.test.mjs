@@ -43,9 +43,9 @@ async function spawnClass(t, errno, cause, row) {
   classed(outcome, cause, row);
 }
 
-/** Node's failed spawn contract: no pid, followed by an error event carrying the host errno. */
-function refusingSpawn(t, code, before = () => {}, synchronous = false) {
-  refuseSpawn(t, { code, before, synchronous });
+/** Every spawn fails with `code`, thrown or emitted as Node delivers it. */
+function refusingSpawn(t, code, before = () => {}) {
+  refuseSpawn(t, { code, before });
 }
 
 /** A dispatch's directory and scratch directory, and a sink that retains every event. */
@@ -121,15 +121,15 @@ test('ENFILE from the spawn is tagged at L0, reported by L1, classed R36, and ho
 
 // The counterexample drops the host cause before workflow can count the judge's pair.
 // proves R-FAIL-8
-test('EUNRECOGNIZED from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch', SETTLES_WITHIN, async (t) => {
-  await spawnClass(t, 'EUNRECOGNIZED', { kind: 'host-error' }, 'R37');
+test('EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch', SETTLES_WITHIN, async (t) => {
+  await spawnClass(t, 'EPERM', { kind: 'host-error' }, 'R37');
 });
 
 // The counterexample loses the cause when Node throws before returning a child process.
 // proves R-FAIL-8
 test('a synchronous spawn rejection for an unpassable character is tagged at L0 and classed R5', SETTLES_WITHIN, async (t) => {
   const { request } = layout();
-  refusingSpawn(t, 'ERR_INVALID_ARG_VALUE', () => {}, true);
+  refusingSpawn(t, 'ERR_INVALID_ARG_VALUE');
   const [outcome] = await Promise.allSettled([dispatch(request)]);
   assert.deepEqual(outcome.reason?.startCause, { kind: 'command-character' });
   assert.equal(answer({ reviewer: outcome }).next.failure.row, 'R5');
