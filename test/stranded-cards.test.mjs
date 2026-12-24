@@ -389,9 +389,6 @@ test('a clock-held run whose first poll finds no card to pull says what the boar
   }
 });
 
-/** A clock that keeps `rigger run` up and polling, with `trigger` first due a minute after it starts. */
-const dueInAMinute = (trigger) => ({ poll: 1000, triggers: { daily: { interval: 86400000, anchor: '2026-10-29T12:01Z', catchUp: 'skip', ...trigger } } });
-
 /** What a clock-held run printed of a clock's firing during its first poll: its config's trigger, the lines written, and the status they give. */
 const FIRED = [
   { before: 'nothing', printed: [], code: 0 },

@@ -33,7 +33,7 @@ const rankOf = (card, declared) => {
  * its blockers read failed, `{ card, blockersUnread }`: a card L2 answers `blocked` is passed over
  * and never pulled, so the next card in the order is (`R-SCHED-144`), a refusal or an escalation
  * carrying its blockers is in `refusals` or `pulls` as well (the architect's P3 on #1815), and an
- * ignored card whose blockers read failed is in `blocked` alone.
+ * ignored card whose blockers read failed is in `ignored` as well.
  */
 export function pullOrder({ items, columns, declared }, decide) {
   const redoColumns = [columns.coding, columns.review, columns.owner];
