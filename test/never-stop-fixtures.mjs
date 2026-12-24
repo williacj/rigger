@@ -2037,7 +2037,9 @@ if (tracePath && !globalThis.c757Observer) {
       const p = first >= 0;
       const u = p && fields.includes('u' + process.getuid());
       const n = p && fields.includes('n' + work);
-      return { type: 'string', bytes: Buffer.byteLength(stdout), pRows: rows.filter((row) => row.startsWith('p')).length, tailFields: p ? fields : null, p, u, n, cell: !p ? 'D3' : !u ? 'D4' : !n ? 'D5' : 'D0' };
+      // C615 directory cells encode the first missing field: process, owner or path.
+      const directoryCell = !p ? 3 : !u ? 4 : !n ? 5 : 0;
+      return { type: 'string', bytes: Buffer.byteLength(stdout), pRows: rows.filter((row) => row.startsWith('p')).length, tailFields: p ? fields : null, p, u, n, cell: 'D' + directoryCell };
     };
     const independently = (ordinal) => {
       if (tailPid === undefined) return mark('tail-state', { ordinal, cwd: 'unproved', why: 'no tail was recorded' });
