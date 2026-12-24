@@ -84,9 +84,9 @@ The three probes, each one change to the product's output:
 | opposite | `67b5f87d` (base) | survived | 359 | none |
 | extraRemoval | `67b5f87d` (base) | survived | 359 | none |
 | unconfirmedRemoval | `67b5f87d` (base) | survived | 359 | none |
-| opposite | `b8b5af26` | killed | 367 | the three refused-read cells; the 502 and no-answer cells; the order-rule-2 refused-then-unconfirmed test; C6b's refused read with gate absent and order rule 2's refused write then refused read |
-| extraRemoval | `b8b5af26` | killed | 367 | the three refused-read cells; C6b's refused read (both subtests); order rule 2's one credential alone, and refused write then refused read |
-| unconfirmedRemoval | `b8b5af26` | killed | 367 | C6b's request to create the App unconfirmed, a 502 and no answer |
+| opposite | `5d199f28` | killed | 367 | the three refused-read cells; the 502 and no-answer cells; the order-rule-2 refused-then-unconfirmed test; C6b's refused read with gate absent and order rule 2's refused write then refused read |
+| extraRemoval | `5d199f28` | killed | 367 | the three refused-read cells; C6b's refused read (both subtests); order rule 2's one credential alone, and refused write then refused read |
+| unconfirmedRemoval | `5d199f28` | killed | 367 | C6b's request to create the App unconfirmed, a 502 and no answer |
 
 Every named failure is the assertion "lists each write it sent with the answer the forge gave: the
 lines naming setting writes, against the writes the stand-in received". The base receipts ran from a
@@ -98,23 +98,23 @@ with subtests):
 
 | Probe | Change | At | Status | Fact changed that no requirement fixes |
 | --- | --- | --- | --- | --- |
-| envWording | the environment's line reads `the environment gate, which admins may not bypass, admitting the branches it names` | `b8b5af26` | survived | the wording after the environment's name |
-| removalWording | a removal's line ends `in gate`, not `from gate` | `b8b5af26` | survived | the preposition before the environment |
+| envWording | the environment's line reads `the environment gate, which admins may not bypass, admitting the branches it names` | `5d199f28` | survived | the wording after the environment's name |
+| removalWording | a removal's line ends `in gate`, not `from gate` | `5d199f28` | survived | the preposition before the environment |
 
 ## Test fault class
 
 The class: an oracle of setup-gate's unsure-stop list that accepts an absent, opposite or unsent
 setting write.
 
-Searches, each at `b8b5af26` unless it says otherwise:
+Searches, each at `5d199f28` unless it says otherwise:
 
 1. `git grep -nE "WRITTEN(\[| =)" -- test/` returns nothing; at `67b5f87d` it returned the
    `WRITTEN` table (1812) and its checker's three uses (1948, 1950, 1956) in
    `test/setup-gate.test.mjs`. The table is gone.
 2. `git grep -n "'lists each write it sent with the answer the forge gave'" -- test/` returns the
-   checker (2015) and four rows: `UNSURE_AFTER_ANSWER` (2127), `UNSURE_AT_WRITE` (2133), the
-   request to create the App unconfirmed (2171) and order rule 2's refused write then refused read
-   (2180). Every one reads the one-to-one checker.
+   checker (2016) and four rows: `UNSURE_AFTER_ANSWER` (2128), `UNSURE_AT_WRITE` (2134), the
+   request to create the App unconfirmed (2172) and order rule 2's refused write then refused read
+   (2181). Every one reads the one-to-one checker.
 3. `git grep -nE "assert\.(match|ok)\(text[^;]*(confirmed|refused, [0-9]|which confirms nothing|no answer before)" -- test/setup-gate.test.mjs`
    returns 11 lines, in five tests:
 
@@ -144,6 +144,7 @@ Searches, each at `b8b5af26` unless it says otherwise:
 | R-GATE-106: a creating run whose setting write after GitHub's answer stays unconfirmed… | The same list faults where a setting write stays unconfirmed, and an unconfirmed answer shown as anything but the status that confirms nothing, or no answer; the stop not naming the write left unconfirmed, or a request after it |
 | order rule 2: a creating run meeting a refused write and then a later write left unconfirmed… | The same list faults where a refused write precedes the unconfirmed one: the refused write's answer lost, or the stop naming the refused write rather than the unconfirmed one |
 
-`npm run proof:diff -- test/setup-gate.test.mjs` passes them at the base too, as it must: the card
-changes no product code, so the evidence that they discriminate is the receipts above, not a red
-base.
+`npm run proof:diff -- test/setup-gate.test.mjs` at `5d199f28` against `67b5f87d` reports each of
+the file's 367 tests, the three added ones and their subtests included, as "passes at the base:
+proves nothing new". That is expected: the card changes no product code, so a red base cannot
+exist, and the receipts above are the evidence that the tests discriminate.
