@@ -35,7 +35,7 @@ async function claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, 
   host.spawn = (command, args, options) => {
     const child = spawnChild(command, args, options);
     if (command === 'git') {
-      if (agent.refuseAfterJudgeMake && args.some(arg => arg.includes('/widgets-worktrees/judges/'))) {
+      if (agent.refuseAfterJudgeMake && args.some(arg => arg.startsWith(join(dirname(consumer), 'widgets-worktrees', 'judges', '/')))) {
         child.once('exit', () => {
           if (existsSync(stream) && lstatSync(stream).isDirectory()) return;
           rmSync(stream, { force: true });
