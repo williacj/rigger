@@ -49,3 +49,8 @@ At the change, on macOS 27.2.1 with Node v26.15.1:
 ℹ skipped 0
 ℹ todo 2
 ```
+
+## Preflight
+
+`npm run preflight -- 1872` did not get as far as its checks. At `87af17d9` it stopped, three
+times, on `body cannot be read: GraphQL: API rate limit already exceeded`. It is still owed.
