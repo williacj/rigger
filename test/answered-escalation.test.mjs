@@ -415,7 +415,7 @@ test('an answer holding a note block followed by text is given to the next maker
 });
 
 // proves R-ESCALATE-30, R-ESCALATE-31
-test('an answer given or edited aftera maker\'s composition read is not given to that maker, and the next maker is given it as its own composition read holds it', async (t) => {
+test('an answer given or edited after a maker\'s composition read is not given to that maker, and the next maker is given it as its own composition read holds it', async (t) => {
   const world = answeredWorld(t, { issue: FIRST_ANSWERED, plan: { engineer: { pr: true } }, beforeAgent: rulingAs('needs revision') });
   let claimed = false;
   let changed = false;
