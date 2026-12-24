@@ -489,16 +489,15 @@ async function claiming(verb, limit, opened, {
     handed.code = Math.max(handed.code ?? 0, code);
     write(text);
   };
-  /** Writes what the board holds where a kept-up `run`'s later idle poll finds it changed (`R-SCHED-151`). */
-  const idled = (held) => write(boardLine(held).join('\n'));
-  // What the board held at the last pull of a `once`, or of a `run` with no clock, as L3 saw it.
+  // What the board held, as L3 saw it, at the last pull of a `once` or of a `run` with no clock, or
+  // at the first poll of a kept-up `run` stopped before that poll was handed over.
   let seen;
   // The verb hands L3 the process's own environment, which L3 hands every dispatch it makes
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.
   const [settledRun] = await Promise.allSettled([(async () => {
     const drained = push === undefined ? undefined : (handOver) => push({ sink, run: opened.run, config, repository: named, directory: state, handOver });
     const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord, environment: process.env, run: opened.run, clock, drained });
-    return verb === 'run' ? l3.run({ handOver, idled, seen: (held) => { seen = held; }, stop }) : l3.pull(limit, { seen: (held) => { seen = held; } });
+    return verb === 'run' ? l3.run({ handOver, seen: (held) => { seen = held; }, stop }) : l3.pull(limit, { seen: (held) => { seen = held; } });
   })()]);
   if (handed.code === undefined) return rendered(settledRun, undefined, seen);
   // A kept-up run that ended answers only what it had not yet handed over (the architect's ruling 1175#6560236393, (b)).

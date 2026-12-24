@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { parse } from 'acorn';
 import { join } from 'node:path';
 
@@ -350,31 +350,18 @@ async function nextPoll(world) {
   await optionalUntil(() => world.settled() || (pullsOf(world) > before && world.clock.pending() > 0));
 }
 
-// proves R-SCHED-151
-test('a clock-held run says what the board holds at its first poll that finds no card to pull, nothing at a later poll that would say the same, and the new text at one that would say something different', async (t) => {
-  const items = [card(9, 'Ready', { labels: ['type:epic', 'type:change'] }), card(8, 'Backlog', { labels: ['type:epic', 'type:change'] })];
-  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: QUIET_CLOCK }, items, plan: {} });
-  seedRepositoryAt(world.statePath, {});
-  world.start(optionalRun);
-  await optionalUntil(() => world.settled() || world.written.some((text) => text.includes('no card was pullable')));
-  await optionalUntil(() => world.settled() || world.clock.pending() > 0);
-  const first = world.written.join('\n').split('\n');
-  assert.ok(first.includes('rigger run: the board holds work: 1 card is not Rigger\'s work'), first.join('\n'));
+/** An epic in Ready: a card on the board that no poll pulls or refuses. */
+const EPIC = card(9, 'Ready', { labels: ['type:epic', 'type:change'] });
 
-  const quiet = world.written.length;
-  await nextPoll(world);
-  assert.deepEqual(world.written.slice(quiet), [], 'a poll that would say the same prints nothing');
+/** A world over `items` whose clock keeps `rigger run` up, its forge holding `repository` and its agents acting as `plan` says. */
+function heldWorld(t, items, repository = {}, plan = {}) {
+  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: QUIET_CLOCK }, items, plan });
+  seedRepositoryAt(world.statePath, repository);
+  return world;
+}
 
-  const state = world.state();
-  state.model.items.find(({ number }) => number === 8).column = 'Ready';
-  writeFileSync(world.statePath, JSON.stringify(state));
-  const changed = world.written.length;
-  await nextPoll(world);
-  assert.deepEqual(world.written.slice(changed), ['rigger run: the board holds work: 2 cards are not Rigger\'s work']);
-
-  const ended = await world.stop();
-  assert.equal(ended.code, 0, ended.text);
-});
+/** How many drains `world`'s run has fired, by its trigger events. */
+const drainsOf = (world) => world.events().filter((event) => event.layer === 'L3' && event.event === 'trigger' && event.trigger === 'drain').length;
 
 /** Starts a clock-held run over `world` and waits until its first poll has settled and it waits on its clock. */
 async function firstPoll(world) {
@@ -384,49 +371,191 @@ async function firstPoll(world) {
 }
 
 // proves R-SCHED-151, R-SCHED-18
-test('a clock-held run under closed admission says its reason and what the board holds at its first poll, nothing at a poll that would say the same, and only the new board at one that would say something different', async (t) => {
-  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: QUIET_CLOCK }, items: [card(9, 'Ready', { labels: ['type:epic', 'type:change'] })], plan: {} });
-  seedRepositoryAt(world.statePath, {});
-  seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
+test('a clock-held run whose first poll finds no card to pull says what the board holds there, admission open or closed', async (t) => {
+  for (const [what, closed, opening] of [
+    ['open', false, 'rigger run: from board 3, no card was pullable'],
+    ['closed', true, 'rigger run: admission is closed by owner: owner pause; time 1760000000123'],
+  ]) {
+    await t.test(what, async (t) => {
+      const world = heldWorld(t, [EPIC]);
+      if (closed) seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
 
-  const first = await firstPoll(world);
-  assert.ok(first.includes('rigger run: admission is closed by owner: owner pause; time 1760000000123'), first.join('\n'));
-  assert.ok(first.includes('rigger run: the board holds work: 1 card is not Rigger\'s work'), first.join('\n'));
+      assert.deepEqual(await firstPoll(world), [opening, 'rigger run: the board holds work: 1 card is not Rigger\'s work']);
 
-  const quiet = world.written.length;
-  await nextPoll(world);
-  assert.deepEqual(world.written.slice(quiet), [], 'a closed poll that would say the same prints nothing');
-
-  const state = world.state();
-  state.model.items[0].column = 'Backlog';
-  writeFileSync(world.statePath, JSON.stringify(state));
-  const changed = world.written.length;
-  await nextPoll(world);
-  assert.deepEqual(world.written.slice(changed), ['rigger run: the board holds no work']);
-
-  const ended = await world.stop();
-  assert.equal(ended.code, 0, ended.text);
+      const ended = await world.stop();
+      assert.equal(ended.code, 0, ended.text);
+    });
+  }
 });
 
 // proves R-SCHED-151
-test('a clock-held run counts a card it set aside as work the board holds', async (t) => {
-  const [row] = ROWS;
-  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: QUIET_CLOCK }, items: [row.card], plan: {} });
-  seedRepositoryAt(world.statePath, {
-    rules: CI,
-    issues: [{ number: 1, title: row.card.title, body: row.card.body, labels: row.card.labels, comments: [] }],
-    pullRequests: [row.pull],
-    commentReplies: { 1: { status: '403', message: 'the forge refuses the comment' } },
+test('a clock-held run stopped during a first poll that finds no card to pull says what the board holds as it ends', async (t) => {
+  const world = heldWorld(t, [EPIC]);
+  const answer = world.store.answer;
+  world.store.answer = async (args, context) => {
+    if (pullsOf(world) > 0) world.controller.abort();
+    return answer(args, context);
+  };
+
+  const ended = await world.start(optionalRun);
+
+  assert.equal(ended.code, 0, ended.text);
+  assert.deepEqual(ended.text.split('\n'), ['rigger run: from board 3, no card was pullable', 'rigger run: the board holds work: 1 card is not Rigger\'s work']);
+  assert.deepEqual(world.written, []);
+});
+
+/** What `world`'s run writes at its next poll, as lines, once `change` has changed what its forge or its host holds. */
+async function saidAtNextPoll(world, change = () => {}) {
+  change();
+  const before = world.written.length;
+  await nextPoll(world);
+  return world.written.slice(before).flatMap((text) => text.split('\n'));
+}
+
+/** Rewrites what `world`'s fake forge holds, as `change` changes it. */
+function changeForge(world, change) {
+  const state = world.state();
+  change(state);
+  writeFileSync(world.statePath, JSON.stringify(state));
+}
+
+// proves R-SCHED-151
+test('N1: a later poll that finds nothing to pull prints nothing, the board or a refusal changed or not', async (t) => {
+  const world = heldWorld(t, [EPIC, card(8, 'Backlog', { body: 'Why this matters, and nothing more.' })]);
+  await firstPoll(world);
+
+  assert.deepEqual(await saidAtNextPoll(world), [], 'nothing changed');
+  assert.deepEqual(await saidAtNextPoll(world, () => changeForge(world, ({ model }) => model.items.push(card(7, 'Ready', { labels: EPIC.labels })))), [], 'the board changed');
+  assert.deepEqual(await saidAtNextPoll(world, () => changeForge(world, ({ model }) => { model.items.find(({ number }) => number === 8).column = 'Ready'; })), [], 'a refusal changed');
+
+  const ended = await world.stop();
+  assert.match(ended.text, /#8\b.*acceptance/, 'the last poll read #8 as refused, which the run says as it ends');
+});
+
+// proves R-SCHED-151, R-SCHED-18
+test('N2: every later poll with admission closed or unreadable prints the closer or the unreadable path, and never what the board holds', async (t) => {
+  for (const [what, name, text, line] of [
+    ['closed', 'owner-a1.json', closerText({ reason: 'owner pause' }), /^rigger run: admission is closed by owner: owner pause; time 1760000000123$/],
+    ['unreadable', 'stray.json', closerText(), /stray\.json/],
+  ]) {
+    await t.test(what, async (t) => {
+      const world = heldWorld(t, [EPIC]);
+      seed(join(world.consumer, '.rigger'), name, text);
+      await firstPoll(world);
+      for (const change of [undefined, () => changeForge(world, ({ model }) => { model.items[0].column = 'Backlog'; }), undefined]) {
+        const said = await saidAtNextPoll(world, change);
+        assert.equal(said.length, 1, said.join('\n'));
+        assert.match(said[0], line);
+      }
+      await world.stop();
+    });
+  }
+});
+
+// proves R-SCHED-151
+test('N3: every later poll whose read of the board fails, or whose trigger event the sink refuses, prints that failure and never what the board holds', async (t) => {
+  await t.test('its read of the board fails', async (t) => {
+    const world = heldWorld(t, [EPIC]);
+    const answer = world.store.answer;
+    let failing = false;
+    // `gh` answers a failed request with its status on standard error and exit 1.
+    world.store.answer = async (args, context) => (failing ? { status: 1, stdout: '', stderr: 'gh: the board is unavailable (HTTP 503)\n' } : answer(args, context));
+    await firstPoll(world);
+    failing = true;
+    for (const poll of ['the first', 'the next']) {
+      const said = await saidAtNextPoll(world);
+      assert.equal(said.length, 1, `${poll}: ${said.join('\n')}`);
+      assert.match(said[0], /the board is unavailable \(HTTP 503\)/);
+    }
+    await world.stop();
   });
+  await t.test('the sink refuses its trigger event', async (t) => {
+    const world = heldWorld(t, [EPIC]);
+    await firstPoll(world);
+    const events = join(world.consumer, '.rigger', 'events.jsonl');
+    const held = readFileSync(events);
+    // A directory where the record belongs refuses every append, whoever runs the test.
+    rmSync(events);
+    mkdirSync(events);
+    for (const poll of [1, 2]) {
+      const before = world.written.length;
+      await world.clock.advance(world.clock.now() + 1000);
+      await optionalUntil(() => world.settled() || (world.written.length > before && world.clock.pending() > 0));
+      const said = world.written.slice(before).flatMap((text) => text.split('\n'));
+      assert.equal(said.length, 1, `poll ${poll}: ${said.join('\n')}`);
+      assert.match(said[0], /refused to record the pull trigger/);
+    }
+    rmdirSync(events);
+    writeFileSync(events, held);
+    await world.stop();
+  });
+});
 
+// proves R-SCHED-151
+test('N4: the first poll to find nothing to pull after the board refused a claim move prints that no card was pullable, and not what the board holds', async (t) => {
+  const world = heldWorld(t, [card(10, 'Ready'), EPIC]);
+  const answer = world.store.answer;
+  let refusing = true;
+  world.store.answer = async (args, context) => (refusing && args.join(' ').includes('updateProjectV2ItemFieldValue') ? { status: 1, stdout: '', stderr: 'gh: the board refused the move (HTTP 403)\n' } : answer(args, context));
   const first = await firstPoll(world);
-  assert.ok(first.some((line) => line.includes('the forge refuses the comment')), `the issue comment was refused, so the card is set aside: ${first.join('\n')}`);
-  await nextPoll(world);
-  await nextPoll(world);
+  assert.ok(first.some((line) => line.includes('the board refused the move')), first.join('\n'));
+  assert.equal(drainsOf(world), 0, 'no drain has fired since the refused move');
+  refusing = false;
 
-  const boards = world.written.join('\n').split('\n').filter((line) => line.startsWith('rigger run: the board holds'));
-  assert.deepEqual(boards, ['rigger run: the board holds work'], world.written.join('\n'));
+  const said = await saidAtNextPoll(world, () => changeForge(world, ({ model }) => { model.items[0].column = 'Done'; }));
+
+  assert.deepEqual(said, ['rigger run: from board 3, no card was pullable']);
+  assert.equal(drainsOf(world), 1);
   await world.stop();
+});
+
+// proves R-SCHED-151
+test('N5: the pull fired as a card frees its slot, finding nothing to pull, prints that card\'s outcome once and never what the board holds', async (t) => {
+  const [row] = ROWS;
+  const returned = { rules: CI, issues: [{ number: 1, title: row.card.title, body: row.card.body, labels: row.card.labels, comments: [] }], pullRequests: [row.pull] };
+  const refusal = { commentReplies: { 1: { status: '403', message: 'the forge refuses the comment' } } };
+  const refused = "rigger run: card #1's return comment on its issue, for pull request #101 was refused: postIssueComment on issue #1 failed: gh: the forge refuses the comment (HTTP 403)";
+  await t.test('a first poll that sets a card aside', async (t) => {
+    const world = heldWorld(t, [row.card], { ...returned, ...refusal });
+    assert.deepEqual(await firstPoll(world), [refused]);
+    assert.equal(pullsOf(world), 2, 'the first poll, and the pull its freed slot fired');
+    assert.deepEqual(await saidAtNextPoll(world), []);
+    await world.stop();
+  });
+  await t.test('a first poll that works a card', async (t) => {
+    const world = heldWorld(t, [card(10, 'Ready')], {}, { 10: { engineer: { pr: true }, reviewer: { findings: true } } });
+    assert.deepEqual(await firstPoll(world), [
+      `rigger run: claimed #10 from board 3; its maker exited 0 and pull request #11 is open from rigger-10, so the card is in review, in its workspace, ${join(world.workspaceRoot, 'rigger-10')}`,
+      "rigger run: card #10's judge `reviewer` exited 0",
+    ]);
+    assert.equal(pullsOf(world), 2, 'the first poll, and the pull its freed slot fired');
+    assert.deepEqual(await saidAtNextPoll(world), []);
+    await world.stop();
+  });
+  await t.test('a later poll that sets a card aside', async (t) => {
+    const world = heldWorld(t, [EPIC], { ...returned, ...refusal });
+    await firstPoll(world);
+    changeForge(world, ({ model }) => model.items.push(row.card));
+    const before = world.written.length;
+    await nextPoll(world);
+    // The claiming poll's freed slot fires the third pull, and what settled is written after it.
+    await optionalUntil(() => world.settled() || (pullsOf(world) === 3 && world.written.length > before && world.clock.pending() > 0));
+    assert.deepEqual(world.written.slice(before).flatMap((text) => text.split('\n')), [refused]);
+    assert.deepEqual(await saidAtNextPoll(world), []);
+    await world.stop();
+  });
+});
+
+test('a run with no clock that sets its one card aside says the board still holds work', async (t) => {
+  const [row] = ROWS;
+  const world = strandedWorld(t, [row.card], [{ ...row, issue: [] }]);
+  changeForge(world, ({ repository }) => { repository.commentReplies = { 1: { status: '403', message: 'the forge refuses the comment' } }; });
+
+  const ran = await world.start(optionalRun);
+
+  assert.equal(ran.code, 1, ran.text);
+  assert.match(ran.text, /the forge refuses the comment/);
+  assert.deepEqual(ran.text.split('\n').filter((line) => line.startsWith('rigger run: the board holds')), ['rigger run: the board holds work'], ran.text);
 });
 
 /**

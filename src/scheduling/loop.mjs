@@ -65,9 +65,6 @@ function eventsOf(unrecorded) {
   return unrecorded.map(({ event }) => causeOf(event)).join(', ');
 }
 
-/** What a verb says of `held`, a `boardHeld` account, as one comparable value: all of it but the cards it names. */
-const boardKey = ({ worked, waits, escalated, refused }) => JSON.stringify({ worked, waits, escalated, refused });
-
 /** L2's newly selected action, omitting only identities this no-clock invocation already remembers. */
 function eligible(card, next, memory) {
   if (memory?.barred.has(card.number) && makerAction(next)) next = { action: 'ignore' };
@@ -1512,25 +1509,23 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
      * no claim, polls the board every `clock.poll` milliseconds: each poll fires the pull trigger,
      * and the next fires that long after it settles, unless it claimed a card, which ends the idle
      * period. Each settled hand-over goes to `handOver` as it settles: a report as `{ report }`, a
-     * firing's failure as `{ failure }`, and, once its pulls have settled, at each drain, where a
-     * pull failed or a card settled, or where a pull read admission closed by closers other than
-     * the last it handed over, what settled since the previous hand-over as
+     * firing's failure as `{ failure }`, and, once its pulls have settled, at each drain or where
+     * a pull failed or read admission closed, what settled since the previous hand-over as
      * `{ settled }`, `{ status, value }` or `{ status, reason }` in the shapes this run ends on
      * with no clock trigger, a closed admission's value as `pull` answers it; a failure carries as
      * `reached` every card that settled, its failed pulls' cards among them, and as `admission`
-     * the closers a pull read. Where the run holds no claim in an idle period, the hand-over also
-     * carries as `board` what the whole board held at the last read, as `boardHeld` answers it. A
-     * later poll with nothing else to hand over, a closed admission handed over already among it,
-     * calls `idled` with that account only where it differs from the last the run handed on, so the
-     * verb says what changed (`R-SCHED-151`). With no clock trigger, `seen` is called with that
-     * account once the run's pulls settle, where its last read claimed nothing. It ends only where a
+     * the closers a pull read. Where the pull the run fires as it starts claims nothing, its
+     * hand-over also carries as `board` what the whole board held, as `boardHeld` answers it
+     * (`R-SCHED-151`); no other pull's does. `seen` is called with that account where `stop` fired
+     * before that hand-over, and, with no clock trigger, once the run's pulls settle, where its
+     * last read claimed nothing. It ends only where a
      * hold's closer could not be saved, or once `stop`, an `AbortSignal`, fires: it then polls and
      * fires no more, cancels its timer, pulls at no further slot release, and ends once its claims
      * finish, on what settled since the previous hand-over, in those shapes.
      *
      * A start's kill that failed rejects the run with its failure, before `run.start`.
      */
-    run: async ({ handOver = () => {}, idled = () => {}, seen = () => {}, stop } = {}) => {
+    run: async ({ handOver = () => {}, seen = () => {}, stop } = {}) => {
       // A trigger of any shape keeps `run` up; this is the one place that decides it.
       const kept = Object.keys(config.clock?.triggers ?? {}).length > 0;
       // The run's memory of the cards it set aside, which a firing's recovery moves update too.
@@ -1749,10 +1744,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       // The pulls in flight that no slot release fired: the first, and each poll's.
       let flying = 0;
       let handed = drains;
-      // What the run last said of the board, and of a closed admission's closers, so a later poll
-      // that would say the same says nothing (`R-SCHED-151`).
-      let saidBoard;
-      let saidClosers;
+      // What the board held where the pull fired as the run starts claimed nothing, until it is
+      // handed over: what the verb says of the board at the run's first poll alone (`R-SCHED-151`).
+      let opening;
       /** A first or polled pull's end, with all it claimed: hands over, or ends the run. Answers whether `run` goes on. */
       const settled = () => {
         flying -= 1;
@@ -1760,22 +1754,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
           finish();
           return false;
         }
-        const board = idle && claims.size === 0 ? held() : undefined;
-        const boardNews = board !== undefined && boardKey(board) !== saidBoard;
-        const closers = closed === undefined ? undefined : JSON.stringify(closed.closers);
-        if (drains > handed || failures.length > 0 || notices.length > 0 || reached.length > 0 || (closers !== undefined && closers !== saidClosers)) {
+        if (drains > handed || failures.length > 0 || closed !== undefined || notices.length > 0) {
           handed = drains;
-          saidClosers = closers;
-          saidBoard = board === undefined ? undefined : boardKey(board);
-          handOver({ settled: since(), ...(board === undefined ? {} : { board }) });
-          return true;
-        }
-        // A closed admission said already is taken unsaid, and an open one is no longer said.
-        if (closers !== undefined) since();
-        else saidClosers = undefined;
-        if (boardNews) {
-          saidBoard = boardKey(board);
-          idled(board);
+          handOver({ settled: since(), ...(opening !== undefined && { board: opening }) });
+          opening = undefined;
         }
         return true;
       };
@@ -1805,7 +1787,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         stop?.addEventListener('abort', stopped, { once: true });
         if (stop?.aborted) stopped();
         await Promise.race([wakes.started, cardWork]);
-        if (!ending()) pulled().then((going) => { if (going) wakes.poll(); });
+        if (!ending()) pulled({ taken: (count) => { if (count === 0) opening = held(); } }).then((going) => { if (going) wakes.poll(); });
         await wakes.started;
         await finished;
       } finally {
@@ -1815,6 +1797,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         await clockWork;
         await stopping;
       }
+      seen(opening);
       return ended();
     },
   };
