@@ -118,8 +118,8 @@ const conversion = ({ id, slug, login, type, pem }, status = 201) => ({
  * documentation lists for that request: a code is spent or superseded once a later confirmation is
  * issued. Each App created is in `apps`. Its slug holds no account's login, so a test can look for the
  * owner apart from the App. `opener` answers the opener's call. `times` holds the time on `clock` each
- * line was said at, and `answered` each forge request the sides sent, with its standard input and the
- * exit status it was answered with.
+ * line was said at, and `answered` each forge request the sides sent, with its standard input, the
+ * exit status it was answered with, whether L0's timeout ended it, and what it printed on stderr.
  */
 function standIn({ send, statePath, clock }) {
   const stand = { log: [], said: [], times: [], answered: [], requested: [], apps: [], manifests: [], pages: [], codes: 0, pending: 0, overlaps: [], opened: [], waiting: [], actions: [], issued: [], converted: [] };
@@ -136,7 +136,7 @@ function standIn({ send, statePath, clock }) {
   };
   const logged = (command, args, options) => counted(`forge ${spelled({ args })}`, async () => {
     const answer = await send(command, args, options);
-    stand.answered.push({ args, input: options?.input, status: answer.status });
+    stand.answered.push({ args, input: options?.input, status: answer.status, timedOut: answer.timedOut, stderr: answer.stderr });
     return answer;
   });
   stand.create = () => {
@@ -1808,16 +1808,83 @@ const createdLine = (c) => c.report.split('\n').find((line) => /GitHub created a
 /** The line saying no browser opened. */
 const noBrowserLine = (c) => c.seen.said.find((line) => /could not open a browser/.test(line)) ?? '';
 
-/** How the report names each write the stand-in records, by its spelling, and the answer it shows where the forge confirmed it. */
-const WRITTEN = {
-  'PUT environments/gate': /\benvironment gate\b/,
-  'POST environments/gate/deployment-branch-policies': /\bdeployment-branch policy\b[^\n]*\bmain\b/,
-  'POST environments/gate/variables': /\bvariable GATE_APP_ID\b/,
-  'PATCH environments/gate/variables/GATE_APP_ID': /\bvariable GATE_APP_ID\b/,
-  'secret set GATE_APP_PRIVATE_KEY': /\bsecret GATE_APP_PRIVATE_KEY\b/,
-  'POST rulesets': /\bruleset\b/,
-  'POST actions/policies': /\bevent policy\b/,
-};
+/**
+ * The answer R-GATE-84 names, as R-GATE-106 sorts it, that the stand-in gave a write it recorded in
+ * `answered`: exit 0 confirms it; an HTTP status gh printed refuses it where it is a 4xx and confirms
+ * nothing otherwise; a call L0's timeout ended has no answer. Read from what the stand-in answered, in
+ * the shapes `printed`, `secretRefused` and `TIMED_OUT` above give, never from the run's output.
+ */
+function answerGiven({ status, timedOut, stderr = '' }) {
+  if (status === 0 && !timedOut) return 'confirmed';
+  if (timedOut) return 'no answer';
+  const http = /\(HTTP (\d{3})\)|HTTP (\d{3}):/.exec(stderr);
+  assert.ok(http, `the premise: the stand-in's answer names an HTTP status: ${stderr}`);
+  const code = Number(http[1] ?? http[2]);
+  return code >= 400 && code < 500 ? `refused ${code}` : `status ${code}`;
+}
+
+/** The answer a list line shows, in the form `answerGiven` gives, or undefined where the line shows none. */
+function answerShown(line) {
+  const shown = /: (?:(confirmed)|refused, (\d{3})\b.*|answered with status (\d{3}), which confirms nothing|(no answer) before the run stopped waiting)$/.exec(line);
+  if (!shown) return undefined;
+  const [, confirmed, refused, status, none] = shown;
+  return { at: shown.index, answer: confirmed ? 'confirmed' : refused ? `refused ${refused}` : status ? `status ${status}` : none };
+}
+
+/**
+ * Each setting write the stand-in received, as `setting: operation` (the setting alone for the
+ * environment, the variable and the secret), from its method, path and JSON body. A removal names the
+ * policy `before`, what `gate` held before the run, held under the id its path names.
+ */
+function settingWritten(request, before) {
+  const write = spelled(request);
+  const removed = /^DELETE environments\/gate\/deployment-branch-policies\/(\d+)$/.exec(write);
+  const changed = /^PUT (rulesets|actions\/policies)\/(\d+)$/.exec(write);
+  if (write === 'PUT environments/gate') return 'environment gate';
+  if (write === 'POST environments/gate/deployment-branch-policies') {
+    const { name, type } = JSON.parse(request.input);
+    assert.equal(type, 'branch', `the premise: an addition of a branch's policy: ${request.input}`);
+    return `deployment-branch policy for the branch ${name}: addition`;
+  }
+  if (removed) {
+    const policy = (before?.gate?.branch_policies ?? []).find(({ id }) => String(id) === removed[1]);
+    assert.ok(policy, `the premise: the removal names a policy gate held before the run: ${write}`);
+    return `deployment-branch policy for the ${policy.type} ${policy.name}: removal`;
+  }
+  if (write === 'POST environments/gate/variables' || write === 'PATCH environments/gate/variables/GATE_APP_ID') return 'variable GATE_APP_ID';
+  if (write === 'secret set GATE_APP_PRIVATE_KEY') return 'secret GATE_APP_PRIVATE_KEY';
+  if (write === 'POST rulesets') return 'ruleset: creation';
+  if (write === 'POST actions/policies') return 'event policy: creation';
+  if (changed) return `${changed[1] === 'rulesets' ? 'ruleset' : 'event policy'} ${changed[2]}: change`;
+  assert.fail(`the premise: a setting write this oracle reads: ${write}`);
+}
+
+/**
+ * The setting write a line of the run's output names, in the form `settingWritten` gives, or undefined
+ * where it names none. Each form is the whole line's: a removal named as an addition, or the other
+ * way, reads as the other operation.
+ */
+function settingNamed(what) {
+  const forms = [
+    [/^the environment gate, with can_admins_bypass false and selected branches$/, () => 'environment gate'],
+    [/^the deployment-branch policy admitting (\S+) in gate$/, ([name]) => `deployment-branch policy for the branch ${name}: addition`],
+    [/^the removal of the deployment-branch policy for the (branch|tag) (\S+) from gate$/, ([type, name]) => `deployment-branch policy for the ${type} ${name}: removal`],
+    [/^the variable GATE_APP_ID in gate, holding \S+$/, () => 'variable GATE_APP_ID'],
+    [/^the secret GATE_APP_PRIVATE_KEY in gate$/, () => 'secret GATE_APP_PRIVATE_KEY'],
+    [/^the ruleset "[^"]*" requiring rigger\/gate on the default branch$/, () => 'ruleset: creation'],
+    [/^the ruleset "[^"]*" \((\d+)\), active and requiring rigger\/gate pinned to \S+$/, ([id]) => `ruleset ${id}: change`],
+    [/^the Actions event policy "[^"]*"$/, () => 'event policy: creation'],
+    [/^the Actions event policy "[^"]*" \((\d+)\)$/, ([id]) => `event policy ${id}: change`],
+  ];
+  for (const [form, named] of forms) {
+    const match = form.exec(what);
+    if (match) return named(match.slice(1));
+  }
+  return undefined;
+}
+
+/** Whether the stand-in's record `answered` is of a setting write it left unconfirmed: answered with a status not a 2xx or 4xx, or not at all. */
+const leftUnconfirmed = (answered) => writesOf([answered]).length > 0 && /^(status|no answer)/.test(answerGiven(answered));
 
 /** What `gate` holds, as the stand-in holds it. */
 const gateOf = (c) => c.world.forge().environments.gate ?? {};
@@ -1939,22 +2006,37 @@ const FACT = {
   'says it cannot tell what state the repository and the App are in': (c) => assert.match(c.report, /cannot tell what state the repository and (any|the) App[^\n]* are in/),
   'lists the request to create the App with the answer it observed': (c) => {
     const listed = c.report.split('\n').filter((line) => /^\s+the request to create the gate App: /.test(line));
+    assert.equal(c.seen.converted.length, 1, 'the premise: the run sent one request to create the App');
     assert.equal(listed.length, c.seen.converted.length, `each request to create the App it sent, listed once\n${c.report}`);
     for (const line of listed) assert.match(line, c.observedAs ?? /: confirmed$/);
   },
+  // R-GATE-84's list, matched one to one with the stand-in's record: each setting write the forge was sent, by its setting and operation, with the answer the stand-in gave it.
   'lists each write it sent with the answer the forge gave': (c) => {
-    const sent = writesOf(c.seen.requests);
-    for (const write of sent) {
-      assert.ok(WRITTEN[write], `the premise: a write this oracle names: ${write}`);
-      const answer = c.refused?.[write] ?? /: confirmed$/;
-      assert.ok(c.report.split('\n').some((line) => /^ {2}/.test(line) && WRITTEN[write].test(line) && answer.test(line)), `${write}\n${c.report}`);
-    }
-    // And the other way: each kind of write it lists, as many times as it sent one (R-GATE-84).
-    const listed = c.report.split('\n').filter((line) => /^ {2}/.test(line));
-    for (const kind of new Set(Object.values(WRITTEN).map(({ source }) => source))) {
-      const naming = new RegExp(kind);
-      assert.equal(listed.filter((line) => naming.test(line)).length, sent.filter((write) => WRITTEN[write].source === kind).length, `${kind}: a write listed that it did not send, or sent and not listed once\n${c.report}`);
-    }
+    const answered = c.seen.answered.filter((each) => writesOf([each]).length > 0);
+    assert.deepEqual(answered.map(spelled), writesOf(c.seen.requests), 'the premise: the stand-in answered each setting write it received');
+    const sent = answered.map((each) => `${settingWritten(each, c.before)}: ${answerGiven(each)}`);
+    // Every line of the output showing an answer, and every line of the list, whatever it names, besides the request to create the App.
+    const listed = c.report.split('\n').flatMap((line) => {
+      const shown = answerShown(line);
+      if (shown === undefined && !/^ {4}\S/.test(line)) return [];
+      const what = line.slice(0, shown?.at ?? line.length).trim();
+      if (what === 'the request to create the gate App') return [];
+      return [`${settingNamed(what) ?? `a line naming no setting write this oracle reads: ${line.trim()}`}: ${shown?.answer ?? 'no answer shown'}`];
+    });
+    assert.deepEqual([...listed].sort(), [...sent].sort(), `the lines naming setting writes, against the writes the stand-in received\n${c.report}`);
+  },
+  'stops unsure, naming the unconfirmed write': (c) => {
+    const unconfirmed = c.seen.answered.filter(leftUnconfirmed);
+    assert.equal(unconfirmed.length, 1, 'the premise: the stand-in left one setting write unconfirmed');
+    const [, what = ''] = /^rigger setup-gate: stopped unsure: (.*) stayed unconfirmed$/.exec(c.report.split('\n')[0]) ?? [];
+    assert.equal(settingNamed(what), settingWritten(unconfirmed[0], c.before), c.report);
+  },
+  'sends nothing after the unconfirmed write': (c) => {
+    const forge = c.seen.log.flatMap((entry, at) => (entry.startsWith('forge ') ? [at] : []));
+    assert.equal(forge.length, c.seen.answered.length, 'the premise: each request to the forge answered in turn');
+    const unconfirmed = c.seen.answered.findIndex(leftUnconfirmed);
+    assert.ok(unconfirmed >= 0, 'the premise: the stand-in left a setting write unconfirmed');
+    assert.deepEqual(c.seen.log.slice(forge[unconfirmed] + 1).filter(REQUEST), [], 'a request followed the unconfirmed write');
   },
   'names the unrecorded event': (c) => assert.match(c.text, c.event),
   'says it could not open a browser': (c) => assert.ok(noBrowserLine(c), c.text),
@@ -2044,6 +2126,12 @@ const UNSURE_AFTER_ANSWER = [
   'lists each write it sent with the answer the forge gave', 'names the App, by its id and slug', 'names where its owner deletes the App', 'gives no installation page', 'sends nothing after the refused read', 'exits non-zero',
 ];
 
+/** A creating run that stops unsure where a setting write after GitHub's answer stays unconfirmed: R-GATE-106's row for it, through rule 2 of R-GATE-119's order. */
+const UNSURE_AT_WRITE = [
+  ...ASKED, 'stops unsure, naming the unconfirmed write', 'says it cannot tell what state the repository and the App are in', 'lists the request to create the App with the answer it observed',
+  'lists each write it sent with the answer the forge gave', 'sends nothing after the unconfirmed write', 'exits non-zero',
+];
+
 /** A run whose App GitHub created under another account. */
 const ANOTHER_ACCOUNT = ['sends nothing after GitHub\'s answer', 'names the App, by its id and slug', 'names where its owner deletes the App', 'writes no setting', 'names both accounts', ...REMAINS_UNKEPT, 'gives no installation page'];
 
@@ -2089,6 +2177,8 @@ const ROWS = {
   'order rule 4: one credential held alone, and the first credential\'s write refused': [...ASKS, ...CREDENTIAL_REFUSED],
   'order rule 4: no browser, and the App created under another account': [...NO_BROWSER, ...ANOTHER_ACCOUNT],
   'order rule 2: a refused write, then a read refused after it': [...ASKED, 'stops unsure, naming the refused read', 'lists the request to create the App with the answer it observed', 'lists each write it sent with the answer the forge gave', 'sends nothing after the refused read', 'exits non-zero'],
+  'R-GATE-106: a setting write after GitHub\'s answer unconfirmed, in a creating run': UNSURE_AT_WRITE,
+  'order rule 2: a refused write, then a later write unconfirmed, in a creating run': UNSURE_AT_WRITE,
   'states: the receiver cannot listen': ['asks nothing', 'says nothing of earlier Apps', 'writes no setting', 'sends no request to create the App', 'names why', 'exits non-zero'],
   'states: the request to create the App never sent': [...ASKED, 'creates no App', 'writes no setting', 'names why', 'exits non-zero'],
   'states: a confirmed answer not whole': [...ASKED, ...CREATED_UNTAKEN, 'names the page listing the account\'s Apps'],
@@ -2593,9 +2683,71 @@ test('order rules 2 and 4: where two rows of the App table apply, a run that sto
     let reads = 0;
     const world = gateWorld(t, { script: (request) => (is('POST environments/gate/deployment-branch-policies')(request) ? printed(403, 'Forbidden') : is(VARIABLE_READ)(request) && (reads += 1) === 2 ? printed(503, 'Service Unavailable') : undefined) });
     const done = await world.run([]);
-    holds('order rule 2: a refused write, then a read refused after it', seenOf(world, done, { refused: { 'POST environments/gate/deployment-branch-policies': /: refused, 403/ } }));
+    holds('order rule 2: a refused write, then a read refused after it', seenOf(world, done));
     assert.doesNotMatch(done.text, /do not all hold/);
   });
+});
+
+/**
+ * What `gate` holds before each creating run below, by the deployment-branch policy writes it has the
+ * run send: absent, so the run writes the environment and adds the policy for main alone; holding a
+ * policy for the branch release, so it adds main's and removes release's; and holding a policy for the
+ * tag main, a name equal to the default branch's, so it adds the branch main's and removes the tag's.
+ */
+const POLICY_WRITES = {
+  'an addition alone': { seed: {}, writes: ['PUT environments/gate', 'POST environments/gate/deployment-branch-policies'] },
+  'an addition and a removal': {
+    seed: heldGate({ branch_policies: [{ id: 7, name: 'release', type: 'branch' }], variables: {}, secrets: [] }),
+    writes: ['POST environments/gate/deployment-branch-policies', 'DELETE environments/gate/deployment-branch-policies/7'],
+  },
+  'the removal of a tag\'s policy named as the default branch': {
+    seed: heldGate({ branch_policies: [{ id: 8, name: 'main', type: 'tag' }], variables: {}, secrets: [] }),
+    writes: ['POST environments/gate/deployment-branch-policies', 'DELETE environments/gate/deployment-branch-policies/8'],
+  },
+};
+
+/** A script refusing, with a 503, the second read of GATE_APP_ID: the one after GitHub's answer names the App. */
+const refusingLaterRead = () => {
+  let reads = 0;
+  return (request) => (is(VARIABLE_READ)(request) && (reads += 1) === 2 ? printed(503, 'Service Unavailable') : undefined);
+};
+
+// proves R-GATE-84, R-GATE-91
+test('first table: a creating run the forge refuses a read after GitHub\'s answer names the App lists each setting write it sent once, with its operation and the answer it observed, and no write it did not send', async (t) => {
+  for (const [name, { seed, writes }] of Object.entries(POLICY_WRITES)) await t.test(name, async (t) => {
+    const world = gateWorld(t, { seed, script: refusingLaterRead() });
+    const before = world.forge().environments;
+    const done = await world.run([]);
+    assert.equal(world.run.stand.apps.length, 1, `the premise: the run created an App\n${done.text}`);
+    assert.deepEqual(writesOf(world.requests), writes, 'the premise: the setting writes before the refused read');
+    holds('first table: the forge refusing the later read after GitHub\'s answer names the App', seenOf(world, done, { before }));
+  });
+});
+
+// proves R-GATE-84, R-GATE-91
+test('R-GATE-106: a creating run whose setting write after GitHub\'s answer stays unconfirmed, by a status that confirms nothing or no answer, lists each setting write it sent once, with its operation and the answer it observed', async (t) => {
+  const { seed, writes } = POLICY_WRITES['an addition and a removal'];
+  for (const [name, answer] of [['a 502', printed(502, 'Bad Gateway')], ['no answer', TIMED_OUT]]) await t.test(name, async (t) => {
+    const world = gateWorld(t, { seed, script: answering(is('DELETE environments/gate/deployment-branch-policies/7'), answer) });
+    const before = world.forge().environments;
+    const done = await world.run([]);
+    assert.equal(world.run.stand.apps.length, 1, `the premise: the run created an App\n${done.text}`);
+    assert.deepEqual(writesOf(world.requests), writes, 'the premise: the removal the last setting write sent');
+    holds('R-GATE-106: a setting write after GitHub\'s answer unconfirmed, in a creating run', seenOf(world, done, { before }));
+  });
+});
+
+// proves R-GATE-84, R-GATE-91
+test('order rule 2: a creating run meeting a refused write and then a later write left unconfirmed lists each setting write it sent once, with its operation and the answer it observed', async (t) => {
+  const world = gateWorld(t, {
+    seed: POLICY_WRITES['the removal of a tag\'s policy named as the default branch'].seed,
+    script: (request) => (is('POST environments/gate/deployment-branch-policies')(request) ? printed(403, 'Forbidden') : is('POST environments/gate/variables')(request) ? TIMED_OUT : undefined),
+  });
+  const before = world.forge().environments;
+  const done = await world.run([]);
+  assert.equal(world.run.stand.apps.length, 1, `the premise: the run created an App\n${done.text}`);
+  assert.deepEqual(writesOf(world.requests), [...POLICY_WRITES['the removal of a tag\'s policy named as the default branch'].writes, 'POST environments/gate/variables'], 'the premise: the refused addition, then the writes after it');
+  holds('order rule 2: a refused write, then a later write unconfirmed, in a creating run', seenOf(world, done, { before }));
 });
 
 // proves R-GATE-40, R-GATE-41, R-GATE-42
