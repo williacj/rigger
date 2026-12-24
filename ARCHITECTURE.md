@@ -2316,9 +2316,9 @@ In this repository the owner also provisions three pieces that are no part of th
 
 ### Creating the gate App
 
-`rigger setup-gate`, given no App id, creates the gate App where `R-GATE-119` has it, and waits for the
+`rigger setup-gate`, given no App id, creates the gate App where `R-GATE-127` has it, and waits for the
 owner to install it where `R-GATE-108` has it. This section places that path. What a run does in each
-state is in `### R-GATE-119 — Creating the gate App`.
+state is in `### R-GATE-127 — Creating the gate App`.
 
 Four modules carry it, besides those "What the owner provisions" names:
 
@@ -2349,7 +2349,7 @@ question (`R-GATE-80`).
 | The rest of what `gate` holds: the environment and its deployment-branch policy | the read side | `R-GATE-79` |
 | What earlier runs kept of what they wrote | L5's reader | `R-GATE-71` |
 
-The run judges conflicts then with no App id, as `### R-GATE-119 — Creating the gate App` reads a
+The run judges conflicts then with no App id, as `### R-GATE-127 — Creating the gate App` reads a
 pinned rule in a run that creates the App. A run that keeps an App (`R-GATE-60`) goes on as one
 given that App id, without writing the secret, and uses none of what follows. A run that asks makes
 no read of the forge between asking the owner and sending the request that creates the App.
@@ -2493,7 +2493,7 @@ Its premise is that GitHub's REST documentation says GitHub ends a request it ha
 GitHub sends, in `src/substrate/forge/app.mjs`. Where the refused answer is whole and its `message` equals
 one entry exactly, the App side hands on its own copy of that entry, beside the status. For any other
 answer it hands on the status alone, and says it withholds GitHub's reason, because the reason could carry
-part of a secret `R-GATE-44` names. It never hands on GitHub's own text. This follows `R-GATE-119`'s
+part of a secret `R-GATE-44` names. It never hands on GitHub's own text. This follows `R-GATE-127`'s
 refusal row.
 
 The list's contents are a judgment. It holds `Not Found` alone. Its premise: that is the one reason
@@ -2532,6 +2532,13 @@ Of the two credentials, it writes the key first where `gate` already holds `GATE
 the App's id first where it does not. It sends the second only once the forge confirms the first. So no
 old credential stands beside a new one for another App (`R-GATE-53`).
 
+It writes the ruleset last. A waiting run writes it only once a read shows the App installed. In #1949's
+first session, GitHub refused, with 422, a ruleset pinned to an App created seconds before and not yet
+installed. It accepted one from a later run, once the owner had installed the App. Which of the two
+differences decided it is unmeasured, and this order is expected to hold under either. A run that does
+not wait sends the write without knowing whether the App is installed. The verb sends the write once in
+a run. Where GitHub answers 422, the owner's next run is the retry (`R-GATE-128`).
+
 **Waiting for the installation.** Only a waiting run reads the installation (`R-GATE-117`), through the
 App side. The verb names the page (`R-GATE-113`), times the hour, and sends its first read as the wait
 begins. GitHub's answer sorts so:
@@ -2548,7 +2555,13 @@ An answer that is not whole never shows the App installed.
 
 A refused read stops the run unsure (`R-GATE-87`). Each read has its deadline, by "Each call's deadline".
 So a read unanswered at 60 seconds is refused, though the hour has not passed. A read still outstanding
-as the hour passes is refused, whatever its command returns afterwards (`R-GATE-119`).
+as the hour passes is refused, whatever its command returns afterwards (`R-GATE-127`).
+
+Until the run writes the ruleset, no rule pinned to the new App requires "rigger/gate". A wait that ends
+without the installation leaves the repository so. Where the hour passes or a read is refused, the run
+says it wrote no ruleset and exits non-zero. Where a fault or a signal ends the run, it prints nothing
+further. In each case, a later run in the same checkout, given no App id, keeps the App and sends the
+write of the ruleset.
 
 The verb times this hour on two clocks, and it passes when either shows an hour since the wait
 began: the time of day, and the host's elapsed time, which setting the clock does not move. So a
@@ -2612,7 +2625,7 @@ listing the account's Apps from the repository's owner: the login the config nam
 |---|---|---|
 | Installing the App (`R-GATE-85`, `R-GATE-113`) | `https://github.com/apps/<slug>/installations/new`, measured by both spikes | The same form, unmeasured |
 | Deleting it (`R-GATE-46`) | `https://github.com/settings/apps/<slug>/advanced`, measured by both spikes | `https://github.com/organizations/<organization>/settings/apps/<slug>/advanced`, unmeasured |
-| Listing the account's Apps (`R-GATE-102`, for a user alone; the unconfirmed request in `### R-GATE-119 — Creating the gate App`, for either) | `https://github.com/settings/apps`. The first spike's owner opened it once the Apps were gone. That it lists an App that exists is unmeasured | `https://github.com/organizations/<organization>/settings/apps`, unmeasured |
+| Listing the account's Apps (`R-GATE-102`, for a user alone; the unconfirmed request in `### R-GATE-127 — Creating the gate App`, for either) | `https://github.com/settings/apps`. The first spike's owner opened it once the Apps were gone. That it lists an App that exists is unmeasured | `https://github.com/organizations/<organization>/settings/apps`, unmeasured |
 
 **What would reverse each choice:**
 
@@ -2627,6 +2640,7 @@ listing the account's Apps from the repository's owner: the login the config nam
 | A token signed for each read | GitHub limiting how many tokens an App signs |
 | 10 seconds after an answer before the next read, and none started in the last 10 | GitHub refusing a waiting run's reads for their rate, or runs stopping unsure on a read in flight at the hour |
 | The wait's hour on the time of day and on elapsed time, whichever passes first | One clock that counts a host's sleep on every supported host, and that setting the clock does not move |
+| The ruleset written once, after the wait | GitHub refusing the write from a run that has just seen the App installed, which would call for a bounded retry |
 | 60 seconds for the request that creates the App | A creation GitHub answers later than that |
 
 ### Promotion on a release
