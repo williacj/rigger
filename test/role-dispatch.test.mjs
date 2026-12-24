@@ -1111,7 +1111,7 @@ test('given a worktree of another repository, which the repository\'s git does n
 async function assertInsideRefused(placed, base, tree) {
   const before = contents(tree);
   const failure = await assertScratchRefused(placed, base, join(base, 'engineer'), 'SCRATCH_REFUSED');
-  assert.ok(failure.message.includes(tree), `the failure does not name the worktree ${tree}: ${failure.message}`);
+  assert.ok(namesPath(failure.message, tree),`the failure does not name the worktree ${tree}: ${failure.message}`);
   assert.deepEqual(contents(tree), before, `${tree}: something changed`);
   assert.equal(existsSync(join(base, 'engineer')), false, 'L1 made the scratch directory inside the worktree');
 }
