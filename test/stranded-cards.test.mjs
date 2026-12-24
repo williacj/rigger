@@ -510,14 +510,16 @@ test('a clock-held run says for its first poll what the board held as that poll 
           return asRead;
         };
         const said = () => world.written.flatMap((text) => text.split('\n')).filter((line) => line.includes('the board holds'));
+        const opening = closed ? PAUSED : OPENED;
+        const poll = () => world.written.find((text) => text.startsWith(opening));
 
         try {
           world.start(optionalRun);
-          await optionalUntil(() => world.settled() || said().length > 0);
+          await optionalUntil(() => world.settled() || poll() !== undefined);
 
           assert.ok(read, 'the first poll read the board');
           assert.equal(movesOf(world), moves, 'the board had taken this many moves as the line was written');
-          assert.deepEqual(world.written.at(-1).split('\n'), [closed ? PAUSED : OPENED, `${FIRST_POLL} ${held}`]);
+          assert.deepEqual(poll()?.split('\n'), [opening, `${FIRST_POLL} ${held}`]);
         } finally {
           release();
         }
@@ -716,7 +718,8 @@ test('N5: the pull fired as a card frees its slot, finding nothing to pull, prin
 /**
  * What `rigger run` with no clock says where card #3's merge waits on Rigger's own gate check until
  * the pull card #4's freed slot fires has read the board, and the forge then takes the merge,
- * answering the move to Done after it as `reply` gives it, given `ask`, its own answer.
+ * answering the move to Done after it as `reply` gives it, given `ask`, its own answer. Answers the
+ * world and the run.
  */
 async function mergesAfterLastRead(t, reply) {
   const world = strandedWorld(t, [card(3, 'Review'), card(4, 'Review')]);
@@ -741,7 +744,7 @@ async function mergesAfterLastRead(t, reply) {
   const ran = await world.start((options) => optionalRun({ ...options, clock: { ...options.clock, pause } }));
   assert.equal(pullsOf(world), 2, 'no pull followed the merge');
   assert.equal(movesOf(world), 2, 'the board took both moves to Done');
-  return ran;
+  return { world, ran };
 }
 
 /** Answers a request as a forge that is unavailable does, where `failing` says so of its arguments. */
@@ -764,8 +767,9 @@ const duringFirstRead = (world, act) => {
 };
 
 test('a run with no clock says nothing of what the board holds, however it ends', async (t) => {
-  const quiet = (ran, says, code) => {
+  const quiet = ({ world, ran }, says, code) => {
     assert.match(ran.text, says);
+    assert.deepEqual(world.written, [], 'the run says what it says once, as it ends');
     assert.doesNotMatch(ran.text, /the board holds/);
     assert.equal(ran.code, code, ran.text);
   };
@@ -797,7 +801,7 @@ test('a run with no clock says nothing of what the board holds, however it ends'
       seedRepositoryAt(world.statePath, repository);
       arrange(world);
       const ran = await world.start(optionalRun);
-      quiet(ran, says, code);
+      quiet({ world, ran }, says, code);
       assert.equal(pullsOf(world), pulls);
     });
   }
