@@ -398,8 +398,22 @@ test('every maker dispatched after the answers, fresh, continuing, after provisi
   });
 });
 
+// proves R-ESCALATE-30
+test('an answer holding a note block followed by text is given to the next maker whole, as part of the owner\'s answer', async (t) => {
+  const answer = [
+    '```rigger-escalation', 'category: ambiguous', 'item: 1', 'reason: Which colour should the widget turn?', `dispatch: ${dispatchId(1)}`, '```',
+    '', 'Blue, as the brand guide says.',
+  ].join('\n');
+  const world = answeredWorld(t, { issue: issueOf(10, [{ ...ANSWERED, answer: [by('williacj', answer)] }]) });
+
+  await world.start();
+
+  assert.equal(world.makers().length, 1);
+  assert.ok(instructionOf(world).includes(`The owner's answer, comment 1:\n${answer}\n`), `the maker is given the comment as the answer: ${instructionOf(world)}`);
+});
+
 // proves R-ESCALATE-30, R-ESCALATE-31
-test('an answer given or edited after a maker\'s composition read is not given to that maker, and the next maker is given it as its own composition read holds it', async (t) => {
+test('an answer given or edited aftera maker\'s composition read is not given to that maker, and the next maker is given it as its own composition read holds it', async (t) => {
   const world = answeredWorld(t, { issue: FIRST_ANSWERED, plan: { engineer: { pr: true } }, beforeAgent: rulingAs('needs revision') });
   let claimed = false;
   let changed = false;
