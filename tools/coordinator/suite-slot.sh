@@ -1,15 +1,22 @@
 #!/bin/bash
-# ABOUTME: Runs a command in the one host-wide test slot, once one-minute load is <= 24 (O46).
+# ABOUTME: Runs a command in one of the host's test slots, once the one-minute load allows it (O46).
 # Usage: suite-slot.sh [--limit <seconds>] <label> -- <command> [args...].
 # The command has 3600 seconds by default. Accept 1 through 18000 without leading zeros.
-# Lock, log and the first-come-first-served queue of waiters live in $SUITE_SLOT_DIR,
+# Locks, log and the one first-come-first-served queue of waiters live in $SUITE_SLOT_DIR,
 # by default $RIGGER_WORKTREE_ROOT/suite-slot.
 # RIGGER_WORKTREE_ROOT defaults to $HOME/GitHub/rigger-worktrees.
-# suite-slot.sh --status prints one line, holder=<0|1> waiters=<n> load=<x>: whether a live
-# process holds the slot, how many live waiters are queued, and the one-minute load. It creates,
-# removes and changes nothing, and exits 0, or 75 if the load is unreadable.
+# The file slots in that directory holds the host's number of slots, 1 or 2. With no such file it
+# is 1. Any other content, or a file that cannot be read, exits 71 for a run and for --status. A
+# call reads the file once, when it starts. docs/host-bootstrap.md says how to set it.
+# A command starts at a one-minute load of 24 or less with one slot, and of 48 or less with two.
+# SUITE_SLOT_MAX_LOAD overrides either limit.
+# suite-slot.sh --status prints one line. With one slot it is holder=<0|1> waiters=<n> load=<x>:
+# whether a live process holds the first slot, how many live waiters are queued, and the
+# one-minute load. With two it is holder=<0|1|2> waiters=<n> load=<x> slots=2, where holder is how
+# many slots a live process holds. It creates, removes and changes nothing, and exits 0, 71 as
+# above, or 75 if the load is unreadable.
 # Exits 124 at the time limit, otherwise with the command's status (128+N for signal N).
-# Other exits: 2 usage; 71 cannot record or take the
+# Other exits: 2 usage; 71 cannot read the number of slots, or record or take a
 # lock; 75 load average unreadable after retries; 128+N if the wrapper itself gets signal N.
 
 usage() { printf 'usage: suite-slot.sh [--limit <seconds>] <label> -- <command> [args...]\n       suite-slot.sh --status\n' >&2; exit 2; }
@@ -27,9 +34,20 @@ else
 fi
 
 DIR=${SUITE_SLOT_DIR:-${RIGGER_WORKTREE_ROOT:-$HOME/GitHub/rigger-worktrees}/suite-slot}
-LOCK=$DIR/lock; LOG=$DIR/suite-slot.log; CAND=$DIR/.cand.$$; RECLAIM=$DIR/reclaim.d
+LOG=$DIR/suite-slot.log; CAND=$DIR/.cand.$$; RECLAIM=$DIR/reclaim.d
 QUEUE=$DIR/queue
-MAX=${SUITE_SLOT_MAX_LOAD:-24}; POLL=${SUITE_SLOT_POLL:-5}; TRIES=3
+# count_slots: print the declared number of slots. The file is looked for again after a failed
+# read, because one removed in between declares nothing.
+count_slots() {
+  local n=1
+  if declared; then n=$(cat "$DIR/slots" 2>/dev/null) || { declared || n=1; }; fi
+  case $n in 1|2) echo "$n" ;; *) echo "suite-slot: $DIR/slots must be a readable file holding 1 or 2" >&2; return 1 ;; esac
+}
+declared() { [ -e "$DIR/slots" ] || [ -L "$DIR/slots" ]; }
+SLOTS=$(count_slots) || exit 71
+# LOCK is the slot this call is trying, and once a try succeeds the slot it holds.
+LOCK=$DIR/lock; BOTH=("$LOCK" "$DIR/lock2"); LOCKS=("${BOTH[@]:0:SLOTS}")
+MAX=${SUITE_SLOT_MAX_LOAD:-$((24 * SLOTS))}; POLL=${SUITE_SLOT_POLL:-5}; TRIES=3
 
 iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 lstart() { local s; s=$(ps -o lstart= -p "$1" 2>/dev/null) || return 1; echo $s; }
@@ -85,11 +103,14 @@ tickets() { ls "$QUEUE" 2>/dev/null | sort -n; }
 # status: the --status line. It only reads; a missing slot or queue counts as empty.
 status() {
   local holder=0 waiters=0 rec t l
-  rec=$(cat "$LOCK" 2>/dev/null) && ! dead "$rec" && holder=1
+  for t in "${LOCKS[@]}"; do
+    rec=$(cat "$t" 2>/dev/null) && ! dead "$rec" && holder=$((holder + 1))
+  done
   for t in $(tickets); do
     rec=$(cat "$QUEUE/$t" 2>/dev/null) && ! dead "$rec" && waiters=$((waiters + 1))
   done
   l=$(load); [ -n "$l" ] || { echo "suite-slot: cannot read the load average" >&2; exit 75; }
+  [ "$SLOTS" = 1 ] || l="$l slots=$SLOTS"
   printf 'holder=%s waiters=%s load=%s\n' "$holder" "$waiters" "$l"
 }
 [ -n "$STATUS" ] && { status; exit 0; }
@@ -109,10 +130,16 @@ enqueue() {
   log queue "ticket=$n ahead=$(tickets | awk -v n="$n" '$1 < n { k++ } END { print k + 0 }')"
 }
 
-CMD="$*"; CMD=${CMD//$'\n'/ }; HELD=$(cat "$LOCK" 2>/dev/null)
-if [ -n "$SUITE_SLOT_HELD" ] && [ "$(field token "$HELD")" = "$SUITE_SLOT_HELD" ] && ! dead "$HELD"; then
-  log nested "holder=$(field label "$HELD")"
-  exec "$@"
+CMD="$*"; CMD=${CMD//$'\n'/ }
+# The command holding either slot may call this script again, even once the host declares one slot.
+if [ -n "$SUITE_SLOT_HELD" ]; then
+  for HELD in "${BOTH[@]}"; do
+    HELD=$(cat "$HELD" 2>/dev/null)
+    if [ "$(field token "$HELD")" = "$SUITE_SLOT_HELD" ] && ! dead "$HELD"; then
+      log nested "holder=$(field label "$HELD")"
+      exec "$@"
+    fi
+  done
 fi
 
 # If the launcher left a live group, the wrapper owns the remaining work.
@@ -199,10 +226,22 @@ REC=$(printf 'token=%s\npid=%s\nlstart=%s\nstart=%s\nlabel=%s\nsince=%s' "$TOKEN
 # A SIGKILLed wrapper with our pid can leave .cand linked as a ticket or the lock. Unlink the name
 # first so our record goes into a fresh inode and never rewrites that orphan's.
 rm -f "$CAND"; printf '%s\n' "$REC" > "$CAND" || exit 71
-enqueue; SHOWN=; MISSES=0
-# Only the head ticket may take the lock. A waiter ahead is skipped only on positive evidence
+enqueue; SHOWN=$'\n'; MISSES=0
+# take: lock the first free slot. LOCK is set before each try, so a signal landing right after a
+# lock was linked releases that one.
+take() {
+  for LOCK in "${LOCKS[@]}"; do ln "$CAND" "$LOCK" 2>/dev/null && return; done
+  return 1
+}
+# unshown <queued|held> <record>: true the first time it is asked about that call in that place. The
+# token and pid name the call, because its record grows while it runs.
+unshown() {
+  local key; key="$1 $(field token "$2") $(field pid "$2")"
+  [[ "$SHOWN" != *$'\n'"$key"$'\n'* ]] && SHOWN=$SHOWN$key$'\n'
+}
+# Only the head ticket may take a lock. A waiter ahead is skipped only on positive evidence
 # of its death, by the same test as a holder, so a SIGKILLed waiter never blocks the queue.
-until [ "$(tickets | head -1)" = "${TICKET##*/}" ] && ln "$CAND" "$LOCK" 2>/dev/null; do
+until [ "$(tickets | head -1)" = "${TICKET##*/}" ] && take; do
   [ -e "$TICKET" ] || { enqueue; continue; }
   HEAD=$(tickets | head -1)
   if [ "$HEAD" != "${TICKET##*/}" ]; then
@@ -211,33 +250,31 @@ until [ "$(tickets | head -1)" = "${TICKET##*/}" ] && ln "$CAND" "$LOCK" 2>/dev/
         log skip "stale_pid=$(field pid "$AHEAD") stale_label=$(field label "$AHEAD") ticket=$HEAD"
       continue
     fi
-    if [ -n "$AHEAD" ] && [ "$SHOWN" != "$AHEAD" ]; then
-      SHOWN=$AHEAD
+    if [ -n "$AHEAD" ] && unshown queued "$AHEAD"; then
       notice "$LABEL waiting; queued behind $(field label "$AHEAD") (pid $(field pid "$AHEAD")) since $(field since "$AHEAD")"
     fi
     nap; continue
   fi
-  if ! HELD=$(cat "$LOCK" 2>/dev/null); then
+  MISSED=
+  for LOCK in "${LOCKS[@]}"; do
     # ln failed with no readable lock: released just now, or something is broken. Don't spin.
-    MISSES=$((MISSES + 1))
-    [ "$MISSES" -ge 20 ] && { echo "suite-slot: cannot create or read $LOCK" >&2; log abort "error=no-lock"; exit 71; }
-    nap; continue
-  fi
-  MISSES=0
-  if dead "$HELD"; then
-    if mkdir "$RECLAIM" 2>/dev/null; then
-      RECLAIMING=1
-      [ "$(cat "$LOCK" 2>/dev/null)" = "$HELD" ] && rm -f "$LOCK" &&
-        log reclaim "stale_pid=$(field pid "$HELD") stale_label=$(field label "$HELD")"
-      rmdir "$RECLAIM"; RECLAIMING=
-      continue
+    HELD=$(cat "$LOCK" 2>/dev/null) || { MISSED=$LOCK; continue; }
+    if dead "$HELD"; then
+      if mkdir "$RECLAIM" 2>/dev/null; then
+        RECLAIMING=1
+        [ "$(cat "$LOCK" 2>/dev/null)" = "$HELD" ] && rm -f "$LOCK" &&
+          log reclaim "stale_pid=$(field pid "$HELD") stale_label=$(field label "$HELD")"
+        rmdir "$RECLAIM"; RECLAIMING=
+        continue 2
+      fi
+      # A reclaimer killed mid-reclaim leaves its directory behind; clear it after a minute.
+      [ $(( $(date +%s) - $(stat -f %m "$RECLAIM" 2>/dev/null || date +%s) )) -gt 60 ] && rmdir "$RECLAIM" 2>/dev/null
+    elif unshown held "$HELD"; then
+      notice "$LABEL waiting; slot held by $(field label "$HELD") (pid $(field pid "$HELD")) since $(field since "$HELD")"
     fi
-    # A reclaimer killed mid-reclaim leaves its directory behind; clear it after a minute.
-    [ $(( $(date +%s) - $(stat -f %m "$RECLAIM" 2>/dev/null || date +%s) )) -gt 60 ] && rmdir "$RECLAIM" 2>/dev/null
-  elif [ "$SHOWN" != "$HELD" ]; then
-    SHOWN=$HELD
-    notice "$LABEL waiting; slot held by $(field label "$HELD") (pid $(field pid "$HELD")) since $(field since "$HELD")"
-  fi
+  done
+  if [ -z "$MISSED" ]; then MISSES=0; else MISSES=$((MISSES + 1)); fi
+  [ "$MISSES" -ge 20 ] && { echo "suite-slot: cannot create or read $MISSED" >&2; log abort "error=no-lock"; exit 71; }
   nap
 done
 rm -f "$CAND" "$TICKET"; TICKET=

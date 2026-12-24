@@ -2,7 +2,9 @@
 # ABOUTME: Chooses a second host or runs a fixed action there over ssh. RIGGER_SECOND_HOST lists
 # hosts separated by spaces.
 #   mini.sh pick              print the least busy host as listed, on one line
-# Pick compares suite-slot holders plus waiters, then one-minute load, then list order. It takes
+# Pick ranks hosts by the jobs that must finish before a new one could start, which is suite-slot
+# holders plus waiters, less the host's slots, plus 1, and never below 0. The fewest wins, then the
+# fewest holders plus waiters, then the lowest one-minute load, then list order. It takes
 # no arguments and reserves nothing. Pass its answer as --host <host> before any action below.
 # These actions require --host when more than one host is listed.
 #   mini.sh worktree <card>   fetch origin; a worktree detached at origin/main; npm ci in it
@@ -40,11 +42,13 @@ if [ "${1-}" = pick ]; then
   [ $# = 1 ] || refuse "argument $2" "pick takes no arguments"
   for host in "${HOSTS[@]}"; do
     # Check the whole byte stream before Bash can discard NULs or trailing newlines.
-    # A failed ssh still disqualifies a host that printed a complete status.
+    # A failed ssh still disqualifies a host that printed a complete status. A line that gives no
+    # count is a one-slot host's, which never has two holders.
     answer=$(
       set -o pipefail
       ssh "$host" '"$SHELL"' -l -c "'cd && exec GitHub/rigger/tools/coordinator/suite-slot.sh --status'" </dev/null 2>/dev/null |
-        perl -C0 -0777 -ne 'print "$1 $2 $3" if /\Aholder=([01]) waiters=([0-9]+) load=([0-9]+(?:\.[0-9]+)?)\n\z/'
+        perl -C0 -0777 -ne 'print "$1 $2 $3 ", $4 ? 2 : 1
+          if /\Aholder=([012]) waiters=([0-9]+) load=([0-9]+(?:\.[0-9]+)?)( slots=2)?\n\z/ && ($4 || $1 < 2)'
     )
     status=$?
     case $status in
@@ -60,8 +64,10 @@ if [ "${1-}" = pick ]; then
     esac
     printf 'mini.sh: skipping %s: %s\n' "$host" "$reason" >&2
   done | LC_ALL=C awk '
-    { busy = $2 + $3 }
-    NR == 1 || busy < least || (busy == least && $4 < load) { best = $1; least = busy; load = $4 }
+    { busy = $2 + $3; ahead = busy - $5 + 1; if (ahead < 0) ahead = 0 }
+    NR == 1 || ahead < first || (ahead == first && (busy < least || (busy == least && $4 < load))) {
+      best = $1; first = ahead; least = busy; load = $4
+    }
     END { if (!NR) exit 3; print best }
   '
   exit $?
