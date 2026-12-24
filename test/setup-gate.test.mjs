@@ -1927,8 +1927,9 @@ function answerShown(line) {
 
 /**
  * Each setting write the stand-in received, as `setting: operation` (the setting alone for the
- * environment, the variable and the secret), from its method, path and JSON body. A removal names the
- * policy `before`, what `gate` held before the run, held under the id its path names.
+ * environment, the variable and the secret), from its method, path and JSON body, the variable named
+ * by the body's `name`. A removal names the policy `before`, what `gate` held before the run, held
+ * under the id its path names.
  */
 function settingWritten(request, before) {
   const write = spelled(request);
@@ -1945,7 +1946,11 @@ function settingWritten(request, before) {
     assert.ok(policy, `the premise: the removal names a policy gate held before the run: ${write}`);
     return `deployment-branch policy for the ${policy.type} ${policy.name}: removal`;
   }
-  if (write === 'POST environments/gate/variables' || write === 'PATCH environments/gate/variables/GATE_APP_ID') return `variable GATE_APP_ID holding ${JSON.parse(request.input).value}`;
+  if (write === 'POST environments/gate/variables' || write === 'PATCH environments/gate/variables/GATE_APP_ID') {
+    // The variable named by the body's `name`, as the forge reads it, and not by the path or this oracle.
+    const { name, value } = JSON.parse(request.input);
+    return `variable ${name} holding ${value}`;
+  }
   if (write === 'secret set GATE_APP_PRIVATE_KEY') return 'secret GATE_APP_PRIVATE_KEY';
   if (write === 'POST rulesets') return 'ruleset: creation';
   if (write === 'POST actions/policies') return 'event policy: creation';
@@ -1966,7 +1971,7 @@ function settingNamed(what) {
     [/^the environment gate(?:, [^:]+)?$/, () => 'environment gate'],
     [/^the deployment-branch policy admitting (\S+) in gate$/, ([name]) => `deployment-branch policy for the branch ${name}: addition`],
     [/^the removal of the deployment-branch policy for the (branch|tag) (\S+) (?:from|in) gate$/, ([type, name]) => `deployment-branch policy for the ${type} ${name}: removal`],
-    [/^the variable GATE_APP_ID in gate, holding (\d+)$/, ([value]) => `variable GATE_APP_ID holding ${value}`],
+    [/^the variable (GATE_APP_ID) in gate, holding (\d+)$/, ([name, value]) => `variable ${name} holding ${value}`],
     [/^the secret GATE_APP_PRIVATE_KEY in gate$/, () => 'secret GATE_APP_PRIVATE_KEY'],
     [new RegExp(`^the ruleset "${RULESET_NAME}" requiring rigger/gate on the default branch$`), () => 'ruleset: creation'],
     [/^the ruleset "[^"]*" \((\d+)\), active and requiring rigger\/gate pinned to \d+$/, ([id]) => `ruleset ${id}: change`],
