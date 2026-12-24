@@ -383,14 +383,15 @@ test('init plans no config pin, whatever the values a run learns', () => {
 });
 
 /**
- * The calls written `consumerConfig(…)` that need no emitter, by module and the function declaration
- * holding each, as card #1928's table "A later caller" allows them: two read a directory Rigger made
- * to hold one config and no pin, and the third's parent thread runs Git through L0 with the emitter.
+ * The three calls written `consumerConfig(…)` that need no emitter, each by its module, the function
+ * declaration holding it and its own text, as card #1928's table "A later caller" allows them: two
+ * read a directory Rigger made to hold one config and no pin, and the third's parent thread runs Git
+ * through L0 with the emitter.
  */
 const ALLOWED = [
-  { file: 'src/cli/doctor.mjs', within: 'pinnedConfig' },
-  { file: 'scripts/gate-check.mjs', within: 'defaultConfig' },
-  { file: 'src/config/live.mjs', within: 'judged' },
+  { file: 'src/cli/doctor.mjs', within: 'pinnedConfig', text: 'consumerConfig(directory)' },
+  { file: 'scripts/gate-check.mjs', within: 'defaultConfig', text: 'consumerConfig(directory)' },
+  { file: 'src/config/live.mjs', within: 'judged', text: 'consumerConfig(target, { ask: askParent, judge: false })' },
 ];
 
 /**
@@ -414,26 +415,58 @@ function configReads(source) {
   return reads;
 }
 
+/** `text` less its white space, so a call laid out over other lines is the same call. */
+const unspaced = (text) => text.replace(/\s+/g, '');
+
+/**
+ * Each call in `modules`, pairs of a file and its source, that forgets the emitter and is none of the
+ * three `ALLOWED`, as `file: call`. An allowance admits its own call, as written, once: any other call
+ * in its function is refused, and so is the same call a second time.
+ */
+function refusedReads(modules) {
+  const allowances = [...ALLOWED];
+  return modules.flatMap(([file, source]) => configReads(source).filter(({ forgets }) => forgets).filter(({ text, within }) => {
+    const at = allowances.findIndex((each) => each.file === file && each.within === within && unspaced(each.text) === unspaced(text));
+    if (at >= 0) allowances.splice(at, 1);
+    return at < 0;
+  }).map(({ text }) => `${file}: ${text}`));
+}
+
 test('every call of consumerConfig under src/ and scripts/ passes an emitter or options it was handed, except the three that read no pin or ask through a parent that has one', () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const files = ['src', 'scripts'].flatMap((top) => readdirSync(join(root, top), { recursive: true }).filter((name) => name.endsWith('.mjs')).map((name) => `${top}/${name}`));
-  const reads = files.flatMap((file) => configReads(readFileSync(join(root, file), 'utf8')).map((read) => ({ file, ...read })));
-  assert.ok(reads.length > ALLOWED.length, `the check found ${reads.length} calls, so it reads too few to rule on any`);
+  const modules = files.map((file) => [file, readFileSync(join(root, file), 'utf8')]);
+  const found = modules.flatMap(([, source]) => configReads(source)).length;
+  assert.ok(found > ALLOWED.length, `the check found ${found} calls, so it reads too few to rule on any`);
 
-  const allowances = [...ALLOWED];
-  const forgetting = reads.filter(({ forgets }) => forgets).filter(({ file, within }) => {
-    const at = allowances.findIndex((each) => each.file === file && each.within === within);
-    // Each allowance covers one call, so a second beside it is refused.
-    if (at >= 0) allowances.splice(at, 1);
-    return at < 0;
-  });
-
-  assert.deepEqual(forgetting.map(({ file, text }) => `${file}: ${text}`), []);
+  assert.deepEqual(refusedReads(modules), []);
 });
 
-test('the check on calls of consumerConfig refuses one with no second argument or a literal not naming emitter, and admits one naming it or passing a variable', () => {
-  const forgets = (call) => configReads(`async function verb(a, ask, emitter, options) { await ${call}; }`).map((read) => read.forgets);
+test('the check on calls of consumerConfig refuses one with no second argument or a literal not naming emitter, admits one naming it or passing a variable, and allows each of the three calls as written, once, and no other call in its place or beside it', () => {
+  const FORBIDDEN = ['consumerConfig(a)', 'consumerConfig(a, {})', 'consumerConfig(a, { ask })'];
+  const refused = (file, within, ...calls) => refusedReads([[file, `async function ${within}(a, target, directory, ask, askParent, emitter, options) {\n${calls.map((call) => `  await ${call};\n`).join('')}}\n`]]);
 
-  for (const call of ['consumerConfig(a)', 'consumerConfig(a, {})', 'consumerConfig(a, { ask })']) assert.deepEqual(forgets(call), [true], call);
-  for (const call of ['consumerConfig(a, { emitter })', 'consumerConfig(a, { ask, emitter })', 'consumerConfig(a, options)']) assert.deepEqual(forgets(call), [false], call);
+  for (const call of FORBIDDEN) assert.deepEqual(refused('src/cli/later.mjs', 'verb', call), [`src/cli/later.mjs: ${call}`], call);
+  for (const call of ['consumerConfig(a, { emitter })', 'consumerConfig(a, { ask, emitter })', 'consumerConfig(a, options)']) assert.deepEqual(refused('src/cli/later.mjs', 'verb', call), [], call);
+
+  for (const [file, within, read, handed] of [
+    ['src/cli/doctor.mjs', 'pinnedConfig', 'consumerConfig(directory)', 'directory'],
+    ['scripts/gate-check.mjs', 'defaultConfig', 'consumerConfig(directory)', 'directory'],
+    ['src/config/live.mjs', 'judged', 'consumerConfig(target, { ask: askParent, judge: false })', 'target'],
+  ]) {
+    const at = (...calls) => calls.map((call) => `${file}: ${call}`);
+    // Each forbidden form over an argument of its own, and over the one the allowed call reads.
+    const forms = [...FORBIDDEN, ...FORBIDDEN.map((call) => call.replace('(a', `(${handed}`))];
+    assert.deepEqual(refused(file, within, read), [], `${within}: as written`);
+    for (const form of forms.filter((each) => each !== read)) {
+      assert.deepEqual(refused(file, within, form), at(form), `${within}: ${form} in its place`);
+      assert.deepEqual(refused(file, within, read, form), at(form), `${within}: ${form} after it`);
+      assert.deepEqual(refused(file, within, form, read), at(form), `${within}: ${form} before it`);
+      // Its options held by a variable, the allowed call needs no allowance, and leaves none to another.
+      if (read.includes('{')) assert.deepEqual(refused(file, within, `consumerConfig(${handed}, options)`, form), at(form), `${within}: ${form} beside it, its options in a variable`);
+    }
+    assert.deepEqual(refused(file, within, read, read), at(read), `${within}: the same call twice`);
+    assert.deepEqual(refused(file, 'later', read), at(read), `${within}: the same call in another function`);
+    assert.deepEqual(refused('src/cli/later.mjs', within, read), [`src/cli/later.mjs: ${read}`], `${within}: the same call in another module`);
+  }
 });
