@@ -267,6 +267,8 @@ test('recordRun run ends its loop and makers when a later positive wait fails', 
 const newState = () => join(realpathSync(repositoryIn('rigger-report-')), '.rigger');
 
 test('a recording whose maker exits without being released rejects with its wait\'s own message, with no step of the host\'s clock', async (t) => {
+  // L1's deadlines are held by mocked timers, so the test arms none on the host.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   // Stepped only in cleanup, to end a wait that is still looking.
   const clock = steppedClock(t);
   const directory = newState();
