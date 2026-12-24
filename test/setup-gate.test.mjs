@@ -1885,6 +1885,19 @@ function settingNamed(what) {
   return id === undefined ? `${setting}: creation` : `${setting} ${id}: change`;
 }
 
+/**
+ * The lines, less their indent, that an unsure stop's report holds beside its list and that name no
+ * write: what it cannot tell, the list's header, where GitHub lists the account's Apps, an event the
+ * sink refused, and a created ruleset or policy whose fact could not be kept.
+ */
+const NAMES_NO_WRITE = [
+  /^it cannot tell what state the repository (is|and the App it created are|and any App the request created are) in$/,
+  /^the (writes|requests) it sent, with the answer it observed:$/,
+  /^GitHub lists the Apps of \S+ at \S+, where you find and delete any App the request created$/,
+  /^the event sink refused to record (an event|[\w.]+(, [\w.]+)*) of (the request to create the gate App|the read \w+)$/,
+  /^the (ruleset|policy)( \d+)? it created could not be kept as written by rigger setup-gate, so a later run cannot show rigger setup-gate wrote it$/,
+];
+
 /** Whether the stand-in's record `answered` is of a setting write it left unconfirmed: answered with a status not a 2xx or 4xx, or not at all. */
 const leftUnconfirmed = (answered) => writesOf([answered]).length > 0 && /^(status|no answer)/.test(answerGiven(answered));
 
@@ -2017,16 +2030,19 @@ const FACT = {
     const answered = c.seen.answered.filter((each) => writesOf([each]).length > 0);
     assert.deepEqual(answered.map(spelled), writesOf(c.seen.requests), 'the premise: the stand-in answered each setting write it received');
     const sent = answered.map((each) => `${settingWritten(each, c.before)}: ${answerGiven(each)}`);
-    // Every line of the report after its first that shows an answer, names a setting write whole, or sits in the list, besides the request to create the App.
+    // Every line of the report after its first, at any indent: one this oracle knows names no write, the request to create the App, or a setting write; any other stays in as itself and fails the match.
     const listed = c.report.split('\n').slice(1).flatMap((line) => {
       const shown = answerShown(line);
       const what = line.slice(0, shown?.at ?? line.length).trim();
-      if (shown === undefined && settingNamed(what) === undefined && !/^ {4}\S/.test(line)) return [];
-      if (what === 'the request to create the gate App') return [];
+      if (shown === undefined && NAMES_NO_WRITE.some((form) => form.test(what))) return [];
+      if (what === 'the request to create the gate App' && shown !== undefined) return [];
       return [`${settingNamed(what) ?? `a line naming no setting write this oracle reads: ${line.trim()}`}: ${shown?.answer ?? 'no answer shown'}`];
     });
     assert.deepEqual([...listed].sort(), [...sent].sort(), `the lines naming setting writes, against the writes the stand-in received\n${c.report}`);
   },
+  // R-GATE-91's second sentence: an unsure stop's report says of no setting that it holds or does not hold, since what the forge carried out is what it cannot tell.
+  // A write's own name, such as "the variable GATE_APP_ID in gate, holding 5000001", says what it sent, and claims nothing.
+  'claims of no setting that it holds or does not hold': (c) => assert.doesNotMatch(c.report, /\bholds\b|\bdo(es)? not hold\b|\bnot holding\b|\bmade\b[^\n]*\bhold\b/i, c.report),
   'stops unsure, naming the unconfirmed write': (c) => {
     const unconfirmed = c.seen.answered.filter(leftUnconfirmed);
     assert.equal(unconfirmed.length, 1, 'the premise: the stand-in left one setting write unconfirmed');
@@ -2128,10 +2144,13 @@ const UNSURE_AFTER_ANSWER = [
   'lists each write it sent with the answer the forge gave', 'names the App, by its id and slug', 'names where its owner deletes the App', 'gives no installation page', 'sends nothing after the refused read', 'exits non-zero',
 ];
 
+/** The same, in a creating run whose report also claims nothing of a setting holding (R-GATE-91). */
+const UNSURE_AFTER_ANSWER_CLAIMING_NOTHING = [...UNSURE_AFTER_ANSWER, 'claims of no setting that it holds or does not hold'];
+
 /** A creating run that stops unsure where a setting write after GitHub's answer stays unconfirmed: R-GATE-106's row for it, through rule 2 of R-GATE-119's order. */
 const UNSURE_AT_WRITE = [
   ...ASKED, 'stops unsure, naming the unconfirmed write', 'says it cannot tell what state the repository and the App are in', 'lists the request to create the App with the answer it observed',
-  'lists each write it sent with the answer the forge gave', 'sends nothing after the unconfirmed write', 'exits non-zero',
+  'lists each write it sent with the answer the forge gave', 'sends nothing after the unconfirmed write', 'claims of no setting that it holds or does not hold', 'exits non-zero',
 ];
 
 /** A run whose App GitHub created under another account. */
@@ -2171,6 +2190,7 @@ const ROWS = {
   'first table: both credentials naming the App, and a later write refused': [...ASKED, 'names the refused setting with the forge\'s reason', 'names where to install the App on the repository alone', 'says it did not check whether the App is installed', ...REMAINS_KEPT, 'holds GATE_APP_ID as the App\'s id', 'holds GATE_APP_PRIVATE_KEY as the key GitHub\'s answer carried', 'names the App and where its owner deletes it before its first write'],
   'first table: the request to create the App unconfirmed': [...ASKED, 'lists each write it sent with the answer the forge gave', 'stops unsure, naming the unconfirmed request', 'says it cannot tell what state the repository and the App are in', 'lists the request to create the App with the answer it observed', 'names the page listing the account\'s Apps', 'sends nothing after GitHub\'s answer', 'writes no setting', 'exits non-zero'],
   'first table: the forge refusing the later read after GitHub\'s answer names the App': UNSURE_AFTER_ANSWER,
+  'first table: the forge refusing the later read after GitHub\'s answer names the App, claiming nothing of a setting holding': UNSURE_AFTER_ANSWER_CLAIMING_NOTHING,
   'first table: no browser can be opened': [...NO_BROWSER, 'requests the App with the code just issued', 'neither asks for a key file nor names one'],
   'second table: GitHub creating no App': [...ASKED, 'leaves gate as it found it', 'its output names no App', 'creates no App', ...LATER_ASKS],
   'second table: GitHub creating the App after or before the run stopped': [...ASKED, 'leaves gate as it found it', 'its output names no App', 'a later run creates another App', ...LATER_ASKS],
@@ -2722,7 +2742,7 @@ test('first table: a creating run the forge refuses a read after GitHub\'s answe
     const done = await world.run([]);
     assert.equal(world.run.stand.apps.length, 1, `the premise: the run created an App\n${done.text}`);
     assert.deepEqual(writesOf(world.requests), writes, 'the premise: the setting writes before the refused read');
-    holds('first table: the forge refusing the later read after GitHub\'s answer names the App', seenOf(world, done, { before }));
+    holds('first table: the forge refusing the later read after GitHub\'s answer names the App, claiming nothing of a setting holding', seenOf(world, done, { before }));
   });
 });
 
