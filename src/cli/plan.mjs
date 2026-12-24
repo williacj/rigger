@@ -122,7 +122,7 @@ async function planning(opened, { target = process.cwd(), packageRoot = PACKAGE,
   if (admission.state === 'closed') admissionLines = admission.closers.map((closer) => `rigger plan: ${closerLine(closer)}`);
   if (admission.state === 'unreadable') admissionLines = [`rigger plan: ${unreadableAdmission(admission.unreadable)}`];
   const failed = (said) => ({ text: [said, ...admissionLines].join('\n'), code: 1 });
-  const { config, problem } = await consumerConfig(named);
+  const { config, problem } = await consumerConfig(named, { ask, emitter: sink.emitter({ layer: 'L0' }) });
   if (problem) return failed(`rigger plan: ${problem}`);
   const refusals = validate(config);
   if (refusals.length > 0) return failed(`rigger plan: \`${CONFIG}\`: ${refusals.join('; ')}`);

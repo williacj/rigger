@@ -23,6 +23,7 @@ async function sweepAnswer(processAnswer, { remoteAnswer, judge = false, list = 
   const output = { stdout: '', stderr: '' };
   const completed = (stdout = '', status = 0, stderr = '') => ({ stdout, status, stderr, signal: null });
   const unexpected = (...args) => { throw new Error(`unexpected collaborator: ${JSON.stringify(args)}`); };
+  const absent = (path) => { throw Object.assign(new Error(`ENOENT: no such file ${path}`), { code: 'ENOENT' }); };
   const filesystem = {
     lstatSync(path) {
       assert.equal(path, ENTRY);
@@ -38,7 +39,7 @@ async function sweepAnswer(processAnswer, { remoteAnswer, judge = false, list = 
       assert.ok([ROOT, ENTRY].includes(path), `unexpected realpath ${path}`);
       return path;
     } },
-    readFileSync: unexpected,
+    readFileSync: (path, ...rest) => (path === `${dirname(CONFIG)}/rigger.pin.json` ? absent(path) : unexpected('readFileSync', path, ...rest)),
     rmSync: (path) => removals.push(path),
     writeFileSync: (...args) => writes.push(args),
   };

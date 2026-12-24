@@ -84,8 +84,8 @@ const askedAbout = (dir, env, ...args) =>
  * The environment a fixture measuring one variable runs its git under: the module's own scrub,
  * so no inherited variable redirects the git, plus the single variable under measurement.
  *
- * The two are separable because the variables this file measures are exactly the ones the scrub
- * does not remove, so scrubbing costs the measurement nothing. Building this from the ambient
+ * The two are separable because the variable under measurement is added after the scrub, so the
+ * scrub costs the measurement nothing, whether or not it removes it. Building this from the ambient
  * environment instead is what reintroduced card #151's fault: under a linked worktree's hook the
  * ambient environment names the committing repository, and a fixture's `commit` and
  * `gc --prune=now` then landed there. It also measured the wrong thing, because damage recorded
@@ -221,14 +221,31 @@ test('an alternate object store the environment names is read from and never wri
 
   // The separate question, which readability does not answer: an alternate is a read path and
   // git writes new objects to the primary store, so a git spawned here reaches no write to the
-  // repository the call did not name. That is why card #167 left the variable in the environment
-  // rather than adding it to the removed set, and this is the claim that would go stale green.
+  // repository the call did not name. Card #167 left the variable in the environment on that ground;
+  // the scrub now removes it because it widens a read (`D38` rule 2), and this write claim still holds.
   const before = fingerprint(victim);
   writeFileSync(join(fixture, 'added.txt'), 'added\n');
   askedAbout(fixture, hostile, 'add', '-A');
   askedAbout(fixture, hostile, 'commit', '-qm', 'committed under an inherited alternate');
   askedAbout(fixture, hostile, 'gc', '--prune=now');
   assert.deepEqual(whatMoved(before, fingerprint(victim)), []);
+});
+
+test('an alternate object store the environment names is removed whatever case it is spelled in, so a git spawned here cannot read another repository\'s objects', () => {
+  const victim = repositoryHolding('only-in-victim.txt');
+  const fixture = repositoryHolding('only-in-fixture.txt');
+  const store = asGit(join(victim, '.git', 'objects'));
+  const onlyInVictim = askedAbout(victim, gitEnvironment(), 'rev-parse', 'HEAD:only-in-victim.txt');
+
+  // The premise: carried past the scrub, the variable lets the fixture read the victim's blob, so
+  // the refusals below are the scrub's doing and not a store git ignores.
+  assert.equal(askedAbout(fixture, carrying('GIT_ALTERNATE_OBJECT_DIRECTORIES', store), 'cat-file', '-p', onlyInVictim), 'only-in-victim.txt');
+
+  for (const name of ['GIT_ALTERNATE_OBJECT_DIRECTORIES', 'git_alternate_object_directories', 'Git_Alternate_Object_Directories']) {
+    const env = gitEnvironment({ ...process.env, [name]: store });
+    assert.deepEqual(Object.keys(env).filter((key) => key.toUpperCase() === 'GIT_ALTERNATE_OBJECT_DIRECTORIES'), [], name);
+    assert.throws(() => execFileSync('git', ['-C', fixture, 'cat-file', '-e', onlyInVictim], { stdio: 'ignore', env }), name);
+  }
 });
 
 test('a ceiling the environment names refuses a repository rather than naming another one', () => {
@@ -273,8 +290,8 @@ test('a fixture that writes leaves the committing repository alone under either 
   // `AGENTS.md` requires a worktree for every piece of work, so a linked worktree's hook is the
   // environment this suite runs in rather than a hypothetical one. Card #151's fault was a
   // fixture's write landing in the committing repository, and the fixtures measuring what the
-  // scrub leaves behind are the ones that can bring it back: the variable each carries is one
-  // the scrub deliberately does not remove, so an environment built from the ambient one
+  // scrub removes or leaves are the ones that can bring it back: each carries its variable past
+  // the scrub, so an environment built from the ambient one
   // arrives carrying the redirect as well.
   const shapes = {
     'a linked worktree exports a git dir and an absolute index':
