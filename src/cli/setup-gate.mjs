@@ -149,7 +149,7 @@ async function judgedAndWritten(named, sink, given, sides) {
     owner = [steps(id)];
   };
   if (given) taken(given[0], ownerSteps);
-  const { config, problem } = await consumerConfig(named);
+  const { config, problem } = await consumerConfig(named, { emitter: sink.emitter({ layer: 'L0' }) });
   const invalid = problem ?? (validate(config).length > 0 ? `\`${CONFIG}\` earns refusals: ${validate(config).join('; ')}` : null);
   const kept = { ruleset: [], policy: [] };
   try {

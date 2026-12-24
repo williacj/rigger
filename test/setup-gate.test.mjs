@@ -10,9 +10,12 @@ import { join } from 'node:path';
 // R-GATE-106 has the verb fix the names it gives what it creates, and fixes no value for either.
 import { POLICY_NAME, RULESET_NAME, setupGate } from '../src/cli/setup-gate.mjs';
 import { gateCheck } from '../src/cli/doctor.mjs';
+import { consumerConfig } from '../src/cli/doctor.mjs';
+import { PIN } from '../src/config/pin.mjs';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';
 import { EVENT_REFUSED, NOT_STARTED } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
+import { ABSENT, headOf, pinning } from './config-pin-rows.mjs';
 import { answerFakeGh, seedRepositoryAt } from './fake-gh.mjs';
 import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
 import { minimalConfig } from './optional-config.mjs';
@@ -1743,6 +1746,48 @@ test('C3\'s N3(b) and N3(c) rows, run given no App id with gate holding no pair:
       for (const line of unheld) assert.ok(line instanceof RegExp ? line.test(text) : text.includes(`\n  ${line}`), `${line}\n---\n${text}`);
     });
   }
+});
+
+/** The repository the live config of a pinned checkout names, which no run there may reach. */
+const LIVE_REPO = 'live/elsewhere';
+
+/** Gives the world's checkout a pin naming `commit`, beside a live config naming `LIVE_REPO`. */
+function pinTo(world, commit) {
+  writeFileSync(join(world.main, 'rigger.config.mjs'), `export default ${JSON.stringify({ ...minimalConfig(), repo: LIVE_REPO })};\n`);
+  writeFileSync(join(world.main, PIN), pinning(commit));
+}
+
+/** The repository a request's arguments name: in a path, in a GraphQL query's own argument, or after `--repo`. */
+function repositoryNamed({ args }) {
+  if (args[0] !== 'api') return args[args.indexOf('--repo') + 1];
+  const [, owner, name] = (args[1] === 'graphql' ? /repository\(owner: "([^"]+)", name: "([^"]+)"\)/.exec(args[3]) : /^repos\/([^/]+)\/([^/?]+)/.exec(args[1])) ?? [];
+  return `${owner}/${name}`;
+}
+
+// proves R-CONFIG-1, R-CONFIG-3, R-CONFIG-5
+test('a checkout whose pin names a commit whose config names another repository than the live one: the run writes the gate\'s settings on the repository the pinned config names, and every request names it', async (t) => {
+  const world = gateWorld(t);
+  pinTo(world, headOf(world.main));
+
+  const { text, code } = await world.run();
+
+  assert.equal(code, 0, text);
+  assertHolds(world);
+  assert.deepEqual([...new Set(world.requests.map(repositoryNamed))], [REPO]);
+});
+
+// proves R-CONFIG-6
+test('a pin naming a commit the checkout does not hold: the run sends the forge nothing, exits non-zero, and gives the reason the config\'s reader gives', async (t) => {
+  const world = gateWorld(t);
+  pinTo(world, ABSENT);
+  const { problem } = await consumerConfig(world.main, { emitter: { emit() {} } });
+  assert.ok(problem.includes(ABSENT), problem);
+
+  const { text, code } = await world.run();
+
+  assert.notEqual(code, 0, text);
+  assert.ok(text.includes(problem), text);
+  assert.deepEqual(world.requests, []);
 });
 
 /** The page where the owner installs the App `slug`, and where a user deletes it, as `ARCHITECTURE.md`'s "The pages the run names" gives them. */
