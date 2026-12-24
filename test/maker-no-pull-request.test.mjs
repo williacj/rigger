@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { createFakeBoard } from './fake-board.mjs';
@@ -16,6 +17,7 @@ import { postedNote } from './escalation-world.mjs';
 import { REASON } from './escalation-world.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { gitIn } from './git-repository.mjs';
+import { fromHome } from './home-path-cases.mjs';
 import { ADMITTED, card } from './verb-consumer.mjs';
 import { streamPath } from '../src/observation/sink.mjs';
 import { parseEscalationComment } from '../src/workflow/escalation.mjs';
@@ -40,6 +42,9 @@ function makerWorld(t, { engineer = {}, beforeMaker = () => {}, column = 'Ready'
 
 /** The workspace of card 10's line of work. */
 const workspaceOf = (world) => join(world.workspaceRoot, world.topic(CARD));
+
+/** The same workspace as Rigger's escalation names it, from `~` where the home directory holds it. */
+const shownWorkspace = (world) => fromHome(workspaceOf(world), homedir());
 
 /** The tip of card 10's line of work in its workspace, as git reads it there. */
 const tipIn = (path) => gitIn(path, 'rev-parse', `refs/heads/${LINE}`).trim();
@@ -112,14 +117,14 @@ test('N1: a fresh maker that commits, pushes nothing and exits 0 escalates ambig
 
   await world.start();
 
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
   assert.equal(makersRan(world), 1);
 
   await world.start();
 
   assert.equal(makersRan(world), 1, 'no later invocation dispatched a maker');
   assert.equal(tipIn(workspaceOf(world)), left, 'the workspace still holds the commit the maker left');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -130,13 +135,13 @@ test('N2: a fresh maker that commits and pushes its branch, opens no pull reques
 
   const left = gitIn(world.origin, 'rev-parse', `refs/heads/${LINE}`).trim();
   assert.equal(tipIn(workspaceOf(world)), left, 'the forge holds the branch the maker pushed');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 
   await world.start();
 
   assert.equal(makersRan(world), 1, 'no later invocation dispatched a maker');
   assert.equal(tipIn(workspaceOf(world)), left, 'the workspace still holds the commit the maker left');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -151,7 +156,7 @@ test('N3: a fresh maker that exits 0 where the forge holds only a closed pull re
   await world.start();
 
   assert.equal(makersRan(world), 1);
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -166,7 +171,7 @@ test('N4: a fresh maker that exits 0 where the forge holds a merged pull request
   await world.start();
 
   assert.equal(makersRan(world), 1);
-  await escalatedWith(world, deliveredNothing(`${NO_OPEN}, and it holds merged pull request #120 from it`, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(`${NO_OPEN}, and it holds merged pull request #120 from it`, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -192,7 +197,7 @@ test('N5: a pull request the maker opened that L2\'s one read after the exit doe
 
   assert.deepEqual(reads, ['before the escalation'], 'one read of the line of work between the exit and the escalation, and none after it');
   assert.equal(makersRan(world), 1);
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -207,7 +212,7 @@ test('N6: where L1 cannot read the workspace\'s tip and L2 reads no open pull re
   assert.equal(comments.length, 1, 'the card\'s issue holds one escalation comment');
   const [body] = comments;
   const last = body.trimEnd().split('\n').at(-1);
-  assert.match(last, new RegExp(`^Workspace: ${workspaceOf(world)}, its tip not read: card #${CARD}'s line of work has no readable tip in workspace ${workspaceOf(world)}: `));
+  assert.match(last, new RegExp(`^Workspace: ${shownWorkspace(world)}, its tip not read: card #${CARD}'s line of work has no readable tip in workspace ${shownWorkspace(world)}: `));
   await escalatedWith(world, deliveredNothing(NO_OPEN, last));
 });
 
@@ -232,7 +237,7 @@ test('N7: where L2\'s read of the card\'s pull requests fails after the exit, th
   const reason = body.split('\n\n')[1];
   assert.match(reason, new RegExp(`^card #${CARD}'s maker started its work from the beginning and exited 0, and the forge's open pull requests from its line of work ${LINE} could not be read: .*HTTP 502: the forge is unavailable`));
   assert.doesNotMatch(reason, /holds no open pull request/);
-  assert.equal(body, `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\nLine of work: ${LINE}\nWorkspace: ${workspaceOf(world)}, its line of work at ${left}\n`);
+  assert.equal(body, `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\nLine of work: ${LINE}\nWorkspace: ${shownWorkspace(world)}, its line of work at ${left}\n`);
   await escalatedWith(world, body);
 });
 
@@ -494,7 +499,7 @@ async function exitedWith(t, maker, comments) {
 function workLines(maker, { world, left }, item) {
   const pull = maker === 'fresh' ? [] : ['Pull request: #77', `Head: ${left}`];
   if (item !== undefined) return [`Acceptance item: ${item}`, ...pull, `Line of work: ${LINE}`];
-  return maker === 'fresh' ? [`Line of work: ${LINE}`, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`] : pull;
+  return maker === 'fresh' ? [`Line of work: ${LINE}`, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`] : pull;
 }
 
 /** The loop's whole escalation comment where no comment names the maker's dispatch, as at card #1657's merge base. */

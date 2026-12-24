@@ -1,6 +1,8 @@
 // ABOUTME: L2's check of a verdict a dispatched judge has written, before it posts it: the gate's own
-// read of that one comment, and, where the gate reads no verdict, what in the comment is at fault.
+// read of that one comment, what in it is at fault where the gate reads no verdict, and each line of
+// it that names the home directory.
 
+import { withoutHome } from '../substrate/home-path.mjs';
 import { judgeRead } from './gate.mjs';
 import { itemsRuled, noMarkerWhy, parseMarker, readMarkers } from './marker.mjs';
 
@@ -12,7 +14,8 @@ const PLACING = ['card', 'pull', 'head', 'digest', 'role'];
  * the gate's own read of that comment, posted alone by an account with write access, for the judge
  * `role` required to run on `provider`, at the `card`, `pull`, `head`, acceptance `digest` and item
  * `count` its instruction gives. It also refuses a verdict whose `dispatch` or `evidence` is other
- * than the instruction's, or absent, since L2 reads the one to place the verdict's timing. It answers
+ * than the instruction's, or absent, since L2 reads the one to place the verdict's timing, and one
+ * that names the home directory the check runs under (`R-LOOP-49`), whatever the gate reads. It answers
  * `{ readable: true }`, or `{ readable: false, faults }`, each fault one line naming what is at fault.
  */
 export function checkVerdict(body, given) {
@@ -24,6 +27,9 @@ export function checkVerdict(body, given) {
   for (const key of read.marker === undefined ? [] : ['dispatch', 'evidence']) {
     const held = read.marker[key];
     if (held !== given[key]) faults.push(held === undefined ? `the field ${key} is absent, where the instruction gives ${given[key]}` : `the field ${key} holds ${held}, where the instruction gives ${given[key]}`);
+  }
+  for (const [at, line] of body.split(/\r?\n/).entries()) {
+    if (withoutHome(line) !== line) faults.push(`line ${at + 1} names the home directory; write ~ in its place`);
   }
   return faults.length === 0 ? { readable: true } : { readable: false, faults };
 }

@@ -8,6 +8,7 @@ import { LINE_DELETED, LINE_MOVED } from '../execution/workspace.mjs';
 import { readSide, repositoryReads } from '../substrate/forge/read.mjs';
 import { itemWriteSide } from '../substrate/forge/item-write.mjs';
 import { repositoryWriteSide } from '../substrate/forge/repository-write.mjs';
+import { withoutHome } from '../substrate/home-path.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { escalationDestination, makerEscalation, makerNote, reasonNaming, routingComment, escalationRoleInstruction, unreadNotes } from './escalation.mjs';
@@ -608,7 +609,7 @@ export function columnChanges({
   };
 }
 
-/** The selected reason and available work identifiers, as data on the card's issue. */
+/** The selected reason and available work identifiers, as data on the card's issue, naming no home directory (`R-SAFE-13`). */
 function escalationComment(card, { category, item, reason, pull, head, line, workspace, tip, tipUnread }) {
   const work = [
     ...(item === undefined ? [] : [`Acceptance item: ${item}`]),
@@ -617,7 +618,7 @@ function escalationComment(card, { category, item, reason, pull, head, line, wor
     ...(line === undefined ? [] : [`Line of work: ${line}`]),
     ...(workspace === undefined ? [] : [`Workspace: ${workspace}, ${tipUnread === undefined ? `its line of work at ${tip}` : `its tip not read: ${tipUnread}`}`]),
   ];
-  return `Rigger escalates card #${card.number} to the owner (${category}).\n\n${reason}${work.length === 0 ? '' : `\n\n${work.join('\n')}`}\n`;
+  return withoutHome(`Rigger escalates card #${card.number} to the owner (${category}).\n\n${reason}${work.length === 0 ? '' : `\n\n${work.join('\n')}`}\n`);
 }
 
 /** One ruling a continuing maker was handed, as `continued` in judges.mjs handed it. */
