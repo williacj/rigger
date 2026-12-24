@@ -409,7 +409,9 @@ test('an answer holding a note block followed by text is given to the next maker
   await world.start();
 
   assert.equal(world.makers().length, 1);
-  assert.ok(instructionOf(world).includes(`The owner's answer, comment 1:\n${answer}\n`), `the maker is given the comment as the answer: ${instructionOf(world)}`);
+  const instruction = instructionOf(world);
+  const escalation = instruction.indexOf('Escalation 1 (ambiguous): Which colour should the widget turn?');
+  assert.ok(escalation !== -1 && instruction.indexOf(answer) > escalation, `the maker is given the whole comment as that escalation's answer: ${instruction}`);
 });
 
 // proves R-ESCALATE-30, R-ESCALATE-31

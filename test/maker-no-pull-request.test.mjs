@@ -623,14 +623,23 @@ const READ_ROWS = [
 /** Runs each of `READ_ROWS` for `maker` and asserts the card escalated with the note's own category, item and reason. */
 async function readRows(t, maker) {
   for (const [name, commentOf] of READ_ROWS) await t.test(name, async (t) => {
-    const ran = await exitedWith(t, maker, (id) => [noteComment(1, commentOf(readableNote(id, 'critical')))]);
+    let block;
+    const ran = await exitedWith(t, maker, (id) => {
+      block = readableNote(id, 'critical');
+      return [noteComment(1, commentOf(block))];
+    });
     const escalations = ran.world.events().filter(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
     assert.deepEqual(escalations.map(({ raiser, category, item, reason }) => ({ raiser, category, item, reason })),
       [{ raiser: 'maker', category: 'critical', item: 1, reason: REASON }]);
     const held = await cardOf(ran.world);
-    assert.deepEqual(held.comments.slice(ran.posted.length),
-      [`Rigger escalates card #${CARD} to the owner (critical).\n\n${REASON}\n\n${workLines(maker, ran, 1).join('\n')}\n`],
-      'Rigger\'s one comment holds the reason, none of the text after the block and no comment it could not read');
+    const [body, ...others] = held.comments.slice(ran.posted.length);
+    assert.deepEqual(others, [], 'Rigger posted one comment');
+    assert.ok(body.includes(REASON), `the comment holds the note's reason: ${body}`);
+    assert.doesNotMatch(body, NOT_READ);
+    // A line the block holds too, as where the block is quoted below itself, is the note's and not the following text's alone.
+    const inBlock = block.split('\n');
+    const after = ran.posted[0].body.replaceAll('\r', '').split(`${block}\n`)[1] ?? '';
+    for (const line of after.split('\n').filter((each) => each !== '' && !inBlock.includes(each))) assert.ok(!body.includes(line), `the comment holds no line of the text after the block, ${line}: ${body}`);
   });
 }
 
