@@ -8,7 +8,7 @@ import { inspect } from 'node:util';
 
 import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, heartbeat, log } from '@temporalio/activity';
 
-import { CATEGORIES, judgeRole, stepTimeout } from '../config/validate.mjs';
+import { CATEGORIES, OWNER, stepTimeout } from '../config/validate.mjs';
 import { SIGN_STOPPED } from '../execution/groups.mjs';
 import { keepOutput } from '../execution/kept-output.mjs';
 import { roleDispatch } from '../execution/role.mjs';
@@ -239,7 +239,7 @@ function storable(fields, columns, names = { roles: [], steps: [] }) {
     action: among(ACTIONS), following: among(ACTIONS), code: among(CODES), to: among(Object.keys(columns)),
     category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered, unknown: (value) => value === true,
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
-    heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered, limit: numbered,
+    heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
     role: among(names.roles), step: among(names.steps), round: numbered, prepare: (value) => value === true, judges: listOf(judge),
   };
   const held = Object.entries(fields).filter(([, value]) => value !== undefined);
@@ -279,12 +279,10 @@ function longestTimeout(answer) {
 
 /**
  * The closed sets of names a config gives that `decide`'s result may hold: `roles`, each role it
- * declares or a kind names as a maker or a judge, and `steps`, each provisioning step it declares.
+ * declares and the owner, the one judge that is no role, and `steps`, each provisioning step it
+ * declares. A valid config's makers and judges are among them.
  */
-export function configNames({ roles = {}, kinds = {}, provisioning = {} }) {
-  const named = Object.values(kinds).flatMap((kind) => [kind.maker, ...(kind.judges ?? []).map(judgeRole)]);
-  return { roles: [...new Set([...Object.keys(roles), ...named])].filter((role) => typeof role === 'string'), steps: Object.keys(provisioning) };
-}
+export const configNames = ({ roles = {}, provisioning = {} }) => ({ roles: [...Object.keys(roles), OWNER], steps: Object.keys(provisioning) });
 
 /**
  * L2's answer for judge `judge` of card `card` whose dispatch ended with `outcome`, as v0's loop
@@ -541,7 +539,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       // The live heartbeat settings are read once for a dispatch, as it is answered ("Live settings").
       const timeout = longestTimeout(next);
       const read = timeout === undefined ? undefined : await readHeartbeat();
-      const decided = read === undefined ? {} : { heartbeatTimeout: read.timeout, heartbeatInterval: read.interval, timeout, limit: dispatchLimits(next.step === undefined ? 'dispatchRole' : 'dispatchStep', { timeout }).startToCloseTimeout };
+      const decided = read === undefined ? {} : { heartbeatTimeout: read.timeout, heartbeatInterval: read.interval, timeout };
       const attempt = attemptOf(item, next, own);
       const judged = (own?.judged ?? 0) + (next.action === 'judge' ? 1 : 0);
       const round = next.action === 'judge' ? judged : attempt?.number;

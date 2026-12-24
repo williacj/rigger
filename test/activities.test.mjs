@@ -238,7 +238,7 @@ const explains = (said, reason, what) => {
   for (const fact of reason) assert.ok(said.includes(fact), `${what}: ${said} names ${fact}`);
 };
 /** What `decide` answers beside a dispatch it decides: the world's heartbeat values, read for it, and the longest time L1 may run it, `timeout`. */
-const decided = (timeout) => ({ heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout, limit: timeout + 300_000 });
+const decided = (timeout) => ({ heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout });
 /** What `decide` answers beside an attempt's dispatch or continuation, the first of a run with no workspace yet made: its round, and the role and step where it names them. */
 const attempting = (fields = {}) => ({ round: 1, prepare: true, ...fields });
 /** What `decide` answers beside a judge answer naming the reviewer alone, with no step: the round and the judge. */
