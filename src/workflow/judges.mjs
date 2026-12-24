@@ -457,11 +457,19 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  *    Once the owner has answered an escalation, a critical marker ruled before that answer is
  *    answered as needing revision (`R-ESCALATE-34`): in the owner's column the card continues, its
  *    maker given the owner's such ruling at its full verdict and each agent ruling that is not sound;
- * 2. an Owner card any of whose agent markers no longer governs, or is not sound, moves to Review;
- * 3. agent judges owed a marker, absent, unreadable, edited or on another provider than the one
- *    the panel function requires, are dispatched, and only they, as
- *    `judgeAnswer` answers them, spending no round (the architect's r2 ruling 7);
- * 4. coverage ruled insufficient returns the acceptance to its author, as `returned` says (`R-LOOP-6`);
+ * 2. an Owner card takes the first of these that applies, unless the owner's own critical marker
+ *    escalates it under rule 1:
+ *    - coverage an agent judge ruled insufficient returns the acceptance to its author, as
+ *      `returned` says, whatever the other agent markers are (`R-LOOP-6`, `R-LOOP-45`);
+ *    - a critical marker ruled before the owner's answer continues the card, as rule 1 says;
+ *    - an agent marker that no longer governs, or is not sound, moves it to Review;
+ * 3. in Review, coverage ruled insufficient returns the acceptance to its author, as `returned`
+ *    says, until the pull request and the card's issue both hold the return, whether or not
+ *    another agent judge is owed a marker (`R-LOOP-6`, `R-LOOP-45`);
+ * 4. agent judges owed a marker, absent, unreadable, edited or on another provider than the one
+ *    the panel function requires, are dispatched, and only they, as `judgeAnswer` answers them,
+ *    spending no round (the architect's r2 ruling 7). With none owed, a return both places hold is
+ *    answered `ignore`;
  * 5. needs revision, or sound with an item unmet, is a continuing attempt, as `continued` says,
  *    unless the kind's rounds, three where it declares none, are spent: then the card escalates as
  *    `ambiguous` (`R-LOOP-9`), its rounds counted as `roundsOf` counts them;
@@ -526,9 +534,11 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
     if (!states.every((state) => state === 'sound') && ruling !== 'critical') return coded('agents-unsound', { action: 'move', to: 'review' }, agents.map((role, at) => `${role}: ${states[at]}`).join('; '));
     return ownerAnswer(card, panel, pull, comments, round, governing.get(OWNER), items);
   }
-  if (states.includes('owed')) return judgeAnswer(card, kinds, epicLabel, options);
   const insufficient = agents.find((role, at) => states[at] === 'insufficient');
-  if (insufficient !== undefined) return returned(card, pull, comments, governing.get(insufficient).marker);
+  const returning = insufficient === undefined ? undefined : returned(card, pull, comments, governing.get(insufficient).marker);
+  // A return both its places hold leaves the judges still owed to dispatch. Until the issue's comments are read, it may lack its copy.
+  if (states.includes('owed') && (returning === undefined || (returning.action === 'ignore' && card.forge.issueComments !== undefined))) return judgeAnswer(card, kinds, epicLabel, options);
+  if (returning !== undefined) return returning;
   const revising = agents.filter((role, at) => states[at] === 'revision');
   const spent = revising.length > 0 ? roundsOf(comments, round, required, card.answered) : 0;
   const bound = declared.rounds ?? ROUNDS;

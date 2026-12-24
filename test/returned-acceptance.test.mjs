@@ -8,8 +8,10 @@ import { writeFileSync } from 'node:fs';
 
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { markerComment } from './fake-repository.mjs';
+import { gitIn } from './git-repository.mjs';
 import { PERMISSIONS } from './answered-escalation-world.mjs';
-import { optionalWorld } from './optional-config-world.mjs';
+import { minimalConfig } from './optional-config.mjs';
+import { optionalRun, optionalUntil, optionalWorld } from './optional-config-world.mjs';
 import { ADMITTED, card } from './verb-consumer.mjs';
 
 const HEAD = '6'.repeat(40);
@@ -38,12 +40,12 @@ function returnedWorld(t, { column = 'Review', comments, head = HEAD, issued = [
   return world;
 }
 
-/** Seeds `world`'s forge afresh with the pull request and issue `returnedWorld` describes. */
-function reseed(world, { comments, head = HEAD, issued = [], refused = false }) {
+/** Seeds `world`'s forge afresh with the pull request and issue `returnedWorld` describes, its diff refused where `declined`. */
+function reseed(world, { comments, head = HEAD, issued = [], refused = false, declined = false }) {
   seedRepositoryAt(world.statePath, {
     permissions: PERMISSIONS,
     issues: [{ number: 10, title: 'Card 10', body: ADMITTED, labels: ['type:change'], comments: issued }],
-    pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: BASE, mergeable: 'mergeable', comments }],
+    pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: BASE, mergeable: 'mergeable', comments, ...(declined ? { declined: 'the diff is too large' } : {}) }],
     ...(refused ? { commentReplies: { 10: { status: '403', message: 'the forge refuses the comment' } } } : {}),
   });
 }
@@ -274,6 +276,204 @@ test('given an agent judge rules coverage insufficient for a card in the owner\'
       assert.equal(ran.code, 0, ran.text);
       assert.equal(issueReturns(said(world).issue, 'reviewer', HEAD).length, 1, ran.text);
       assert.deepEqual(world.events().filter(({ event }) => event === 'review.escalate'), []);
+    });
+  }
+});
+
+/**
+ * A world over card 10 in Review whose kind's agent judges are `judges`, in that order, then the
+ * owner. Every agent judge runs the reviewer's agent file, and one Rigger dispatches rules sound,
+ * or exits without a verdict where `rules` is false. Its `head` is a commit a judge can be given.
+ */
+function panelWorld(t, judges, { rules = true, clock } = {}) {
+  const settings = minimalConfig();
+  for (const role of judges) settings.roles[role] = { ...settings.roles.reviewer };
+  settings.kinds.change.judges = [...judges, 'owner'];
+  const world = optionalWorld(t, 'minimal', { settings: { ...settings, ...(clock && { clock }) }, items: [card(10, 'Review')], plan: { 10: { reviewer: { findings: rules } } } });
+  return Object.assign(world, { head: gitIn(world.consumer, 'rev-parse', 'HEAD').trim() });
+}
+
+/** The roles of the judges `world`'s runs dispatched, in order. */
+const judged = (world) => world.events().filter(({ layer, event }) => layer === 'L3' && event === 'dispatch').map(({ role }) => role);
+/** The returns `world`'s forge holds now for `role`'s ruling at `head`: how many on the issue, and how many on the pull request. */
+const copies = (world, role, head) => {
+  const { issue, pull } = said(world);
+  return [issueReturns(issue, role, head).length, pull.filter((body) => body === pullText(role, head)).length];
+};
+/** The first line of each comment the pull request holds after the return for `role`'s ruling at `head`, the forge keeping them in the order they were posted. */
+const after = (world, role, head) => {
+  const { pull } = said(world);
+  return pull.slice(pull.indexOf(pullText(role, head)) + 1).map((body) => body.split('\n')[0]);
+};
+/** What `world`'s forge holds in comments, to seed again. */
+const holding = (world) => {
+  const { issues, pullRequests } = world.state().repository;
+  return { issued: issues[0].comments ?? [], comments: pullRequests[0].comments };
+};
+/** The panel's two orders: the judge that rules coverage insufficient declared before the one owing a marker, and after it. */
+const ORDERS = [['reviewer', 'architect'], ['architect', 'reviewer']];
+
+// proves R-LOOP-45, R-LOOP-6
+test('given one agent judge rules coverage insufficient in Review and another owes its marker, the return is said once in each place before that judge is dispatched, at the first return, after a refused issue comment and at a new head, the diff served or refused', async (t) => {
+  for (const judges of ORDERS) {
+    for (const declined of [false, true]) {
+      for (const when of ['the first return', 'a retry after a refused issue comment', 'a new head']) {
+        await t.test(`${judges[0]} declared first, ${when}, the diff ${declined ? 'refused' : 'served'}`, async (t) => {
+          const world = panelWorld(t, judges);
+          const { head } = world;
+          if (when === 'a retry after a refused issue comment') {
+            reseed(world, { head, comments: [uncovered('reviewer', head)], refused: true, declined });
+            assert.notEqual((await world.start()).code, 0, 'the refused issue comment is reported');
+            assert.deepEqual(copies(world, 'reviewer', head), [0, 1]);
+            reseed(world, { ...holding(world), head, declined });
+          } else if (when === 'a new head') {
+            reseed(world, { comments: [uncovered('reviewer', HEAD)], declined });
+            assert.equal((await world.start()).code, 0);
+            assert.deepEqual(copies(world, 'reviewer', HEAD), [1, 1]);
+            const { issued, comments } = holding(world);
+            reseed(world, { head, issued, comments: [...comments, uncovered('reviewer', head)], declined });
+          } else reseed(world, { head, comments: [uncovered('reviewer', head)], declined });
+
+          const ran = await world.start();
+
+          assert.equal(ran.code, 0, ran.text);
+          assert.deepEqual(copies(world, 'reviewer', head), [1, 1], ran.text);
+          assert.deepEqual(judged(world), [], 'no judge is dispatched before the return is said');
+
+          const returned = said(world);
+          const next = await world.start();
+
+          assert.deepEqual(judged(world), declined ? [] : ['architect'], next.text);
+          assert.deepEqual(said(world).issue, returned.issue, 'nothing more is said on the issue');
+          assert.deepEqual(copies(world, 'reviewer', head), [1, 1], 'nor returned again on the pull request');
+          assert.equal(said(world).pull.length, returned.pull.length + (declined ? 0 : 1), 'the pull request gains the owed judge\'s marker alone');
+
+          const settled = said(world);
+          await world.start();
+          assert.deepEqual(judged(world), declined ? [] : ['architect'], 'the judge that has ruled is not dispatched again');
+          assert.deepEqual(said(world), settled);
+        });
+      }
+    }
+  }
+});
+
+// proves R-LOOP-45
+test('given one agent judge rules coverage insufficient in Review and another owes its marker, one run says the return once in each place and then dispatches that judge, kept up by a clock or not', async (t) => {
+  const kept = { poll: 1000, triggers: { report: { interval: 60000, anchor: '2099-01-01T00:00Z', catchUp: 'skip', job: 'report' } } };
+  for (const [what, clock] of [['a clock-held run', kept], ['a run with no clock', undefined]]) {
+    await t.test(what, async (t) => {
+      const world = panelWorld(t, ORDERS[0], { clock });
+      const { head } = world;
+      reseed(world, { head, comments: [uncovered('reviewer', head)] });
+      const running = world.start(optionalRun);
+      const markers = () => said(world).pull.length;
+      if (clock !== undefined) {
+        const events = (what) => world.events().filter(({ event, trigger }) => event === 'trigger' && trigger === what).length;
+        await optionalUntil(() => world.settled() || (markers() === 3 && world.clock.pending() > 0));
+        for (let poll = 0; poll < 3; poll += 1) {
+          const before = events('pull');
+          await world.clock.advance(world.clock.now() + 1000);
+          await optionalUntil(() => world.settled() || (events('pull') > before && world.clock.pending() > 0));
+        }
+        await world.stop();
+      }
+      await running;
+
+      assert.deepEqual(copies(world, 'reviewer', head), [1, 1]);
+      assert.equal(said(world).issue.length, 1);
+      assert.deepEqual(judged(world), ['architect']);
+      assert.deepEqual(after(world, 'reviewer', head), ['Sound, by architect'], 'the return is said before the judge rules');
+    });
+  }
+});
+
+// proves R-LOOP-45
+test('given the owed judge ends twice without a readable verdict, the issue holds the return and then the escalation', async (t) => {
+  const world = panelWorld(t, ORDERS[0], { rules: false });
+  const { head } = world;
+  reseed(world, { head, comments: [uncovered('reviewer', head)] });
+
+  for (let run = 0; run < 3; run += 1) await world.start();
+
+  assert.deepEqual(judged(world), ['architect', 'architect']);
+  const { issue } = said(world);
+  assert.equal(issue.length, 2, issue.join('\n---\n'));
+  assert.equal(issueReturns(issue.slice(0, 1), 'reviewer', head).length, 1, issue[0]);
+  assert.match(issue[1], /^Rigger escalates card #10 to the owner \(ambiguous\)\.\n\nJudge architect failed twice at head /);
+  assert.deepEqual(copies(world, 'reviewer', head), [1, 1]);
+});
+
+/** `role`'s marker ruling a fault that must not merge on pull request #11 at `head`. */
+const critical = (role, head) => markerComment({ card: 10, pull: 11, head, body: ADMITTED, role, verdict: 'critical', items: ['unmet'], toSound: 'Keep the user files.' });
+
+// proves R-ESCALATE-6
+test('given one agent judge rules coverage insufficient in Review and another a fault that must not merge, the card escalates and no return is said, whether or not a third owes its marker', async (t) => {
+  for (const judges of [ORDERS[0], ORDERS[1], [...ORDERS[0], 'security']]) {
+    await t.test(judges.join(', '), async (t) => {
+      const world = panelWorld(t, judges);
+      const { head } = world;
+      reseed(world, { head, comments: [uncovered('reviewer', head), critical('architect', head)] });
+
+      const ran = await world.start();
+
+      const escalations = world.events().filter(({ event }) => event === 'review.escalate');
+      assert.deepEqual(escalations.map(({ category }) => category), ['critical'], ran.text);
+      assert.ok(escalations[0].reason.includes('Keep the user files.'), escalations[0].reason);
+      assert.deepEqual(copies(world, 'reviewer', head), [0, 0]);
+      assert.deepEqual(judged(world), []);
+    });
+  }
+});
+
+// proves R-LOOP-45
+test('given two agent judges rule coverage insufficient in Review, the return of the one the kind declares first is said once in each place, and a third owing its marker is dispatched after it', async (t) => {
+  for (const judges of [...ORDERS, [...ORDERS[0], 'security'], ['security', ...ORDERS[1]]]) {
+    await t.test(judges.join(', '), async (t) => {
+      const world = panelWorld(t, judges);
+      const { head } = world;
+      reseed(world, { head, comments: [uncovered('reviewer', head), uncovered('architect', head)] });
+      const [first, second] = judges.filter((role) => role !== 'security');
+
+      for (let run = 0; run < 4; run += 1) await world.start();
+
+      assert.deepEqual(copies(world, first, head), [1, 1]);
+      assert.deepEqual(copies(world, second, head), [0, 0]);
+      assert.equal(said(world).issue.length, 1);
+      assert.deepEqual(judged(world), judges.includes('security') ? ['security'] : []);
+      assert.deepEqual(after(world, first, head), judges.includes('security') ? ['Sound, by security'] : [], 'the return is said before the third judge rules');
+    });
+  }
+});
+
+// proves R-LOOP-45
+test('given one agent judge rules coverage insufficient in Review, another owes its marker and the issue\'s comments cannot be read, nothing is posted and no judge dispatched until a later once reads them', async (t) => {
+  for (const [when, before] of [['at the first return', 0], ['with the return on the pull request alone', 1], ['with the return in both places', 2]]) {
+    await t.test(when, async (t) => {
+      const world = panelWorld(t, ORDERS[0]);
+      const { head } = world;
+      reseed(world, { head, comments: [uncovered('reviewer', head)], refused: before === 1 });
+      if (before > 0) await world.start();
+      reseed(world, { ...holding(world), head });
+      const held = said(world);
+      assert.deepEqual(copies(world, 'reviewer', head), [before === 2 ? 1 : 0, before > 0 ? 1 : 0]);
+      failingIssueRead(world);
+
+      for (let run = 0; run < 2; run += 1) {
+        const failed = await world.start();
+        assert.notEqual(failed.code, 0, failed.text);
+        assert.match(failed.text, /card #10\b.*comments.*issue comments unavailable \(HTTP 503\)/, failed.text);
+      }
+
+      assert.ok(world.failed > 0);
+      assert.deepEqual(said(world), held, 'nothing is posted blind');
+      assert.deepEqual(judged(world), []);
+
+      world.failing = false;
+      for (let run = 0; run < 3; run += 1) await world.start();
+      assert.deepEqual(copies(world, 'reviewer', head), [1, 1]);
+      assert.equal(said(world).issue.length, 1);
+      assert.deepEqual(judged(world), ['architect']);
     });
   }
 });
