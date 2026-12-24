@@ -221,7 +221,7 @@ test('a polling worker\'s identity on its task queue is Rigger\'s version and th
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   await working('identity', activitiesWorld().acts, async (worker) => {
     const { handle } = await started('identity', [step('decide')]);
-    assert.deepEqual(await handle.result(), { action: 'dispatch', code: 'work-owed' });
+    assert.deepEqual(await handle.result(), { action: 'dispatch', code: 'work-owed', round: 1, prepare: true });
     const described = JSON.parse(temporalCli(temporal.address, namespace, 'task-queue', 'describe', '--task-queue', 'identity', '--output', 'json'));
     const polling = described.pollers.filter(({ taskQueueType }) => taskQueueType === 'workflow');
     // The code the SDK's worker holds is what it runs, whatever the adapter hashed.
