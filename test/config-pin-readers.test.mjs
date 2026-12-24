@@ -10,17 +10,26 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { realpathSync } from 'node:fs';
 
 import { liveHeartbeat } from '../src/config/live.mjs';
 import { PIN } from '../src/config/pin.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { CONFIG } from '../src/cli/init.mjs';
+import { temporalChecks } from '../src/cli/doctor.mjs';
+import { setupGate } from '../src/cli/setup-gate.mjs';
+import { openSink, readEvents } from '../src/observation/sink.mjs';
+import { repositoryReads } from '../src/substrate/forge/read.mjs';
+import { settingsWriteSide } from '../src/substrate/forge/settings-write.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { answer, forge, ghCalls, run, world as sweepWorld } from './coordinator-fixtures.mjs';
 import { ABSENT, REFUSED_ROWS, ROUTES, headOf, importing, namedObjects, outsideImports, pinning, stored, writing } from './config-pin-rows.mjs';
 import { cloneInto, gitIn, partialCloneInto, repositoryAt, repositoryIn } from './git-repository.mjs';
 import { COLUMNS, CONSUMER, FIELDS, PROJECT, REPO } from './in-process-entry.mjs';
+import { inProcessGh } from './fake-gh.mjs';
+import { GIT, TAIL, alive, childrenIn, fixture, leave, scratch, withFirstOnPath } from './process-fixtures.mjs';
+import { keyFile } from './settings-key.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { PULL, REPO as VERDICT_REPO, atTerminal, configWith, moduleOf, printed, pullFrom, world } from './verdict-world.mjs';
 
@@ -522,4 +531,69 @@ test('the heartbeat re-read reads a pinned config through L0, which records a pr
 
   const refusing = liveHeartbeat({ target, started, emitter: { emit: () => { throw new Error('the sink is closed'); } } });
   await assert.rejects(refusing.read(), { code: EVENT_REFUSED });
+});
+
+/** A checkout, by its real path, whose pin names its one commit, which holds `config`, and what git calls that commit and its config. */
+function pinnedTo(config) {
+  const dir = realpathSync.native(repositoryIn('rigger-pin-left-', { [CONFIG]: `export default ${JSON.stringify(config)};\n` }));
+  const commit = headOf(dir);
+  writeFileSync(join(dir, PIN), pinning(commit));
+  return { dir, commit, blob: gitIn(dir, 'rev-parse', `${commit}:${CONFIG}`).trim() };
+}
+
+/**
+ * The pids of the processes git left while `body` ran under a `git` that answers as the real one does
+ * and leaves a process running only where it is asked, in the checkout `dir`, for `commit` or `blob`.
+ * The in-process fake gh runs git from the same PATH, so every other call goes straight on. Each
+ * process's pid is recorded as it starts, and each one still running is ended before this answers.
+ */
+async function leftWhile(t, { dir, commit, blob }, body) {
+  const directory = scratch(t);
+  writeFileSync(join(directory, 'hold'), '');
+  fixture(directory, 'git', [
+    `case "$1 $2 $* " in "-C ${dir} "*" ${commit} "*|"-C ${dir} "*" ${blob} "*) ;; *) exec '${GIT}' "$@" ;; esac`,
+    `'${GIT}' "$@"`, 'status=$?', leave(TAIL, 'child-$$'), 'exit $status',
+  ].join('\n'));
+  try {
+    await withFirstOnPath(directory, body);
+    return childrenIn(directory);
+  } finally {
+    for (const pid of childrenIn(directory)) if (alive(pid)) process.kill(pid, 'SIGKILL');
+  }
+}
+
+/** Asserts git left a process, and that the stream in the state directory `state` holds a `survivor.killed` naming each it left. */
+function assertRecorded(state, left) {
+  assert.ok(left.length > 0, 'git was never asked for the pinned commit, so it left no process');
+  const killed = readEvents(state).filter(({ event }) => event === 'survivor.killed').map(({ pid }) => pid);
+  assert.deepEqual(left.filter((pid) => !killed.includes(pid)), [], `the stream names only ${killed.join(', ')}`);
+}
+
+// D29 reason: wiring. Ordinary counterpart: a checkout whose pin names a commit whose config names another repository than the live one: the run writes the gate's settings on the repository the pinned config names, and every request names it
+// proves R-STATE-12
+test('rigger setup-gate records in the checkout\'s event stream each process git leaves as it reads the pinned config', async (t) => {
+  const checkout = pinnedTo(CONSUMER);
+  const directory = temporaryDirectory('rigger-pin-gate-', { context: t });
+  const keyPath = join(directory, 'gate-app.pem');
+  writeFileSync(keyPath, keyFile().text);
+  const { send } = inProcessGh(directory, { repo: REPO, project: PROJECT });
+
+  const left = await leftWhile(t, checkout, () => setupGate({
+    args: ['424242', keyPath], target: checkout.dir, env: {}, reads: (board, options) => repositoryReads(board, { ...options, send }), writes: (board, options) => settingsWriteSide(board, { ...options, send }),
+  }));
+
+  assertRecorded(join(checkout.dir, '.rigger'), left);
+});
+
+// D29 reason: wiring. Ordinary counterpart: the Temporal checks read a pinned config themselves: handed an L0 emitter and no adapter, on a commit nothing read before, they say the Service was not checked
+// proves R-STATE-12
+test('doctor\'s Temporal checks record on the emitter they are handed each process git leaves as they read the pinned config', async (t) => {
+  const checkout = pinnedTo({ ...CONSUMER, temporal: { address: '127.0.0.1:7233', namespace: 'widgets', tls: false } });
+  const state = join(temporaryDirectory('rigger-pin-temporal-', { context: t }), 'state');
+  const sink = openSink({ directory: state, run: 'r-temporal', now: Date.now });
+  t.after(() => sink.end());
+
+  const left = await leftWhile(t, checkout, () => temporalChecks({ target: checkout.dir, emitter: sink.emitter({ layer: 'L0' }) }));
+
+  assertRecorded(state, left);
 });
