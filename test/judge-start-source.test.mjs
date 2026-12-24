@@ -122,7 +122,7 @@ test('ENFILE from the spawn is tagged at L0, reported by L1, classed R36, and ho
 // The counterexample drops the host cause before workflow can count the judge's pair.
 // proves R-FAIL-8
 test('EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch', SETTLES_WITHIN, async (t) => {
-  await spawnClass(t, 'EPERM',{ kind: 'host-error' }, 'R37');
+  await spawnClass(t, 'EPERM', { kind: 'host-error' }, 'R37');
 });
 
 // The counterexample loses the cause when Node throws before returning a child process.
