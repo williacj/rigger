@@ -1860,27 +1860,28 @@ function settingWritten(request, before) {
 }
 
 /**
- * The setting write a line of the run's output names, in the form `settingWritten` gives, or undefined
- * where it names none. Each form is the whole line's: a removal named as an addition, or the other
- * way, reads as the other operation.
+ * The setting write `what`, a line of the run's output less its answer, names, in the form
+ * `settingWritten` gives, or undefined where it names none. It reads the setting from the line's
+ * opening words and the operation from the line: a deployment-branch policy's is a removal where the
+ * line says it removes or deletes one, and an addition otherwise; a ruleset's or an event policy's is a change
+ * where the line names it by its id, and a creation otherwise. A policy's branch or tag is the one the
+ * line names, and the branch it admits where it names none.
  */
 function settingNamed(what) {
-  const forms = [
-    [/^the environment gate, with can_admins_bypass false and selected branches$/, () => 'environment gate'],
-    [/^the deployment-branch policy admitting (\S+) in gate$/, ([name]) => `deployment-branch policy for the branch ${name}: addition`],
-    [/^the removal of the deployment-branch policy for the (branch|tag) (\S+) from gate$/, ([type, name]) => `deployment-branch policy for the ${type} ${name}: removal`],
-    [/^the variable GATE_APP_ID in gate, holding \S+$/, () => 'variable GATE_APP_ID'],
-    [/^the secret GATE_APP_PRIVATE_KEY in gate$/, () => 'secret GATE_APP_PRIVATE_KEY'],
-    [/^the ruleset "[^"]*" requiring rigger\/gate on the default branch$/, () => 'ruleset: creation'],
-    [/^the ruleset "[^"]*" \((\d+)\), active and requiring rigger\/gate pinned to \S+$/, ([id]) => `ruleset ${id}: change`],
-    [/^the Actions event policy "[^"]*"$/, () => 'event policy: creation'],
-    [/^the Actions event policy "[^"]*" \((\d+)\)$/, ([id]) => `event policy ${id}: change`],
-  ];
-  for (const [form, named] of forms) {
-    const match = form.exec(what);
-    if (match) return named(match.slice(1));
+  if (/^the (removal of the )?deployment-branch policy\b/.test(what)) {
+    const named = /\bfor the (branch|tag) (\S+)/.exec(what);
+    const admitted = /\badmitting (\S+)/.exec(what);
+    const [type, name] = named ? [named[1], named[2]] : admitted ? ['branch', admitted[1]] : [];
+    if (name === undefined) return undefined;
+    return `deployment-branch policy for the ${type} ${name}: ${/\b(remov|delet)\w*/.test(what) ? 'removal' : 'addition'}`;
   }
-  return undefined;
+  if (/^the environment gate\b/.test(what)) return 'environment gate';
+  if (/^the variable GATE_APP_ID\b/.test(what)) return 'variable GATE_APP_ID';
+  if (/^the secret GATE_APP_PRIVATE_KEY\b/.test(what)) return 'secret GATE_APP_PRIVATE_KEY';
+  const [, kind, id] = /^the (ruleset|Actions event policy) "[^"]*"(?: \((\d+)\))?/.exec(what) ?? [];
+  if (kind === undefined) return undefined;
+  const setting = kind === 'ruleset' ? 'ruleset' : 'event policy';
+  return id === undefined ? `${setting}: creation` : `${setting} ${id}: change`;
 }
 
 /** Whether the stand-in's record `answered` is of a setting write it left unconfirmed: answered with a status not a 2xx or 4xx, or not at all. */
@@ -2015,11 +2016,11 @@ const FACT = {
     const answered = c.seen.answered.filter((each) => writesOf([each]).length > 0);
     assert.deepEqual(answered.map(spelled), writesOf(c.seen.requests), 'the premise: the stand-in answered each setting write it received');
     const sent = answered.map((each) => `${settingWritten(each, c.before)}: ${answerGiven(each)}`);
-    // Every line of the output showing an answer, and every line of the list, whatever it names, besides the request to create the App.
-    const listed = c.report.split('\n').flatMap((line) => {
+    // Every line of the report after its first that shows an answer, names a setting write whole, or sits in the list, besides the request to create the App.
+    const listed = c.report.split('\n').slice(1).flatMap((line) => {
       const shown = answerShown(line);
-      if (shown === undefined && !/^ {4}\S/.test(line)) return [];
       const what = line.slice(0, shown?.at ?? line.length).trim();
+      if (shown === undefined && settingNamed(what) === undefined && !/^ {4}\S/.test(line)) return [];
       if (what === 'the request to create the gate App') return [];
       return [`${settingNamed(what) ?? `a line naming no setting write this oracle reads: ${line.trim()}`}: ${shown?.answer ?? 'no answer shown'}`];
     });
