@@ -123,8 +123,8 @@ const NOT_INSTALLED = { status: 0, timedOut: false, stderr: '', stdout: `${JSON.
  * documentation lists for that request: a code is spent or superseded once a later confirmation is
  * issued. Each App created is in `apps`. Its slug holds no account's login, so a test can look for the
  * owner apart from the App. `opener` answers the opener's call. `times` holds the time on `clock` each
- * line was said at, and `answered` each forge request the sides sent, with its standard input and the
- * exit status it was answered with. Each read of the App's installation is in `installationReads`, with the
+ * line was said at, and `answered` each forge request the sides sent, with its standard input, the
+ * exit status it was answered with and the time it was. Each read of the App's installation is in `installationReads`, with the
  * time it started, its timeout and the repository it asks about. `installation` answers each: by default as
  * `docs/spikes/app-owner-and-installation-read.md` measured GitHub (U3 and U4), a 200 naming the App where
  * it is installed on that repository, by `installedOn`, and a 404 where it is not.
@@ -145,7 +145,7 @@ function standIn({ send, statePath, clock }) {
   };
   const logged = (command, args, options) => counted(`forge ${spelled({ args })}`, async () => {
     const answer = await send(command, args, options);
-    stand.answered.push({ args, input: options?.input, status: answer.status });
+    stand.answered.push({ args, input: options?.input, status: answer.status, at: clock.now() });
     return answer;
   });
   stand.create = () => {
@@ -277,6 +277,26 @@ const SELECTED_FIELD = /repository\(owner: "[^"]+", name: "[^"]+"\) \{ (\w+)/;
 const spelled = ({ args }) => (args[0] === 'api' && args[1] !== 'graphql'
   ? `${args[args.indexOf('-X') + 1]} ${args[1].replace(`repos/${REPO}/`, '')}`
   : args[0] === 'api' ? `graphql ${SELECTED_FIELD.exec(args[3])?.[1] ?? args[3]}` : args.slice(0, 3).join(' '));
+
+/** Whether an entry of the stand-in's log is a request: to the forge, or to GitHub. */
+const REQUEST = (entry) => /^(forge|curl) /.test(entry) && entry !== 'curl answered';
+
+/**
+ * Asserts the `nth` time the stand-in on `world` received `request`, spelled as its log spells it, is the
+ * last request of any kind it received, an identical one included: as the run returned, and once another
+ * hour has passed. The test's own script says which that is: the one it refused, left unanswered or ended.
+ */
+async function sendsNothingAfter(world, request, nth = 1) {
+  const { log } = world.run.stand;
+  const ended = log.flatMap((entry, at) => (entry === request ? [at] : []))[nth - 1];
+  assert.ok(ended !== undefined, `the premise: the run sent ${request} ${nth} time(s)`);
+  const later = () => log.slice(ended + 1).filter(REQUEST);
+  assert.deepEqual(later(), [], 'a request followed the one that ended the run');
+  const { clock } = world.world.host;
+  await clock.advance(clock.now() + HOUR);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(later(), [], 'a request followed the return of the run');
+}
 
 /** The writes among `requests`, each spelled. */
 const writesOf = (requests) => requests.filter(({ args }) => !(args[0] === 'api' && (args[1] === 'graphql' || args.includes('GET')))).map(spelled);
@@ -555,7 +575,7 @@ test('a run given an App id whose read after its first write is refused stops un
       assert.notEqual(code, 0);
       assert.match(text, /^rigger setup-gate: stopped unsure: the forge refused a read after its first write: readEnvironmentVariable on board 3 failed: .*HTTP 503/);
       assert.match(text, /it cannot tell what state the repository is in/);
-      assert.equal(spelled(world.requests.at(-1)), 'GET environments/gate/variables/GATE_APP_ID', 'a request followed the refused read');
+      await sendsNothingAfter(world, 'forge GET environments/gate/variables/GATE_APP_ID');
       assert.match(text, /the environment gate, with can_admins_bypass false and selected branches: confirmed/);
       assert.match(text, /the deployment-branch policy admitting main in gate: confirmed/);
       assert.match(text, OWNER_STEPS);
@@ -581,7 +601,7 @@ test('a write that stays unconfirmed, with a status that confirms nothing and wi
       assert.match(text, /the environment gate, with can_admins_bypass false and selected branches: confirmed/);
       assert.match(text, /the deployment-branch policy admitting main in gate: refused, 422: gh: Validation Failed \(HTTP 422\)/);
       assert.ok(text.includes(`the variable GATE_APP_ID in gate, holding 424242: ${shown}`), text);
-      assert.equal(spelled(world.requests.at(-1)), 'POST environments/gate/variables', 'a request followed the unconfirmed write');
+      await sendsNothingAfter(world, 'forge POST environments/gate/variables');
       assert.doesNotMatch(text, /made the gate's settings hold/);
     });
   }
@@ -1293,7 +1313,7 @@ test('Table X: a write whose command never started is unconfirmed with no answer
   assert.notEqual(code, 0);
   assert.match(text, /^rigger setup-gate: stopped unsure: the environment gate, with can_admins_bypass false and selected branches stayed unconfirmed/);
   assert.match(text, /selected branches: no answer before the run stopped waiting/);
-  assert.equal(spelled(world.requests.at(-1)), 'PUT environments/gate');
+  await sendsNothingAfter(world, 'forge PUT environments/gate');
 });
 
 // proves R-GATE-25
@@ -1332,7 +1352,7 @@ test('Table X: the sink refusing an event of a write other than a creation: the 
     ]) assert.ok(text.includes(`\n  ${line}`), `${line}\n---\n${text}`);
     assert.match(text, /the forge refused a read: readEnvironmentVariable on board 3 failed: .*HTTP 403/);
     assert.match(text, OWNER_STEPS);
-    assert.equal(spelled(world.requests.at(-1)), 'GET environments/gate/variables/GATE_APP_ID');
+    await sendsNothingAfter(world, 'forge GET environments/gate/variables/GATE_APP_ID');
   });
 });
 
@@ -1421,7 +1441,7 @@ test('order rule 2: a run that stops unsure after a refused write does what R-GA
   assert.match(text, /it cannot tell what state the repository is in/);
   assert.match(text, /the secret GATE_APP_PRIVATE_KEY in gate: refused, 403: failed to set secret/);
   assert.doesNotMatch(text, /made the gate's settings hold/);
-  assert.equal(spelled(world.requests.at(-1)), 'POST actions/policies', 'a request followed the unconfirmed write');
+  await sendsNothingAfter(world, 'forge POST actions/policies');
 });
 
 // proves R-GATE-106, R-GATE-23, R-GATE-29
@@ -1553,7 +1573,7 @@ test('a run that keeps an App, the forge refusing its later read of GATE_APP_ID 
   assert.match(text, /it cannot tell what state the repository is in/);
   assert.match(text, /the environment gate, with can_admins_bypass false and selected branches: confirmed/);
   assert.match(text, /the deployment-branch policy admitting main in gate: confirmed/);
-  assert.equal(spelled(world.requests.at(-1)), VARIABLE_READ, 'a request followed the refused read');
+  await sendsNothingAfter(world, `forge ${VARIABLE_READ}`, 2);
 });
 
 // proves R-GATE-60
@@ -1801,9 +1821,6 @@ const saysNone = (text) => sightOf(text).length === 1 && /\bsaw no installation\
 
 /** The records of the stand-in a run adds to, each read from a mark onward. */
 const MARKED = ['said', 'times', 'log', 'opened', 'pages', 'converted', 'issued', 'apps', 'actions', 'requested', 'answered'];
-
-/** Whether an entry of the stand-in's log is a request: to the forge, or to GitHub. */
-const REQUEST = (entry) => /^(forge|curl) /.test(entry) && entry !== 'curl answered';
 
 /** Where each record of `world` stands now, so a later run's own entries can be read apart. */
 const mark = (world) => ({ ...Object.fromEntries(MARKED.map((name) => [name, world.run.stand[name].length])), requests: world.requests.length });
@@ -2720,14 +2737,6 @@ async function waited(world, answer) {
 /** Checks each fact `facts` names of `c`, as `FACT` holds it. */
 const facts = (c, names) => { for (const name of names) FACT[name](c); };
 
-/** Whether `run` sends no read once it has ended, though an hour passes. */
-async function readsNoMore({ run, reads }) {
-  const count = reads.length;
-  await run.clock.advance(run.clock.now() + HOUR);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(reads.length, count, 'a read followed the end of the wait');
-}
-
 /** A later run given no App id, by the journal's "A later run": it keeps the App, sends no request to create one and no read of the installation, and exits 0 with the clock still. */
 async function keptLater({ world, app }) {
   const before = credentialsHeld(world);
@@ -2761,7 +2770,8 @@ test('a creating run on a user\'s repository whose settings hold, the App shown 
   const c = await ended(run);
   facts(c, [...SETTINGS, 'says it saw the App installed on the repository', 'exits 0']);
   assert.equal(run.at, start + 5 * MINUTE);
-  await readsNoMore({ run, reads: world.run.stand.installationReads });
+  // Read 1 as the wait begins and one each 10 seconds: the 31st is five minutes in.
+  await sendsNothingAfter(world, 'curl installation', 31);
 });
 
 // proves R-GATE-113, R-GATE-114, R-GATE-116
@@ -2769,16 +2779,18 @@ test('the clock moved five minutes between the last setting\'s answer and the li
   const world = gateWorld(t);
   const { stand } = world.run;
   const { clock } = world.world.host;
-  let held;
   stand.installedOn = [];
   const { say } = stand.sides;
   stand.sides.say = (line) => {
-    if (line.includes('/installations/new')) { held = clock.now(); clock.advance(held + 5 * MINUTE); }
+    if (line.includes('/installations/new')) clock.advance(clock.now() + 5 * MINUTE);
     say(line);
   };
   const run = await started(world);
   const { at: start } = installLine(run);
-  assert.equal(start, held + 5 * MINUTE, 'the premise: five minutes between the answer and the line');
+  // The last setting's answer as the stand-in gave it, whenever the run printed its line.
+  const settled = stand.answered.at(-1);
+  assert.deepEqual({ last: spelled(settled), status: settled.status }, { last: 'POST rulesets', status: 0 }, 'the premise: the ruleset is the last setting, confirmed');
+  assert.equal(start - settled.at, 5 * MINUTE, 'the page was not named five minutes after the last setting was confirmed');
   assert.equal(stand.installationReads[0].at, start, 'the first read did not start as the wait began');
   await drivenTo(run, start + HOUR - SECOND);
   await run.clock.advance(start + HOUR - 1);
@@ -2809,7 +2821,7 @@ test('the schedule of a wait\'s reads: the first as it begins, each later one 10
     assert.ok(c.reads.length <= 360);
     assert.equal(c.run.at - c.start, ends);
     facts(c, seen ? ['says it saw the App installed on the repository', 'exits 0'] : ['says it saw no installation, and no cause', 'exits non-zero']);
-    await readsNoMore(c);
+    await sendsNothingAfter(world, 'curl installation', starts.length);
   });
 });
 
@@ -2858,16 +2870,16 @@ test('a read of the installation GitHub refuses, or leaves unanswered at its 60 
   const cases = {
     'a 403': { answer: () => said(403, 'Forbidden'), named: /HTTP status 403/, ends: 0 },
     'a 503': { answer: () => said(503, 'Service Unavailable'), named: /HTTP status 503/, ends: 0 },
-    'a 403 after a 404': { answer: (world) => (read, n) => (n === 1 ? NOT_INSTALLED : said(403, 'Forbidden')), named: /HTTP status 403/, ends: 10 * SECOND },
+    'a 403 after a 404': { answer: (world) => (read, n) => (n === 1 ? NOT_INSTALLED : said(403, 'Forbidden')), named: /HTTP status 403/, ends: 10 * SECOND, refused: 2 },
     'a command that printed no status': { answer: () => ({ status: 7, timedOut: false, stderr: '', stdout: '\n000' }), named: /no HTTP status/, ends: 0 },
     'its deadline passing, the command then returning a 200 naming the App': { answer: (world) => taking(world, MINUTE, seenLate(world)), named: /no answer by its deadline/, ends: MINUTE },
     'its deadline passing, the command ended by its timeout': { answer: (world) => taking(world, MINUTE, TIMED_OUT), named: /no answer by its deadline/, ends: MINUTE },
     // The 360th read starts 10 seconds before the hour, and is unanswered as it passes, whatever its command then returns.
     ...Object.fromEntries([['a 200 naming the App', seenLate], ['a 404', () => NOT_INSTALLED], ['nothing, ended by its timeout', () => TIMED_OUT]].map(([name, late]) => [
-      `the hour passing, the command then returning ${name}`, { answer: (world) => (read, n) => (n === 360 ? taking(world, 10 * SECOND, late(world))() : NOT_INSTALLED), named: /no answer by its deadline/, ends: HOUR, last: 10 * SECOND },
+      `the hour passing, the command then returning ${name}`, { answer: (world) => (read, n) => (n === 360 ? taking(world, 10 * SECOND, late(world))() : NOT_INSTALLED), named: /no answer by its deadline/, ends: HOUR, last: 10 * SECOND, refused: 360 },
     ])),
   };
-  for (const [name, { answer, named, ends, last }] of Object.entries(cases)) await t.test(name, async (t) => {
+  for (const [name, { answer, named, ends, last, refused = 1 }] of Object.entries(cases)) await t.test(name, async (t) => {
     const world = gateWorld(t);
     world.run.stand.installation = (...read) => { const held = answer(world); return typeof held === 'function' ? held(...read) : held; };
     const c = await waited(world);
@@ -2877,8 +2889,7 @@ test('a read of the installation GitHub refuses, or leaves unanswered at its 60 
     assert.match(c.report.split('\n')[0], named);
     facts(c, ['says it saw no installation, and no cause', 'says it cannot tell what state the repository and the App are in', 'exits non-zero']);
     listsWhatItSent(c);
-    assert.equal(c.seen.log.filter(REQUEST).at(-1), 'curl installation', 'a request followed the refused read');
-    await readsNoMore(c);
+    await sendsNothingAfter(world, 'curl installation', refused);
   });
   await t.test('after a removal and a change of a ruleset and an event policy', async (t) => {
     const seed = { ...heldGate({ variables: {}, secrets: [], branch_policies: [{ id: 5, name: 'main', type: 'branch' }, { id: 6, name: 'main', type: 'tag' }] }), ...rulesetSeed(21, { checks: [check(OTHER_APP)] }), policies: [policy(41, { enforcement: 'disabled' })] };
@@ -2886,6 +2897,7 @@ test('a read of the installation GitHub refuses, or leaves unanswered at its 60 
     const c = await waited(world, () => said(403, 'Forbidden'));
     assert.deepEqual(writesOf(c.seen.requests), ['DELETE environments/gate/deployment-branch-policies/6', 'POST environments/gate/variables', 'secret set GATE_APP_PRIVATE_KEY', 'PUT actions/policies/41', 'PUT rulesets/21'], 'the premise: a removal and two changes');
     listsWhatItSent(c);
+    await sendsNothingAfter(world, 'curl installation');
   });
 });
 
@@ -2943,7 +2955,7 @@ test('fourth table, a fault in the wait: the run prints nothing further and read
     assert.match(c.run.failure?.message ?? 'no fault', /fixture fault/);
     assert.equal(world.run.stand.said.length, printed, 'the run printed something after the fault');
     assertHoldsFor(world, c.app);
-    await readsNoMore(c);
+    await sendsNothingAfter(world, 'curl installation', faulty);
     await keptLater(c);
   });
 });
@@ -2967,7 +2979,7 @@ test('fourth table, each run that is not a waiting run: it ends with the clock s
     'a conflict found before asking': { options: { seed: rulesetSeed(21, { checks: [check(OTHER_APP)] }) }, holds: ['creates no App', 'exits non-zero'] },
     'the last write carried out and never answered': {
       options: { script: async (request, world) => (is('POST rulesets')(request) ? (await answerFakeGh(world.statePath, request.args, { input: () => request.input }), TIMED_OUT) : undefined) },
-      holds: ['exits non-zero'], also: (c) => { assert.match(c.report, /stopped unsure/); assert.equal(c.seen.log.filter(REQUEST).at(-1), 'forge POST rulesets', 'a request followed the unanswered write'); },
+      holds: ['exits non-zero'], also: async (c) => { assert.match(c.report, /stopped unsure/); await sendsNothingAfter(c.world, 'forge POST rulesets'); },
     },
   };
   for (const [name, { args, options, another, holds: names, also }] of Object.entries(cases)) await t.test(name, async (t) => {
@@ -2980,7 +2992,7 @@ test('fourth table, each run that is not a waiting run: it ends with the clock s
     assert.ok(c.seen.log.some((entry) => entry.startsWith('forge ')), 'the premise: the run reached the forge');
     assert.deepEqual(world.run.stand.installationReads, [], 'the run read the installation');
     facts(c, names);
-    also?.(c);
+    await also?.(c);
   });
 });
 
@@ -3005,6 +3017,7 @@ test('a waiting run whose sink refuses an event, or that cannot keep the fact th
   await t.test('an event of a read answered 403', async (t) => {
     const c = await waited(gateWorld(t), () => unrecorded(said(403, 'Forbidden')));
     assert.match(c.report, /stopped unsure: [^\n]*HTTP status 403/);
+    await sendsNothingAfter(c.world, 'curl installation');
     facts(c, ['says it saw no installation, and no cause', 'exits non-zero']);
     assert.equal(ofReads(c), 1, c.text);
   });
@@ -3047,15 +3060,22 @@ test('each states row that exits 0 and a creating run can meet: where no read sh
 /** Each dependency `setupGate` lets a test replace, `record`'s sink and that sink's emitters apart, and the host's clock apart from its other answers. */
 const DEPENDENCIES = ['reads', 'writes', 'app', 'receive', 'open', 'kept', 'say', 'record', 'sink', 'emitter', 'host', 'host.clock'];
 
-/** Whether any line of `key`'s body is in `value`: in a string or a buffer it reaches, or in an error's message, a cause or a hidden field. */
+/** How many characters in a row of a key's body show it: any 32 in a row hold 16 of one line, wherever the body's lines break. */
+const FRAGMENT = 16;
+
+/** Each `FRAGMENT` characters in a row of `text`, within one run of base64's characters. */
+const fragmentsOf = (text) => (text.match(/[A-Za-z0-9+/=]+/g) ?? []).flatMap((run) => Array.from({ length: Math.max(0, run.length - FRAGMENT + 1) }, (_, at) => run.slice(at, at + FRAGMENT)));
+
+/** Whether a fragment of `key`'s body is in `value`: in a string or a buffer it reaches, or in an error's message, a cause or a hidden field. */
 const holdsKey = (key, value) => {
   const text = `${textOf(value)}\n${inspect(value, { depth: 10, showHidden: true, maxStringLength: Infinity, maxArrayLength: Infinity })}`;
-  return key.lines.some((line) => text.includes(line));
+  key.fragments ??= new Set(key.lines.flatMap(fragmentsOf));
+  return fragmentsOf(text).some((fragment) => key.fragments.has(fragment));
 };
 
 /**
  * Has every dependency of the next run on `world` watched for `key`, read as each call is made: `calls`
- * counts the calls to each, and `holding` those handed any line of the key. What a dependency answers is
+ * counts the calls to each, and `holding` those handed any fragment of the key. What a dependency answers is
  * watched under its name too, so a call of a side's, a receiver's or an emitter's method counts.
  */
 function watchingKey(world, key) {
@@ -3101,7 +3121,7 @@ const ENDINGS = {
 };
 
 // proves R-GATE-114
-test('the key GitHub\'s answer carried, whatever way the wait ends: the verb hands it whole to the App side for each read and to the settings-write side once, no line of it to any other dependency, and none is in the output', async (t) => {
+test('the key GitHub\'s answer carried, whatever way the wait ends: the verb hands it whole to the App side for each read and to the settings-write side once, no fragment of it to any other dependency, and none is in the output', async (t) => {
   for (const [ending, { answer, reads, says, faults }] of Object.entries(ENDINGS)) await t.test(ending, async (t) => {
     const world = gateWorld(t);
     const { stand } = world.run;
@@ -3115,19 +3135,21 @@ test('the key GitHub\'s answer carried, whatever way the wait ends: the verb han
     stand.sides.writes = (...args) => { const side = writes(...args); return { ...side, writeKey: (key) => { handed.key.push(key); return side.writeKey(key); } }; };
     stand.sides.app = (...args) => { const side = app(...args); return { ...side, installed: (asked, until) => { handed.asked.push(asked); return side.installed(asked, until); } }; };
     const { calls, holding } = watchingKey(world, canary);
-    const c = await waited(world, answer(world));
+    // The output, first and by a message of its own, so no failure prints the key: each line said, the report and status returned, and what a fault carries to the command that prints it.
+    const keepsOut = (name, printed) => assert.ok(!holdsKey(canary, printed), `the ${name} output holds a fragment of the key`);
+    const c = await waited(world, answer(world)).catch((failure) => { keepsOut('failed', [stand.said, failure]); throw failure; });
+    for (const [name, printed] of Object.entries({ said: stand.said, answered: c.run.done, thrown: c.run.failure })) keepsOut(name, printed);
 
     // The premises: the wait ended this way, and the run used every dependency.
     if (faults) assert.match(c.run.failure?.message ?? 'no fault', /fixture fault/);
     else assert.match(c.report, says);
     assert.deepEqual(Object.entries(calls).filter(([, count]) => count === 0), [], 'a dependency the run never used');
 
-    // Every dependency, by how many of its calls held any line of the key.
+    // Every dependency, by how many of its calls held any fragment of the key.
     assert.deepEqual(holding, { ...Object.fromEntries(DEPENDENCIES.map((name) => [name, 0])), writes: 1, app: reads });
-    assert.deepEqual(handed.key, [canary.text], 'the settings-write side was not handed the whole key, once');
-    assert.deepEqual(handed.asked, Array(reads).fill({ id: c.app.id, key: canary.text, owner: 'acme', name: 'widgets' }));
-    // The output: each line said, the report and status returned, and what a fault carries to the command that prints it.
-    for (const [name, printed] of Object.entries({ said: stand.said, answered: c.run.done, thrown: c.run.failure })) assert.ok(!holdsKey(canary, printed), `the ${name} output holds a line of the key`);
+    assert.ok(handed.key.length === 1 && handed.key[0] === canary.text, 'the settings-write side was not handed the whole key, once');
+    assert.ok(handed.asked.every(({ key }) => key === canary.text), 'the App side was not handed the whole key');
+    assert.deepEqual(handed.asked.map(({ key, ...rest }) => rest), Array(reads).fill({ id: c.app.id, owner: 'acme', name: 'widgets' }));
   });
 });
 
