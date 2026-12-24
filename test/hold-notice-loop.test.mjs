@@ -16,6 +16,7 @@ import { moduleOver, removeClosers, seed } from './admission-world.mjs';
 import { forge } from './notice-forge.mjs';
 import { KINDS, boardOf, handleOn } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { untilBackstop } from './process-fixtures.mjs';
 import { refusedCall, unrecordedKill } from './write-made-fixtures.mjs';
 
 /** The run id the loops here are built under. */
@@ -667,7 +668,7 @@ test('a state read stays bound to the issue it was read for: a trigger queued be
   await firstEntered;
   const two = built.pull();
   // A condition, not elapsed time, establishes the second trigger's read of #12.
-  while (asked.length < 2) await new Promise((resolve) => setImmediate(resolve));
+  await untilBackstop(() => asked.length >= 2);
   release();
   await Promise.all([one, two]);
 
