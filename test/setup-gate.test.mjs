@@ -1933,7 +1933,7 @@ const saysSaw = (text, app) => sightOf(text).length === 1 && new RegExp(`\\bsaw 
 const AGAIN = 'if it is not installed there, then run rigger setup-gate again in this checkout';
 
 /** `text` with that phrase, whole, taken from the end of each line that tells the owner to install the App at its page, and nothing else taken. */
-const lessCondition = (text) => text.split('\n').map((line) => (/^ {2}install the App \S+ on \S+ alone, at \S+, /.test(line) && line.endsWith(`, ${AGAIN}`) ? line.slice(0, -`, ${AGAIN}`.length) : line)).join('\n');
+const lessCondition = (text) => text.split('\n').map((line) => (/^\s*install the App \S+ on \S+ alone, at \S+, /.test(line) && line.endsWith(`, ${AGAIN}`) ? line.slice(0, -`, ${AGAIN}`.length) : line)).join('\n');
 
 /** Whether `text` says, once, that the run saw no installation, and nowhere why (R-GATE-116). */
 const saysNone = (text) => sightOf(text).length === 1 && /\bsaw no installation\b/.test(sightOf(text)[0]) && !/\b(because|since|owner|may|might|perhaps|uninstalled)\b/.test(sightOf(text)[0]) && !/\b(not|never) (been )?install/.test(lessCondition(text));
@@ -3053,16 +3053,16 @@ async function waited(world, answer) {
 const facts = (c, names) => { for (const name of names) FACT[name](c); };
 
 /** The lines a run gives where the forge answered its write of the ruleset with 422, for the App `id`: that the forge can refuse it, and how to finish. */
-const CAN_REFUSE = (id) => `  GitHub can refuse this ruleset where the App ${id} is not installed on ${REPO}: install the App there, ${AGAIN}`;
-const LISTS_APPS = (page = USER_APPS) => `  GitHub lists the Apps acme owns at ${page}`;
+const CAN_REFUSE = (id) => `GitHub can refuse this ruleset where the App ${id} is not installed on ${REPO}: install the App there, ${AGAIN}`;
+const LISTS_APPS = (page = USER_APPS) => `GitHub lists the Apps acme owns at ${page}`;
 /** The line saying a run that ended its wait having seen no installation wrote no ruleset, by how it ended, and the one telling the owner how to finish. */
-const WROTE_NONE = { hour: (app) => `  it saw no installation of the App ${app.slug} on ${REPO}, so it wrote no ruleset requiring rigger/gate`, unsure: () => '  wrote no ruleset requiring rigger/gate' };
-const INSTALL_AGAIN = (app) => `  install the App ${app.slug} on ${REPO} alone, at ${installPage(app.slug)}, ${AGAIN}`;
+const WROTE_NONE = { hour: (app) => `it saw no installation of the App ${app.slug} on ${REPO}, so it wrote no ruleset requiring rigger/gate`, unsure: () => 'wrote no ruleset requiring rigger/gate' };
+const INSTALL_AGAIN = (app) => `install the App ${app.slug} on ${REPO} alone, at ${installPage(app.slug)}, ${AGAIN}`;
 /** The line on ruleset 21, which an earlier run wrote, still requiring rigger/gate from another App. */
-const STILL_REQUIRES = '  the ruleset "ruleset 21" (21) still requires rigger/gate from another App, so merges stay blocked until a later run changes it';
+const STILL_REQUIRES = 'the ruleset "ruleset 21" (21) still requires rigger/gate from another App, so merges stay blocked until a later run changes it';
 
-/** Asserts `report` holds each of `lines`, whole and once. */
-const holdsLines = (report, lines) => { for (const line of lines) assert.equal(report.split('\n').filter((each) => each === line).length, 1, `${line}\n---\n${report}`); };
+/** Asserts `report` holds each of `lines`, whole and once, at whatever indent. */
+const holdsLines = (report, lines) => { for (const line of lines) assert.equal(report.split('\n').filter((each) => each.trim() === line).length, 1, `${line}\n---\n${report}`); };
 
 /** Asserts `report` says nothing of a refusal for want of an installation. */
 const saysNoCanRefuse = (report) => assert.doesNotMatch(report, /can refuse this ruleset|GitHub lists the Apps/);
@@ -3369,7 +3369,11 @@ const LISTED = [
 
 /** Asserts the unsure list of `c` is its request to create the App and each setting write the stand-in received, each once, in the order sent and confirmed, the last with the answer `last`, and nothing else (R-GATE-84). */
 function listsWhatItSent(c, last = 'confirmed') {
-  const listed = c.report.split('\n').filter((line) => /^ {4}\S/.test(line)).map((line) => line.trim());
+  const depth = (line) => /^ */.exec(line)[0].length;
+  const lines = c.report.split('\n');
+  const header = lines.findIndex((line) => line.endsWith('with the answer it observed:'));
+  assert.ok(header >= 0, c.report);
+  const listed = lines.filter((line) => depth(line) > depth(lines[header])).map((line) => line.trim());
   const naming = writesOf(c.seen.requests).map((write) => LISTED.find(([spelledAs]) => spelledAs.test(write))?.[1] ?? assert.fail(`no name for ${write}`));
   const expected = [/^the request to create the gate App:/, ...naming];
   assert.equal(listed.length, expected.length, c.report);
@@ -3503,7 +3507,7 @@ test('a wait that ends with no installation seen, by the hour, a refused read or
 // proves R-GATE-127, R-GATE-128, R-GATE-81, R-GATE-86, R-GATE-115
 test('a waiting run whose ruleset GitHub refuses with 422 after a read showed the App installed: it sends that write once, says it saw the App, gives the refusal, how to finish and that a later run keeps the App, and exits non-zero; a later run exits 0', async (t) => {
   for (const [name, [seed, kept], write, refused, older] of [
-    ['a creation', [{}, []], 'POST rulesets', '  the ruleset "rigger gate" requiring rigger/gate on the default branch: refused, 422: gh: Validation Failed (HTTP 422)', []],
+    ['a creation', [{}, []], 'POST rulesets', 'the ruleset "rigger gate" requiring rigger/gate on the default branch: refused, 422: gh: Validation Failed (HTTP 422)', []],
     ['a change', OLDER_RULESET, 'PUT rulesets/21', null, [STILL_REQUIRES]],
   ]) await t.test(name, async (t) => {
     // The second behaviour of the stand-in, a delay of GitHub's: the App is installed, and the first such write is refused all the same.
@@ -3513,7 +3517,7 @@ test('a waiting run whose ruleset GitHub refuses with 422 after a read showed th
     assert.ok(world.run.stand.installed(c.app.id), 'the premise: the App is installed');
     assert.deepEqual(rulesetWrites(c.seen.requests), [write]);
     assert.deepEqual(afterLastRead(c), [`forge ${write}`]);
-    holdsLines(c.report, [refused ?? `  the ruleset "ruleset 21" (21), active and requiring rigger/gate pinned to ${c.app.id}: refused, 422: gh: Validation Failed (HTTP 422)`, CAN_REFUSE(c.app.id), ...older]);
+    holdsLines(c.report, [refused ?? `the ruleset "ruleset 21" (21), active and requiring rigger/gate pinned to ${c.app.id}: refused, 422: gh: Validation Failed (HTTP 422)`, CAN_REFUSE(c.app.id), ...older]);
     assert.doesNotMatch(c.report, /GitHub lists the Apps/);
     facts(c, ['says it saw the App installed on the repository', ...REMAINS_KEPT]);
     await sendsNothingAfter(world, `forge ${write}`);
@@ -3582,7 +3586,7 @@ test('each run that does not wait and whose ruleset does not yet hold, its App n
 // proves R-GATE-128, R-GATE-81
 test('the ruleset\'s own write refused with 403, every earlier write confirmed, in a waiting run that saw the App and in a run given an App id: the refusal and its reason, and nothing of a refusal for want of an installation', async (t) => {
   const script = answering(is('POST rulesets'), printed(403, 'Upgrade to GitHub Pro'));
-  const refused = '  the ruleset "rigger gate" requiring rigger/gate on the default branch: refused, 403: gh: Upgrade to GitHub Pro (HTTP 403)';
+  const refused = 'the ruleset "rigger gate" requiring rigger/gate on the default branch: refused, 403: gh: Upgrade to GitHub Pro (HTTP 403)';
   for (const [name, reach] of [['a waiting run', waited], ['a run given an App id', (world) => unwaiting(world, UNWAITING['given an App id'], true)]]) await t.test(name, async (t) => {
     const c = await reach(gateWorld(t, { script }));
     assert.deepEqual(c.seen.answered.filter((each) => writesOf([each]).length > 0 && each.status !== 0).map(spelled), ['POST rulesets'], 'the premise: every earlier write confirmed');
