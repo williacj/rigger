@@ -93,11 +93,11 @@ export async function verdict({ args = [] } = {}) {
 async function posting(opened, given) {
   const { named, refusal } = await settled('verdict', opened, { target: process.cwd(), packageRoot: PACKAGE });
   if (refusal) return refusal;
-  const { config, problem } = await consumerConfig(named);
+  const emitter = opened.sink.emitter({ layer: 'L0' });
+  const { config, problem } = await consumerConfig(named, { emitter });
   if (problem) return refused(problem);
   const refusals = validate(config);
   if (refusals.length > 0) return refused(`\`${CONFIG}\` in ${named} is refused: ${refusals.join('; ')}`);
-  const emitter = opened.sink.emitter({ layer: 'L0' });
   // The verb reads the repository its config names and no board, so its reads name none.
   const forge = { repo: config.repo, project: 'none' };
   const reads = repositoryReads(forge, { emitter });

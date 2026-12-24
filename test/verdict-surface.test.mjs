@@ -235,6 +235,7 @@ function imports(file, tree, target) {
       // The receiver's listener loads no module from a string or a path; only the receiver imports it.
       if (file === 'src/substrate/confirmation.mjs' && specifier === 'node:http') return false;
       if (activityImport(file, tree.get(file), node)) return false;
+      if (file === 'src/config/pin.mjs' && tree.get(file).slice(node.start, node.end) === "import { isBuiltin, registerHooks } from 'node:module';") return false;
       // The configuration's live re-read starts one worker, on its own module, and loads nothing else by it.
       if (rereadImport(file, tree.get(file), specifier)) return false;
       if ((found === undefined || found.protocol === 'node:') && isBuiltin(specifier)) return !INERT_BUILTINS.includes(specifier.replace(/^node:/, ''));
@@ -604,6 +605,21 @@ test('the Temporal adapter importing the verdict verb is named by the check abov
   tree.set('src/substrate/roots-it.mjs', "export { rootCertificates } from 'node:tls';\n");
   const named = importersOf(tree, VERB);
   for (const file of [TEMPORAL_SDK.adapter, 'src/scheduling/opens-it.mjs', 'src/execution/works-it.mjs', 'src/substrate/roots-it.mjs']) assert.ok(named.includes(file), `${file} is not named: ${named.join(', ')}`);
+});
+
+// proves R-VERDICT-11
+test('the config pin\'s guard importing node:module by any statement but its one reviewed import is named by the check above, and so is any other module importing node:module', () => {
+  const tree = new Map(sourceTree(ROOT));
+  const reviewed = "import { isBuiltin, registerHooks } from 'node:module';";
+  const source = tree.get('src/config/pin.mjs');
+  assert.ok(source.includes(reviewed) && !importersOf(tree, VERB).includes('src/config/pin.mjs'), 'its reviewed import is admitted');
+  for (const text of ["import { isBuiltin, registerHooks, createRequire } from 'node:module';", "import { registerHooks, isBuiltin } from 'node:module';", "import * as loaders from 'node:module';", "import { isBuiltin, registerHooks } from 'module';"]) {
+    assert.ok(importersOf(new Map(tree).set('src/config/pin.mjs', source.replace(reviewed, text)), VERB).includes('src/config/pin.mjs'), text);
+  }
+  const other = new Map(tree).set('src/cli/hooks-it.mjs', `${reviewed}\nexport const hooked = [isBuiltin, registerHooks];\n`);
+  assert.ok(importersOf(other, VERB).includes('src/cli/hooks-it.mjs'), 'another module importing node:module');
+  // The layer rule names that module too, so the import check is asked about it on its own.
+  assert.ok(imports('src/cli/hooks-it.mjs', other, VERB), 'the import check admits the reviewed statement in another module');
 });
 
 // proves R-VERDICT-11

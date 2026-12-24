@@ -227,6 +227,16 @@ test('N1 and N2: the closure refuses unlisted built-ins through imports, re-expo
   }
 });
 
+// proves R-SAFE-11
+test('N1 admits node:module in src/config/pin.mjs alone', () => {
+  const guard = "import { isBuiltin, registerHooks } from 'node:module';";
+  assert.deepEqual(networkReport(() => guard, ['src/config/pin.mjs']).violations, []);
+  for (const file of ['src/cli/doctor.mjs', 'src/config/validate.mjs', 'fixture.mjs']) {
+    const report = networkReport(() => guard, [file]);
+    assert.ok(report.violations.some((line) => line.startsWith(`${file}:1 N1`) && line.includes('node:module')), `${file}: ${report.violations.join('\n')}`);
+  }
+});
+
 /** Built-ins in the reviewed closure, each admitted for the operation it supplies. */
 const BUILTINS = new Map([
   ['node:child_process', 'OS process starts and reads, only in the real host.'],
@@ -234,6 +244,7 @@ const BUILTINS = new Map([
   ['node:events', 'Local event and child-process lifecycle coordination.'],
   ['node:fs', 'Local files and directory metadata.'],
   ['node:http', 'The receiver\'s listener for the browser\'s confirmation, on 127.0.0.1 alone.'],
+  ['node:module', 'The config pin\'s guard refusing every import a pinned config makes of a module not built in, only in src/config/pin.mjs.'],
   ['node:os', 'The account home directory.'],
   ['node:path', 'Filesystem path construction and comparison.'],
   ['node:readline', 'The terminal confirmation input.'],
@@ -599,7 +610,7 @@ function networkReport(read, roots, sites = [], pins = []) {
         // The Temporal SDK enters only through the adapter's own reviewed import declarations.
         if (temporalImport(file, node, specifier, source)) continue;
         const builtin = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
-        if (!BUILTINS.has(builtin) || (builtin === 'node:child_process' && file !== 'src/substrate/host.mjs') || (builtin === 'node:tls' && file !== TEMPORAL_SDK.adapter) || (builtin === 'node:http' && file !== 'src/substrate/confirmation.mjs')) {
+        if (!BUILTINS.has(builtin) || (builtin === 'node:child_process' && file !== 'src/substrate/host.mjs') || (builtin === 'node:tls' && file !== TEMPORAL_SDK.adapter) || (builtin === 'node:http' && file !== 'src/substrate/confirmation.mjs') || (builtin === 'node:module' && file !== 'src/config/pin.mjs')) {
           violations.push(`${file}:${node.loc.start.line} N1 refuses ${specifier}`);
         }
       }
