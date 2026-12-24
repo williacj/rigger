@@ -209,7 +209,7 @@ async function claiming(verb, limit, opened, {
   const { named, refusal } = await settled(verb, opened, { target, packageRoot, ask });
   if (refusal) return refusal;
   const { sink } = opened;
-  const { config, problem } = await consumerConfig(named);
+  const { config, problem } = await consumerConfig(named, { ask, emitter: sink.emitter({ layer: 'L0' }) });
   if (problem) return { text: `rigger ${verb}: ${problem}`, code: 1 };
   const invalid = validate(config);
   if (invalid.length > 0) return { text: `rigger ${verb}: \`${CONFIG}\`: ${invalid.join('; ')}`, code: 1 };

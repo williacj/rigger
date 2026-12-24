@@ -6,6 +6,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { consumerWith, doctorOn } from './doctor-temporal-fixtures.mjs';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { temporalChecks } from '../src/cli/doctor.mjs';
+import { PIN } from '../src/config/pin.mjs';
+import { realHost } from '../src/substrate/host.mjs';
+import { manualClock } from './clock-report-world.mjs';
+import { headOf, pinning } from './config-pin-rows.mjs';
+import { controlGitHost } from './process-fixtures.mjs';
 
 /** A `temporal` key the validator accepts, with TLS on so an API key may be named. */
 const SECURED = { address: 'temporal.example.test:7233', namespace: 'rigger-doctor', tls: true };
@@ -206,4 +214,19 @@ test('a Service refusal after the connection opens that repeats the API key is p
     assert.match(ran[at] ?? '', new RegExp(`the Service refuses ${call} in this test for the key \\S`), `${call} ${status}: the Service's refusal is not in the line:\n${ran.text}`);
     assert.ok(!ran.text.includes(KEY), `${call} ${status}: the report carries the API key:\n${ran.text}`);
   }
+});
+
+// proves R-CONFIG-1
+test('the Temporal checks read a pinned config themselves: handed an L0 emitter and no adapter, on a commit nothing read before, they say the Service was not checked', async (t) => {
+  const target = consumerWith(SECURED);
+  writeFileSync(join(target, PIN), pinning(headOf(target)));
+  writeFileSync(join(target, 'rigger.config.mjs'), 'export default {};\n');
+  const originals = controlGitHost(realHost, manualClock(0));
+  t.after(() => { for (const [name, descriptor] of originals) Object.defineProperty(realHost, name, descriptor); });
+
+  const lines = await temporalChecks({ target, emitter: { emit() {} } });
+
+  assert.equal(lines?.length, 1, JSON.stringify(lines));
+  assert.equal(lines[0].ok, null);
+  assert.match(lines[0].detail, /the Service was not checked/);
 });

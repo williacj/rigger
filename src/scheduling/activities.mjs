@@ -1,7 +1,7 @@
 // ABOUTME: L3's Temporal activities: `decide`, which reads a card and answers L2's next action, the
-// Writes activities, and the Dispatch activities, which heartbeat and end their groups however they
-// end; each class's limits; and the wrapper at every activity's boundary, which keeps what an
-// activity threw on the host.
+// Writes activities, the merge, and the Dispatch activities, which heartbeat and end their groups
+// however they end; each class's limits; and the wrapper at every activity's boundary, which keeps
+// what an activity threw on the host.
 
 import { randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
@@ -17,12 +17,13 @@ import { stepDispatch } from '../execution/step.mjs';
 import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { CODES } from '../workflow/next-action.mjs';
-import { REVIEW_WITHHELD } from '../workflow/transitions.mjs';
+import { REVIEW_WITHHELD, unrecordedNamed } from '../workflow/transitions.mjs';
+import { mergeWaits } from './merge-wait.mjs';
 
 /**
  * What every class shares: one attempt (`D40` rule 2), and a cancelled run that closes only once its
- * activity has settled, so a cancellation closes no run over a write in flight. Neither class
- * heartbeats, so a dead worker's activity is ended by its start-to-close timeout alone.
+ * activity has settled, so a cancellation closes no run over a write in flight. Neither Decide nor
+ * Writes heartbeats, so a dead worker's activity of theirs is ended by its start-to-close timeout alone.
  */
 const SETTLES = { cancellationType: 'WAIT_CANCELLATION_COMPLETED', retry: Object.freeze({ maximumAttempts: 1 }) };
 
@@ -37,9 +38,26 @@ const SETTLES = { cancellationType: 'WAIT_CANCELLATION_COMPLETED', retry: Object
 const DECIDE = Object.freeze({ ...SETTLES, startToCloseTimeout: 600_000 });
 const WRITES = Object.freeze({ ...SETTLES, startToCloseTimeout: 900_000 });
 
+/**
+ * The merge's limits. Its last read of mergeability may start a minute after its first
+ * (`R-SCHED-26`), and that read reads each commenter's permission in turn, a minute at most each:
+ * Codex r29 F1's trace on #1605 reaches its merge call about an hour in. Its start-to-close timeout is
+ * twice that, a judgment. The gate's waits (`R-SCHED-171`) are outside that sizing: on a slow enough
+ * forge the timeout can end a merge the gate still holds, which a later pull asks for again
+ * (`ARCHITECTURE.md`, "Activities", rule 1).
+ *
+ * It heartbeats, so the Service ends a dead worker's merge a heartbeat timeout
+ * after its last beat rather than hours on. Its write must end before that (`guarded`), so the
+ * heartbeat timeout holds a forge call's whole timeout, the write fence's margin, the time between
+ * two heartbeats, the worker's second before sending one, and a read of the Service: 107 seconds,
+ * which two minutes holds. It has no schedule-to-start or schedule-to-close timeout, because a merge
+ * queued on the one-slot `rigger-merge` worker may wait over an hour for the one before it.
+ */
+const MERGE = Object.freeze({ ...SETTLES, startToCloseTimeout: 7_200_000, heartbeatTimeout: 120_000 });
+
 /** The limits each activity is scheduled under, by its type name: the closed set of those names. */
 export const LIMITS = Object.freeze({
-  decide: DECIDE, changeColumn: WRITES, statusNotice: WRITES, holdNotice: WRITES, escalate: WRITES, settleMaker: WRITES, settleMerge: WRITES,
+  decide: DECIDE, changeColumn: WRITES, statusNotice: WRITES, holdNotice: WRITES, escalate: WRITES, settleMaker: WRITES, settleMerge: WRITES, merge: MERGE,
 });
 
 /**
@@ -101,7 +119,7 @@ const ENDED = 'ACTIVITY_ENDED';
  * and of what a write's result says came of it.
  */
 export const ACTIONS = Object.freeze(['dispatch', 'judge', 'continue', 'remove', 'move', 'return', 'merge', 'escalate', 'refuse', 'ignore', 'again', 'hold', 'stop', 'settled']);
-const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left', 'made', 'removed', 'ran', 'ended'];
+const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left', 'merged', 'already merged', 'refused', 'not merged', 'made', 'removed', 'ran', 'ended'];
 
 /**
  * How long before its start-to-close timeout an activity's last write reaches its own timeout. From
@@ -159,6 +177,14 @@ function leaving(name, original) {
   failure.stack = undefined;
   return failure;
 }
+
+/**
+ * Whether the worker has told the activity running now that the Service no longer awaits it: its
+ * cancellation signal aborted because the activity timed out, or because the Service no longer
+ * knows it. A cancel the run asked for is not one: the run waits it out
+ * (`WAIT_CANCELLATION_COMPLETED`). The SDK names the reason in the abort's message.
+ */
+const ended = () => cancellationSignal().aborted && ['TIMED_OUT', 'NOT_FOUND'].includes(reading(() => cancellationSignal().reason?.message, undefined));
 
 /**
  * Writes `original`, what `what` failed with, to the worker's log on the host as one string, giving
@@ -220,7 +246,7 @@ function storable(fields, columns) {
   const numbered = (value) => Number.isSafeInteger(value) && value > 0;
   const admits = {
     action: among(ACTIONS), following: among(ACTIONS), code: among(CODES), to: among(Object.keys(columns)),
-    category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered,
+    category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered, unknown: (value) => value === true, gateBehind: (value) => value === true,
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
     heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
   };
@@ -230,6 +256,15 @@ function storable(fields, columns) {
   }
   return Object.fromEntries(held);
 }
+
+/** How long the merge's write waits before reading again a Service that holds no heartbeat it sent for the write yet, in milliseconds: the `rigger-merge` worker's throttle. */
+const HEARD = 1_000;
+
+/** How many heartbeats a merge sends in each heartbeat timeout, so one late or lost beat leaves it standing. */
+const BEATS = 5;
+
+/** What `merge.end` names of L2's merge answer `answer`: its outcome, reason and context, as v0's lane names them. */
+const named = ({ outcome, reason, context }) => ({ outcome, ...(outcome === 'merged' ? {} : { reason: reason ?? (outcome === 'already merged' ? 'the forge held the pull request as merged already' : `the forge ${outcome} the merge call`) }), ...(context === undefined ? {} : { context }) });
 
 /** What `answers`, L2's newest answer for each card, holds for `card` from the run asking now, or a throw where it holds none. */
 function keptIn(answers, card) {
@@ -260,16 +295,20 @@ function longestTimeout(answer) {
  *   and `send`, the forge runners' spawn;
  * - `awaited({ workflowId, runId, activityId })`, whether the Service still awaits that activity, as
  *   L0's `activityAwaited` answers it;
+ * - `beaten({ workflowId, runId, activityId })`, the Service's record of that activity: the details
+ *   of the last heartbeat it holds, when it holds it from, and when it started the attempt, as L0's
+ *   `activityBeat` answers it;
  * - `maker(card)`, what the card's maker left: L1's `outcome`, its `dispatch` id, the `tip` L1 read
  *   or the `tipFailure` reading it, its `workspace`, and `noClock` where no clock trigger is declared;
  * - `notices`, the engine's queue of L2's notice calls, each call handed the `notice` to make it
  *   with: `hold({ card, answer, notice })` and `follow({ issue, notice })`, answering what L2 did;
- * - `sink`, and `now` and `pause`, the clock;
+ * - `sink`, and `now`, `pause` and `timers`, the clock: `timers`, `schedule` and `cancel`, are
+ *   what a heartbeat waits on, and Node's own where none is given;
  * - `readHeartbeat()`, the live read of the heartbeat settings, which `decide` makes once for each
  *   dispatch it answers, and answers in its result with the longest time L1 may run that dispatch;
  * - `answers`, L2's newest answer for each card, shared with `dispatchActivities`.
  */
-export function activities({ board, columns, facts, changes, send, awaited, maker, notices, sink, readHeartbeat, answers = new Map(), now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }) }) {
+export function activities({ board, columns, facts, changes, send, awaited, beaten, maker, notices, sink, readHeartbeat, answers = new Map(), now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
   if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
   if (typeof readHeartbeat !== 'function') throw new Error(`L3 was handed no read of the live heartbeat settings, so it could not decide a dispatch: readHeartbeat is ${typeof readHeartbeat}`);
   /** This run's own entry for `card`, or undefined where another run made it. */
@@ -316,15 +355,83 @@ export function activities({ board, columns, facts, changes, send, awaited, make
    * `MARGIN` says when a write can still pass the Service's deadline.
    *
    * `last` is told how each forge call ended: its failure, or undefined.
+   *
+   * Where `confirmed` is set, as for an activity that heartbeats, it is that heartbeat: it sends one
+   * and answers when it sent it. Every deadline is then the Service's own, read once the Service
+   * holds the heartbeat sent for the write or a later one, and none is a time this worker picks, so
+   * a busy worker that runs its heartbeat timer late costs the write no time. No write starts unless
+   * the Service answers that it still awaits the activity and holds a heartbeat of it, nor once the
+   * activity's cancellation says the Service no longer does. The Service ends the activity at its
+   * start-to-close timeout counted from when the Service started the attempt, which excludes the
+   * time it waited in its queue and includes any before this code ran, and at its heartbeat timeout
+   * counted from the last heartbeat it holds. Each heartbeat carries when this host sent it, and the
+   * Service holds it no earlier, so the heartbeat's deadline is on this host's clock as it stands.
+   * The attempt's start is on the Service's clock: the Service's time for that same heartbeat, less
+   * when this host sent it, is at least how far the Service's clock runs ahead of this host's, so
+   * the start taken back by that much is no later, on this host's clock, than the Service's own. The
+   * write is given no more than what is left of the earlier deadline, short of `MARGIN`.
    */
-  const guarded = (last = () => {}) => {
-    const { workflowExecution, activityId, startToCloseTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
+  const guarded = (last = () => {}, { confirmed } = {}) => {
+    const { workflowExecution, activityId, startToCloseTimeoutMs, heartbeatTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
     const until = Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
+    /**
+     * When the Service ends the activity, on this host's clock and short of `MARGIN`, as `beat`, its
+     * record of the activity, gives it: `attempt` at its start-to-close timeout, and `beat` at its
+     * heartbeat timeout; undefined where the record holds no heartbeat.
+     */
+    const ending = (beat) => {
+      const sent = beat.details?.sent;
+      if (typeof sent !== 'number' || typeof beat.heartbeatAt !== 'number' || typeof beat.startedAt !== 'number') return undefined;
+      const started = beat.startedAt - (beat.heartbeatAt - sent);
+      return { attempt: started + startToCloseTimeoutMs - MARGIN, beat: sent + heartbeatTimeoutMs - MARGIN };
+    };
+    /**
+     * Sends a heartbeat and answers the Service's record of the activity once it holds that heartbeat
+     * or a later one, or false or undefined where the Service no longer awaits the activity or does
+     * not answer, or the record it last read where the activity's cancellation has ended it. It reads
+     * again a second on until then: the heartbeat crosses the worker's own connection, and the record
+     * a read answers may be one the Service held before. It goes by the Service's answers alone, never
+     * by a deadline of an older heartbeat, and the Service ends the activity itself a heartbeat timeout
+     * after the last heartbeat it holds.
+     */
+    const confirming = async (activity) => {
+      const sent = confirmed();
+      let beat = await beaten(activity);
+      while (beat !== false && beat !== undefined && !(ending(beat) !== undefined && beat.details.sent >= sent) && !ended()) {
+        await pause(HEARD);
+        beat = await beaten(activity);
+      }
+      return beat;
+    };
     const fenced = async (command, args, via) => {
       if (via.side === 'read') return send(command, args, via);
-      const standing = await awaited({ ...workflowExecution, activityId });
-      const left = until - now();
-      if (standing === false || left <= 0) throw Object.assign(new Error(`${standing === false ? 'the Temporal Service no longer awaits this activity' : 'this activity has no time left for a write'}, so its write was not made`), { code: ENDED });
+      const activity = { ...workflowExecution, activityId };
+      // A heartbeat sent and held gives the write the Service's whole heartbeat timeout, however late
+      // the worker's own timer ran. Where a stall leaves the write less than its whole timeout and the
+      // heartbeat's deadline, not the attempt's, is what cuts it short, it beats and confirms again
+      // rather than write short; the attempt's own deadline bounds how often. Where the heartbeat
+      // timeout less the margin is itself short of the write's timeout, no heartbeat could give the
+      // whole of it, so the write takes what the one confirmed leaves.
+      const renewable = heartbeatTimeoutMs - MARGIN >= via.timeout;
+      // One reading of the clock after each confirmation both decides whether to confirm again and
+      // gives what is left, so a tick between the two never leaves the write short.
+      let beat = confirmed ? await confirming(activity) : undefined;
+      let at = now();
+      while (confirmed && renewable && beat !== false && beat !== undefined && !ended() && ending(beat) !== undefined
+        && ending(beat).beat < ending(beat).attempt && ending(beat).beat - at < via.timeout) {
+        beat = await confirming(activity);
+        at = now();
+      }
+      const standing = confirmed ? (beat === false || beat === undefined ? beat : true) : await awaited(activity);
+      if (!confirmed) at = now();
+      const limits = standing === true && confirmed ? ending(beat) : undefined;
+      const ends = confirmed ? limits && Math.min(limits.attempt, limits.beat) : until;
+      const left = ends - at;
+      const why = standing === false || (confirmed && ended()) ? 'the Temporal Service no longer awaits this activity'
+        : confirmed && standing !== true ? 'the Temporal Service did not answer whether it still awaits this activity'
+          : ends === undefined ? 'the Temporal Service holds no heartbeat of this activity'
+            : left <= 0 ? 'this activity has no time left for a write' : undefined;
+      if (why !== undefined) throw Object.assign(new Error(`${why}, so its write was not made`), { code: ENDED });
       return send(command, args, { ...via, timeout: Math.min(via.timeout, left) });
     };
     return changes(async (...call) => {
@@ -432,18 +539,162 @@ export function activities({ board, columns, facts, changes, send, awaited, make
 
     /**
      * Has L2 settle the merge of pull request `pull`, which ended `outcome`, `unknown` where the
-     * forge could not say whether it conflicts. As v0's lane does, it settles the card the merge was
+     * forge could not say whether it conflicts and `gateBehind` where it refused the merge for the
+     * gate's own check, both as `merge` answered. As v0's lane does, it settles the card the merge was
      * answered for, not a later read of it: GitHub or a person may have moved the card since, and
      * the move to Done is the record of the merge. A settle that moved the card is made once a run.
      */
-    settleMerge: async ({ card, pull, outcome, unknown = false }) => {
+    settleMerge: async ({ card, pull, outcome, unknown = false, gateBehind = false }) => {
       const held = kept(card);
       if (held.answer.action !== 'merge') throw new Error(`card #${card} was answered ${held.answer.action}, so there is no merge to settle`);
       if (held.merged) return { outcome: 'kept' };
-      const column = await guarded().mergeEnded(held.item, { pull }, { outcome, unknownMergeability: unknown });
+      const column = await guarded().mergeEnded(held.item, { pull }, { outcome, unknownMergeability: unknown, gateBehind });
       held.merged = column !== undefined;
       return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
     },
+
+    /**
+     * Merges pull request `pull` at `head`, the target the card's merge claim pulled, as v0's lane
+     * does, short of the removal and settle that follow it. It records `merge.start`, then reads the
+     * card fresh and has L2 run its rule again. While L2 answers that the mergeability is unknown,
+     * it reads again 5 seconds on, until a read made a minute or more after the first
+     * (`R-SCHED-26`). It has L2 make the merge call only where L2 answers a merge of the target, and
+     * a call refused as unknown counts as such a read. A call refused for the gate's own check has it
+     * wait and start again from the read (`R-SCHED-171`), both waits as `mergeWaits` gives. It records
+     * `merge.end`, and answers its outcome, with `unknown` where the forge refused the merge because
+     * the mergeability was unknown, and `gateBehind` where its last refusal was for the gate's check.
+     * A merge that failed, or was made with its record refused, fails once `merge.end` is recorded.
+     * It heartbeats on its own timer throughout.
+     */
+    merge: async ({ card, pull, head }) => {
+      const record = (event, fields) => sink.emitter({ layer: 'L3', card }).emit(event, fields);
+      const refused = (sentence, refusal) => Object.assign(new Error(`${sentence}: ${refusal?.message}`, { cause: refusal }), { code: EVENT_REFUSED });
+      const target = { pull, head };
+      try {
+        record('merge.start', target);
+      } catch (refusal) {
+        throw refused(`card #${card}'s merge of pull request #${pull} was not started, because the event sink refused to record its start`, refusal);
+      }
+      const { beat, stop } = beating();
+      let ended;
+      let answer;
+      let failure;
+      try {
+        ({ ended, answer, failure } = await merging(card, target, beat));
+      } finally {
+        stop();
+      }
+      try {
+        record('merge.end', { ...target, ...ended });
+      } catch (refusal) {
+        throw refused(`card #${card}'s merge of pull request #${pull} ended ${ended.outcome}${failure === null ? '' : ` (${failure.message})`}, and the event sink refused to record its end`, refusal);
+      }
+      if (failure !== null) throw failure;
+      return { outcome: ended.outcome, unknown: answer?.unknownMergeability, gateBehind: answer?.gateBehind };
+    },
+  };
+
+  /**
+   * Heartbeats now and at every `BEATS`th of the activity's heartbeat timeout after the last, until
+   * its `stop` is called. Its `beat` heartbeats at once, answering when it sent it.
+   */
+  const beating = () => {
+    const { heartbeatTimeoutMs } = activityInfo();
+    if (!(heartbeatTimeoutMs > 0)) return { beat: () => undefined, stop: () => {} };
+    let stop = () => {};
+    const beat = () => {
+      const sent = now();
+      stop();
+      heartbeat({ sent });
+      stop = whenElapsed(heartbeatTimeoutMs / BEATS, beat, timers);
+      return sent;
+    };
+    beat();
+    return { beat, stop: () => stop() };
+  };
+
+  /**
+   * The merge of `target` for card `card`, as v0's lane runs it: what `merge.end` names of it,
+   * `ended`; L2's answer to the merge call, `answer`, where it made one; and the failure to report,
+   * `failure`, or null. `beat` is the merge's heartbeat, which its write sends one of first.
+   */
+  const merging = async (card, target, beat) => {
+    const l2 = guarded(undefined, { confirmed: beat });
+    const began = now();
+    const waits = mergeWaits(now);
+    let answer;
+    let ended;
+    let failure;
+    let item;
+    let again;
+    let reads = 0;
+    let lastRead = began;
+    for (;;) {
+      ({ item, again, ended, failure } = await reread(card, target));
+      reads += 1;
+      lastRead = now();
+      let delay = waits(again);
+      if (delay !== null) {
+        await pause(delay);
+        continue;
+      }
+      if (ended !== undefined) break;
+      // A merge claim runs no `decide` first, so this read is the answer its run's settle carries out.
+      keep(card, item, again);
+      try {
+        const called = await l2.merge(item, { ...again, ...target });
+        if (called.unknownMergeability) {
+          reads += 1;
+          lastRead = now();
+        }
+        delay = waits(called);
+        if (delay !== null) {
+          await pause(delay);
+          continue;
+        }
+        answer = called;
+        ended = named(answer);
+      } catch (thrown) {
+        if (thrown.made) {
+          failure = new Error(`card #${card}'s merge of pull request #${target.pull} was made, and the event sink refused to record it: ${unrecordedNamed(thrown)}`, { cause: thrown });
+          ended = { ...named(thrown.made.answer), sha: thrown.made.answer.sha };
+        } else {
+          failure = new Error(`card #${card}'s merge of pull request #${target.pull} failed: ${thrown.message}`, { cause: thrown });
+          ended = { outcome: 'failed', reason: thrown.message };
+        }
+      }
+      break;
+    }
+    if (reads > 1) ended = { ...ended, reads, elapsedMs: lastRead - began };
+    return { ended, answer, failure };
+  };
+
+  /**
+   * Reads card `card` from the board again and has L2 run its rule again over it, as v0's lane does,
+   * answering the item read and L2's answer `again`. Where L2 answers other than a merge of `target`,
+   * it answers too what `merge.end` names, `ended`; and where the card could not be read again,
+   * `ended` names why and `failure` names the card.
+   */
+  const reread = async (card, target) => {
+    try {
+      const item = (await board.readItems()).find((each) => each.number === card);
+      if (item === undefined) throw new Error(`card #${card} is no longer on the board`);
+      const again = (await facts([item]))(item);
+      const unchanged = again.action === 'merge' && again.pull === target.pull && again.head === target.head;
+      const details = [];
+      if (again.pull !== undefined) details.push(`pull request #${again.pull}`);
+      if (again.head !== undefined) details.push(`head ${again.head}`);
+      if (again.to !== undefined) details.push(`to ${again.to}`);
+      if (again.category !== undefined) details.push(`category ${again.category}`);
+      if (again.judges !== undefined) details.push(`judges ${again.judges.map(({ role, facts: read }) => `${role} at ${read.head}`).join(', ')}`);
+      const reason = again.reason ?? (again.action === 'merge'
+        ? `L2 answered ${details.join(' at ')}, after the lane pulled pull request #${target.pull} at head ${target.head}`
+        : `L2 answered ${again.action}${details.length === 0 ? '' : `: ${details.join(', ')}`}`);
+      return { item, again, ...(unchanged ? {} : { ended: { outcome: 'not merged', action: again.action, reason } }), failure: null };
+    } catch (thrown) {
+      const failure = new Error(`card #${card} was not merged, because L2 could not run its rule again: ${thrown.message}`, { cause: thrown });
+      return { ended: { outcome: 'not merged', reason: thrown.message }, failure };
+    }
   };
   return Object.fromEntries(Object.keys(LIMITS).map((name) => [name, bounded(name, async (input) => storable(await acts[name](input), columns))]));
 }

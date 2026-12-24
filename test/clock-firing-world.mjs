@@ -76,7 +76,8 @@ export function firingWorld({ clock = manualClock(), triggers = { hourly: cardTr
   const clockBoard = { ...board };
   let refusal = () => false;
   let sequence = 0;
-  const scratch = temporaryDirectory('rigger-clock-dispatch-');
+  // Under another card's judge's path, as a caller's TMPDIR may be, so a card read from the whole path is wrong.
+  const scratch = join(temporaryDirectory('rigger-clock-dispatch-'), 'rigger-1965', 'reviewer');
   mkdirSync(join(scratch, 'cli', 'projects'), { recursive: true });
   const workspace = makingWorkspaces(scratch);
   const judges = makingJudgeDirectories(scratch);
@@ -85,6 +86,8 @@ export function firingWorld({ clock = manualClock(), triggers = { hourly: cardTr
     cpSync(new URL('../.claude/agents', import.meta.url), join(path, '.claude', 'agents'), { recursive: true });
   };
   const agents = [];
+  // The card each directory an agent starts in was made for.
+  const cards = new Map();
   const held = new Map();
   let ending = false;
   // ChildProcess's event/byte contract is the controlled command in process-host.test.mjs.
@@ -101,7 +104,8 @@ export function firingWorld({ clock = manualClock(), triggers = { hourly: cardTr
       if (command === 'git') return realHost.spawn(command, args, options);
       if (command !== 'claude') throw new Error(`unexpected controlled command ${command}`);
       const role = basename(args[args.indexOf('--append-system-prompt-file') + 1], '.md');
-      const number = Number(/\/rigger-(\d+)(?:\/|$)/.exec(options.cwd)[1]);
+      const number = cards.get(options.cwd);
+      if (number === undefined) throw new Error(`no card's directory was made at ${options.cwd}`);
       agents.push({ number, role });
       const child = Object.assign(new EventEmitter(), { pid: 900000000 + agents.length, exitCode: null, signalCode: null,
         stdout: new PassThrough(), stderr: new PassThrough(), stdin: new EventEmitter() });
@@ -154,9 +158,9 @@ export function firingWorld({ clock = manualClock(), triggers = { hourly: cardTr
     const readRecord = Object.assign(events, { stream: streamPath(directory) });
     return loop({ config: settings, board, decide, facts: factsCall({ config: settings, reads, decide }), l2, sink,
       state: directory, readRecord, run, clock, host, environment: { ...process.env, CLAUDE_CONFIG_DIR: join(scratch, 'cli') }, kill: async () => {},
-      workspace: async (number) => { const made = await workspace(number); withAgents(made.path); return made; },
+      workspace: async (number) => { const made = await workspace(number); cards.set(made.path, number); withAgents(made.path); return made; },
       workspaceTip: async () => '4'.repeat(40),
-      judgeDirectory: async (...args) => { const made = await judges(...args); withAgents(made.main); return made; },
+      judgeDirectory: async (number, ...args) => { const made = await judges(number, ...args); cards.set(made.main, number); withAgents(made.main); return made; },
       removeDirectories: async () => {},
     });
   };

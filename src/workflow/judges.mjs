@@ -10,10 +10,10 @@ import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { GATE_CONTEXT, gateAnswer } from './gate.mjs';
-import { acceptanceDigest, evidenceDigest, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
+import { acceptanceDigest, evidenceDigest, markerCheck, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
 import { coded, failed, failedAttempt, kindOf, LINE_HELD, panelOf, recoded, recordingHalt, selectedSteps, stepAnswer, tierOf } from './next-action.mjs';
 import { dispatched } from './marker.mjs';
-import { ruledAfterAnswer, ruledAfterExit } from './escalation.mjs';
+import { holdsDispatch, reasonNaming, ruledAfterAnswer, ruledAfterExit, unreadNotes } from './escalation.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 
 /** Why judges of `roles` are dispatched, all but those of `withheld`. */
@@ -107,6 +107,33 @@ function record(sink, card, name, fields, what, dispatch) {
   }
 }
 
+/**
+ * L2's answer for a Review card whose newest recorded escalation is a judge-failure escalation
+ * (`R-LOOP-26`) the board does not show finished: `events`, the card's events in the record, hold
+ * no `transition` with cause `escalated` after that `review.escalate`. Its comment or its move was
+ * refused, or the engine stopped between them, so the card is escalated again with the same
+ * category and reason (`R-ESCALATE-9`, its row "the comment"), before any judge or merge. An
+ * escalation is a judge-failure one where the loop raised it and a line of its reason opens as
+ * `settledJudge` writes it for a recorded `judge.failed` event's role, head and digest, the record
+ * holding two such failures before it; a panel joins its judges' reasons a line each. Any other
+ * card is answered undefined.
+ */
+export function unfinishedEscalation(card, events) {
+  const at = events.findLastIndex((event) => event.layer === 'L2' && event.event === 'review.escalate');
+  if (at < 0) return undefined;
+  const escalation = events[at];
+  if (events.slice(at + 1).some((event) => event.layer === 'L2' && event.event === 'transition' && event.cause === 'escalated')) return undefined;
+  if (escalation.raiser !== 'loop') return undefined;
+  const failures = events.slice(0, at).filter((event) => event.layer === 'L2' && event.event === 'judge.failed');
+  const failedTwice = (line) => failures.some(({ role, head, digest }) => line.startsWith(`Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches `)
+    && failures.filter((each) => each.role === role && each.head === head && each.digest === digest).length >= 2);
+  if (!String(escalation.reason ?? '').split('\n').some(failedTwice)) return undefined;
+  // A panel's escalation is the first judge's, its class among it: a refused directory's is card-local.
+  const { category, raiser, reason } = escalation;
+  return coded('judge-failed-twice', { action: 'escalate', ...(escalation.class === undefined ? {} : { class: escalation.class }), category, raiser, pull: escalation.pull, head: escalation.head, reason },
+    `card #${card.number}'s escalation in category ${category} was recorded, and the board shows it unfinished, so it is escalated again: ${reason}`);
+}
+
 /** L2 records a started judge's failure after L3 obtains the settle read under its claim. */
 export function settledJudge(card, { judge, outcome, comments, record: history }, sink) {
   if (comments.status !== 'fulfilled') return coded('judge-ended', { action: 'ignore' }, `judge ${judge.role}'s dispatch ended, and its pull request's comments could not be read: ${comments.reason?.message}`);
@@ -127,8 +154,14 @@ export function settledJudge(card, { judge, outcome, comments, record: history }
     const reset = history.value.findLastIndex((event) => event.event === 'review.escalate' || (event.event === 'marker.read' && event.role === role && event.head === head && event.digest === digest
       && event.provider === judge.provider && !event.edited && event.verdict !== null && event.reason === undefined));
     const failures = history.value.slice(reset + 1).filter((event) => event.event === 'judge.failed' && event.role === role && event.head === head && event.digest === digest);
+    // Each writer's comment holding a failed dispatch's id is named; where the pull request
+    // holds any comment, so is each dispatch no writer's comment holds (R-LOOP-48).
+    const ids = failures.length > 0 ? [failures.at(-1).dispatch, outcome.dispatch] : [];
+    const held = ids.map((id) => comments.value.some(({ body }) => holdsDispatch(body, id)));
+    const unread = ids.map((id) => unreadNotes(comments.value, id, holdsDispatch));
+    const unnamed = comments.value.length > 0 ? ids.flatMap((id, at) => (unread[at].length > 0 ? [] : [`No comment${held[at] ? ' by an account with write access' : ''} names dispatch ${id}.`])) : [];
     if (failures.length > 0) return coded('judge-failed-twice', { action: 'escalate', category: 'ambiguous', raiser: 'loop', pull, head,
-      reason: `Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches ${failures.at(-1).dispatch} and ${outcome.dispatch}.` });
+      reason: reasonNaming(`Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches ${ids.join(' and ')}.`, [...new Set(unread.flat())], `judge ${role}'s verdict`, unnamed) });
   }
   return coded('judge-ended', { action: 'ignore' }, `judge ${role}'s dispatch finished at head ${head}, ${readable ? 'its marker read' : 'owing its marker still'}`);
 }
@@ -377,12 +410,14 @@ const requiredOf = (panel) => new Map(panel.filter((entry) => entry.provider !==
  * time as `roleTimeout` answers it, `evidence` and `facts` as
  * given, `digest`, the evidence digest L1 records at `dispatch.start`, and the instruction Rigger's
  * contract with every judge composes, which asks for a marker ruling on each of `items` and
- * carrying its provider and the evidence digest, and holds the slot L3 fills with the dispatch id (`dispatched`). No
+ * carrying its provider and the evidence digest, and holds the slot L3 fills with the dispatch id (`dispatched`), and
+ * `check`, the one command that instruction names to check the written verdict, which the adapter grants. No
  * directory is a field of it: L1 makes the judge's directory once L2 has answered (the architect's
  * ruling 3, P8).
  */
 function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
   const digest = evidenceDigest(evidence);
+  const asked = { card: facts.card, pull: pull.number, head: pull.head, digest: facts.revision, role, provider, items, evidence: digest };
   const instruction = [
     `Rigger dispatched this session, unattended, as the judge \`${role}\` of pull request #${pull.number}, at head \`${pull.head}\`.`,
     'What follows is a floor, never a limit: you may read beyond what you were given.',
@@ -392,11 +427,11 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
     'Never run git in `head`; run git commands in your working directory.',
     'Your working directory is not provisioned; never build or test there. Read a command\'s exit status from the tool\'s result.',
     'Use a separate tool call for each command, with no extra shell operations, pipes, groups, variables, or status probes such as `$?`, `${...}` or `$(...)`. Keep the `cd ../head && <command>` line by itself.',
-    markerInstruction({ card: facts.card, pull: pull.number, head: pull.head, digest: facts.revision, role, provider, items, evidence: digest }),
+    markerInstruction(asked),
     '',
     '',
   ].join('\n');
-  return { role, agent: declared.agent, provider, tier, timeout: roleTimeout(declared), instruction, evidence, digest, facts };
+  return { role, agent: declared.agent, provider, tier, timeout: roleTimeout(declared), instruction, check: markerCheck(asked), evidence, digest, facts };
 }
 
 /**
@@ -406,6 +441,9 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  * `judgeAnswer`'s, and its `sink` records one `marker.read` event per governing marker read, as
  * `markerRead` says: every agent judge's, and in Owner the owner's too. In Review the owner's marker
  * is never read.
+ *
+ * At the pull, a Review card whose recorded judge-failure escalation the board shows unfinished is
+ * escalated again before anything else, as `unfinishedEscalation` says (`R-ESCALATE-9`).
  *
  * First, in every column, a card whose labels select two providers for its maker or one of its
  * judges is refused, naming the role and each label, as the panel function answers it (`R-LOOP-16`).
@@ -436,6 +474,9 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  * `{ action: 'ignore', reason }`, which L3 carries out.
  */
 export function reviewAnswer(card, kinds, epicLabel, options = {}) {
+  // At the pull, the facts call hands a Review card's events in the record as `history`.
+  const unfinished = card.forge.stage === 'review' && card.history !== undefined ? unfinishedEscalation(card, card.history) : undefined;
+  if (unfinished !== undefined) return unfinished;
   if (panelDecisions(options.outcomes) !== undefined) return judgeAnswer(card, kinds, epicLabel, options);
   const { kind, answer } = kindOf(card, kinds, epicLabel);
   if (answer !== undefined) return answer;

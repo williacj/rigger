@@ -6,15 +6,16 @@
 import { CATEGORIES, FIXED_LABELS, OWNER, judgeRole, sameLabel } from '../config/validate.mjs';
 
 import { acceptanceItems } from './form-check.mjs';
-import { evidenceDigest, WRITERS } from './marker.mjs';
+import { evidenceDigest, FENCE, secondBlock, WRITERS } from './marker.mjs';
 
 const DISPATCH = /^d-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const POSITIVE = /^[1-9][0-9]*$/;
 const FIELDS = ['category', 'item', 'reason', 'dispatch'];
 const DISPATCH_SLOT = '<the dispatch id>';
+const NOTE_OPEN = '```rigger-escalation';
 
 /** The one block a maker writes, in the order the parser reads its fields. */
-const blockLines = (fields) => ['```rigger-escalation', ...FIELDS.map((key) => `${key}: ${fields[key]}`), '```'];
+const blockLines = (fields) => [NOTE_OPEN, ...FIELDS.map((key) => `${key}: ${fields[key]}`), '```'];
 
 /** The instruction's note form and its one-comment stop rule for a maker of `card`. */
 export function escalationInstruction(card) {
@@ -31,11 +32,24 @@ export function dispatchedEscalation(answer, dispatch) {
   return { ...answer, instruction: answer.instruction.replace(`dispatch: ${DISPATCH_SLOT}`, `dispatch: ${dispatch}`) };
 }
 
-/** A note under one fence, with the fields the maker's instruction names. */
+/** The index of the line a note's block opens on in `lines`, where they hold one: the first, or under one line of text. */
+const blockStart = (lines) => (lines[0] === NOTE_OPEN ? 0 : 1);
+
+/** Whether any text comes after the note's block in `body`. */
+const textFollows = (body) => {
+  const lines = String(body).split(/\r?\n/);
+  return lines.slice(blockStart(lines) + 6).some((line) => line !== '');
+};
+
+/**
+ * A note under one fence, with the fields the maker's instruction names. Text may follow the
+ * block, but not a second block, and none where the first line's fence quotes the block.
+ */
 export function parseEscalationNote(body, count) {
   const lines = String(body).split(/\r?\n/);
-  const start = lines[0] === '```rigger-escalation' ? 0 : 1;
-  if (lines[start] !== '```rigger-escalation' || lines[start + 5] !== '```' || lines.slice(start + 6).some((line) => line !== '')) return null;
+  const start = blockStart(lines);
+  if (lines[start] !== NOTE_OPEN || lines[start + 5] !== '```') return null;
+  if (secondBlock(lines, start + 6, NOTE_OPEN) !== undefined || (start === 1 && FENCE.test(lines[0]) && textFollows(body))) return null;
   const fields = {};
   for (const [at, key] of FIELDS.entries()) {
     const line = lines[start + at + 1];
@@ -54,7 +68,7 @@ const CLOSING = /^ {0,3}`{3,}[ \t]*$/;
 function namesDispatch(body, dispatch) {
   let inside = false;
   for (const line of String(body).split(/\r?\n/)) {
-    if (line === '```rigger-escalation') inside = true;
+    if (line === NOTE_OPEN) inside = true;
     else if (CLOSING.test(line)) inside = false;
     else if (inside && line === `dispatch: ${dispatch}`) return true;
   }
@@ -62,16 +76,24 @@ function namesDispatch(body, dispatch) {
 }
 
 /**
- * The writers' comments holding a block under `dispatch`, in the forge's oldest-first order. Where
- * `makerNote` answers none for that dispatch, these are the notes Rigger could not read.
+ * The writers' comments `names` finds `dispatch` in, in the forge's oldest-first order: by default,
+ * those holding a note's block under `dispatch`. Where `makerNote` answers none for that dispatch,
+ * these are the notes Rigger could not read.
  */
-export const unreadNotes = (comments, dispatch) => comments.filter(({ permission, body }) => WRITERS.includes(permission) && namesDispatch(body, dispatch));
+export const unreadNotes = (comments, dispatch, names = namesDispatch) => comments.filter(({ permission, body }) => WRITERS.includes(permission) && names(body, dispatch));
 
-/** `reason`, then one line for each of `unread`, naming it by its node id, author and time, since a comment read answers no URL. */
-export function reasonNaming(reason, unread) {
-  if (unread.length === 0) return reason;
+/** Whether `body`, a comment's text, holds the dispatch id `dispatch` anywhere. */
+export const holdsDispatch = (body, dispatch) => String(body).includes(dispatch);
+
+/**
+ * `reason`, then one line for each of `unread`, naming it by its node id, author and time, since a
+ * comment read answers no URL, as what Rigger could not read it as, `noun`; then each of `unnamed`,
+ * a line saying no comment names a dispatch.
+ */
+export function reasonNaming(reason, unread, noun = 'the maker\'s escalation note', unnamed = []) {
+  if (unread.length === 0 && unnamed.length === 0) return reason;
   return [/[.]$/.test(reason) ? reason : `${reason}.`,
-    ...unread.map(({ id, author, createdAt }) => `Rigger could not read comment ${id}, by ${author} at ${createdAt}, as the maker's escalation note.`)].join('\n');
+    ...unread.map(({ id, author, createdAt }) => `Rigger could not read comment ${id}, by ${author} at ${createdAt}, as ${noun}.`), ...unnamed].join('\n');
 }
 
 /** The first unedited writer's note under `dispatch`, from comments in the forge's oldest-first order. */
@@ -153,8 +175,13 @@ export function parseEscalationComment(body) {
   return { category: opened[1], reason: paragraphs.join('\n\n') };
 }
 
-/** Whether a timeline comment is Rigger's own for an escalation: its escalation comment, a maker's note or its routing comment. */
-const escalationWriting = (body) => parseEscalationComment(body) !== null || parseEscalationNote(body, Number.MAX_SAFE_INTEGER) !== null
+/**
+ * Whether a timeline comment is Rigger's own for an escalation: its escalation comment, a maker's
+ * note or its routing comment. A note here ends at its block, since an owner may copy a block and
+ * answer below it (`R-ESCALATE-30`).
+ */
+const escalationWriting = (body) => parseEscalationComment(body) !== null
+  || (parseEscalationNote(body, Number.MAX_SAFE_INTEGER) !== null && !textFollows(body))
   || String(body).split(/\r?\n/)[0] === ROUTING_LINE;
 
 /**

@@ -126,7 +126,7 @@ test('a step\'s dispatch.start event names the card\'s workspace, including for 
   assert.deepEqual(startsOf(here, 'd-below').map((each) => each.workspace), [here.workspace]);
 });
 
-/** The five variables by which an inherited environment redirects git, each spelled out here rather than read from the code under test. */
+/** Five of the variables by which an inherited environment redirects git, each spelled out here rather than read from the code under test. */
 const REDIRECTING = ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY'];
 
 /** Each of the five, set to a path under `directory`. */
