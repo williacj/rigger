@@ -448,6 +448,28 @@ test('a clock-held run that prints a clock\'s firing during its first poll and g
   }
 });
 
+test('a clock-held run whose clock opens a card while its first poll reads the board does not say the board holds no work', async (t) => {
+  const clock = { poll: 1000, triggers: { daily: { interval: 86400000, anchor: '2026-10-29T12:01Z', catchUp: 'skip', card: { title: 'Daily check', labels: ['type:change'], acceptance: '- The check writes a result.' } } } };
+  const world = heldWorld(t, [card(8, 'Backlog')], { issues: [], pullRequests: [] }, {}, clock);
+  const answer = world.store.answer;
+  const placed = () => world.state().writes.some(({ operation }) => operation === 'moveItem');
+  let held = false;
+  world.store.answer = async (args, context) => {
+    if (held || pullsOf(world) === 0 || !args.join(' ').includes('items(')) return answer(args, context);
+    held = true;
+    const read = await answer(args, context);
+    await world.clock.advance(world.clock.now() + 60000);
+    await optionalUntil(placed);
+    return read;
+  };
+
+  const lines = await firstPoll(world);
+
+  assert.ok(held && placed(), lines.join('\n'));
+  assert.deepEqual(lines, ['rigger run: from board 3, no card was pullable', WORK]);
+  await world.stop();
+});
+
 // proves R-SCHED-151
 test('N6: a clock-held run stopped before its first poll ends prints as it ends what that poll found, and never what the board holds, whatever a clock\'s firing printed first', async (t) => {
   const UNACCEPTED = card(8, 'Ready', { body: 'Why this matters, and nothing more.' });
@@ -644,6 +666,163 @@ test('a run with no clock that sets its one card aside says the board still hold
   assert.equal(ran.code, 1, ran.text);
   assert.match(ran.text, /the forge refuses the comment/);
   assert.deepEqual(ran.text.split('\n').filter((line) => line.startsWith('rigger run: the board holds')), ['rigger run: the board holds work'], ran.text);
+});
+
+/** The refusal the forge answers a merge its rule on Rigger's own gate check keeps out, which the lane waits on. */
+const GATE = { status: '405', message: 'Repository rule violations found\n\nRequired status check "rigger/gate" is failing.' };
+/** Card `number` in Review, its pull request ready to merge but for the gate. */
+const mergeReady = (...numbers) => ({ mergeable: Object.fromEntries(numbers.map((number) => [100 + number, 'MERGEABLE'])), mergeReplies: Object.fromEntries(numbers.map((number) => [100 + number, GATE])) });
+/** Card #4 in Review, whose pull request is merged: a card whose slot, released, fires the run's second pull. */
+const [MOVED, MOVED_PULL] = [card(4, 'Review'), pullFor(4, [], { merged: true })];
+
+/**
+ * What `rigger run` with no clock says over `items` beside card #4, and `plan` straight after it,
+ * where each merge waits on the gate until the run's second pull has read the board, and `then`
+ * changes what the forge holds before the lane goes on. `intercept`, given a request, may answer it
+ * in the forge's place; with `reading`, that second pull's read is still going when the lane goes on.
+ */
+async function mergesAfterLastRead(t, items, { pulls = [], merging = [3], repository = {}, then = () => {}, intercept, reading } = {}) {
+  const world = strandedWorld(t, [...items, MOVED]);
+  seedRepositoryAt(world.statePath, { ...mergeReady(...merging), ...repository, pullRequests: [...merging.map((number) => pullFor(number, [sound(number)])), MOVED_PULL, ...pulls] });
+  const answer = world.store.answer;
+  let asking = 0;
+  world.store.answer = async (args, context) => {
+    asking += 1;
+    try {
+      return await intercept?.(args, world, () => answer(args, context)) ?? await answer(args, context);
+    } finally { asking -= 1; }
+  };
+  let waited = false;
+  const pause = async () => {
+    if (waited) return;
+    waited = true;
+    await optionalUntil(() => pullsOf(world) === 2);
+    // The second pull has read once it has asked the forge nothing for many turns of the event loop.
+    if (reading !== undefined) await optionalUntil(reading);
+    else for (let quiet = 0; quiet < 50; quiet = asking === 0 ? quiet + 1 : 0) await new Promise((resolve) => { setImmediate(resolve); });
+    changeForge(world, (state) => then(state));
+  };
+  const ran = await world.start((options) => optionalRun({ ...options, clock: { ...options.clock, pause } }));
+  assert.ok(waited, 'a merge waited on the gate');
+  assert.equal(pullsOf(world), 2, 'no pull followed the merge');
+  const planned = await world.plan();
+  return { ran, planned, said: ran.text.split('\n').filter((line) => line.startsWith('rigger run: the board holds')), moves: world.state().writes.filter(({ operation }) => operation === 'moveItem').map(({ args }) => args[1]) };
+}
+
+/** Lets everything ready to run do so, for many turns of the event loop. */
+const turns = async () => { for (let turn = 0; turn < 50; turn += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+/** Lets the forge take every merge from here on. */
+const gateOpens = ({ repository }) => { delete repository.mergeReplies; };
+const WORK = 'rigger run: the board holds work';
+const NO_WORK = 'rigger run: the board holds no work';
+
+test('a run with no clock whose two pulls overlap says what the later read found, though the earlier ends last', async (t) => {
+  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), concurrency: 2 }, items: [MOVED, card(5, 'Review'), card(6, 'Review')], plan: {} });
+  seedRepositoryAt(world.statePath, { pullRequests: [MOVED_PULL, pullFor(5, [], { merged: true }), pullFor(6, [sound(6)])], mergeable: { 106: 'UNKNOWN' } });
+  const answer = world.store.answer;
+  const asked = (args, what) => args.join(' ').includes(what);
+  let [moving, weighing, reread] = [0, false, false];
+  world.store.answer = async (args, context) => {
+    // Card #5 moves once the pull card #4's slot fired has read the board and is weighing card #6.
+    if (asked(args, 'updateProjectV2ItemFieldValue') && ++moving === 2) await optionalUntil(() => weighing);
+    if (pullsOf(world) === 2 && !weighing && asked(args, 'mergeable') && asked(args, '106')) {
+      weighing = true;
+      await optionalUntil(() => reread);
+      await turns();
+    }
+    if (pullsOf(world) === 3 && asked(args, 'items(')) {
+      // A person takes card #6 off the columns Rigger works before the pull card #5's slot fired reads.
+      changeForge(world, ({ model }) => { model.items.find(({ number }) => number === 6).column = 'Backlog'; });
+      reread = true;
+    }
+    return answer(args, context);
+  };
+
+  const ran = await world.start(optionalRun);
+
+  assert.ok(reread, 'the later pull read the board while the earlier was weighing card #6');
+  assert.equal(pullsOf(world), 3, 'the first pull, and one for each slot released');
+  assert.equal(movesOf(world), 2, ran.text);
+  assert.deepEqual(ran.text.split('\n').filter((line) => line.startsWith('rigger run: the board holds')), [NO_WORK], ran.text);
+});
+
+const isMerge = (args) => args[1]?.endsWith('/103/merge');
+/** How many cards the run in `world` has moved. */
+const movesOf = (world) => world.state().writes.filter(({ operation }) => operation === 'moveItem').length;
+/** A failed request, as `gh` answers one: its status on standard error and exit 1. */
+const UNAVAILABLE = { status: 1, stdout: '', stderr: 'gh: the forge is unavailable (HTTP 503)\n' };
+
+test('a run with no clock says at its end what the board holds once its own merges, ending after its last read, have moved their cards or left them', async (t) => {
+  const three = card(3, 'Review');
+  const five = card(5, 'Review');
+  const waiting = { mergeable: { 103: 'MERGEABLE', 106: 'UNKNOWN' } };
+  const six = { items: [three, card(6, 'Review')], pulls: [pullFor(6, [sound(6)])], repository: waiting };
+  const EPIC_TOO = `${WORK}: 1 card is not Rigger's work`;
+  const PULLS_ONE = /would pull 1 card/;
+  for (const { what, items = [three], line, moves, plans, ...options } of [
+    { what: 'the last card merges', then: gateOpens, line: NO_WORK, moves: ['Done', 'Done'], plans: /the board holds no work/ },
+    { what: 'a card merges and an epic remains', items: [three, EPIC], then: gateOpens, line: WORK, moves: ['Done', 'Done'], plans: /the board holds work/ },
+    { what: 'two cards merge', items: [three, five], merging: [3, 5], then: gateOpens, line: NO_WORK, moves: ['Done', 'Done', 'Done'], plans: /the board holds no work/ },
+    { what: 'one of two merges', items: [three, five], merging: [3, 5], then: ({ repository }) => { delete repository.mergeReplies[103]; }, line: WORK, moves: ['Done', 'Done'], plans: PULLS_ONE },
+    { what: 'the merge conflicts another card, which the read found waiting on the forge', ...six,
+      then: (state) => { gateOpens(state); state.repository.mergeable[106] = 'CONFLICTING'; }, line: WORK, moves: ['Done', 'Done'], plans: PULLS_ONE },
+    { what: 'the gate never passes', items: [three, EPIC], line: EPIC_TOO, moves: ['Done'], plans: PULLS_ONE },
+    { what: 'the forge refuses the merge otherwise', then: ({ repository }) => { repository.mergeReplies[103] = { status: '405', message: 'Merge commits are not allowed on this repository.' }; }, line: WORK, moves: ['Done'], plans: PULLS_ONE },
+    { what: 'the pull request conflicts before the lane asks again', then: ({ repository }) => { repository.mergeable[103] = 'CONFLICTING'; }, line: WORK, moves: ['Done'], plans: PULLS_ONE },
+    { what: 'the merge call finds a conflict, so the card goes to Coding', items: [three, EPIC], then: ({ repository }) => { repository.mergeReplies[103] = { status: '405', message: 'Pull Request has merge conflicts' }; },
+      intercept: (args, world) => { if (isMerge(args) && movesOf(world) === 1 && pullsOf(world) === 2) changeForge(world, ({ repository }) => { repository.mergeable[103] = 'CONFLICTING'; }); },
+      line: EPIC_TOO, moves: ['Done', 'Coding'], plans: PULLS_ONE },
+    { what: 'a person merged it before the lane asks again', items: [three, EPIC], then: ({ repository }) => { repository.pullRequests.find(({ number }) => number === 103).merged = true; }, line: EPIC_TOO, moves: ['Done'], plans: PULLS_ONE },
+    { what: 'the forge merges and its answer is lost', items: [three, EPIC], then: gateOpens,
+      intercept: async (args, world, ask) => (isMerge(args) && pullsOf(world) === 2 ? (await ask(), UNAVAILABLE) : undefined),
+      line: WORK, moves: ['Done'], plans: PULLS_ONE },
+    { what: 'a person merged it as the lane asks', then: gateOpens,
+      intercept: (args, world) => { if (isMerge(args) && pullsOf(world) === 2) changeForge(world, ({ repository }) => { repository.pullRequests.find(({ number }) => number === 103).merged = true; }); },
+      line: NO_WORK, moves: ['Done', 'Done'], plans: /the board holds no work/ },
+    { what: 'the merge is made and the board refuses its move', then: gateOpens,
+      intercept: (args, world) => (args.join(' ').includes('updateProjectV2ItemFieldValue') && movesOf(world) === 1 ? UNAVAILABLE : undefined),
+      line: WORK, moves: ['Done'], plans: PULLS_ONE },
+  ]) {
+    await t.test(what, async (t) => {
+      const { ran, planned, said, moves: made } = await mergesAfterLastRead(t, items, options);
+      assert.deepEqual(said, [line], `${ran.text}\n${planned.text}`);
+      assert.deepEqual(made, moves, ran.text);
+      assert.match(planned.text, plans);
+    });
+  }
+  await t.test('a card merges before the last read, which finds an epic', async (t) => {
+    const world = strandedWorld(t, [three, EPIC, MOVED]);
+    seedRepositoryAt(world.statePath, { mergeable: { 103: 'MERGEABLE' }, pullRequests: [pullFor(3, [sound(3)]), MOVED_PULL] });
+    const answer = world.store.answer;
+    let moving = 0;
+    const merged = () => world.events().some(({ event, card: number }) => event === 'transition' && number === 3);
+    world.store.answer = async (args, context) => {
+      // Card #4 moves once card #3's merge has ended, so its slot's pull reads the board after both.
+      if (args.join(' ').includes('updateProjectV2ItemFieldValue') && args.join(' ').includes('item-3')) {
+        moving += 1;
+        await optionalUntil(merged);
+        await turns();
+      }
+      return answer(args, context);
+    };
+    const ran = await world.start(optionalRun);
+    assert.equal(moving, 1);
+    assert.equal(movesOf(world), 2, ran.text);
+    assert.ok(ran.text.split('\n').includes(EPIC_TOO), ran.text);
+  });
+  await t.test('the last card merges while the last read is still going', async (t) => {
+    let held = false;
+    const { ran, planned, said, moves: made } = await mergesAfterLastRead(t, [three], { then: gateOpens, reading: () => held,
+      intercept: async (args, world, ask) => {
+        if (pullsOf(world) < 2 || held || !args.join(' ').includes('items(')) return undefined;
+        const stale = await ask();
+        held = true;
+        await optionalUntil(() => movesOf(world) === 2);
+        return stale;
+      } });
+    assert.deepEqual(said, [NO_WORK], `${ran.text}\n${planned.text}`);
+    assert.deepEqual(made, ['Done', 'Done']);
+  });
 });
 
 /**
@@ -862,7 +1041,7 @@ const OTHERWISE = [
   ['E4, refused', card(79, 'Ready', { body: 'Why this matters.' }), 'unread', ['refuse', 'blocked']],
 ];
 
-// proves R-SCHED-149, R-SCHED-155, R-SCHED-156, R-SCHED-157
+// proves R-SCHED-149, R-SCHED-156, R-SCHED-157
 test('plan reports each card the ratified rows name otherwise than once as those rows give, and says who acts next on none of them', async (t) => {
   const numbered = (read) => OTHERWISE.filter(([, , each]) => each === read).map(([, { number }]) => number);
   const line = { card: OTHERWISE.find(([what]) => what.startsWith('E3, its line'))[1], pull: pullFor(77, [], { merged: true }) };

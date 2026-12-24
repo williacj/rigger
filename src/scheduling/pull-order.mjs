@@ -88,20 +88,26 @@ export const refusedOf = (order, answers) => [...order.refusals.filter(({ card }
  * `admission`, the state it read, if any. Where admission is not open, each card the pull would
  * claim waits on the owner instead, and is in `ignored` with the cards L2 ignores, unless it
  * carries the escalation label, which alone names it (`R-SCHED-154`). A card in `order.blocked`,
- * which its blockers name, is in neither (`R-SCHED-156`). It answers
+ * which its blockers name, is in neither (`R-SCHED-156`). `since` is what the run that read it has
+ * changed since: `columns`, the column it put each card in, by number, which stands in place of the
+ * one read; and `merged`, whether it merged a pull request or may have, which can change what the forge holds of
+ * any other card, so no card is counted from the answers before it. It answers
  * whether any card is in a column Rigger works but Rigger's own status issue (`worked`), the count
  * of `ignored` cards under each who-acts-next (`waits`), and the counts of escalated and refused
  * cards.
  */
-export function boardHeld({ items, columns, order, answers, admission }) {
+export function boardHeld({ items, columns, order, answers, admission, since = { columns: new Map(), merged: false } }) {
   const shut = admission === undefined || admission.state === 'open' ? undefined : admission.state === 'closed' ? 'admission is closed' : 'admission cannot be read';
   const escalated = escalatedOf(items, answers).map(([card]) => card);
   const blocked = new Set(order.blocked.map(({ card }) => card));
   const held = shut === undefined ? [] : order.pulls.filter(({ card }) => !escalated.includes(card)).map(({ card }) => ({ card, next: { waits: [{ on: 'owner', names: shut }] } }));
   const ignored = [...order.ignored, ...held].filter(({ card }) => !blocked.has(card));
   const status = new Set(order.ignored.filter(({ next }) => next.code === 'status-issue').map(({ card }) => card));
+  const placed = [...items.filter(({ number }) => !since.columns.has(number)), ...[...since.columns].map(([number, column]) => ({ number, column }))];
+  const worked = placed.some((card) => WORKED.some((key) => columns[key] === card.column) && !status.has(card.number));
+  if (since.merged) return { worked, waits: {}, escalated: 0, refused: 0, ignored: [] };
   return {
-    worked: items.some((card) => WORKED.some((key) => columns[key] === card.column) && !status.has(card.number)),
+    worked,
     waits: Object.fromEntries(WHO.map((on) => [on, ignored.filter(({ next }) => next.waits?.some((each) => each.on === on)).length])),
     escalated: escalated.length,
     refused: refusedOf(order, answers).length,
