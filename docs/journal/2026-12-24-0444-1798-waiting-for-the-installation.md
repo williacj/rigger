@@ -65,26 +65,30 @@ The tests of the wait were written together, against the single read of step 2, 
 
 ## Deterministic verification
 
-`npm test` at `82e1bfb0`, the commit holding every source and test change, through
+`npm test` at `0b13d184`, the commit holding every source and test change, through
 `tools/coordinator/suite-slot.sh` on 2026-12-24 (UTC), exited 0:
 
 ```text
-tests 8130
-pass 8128
+tests 8139
+pass 8137
 fail 0
 cancelled 0
 skipped 0
 todo 2
 ```
 
-The commit after it adds this entry alone. The commit hook ran only the seven test files the change
-touches or reaches (758 tests, 0 failed), so it is not this item's evidence.
+The commit after it changes this entry alone. An earlier run at `82e1bfb0`, before the key's test was
+widened, also exited 0.
 
 ## Receipts
 
 `npm run mutation:receipt` at `82e1bfb0`, base `16f785ff`, `--timeout 300`, one at a time through
 `tools/coordinator/suite-slot.sh`. Each anchor was found once, and each file was restored to its preimage
 hash. "Tests" counts named tests and subtests, in the control and in the mutant.
+
+Since `82e1bfb0`, `src/` has not changed, and in `test/` only the key's test and its helpers have. The
+receipts of that test are X1 to X16, run at `0b13d184` ("The App's key, by ending and dependency"). K1 is
+of the test they replace.
 
 | Receipt | Mutation | Status | Tests | Failed on an assertion | First failing test, and its assertion |
 |---|---|---|---|---|---|
@@ -141,12 +145,76 @@ hash. "Tests" counts named tests and subtests, in the control and in the mutant.
 - **A fault:** F1 and F2.
 - **A host that slept:** E5 and E6.
 
-### The three neutral receipts
+### The neutral receipts
 
 - **N1** changes the words that say how long the run waits. No requirement and no item fixes them, and
   every added test of the wait reads the output holding them. It survived.
 - **N2** changes the help text of `setup-board`, which the help output also holds. It survived.
 - **N3** makes N1's change against the two rewritten tests, one of which has a new title. It survived.
+- **N4** makes N1's change at `0b13d184`, against every added or rewritten test of the verb, the widened
+  key's test among them: 78 tests in the control and in the mutant. It survived. `test/setup-gate.test.mjs`
+  at that commit is the head's.
+
+## The App's key, by ending and dependency
+
+An independent attack on this change at `f24eb6cb` found the test of W7 too narrow. It watched some of the
+dependencies, and the one ending where the App is seen. Four edits to the verb leaked the key and passed.
+They are X1 to X4 below. The verb itself leaked nothing, and `src/` is unchanged.
+
+The test now runs each ending below with every dependency a test may replace watched. A call counts when any
+line of the key's body is in its arguments. What a dependency answers is watched too: a side's methods, the
+receiver's, the sink's emitters and the host's clock.
+
+| Ending | App side | writes | reads, receive, open, kept, say, record, sink, emitter, host, the host's clock | Output |
+|---|---|---|---|---|
+| the installation seen | 3 of 3 reads | 1 | 0 each | none |
+| the hour passing | 360 of 360 | 1 | 0 each | none |
+| a read refused | 2 of 2 | 1 | 0 each | none |
+| a read whose command failed, with no status | 1 of 1 | 1 | 0 each | none |
+| a read whose command never started | 1 of 1 | 1 | 0 each | none |
+| a read unanswered at its deadline | 1 of 1 | 1 | 0 each | none |
+| an event of a read unrecorded, the installation then seen | 2 of 2 | 1 | 0 each | none |
+| an event of a refused read unrecorded | 1 of 1 | 1 | 0 each | none |
+| a fault | 2 of 2 | 1 | 0 each | none |
+
+"Output" is every line said, the report and exit status the run returns, and what a fault carries out. The
+test also asserts that the run used every dependency, that each key handed over is the whole key, and that
+the ending is the one named.
+
+Cells that cannot occur:
+
+- **A returned report, for a fault.** The run returns nothing, so what it throws is read instead. The other
+  eight endings throw nothing.
+- **A pause, where the first read ends the wait.** Those four endings never reach the clock's `pause`, so X2
+  changes nothing in them. Their other calls to the clock are still watched.
+- **A line saying it saw the App where it did not, and the reverse.** So X4 and X5 each fail only the endings
+  that print their line.
+- **A call to `receive`, `open`, `kept`, `record` or the host's process table during the wait.** The verb
+  makes those before the wait alone. They are still counted in every ending, and X11 to X13, X15 and X16
+  show a call added at the wait being caught.
+
+The receipts are of `src/cli/setup-gate.mjs` at `0b13d184`, base `16f785ff`, `--timeout 300`, through the
+suite slot. Each anchor was found once. The control and the mutant each ran 10 tests: the nine endings and
+their parent. Every failing ending failed on an assertion. X1 to X4 are the attack's edits.
+
+| Receipt | Where it leaks | Mutation | Status | Endings that failed |
+|---|---|---|---|---|
+| X1 | emitter | an event carrying the key, as the wait begins | killed | 9, every ending |
+| X2 | the host's clock | the key as a second argument of each pause | killed | 5: seen, the hour, a read refused, unrecorded then seen, a fault |
+| X3 | output | a line of the key after the failure in the unsure stop | killed | 5, every unsure stop |
+| X4 | output | a line of the key after "it saw no installation" | killed | 6: the hour and every unsure stop |
+| X5 | output | a line of the key after "it saw the App" | killed | 2: both endings that saw it |
+| X6 | output | the key on the fault the run throws | killed | 1: a fault |
+| X7 | say | a middle line of the key in the line naming the page | killed | 9, every ending |
+| X8 | reads | the key handed to a settings read | killed | 9, every ending |
+| X9 | writes | the key written a second time | killed | 9, every ending |
+| X10 | App side | the key handed over apart from a read | killed | 9, every ending |
+| X11 | receive | the key handed to the receiver | killed | 9, every ending |
+| X12 | open | the key handed to the opener | killed | 9, every ending |
+| X13 | kept | the key handed to the reader of L5's events | killed | 9, every ending |
+| X14 | sink | the key handed to the sink with a request for an emitter | killed | 9, every ending |
+| X15 | host | the key as an argument of a process call at each read | killed | 9, every ending |
+| X16 | record | the key handed to L5's writer at each read | killed | 9, every ending |
 
 ## What each added test catches
 
@@ -164,20 +232,21 @@ hash. "Tests" counts named tests and subtests, in the control and in the mutant.
 | fourth table, each run that is not a waiting run | a wait or a read in a run that should do neither | W2 to W7 |
 | a waiting run whose sink refuses an event | exit 0 because the App was seen, or an unrecorded event unnamed | O4, S1, S2 |
 | each states row that exits 0 | exit 0 on a private repository because its settings hold | O5 |
-| the key GitHub's answer carried, in a waiting run | the key handed to a dependency that should not hold it, or printed | K1 |
+| the key GitHub's answer carried, whatever way the wait ends | any line of the key handed to a dependency that should not hold it, or in the output, in any ending | X1 to X16 |
 | first table: a repository a user owns; first table: gate holding neither credential (rewritten) | a waiting run that also says it did not check | O13 |
 | `--help` describes setup-gate | the README and `--help` saying different things of the wait | H1 |
 
 ## `proof:diff`
 
-`npm run proof:diff` at `82e1bfb0` against `16f785ff`. Both head runs passed.
+`npm run proof:diff` against `16f785ff`: `test/setup-gate.test.mjs` at `0b13d184`, and `test/cli.test.mjs`,
+unchanged since, at `82e1bfb0`. Both head runs passed.
 
 | File | Proves | No verdict at the base | Passes at the base |
 |---|---|---|---|
-| `test/setup-gate.test.mjs`, 419 tests | 48 | 9 | 362 |
+| `test/setup-gate.test.mjs`, 428 tests | 56 | 10 | 362 |
 | `test/cli.test.mjs`, 11 tests | 1 | 0 | 10 |
 
-- **The 9 with no verdict** are parent tests whose only failures at the base are their subtests'. Each of
+- **The 10 with no verdict** are parent tests whose only failures at the base are their subtests'. Each of
   those subtests that fails at the base reads "proves".
 - **One added test passes at the base:** "fourth table, each run that is not a waiting run". C6b's verb
   never waits, so it already does what those rows give. What it adds is that a waiting verb still does
@@ -188,7 +257,8 @@ hash. "Tests" counts named tests and subtests, in the control and in the mutant.
 `npm run test:host -- test/package.test.mjs test/init.test.mjs test/config-pin-readers.test.mjs` at
 `82e1bfb0`, on macOS on 2026-12-24 (UTC), exited 0: 180 tests, 180 passed. `test/package.test.mjs` packs
 and installs Rigger, and reads `README.md` and `src/cli/verbs.mjs`, which this card changes. No other host
-file was run here. No host test runs the wait.
+file was run here. No host test runs the wait. Since that commit only `test/setup-gate.test.mjs` and the
+generated matrix have changed, and none of the three files reads either.
 
 ## Budget
 
@@ -243,7 +313,7 @@ The first journal table's rows, each with the receipt for the failing run the ro
 | W4 | a refused read, the three "hour passing" cases | E11 |
 | W5 | a refused read, the two "deadline passing" cases | O1 |
 | W6 | a wait whose first read GitHub answers 404 | O2 |
-| W7 | the key GitHub's answer carried, in a waiting run | K1 |
+| W7 | the key GitHub's answer carried, whatever way the wait ends | X1 to X16 |
 | W8 | `readsNoMore`, in the schedule (seen, the hour), the refused reads and the fault | E10 for the installation seen |
 | W9 | a waiting run whose sink refuses, its first three cases | S1, S2 |
 | W10 | the same, "an event of an earlier write" | O4 |
