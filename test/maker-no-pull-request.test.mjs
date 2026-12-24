@@ -607,7 +607,7 @@ const ACCEPTED = [
 const REJECTED = [
   ['R1: a different reader', UNREAD_MESSAGE.replace('Rigger', 'the maker')],
   ['R2: a wrong note role', UNREAD_MESSAGE.replace("the maker's", "the reviewer's")],
-  ['R3 and R4: no escalation note, and the explanation dropped', UNREAD_MESSAGE.replace('escalation note', 'comment'), 'Rigger could not read comment , by  at .'],
+  ['R4 and R3: the explanation dropped, and no escalation note', 'Rigger could not read comment , by  at .', UNREAD_MESSAGE.replace('escalation note', 'comment')],
   ['R5: no failure', "Rigger read the comment as the maker's escalation note."],
 ];
 
