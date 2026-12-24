@@ -29,7 +29,7 @@ import { GIT_TIMEOUT } from '../src/substrate/worktrees.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { ownerWrites } from './card-local-world.mjs';
 import { makeJudgeDirectory } from '../src/execution/workspace.mjs';
-import { GIT, fixture, holding, withFirstOnPath } from './process-fixtures.mjs';
+import { GIT, fixture, holding, untilBackstop, withFirstOnPath } from './process-fixtures.mjs';
 import { answer as judgeStartAnswer } from './judge-start-fixture.mjs';
 import { realpathSync, renameSync } from 'node:fs';
 import fs from 'node:fs';
@@ -832,12 +832,12 @@ test('run withholds a judge whose scratch directory was not made because git\'s 
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let settled = false;
     const running = ran(engine).then((value) => { settled = true; return value; });
-    while (!existsSync(join(stand, 'listing'))) await oneTurn();
+    await untilBackstop(() => existsSync(join(stand, 'listing')));
     t.mock.timers.tick(GIT_TIMEOUT);
-    while (!settled) {
-      t.mock.timers.tick(50);
-      await oneTurn();
-    }
+    await untilBackstop(() => {
+      if (!settled) t.mock.timers.tick(50);
+      return settled;
+    });
     return running;
   });
 
@@ -1381,12 +1381,15 @@ async function judgeTimedProbe(t, refused = false, censusTimeout = false) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let settled = false;
     const running = Promise.allSettled([roleDispatch(request)]).then(([outcome]) => { settled = true; return outcome; });
-    while (stand.probes().length === 0 && !settled) await oneTurn();
+    await untilBackstop(() => stand.probes().length > 0 || settled);
     assert.equal(stand.probes().length, 1, 'the probe was ready before its deadline was advanced');
     t.mock.timers.tick(1000);
     // The ordinary case advances only the probe deadline, leaving real census I/O its real bound.
     // The counterexample deliberately expires that bound to exercise the unnamed group kill.
-    if (censusTimeout) while (!settled) { t.mock.timers.tick(READ_TIMEOUT); await oneTurn(); }
+    if (censusTimeout) await untilBackstop(() => {
+      if (!settled) t.mock.timers.tick(READ_TIMEOUT);
+      return settled;
+    });
     t.mock.timers.reset();
     const outcome = await running;
     if (refused) {

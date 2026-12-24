@@ -319,3 +319,47 @@ test('stoppedRun\'s wait, given no clock, on makers that never hold is still pen
     await oneTurn();
   }
 });
+
+import { optionalUntil } from './optional-config-world.mjs';
+
+test('optionalUntil, on a condition that never holds, in a test whose clock stands still, ends once its test has ended', async (t) => {
+  steppedClock(t);
+  let released = false;
+  let settled = false;
+  let failure;
+  let waiting;
+  function neverHolds() { return released; }
+  try {
+    await t.test('a test that ends leaving its wait going', () => {
+      waiting = optionalUntil(neverHolds).catch((thrown) => { failure = thrown; }).finally(() => { settled = true; });
+    });
+    for (let look = 0; look < 10 && !settled; look += 1) await oneTurn();
+    assert.equal(settled, true, 'whether the wait had ended 10 looks after its test did');
+    assert.match(failure?.message ?? '', /neverHolds/);
+  } finally {
+    released = true;
+    await waiting;
+  }
+});
+
+// Harness diagnostics for #1838: a wait ends whatever bound and whatever clock its caller gave.
+for (const [given, within, now] of [
+  ['the bound Infinity', Infinity, undefined],
+  ['a caller\'s clock that stands still', undefined, () => 0],
+]) {
+  test(`a wait given ${given}, on a condition that never holds, is still pending with the host's clock 405999 ms on and has rejected at 406000 ms, naming its condition`, async (t) => {
+    const clock = steppedClock(t);
+    let released = false;
+    function neverHolds() { return released; }
+    let settled = false;
+    let failure;
+    const waiting = waitFor(neverHolds, within, now).catch((thrown) => { failure = thrown; }).finally(() => { settled = true; });
+    try {
+      assert.deepEqual(await settledAfterSteps(clock, () => settled, [405_999, 406_000]), [false, true], 'whether the wait had settled with the host\'s clock 405999 and 406000 ms on');
+      assert.match(failure?.message ?? '', /neverHolds/);
+    } finally {
+      released = true;
+      await waiting;
+    }
+  });
+}

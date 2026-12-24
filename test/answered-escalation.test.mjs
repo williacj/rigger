@@ -22,6 +22,7 @@ import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
 import { actionIdentity, nextAction } from '../src/workflow/next-action.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { untilBackstop } from './process-fixtures.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -497,7 +498,7 @@ test('two pulls whose reads of one card\'s timeline overlap record each answer\'
   const pull = () => factsCall({ config: settings, reads, decide, answers: { reads, record, sink } })(cards);
 
   const both = Promise.all([pull(), pull()]);
-  while (asked < 2) await new Promise((done) => setImmediate(done));
+  await untilBackstop(() => asked >= 2);
   release();
   await both;
 
