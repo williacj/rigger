@@ -13,6 +13,7 @@ import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { escalationDestination, makerEscalation, makerNote, reasonNaming, routingComment, escalationRoleInstruction, unreadNotes } from './escalation.mjs';
 import { answeredInstruction, readAnswers, recordAnswers, timelineOf } from './escalation.mjs';
 import { acceptanceItems } from './form-check.mjs';
+import { GATE_CONTEXT } from './gate.mjs';
 import { acceptanceDigest } from './marker.mjs';
 import { pullRequestsFrom } from './facts.mjs';
 import { statusNotice } from './status-issue.mjs';
@@ -329,13 +330,17 @@ export function columnChanges({
      * L3's lane hands over `next`, L2's `merge` answer for `card` from its rule run again at the
      * lane: L2 records its digest and governing verdicts before merging the pull request it names
      * at the head it names through the repository-write
-     * side, and marks an unknown-mergeability refusal for L3's full re-read. Other answers pass
-     * through unread, and a failed call rejects as it did.
+     * side. It marks for L3's full re-read a refusal for unknown mergeability, and one naming the
+     * gate's own check as failing, pending or with no record, since the gate may not yet have ruled
+     * on the newest verdicts (`R-SCHED-171`). Other answers pass through unread, and a failed call
+     * rejects as it did.
      */
     merge: async (card, next) => {
       note(card, 'merge.decided', { pull: next.pull, head: next.head, digest: next.digest, judges: next.verdicts });
       const answer = await repositoryFor(card).mergePullRequest(next.pull, next.head);
-      return answer.outcome === 'refused' && answer.reason === 'unknown' ? { ...answer, unknownMergeability: true } : answer;
+      if (answer.outcome !== 'refused') return answer;
+      if (answer.reason === 'unknown') return { ...answer, unknownMergeability: true };
+      return answer.context === GATE_CONTEXT && ['failing', 'pending', 'no record'].includes(answer.reason) ? { ...answer, gateBehind: true } : answer;
     },
 
     /**

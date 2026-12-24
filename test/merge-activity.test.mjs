@@ -272,6 +272,40 @@ test('a read answering a merge of the pull request at another head than its clai
   assert.deepEqual(here.calls.filter(mergeCall), [], 'no merge call');
 });
 
+/** GitHub's refusal of a merge for the gate's own check, in the form `test/forge-contract.test.mjs` records for a failing one. */
+const GATE_FAILING = { status: '405', message: 'Repository rule violations found\n\nRequired status check "rigger/gate" is failing.' };
+
+// proves R-SCHED-171
+test('the merge activity asks for a merge again after a refusal for the gate\'s check, as the lane does: it merges once the gate has passed, ends refused at a sixteenth refusal, and makes no call for another head', async () => {
+  for (const { row, refusals, moved, calls, end } of [
+    { row: 'one refusal, then a merge', refusals: 1, calls: 2, end: { outcome: 'merged', reads: 2, elapsedMs: 30_000 } },
+    // Refused more often than the bound allows, so a merge that asks for too long still ends.
+    { row: 'a sixteenth refusal', refusals: 20, calls: 16, end: { outcome: 'refused', reason: 'failing', context: 'rigger/gate', reads: 16, elapsedMs: 450_000 } },
+    { row: 'one refusal, then another head its judge ruled sound', refusals: 1, moved: 'e'.repeat(40), calls: 1, end: { outcome: 'not merged', action: 'merge', reason: `L2 answered pull request #21 at head ${'e'.repeat(40)}, after the lane pulled pull request #21 at head ${HEAD}`, reads: 2, elapsedMs: 30_000 } },
+  ]) {
+    let asked = 0;
+    const { clock, here } = caseWorld({
+      mergeableFrom: 0, commenters: 0, permission: 0, head: 0,
+      atHead: () => { asked += 1; if (asked > refusals) here.alter((repository) => { delete repository.mergeReplies; }); },
+    });
+    here.alter((repository) => { repository.mergeReplies = { 21: GATE_FAILING }; });
+    // The maker pushes halfway through the first wait, and the judge rules the new head sound.
+    if (moved !== undefined) {
+      clock.after(15_000).then(() => here.alter((repository) => {
+        repository.pullRequests[0].sha = moved;
+        repository.pullRequests[0].comments.push(markerComment({ card: CARD, pull: 21, head: moved, body: PASSING, createdAt: '2026-10-01T13:00:00Z' }));
+      }));
+    }
+    const env = new MockActivityEnvironment({ startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW });
+
+    assert.deepEqual(await driven(clock, env.run(here.acts.merge, TARGET)), { outcome: end.outcome }, row);
+
+    assert.equal(here.calls.filter(mergeCall).length, calls, row);
+    const ends = here.events().filter(({ event }) => event === 'merge.end');
+    assert.deepEqual(ends.map(({ outcome, action, reason, context, reads, elapsedMs }) => JSON.parse(JSON.stringify({ outcome, action, reason, context, reads, elapsedMs }))), [end], row);
+  }
+});
+
 test('the `rigger-merge` worker polls its own task queue, runs one activity at a time, sends each heartbeat to the Service within a second of the last, and runs no workflow, under the identity of the bundle it is handed', async () => {
   const bundle = { code: 'the bundled workflow code' };
   const connection = { name: 'the worker\'s connection' };
