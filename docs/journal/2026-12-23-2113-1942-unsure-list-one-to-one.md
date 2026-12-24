@@ -148,3 +148,43 @@ Searches, each at `5d199f28` unless it says otherwise:
 the file's 367 tests, the three added ones and their subtests included, as "passes at the base:
 proves nothing new". That is expected: the card changes no product code, so a red base cannot
 exist, and the receipts above are the evidence that the tests discriminate.
+
+## Addendum: the attacker's gap at `a31dd772`
+
+The attacker found the checker still skipped a line that showed no answer, did not open with a
+setting's name and was not indented exactly four spaces. So `    removed the deployment-branch
+policy for the branch zz from gate` (probe M20, six spaces) and the same line at two spaces (M05)
+both survived the added tests. The fault was the class above: an oracle accepting an unsent write.
+
+At `2b3eb040` the checker reads every line of the report after the headline, at any indent. Each
+must be one of three things: a line `NAMES_NO_WRITE` lists, the request to create the App with its
+answer, or a setting write `settingNamed` reads, which joins the one-to-one match. A line that is
+none of these stays in the list as itself and fails the match. `NAMES_NO_WRITE` holds the lines an
+unsure stop's report prints beside its list: what it cannot tell, the list's header, where GitHub
+lists the account's Apps, an event the sink refused for the request or a read, and a created
+ruleset or policy whose fact could not be kept.
+
+The three added tests also gain "claims of no setting that it holds or does not hold"
+(`R-GATE-91`'s second sentence). The attacker's bare line `every setting of the gate holds on the
+repository` (M22) had left all 8 cases green. A write's own name, such as `the variable
+GATE_APP_ID in gate, holding 5000001`, says what was sent, so the pattern is the claim (`holds`,
+`does not hold`, `not holding`, `made … hold`) and not the word `holding`.
+
+Receipts at `2b3eb040`, each from `npm run mutation:receipt` on `src/cli/setup-gate.mjs`. Every one
+found its anchor 1/1, ran to a verdict three times with the same count, and restored the source
+byte-exact. M20, M05 and M22 use the anchor `...(made ? [] : owner)], 1);` in the unsure stop's
+`said` and add their line as the attacker's did, with `--test-name-pattern "lists each setting
+write it sent once"`: the three added tests, 8 tests with their subtests.
+
+| Probe | Line added, or change | Tests | Status | Named failures |
+| --- | --- | --- | --- | --- |
+| M20 | `    removed the deployment-branch policy for the branch zz from gate` (six spaces once printed) | 8 | killed | all 6 cases: the list match |
+| M05 | the same line at two spaces | 8 | killed | all 6 cases: the list match |
+| M22 | `every setting of the gate holds on the repository` | 8 | killed | all 6 cases: the list match and "claims of no setting that it holds or does not hold" |
+| envWording | as above | 8 | survived | none |
+| removalWording | as above | 8 | survived | none |
+| opposite | as above | 367 | killed | 8 |
+| extraRemoval | as above | 367 | killed | 7 |
+| unconfirmedRemoval | as above | 367 | killed | 2 |
+
+`npm test` at `2b3eb040`: 8077 tests, 8075 pass, 0 fail, exit 0.
