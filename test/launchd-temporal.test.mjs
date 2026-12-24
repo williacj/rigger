@@ -79,7 +79,13 @@ async function doctorWith(address, { loaded, otherFails = false }) {
       return { program: '/opt/temporal/bin/temporal', exitTimeout: 5 };
     },
   });
-  return { code, text, job: text.split('\n').find((line) => line.includes('  Temporal Service job: ')), asked: asked.filter((label) => label !== 'com.williacj.rigger') };
+  const lines = text.split('\n').slice(1);
+  return {
+    code, text, job: lines.find((line) => line.includes('  Temporal Service job: ')), asked: asked.filter((label) => label !== 'com.williacj.rigger'),
+    // Every check line but the stand-in for the other checks: with `run`'s job not loaded, any line
+    // here comes from the Service's job, whatever heading it is printed under.
+    launchdLines: lines.filter((line) => !line.includes('  another check: ')),
+  };
 }
 
 test('doctor checks the Service\'s job for 127.0.0.1:7233, and for no other address, however near', async () => {
@@ -89,7 +95,7 @@ test('doctor checks the Service\'s job for 127.0.0.1:7233, and for no other addr
   for (const address of ['localhost:7233', '[::1]:7233', '127.255.255.254:7233', '128.0.0.1:7233', 'temporal.example.test:7233']) {
     const ran = await doctorWith(address, { loaded: true });
     assert.deepEqual(ran.asked, [], `${address}: doctor asked launchd about the Service's job\n${ran.text}`);
-    assert.equal(ran.job, undefined, `${address}: doctor printed a job line\n${ran.text}`);
+    assert.deepEqual(ran.launchdLines, [], `${address}: doctor printed a line for the Service's job\n${ran.text}`);
   }
 });
 
@@ -112,7 +118,7 @@ test('J3: any other host, loaded or not, prints no line for the job, and leaves 
     for (const loaded of [true, false]) {
       for (const otherFails of [false, true]) {
         const ran = await doctorWith(address, { loaded, otherFails });
-        assert.equal(ran.job, undefined, `${address}, loaded ${loaded}: ${ran.text}`);
+        assert.deepEqual(ran.launchdLines, [], `${address}, loaded ${loaded}: doctor printed a line for the Service's job\n${ran.text}`);
         assert.equal(ran.code, otherFails ? 1 : 0, `${address}, loaded ${loaded}: ${ran.text}`);
       }
     }
