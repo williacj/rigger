@@ -10,7 +10,7 @@ unknown answer rather than from the merge's start, so a wait on the gate cannot 
 
 The acceptance is the card's 18 items, digest
 `f2b0a98b0ccf397ae0aa4550f70b84b12499fa31b68031e007b0d06390082e94`. The base is `9e7cbd58`, and
-the code head, whose `src/` and `test/` this entry's commit leaves alone, is `b666abf7`.
+the code head of the first round is `b666abf7`. "Round 1" below gives the next.
 
 ## What was learned
 
@@ -567,5 +567,455 @@ every selected test passes
 {"status":"survived","head":"b666abf7","source":"src/scheduling/activities.mjs","anchor":{"text":"record('merge.end', { ...target, ...ended });","expected":1,"found":1},"counts":[1,1,1],"exits":[0,0,0],"restored":true}
 -        record('merge.end', { ...target, ...ended });
 +        record('merge.end', { ...target, ...ended, lane: 1 });
+every selected test passes
+````
+
+## Round 1
+
+Both judges found one fault at `85066f8d`, against item 13. The settle of a merge that ended on its
+sixteenth gate refusal read the pull request's mergeability once more, and a conflict there moved
+the card to Coding. The merge activity had the same fault, and lost the reason before its settle:
+it answered only its outcome and `unknown`.
+
+The code head for this round is `281e3325`. The digest is unchanged.
+
+### What was wrong with the first proof
+
+The test of the sixteenth refusal read the column with the forge unchanged after the last call, so
+the settle's own read had nothing to act on. The merge activity's test stopped at the merge and
+never ran its settle. A claim that a card stays put has to be tested through the last step that
+could move it, with the forge changing under it.
+
+### The fix
+
+L2 marks the refusal already, so `mergeEnded` in `src/workflow/transitions.mjs` leaves such a card
+alone, as it does for unknown mergeability, and reads nothing. The activity's answer carries
+`gateBehind`, which its settle hands to L2. It is `true` or absent, as `unknown` beside it is.
+
+The behaviour is the row for the sixteenth refusal in `R-SCHED-171`: "The card stays where it is, and
+the next invocation reads it again". That row names no exception, so it also covers a pull request
+a person merges after the last refusal. A later pull moves that card to Done.
+
+### Other places that see the last refusal
+
+`grep -rnE "'refused'|merge\.end|gateBehind" src --include='*.mjs'`, read for each that takes a
+merge's answer:
+
+- **The set-aside memory** (`src/scheduling/loop.mjs`, `merged`): it sets the card aside whatever the
+  merge answered, and takes a column only where the settle moved the card. It needed no change, and no
+  longer takes `Coding` here.
+- **`merge.end`** (`named` in the lane and the activity): it holds the outcome, reason and context.
+  The mark is not recorded.
+- **`report`** (`src/observation/report.mjs`): it reads only a `merge.end` of `merged`.
+- **The merge activity's answer:** the fault above. No workflow calls it yet; #1602 lands that.
+
+### The runs, in order
+
+| Test | First run | What it showed |
+|---|---|---|
+| lane, no column written: a conflict | red | moves `['Coding']`, expected `[]` |
+| the same: unknown, mergeable, a failed read, merged by a person | green after the fix | one mutation below for each |
+| lane, a conflict refused after a gate refusal | green on arrival | `r1-lane-sticky` |
+| the activity's settle, no column written: a conflict | red with the lane's fix in place | moves `['Coding']`, expected `[]` |
+| the same: the other four reads | green after the fix | one mutation below for each |
+| the activity's settle, a conflict refused after a gate refusal | green on arrival | `r1-act-sticky` |
+| the three breaks the judges found surviving | green on arrival | `r1-shared-count`, `r1-unknown-clears`, `r1-from-start` |
+
+The test of an ordinary first refusal with a conflict was there before this card, and still moves the
+card to Coding: "given a merge refused while the mergeable-state read answers conflicting …".
+`r1-all-exempt` shows that it fails where every refusal is exempt.
+
+One assertion of the first round was loosened. The activity's test compared its whole answer, which
+now has one more field that no requirement names. It reads the outcome.
+
+| Added test | Defect it catches |
+|---|---|
+| the sixteenth refusal writes no column | a settle in the lane that acts on what the forge shows after the last call |
+| the same, through the activity's settle | the reason lost between the merge and its settle |
+| a conflict after a gate refusal, in each path | a mark that outlives the refusal it was made for |
+| each merge has its own count | one count shared by a run's merges |
+| an unknown among the refusals | a count that starts again, and so a merge with no bound |
+| 60 seconds from the first unknown answer | a slow first read using up the wait |
+
+`npm run proof:diff` at `281e3325`: all eight tests this round adds fail at the merge base and pass
+at the head. In all, `test/lane.test.mjs` has 83 tests, 13 failing at the base, and
+`test/merge-activity.test.mjs` has 11, 3 failing at the base.
+
+### Also closed
+
+- The comment above `MERGE` in `src/scheduling/activities.mjs` says that the gate's waits are outside
+  its sizing, as "Activities", rule 1, has it.
+- The blank line at the end of this entry is gone.
+
+### Attacks on the fix
+
+The same scratch harness, at `281e3325`, with the forge changed inside the sixteenth call. `moves` is
+every column written.
+
+```text
+pull request closed after the last refusal | calls 16 | refused/failing | moves [] | fulfilled
+head moved after the last refusal | calls 16 | refused/failing | moves [] | fulfilled
+verdict withdrawn after the last refusal | calls 16 | refused/failing | moves [] | fulfilled
+last refusal failing, then a conflict | calls 16 | refused/failing | moves [] | fulfilled
+last refusal pending, then a conflict | calls 16 | refused/pending | moves [] | fulfilled
+last refusal no record, then a conflict | calls 16 | refused/no record | moves [] | fulfilled
+merge.end refused by the sink after the last refusal, then a conflict | calls 16 |  | moves [] | rejected card #200's merge of pull request #2001 ended refused, and the event sink refused to record its end, so nothing more is done for it: the record is full
+fifteen gate refusals, then unknown to the end, then a conflict | calls 28 | refused/unknown | moves [] | fulfilled
+fifteen gate refusals, then ci failing beside a conflict | calls 16 | refused/failing | moves ["Coding"] | fulfilled
+fifteen gate refusals, then the gate by another app beside a conflict | calls 16 | refused/set by another app | moves ["Coding"] | fulfilled
+the next pull after the last refusal, the gate since passed | calls 16 | refused/failing | moves [] | fulfilled
+   next pull: calls 17 moves ["Done"]
+the next pull after the last refusal, the pull request since merged by a person | calls 16 | refused/failing | moves [] | fulfilled
+   next pull: calls 16 moves ["Done"]
+one whole run with a gate that stays red | calls 16 | pulls pull,merge.start,merge.end
+```
+
+No attack wrote a column after a last gate refusal. The two that moved a card ended on another
+check, or on the gate's check as set by another app. The table sends the first to the ordinary
+answer and puts the second out of scope, so a conflict there still returns the card to its maker.
+
+### Runs
+
+- `npm test` at `281e3325`: exit 0, `tests 8114`, `pass 8112`, `fail 0`, `todo 2`.
+- The six host files above, at `281e3325`: exit 0, `tests 39`, `pass 39`, `fail 0`.
+- The pinned texts were checked again as above, with the same result. `ARCHITECTURE.md` and
+  `R-SCHED-171.md` are untouched by this round.
+- The first round's 26 mutations, run again at `281e3325`: the same 24 killed and 2 survived. The
+  lane's `field-lane` now covers all 14 lane tests.
+
+### Guarded mutations
+
+`npm run mutation:receipt` at `281e3325`, kept and cut as in "Guarded mutations" above. The first
+attempt at `r1-field-settle` did not apply, since its anchor occurred twice; a longer anchor did.
+
+| Mutation | Effect | Status |
+|---|---|---|
+| r1-lane-no-exemption | L2 settles a last gate refusal as an ordinary one, through the lane | killed |
+| r1-lane-on-unknown | after a last gate refusal, a pull request that reads unknown moves the card to Coding, through the lane | killed |
+| r1-lane-on-mergeable | after a last gate refusal, a pull request that reads mergeable moves the card to Coding, through the lane | killed |
+| r1-lane-on-failed | after a last gate refusal, a pull request that cannot be read moves the card to Coding, through the lane | killed |
+| r1-lane-on-merged | after a last gate refusal, a pull request since merged moves the card to Done, through the lane | killed |
+| r1-act-no-exemption | L2 settles a last gate refusal as an ordinary one, through the activity | killed |
+| r1-act-on-unknown | after a last gate refusal, a pull request that reads unknown moves the card to Coding, through the activity | killed |
+| r1-act-on-mergeable | after a last gate refusal, a pull request that reads mergeable moves the card to Coding, through the activity | killed |
+| r1-act-on-failed | after a last gate refusal, a pull request that cannot be read moves the card to Coding, through the activity | killed |
+| r1-act-on-merged | after a last gate refusal, a pull request since merged moves the card to Done, through the activity | killed |
+| r1-act-unreturned | the merge activity does not answer `gateBehind` | killed |
+| r1-act-unread | the activity's settle does not hand it to L2 | killed |
+| r1-lane-sticky | the lane marks any refusal that follows a wait | killed |
+| r1-act-sticky | the activity marks any refusal that follows a wait | killed |
+| r1-all-exempt | no refusal reads for a conflict, against the test that was there before | killed |
+| r1-shared-count | one count is shared by a run's merges | killed |
+| r1-unknown-clears | an unknown answer starts the count again | killed |
+| r1-from-start | the first 60 seconds run from the merge's start | killed |
+| r1-field-settle | the settle's answer carries one more field, `pull` | survived |
+
+`r1-field-settle` changes a fact the two settle tests read and nothing fixes. `field-lane` does so
+for the lane's tests.
+
+### r1-lane-no-exemption
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":" || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
+-      if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;
++      if (answer.outcome !== 'refused' || answer.unknownMergeability) return undefined;
+fail the sixteenth refusal of one merge for the gate's check writes no column, whatever the forge shows of the pull request after it
+conflicting
++ actual - expected
+
++ [
++   'Coding'
++ ]
+- []
+````
+
+### r1-lane-on-unknown
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":"if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
++      if (answer.gateBehind) { let read; try { read = await cardReads(card.number).readMergeable(next.pull); } catch { read = 'failed'; } return read === 'unknown' ? change(card, 'conflicted') : undefined; }
+fail the sixteenth refusal of one merge for the gate's check writes no column, whatever the forge shows of the pull request after it
+unknown mergeability
++ actual - expected
+
++ [
++   'Coding'
++ ]
+- []
+````
+
+### r1-lane-on-mergeable
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":"if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
++      if (answer.gateBehind) { let read; try { read = await cardReads(card.number).readMergeable(next.pull); } catch { read = 'failed'; } return read === 'mergeable' ? change(card, 'conflicted') : undefined; }
+fail the sixteenth refusal of one merge for the gate's check writes no column, whatever the forge shows of the pull request after it
+mergeable still
++ actual - expected
+
++ [
++   'Coding'
++ ]
+- []
+````
+
+### r1-lane-on-failed
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":"if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
++      if (answer.gateBehind) { let read; try { read = await cardReads(card.number).readMergeable(next.pull); } catch { read = 'failed'; } return read === 'failed' ? change(card, 'conflicted') : undefined; }
+fail the sixteenth refusal of one merge for the gate's check writes no column, whatever the forge shows of the pull request after it
+a read that fails
++ actual - expected
+
++ [
++   'Coding'
++ ]
+- []
+````
+
+### r1-lane-on-merged
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":"if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
++      if (answer.gateBehind) return (await cardReads(card.number).readPullRequests(`rigger-${card.number}`)).merged.length > 0 ? moved(card, { to: 'done' }) : undefined;
+fail the sixteenth refusal of one merge for the gate's check writes no column, whatever the forge shows of the pull request after it
+merged by a person
++ actual - expected
+
++ [
++   'Done'
++ ]
+- []
+````
+
+### r1-act-no-exemption
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":" || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
+-      if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;
++      if (answer.outcome !== 'refused' || answer.unknownMergeability) return undefined;
+fail the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
+conflicting
++ actual - expected
+
++ [
++   'Coding'
++ ]
+- []
+````
+
+### r1-act-on-unknown
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":"if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
++      if (answer.gateBehind) { let read; try { read = await cardReads(card.number).readMergeable(next.pull); } catch { read = 'failed'; } return read === 'unknown' ? change(card, 'conflicted') : undefined; }
+fail the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
+unknown mergeability
++ actual - expected
+
++ [
++   'Coding'
++ ]
+- []
+````
+
+### r1-act-on-mergeable
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":"if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
++      if (answer.gateBehind) { let read; try { read = await cardReads(card.number).readMergeable(next.pull); } catch { read = 'failed'; } return read === 'mergeable' ? change(card, 'conflicted') : undefined; }
+fail the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
+mergeable still
++ actual - expected
+
++ [
++   'Coding'
++ ]
+- []
+````
+
+### r1-act-on-failed
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":"if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
++      if (answer.gateBehind) { let read; try { read = await cardReads(card.number).readMergeable(next.pull); } catch { read = 'failed'; } return read === 'failed' ? change(card, 'conflicted') : undefined; }
+fail the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
+a read that fails, finding no pull request
++ actual - expected
+
++ [
++   'Coding'
++ ]
+- []
+````
+
+### r1-act-on-merged
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":"if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
++      if (answer.gateBehind) return (await cardReads(card.number).readPullRequests(`rigger-${card.number}`)).merged.length > 0 ? moved(card, { to: 'done' }) : undefined;
+fail the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
+merged by a person
++ actual - expected
+
++ [
++   'Done'
++ ]
+- []
+````
+
+### r1-act-unreturned
+
+````text
+{"status":"killed","head":"281e3325","source":"src/scheduling/activities.mjs","anchor":{"text":", gateBehind: answer?.gateBehind }","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
+-      return { outcome: ended.outcome, unknown: answer?.unknownMergeability, gateBehind: answer?.gateBehind };
++      return { outcome: ended.outcome, unknown: answer?.unknownMergeability };
+fail the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
+conflicting
++ actual - expected
+
++ [
++   'Coding'
++ ]
+- []
+````
+
+### r1-act-unread
+
+````text
+{"status":"killed","head":"281e3325","source":"src/scheduling/activities.mjs","anchor":{"text":"unknownMergeability: unknown, gateBehind }","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
+-      const column = await guarded().mergeEnded(held.item, { pull }, { outcome, unknownMergeability: unknown, gateBehind });
++      const column = await guarded().mergeEnded(held.item, { pull }, { outcome, unknownMergeability: unknown });
+fail the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
+conflicting
++ actual - expected
+
++ [
++   'Coding'
++ ]
+- []
+````
+
+### r1-lane-sticky
+
+````text
+{"status":"killed","head":"281e3325","source":"src/scheduling/lane.mjs","anchor":{"text":"answer = called;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
+-        answer = called;
++        answer = reads > 1 ? { ...called, gateBehind: true } : called;
+fail a merge refused for the gate's check and then for a conflict moves its card to Coding, as one first refused for a conflict does
+Expected values to be strictly equal:
+
+'Review' !== 'Coding'
+````
+
+### r1-act-sticky
+
+````text
+{"status":"killed","head":"281e3325","source":"src/scheduling/activities.mjs","anchor":{"text":"answer = called;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
+-        answer = called;
++        answer = reads > 1 ? { ...called, gateBehind: true } : called;
+fail the settle of a merge refused for the gate's check and then for a conflict moves its card to Coding
+Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   'Coding'
+- ]
+````
+
+### r1-all-exempt
+
+````text
+{"status":"killed","head":"281e3325","source":"src/workflow/transitions.mjs","anchor":{"text":" || answer.gateBehind) return undefined;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
+-      if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;
++      if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind || true) return undefined;
+fail given a merge refused while the mergeable-state read answers conflicting, the card moves to Coding and the transition names the conflict
+Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   '101': 'Review'
+-   '101': 'Coding'
+  }
+````
+
+### r1-shared-count
+
+````text
+{"status":"killed","head":"281e3325","source":"src/scheduling/lane.mjs","anchor":{"text":"const waits = mergeWaits(now);","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
+-    const waits = mergeWaits(now);
++    const waits = (lane.shared ??= mergeWaits(now));
+fail each merge of one run has its own count of refusals for the gate's check
+Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
+    16,
++   1
+-   16
+  ]
+````
+
+### r1-unknown-clears
+
+````text
+{"status":"killed","head":"281e3325","source":"src/scheduling/merge-wait.mjs","anchor":{"text":"unknownSince ??= now();","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
+-      unknownSince ??= now();
++      unknownSince ??= now(); refusals = 0;
+fail an unknown mergeability among the refusals for the gate's check leaves their count as it was
+Expected values to be strictly deep-equal:
++ actual - expected
+... Skipped lines
+
+  [
+    30000,
+    30000,
+    30000,
+    30000,
+...
+    5000,
++   30000,
++   30000,
++   30000,
++   30000,
++   30000
+  ]
+````
+
+### r1-from-start
+
+````text
+{"status":"killed","head":"281e3325","source":"src/scheduling/merge-wait.mjs","anchor":{"text":"let unknownSince;","expected":1,"found":1},"counts":[1,1,1],"exits":[0,1,0],"restored":true}
+-  let unknownSince;
++  let unknownSince = now();
+fail the 60 seconds of unknown mergeability run from the first unknown answer, and not from the merge's start before it
+Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
+    50,
+    55,
+    60,
+-   65,
+-   70,
+-   75,
+-   80,
+-   85,
+-   90,
+-   95,
+-   100,
+-   105,
+-   110
+  ]
+````
+
+### r1-field-settle
+
+````text
+{"status":"survived","head":"281e3325","source":"src/scheduling/activities.mjs","anchor":{"text":"held.merged = column !== undefined;\n      return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };","expected":1,"found":1},"counts":[2,2,2],"exits":[0,0,0],"restored":true}
+-      return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
++      return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column), pull };
 every selected test passes
 ````
