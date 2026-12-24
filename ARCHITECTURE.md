@@ -804,6 +804,8 @@ workflow"). The process installs Temporal's runtime with
      at the same head, and checks that before every merge call.
   3. Any other known answer, such as `continue`, `judge`, or a merge of another pull request or head
      however mergeable, it returns as `not merged`, with no merge call.
+  4. Where the forge refuses the merge call because the gate's own check has not passed, it waits and
+     starts again from the read, within the activity, under the bound `R-SCHED-171` sets.
 - A merge claim holds no slot, so its workflow dispatches no role, whatever the merge activity
   returns. The merge activity records `merge.end` with its outcome before it returns, as v0's lane
   does. A card not merged goes back through admission, where a dispatch needs a slot under N.
@@ -861,7 +863,7 @@ Temporal").
 |---|---|---|
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | `rigger` |
 | Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | `rigger` |
-| Merge | merge, with the re-reads `R-SCHED-26` bounds | `rigger-merge` |
+| Merge | merge, with the re-reads `R-SCHED-26` and `R-SCHED-171` bound | `rigger-merge` |
 | Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, workspace removal, which has L1 remove the card's directories under its claim, and group ending. Group ending has L1 end the groups of a cancelled run's dispatch the Service ended by a timeout | `rigger` |
 
 Each class's start-to-close, heartbeat and cancellation type are set by the card that builds it,
@@ -872,7 +874,9 @@ timeout and interval are the live pair `decide` read for it ("Live settings").
 1. **A merge keeps `R-SCHED-26` whole.** A merge `R-SCHED-26` admits runs its re-reads and its
    merge call to their end. Where its last read is mergeable, it merges the original target, or is
    refused as `R-SCHED-26` gives. No activity limit ends it first while its worker is alive and
-   reaches the Service.
+   reaches the Service. The waits `R-SCHED-171` adds are outside this promise. On a forge slow
+   enough, the start-to-close timeout can come first. The merge then makes no further call, and a
+   later pull asks again.
 2. **A claim is released only after its writes settle.** A claim's workflow returns, and its claim
    is released, only once every mutating activity it started has settled or can make no further
    write to the board, the forge or the card's workspace. The mutating activities are the Writes,
@@ -2650,6 +2654,19 @@ reason. The lane then reads the card again and has L2 run the rule again, holdin
 answers otherwise or the bound `R-SCHED-26` sets has passed. A wait that ends unknown leaves the card
 where it is.
 
+Where the forge refuses the merge call and names the gate's own check as failing, pending or with no
+record, the gate's workflow may not yet have ruled on the newest verdicts. L2 marks that refusal in
+a field of its own. The lane holds its turn, waits 30 seconds, reads the card again and has L2 run
+the rule again. It makes another merge call only where L2 still answers a merge at the pull request
+and head pulled. It does so at most 15 times for one merge (`R-SCHED-171`). It counts those refusals
+and reads no clock for them, so setting the host's clock changes nothing. The forge decides every
+call. The gate's check as set by another app is not such a refusal.
+
+`src/scheduling/merge-wait.mjs` decides both waits, for the lane and for the merge activity.
+`R-SCHED-26`'s 60 seconds start again after each refusal the gate's check causes. Holding the turn
+makes other merges wait. What would reverse that: the event record showing merges held up behind a
+gate that stays red.
+
 ### What the gate cannot tell apart
 
 - A marker a session wrote with the owner's token, from one the owner wrote.
@@ -3145,7 +3162,7 @@ L3 keeps direct set-aside card memory for one invocation. The existing table giv
 | stopped after a judge's two dispatches that never started for different host causes | no hold fires, and without the memory the next pull dispatches that judge again at once, where `R-FAIL-8`'s table has the card stop |
 | judges L2 withheld for an environment failure, among them a judge whose scratch directory was not made | the memory is how L3 meets the rows of `R-FAIL-8`'s table for a judge's directory not made and a judge's scratch directory not made |
 | a move, return or escalation whose write the forge refused | it bounds retries of a refused write, since a released claim fires the next trigger (C22) |
-| a merge, whatever it answered | a merge the lane refused, because the head moved, checks were pending or mergeability was unknown, would be pulled again at once and poll the forge |
+| a merge, whatever it answered | a merge the lane refused, because the head moved, checks were pending or mergeability was unknown, would be pulled again at once and poll the forge. The lane has already waited for a gate that was behind (`R-SCHED-171`), so one still refusing needs a person or a later invocation |
 | a continuing attempt that did not settle | L2 moved nothing, so the next pull would read the same head and markers, answer `continue` again, and dispatch the maker again at once |
 | a closed-card removal followed by a refusal | the refusal leaves the removal conditions unchanged, so the next pull would remove the same directories again at once |
 | while a clock trigger keeps `run` up, a maker whose dispatch L2's settle reads, where all of these hold: | L2's settle answers `set-aside`; without the memory the next pull dispatches the maker again at once, which `R-LOOP-19` rules out |
@@ -3821,12 +3838,13 @@ the outage: `R-STATE-36` and `R-STATE-37` govern the run instead, outage or not,
 give ("Signs of an earlier dispatch's process").
 
 A claim held when the outage began is outside that. Each of its activities in flight carries on:
-the merge activity's reads of mergeability and the merge itself among them, under `R-SCHED-26`,
-with that row's deadlines and thresholds measured at each read. What the claim's workflow would
-schedule next waits for the Service. `once` claims nothing where it cannot reach the Service,
-and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs on until
-the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker loses the
-Service"). The Service times it out once it returns, if the timeout has passed (#1599, #1602).
+the merge activity's reads of mergeability and the merge itself among them, under `R-SCHED-26`
+and `R-SCHED-171`, with those rows' deadlines and thresholds measured at each read. What the claim's
+workflow would schedule next waits for the Service. `once` claims nothing where it cannot reach the
+Service, and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs
+on until the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker
+loses the Service"). The Service times it out once it returns, if the timeout has passed (#1599,
+#1602).
 
 A clock trigger reads the same boundary, from #1601's merge. While it is open, no firing begins,
 and each occurrence that comes due counts as missed. At the try that closes it, the engine meets
@@ -4244,8 +4262,9 @@ directory, and it holds no row for `R-WORK-32`. Both of the fifth site's refusal
 What would reverse it: an owner ruling that a role's escalation directory, or that role's scratch
 directory, is not the card's own.
 
-**`merge.decided`.** At the lane's merge decision, L2 records one `merge.decided` under the card. It
-records it once its rule admits the merge, and before it makes the merge call:
+**`merge.decided`.** L2 records one `merge.decided` under the card before each merge call, so a
+merge the lane asks for again records one for each call. It records it once its rule admits the
+merge, and before it makes the merge call:
 
 | Field | What it holds | Absent from the line |
 |---|---|---|

@@ -3,6 +3,7 @@
 
 import { whenElapsed } from '../substrate/process.mjs';
 import { unrecordedNamed } from '../workflow/transitions.mjs';
+import { mergeWaits } from './merge-wait.mjs';
 
 /** What `merge.end` names of L2's merge answer `answer`: its outcome, reason and context. */
 const named = ({ outcome, reason, context }) => ({ outcome, ...(outcome === 'merged' ? {} : { reason: reason ?? (outcome === 'already merged' ? 'the forge held the pull request as merged already' : `the forge ${outcome} the merge call`) }), ...(context === undefined ? {} : { context }) });
@@ -28,8 +29,10 @@ export function lane({ board, facts, l2, record, refused, removeDirectories, clo
    * acts on the forge: a merge is a start under the halt, so a start the sink refuses is not made,
    * and rejects naming the card. Then L3 reads the card from the board again and hands it to L2's
    * facts call, and L2 runs its rule again (the architect's r2 ruling 3). Where L2 answers `merge`
-   * at the pull request and head pulled, L2 makes the merge call. L3 then records `merge.end`,
-   * naming one outcome:
+   * at the pull request and head pulled, L2 makes the merge call. Where the forge reads the
+   * mergeability as unknown, or refuses the merge for the gate's own check, L3 waits as
+   * `mergeWaits` says and starts again from that read. L3 then records `merge.end`, naming one
+   * outcome:
    *
    * - `merged` or `already merged`, as the call answered;
    * - `refused`, with the adapter's `reason`, and its `context` where it names one;
@@ -56,6 +59,7 @@ export function lane({ board, facts, l2, record, refused, removeDirectories, clo
       throw refused(`card #${card.number}'s merge of pull request #${next.pull} was not started, because the event sink refused to record its start`, refusal);
     }
     const began = now();
+    const waits = mergeWaits(now);
     let answer;
     let ended;
     let failure;
@@ -68,11 +72,9 @@ export function lane({ board, facts, l2, record, refused, removeDirectories, clo
       reads += 1;
       lastRead = now();
       ({ item, again, ended, failure } = reading);
-      if (again?.unknownMergeability && now() - began < 60_000) {
-        // D16 rule 3: the forge can still show the old mergeability after the write. #664's
-        // journal/P58 saw old facts at about 2, 2.4, 6 and 7 seconds; #664's stream saw new
-        // facts on later invocations by 103.5 and 91.7 seconds (#758). Neither measured lag.
-        await pause(5_000);
+      let delay = waits(again);
+      if (delay !== null) {
+        await pause(delay);
         continue;
       }
       if (ended !== undefined) break;
@@ -82,8 +84,9 @@ export function lane({ board, facts, l2, record, refused, removeDirectories, clo
           reads += 1;
           lastRead = now();
         }
-        if (called.unknownMergeability && now() - began < 60_000) {
-          await pause(5_000);
+        delay = waits(called);
+        if (delay !== null) {
+          await pause(delay);
           continue;
         }
         answer = called;
