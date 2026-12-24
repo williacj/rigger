@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 
 // R-GATE-106 has the verb fix the names it gives what it creates, and fixes no value for either.
 import { POLICY_NAME, RULESET_NAME, setupGate } from '../src/cli/setup-gate.mjs';
@@ -3043,27 +3044,91 @@ test('each states row that exits 0 and a creating run can meet: where no read sh
   });
 });
 
-// proves R-GATE-114
-test('the key GitHub\'s answer carried, in a waiting run: the verb hands it whole to the App side for each read and to the settings-write side once, to no other dependency, and prints no part of it', async (t) => {
-  const world = gateWorld(t);
-  const canary = keyFile();
-  world.run.stand.github = () => conversion({ ...world.run.stand.create(), pem: canary.text });
-  const handed = [];
-  const recorded = (name, call) => (...args) => {
-    handed.push([name, args]);
-    const made = call(...args);
-    return ['reads', 'writes', 'app'].includes(name) ? new Proxy(made, { get: (held, key) => (typeof held[key] === 'function' ? recorded(`${name}.${String(key)}`, held[key].bind(held)) : held[key]) }) : made;
+/** Each dependency `setupGate` lets a test replace, `record`'s sink and that sink's emitters apart, and the host's clock apart from its other answers. */
+const DEPENDENCIES = ['reads', 'writes', 'app', 'receive', 'open', 'kept', 'say', 'record', 'sink', 'emitter', 'host', 'host.clock'];
+
+/** Whether any line of `key`'s body is in `value`: in a string or a buffer it reaches, or in an error's message, a cause or a hidden field. */
+const holdsKey = (key, value) => {
+  const text = `${textOf(value)}\n${inspect(value, { depth: 10, showHidden: true, maxStringLength: Infinity, maxArrayLength: Infinity })}`;
+  return key.lines.some((line) => text.includes(line));
+};
+
+/**
+ * Has every dependency of the next run on `world` watched for `key`, read as each call is made: `calls`
+ * counts the calls to each, and `holding` those handed any line of the key. What a dependency answers is
+ * watched under its name too, so a call of a side's, a receiver's or an emitter's method counts.
+ */
+function watchingKey(world, key) {
+  const calls = Object.fromEntries(DEPENDENCIES.map((name) => [name, 0]));
+  const holding = { ...calls };
+  const watched = (name, call) => (...args) => {
+    calls[name] += 1;
+    if (holdsKey(key, args)) holding[name] += 1;
+    return call(...args);
   };
+  const methods = (name, target, own = {}) => new Proxy(target, {
+    get: (held, field) => own[field] ?? (typeof held[field] === 'function' ? watched(name, held[field].bind(held)) : held[field]),
+  });
+  const { host } = world.world;
   const { sides } = world.run.stand;
-  for (const name of Object.keys(sides)) sides[name] = recorded(name, sides[name]);
-  sides.kept = recorded('kept', readEvents);
-  const c = await waited(world, (read, n) => (n < 3 ? NOT_INSTALLED : INSTALLED(world.run.stand.apps[0].id)));
-  facts(c, ['exits 0']);
-  const holding = handed.filter(([, args]) => canary.lines.some((line) => textOf(args).includes(line)));
-  assert.deepEqual(holding.map(([name]) => name), ['writes.writeKey', 'app.installed', 'app.installed', 'app.installed']);
-  assert.deepEqual(holding[0][1], [canary.text]);
-  for (const [, [asked]] of holding.slice(1)) assert.deepEqual(asked, { id: c.app.id, key: canary.text, owner: 'acme', name: 'widgets' });
-  assert.ok(!canary.lines.some((line) => c.text.includes(line)), 'the output holds part of the key');
+  const { receive, open, say } = sides;
+  for (const name of ['reads', 'writes', 'app']) {
+    const side = sides[name];
+    sides[name] = watched(name, (...args) => methods(name, side(...args)));
+  }
+  Object.assign(sides, {
+    receive: watched('receive', async (...args) => methods('receive', await receive(...args))),
+    open: watched('open', open), say: watched('say', say), kept: watched('kept', readEvents),
+    record: watched('record', (work) => recording((opened) => work({ ...opened, sink: methods('sink', opened.sink, { emitter: watched('sink', (...args) => methods('emitter', opened.sink.emitter(...args))) }) }))),
+  });
+  world.world.host = methods('host', host, { clock: methods('host.clock', host.clock) });
+  return { calls, holding };
+}
+
+/** Each way a wait ends, by how the stand-in answers its reads: how many it answers, and what the run's report or its fault then says. */
+const ENDINGS = {
+  'the installation seen': { answer: (world) => (read, n) => (n < 3 ? NOT_INSTALLED : INSTALLED(world.run.stand.apps[0].id)), reads: 3, says: /\bsaw the App\b/ },
+  'the hour passing': { answer: () => () => NOT_INSTALLED, reads: 360, says: /^rigger setup-gate: made [^]*\bsaw no installation\b/ },
+  'a read refused': { answer: () => (read, n) => (n === 1 ? NOT_INSTALLED : said(403, 'Forbidden')), reads: 2, says: /stopped unsure: [^\n]*HTTP status 403[^]*\bsaw no installation\b/ },
+  'a read whose command failed, with no status': { answer: () => () => ({ status: 7, timedOut: false, stderr: '', stdout: '\n000' }), reads: 1, says: /stopped unsure: [^\n]*no HTTP status[^]*\bsaw no installation\b/ },
+  'a read whose command never started': { answer: () => () => { throw Object.assign(new Error('curl never started: spawn curl ENOENT'), { code: NOT_STARTED }); }, reads: 1, says: /stopped unsure: [^\n]*never sent[^]*\bsaw no installation\b/ },
+  'a read unanswered at its deadline': { answer: (world) => taking(world, MINUTE, TIMED_OUT), reads: 1, says: /stopped unsure: [^\n]*no answer by its deadline[^]*\bsaw no installation\b/ },
+  'an event of a read unrecorded, the installation then seen': {
+    answer: (world) => (read, n) => { if (n === 1) throw refusedEvent('call.end', { exit: 0, stdout: NOT_INSTALLED.stdout }); return INSTALLED(world.run.stand.apps[0].id); }, reads: 2, says: /refused to record call\.end[^]*\bsaw the App\b/,
+  },
+  'an event of a refused read unrecorded': { answer: () => () => { throw refusedEvent('call.end', { exit: 0, stdout: said(403, 'Forbidden').stdout }); }, reads: 1, says: /stopped unsure: [^\n]*HTTP status 403[^]*refused to record call\.end/ },
+  'a fault': { answer: () => (read, n) => { if (n === 1) return NOT_INSTALLED; throw fault(); }, reads: 2, faults: true },
+};
+
+// proves R-GATE-114
+test('the key GitHub\'s answer carried, whatever way the wait ends: the verb hands it whole to the App side for each read and to the settings-write side once, no line of it to any other dependency, and none is in the output', async (t) => {
+  for (const [ending, { answer, reads, says, faults }] of Object.entries(ENDINGS)) await t.test(ending, async (t) => {
+    const world = gateWorld(t);
+    const { stand } = world.run;
+    const canary = keyFile();
+    stand.github = () => conversion({ ...stand.create(), pem: canary.text });
+    // The owner confirms once, whatever the opener is called with after that.
+    const { browser } = stand;
+    stand.browser = (page) => { stand.browser = null; return browser(page); };
+    const handed = { key: [], asked: [] };
+    const { writes, app } = stand.sides;
+    stand.sides.writes = (...args) => { const side = writes(...args); return { ...side, writeKey: (key) => { handed.key.push(key); return side.writeKey(key); } }; };
+    stand.sides.app = (...args) => { const side = app(...args); return { ...side, installed: (asked, until) => { handed.asked.push(asked); return side.installed(asked, until); } }; };
+    const { calls, holding } = watchingKey(world, canary);
+    const c = await waited(world, answer(world));
+
+    // The premises: the wait ended this way, and the run used every dependency.
+    if (faults) assert.match(c.run.failure?.message ?? 'no fault', /fixture fault/);
+    else assert.match(c.report, says);
+    assert.deepEqual(Object.entries(calls).filter(([, count]) => count === 0), [], 'a dependency the run never used');
+
+    // Every dependency, by how many of its calls held any line of the key.
+    assert.deepEqual(holding, { ...Object.fromEntries(DEPENDENCIES.map((name) => [name, 0])), writes: 1, app: reads });
+    assert.deepEqual(handed.key, [canary.text], 'the settings-write side was not handed the whole key, once');
+    assert.deepEqual(handed.asked, Array(reads).fill({ id: c.app.id, key: canary.text, owner: 'acme', name: 'widgets' }));
+    // The output: each line said, the report and status returned, and what a fault carries to the command that prints it.
+    for (const [name, printed] of Object.entries({ said: stand.said, answered: c.run.done, thrown: c.run.failure })) assert.ok(!holdsKey(canary, printed), `the ${name} output holds a line of the key`);
+  });
 });
 
 // proves R-GATE-54, R-GATE-61, R-GATE-62, R-GATE-63, R-GATE-64
