@@ -12,8 +12,12 @@
 #                             which ends it at --limit, decimal seconds from 1 through 18000 without
 #                             leading zeros; without --limit, the default of suite-slot.sh applies
 #   mini.sh remove <card>     remove the clean worktree
-# The worktree is ~/GitHub/rigger-worktrees/<card>-engineer-mini of ~/GitHub/rigger there, and a
-# run's output goes to ~/GitHub/rigger-worktrees/<card>-engineer-mini.log. No caller-supplied
+# These four actions also accept <card>-<tag>. Use a different tag for each agent on a card.
+# A tag has 1 to 20 lowercase ASCII letters or digits, starting with a letter. The bare card
+# reserves engineer. Both forms sync from origin/rigger-<card>.
+# Relative to the second host's home, the worktree is GitHub/rigger-worktrees/<card>-<tag>-mini
+# (the bare card uses <card>-engineer-mini). Append .log for the run log and .ci-pending
+# for the pending install record. The slot label omits the final -mini. No caller-supplied
 # command reaches the second host: an action or argument outside this set is refused before ssh.
 # Exits 0 done; 1 the action failed on the second host; 2 refused, with one line on stderr and no
 # ssh call; 3 no listed host could be reached or gave a usable answer for pick, or ssh exited
@@ -237,7 +241,10 @@ fi
 case $ACTION in worktree|sync|run|remove) ;; *) refuse "action $ACTION" "the action is one of $actions" ;; esac
 [ $# -ge 1 ] || refuse "$ACTION with no card" "a card is an issue number"
 CARD=$1; shift
-[[ $CARD =~ ^[1-9][0-9]*$ ]] || refuse "card $CARD" "a card is a decimal issue number with no leading zero"
+LC_ALL=C
+CARD_FORM='^[1-9][0-9]*(-[a-z][a-z0-9]{0,19})?$'
+[[ $CARD =~ $CARD_FORM ]] || refuse "card $CARD" "expected a positive issue number without leading zeros and an optional lowercase tag"
+[[ $CARD != *-engineer ]] || refuse "card $CARD" "engineer is reserved for the bare card"
 
 REMOTE=()
 if [ "$ACTION" = run ]; then
@@ -271,10 +278,11 @@ fi
 # login shell there, so it finds npm and node on the PATH that host's profile sets.
 ssh "$HOST" '"$SHELL"' -l -c "'sh -s -- $ACTION $CARD ${REMOTE[*]}'" <<'REMOTE'
 set -u
-action=$1 card=$2; shift 2
+action=$1 card=${2%%-*} label=$2; shift 2
+[ "$label" != "$card" ] || label=$card-engineer
 repo=$HOME/GitHub/rigger
-wt=$HOME/GitHub/rigger-worktrees/$card-engineer-mini
-shown="~/GitHub/rigger-worktrees/$card-engineer-mini"
+wt=${repo}-worktrees/$label-mini
+shown="~${wt#"$HOME"}"
 fail() { printf 'mini.sh: %s\n' "$*" >&2; exit 1; }
 # The mini worktree is the live checkout at its own path, detached, that holds no local branch.
 # git, asked there, must answer that the repository is ~/GitHub/rigger, and git's record of the
@@ -352,7 +360,7 @@ run)
   [ -f "$slot" ] && [ -x "$slot" ] || fail "cannot start ~/GitHub/rigger/tools/coordinator/suite-slot.sh: not an executable file"
   cd "$wt" || fail "cannot enter $shown"
   ( : > "$wt.log" ) 2>/dev/null || fail "cannot open the run log $shown.log"
-  nohup "$slot" ${limit:+--limit "$limit"} "$card-engineer" -- "$@" > "$wt.log" 2>&1 < /dev/null &
+  nohup "$slot" ${limit:+--limit "$limit"} "$label" -- "$@" > "$wt.log" 2>&1 < /dev/null &
   printf 'pid=%s\nlog=%s.log\n' "$!" "$shown"
   ;;
 remove)
