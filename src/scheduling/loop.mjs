@@ -96,21 +96,14 @@ function setAside(clockHeld) {
   // The number of the read that last collapsed each card's compared columns.
   const collapsed = new Map();
   let reads = 0;
-  // What this run changed since the last read began, in flight or not.
-  let since = { columns: new Map(), merged: false };
   return {
     /** Begins a read of the board, answering it: its number, the compared columns as it began, and what this run changes while it is in flight. */
     read: () => {
       reads += 1;
       const read = { number: reads, began: new Map(compared), changes: new Map(), ends: new Map() };
       reading.add(read);
-      since = { columns: new Map(), merged: false };
       return read;
     },
-    /** What this run changed since its last read of the board began: `columns`, the column it last put each card in, by number, and `merged`, whether it merged a pull request or may have. */
-    since: () => since,
-    /** Takes that this run merged a pull request, or may have, which can change what the forge holds of any other card. */
-    merged: () => { since.merged = true; },
     /**
      * Ends `read`, so changes after it no longer reach it, once its pull has compared and claimed, or
      * failed: each skip a comparison of it ended is removed then, with the card's line-stop count,
@@ -135,7 +128,6 @@ function setAside(clockHeld) {
       if (typeof column !== 'string') return;
       for (const read of reading) read.changes.set(number, new Set([...(read.changes.get(number) ?? []), column]));
       compared.set(number, new Set([column]));
-      since.columns.set(number, column);
     },
     /** Sets card `number` aside, against its compared columns. */
     add: (number) => cards.set(number, { reads }),
@@ -195,8 +187,6 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
   const generations = new Map();
   let order = 0;
   let killing;
-  // The last read of the board: once it has claimed nothing, its `held` answers what the board holds.
-  let last = {};
 
   /**
    * Settles once the start's kill has settled, calling it on this handle's first call and never
@@ -223,8 +213,6 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
    * `take` does with `failures` and `notices` beside them.
    */
   const claim = async (limit, setAsides, read, failures, notices, memory) => {
-    const reading = {};
-    last = reading;
     const columns = await board.readColumns();
     const { items, declared } = await board.readPriority();
     /** A board item neither claimed nor skipped by this run's memory of the cards it set aside. */
@@ -249,14 +237,10 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       const { unreadable } = admissionState;
       throw Object.assign(new Error(`admission cannot be read, so this pull claims nothing: ${unreadable.map(({ path, cause }) => `${path} (${cause})`).join(', ')}`), { unreadable });
     }
-    // What the whole board holds, a card claimed or set aside among it, for a pull that claims
-    // nothing, the verb saying it (`R-SCHED-151`). It is weighed when the verb asks, with what this
-    // run changed since the read began, because a merge holds no slot and can end after the last read.
-    const holding = () => { reading.held = () => boardHeld({ items, columns, order: ordered, answers, admission: admissionState, since: setAsides?.since() }); };
-    if (admissionState.state === 'closed') {
-      holding();
-      return { claims: [], failures, admission: admissionState, notices };
-    }
+    // What the whole board holds as this pull read it, for a pull that claims nothing: nothing that
+    // changes on the board later changes it (`R-SCHED-151`).
+    const holding = () => boardHeld({ items, columns, order: ordered, answers, admission: admissionState });
+    if (admissionState.state === 'closed') return { claims: [], failures, admission: admissionState, notices, board: holding() };
     const taken = [];
     for (const pull of pulls) {
       if (limit !== undefined && taken.length >= limit) break;
@@ -272,15 +256,12 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       setAsides?.claimed(card.number, card.column, read);
       taken.push({ ...pull, card, next, decide, order: order++, scope: memory === undefined ? undefined : { memory }, queueDepth: pulls.length - taken.length - 1, inFlight: slots.size });
     }
-    if (taken.length === 0) holding();
-    return { claims: taken, failures, notices };
+    return { claims: taken, failures, notices, ...(taken.length === 0 && { board: holding() }) };
   };
 
   return {
     concurrency,
     claims,
-    /** What the board holds, as `boardHeld` answers it from the last read and what this run changed since, where that read claimed no card. */
-    held: () => last.held?.(),
     killed,
     record,
     refused,
@@ -585,7 +566,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       throw stopped();
     }
   };
-  const { concurrency, claims, held, killed, record, refused, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
+  const { concurrency, claims, killed, record, refused, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
   // The column each merge's end left its card in, by card, which `merged` takes for the run's memory.
   const mergeEnds = new Map();
   const endedAt = (card, column) => {
@@ -1398,8 +1379,6 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     // Whatever its merge answered, the card is set aside, so this run's next pull leaves it out.
     const { number } = claim.card;
     setAsides?.placed(number, mergeEnds.get(number));
-    // A merge call that failed can have reached the forge, so only an end that says otherwise is no merge.
-    if (ended.reached !== undefined && !['refused', 'not merged'].includes(ended.reached.merge.outcome)) setAsides?.merged();
     setAsides?.add(number);
     mergeEnds.delete(number);
     claims.delete(number);
@@ -1441,8 +1420,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    */
   const trigger = async (freed = () => {}, limit = undefined, setAsides, settlePending = () => {}, { taken = () => {}, poll = false, carry = false, memory, drained } = {}) => {
     await settlePending();
-    const { claims: claimed, failures, admission: closed, notices = [] } = await take(limit, setAsides, poll, memory);
-    taken(claimed.length);
+    const { claims: claimed, failures, admission: closed, notices = [], board: held } = await take(limit, setAsides, poll, memory);
+    taken(claimed.length, held);
     // Where admission is open, as after a concurrent `resume`, no closed admission carries the
     // notices, so each is a failure of this pull and reaches the caller there.
     if (closed === undefined) failures.push(...notices.map(noticeFailure));
@@ -1484,17 +1463,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     /**
      * Fires the pull trigger once, as `trigger` says, claiming no more than `limit` cards where one
      * is given, merges among them, and never more slots than N. A limit that is not a positive whole number is refused,
-     * naming it, before the board is read. Once it settles, `seen` is called with what the whole
-     * board held, as `boardHeld` answers it, where the pull claimed nothing, and otherwise with
-     * nothing (`R-SCHED-151`).
+     * naming it, before the board is read. Where the pull claimed nothing, `seen` is called with what
+     * the whole board held as the pull read it, as `boardHeld` answers it, and otherwise with nothing
+     * (`R-SCHED-151`).
      */
     pull: async (limit, { seen = () => {} } = {}) => {
       refuseLimit(limit);
-      try {
-        return await trigger(() => {}, limit);
-      } finally {
-        seen(held());
-      }
+      return trigger(() => {}, limit, undefined, undefined, { taken: (count, held) => seen(held) });
     },
 
     /**
@@ -1527,17 +1502,16 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
      * with no clock trigger, a closed admission's value as `pull` answers it; a failure carries as
      * `reached` every card that settled, its failed pulls' cards among them, and as `admission`
      * the closers a pull read. Where the pull the run fires as it starts claims nothing, its
-     * hand-over also carries as `board` what the whole board held, as `boardHeld` answers it
-     * (`R-SCHED-151`); no other pull's does, nor does what a run ends on where `stop` fired
-     * first. With no clock trigger, `seen` is called with that account once the run's pulls settle,
-     * where its last read claimed nothing. Either takes in what this run changed since the read. It ends only where a
+     * hand-over also carries as `board` what the whole board held as that pull read it, as
+     * `boardHeld` answers it (`R-SCHED-151`); no other pull's does, nor does what a run ends on where `stop` fired
+     * first. It ends only where a
      * hold's closer could not be saved, or once `stop`, an `AbortSignal`, fires: it then polls and
      * fires no more, cancels its timer, pulls at no further slot release, and ends once its claims
      * finish, on what settled since the previous hand-over, in those shapes.
      *
      * A start's kill that failed rejects the run with its failure, before `run.start`.
      */
-    run: async ({ handOver = () => {}, seen = () => {}, stop } = {}) => {
+    run: async ({ handOver = () => {}, stop } = {}) => {
       // A trigger of any shape keeps `run` up; this is the one place that decides it.
       const kept = Object.keys(config.clock?.triggers ?? {}).length > 0;
       // The run's memory of the cards it set aside, which a firing's recovery moves update too.
@@ -1748,7 +1722,6 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       };
       if (!kept) {
         await fire();
-        seen(held());
         return ended();
       }
       let finish;
@@ -1756,9 +1729,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       // The pulls in flight that no slot release fired: the first, and each poll's.
       let flying = 0;
       let handed = drains;
-      // Whether the pull fired as the run starts claimed nothing, until what the board holds is
-      // handed over: what the verb says of the board at the run's first poll alone (`R-SCHED-151`).
-      let opening = false;
+      // What the board held as the pull fired as the run starts read it, where that pull claimed
+      // nothing, until it is handed over (`R-SCHED-151`).
+      let opening;
       /** A first or polled pull's end, with all it claimed: hands over, or ends the run. Answers whether `run` goes on. */
       const settled = () => {
         flying -= 1;
@@ -1768,8 +1741,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         }
         if (drains > handed || failures.length > 0 || closed !== undefined || notices.length > 0) {
           handed = drains;
-          handOver({ settled: since(), ...(opening && { board: held() }) });
-          opening = false;
+          handOver({ settled: since(), ...(opening && { board: opening }) });
+          opening = undefined;
         }
         return true;
       };
@@ -1799,7 +1772,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         stop?.addEventListener('abort', stopped, { once: true });
         if (stop?.aborted) stopped();
         await Promise.race([wakes.started, cardWork]);
-        if (!ending()) pulled({ taken: (count) => { if (count === 0) opening = true; } }).then((going) => { if (going) wakes.poll(); });
+        if (!ending()) pulled({ taken: (count, held) => { opening = held; } }).then((going) => { if (going) wakes.poll(); });
         await wakes.started;
         await finished;
       } finally {

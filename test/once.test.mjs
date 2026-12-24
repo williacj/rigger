@@ -2247,9 +2247,10 @@ async function endsAsEmpty(verb) {
   assert.deepEqual(blocked.triggers, empty.triggers);
   assert.equal(blocked.triggers.filter((trigger) => trigger === 'drain').length, 1);
   // Its output may name the blocked cards (the PM's C7 on #1815): with any such line left out, it is
-  // the empty board's, but that this board holds work and the empty one none (`R-SCHED-150`).
+  // the empty board's. `once` alone says what each board holds: this one work, the empty one none (`R-SCHED-150`).
   const unnamed = blocked.out.split('\n').filter((line) => !/^\s*blocked\s+#3[12]\b/.test(line)).join('\n');
-  assert.match(empty.out, /^rigger \w+: the board holds no work$/m);
+  if (verb === runVerb) return assert.equal(unnamed, empty.out);
+  assert.match(empty.out, /^rigger once: the board holds no work$/m);
   assert.equal(unnamed, empty.out.replace('the board holds no work', 'the board holds work'));
 }
 

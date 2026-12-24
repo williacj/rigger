@@ -83,31 +83,24 @@ export const refusedOf = (order, answers) => [...order.refusals.filter(({ card }
 
 /**
  * What the board holds, as one pull read it (`R-SCHED-150`, `R-SCHED-151`): `items`, every card on
- * it, a card a run set aside or claimed among them, in `columns`; `order`, that pull's `pullOrder`
- * over the cards it offered L2; `answers`, L2's answer for each of those by number; and
- * `admission`, the state it read, if any. Where admission is not open, each card the pull would
- * claim waits on the owner instead, and is in `ignored` with the cards L2 ignores, unless it
- * carries the escalation label, which alone names it (`R-SCHED-154`). A card in `order.blocked`,
- * which its blockers name, is in neither (`R-SCHED-156`). `since` is what the run that read it has
- * changed since: `columns`, the column it put each card in, by number, which stands in place of the
- * one read; and `merged`, whether it merged a pull request or may have, which can change what the forge holds of
- * any other card, so no card is counted from the answers before it. It answers
- * whether any card is in a column Rigger works but Rigger's own status issue (`worked`), the count
- * of `ignored` cards under each who-acts-next (`waits`), and the counts of escalated and refused
- * cards.
+ * it, in `columns`; `order`, that pull's `pullOrder` over the cards it offered L2; `answers`, L2's
+ * answer for each of those by number; and `admission`, the state it read, if any. Where admission
+ * is not open, each card the pull would claim waits on the owner instead, and is in `ignored` with
+ * the cards L2 ignores, unless it carries the escalation label, which alone names it
+ * (`R-SCHED-154`). A card in `order.blocked`, which its blockers name, is in neither
+ * (`R-SCHED-156`). It answers whether any card is in a column Rigger works but Rigger's own status
+ * issue (`worked`), the count of `ignored` cards under each who-acts-next (`waits`), and the counts
+ * of escalated and refused cards.
  */
-export function boardHeld({ items, columns, order, answers, admission, since = { columns: new Map(), merged: false } }) {
+export function boardHeld({ items, columns, order, answers, admission }) {
   const shut = admission === undefined || admission.state === 'open' ? undefined : admission.state === 'closed' ? 'admission is closed' : 'admission cannot be read';
   const escalated = escalatedOf(items, answers).map(([card]) => card);
   const blocked = new Set(order.blocked.map(({ card }) => card));
   const held = shut === undefined ? [] : order.pulls.filter(({ card }) => !escalated.includes(card)).map(({ card }) => ({ card, next: { waits: [{ on: 'owner', names: shut }] } }));
   const ignored = [...order.ignored, ...held].filter(({ card }) => !blocked.has(card));
   const status = new Set(order.ignored.filter(({ next }) => next.code === 'status-issue').map(({ card }) => card));
-  const placed = [...items.filter(({ number }) => !since.columns.has(number)), ...[...since.columns].map(([number, column]) => ({ number, column }))];
-  const worked = placed.some((card) => WORKED.some((key) => columns[key] === card.column) && !status.has(card.number));
-  if (since.merged) return { worked, waits: {}, escalated: 0, refused: 0, ignored: [] };
   return {
-    worked,
+    worked: items.some((card) => WORKED.some((key) => columns[key] === card.column) && !status.has(card.number)),
     waits: Object.fromEntries(WHO.map((on) => [on, ignored.filter(({ next }) => next.waits?.some((each) => each.on === on)).length])),
     escalated: escalated.length,
     refused: refusedOf(order, answers).length,

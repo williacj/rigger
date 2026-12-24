@@ -309,7 +309,7 @@ test('given a card in Ready carrying a hand label and the epic label, and one ca
 const boardSaid = (text) => text.split('\n')[0].replace(/^rigger plan: from board 3, nothing would be pulled(, and refuses \d+ cards?)?; /, '');
 
 // proves R-SCHED-151
-test('given no card to pull, once says what plan says of the same board, and once and run exit 0', async (t) => {
+test('given no card to pull, once says what plan says of the same board, a run with no clock says nothing of it, and each exits 0', async (t) => {
   const rows = ROWS.filter(({ row }) => ['T1', 'T2'].includes(row));
   for (const [what, items, held, closed] of [
     ['a board holding work', [...rows.map((row) => row.card), ESCALATED, card(31, 'Ready', { body: 'Why this matters, and nothing more.' })], rows],
@@ -330,9 +330,8 @@ test('given no card to pull, once says what plan says of the same board, and onc
         const lines = ran.text.split('\n');
         const opening = closed ? `rigger ${verb}: admission is closed by owner: owner pause; time 1760000000123` : `rigger ${verb}: from board 3, no card was pullable`;
         assert.ok(lines.includes(opening), ran.text);
-        const said = lines.find((line) => line.startsWith(`rigger ${verb}: the board holds`));
-        const expected = boardSaid(planned.text) + (what === 'a board holding work' ? ', 1 card refused' : '');
-        assert.equal(said, `rigger ${verb}: ${expected}`, `${ran.text}\n${planned.text}`);
+        const expected = `rigger once: ${boardSaid(planned.text)}${what === 'a board holding work' ? ', 1 card refused' : ''}`;
+        assert.deepEqual(lines.filter((line) => line.includes('the board holds')), verb === 'once' ? [expected] : [], `${ran.text}\n${planned.text}`);
       }
     });
   }
@@ -364,6 +363,9 @@ function heldWorld(t, items, repository = {}, plan = {}, clock = QUIET_CLOCK) {
 /** How many drains `world`'s run has fired, by its trigger events. */
 const drainsOf = (world) => world.events().filter((event) => event.layer === 'L3' && event.event === 'trigger' && event.trigger === 'drain').length;
 
+/** How a clock-held run says what its first poll found the board to hold: of that poll's read, in the words of `plan`. */
+const FIRST_POLL = 'rigger run: as its first poll read it, the board holds';
+
 /** Starts a clock-held run over `world` and waits until its first poll has settled and it waits on its clock. */
 async function firstPoll(world) {
   world.start(optionalRun);
@@ -381,7 +383,7 @@ test('a clock-held run whose first poll finds no card to pull says what the boar
       const world = heldWorld(t, [EPIC]);
       if (closed) seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
 
-      assert.deepEqual(await firstPoll(world), [opening, 'rigger run: the board holds work: 1 card is not Rigger\'s work']);
+      assert.deepEqual(await firstPoll(world), [opening, `${FIRST_POLL} work: 1 card is not Rigger's work`]);
 
       const ended = await world.stop();
       assert.equal(ended.code, 0, ended.text);
@@ -426,11 +428,13 @@ function duringFirstPoll(t, items, { trigger, then = () => {}, unread = false })
 
 /** Closes admission in `world`'s state directory, as the owner's hold does. */
 const pauseClaims = (world) => seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
+/** Leaves in `world`'s record of process groups a sign of an earlier dispatch's process, one L1 could not read. */
+const signOfEarlier = (world) => writeFileSync(recordPath(join(world.consumer, '.rigger')), JSON.stringify([{ group: 900000001, started: 1793275200, dispatch: 'd-earlier', settled: true, unread: [{ kind: 'dispatch', reason: 'ps failed' }] }]));
 const PAUSED = 'rigger run: admission is closed by owner: owner pause; time 1760000000123';
 
 // proves R-SCHED-151
 test('a clock-held run that prints a clock\'s firing during its first poll and goes on says what the board holds once, as that poll ends', async (t) => {
-  const HELD = 'rigger run: the board holds work: 1 card is not Rigger\'s work';
+  const HELD = `${FIRST_POLL} work: 1 card is not Rigger's work`;
   for (const { before, trigger, printed } of FIRED.filter((each) => each.trigger !== undefined)) {
     for (const closed of [false, true]) {
       await t.test(`${before} printed, admission ${closed ? 'closed' : 'open'}`, async (t) => {
@@ -448,26 +452,81 @@ test('a clock-held run that prints a clock\'s firing during its first poll and g
   }
 });
 
-test('a clock-held run whose clock opens a card while its first poll reads the board does not say the board holds no work', async (t) => {
+/** A failed request, as `gh` answers one: its status on standard error and exit 1. */
+const UNAVAILABLE = { status: 1, stdout: '', stderr: 'gh: the forge is unavailable (HTTP 503)\n' };
+/** How many cards the run in `world` has moved. */
+const movesOf = (world) => world.state().writes.filter(({ operation }) => operation === 'moveItem').length;
+/** Lets everything ready to run do so, for many turns of the event loop. */
+const turns = async () => { for (let turn = 0; turn < 50; turn += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+const isMove = (args) => args.join(' ').includes('updateProjectV2ItemFieldValue');
+
+/**
+ * What the board can go through once the first poll has read it: each names whether the clock's
+ * firing has opened a card by the time the poll ends, how many moves the board has taken by then,
+ * what `reached` waits for, and how the forge answers a request of that firing, given `ask`, its own
+ * answer, and `released`, which settles once the poll's line is read.
+ */
+const AFTER_READ = [
+  { what: 'a person moves a card to Ready', opens: false, moves: 0, then: (world) => changeForge(world, ({ model }) => model.items.push(card(12, 'Ready'))) },
+  { what: 'the clock\'s card is placed and its firing has finished', moves: 1, reached: (world) => world.events().some(({ event, outcome }) => event === 'trigger.outcome' && outcome === 'card') },
+  { what: 'the clock\'s card is moved and its issue history is still being read', moves: 1,
+    stops: (args) => args.join(' ').includes('userContentEdits('), answer: async (ask, released) => { await released; return ask(); } },
+  { what: 'the clock\'s move is sent and has no reply yet', moves: 0, stops: isMove, answer: async (ask, released) => { await released; return ask(); } },
+  { what: 'the clock\'s move is made and its reply is not yet back', moves: 1, stops: isMove, answer: async (ask, released) => { const reply = await ask(); await released; return reply; } },
+  { what: 'the clock\'s move is made and its reply is lost', moves: 1, stops: isMove, answer: async (ask) => { await ask(); return UNAVAILABLE; }, reached: (world) => world.written.some((text) => text.includes('stayed pending')) },
+];
+
+// proves R-SCHED-151
+test('a clock-held run says for its first poll what the board held as that poll read it, whatever changed after the read', async (t) => {
+  const OPENED = 'rigger run: from board 3, no card was pullable';
   const clock = { poll: 1000, triggers: { daily: { interval: 86400000, anchor: '2026-10-29T12:01Z', catchUp: 'skip', card: { title: 'Daily check', labels: ['type:change'], acceptance: '- The check writes a result.' } } } };
-  const world = heldWorld(t, [card(8, 'Backlog')], { issues: [], pullRequests: [] }, {}, clock);
-  const answer = world.store.answer;
-  const placed = () => world.state().writes.some(({ operation }) => operation === 'moveItem');
-  let held = false;
-  world.store.answer = async (args, context) => {
-    if (held || pullsOf(world) === 0 || !args.join(' ').includes('items(')) return answer(args, context);
-    held = true;
-    const read = await answer(args, context);
-    await world.clock.advance(world.clock.now() + 60000);
-    await optionalUntil(placed);
-    return read;
-  };
+  for (const { board, items = [], closed = false, held } of [
+    { board: 'admission open, no work', held: 'no work' },
+    { board: 'admission open, an epic', items: [EPIC], held: 'work: 1 card is not Rigger\'s work' },
+    { board: 'admission closed, no work', closed: true, held: 'no work' },
+    { board: 'admission closed, one card in Ready', closed: true, items: [card(10, 'Ready')], held: 'work: 1 card waits on the owner' },
+  ]) {
+    for (const { what, opens = true, moves, stops, answer: replies, reached, then } of AFTER_READ) {
+      await t.test(`${board}: ${what}`, async (t) => {
+        const world = heldWorld(t, [card(8, 'Backlog'), ...items], { issues: [], pullRequests: [] }, {}, clock);
+        if (closed) pauseClaims(world);
+        const forge = world.store.answer;
+        const { promise: released, resolve: release } = Promise.withResolvers();
+        let [read, stopped, firing] = [false, false, undefined];
+        world.store.answer = async (args, context) => {
+          const ask = () => forge(args, context);
+          if (read && !stopped && stops?.(args)) {
+            const reply = replies(ask, released);
+            await turns();
+            stopped = true;
+            return reply;
+          }
+          if (read || pullsOf(world) === 0 || !args.join(' ').includes('items(')) return ask();
+          read = true;
+          const asRead = await ask();
+          then?.(world);
+          if (opens) firing = world.clock.advance(world.clock.now() + 60000);
+          if (opens) await optionalUntil(() => (reached === undefined ? stopped : reached(world)));
+          return asRead;
+        };
+        const said = () => world.written.flatMap((text) => text.split('\n')).filter((line) => line.includes('the board holds'));
 
-  const lines = await firstPoll(world);
+        try {
+          world.start(optionalRun);
+          await optionalUntil(() => world.settled() || said().length > 0);
 
-  assert.ok(held && placed(), lines.join('\n'));
-  assert.deepEqual(lines, ['rigger run: from board 3, no card was pullable', WORK]);
-  await world.stop();
+          assert.ok(read, 'the first poll read the board');
+          assert.equal(movesOf(world), moves, 'the board had taken this many moves as the line was written');
+          assert.deepEqual(world.written.at(-1).split('\n'), [closed ? PAUSED : OPENED, `${FIRST_POLL} ${held}`]);
+        } finally {
+          release();
+        }
+        await firing;
+        assert.equal(said().length, 1, world.written.join('\n'));
+        assert.doesNotMatch((await world.stop()).text, /the board holds/);
+      });
+    }
+  }
 });
 
 // proves R-SCHED-151
@@ -476,8 +535,6 @@ test('N6: a clock-held run stopped before its first poll ends prints as it ends 
   const REFUSED = '  refuse  #8  missing acceptance';
   const IDLE = 'rigger run: from board 3, no card was pullable';
   const SIGN = 'rigger run: signs of an earlier dispatch\'s process: [{"kind":"read","reason":"ps failed","dispatch":"d-earlier"}]';
-  /** Leaves in `world`'s record of process groups a sign of an earlier dispatch's process, one L1 could not read. */
-  const sign = (world) => writeFileSync(recordPath(join(world.consumer, '.rigger')), JSON.stringify([{ group: 900000001, started: 1793275200, dispatch: 'd-earlier', settled: true, unread: [{ kind: 'dispatch', reason: 'ps failed' }] }]));
   const stray = (world) => seed(join(world.consumer, '.rigger'), 'stray.json', closerText());
   // What each state's first poll found, as the run ends on it: `quiet` where a firing printed first.
   for (const { state, items = [EPIC], arrange = () => {}, unread = false, found, quiet = found, code = 0, signed } of [
@@ -491,7 +548,7 @@ test('N6: a clock-held run stopped before its first poll ends prints as it ends 
     for (const fired of FIRED) {
       for (const [how, then, said, ends] of [
         ['stopped', (world) => world.controller.abort(), fired.trigger === undefined ? found : quiet, code],
-        ...(signed === undefined ? [] : [['ended by a sign', sign, () => signed, 1]]),
+        ...(signed === undefined ? [] : [['ended by a sign', signOfEarlier, () => signed, 1]]),
       ]) {
         await t.test(`${state}, ${fired.before} printed, ${how}`, async (t) => {
           const world = duringFirstPoll(t, items, { trigger: fired.trigger, then, unread });
@@ -656,173 +713,94 @@ test('N5: the pull fired as a card frees its slot, finding nothing to pull, prin
   });
 });
 
-test('a run with no clock that sets its one card aside says the board still holds work', async (t) => {
-  const [row] = ROWS;
-  const world = strandedWorld(t, [row.card], [{ ...row, issue: [] }]);
-  changeForge(world, ({ repository }) => { repository.commentReplies = { 1: { status: '403', message: 'the forge refuses the comment' } }; });
-
-  const ran = await world.start(optionalRun);
-
-  assert.equal(ran.code, 1, ran.text);
-  assert.match(ran.text, /the forge refuses the comment/);
-  assert.deepEqual(ran.text.split('\n').filter((line) => line.startsWith('rigger run: the board holds')), ['rigger run: the board holds work'], ran.text);
-});
-
-/** The refusal the forge answers a merge its rule on Rigger's own gate check keeps out, which the lane waits on. */
-const GATE = { status: '405', message: 'Repository rule violations found\n\nRequired status check "rigger/gate" is failing.' };
-/** Card `number` in Review, its pull request ready to merge but for the gate. */
-const mergeReady = (...numbers) => ({ mergeable: Object.fromEntries(numbers.map((number) => [100 + number, 'MERGEABLE'])), mergeReplies: Object.fromEntries(numbers.map((number) => [100 + number, GATE])) });
-/** Card #4 in Review, whose pull request is merged: a card whose slot, released, fires the run's second pull. */
-const [MOVED, MOVED_PULL] = [card(4, 'Review'), pullFor(4, [], { merged: true })];
-
 /**
- * What `rigger run` with no clock says over `items` beside card #4, and `plan` straight after it,
- * where each merge waits on the gate until the run's second pull has read the board, and `then`
- * changes what the forge holds before the lane goes on. `intercept`, given a request, may answer it
- * in the forge's place; with `reading`, that second pull's read is still going when the lane goes on.
+ * What `rigger run` with no clock says where card #3's merge waits on Rigger's own gate check until
+ * the pull card #4's freed slot fires has read the board, and the forge then takes the merge,
+ * answering the move to Done after it as `reply` gives it, given `ask`, its own answer.
  */
-async function mergesAfterLastRead(t, items, { pulls = [], merging = [3], repository = {}, then = () => {}, intercept, reading } = {}) {
-  const world = strandedWorld(t, [...items, MOVED]);
-  seedRepositoryAt(world.statePath, { ...mergeReady(...merging), ...repository, pullRequests: [...merging.map((number) => pullFor(number, [sound(number)])), MOVED_PULL, ...pulls] });
-  const answer = world.store.answer;
+async function mergesAfterLastRead(t, reply) {
+  const world = strandedWorld(t, [card(3, 'Review'), card(4, 'Review')]);
+  seedRepositoryAt(world.statePath, { mergeable: { 103: 'MERGEABLE' },
+    mergeReplies: { 103: { status: '405', message: 'Repository rule violations found\n\nRequired status check "rigger/gate" is failing.' } },
+    pullRequests: [pullFor(3, [sound(3)]), pullFor(4, [], { merged: true })] });
+  const forge = world.store.answer;
   let asking = 0;
   world.store.answer = async (args, context) => {
+    const ask = () => forge(args, context);
     asking += 1;
     try {
-      return await intercept?.(args, world, () => answer(args, context)) ?? await answer(args, context);
+      return await (isMove(args) && movesOf(world) === 1 ? reply(ask) : ask());
     } finally { asking -= 1; }
   };
-  let waited = false;
   const pause = async () => {
-    if (waited) return;
-    waited = true;
     await optionalUntil(() => pullsOf(world) === 2);
     // The second pull has read once it has asked the forge nothing for many turns of the event loop.
-    if (reading !== undefined) await optionalUntil(reading);
-    else for (let quiet = 0; quiet < 50; quiet = asking === 0 ? quiet + 1 : 0) await new Promise((resolve) => { setImmediate(resolve); });
-    changeForge(world, (state) => then(state));
+    for (let quiet = 0; quiet < 50; quiet = asking === 0 ? quiet + 1 : 0) await new Promise((resolve) => { setImmediate(resolve); });
+    changeForge(world, ({ repository }) => { delete repository.mergeReplies; });
   };
   const ran = await world.start((options) => optionalRun({ ...options, clock: { ...options.clock, pause } }));
-  assert.ok(waited, 'a merge waited on the gate');
   assert.equal(pullsOf(world), 2, 'no pull followed the merge');
-  const planned = await world.plan();
-  return { ran, planned, said: ran.text.split('\n').filter((line) => line.startsWith('rigger run: the board holds')), moves: world.state().writes.filter(({ operation }) => operation === 'moveItem').map(({ args }) => args[1]) };
+  assert.equal(movesOf(world), 2, 'the board took both moves to Done');
+  return ran;
 }
 
-/** Lets everything ready to run do so, for many turns of the event loop. */
-const turns = async () => { for (let turn = 0; turn < 50; turn += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
-/** Lets the forge take every merge from here on. */
-const gateOpens = ({ repository }) => { delete repository.mergeReplies; };
-const WORK = 'rigger run: the board holds work';
-const NO_WORK = 'rigger run: the board holds no work';
+/** Answers a request as a forge that is unavailable does, where `failing` says so of its arguments. */
+const failWhere = (world, failing) => {
+  const forge = world.store.answer;
+  world.store.answer = async (args, context) => (pullsOf(world) > 0 && failing(args) ? UNAVAILABLE : forge(args, context));
+};
 
-test('a run with no clock whose two pulls overlap says what the later read found, though the earlier ends last', async (t) => {
-  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), concurrency: 2 }, items: [MOVED, card(5, 'Review'), card(6, 'Review')], plan: {} });
-  seedRepositoryAt(world.statePath, { pullRequests: [MOVED_PULL, pullFor(5, [], { merged: true }), pullFor(6, [sound(6)])], mergeable: { 106: 'UNKNOWN' } });
-  const answer = world.store.answer;
-  const asked = (args, what) => args.join(' ').includes(what);
-  let [moving, weighing, reread] = [0, false, false];
+/** Has `act` act on `world` once, as its run's first pull reads the board. */
+const duringFirstRead = (world, act) => {
+  const forge = world.store.answer;
+  let acted = false;
   world.store.answer = async (args, context) => {
-    // Card #5 moves once the pull card #4's slot fired has read the board and is weighing card #6.
-    if (asked(args, 'updateProjectV2ItemFieldValue') && ++moving === 2) await optionalUntil(() => weighing);
-    if (pullsOf(world) === 2 && !weighing && asked(args, 'mergeable') && asked(args, '106')) {
-      weighing = true;
-      await optionalUntil(() => reread);
-      await turns();
+    if (!acted && pullsOf(world) > 0) {
+      acted = true;
+      act(world);
     }
-    if (pullsOf(world) === 3 && asked(args, 'items(')) {
-      // A person takes card #6 off the columns Rigger works before the pull card #5's slot fired reads.
-      changeForge(world, ({ model }) => { model.items.find(({ number }) => number === 6).column = 'Backlog'; });
-      reread = true;
-    }
-    return answer(args, context);
+    return forge(args, context);
   };
+};
 
-  const ran = await world.start(optionalRun);
-
-  assert.ok(reread, 'the later pull read the board while the earlier was weighing card #6');
-  assert.equal(pullsOf(world), 3, 'the first pull, and one for each slot released');
-  assert.equal(movesOf(world), 2, ran.text);
-  assert.deepEqual(ran.text.split('\n').filter((line) => line.startsWith('rigger run: the board holds')), [NO_WORK], ran.text);
-});
-
-const isMerge = (args) => args[1]?.endsWith('/103/merge');
-/** How many cards the run in `world` has moved. */
-const movesOf = (world) => world.state().writes.filter(({ operation }) => operation === 'moveItem').length;
-/** A failed request, as `gh` answers one: its status on standard error and exit 1. */
-const UNAVAILABLE = { status: 1, stdout: '', stderr: 'gh: the forge is unavailable (HTTP 503)\n' };
-
-test('a run with no clock says at its end what the board holds once its own merges, ending after its last read, have moved their cards or left them', async (t) => {
-  const three = card(3, 'Review');
-  const five = card(5, 'Review');
-  const waiting = { mergeable: { 103: 'MERGEABLE', 106: 'UNKNOWN' } };
-  const six = { items: [three, card(6, 'Review')], pulls: [pullFor(6, [sound(6)])], repository: waiting };
-  const EPIC_TOO = `${WORK}: 1 card is not Rigger's work`;
-  const PULLS_ONE = /would pull 1 card/;
-  for (const { what, items = [three], line, moves, plans, ...options } of [
-    { what: 'the last card merges', then: gateOpens, line: NO_WORK, moves: ['Done', 'Done'], plans: /the board holds no work/ },
-    { what: 'a card merges and an epic remains', items: [three, EPIC], then: gateOpens, line: WORK, moves: ['Done', 'Done'], plans: /the board holds work/ },
-    { what: 'two cards merge', items: [three, five], merging: [3, 5], then: gateOpens, line: NO_WORK, moves: ['Done', 'Done', 'Done'], plans: /the board holds no work/ },
-    { what: 'one of two merges', items: [three, five], merging: [3, 5], then: ({ repository }) => { delete repository.mergeReplies[103]; }, line: WORK, moves: ['Done', 'Done'], plans: PULLS_ONE },
-    { what: 'the merge conflicts another card, which the read found waiting on the forge', ...six,
-      then: (state) => { gateOpens(state); state.repository.mergeable[106] = 'CONFLICTING'; }, line: WORK, moves: ['Done', 'Done'], plans: PULLS_ONE },
-    { what: 'the gate never passes', items: [three, EPIC], line: EPIC_TOO, moves: ['Done'], plans: PULLS_ONE },
-    { what: 'the forge refuses the merge otherwise', then: ({ repository }) => { repository.mergeReplies[103] = { status: '405', message: 'Merge commits are not allowed on this repository.' }; }, line: WORK, moves: ['Done'], plans: PULLS_ONE },
-    { what: 'the pull request conflicts before the lane asks again', then: ({ repository }) => { repository.mergeable[103] = 'CONFLICTING'; }, line: WORK, moves: ['Done'], plans: PULLS_ONE },
-    { what: 'the merge call finds a conflict, so the card goes to Coding', items: [three, EPIC], then: ({ repository }) => { repository.mergeReplies[103] = { status: '405', message: 'Pull Request has merge conflicts' }; },
-      intercept: (args, world) => { if (isMerge(args) && movesOf(world) === 1 && pullsOf(world) === 2) changeForge(world, ({ repository }) => { repository.mergeable[103] = 'CONFLICTING'; }); },
-      line: EPIC_TOO, moves: ['Done', 'Coding'], plans: PULLS_ONE },
-    { what: 'a person merged it before the lane asks again', items: [three, EPIC], then: ({ repository }) => { repository.pullRequests.find(({ number }) => number === 103).merged = true; }, line: EPIC_TOO, moves: ['Done'], plans: PULLS_ONE },
-    { what: 'the forge merges and its answer is lost', items: [three, EPIC], then: gateOpens,
-      intercept: async (args, world, ask) => (isMerge(args) && pullsOf(world) === 2 ? (await ask(), UNAVAILABLE) : undefined),
-      line: WORK, moves: ['Done'], plans: PULLS_ONE },
-    { what: 'a person merged it as the lane asks', then: gateOpens,
-      intercept: (args, world) => { if (isMerge(args) && pullsOf(world) === 2) changeForge(world, ({ repository }) => { repository.pullRequests.find(({ number }) => number === 103).merged = true; }); },
-      line: NO_WORK, moves: ['Done', 'Done'], plans: /the board holds no work/ },
-    { what: 'the merge is made and the board refuses its move', then: gateOpens,
-      intercept: (args, world) => (args.join(' ').includes('updateProjectV2ItemFieldValue') && movesOf(world) === 1 ? UNAVAILABLE : undefined),
-      line: WORK, moves: ['Done'], plans: PULLS_ONE },
+test('a run with no clock says nothing of what the board holds, however it ends', async (t) => {
+  const quiet = (ran, says, code) => {
+    assert.match(ran.text, says);
+    assert.doesNotMatch(ran.text, /the board holds/);
+    assert.equal(ran.code, code, ran.text);
+  };
+  await t.test('its merge ends after its last read, and the move to Done lands', async (t) => {
+    quiet(await mergesAfterLastRead(t, (ask) => ask()), /card #3 merged pull request #103/, 0);
+  });
+  await t.test('its merge ends after its last read, and the reply to the move to Done is lost', async (t) => {
+    quiet(await mergesAfterLastRead(t, async (ask) => { await ask(); return UNAVAILABLE; }), /card #3's move from review to done \(Done\) was refused/, 1);
+  });
+  const [row] = ROWS;
+  const returned = { rules: CI, issues: [{ number: 1, title: row.card.title, body: row.card.body, labels: row.card.labels, comments: [] }], pullRequests: [row.pull] };
+  const IDLE = /^rigger run: from board 3, no card was pullable$/;
+  // What each state the rows N1 to N6 give a clock-held run comes to in a run with no clock.
+  for (const { what, items = [EPIC], repository = {}, plan = {}, arrange = () => {}, says, code = 0, pulls = 1 } of [
+    { what: 'idle over an empty board', items: [card(8, 'Backlog')], says: IDLE },
+    { what: 'N1, idle over a card nothing pulls', says: IDLE },
+    { what: 'N1, a refused card', items: [EPIC, card(8, 'Ready', { body: 'Why this matters, and nothing more.' })], says: /no card was pullable\n {2}refuse {2}#8 {2}missing acceptance/ },
+    { what: 'N2, admission closed', arrange: pauseClaims, says: /admission is closed by owner: owner pause/ },
+    { what: 'N2, admission unreadable', arrange: (world) => seed(join(world.consumer, '.rigger'), 'stray.json', closerText()), says: /admission cannot be read/, code: 1 },
+    { what: 'N3, its read of the board fails', arrange: (world) => failWhere(world, () => true), says: /failed: .*the forge is unavailable/, code: 1 },
+    { what: 'N4, the board refuses its claim move', items: [card(10, 'Ready'), EPIC], arrange: (world) => failWhere(world, isMove), says: /card #10.*the forge is unavailable/, code: 1 },
+    { what: 'N5, a freed slot after a card is set aside', items: [row.card], repository: { ...returned, commentReplies: { 1: { status: '403', message: 'the forge refuses the comment' } } }, says: /the forge refuses the comment/, code: 1, pulls: 2 },
+    { what: 'N5, a freed slot after a card is worked', items: [card(10, 'Ready'), EPIC], plan: { 10: { engineer: { pr: true }, reviewer: { findings: true } } }, says: /claimed #10 from board 3/, pulls: 2 },
+    { what: 'N6, stopped during its first pull', arrange: (world) => duringFirstRead(world, () => world.controller.abort()), says: IDLE },
+    { what: 'N6, a sign of an earlier dispatch\'s process', arrange: (world) => duringFirstRead(world, signOfEarlier), says: /signs of an earlier dispatch's process/, code: 1 },
   ]) {
     await t.test(what, async (t) => {
-      const { ran, planned, said, moves: made } = await mergesAfterLastRead(t, items, options);
-      assert.deepEqual(said, [line], `${ran.text}\n${planned.text}`);
-      assert.deepEqual(made, moves, ran.text);
-      assert.match(planned.text, plans);
+      const world = optionalWorld(t, 'minimal', { settings: settings(), items, plan });
+      seedRepositoryAt(world.statePath, repository);
+      arrange(world);
+      const ran = await world.start(optionalRun);
+      quiet(ran, says, code);
+      assert.equal(pullsOf(world), pulls);
     });
   }
-  await t.test('a card merges before the last read, which finds an epic', async (t) => {
-    const world = strandedWorld(t, [three, EPIC, MOVED]);
-    seedRepositoryAt(world.statePath, { mergeable: { 103: 'MERGEABLE' }, pullRequests: [pullFor(3, [sound(3)]), MOVED_PULL] });
-    const answer = world.store.answer;
-    let moving = 0;
-    const merged = () => world.events().some(({ event, card: number }) => event === 'transition' && number === 3);
-    world.store.answer = async (args, context) => {
-      // Card #4 moves once card #3's merge has ended, so its slot's pull reads the board after both.
-      if (args.join(' ').includes('updateProjectV2ItemFieldValue') && args.join(' ').includes('item-3')) {
-        moving += 1;
-        await optionalUntil(merged);
-        await turns();
-      }
-      return answer(args, context);
-    };
-    const ran = await world.start(optionalRun);
-    assert.equal(moving, 1);
-    assert.equal(movesOf(world), 2, ran.text);
-    assert.ok(ran.text.split('\n').includes(EPIC_TOO), ran.text);
-  });
-  await t.test('the last card merges while the last read is still going', async (t) => {
-    let held = false;
-    const { ran, planned, said, moves: made } = await mergesAfterLastRead(t, [three], { then: gateOpens, reading: () => held,
-      intercept: async (args, world, ask) => {
-        if (pullsOf(world) < 2 || held || !args.join(' ').includes('items(')) return undefined;
-        const stale = await ask();
-        held = true;
-        await optionalUntil(() => movesOf(world) === 2);
-        return stale;
-      } });
-    assert.deepEqual(said, [NO_WORK], `${ran.text}\n${planned.text}`);
-    assert.deepEqual(made, ['Done', 'Done']);
-  });
 });
 
 /**
@@ -861,7 +839,7 @@ test('given admission closed or unreadable, a merged card carrying the escalatio
     seedRepositoryAt(world.statePath, { pullRequests: mergedRows.map((row) => row.pull) });
     seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
     const first = await firstPoll(world);
-    assert.ok(first.includes(`rigger run: ${line}`), first.join('\n'));
+    assert.ok(first.includes(`rigger run: as its first poll read it, ${line}`), first.join('\n'));
     await world.stop();
   });
 });
@@ -968,7 +946,7 @@ test('plan names a blocked Ready card, one whose blockers could not be read, and
 });
 
 // proves R-SCHED-150, R-SCHED-151, R-SCHED-148
-test('given a board holding only blocked cards, plan, once and run say the board holds work, and each exits 0', async (t) => {
+test('given a board holding only blocked cards, plan and once say the board holds work, a run with no clock says nothing of it, and each exits 0', async (t) => {
   const world = strandedWorld(t, [card(60, 'Ready'), card(61, 'Ready')], [], [60, 61]);
 
   const planned = await world.plan();
@@ -977,7 +955,7 @@ test('given a board holding only blocked cards, plan, once and run say the board
   for (const [verb, start] of [['once', undefined], ['run', optionalRun]]) {
     const ran = await world.start(start);
     assert.equal(ran.code, 0, ran.text);
-    assert.ok(ran.text.split('\n').includes(`rigger ${verb}: the board holds work`), ran.text);
+    assert.deepEqual(ran.text.split('\n').filter((line) => line.includes('the board holds')), verb === 'once' ? ['rigger once: the board holds work'] : [], ran.text);
   }
 });
 
