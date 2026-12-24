@@ -20,6 +20,8 @@ import { CONFIG } from '../src/cli/init.mjs';
 import { temporalChecks } from '../src/cli/doctor.mjs';
 import { setupGate } from '../src/cli/setup-gate.mjs';
 import { openSink, readEvents } from '../src/observation/sink.mjs';
+import { repositoryReads } from '../src/substrate/forge/read.mjs';
+import { settingsWriteSide } from '../src/substrate/forge/settings-write.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { answer, forge, ghCalls, run, world as sweepWorld } from './coordinator-fixtures.mjs';
 import { ABSENT, REFUSED_ROWS, ROUTES, headOf, importing, namedObjects, outsideImports, pinning, stored, writing } from './config-pin-rows.mjs';
@@ -576,7 +578,9 @@ test('rigger setup-gate records in the checkout\'s event stream each process git
   writeFileSync(keyPath, keyFile().text);
   const { send } = inProcessGh(directory, { repo: REPO, project: PROJECT });
 
-  const left = await leftWhile(t, checkout, () => setupGate({ args: ['424242', keyPath], target: checkout.dir, send, env: {} }));
+  const left = await leftWhile(t, checkout, () => setupGate({
+    args: ['424242', keyPath], target: checkout.dir, env: {}, reads: (board, options) => repositoryReads(board, { ...options, send }), writes: (board, options) => settingsWriteSide(board, { ...options, send }),
+  }));
 
   assertRecorded(join(checkout.dir, '.rigger'), left);
 });

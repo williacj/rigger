@@ -7,8 +7,10 @@
 # These actions require --host when more than one host is listed.
 #   mini.sh worktree <card>   fetch origin; a worktree detached at origin/main; npm ci in it
 #   mini.sh sync <card>       fetch origin; move the clean worktree to origin/rigger-<card>
-#   mini.sh run <card> -- npm test|npm run test:host [-- <test path>...]
-#                             start it detached in the worktree through the second host's suite slot
+#   mini.sh run <card> [--limit <seconds>] -- npm test|npm run test:host [-- <test path>...]
+#                             start it detached in the worktree through the second host's suite slot,
+#                             which ends it at --limit, decimal seconds from 1 through 18000 without
+#                             leading zeros; without --limit, the default of suite-slot.sh applies
 #   mini.sh remove <card>     remove the clean worktree
 # The worktree is ~/GitHub/rigger-worktrees/<card>-engineer-mini of ~/GitHub/rigger there, and a
 # run's output goes to ~/GitHub/rigger-worktrees/<card>-engineer-mini.log. No caller-supplied
@@ -74,6 +76,13 @@ else
   refuse "a call with no --host" "$VARIABLE lists ${#HOSTS[@]} hosts, so use pick alone or --host for $actions"
 fi
 
+# check_limit <seconds>: refuses a limit suite-slot.sh would. The length is checked first, since [
+# adds a line of its own to stderr for a number past 64 bits.
+check_limit() {
+  case "$1" in ''|0*|*[!0123456789]*|??????*) refuse "limit $1" "expected 1 to 18000 seconds" ;; esac
+  [ "$1" -le 18000 ] || refuse "limit $1" "expected 1 to 18000 seconds"
+}
+
 [ $# -ge 1 ] || refuse "no action" "the action is one of $actions"
 ACTION=$1; shift
 if [ "$ACTION" = run-file ]; then
@@ -94,8 +103,7 @@ if [ "$ACTION" = run-file ]; then
   fi
   if [ "$1" = --limit ]; then
     limit=$2
-    case "$limit" in ''|0*|*[!0-9]*|??????*) refuse "limit $limit" "expected 1 to 18000 seconds" ;; esac
-    [ "$limit" -le 18000 ] || refuse "limit $limit" "expected 1 to 18000 seconds"
+    check_limit "$limit"
     shift 2
   fi
   [ $# = 0 ] || refuse "argument $1" "run-file takes only --name then --limit after the file"
@@ -233,8 +241,12 @@ CARD=$1; shift
 
 REMOTE=()
 if [ "$ACTION" = run ]; then
-  COMMAND="${*}"
-  [ $# -ge 3 ] && [ "$1" = -- ] && [ "$2" = npm ] || refuse "run $CARD${COMMAND:+ $COMMAND}" "run takes -- npm test or -- npm run test:host"
+  COMMAND="${*}" LIMIT=()
+  if [ "${1-}" = --limit ]; then
+    check_limit "${2-}"
+    LIMIT=("$1" "$2"); shift 2
+  fi
+  [ $# -ge 3 ] && [ "$1" = -- ] && [ "$2" = npm ] || refuse "run $CARD${COMMAND:+ $COMMAND}" "run takes [--limit <seconds>] then -- npm test or -- npm run test:host"
   shift 2
   if [ "$1" = test ]; then MODE=test; shift
   elif [ "$1" = run ] && [ "${2-}" = test:host ]; then MODE=test:host; shift 2
@@ -249,7 +261,7 @@ if [ "$ACTION" = run ]; then
       case /$path/ in */../*) refuse "test path $path" "a test path holds no .. segment" ;; esac
     done
   fi
-  REMOTE=("$MODE" "$@")
+  REMOTE=("${LIMIT[@]}" "$MODE" "$@")
 elif [ $# -gt 0 ]; then
   refuse "argument $1" "$ACTION takes only a card"
 fi
@@ -331,6 +343,8 @@ sync)
   ;;
 run)
   present
+  limit=
+  if [ "$1" = --limit ]; then limit=$2; shift 2; fi
   mode=$1; shift
   [ $# -gt 0 ] && set -- -- "$@"
   if [ "$mode" = test ]; then set -- npm test "$@"; else set -- npm run test:host "$@"; fi
@@ -338,7 +352,7 @@ run)
   [ -f "$slot" ] && [ -x "$slot" ] || fail "cannot start ~/GitHub/rigger/tools/coordinator/suite-slot.sh: not an executable file"
   cd "$wt" || fail "cannot enter $shown"
   ( : > "$wt.log" ) 2>/dev/null || fail "cannot open the run log $shown.log"
-  nohup "$slot" "$card-engineer" -- "$@" > "$wt.log" 2>&1 < /dev/null &
+  nohup "$slot" ${limit:+--limit "$limit"} "$card-engineer" -- "$@" > "$wt.log" 2>&1 < /dev/null &
   printf 'pid=%s\nlog=%s.log\n' "$!" "$shown"
   ;;
 remove)
