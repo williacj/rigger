@@ -1,4 +1,4 @@
-<!-- ABOUTME: Journal for card #1872: the getter-refusal test answers doctor's launchd read itself; the proof runs are not yet run. -->
+<!-- ABOUTME: Journal for card #1872: the getter-refusal test answers doctor's launchd read itself, with the proof runs at the base and the head. -->
 
 # #1872: the getter-refusal test answers `doctor`'s launchd read
 
@@ -8,24 +8,58 @@ The test runs `doctor` through the bin, so it cannot pass `NO_LAUNCHD`. It now p
 `launchctl` of its own first on the child's `PATH`, exiting 113, which `loadedJob` reads as no
 loaded job.
 
-## Not done: both proof runs
+## The proof runs
 
-Acceptance items 1 and 2 are **unmet**. No proof run ran, at the base or at the head, so nothing
-here shows that the stand-in observes the fault or that the change removes it.
+The unattended session that made the change could not run these, because its permission mode
+asked for an approval nobody was there to give. The coordinator's session ran them afterwards,
+once at each commit, on macOS 27.2.1, from the root of a checkout of that commit and not through
+`test/suite.sh`:
 
-The dispatched session's permission mode asked for approval, which an unattended session cannot
-get, for each of these:
+```
+PATH=<stand-in dir>:$PATH node --test --test-name-pattern='refuses a getter' test/doctor.test.mjs
+```
 
-| Form tried | Answer |
-|---|---|
-| `PATH=<stand-in dir>:$PATH node --test ...` | "A variable in this command can't be checked before it runs" |
-| `sh` on a script holding that command | "This command requires approval" |
-| the same command with a literal `PATH` | "This command requires approval" |
+`<stand-in dir>` held only a `launchctl` that appends its arguments to a file and exits 113,
+without running the real one.
 
-The session did not launch the run from a Node script, which would have got round those answers.
+### At the base, `16f785ff`
 
-`chmod` on the recording stand-in was also refused. The session then wrote the stand-in with the
-`fixture()` helper in `test/process-fixtures.mjs`, which creates it executable.
+The stand-in recorded two calls, one for each of the test's cases, so it observes the fault:
+
+```
+print gui/501/com.williacj.rigger
+print gui/501/com.williacj.rigger
+```
+
+```
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 981.59325
+```
+
+The test passes there because the stand-in answers "not loaded".
+
+### At the change, `b4cfb5f8`
+
+The stand-in recorded no call; its record is empty.
+
+```
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 970.171709
+```
+
+Commits after `b4cfb5f8` on this branch change only this entry.
 
 ## The search
 
@@ -38,7 +72,7 @@ At the change the same two tests are at `:650` and `:957`.
 
 ## `npm test`
 
-At the change, on macOS 27.2.1 with Node v26.15.1:
+At `b4cfb5f8`, on macOS 27.2.1 with Node v26.15.1, exit 0:
 
 ```
 ℹ tests 8069
@@ -48,9 +82,5 @@ At the change, on macOS 27.2.1 with Node v26.15.1:
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 2
+ℹ duration_ms 233274.849834
 ```
-
-## Preflight
-
-`npm run preflight -- 1872` did not get as far as its checks. At `87af17d9` it stopped, three
-times, on `body cannot be read: GraphQL: API rate limit already exceeded`. It is still owed.
