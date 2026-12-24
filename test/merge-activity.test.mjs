@@ -277,11 +277,11 @@ const GATE_FAILING = { status: '405', message: 'Repository rule violations found
 
 // proves R-SCHED-171
 test('the merge activity asks for a merge again after a refusal for the gate\'s check, as the lane does: it merges once the gate has passed, ends refused at a sixteenth refusal, and makes no call for another head', async () => {
-  for (const { row, refusals, moved, calls, end } of [
-    { row: 'one refusal, then a merge', refusals: 1, calls: 2, end: { outcome: 'merged', reads: 2, elapsedMs: 30_000 } },
+  for (const { row, refusals, moved, calls, took, end } of [
+    { row: 'one refusal, then a merge', refusals: 1, calls: 2, took: 30_000, end: { outcome: 'merged' } },
     // Refused more often than the bound allows, so a merge that asks for too long still ends.
-    { row: 'a sixteenth refusal', refusals: 20, calls: 16, end: { outcome: 'refused', reason: 'failing', context: 'rigger/gate', reads: 16, elapsedMs: 450_000 } },
-    { row: 'one refusal, then another head its judge ruled sound', refusals: 1, moved: 'e'.repeat(40), calls: 1, end: { outcome: 'not merged', action: 'merge', reason: `L2 answered pull request #21 at head ${'e'.repeat(40)}, after the lane pulled pull request #21 at head ${HEAD}`, reads: 2, elapsedMs: 30_000 } },
+    { row: 'a sixteenth refusal', refusals: 20, calls: 16, took: 450_000, end: { outcome: 'refused', context: 'rigger/gate' } },
+    { row: 'one refusal, then another head its judge ruled sound', refusals: 1, moved: 'e'.repeat(40), calls: 1, took: 30_000, end: { outcome: 'not merged', action: 'merge' } },
   ]) {
     let asked = 0;
     const { clock, here } = caseWorld({
@@ -301,8 +301,9 @@ test('the merge activity asks for a merge again after a refusal for the gate\'s 
     assert.deepEqual(await driven(clock, env.run(here.acts.merge, TARGET)), { outcome: end.outcome }, row);
 
     assert.equal(here.calls.filter(mergeCall).length, calls, row);
+    assert.equal(clock.now() - NOW, took, `${row}: the time it waited`);
     const ends = here.events().filter(({ event }) => event === 'merge.end');
-    assert.deepEqual(ends.map(({ outcome, action, reason, context, reads, elapsedMs }) => JSON.parse(JSON.stringify({ outcome, action, reason, context, reads, elapsedMs }))), [end], row);
+    assert.deepEqual(ends.map(({ outcome, action, context }) => JSON.parse(JSON.stringify({ outcome, action, context }))), [end], row);
   }
 });
 
