@@ -1490,6 +1490,8 @@ function pick(w, host, listed, winner, skipped = []) {
   const messages = skipped.map(name => {
     const matching = lines.filter(line => line.includes(name));
     assert.equal(matching.length, 1, result.stderr);
+    // Whatever its wording or order, a reason leaves a letter or digit beside the fixed words.
+    assert.match(matching[0].replaceAll(name, '').replace(/^mini\.sh|\bskipping\b/g, ''), /[\p{L}\p{N}]/u, `no reason in ${matching[0]}`);
     return matching[0].replaceAll(name, '');
   });
   return { commands: calls.map(call => call.slice(1)), messages };
