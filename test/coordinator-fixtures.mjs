@@ -474,8 +474,8 @@ const reserveCall = (tool) => [
  * An `npm` stand-in on the second host. Call n records, under `npm-calls/<n>/` beside it, its
  * working directory, its environment and the `package-lock.json` it finds there, then its
  * arguments, one per line and last, so a record holding `args` is whole and keeps each boundary. It prints one line naming its arguments.
- * `ci` fails while `npm-ci-fails` exists beside it; any other call, while the named pipe
- * `npm-hold` exists beside it, waits for a line on that pipe before it exits 0.
+ * `ci` fails while `npm-ci-fails` exists beside it. Other calls wait for a line on `npm-hold`
+ * if that pipe exists, then exit 1 if `npm-test-fails` exists beside the stub and 0 otherwise.
  */
 const NPM = [
   reserveCall('npm'),
@@ -484,10 +484,14 @@ const NPM = [
   'for a do printf \'%s\\n\' "$a"; done > "$d/args.part" && mv "$d/args.part" "$d/args"',
   'echo "npm stand-in ran: $*"',
   'if [ "$1" = ci ]; then',
+  // #1897, round 1 architect probe B: an installer can leave output before it fails.
+  '  if [ -f "$here/npm-ci-output" ]; then mv "$here/npm-ci-output" install-artifact || exit 1; fi',
   '  [ -e "$here/npm-ci-fails" ] && { echo "npm stand-in: ci failed" >&2; exit 1; }',
   'elif [ -p "$here/npm-hold" ]; then',
   '  read line < "$here/npm-hold"',
   'fi',
+  // npm run test:host propagates the failing test exit 1, observed on the run-file refusal test.
+  'if [ "$1" != ci ] && [ -e "$here/npm-test-fails" ]; then exit 1; fi',
   'exit 0',
 ].join('\n');
 
@@ -552,11 +556,14 @@ export function secondHost(w, { hooksPath = '.githooks', destination = '', loadC
   fixture(bin, 'login-shell', LOGIN_SHELL);
   executable(join(w.bin, 'ssh'), SSH(process.execPath));
   const sshWorld = { home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: join(bin, 'login-shell'), SUITE_SLOT_LOAD_CMD: loadCommand } };
+  // Exercise sshd closing the session as soon as the launch receipt arrives.
+  if (arguments[1]?.hangup) sshWorld.hangup = true;
   save(sshWorld);
 
   /** Commits `files` on `branch` of the seed, starting from `from`, and pushes it to `origin`; returns the commit. */
   const advance = (branch, files, from = 'main') => {
     gitIn(seed, 'checkout', '-q', '-B', branch, `${from}`);
+    for (const name of Object.keys(files)) mkdirSync(dirname(join(seed, name)), { recursive: true });
     for (const [name, text] of Object.entries(files)) writeFileSync(join(seed, name), text);
     gitIn(seed, 'add', '-A');
     gitIn(seed, 'commit', '-qm', `advance ${branch}`);
