@@ -593,10 +593,9 @@ test('a continuing maker that answers nothing escalates with its own note where 
 /** Rigger's message of a comment it could not read, the comment's id, author and time taken out as `explanations` takes them out. */
 const UNREAD_MESSAGE = "Rigger could not read comment , by  at , as the maker's escalation note.";
 
-/** Card #1842's explanations that say Rigger could not read the comment as the maker's escalation note. */
+/** Card #1842's explanations that say Rigger could not read the comment as the maker's escalation note, by the test that asserts them. */
 const ACCEPTED = [
-  ["W1: Rigger's message", UNREAD_MESSAGE],
-  ['W2: a line break in place of each space', UNREAD_MESSAGE.replaceAll(' ', '\n')],
+  ["W1 and W2: Rigger's message, and with a line break in place of each space", UNREAD_MESSAGE, UNREAD_MESSAGE.replaceAll(' ', '\n')],
   ['W3: the passive', "The comment, by  at , could not be read by Rigger as the maker's escalation note."],
   ['W4: was unable to', "Rigger was unable to read the comment as the maker's escalation note."],
   ['W5: is unable to', "Rigger is unable to read it as the maker's escalation note."],
@@ -604,21 +603,24 @@ const ACCEPTED = [
   ["W7: couldn't", "Rigger couldn't read it as the maker's escalation note."],
 ];
 
-/** Card #1842's explanations that do not say it. */
+/** Card #1842's explanations that do not say it, by the test that asserts them. */
 const REJECTED = [
   ['R1: a different reader', UNREAD_MESSAGE.replace('Rigger', 'the maker')],
   ['R2: a wrong note role', UNREAD_MESSAGE.replace("the maker's", "the reviewer's")],
-  ['R3: no escalation note', UNREAD_MESSAGE.replace('escalation note', 'comment')],
-  ['R4: the explanation dropped', 'Rigger could not read comment , by  at .'],
+  ['R3 and R4: no escalation note, and the explanation dropped', UNREAD_MESSAGE.replace('escalation note', 'comment'), 'Rigger could not read comment , by  at .'],
   ['R5: no failure', "Rigger read the comment as the maker's escalation note."],
 ];
 
-for (const [name, explanation] of ACCEPTED) {
-  test(`the unread-note check accepts ${name}`, () => assertSaysUnread(explanation));
+for (const [name, ...cases] of ACCEPTED) {
+  test(`the unread-note check accepts ${name}`, () => {
+    for (const explanation of cases) assertSaysUnread(explanation);
+  });
 }
 
-for (const [name, explanation] of REJECTED) {
-  test(`the unread-note check rejects ${name}`, () => assert.throws(() => assertSaysUnread(explanation), assert.AssertionError));
+for (const [name, ...cases] of REJECTED) {
+  test(`the unread-note check rejects ${name}`, () => {
+    for (const explanation of cases) assert.throws(() => assertSaysUnread(explanation), assert.AssertionError, `the check rejects: ${explanation}`);
+  });
 }
 
 // proves R-LOOP-21, R-LOOP-32
