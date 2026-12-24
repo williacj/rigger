@@ -384,9 +384,9 @@ test('a merge the forge refuses for the gate\'s check, failing, pending or with 
       await resting();
       calls.push(built.repository.merges().length);
     }
+    assert.deepEqual(calls, [1, 1, 2], `${reason}: the merge calls at 0, 29,999 and 30,000 ms`);
     await pulled;
 
-    assert.deepEqual(calls, [1, 1, 2], `${reason}: the merge calls at 0, 29,999 and 30,000 ms`);
     assert.deepEqual(built.repository.merges(), [{ number: 1421, head: shaOf(142) }, { number: 1421, head: shaOf(142) }], reason);
     assert.equal(endsOf(built)[0].outcome, 'merged', reason);
   }
