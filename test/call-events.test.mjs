@@ -134,12 +134,17 @@ test('the gate keeps its fixture ruling on stdout and flushes held forge call en
   ].join('\n'));
   const events = ran.stderr.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
   assert.ok(events.length > 0, 'gate recorded no call.end');
-  for (const event of events) {
+  // The gate reads the pull request, then the default branch, then `rigger.pin.json` at its head.
+  // The fixture's main holds no pin, and gh exits 1 on a path a commit holds nothing at (the real-gh
+  // case "a file at a commit, and a path the commit holds nothing at" in test/gh-contract-cases.mjs),
+  // so that third call ends `failed` (ARCHITECTURE.md, the `call.end` table). Every other ends `ok`.
+  const PIN_READ = 2;
+  events.forEach((event, index) => {
     assert.equal(event.event, 'call.end');
     assert.equal(event.system, 'forge');
     assert.equal(event.side, 'read');
-    assert.equal(event.outcome, 'ok');
-  }
+    assert.equal(event.outcome, index === PIN_READ ? 'failed' : 'ok', `call.end ${index}`);
+  });
 });
 
 test('exit cleanup omits an ending call but records failed after sink end when a listener continues', { timeout: 30_000 }, async (t) => {
