@@ -218,7 +218,7 @@ test('fresh source and clones use real Git without separate configuration launch
   }
   const clones = commands.filter(line => line.includes('built-in: git clone '));
   assert.equal(clones.length, 2);
-  for (const line of clones) assert.match(line, / --no-hardlinks /);
+  for (const line of clones) assert.match(line, / --no-hardlinks(?: |$)/);
   assert.equal(commands.filter(line => line.includes('built-in: git config ')).length, 0);
 });
 

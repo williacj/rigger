@@ -54,8 +54,8 @@ export function gitIn(root, ...args) {
  */
 const UNMAINTAINED = { 'maintenance.auto': 'false', 'gc.auto': '0' };
 
-/** `UNMAINTAINED` as the `-c` options by which `git clone` writes it into the repository it makes. */
-const unmaintained = () => Object.entries(UNMAINTAINED).flatMap(([key, value]) => ['-c', `${key}=${value}`]);
+/** `UNMAINTAINED` for the clone process itself. Persist it separately so template keys are replaced. */
+const [maintenance, collection] = Object.entries(UNMAINTAINED).map(([key, value]) => `${key}=${value}`);
 
 const IDENTITY = { 'user.email': 'fixture@example.invalid', 'user.name': 'fixture' };
 
@@ -64,9 +64,9 @@ const IDENTITY = { 'user.email': 'fixture@example.invalid', 'user.name': 'fixtur
  * the fixed fixture settings together under Git's lock name. Leave replacement of existing
  * values, template overrides and linked worktree paths to Git.
  */
-function configure(root, settings, fresh) {
-  if (fresh && configureFresh(join(root, '.git'), settings)) return;
-  for (const [key, value] of Object.entries(settings)) gitIn(root, 'config', key, value);
+function configure(root, settings, fresh, directory = join(root, '.git')) {
+  if (fresh && configureFresh(directory, settings)) return;
+  for (const [key, value] of Object.entries(settings)) gitIn(root, 'config', '--local', '--replace-all', key, value);
 }
 
 function configureFresh(directory, settings) {
@@ -143,13 +143,13 @@ export function repositoryIn(prefix, files = {}) {
  */
 export function cloneInto(from, into) {
   try {
-    execFileSync('git', ['clone', '--quiet', '--no-hardlinks', ...unmaintained(), from, into], {
+    execFileSync('git', ['-c', maintenance, '-c', collection, 'clone', '--quiet', '--no-hardlinks', from, into], {
       encoding: 'utf8', env: gitEnvironment(),
     });
   } catch (refused) {
     throw new Error(`cloning ${from} into ${into} failed: ${refused.stderr ?? refused.message}`);
   }
-  configure(into, IDENTITY, true);
+  configure(into, { ...IDENTITY, ...UNMAINTAINED }, true);
   return into;
 }
 
@@ -158,7 +158,8 @@ export function cloneInto(from, into) {
  * fetches from is. Git runs in the directory `into` will be made in, which already exists.
  */
 export function bareCloneInto(from, into) {
-  gitIn(dirname(into), 'clone', '--quiet', '--bare', '--no-hardlinks', ...unmaintained(), from, into);
+  gitIn(dirname(into), '-c', maintenance, '-c', collection, 'clone', '--quiet', '--bare', '--no-hardlinks', from, into);
+  configure(into, UNMAINTAINED, true, into);
   return into;
 }
 
