@@ -6,7 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { parse } from 'acorn';
 
 import { PIN, parsePin } from '../src/config/pin.mjs';
 import { CONFIG, plan as initPlan } from '../src/cli/init.mjs';
@@ -376,4 +380,60 @@ test('init plans no config pin, whatever the values a run learns', () => {
     assert.ok(paths.includes(CONFIG), JSON.stringify(values));
     assert.ok(!paths.includes(PIN), JSON.stringify(values));
   }
+});
+
+/**
+ * The calls written `consumerConfig(…)` that need no emitter, by module and the function declaration
+ * holding each, as card #1928's table "A later caller" allows them: two read a directory Rigger made
+ * to hold one config and no pin, and the third's parent thread runs Git through L0 with the emitter.
+ */
+const ALLOWED = [
+  { file: 'src/cli/doctor.mjs', within: 'pinnedConfig' },
+  { file: 'scripts/gate-check.mjs', within: 'defaultConfig' },
+  { file: 'src/config/live.mjs', within: 'judged' },
+];
+
+/**
+ * Each call written `consumerConfig(…)` in `source`, a module's text: its own `text`, the function
+ * declaration nearest around it as `within`, and `forgets`, whether it passes no second argument or
+ * an object literal that does not itself name `emitter`. What a variable holds is not followed.
+ */
+function configReads(source) {
+  const reads = [];
+  const walk = (node, within) => {
+    if (node === null || typeof node !== 'object') return;
+    const inside = node.type === 'FunctionDeclaration' ? node.id?.name : within;
+    if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'consumerConfig') {
+      const handed = node.arguments[1];
+      const names = (property) => property.type === 'Property' && !property.computed && (property.key.name ?? property.key.value) === 'emitter';
+      reads.push({ text: source.slice(node.start, node.end), within, forgets: handed === undefined || (handed.type === 'ObjectExpression' && !handed.properties.some(names)) });
+    }
+    for (const child of Object.values(node)) walk(child, inside);
+  };
+  walk(parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true }));
+  return reads;
+}
+
+test('every call of consumerConfig under src/ and scripts/ passes an emitter or options it was handed, except the three that read no pin or ask through a parent that has one', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const files = ['src', 'scripts'].flatMap((top) => readdirSync(join(root, top), { recursive: true }).filter((name) => name.endsWith('.mjs')).map((name) => `${top}/${name}`));
+  const reads = files.flatMap((file) => configReads(readFileSync(join(root, file), 'utf8')).map((read) => ({ file, ...read })));
+  assert.ok(reads.length > ALLOWED.length, `the check found ${reads.length} calls, so it reads too few to rule on any`);
+
+  const allowances = [...ALLOWED];
+  const forgetting = reads.filter(({ forgets }) => forgets).filter(({ file, within }) => {
+    const at = allowances.findIndex((each) => each.file === file && each.within === within);
+    // Each allowance covers one call, so a second beside it is refused.
+    if (at >= 0) allowances.splice(at, 1);
+    return at < 0;
+  });
+
+  assert.deepEqual(forgetting.map(({ file, text }) => `${file}: ${text}`), []);
+});
+
+test('the check on calls of consumerConfig refuses one with no second argument or a literal not naming emitter, and admits one naming it or passing a variable', () => {
+  const forgets = (call) => configReads(`async function verb(a, ask, emitter, options) { await ${call}; }`).map((read) => read.forgets);
+
+  for (const call of ['consumerConfig(a)', 'consumerConfig(a, {})', 'consumerConfig(a, { ask })']) assert.deepEqual(forgets(call), [true], call);
+  for (const call of ['consumerConfig(a, { emitter })', 'consumerConfig(a, { ask, emitter })', 'consumerConfig(a, options)']) assert.deepEqual(forgets(call), [false], call);
 });

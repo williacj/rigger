@@ -423,8 +423,8 @@ const UNLISTED = ['PERMISSION_DENIED', 'UNIMPLEMENTED'];
  * import it: `scripts/gate-check.mjs` imports this module, and the self-hosting workflow runs that
  * script from a tree with no dependency installed, where the adapter's Temporal SDK is absent.
  */
-export async function temporalChecks({ target = process.cwd(), temporalAdapter, connectTemporal } = {}) {
-  const { config, problem } = await consumerConfig(target);
+export async function temporalChecks({ target = process.cwd(), ask, emitter, temporalAdapter, connectTemporal } = {}) {
+  const { config, problem } = await consumerConfig(target, { ask, emitter });
   if (problem || config?.temporal === undefined || validate(config).length > 0) return null;
   const { temporal } = config;
   const line = (name, ok, detail) => ({ name, ok, detail: printable(detail) });
