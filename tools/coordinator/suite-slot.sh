@@ -13,7 +13,8 @@
 # suite-slot.sh --status prints one line. With one slot it is holder=<0|1> waiters=<n> load=<x>:
 # whether a live process holds the first slot, how many live waiters are queued, and the
 # one-minute load. With two it is holder=<0|1|2> waiters=<n> load=<x> slots=2, where holder is how
-# many slots a live process holds. It creates, removes and changes nothing, and exits 0, 71 as
+# many slots a live process holds. A call keeps its ticket until its command starts, and one in a
+# slot the line counts is not also a waiter. It creates, removes and changes nothing, and exits 0, 71 as
 # above, or 75 if the load is unreadable.
 # Exits 124 at the time limit, otherwise with the command's status (128+N for signal N).
 # Other exits: 2 usage; 71 cannot read the number of slots, or record or take a
@@ -36,11 +37,11 @@ fi
 DIR=${SUITE_SLOT_DIR:-${RIGGER_WORKTREE_ROOT:-$HOME/GitHub/rigger-worktrees}/suite-slot}
 LOG=$DIR/suite-slot.log; CAND=$DIR/.cand.$$; RECLAIM=$DIR/reclaim.d
 QUEUE=$DIR/queue
-# count_slots: print the declared number of slots. The file is looked for again after a failed
-# read, because one removed in between declares nothing.
+# count_slots: print the declared number of slots. A failed read is an error whatever it printed,
+# unless the file has gone since it was looked for.
 count_slots() {
   local n=1
-  if declared; then n=$(cat "$DIR/slots" 2>/dev/null) || { declared || n=1; }; fi
+  if declared; then n=$(cat "$DIR/slots" 2>/dev/null) || { declared && n= || n=1; }; fi
   case $n in 1|2) echo "$n" ;; *) echo "suite-slot: $DIR/slots must be a readable file holding 1 or 2" >&2; return 1 ;; esac
 }
 declared() { [ -e "$DIR/slots" ] || [ -L "$DIR/slots" ]; }
@@ -100,6 +101,16 @@ dead() {
 }
 nap() { sleep "$POLL" & SLEEPER=$!; wait $SLEEPER; SLEEPER=; }
 tickets() { ls "$QUEUE" 2>/dev/null | sort -n; }
+# in_slot <ticket record>: that call holds a slot and has yet to start its command. The lock has the
+# ticket's record, to which the launcher adds lines.
+in_slot() {
+  local l rec
+  [[ "$1" = token=* ]] || return 1
+  for l in "${LOCKS[@]}"; do
+    rec=$(cat "$l" 2>/dev/null) && [[ "$rec"$'\n' = "$1"$'\n'* ]] && return
+  done
+  return 1
+}
 # status: the --status line. It only reads; a missing slot or queue counts as empty.
 status() {
   local holder=0 waiters=0 rec t l
@@ -107,7 +118,7 @@ status() {
     rec=$(cat "$t" 2>/dev/null) && ! dead "$rec" && holder=$((holder + 1))
   done
   for t in $(tickets); do
-    rec=$(cat "$QUEUE/$t" 2>/dev/null) && ! dead "$rec" && waiters=$((waiters + 1))
+    rec=$(cat "$QUEUE/$t" 2>/dev/null) && ! dead "$rec" && ! in_slot "$rec" && waiters=$((waiters + 1))
   done
   l=$(load); [ -n "$l" ] || { echo "suite-slot: cannot read the load average" >&2; exit 75; }
   [ "$SLOTS" = 1 ] || l="$l slots=$SLOTS"
@@ -189,7 +200,9 @@ release() {
   trap '' INT TERM HUP
   trap - EXIT
   [ -n "$RECLAIMING" ] && rmdir "$RECLAIM" 2>/dev/null
-  rm -f "$CAND" "$DIR/.pg.$$" ${TICKET:+"$TICKET"}
+  rm -f "$CAND" "$DIR/.pg.$$"
+  # The launcher may have removed our ticket, and a later call may have its number.
+  [ -n "$TICKET" ] && grep -Fxq "token=$TOKEN" "$TICKET" 2>/dev/null && rm -f "$TICKET"
 }
 finish() {
   if [ -n "$CAUSE" ]; then
@@ -239,6 +252,7 @@ unshown() {
   local key; key="$1 $(field token "$2") $(field pid "$2")"
   [[ "$SHOWN" != *$'\n'"$key"$'\n'* ]] && SHOWN=$SHOWN$key$'\n'
 }
+held_notice() { notice "$LABEL waiting; slot held by $(field label "$1") (pid $(field pid "$1")) since $(field since "$1")"; }
 # Only the head ticket may take a lock. A waiter ahead is skipped only on positive evidence
 # of its death, by the same test as a holder, so a SIGKILLed waiter never blocks the queue.
 until [ "$(tickets | head -1)" = "${TICKET##*/}" ] && take; do
@@ -250,7 +264,9 @@ until [ "$(tickets | head -1)" = "${TICKET##*/}" ] && take; do
         log skip "stale_pid=$(field pid "$AHEAD") stale_label=$(field label "$AHEAD") ticket=$HEAD"
       continue
     fi
-    if [ -n "$AHEAD" ] && unshown queued "$AHEAD"; then
+    if [ -n "$AHEAD" ] && in_slot "$AHEAD"; then
+      if unshown held "$AHEAD"; then held_notice "$AHEAD"; fi
+    elif [ -n "$AHEAD" ] && unshown queued "$AHEAD"; then
       notice "$LABEL waiting; queued behind $(field label "$AHEAD") (pid $(field pid "$AHEAD")) since $(field since "$AHEAD")"
     fi
     nap; continue
@@ -270,14 +286,16 @@ until [ "$(tickets | head -1)" = "${TICKET##*/}" ] && take; do
       # A reclaimer killed mid-reclaim leaves its directory behind; clear it after a minute.
       [ $(( $(date +%s) - $(stat -f %m "$RECLAIM" 2>/dev/null || date +%s) )) -gt 60 ] && rmdir "$RECLAIM" 2>/dev/null
     elif unshown held "$HELD"; then
-      notice "$LABEL waiting; slot held by $(field label "$HELD") (pid $(field pid "$HELD")) since $(field since "$HELD")"
+      held_notice "$HELD"
     fi
   done
   if [ -z "$MISSED" ]; then MISSES=0; else MISSES=$((MISSES + 1)); fi
   [ "$MISSES" -ge 20 ] && { echo "suite-slot: cannot create or read $MISSED" >&2; log abort "error=no-lock"; exit 71; }
   nap
 done
-rm -f "$CAND" "$TICKET"; TICKET=
+rm -f "$CAND"
+# Our ticket stays until the launcher has started the command. Without it the next call could take
+# the other slot and start first.
 
 FAILS=0
 while L=$(load); ! awk -v l="$L" -v m="$MAX" 'BEGIN { exit !(l != "" && l + 0 <= m + 0) }'; do
@@ -298,10 +316,12 @@ BEGAN=$(perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'print clock_gettime
 # sending TERM, and no separate alarm can hold a pipe open after it returns.
 perl -MPOSIX=WNOHANG -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
   use strict;
-  my ($parent, $lock, $tmp, $record, $began, $limit) = splice @ARGV, 0, 6;
+  my ($parent, $lock, $ticket, $tmp, $record, $began, $limit) = splice @ARGV, 0, 7;
   my $signal;
   $SIG{INT} = $SIG{HUP} = $SIG{TERM} = sub { $signal ||= shift };
   pipe(my $read, my $write) or die "suite-slot: pipe: $!\n";
+  # Only the child keeps $starting, and its exec closes it.
+  pipe(my $started, my $starting) or die "suite-slot: pipe: $!\n";
   my $pid = fork();
   die "suite-slot: fork: $!\n" unless defined $pid;
   if (!$pid) {
@@ -313,6 +333,7 @@ perl -MPOSIX=WNOHANG -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
     exec { $ARGV[0] } @ARGV or do { print STDERR "suite-slot: $ARGV[0]: $!\n"; exit 127 };
   }
   close $read;
+  close $starting;
   setpgrp($pid, $pid) or die "suite-slot: setpgrp: $!\n";
   open(my $file, ">", $tmp) or exit 71;
   $record .= "\npgid=$pid\n";
@@ -349,9 +370,14 @@ perl -MPOSIX=WNOHANG -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
     if ($grace && !$killed && clock_gettime(CLOCK_MONOTONIC) >= $grace && getppid() == $parent) {
       $killed = kill "KILL", -$pid;
     }
-    select undef, undef, undef, 0.05;
+    my $ready = "";
+    vec($ready, fileno($started), 1) = 1 if $started;
+    if (select($ready, undef, undef, 0.05) > 0) {
+      unlink $ticket if getppid() == $parent;
+      undef $started;
+    }
   }
-' "$$" "$LOCK" "$DIR/.pg.$$" "$REC" "$BEGAN" "$LIMIT" "$@" <&0 &
+' "$$" "$LOCK" "$TICKET" "$DIR/.pg.$$" "$REC" "$BEGAN" "$LIMIT" "$@" <&0 &
 CHILD=$!
 wait "$CHILD" 2>/dev/null; ST=$?  # bash would print "Killed: 9" to our stderr
 PRE=$!; CHILD=
