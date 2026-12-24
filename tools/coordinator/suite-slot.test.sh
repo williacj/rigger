@@ -1132,8 +1132,8 @@ done
 # A limit reached in the second slot frees that slot alone.
 CASE=slots-limit; slots_setup $CASE 2
 job a 7; runs a
-"$SLOT" --limit 1 late -- sh "$T/job" "$T" late 2>"$T/late.err"
-check "$CASE: the second slot's run ends at its limit" [ $? = 124 ]
+"$SLOT" --limit 1 late -- sh "$T/job" "$T" late 2>"$T/late.err" & PW=$!; bg_track $PW
+reap "$PW"; check "$CASE: the second slot's run ends at its limit" [ $? = 124 ]; forget "$PW"
 check "$CASE: it had started" started late
 exact_status $CASE "holder=1 waiters=0 load=5 slots=2"
 job b; runs b; in_first a; not_in_first b
