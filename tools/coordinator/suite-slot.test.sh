@@ -911,10 +911,14 @@ job() {
 started() { grep -Fqx -- "$1" "$T/events" 2>/dev/null; }
 runs() { check "$CASE: $1 runs" wait_for 10 started "$1"; }
 waits() { check "$CASE: $1 is queued" wait_for 10 queued "$1"; }
+# forget <pid>: stop tracking a job already waited for. The host may give its pid to another process,
+# which cleanup would then kill.
+forget() { BGPIDS="$BGPIDS "; BGPIDS=${BGPIDS/ $1 / }; BGPIDS=${BGPIDS% }; }
 # ends <name> <status>: let the job finish, and check its wrapper's status.
 ends() {
   local pid; eval "pid=\$P_$1"
   touch "$T/$1.go"; reap "$pid"; check "$CASE: $1 exits $2" [ $? = "$2" ]
+  forget "$pid"
 }
 naps() { cat "$T/$1.naps" 2>/dev/null | wc -l; }
 napped() { [ "$(naps "$1")" -ge "$2" ]; }
@@ -930,6 +934,8 @@ both_held() {
   in_first a; not_in_first b
   check "$CASE: a and b run at once" test ! -e "$T/a.go" -a ! -e "$T/b.go" -a "$(events)" = "a b "
 }
+
+TRACKED=$BGPIDS
 
 # Rows A and B, with each slot freeing first.
 CASE=slots-first-frees; slots_setup $CASE 2; both_held
@@ -975,7 +981,7 @@ ends a 0; ends b 0; ends w 0
 # Row C. A lock rewritten under the wrong name would change a's record and free b's slot.
 CASE=slots-orphan; slots_setup $CASE 2; both_held
 cp "$SUITE_SLOT_DIR/lock" "$T/first"
-kill -KILL "$P_b"; reap "$P_b" 2>/dev/null
+kill -KILL "$P_b"; reap "$P_b" 2>/dev/null; forget "$P_b"
 check "$CASE: b's command outlives its wrapper" alive "$(cat "$T/b.pid")"
 job w; waits w; polls w; not_started w
 check "$CASE: w waits on b" has "$T/w.err" "held by b "
@@ -1072,6 +1078,7 @@ status_is $CASE-lowered "holder=0 waiters=0 load=5"
 declare_slots 2$'\n'
 status_is $CASE-newline "holder=1 waiters=0 load=5 slots=2"
 ends b 0
+check "slots: no finished job is still tracked" [ "$BGPIDS" = "$TRACKED" ]
 
 echo "# pass $PASS fail $FAIL"
 [ "$FAIL" = 0 ]
