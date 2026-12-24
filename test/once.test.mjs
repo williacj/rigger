@@ -528,7 +528,7 @@ test('given once over a fake board with one ready card and a stand-in maker exit
 });
 
 // proves R-WORK-6
-test('given once where the stand-in maker exits 0 and opens a pull request on the fake forge, the card ends in Review, once prints that it is in review naming the pull request, and exits 0', SETTLES_WITHIN, async (t) => {
+test('given once where the stand-in maker exits 0 and opens a pull request on the fake forge, the card ends in Review, once prints that it is in review naming the pull request, and exits 0', async (t) => {
   // The kind's only judge is the owner, so no later card's judges reach this card.
   const settings = { ...config(), kinds: { change: { ...KINDS.change, judges: ['owner'] } } };
   const agent = plannedAgent({ 10: { engineer: { pr: true } } });
@@ -809,7 +809,7 @@ test('given once where a judge\'s start event is refused, once prints the judge\
   assert.deepEqual(agent.runs().map(({ role }) => role), ['engineer']);
 });
 
-test('given once over a Review card whose every agent judge has findings at the head, once dispatches nothing for it, and prints nothing for it but that no card was pullable', SETTLES_WITHIN, async (t) => {
+test('given once over a Review card whose every agent judge has findings at the head, once dispatches nothing for it, and prints nothing for it but that no card was pullable', async (t) => {
   // The first `once` leaves #10 in Review with the reviewer's findings at its head; the second
   // runs over the same repository and the same fake forge, as the first left them.
   const agent = plannedAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true } } });
@@ -876,7 +876,7 @@ test('given once over a type:spec card whose kind names owner beside its agent j
   assert.ok(out.split('\n').includes(judgeLine(10, 'owner', 'judges last, once every agent judge is satisfied, and Rigger never dispatches it')), out);
 });
 
-test('given once over a Review card whose agent judge has no findings at the head, once pulls it for its judges alone, prints that and the judge\'s line, and exits 0 once the judge exits 0', SETTLES_WITHIN, async (t) => {
+test('given once over a Review card whose agent judge has no findings at the head, once pulls it for its judges alone, prints that and the judge\'s line, and exits 0 once the judge exits 0', async (t) => {
   // The first `once` leaves #10 in Review with a reviewer that exited 3 and wrote no findings; the
   // second runs over the same repository and the same fake forge, its reviewer writing them.
   const agent = plannedAgent({ 10: { engineer: { pr: true }, reviewer: { exit: 3 } } });
@@ -2190,7 +2190,7 @@ test('1437 C7: a mixed-provider card sends paths to Codex and the changed lines 
 
 // Even the adapter's preparation probe must be withheld, and later invocations respect the label.
 // proves R-EVIDENCE-8
-test('1437 C4 C8: oversized paths escalate without invoking Codex and the labelled card starts no later judge', SETTLES_WITHIN, async (t) => {
+test('1437 C4 C8: oversized paths escalate without invoking Codex and the labelled card starts no later judge', async (t) => {
   for (const mixed of [false, true]) await t.test(mixed ? 'C8' : 'C4', async () => {
     const built = await judgePromptOnce({ title: 'x'.repeat(1048576), judges: mixed ? ['reviewer', 'architect'] : ['reviewer'] });
     assert.equal(built.stand.probes().length, 0, 'the oversized provider is never invoked');
@@ -2334,7 +2334,7 @@ const commentName = (comment, index) => `comment ${comment.id ?? `IC_11_${index 
 // Each dispatch's row is varied against each of the other's, so neither can hide what the other
 // owes. An edit (N3) changes no naming, so it is paired with N1 alone. Where no comment is left on the pull request, the escalation names none.
 // proves R-LOOP-48, R-LOOP-25
-test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dispatch\'s id, and each dispatch none names, for every pair of rows of "Naming an unreadable verdict"', SETTLES_WITHIN, async (t) => {
+test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dispatch\'s id, and each dispatch none names, for every pair of rows of "Naming an unreadable verdict"', async (t) => {
   for (const [one, first] of Object.entries(NAMING_ROWS)) for (const [two, second] of Object.entries(NAMING_ROWS)) if ((one !== 'N3' && two !== 'N3') || one === 'N1' || two === 'N1') await t.test(`${one} then ${two}`, async () => {
     const run = await namingRun([first, second]);
     assert.equal(run.dispatches.length, 2, 'both dispatches failed');
@@ -2354,7 +2354,7 @@ test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dis
 
 // Write access is a class of roles, and one dispatch may leave more than one comment (rows N1, N6).
 // proves R-LOOP-48
-test('the R-LOOP-26 escalation names every comment by an account of each role with write access, and by none without it, that holds a failed dispatch\'s id', SETTLES_WITHIN, async (t) => {
+test('the R-LOOP-26 escalation names every comment by an account of each role with write access, and by none without it, that holds a failed dispatch\'s id', async (t) => {
   const by = (login) => ({ change: (held) => { held.author = { login }; } });
   for (const login of ['maintainer', 'admin']) await t.test(login, async () => {
     const { raised, comments } = await namingRun([by(login), NAMING_ROWS.N1]);

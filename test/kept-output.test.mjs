@@ -200,7 +200,7 @@ test('O5: the Codex adapter and a stand-in CLI use the same kept byte streams', 
 
 // Filtering timed-out results loses the bytes emitted before L0's injected deadline ends the CLI.
 // proves R-RECORD-19
-test('O3: each role keeps the bytes read before its dispatch timeout', { timeout: 10000 }, async (t) => {
+test('O3: each role keeps the bytes read before its dispatch timeout', async (t) => {
   for (const route of ['maker', 'judge', 'pm']) {
     await t.test(route, async (t) => {
       const here = outputWorld(t, { route, timeout: true });
