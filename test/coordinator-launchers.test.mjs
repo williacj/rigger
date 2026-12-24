@@ -1740,7 +1740,7 @@ test('mini.sh refuses every action or argument outside its set, before any ssh c
 test('mini.sh refuses a run --limit outside 1 to 18000 or out of its place, and one on any other card action, before ssh', () => {
   const { host, mini } = miniSetup('coord-mini-limit-refuse-');
   const command = ['--', 'npm', 'test'];
-  // bash 3.2 arithmetic wraps 18446744073709551617 to 1.
+  // 18446744073709551617 is past 64 bits: bash 3.2's [ reports an error for it, and its [[ reads 1.
   const values = ['', '0', '060', '-1', '1.5', '18001', '18446744073709551617', 'abc', '60;id'];
   const calls = [
     ...values.map((value) => ['run', '12', '--limit', value, ...command]),

@@ -76,8 +76,8 @@ else
   refuse "a call with no --host" "$VARIABLE lists ${#HOSTS[@]} hosts, so use pick alone or --host for $actions"
 fi
 
-# check_limit <seconds>: refuses a limit suite-slot.sh would. The length is checked first, since
-# bash 3.2 arithmetic wraps a longer number.
+# check_limit <seconds>: refuses a limit suite-slot.sh would. The length is checked first, since [
+# adds a line of its own to stderr for a number past 64 bits.
 check_limit() {
   case "$1" in ''|0*|*[!0123456789]*|??????*) refuse "limit $1" "expected 1 to 18000 seconds" ;; esac
   [ "$1" -le 18000 ] || refuse "limit $1" "expected 1 to 18000 seconds"
