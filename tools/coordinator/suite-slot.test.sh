@@ -22,15 +22,40 @@ wait_for() {
 alive() { kill -0 "$1" 2>/dev/null; }
 dead() { ! kill -0 "$1" 2>/dev/null; }
 has() { grep -q -- "$2" "$1" 2>/dev/null; }
-bg_track() { BGPIDS="$BGPIDS $1"; }
-# reap <pid>: wait for a background job with a bound; a job still running after 20s fails and is killed.
+# started_at <pid>: when the process that has the pid now started, in seconds since the epoch; prints
+# nothing where that cannot be read. macOS's date takes the first form, and Linux's the second.
+started_at() {
+  local s; s=$(LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null) && [ -n "$s" ] || return 1
+  LC_ALL=C TZ=UTC date -j -f '%a %b %d %T %Y' "$s" +%s 2>/dev/null || LC_ALL=C TZ=UTC date -d "$s" +%s 2>/dev/null
+}
+# bg_track <pid>: record a process for reap and cleanup, with its start time in STARTED_<pid>.
+bg_track() { BGPIDS="$BGPIDS $1"; eval "STARTED_$1=\$(started_at $1)"; return 0; }
+# tracked <pid>: the process that has the pid now is the one bg_track recorded. The host gives the pid
+# of a finished process to another, so a start time that is missing or different means it may not be.
+tracked() {
+  local was="STARTED_$1" now; now=$(started_at "$1")
+  [ -n "$now" ] && [ "$now" = "${!was}" ]
+}
+# reap <pid> [seconds]: wait for a tracked background job with a bound, 20s by default. A job still
+# running after it fails and is killed; a process that is not the job is left alone, with no wait.
 reap() {
-  wait_for 20 dead "$1" || { bad "pid $1 still running after 20s"; kill -KILL "$1" 2>/dev/null; }
+  local limit=${2:-20}
+  wait_for "$limit" dead "$1" || {
+    bad "pid $1 still running after ${limit}s"
+    tracked "$1" || return 1
+    kill -KILL "$1" 2>/dev/null
+  }
   wait "$1"
 }
+# cleanup: end what still runs of the tracked processes, and of those that wrote a child.pid file,
+# which started no later than the file was written.
 cleanup() {
-  for p in $BGPIDS; do kill -KILL "$p" 2>/dev/null; done
-  for f in "$ROOT"/*/child.pid; do [ -f "$f" ] && kill -KILL "$(cat "$f")" 2>/dev/null; done
+  local p f now
+  for p in $BGPIDS; do tracked "$p" && kill -KILL "$p" 2>/dev/null; done
+  for f in "$ROOT"/*/child.pid; do
+    [ -s "$f" ] && p=$(cat "$f") && now=$(started_at "$p") || continue
+    [ "$now" -le "$(perl -e 'print((stat shift)[9])' "$f")" ] && kill -KILL "$p" 2>/dev/null
+  done
   rm -rf "$ROOT"
 }
 trap cleanup EXIT
@@ -940,8 +965,7 @@ job() {
 started() { grep -Fqx -- "$1" "$T/events" 2>/dev/null; }
 runs() { check "$CASE: $1 runs" wait_for 10 started "$1"; }
 waits() { check "$CASE: $1 is queued" wait_for 10 queued "$1"; }
-# forget <pid>: stop tracking a job already waited for. The host may give its pid to another process,
-# which cleanup would then kill.
+# forget <pid>: stop tracking a job already waited for, which leaves cleanup nothing to end.
 forget() { BGPIDS="$BGPIDS "; BGPIDS=${BGPIDS/ $1 / }; BGPIDS=${BGPIDS% }; }
 # ends <name> <status>: let the job finish, and check its wrapper's status.
 ends() {
@@ -1185,6 +1209,66 @@ declare_slots 2$'\n'
 exact_status $CASE-newline "holder=1 waiters=0 load=5 slots=2"
 ends b 0
 check "slots: no finished job is still tracked" [ "$BGPIDS" = "$TRACKED" ]
+
+# bg_track, reap and cleanup signal the recorded process alone. Each case's `ps` comes from a directory
+# of $T: `past` gives every pid an earlier start time, `blind` fails, and `real`, which is not there,
+# leaves the host's own.
+setup records
+mkdir "$T/past" "$T/blind"
+printf '%s\n' '#!/bin/sh' 'echo "Wed Jan  1 00:00:00 2020"' > "$T/past/ps"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$T/blind/ps"
+chmod +x "$T/past/ps" "$T/blind/ps"
+# live: a child of this shell that ends by itself, so a case that goes wrong is bounded; sets LIVE.
+live() { sleep 60 & LIVE=$!; }
+# killed <pid>, spared <pid>: whether SIGKILL reached that child. SIGTERM ends a spared one, and a
+# SIGKILL sent earlier shows in the status instead.
+killed() { wait_for 10 dead "$1" || return 1; wait "$1" 2>/dev/null; [ $? = 137 ]; }
+spared() { kill -TERM "$1" 2>/dev/null; wait "$1" 2>/dev/null; [ $? = 143 ]; }
+# clean_tracked <ps at bg_track> <ps at cleanup>: a cleanup that knows only a new live process.
+clean_tracked() {
+  live
+  ( BGPIDS=; ROOT=$T/root; PATH="$T/$1:$PATH" bg_track "$LIVE"; PATH="$T/$2:$PATH" cleanup )
+}
+# clean_file <ps at cleanup> [touch's options]: the same, known only from a child.pid file.
+clean_file() {
+  live; mkdir -p "$T/root/case"; echo "$LIVE" > "$T/root/case/child.pid"
+  [ -z "$2" ] || touch "$2" "$3" "$T/root/case/child.pid"
+  ( BGPIDS=; ROOT=$T/root; PATH="$T/$1:$PATH" cleanup )
+}
+clean_tracked real real; check "records: cleanup ends a tracked process" killed "$LIVE"
+clean_tracked past real; check "records: cleanup spares a process that started after its pid was tracked" spared "$LIVE"
+clean_tracked blind real; check "records: cleanup spares a tracked pid with no start time at bg_track" spared "$LIVE"
+clean_tracked real blind; check "records: cleanup spares a tracked pid with no start time at cleanup" spared "$LIVE"
+clean_tracked blind blind; check "records: cleanup spares a tracked pid with no start time at either" spared "$LIVE"
+clean_file real; check "records: cleanup ends a process known only from child.pid" killed "$LIVE"
+clean_file real -t 202001010000; check "records: cleanup spares a process that started after its child.pid was written" spared "$LIVE"
+clean_file blind; check "records: cleanup spares a child.pid process with no start time at cleanup" spared "$LIVE"
+(
+  BGPIDS=; ROOT=$T/root; mkdir -p "$ROOT/case"
+  live; bg_track "$LIVE"; echo "$LIVE" > "$ROOT/case/child.pid"
+  kill -KILL "$LIVE"; wait "$LIVE" 2>/dev/null
+  cleanup >"$T/out" 2>&1; touch "$T/cleaned"
+)
+check "records: cleanup prints nothing where every recorded process has ended" test -e "$T/cleaned" -a ! -s "$T/out"
+
+# reap_live <ps at bg_track> <ps at the limit>: reap a live child of the shell that calls it, with no
+# time to wait; $T/out gets what reap printed, then what became of the child.
+reap_live() {
+  (
+    BGPIDS=; live; PATH="$T/$1:$PATH" bg_track "$LIVE"
+    PATH="$T/$2:$PATH" reap "$LIVE" 0
+    if [ $? = 137 ]; then echo killed; elif spared "$LIVE"; then echo spared; fi
+  ) >"$T/out" 2>&1
+}
+reaped() { # reaped <what> <killed or spared>
+  check "records: reap reports $1 at its limit" has "$T/out" "^FAIL - pid [0-9]* still running after 0s\$"
+  check "records: $1 is $2 by reap" has "$T/out" "^$2\$"
+}
+reap_live real real; reaped "the tracked process" killed
+reap_live past real; reaped "a process that started after its pid was tracked" spared
+reap_live blind real; reaped "a child with no start time at bg_track" spared
+reap_live real blind; reaped "a child with no start time at the limit" spared
+reap_live blind blind; reaped "a child with no start time at either" spared
 
 echo "# pass $PASS fail $FAIL"
 [ "$FAIL" = 0 ]
