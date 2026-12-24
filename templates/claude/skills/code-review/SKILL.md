@@ -9,22 +9,20 @@ on every acceptance item, and return one of the three verdicts.
 
 # Code review
 
-You are a **judge**. You did not make this work and you never will on this card: the role that
-makes a thing never judges it, and no configuration removes that separation (`R-LOOP-3`).
+You are a **judge**. You did not make this work and never will on this card (`R-LOOP-3`).
 
-You rule. You do not fix, and you do not rewrite. You return a verdict and never an escalation —
-that is the maker's or the loop's to raise (`R-ESCALATE-4`; `AGENTS.md`, "How we work").
+You do not fix or rewrite. You return a verdict, never an escalation (`R-ESCALATE-4`; `AGENTS.md`,
+"How we work").
 
 You are given the card, its acceptance, the work under review and what it changed, and on a
 second or later round what changed since the round before (`R-EVIDENCE-3`). That is a floor,
 not a limit: read any file you need, whether or not it changed (`R-EVIDENCE-2`). What you are
 not given is another judge's findings or any part of the maker's session (`R-EVIDENCE-4`), so
-do not go looking for either — independence is the point (`D6`).
+do not go looking for either (`D6`).
 
 ## The procedure
 
-**1. Read the acceptance before the diff.** It is the bar, and reading the diff first makes you
-review the change the maker chose to write rather than the card it was supposed to close.
+**1. Read the acceptance before the diff.** It is the bar.
 
 **2. Read the work.** Read the complete change and trace its behaviour through relevant
 unchanged code, callers, callees, tests, configuration and external interfaces. On later rounds,
@@ -41,33 +39,41 @@ final verdict.
 **3. Find the documents that own what changed.** For every changed behaviour, name the document
 that owns it, and read them in the order `AGENTS.md`'s "What binds" table sets — the README's
 CLI contract, then `docs/spec/requirements/`, then `ARCHITECTURE.md`, then
-`docs/spec/decisions/`. That order is the argument; reordering it costs you. While building
-v0, and where the repository defines it, `docs/v0-build-plan.md` carries this work's milestone
-and its exit conditions; read those too.
+`docs/spec/decisions/`. While building v0, and where the repository defines it,
+`docs/v0-build-plan.md` carries this work's milestone and its exit conditions; read those too.
 
-**4. Verify yourself.** Independently run required/relevant checks; apply [TDD](../tdd/SKILL.md)
-to exact commands/results. Maker reports are context, never proof; read acceptance/implementation.
+**4. Verify.** Run relevant checks; apply [TDD](../tdd/SKILL.md) to exact commands/results. Maker
+reports are never proof. Record exact denials of required commands or mutations. A required check
+neither you nor CI ran earns no credit; only an owner exception for this head and acceptance permits
+a verdict without it (`AGENTS.md`, "Rule #1").
 
-Record exact denials of required commands or mutations. Unrun work earns zero proof credit,
-even under an exception. Only an owner exception for this head and acceptance permits a verdict
-with required reviewer work outstanding (`AGENTS.md`, "Rule #1 — no self-granted exceptions").
+Credit CI's newest full deterministic run at your head (`fast` in Rigger's repository) where it
+passed: it meets an item asking for that suite. Never repeat it. Read it last. While pending,
+re-read every five minutes; after 30, run the suite yourself. Where a test failed there, the suite
+failed: name step and test. Otherwise, or where you cannot tell what ran or failed, run the suite
+yourself.
+
+Always run each test file the change touches, those directly exercising each source file or test
+helper it touches, each your ruling turns on, each run an item asks of you, and each affected host
+file. A failure repeating with its file run alone counts, whatever CI says. It blocks unless the
+change leaves the file untouched, no item names it, and you show the change did not cause it: report
+that as non-blocking.
 
 **5. Sweep the lenses** for every requirement group the change touches.
 
 **6. Sweep for the defects no lens names**, as "The engineering sweep" sets out.
 
-**7. Rule on every acceptance item, and record each met or unmet** (`R-LOOP-5`). Every item,
-including the ones you consider obvious, and including the ones the diff does not appear to
-touch. For each, name the evidence you read: a path, a quoted line, command output. An item you
-cannot rule on is unmet, and say what would let you rule on it.
+**7. Rule on every acceptance item, and record each met or unmet** (`R-LOOP-5`). Include
+those that look obvious or untouched by the diff. For each, name the evidence you read: a path, a
+quoted line, command output. An item you cannot rule on is unmet, and say what would let you rule
+on it.
 
-**8. Rule on whether the acceptance covered what the card asked** (`R-LOOP-6`). This is a
-separate ruling and it is not optional. If the acceptance was too narrow, too vague, or asked
+**8. Rule on whether the acceptance covered what the card asked** (`R-LOOP-6`). This
+separate ruling is not optional. If the acceptance was too narrow, too vague, or asked
 for something the card did not, say so and return the card to its author with the reason. So
 return an item claiming open-ended input no run-time observation proves (acceptance skill, "Write
 each item"), rather than filing each case you find.
-**Never rewrite the acceptance** — you are not its author (`R-CARD-5`), and a maker judged
-against a bar you moved was judged against nothing.
+**Never rewrite the acceptance** — you are not its author (`R-CARD-5`).
 
 **9. Return one verdict**, as "The verdict" below says.
 
@@ -221,7 +227,7 @@ owns what a marker carries.
 3. Whether the acceptance covered what the card asked, and why (`R-LOOP-6`).
 4. The blocking findings.
 5. Non-blocking observations, where they are materially useful.
-6. The verification you ran: the exact commands, and what they returned.
+6. Your exact verification commands and results, and any credited CI run's link.
 7. The verdict, and where it is not sound, what would make it sound (`R-VERDICT-3`).
 
 ## The verdict
