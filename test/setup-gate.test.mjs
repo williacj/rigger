@@ -104,6 +104,10 @@ const conversion = ({ id, slug, login, type, pem }, status = 201) => ({
   stdout: `${JSON.stringify({ id, slug, node_id: `A_${id}`, name: `rigger gate ${slug}`, owner: { login, type }, client_id: `Iv1.${id}`, client_secret: 'fixture-client-secret', webhook_secret: null, pem })}\n${status}`,
 });
 
+/** What GitHub answered a read of an installation, as `curl` hands it on, whose fields that spike's U4 and U3 hold: a 200 naming the App, and a 404. */
+const INSTALLED = (id) => ({ status: 0, timedOut: false, stderr: '', stdout: `${JSON.stringify({ id: 192_000_001, app_id: id })}\n200` });
+const NOT_INSTALLED = { status: 0, timedOut: false, stderr: '', stdout: `${JSON.stringify({ message: 'Not Found', documentation_url: 'https://docs.github.com/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app', status: '404' })}\n404` };
+
 /**
  * The stand-in for GitHub, the browser and the output beside the fake gh of `gateWorld`: the doubles
  * the verb takes, each over the world's `send`, and one `log` holding, in order, each forge request,
@@ -119,10 +123,14 @@ const conversion = ({ id, slug, login, type, pem }, status = 201) => ({
  * issued. Each App created is in `apps`. Its slug holds no account's login, so a test can look for the
  * owner apart from the App. `opener` answers the opener's call. `times` holds the time on `clock` each
  * line was said at, and `answered` each forge request the sides sent, with its standard input and the
- * exit status it was answered with.
+ * exit status it was answered with. Each read of the App's installation is in `installationReads`, with the
+ * time it started, its timeout and the repository it asks about. `installation` answers each: by default as
+ * `docs/spikes/app-owner-and-installation-read.md` measured GitHub (U3 and U4), a 200 naming the App where
+ * it is installed on that repository, by `installedOn`, and a 404 where it is not.
  */
 function standIn({ send, statePath, clock }) {
   const stand = { log: [], said: [], times: [], answered: [], requested: [], apps: [], manifests: [], pages: [], codes: 0, pending: 0, overlaps: [], opened: [], waiting: [], actions: [], issued: [], converted: [] };
+  Object.assign(stand, { installationReads: [], installedOn: [REPO] });
   /** Settles once the opener has been called `count` times in all. */
   stand.untilOpened = (count = 1) => new Promise((resolve) => {
     const check = () => (stand.opened.length >= count ? resolve() : stand.waiting.push(check));
@@ -155,7 +163,14 @@ function standIn({ send, statePath, clock }) {
   stand.github = ({ code }) => (stand.issued.length > 0 && code !== stand.issued.at(-1)
     ? { status: 0, timedOut: false, stderr: '', stdout: `${JSON.stringify({ message: 'Not Found' })}\n404` }
     : conversion(stand.create()));
+  stand.installation = ({ repository }) => (stand.installedOn.includes(repository) ? INSTALLED(stand.apps.at(-1).id) : NOT_INSTALLED);
   const curl = async (command, args, options) => {
+    const repository = /repos\/([^/]+\/[^/]+)\/installation"/.exec(options.input)?.[1];
+    if (repository !== undefined) {
+      const read = { at: clock.now(), timeout: options.timeout, repository };
+      stand.installationReads.push(read);
+      return counted('curl installation', () => stand.installation(read, stand.installationReads.length));
+    }
     const code = /app-manifests\/([^/]+)\/conversions/.exec(options.input)?.[1];
     if (code !== undefined) stand.converted.push(code);
     stand.requested.push({ at: clock?.now(), timeout: options.timeout });
@@ -1570,7 +1585,7 @@ test('first table: gate holding neither credential, one of them alone, or GATE_A
   for (const [name, seed] of Object.entries(WOULD_ASK)) await t.test(name, async (t) => {
     const world = gateWorld(t, { seed });
     const done = await world.run([]);
-    // A user's repository, so the fourth table's row for a creating run: until C7, the install page, unchecked, non-zero.
+    // A user's repository, and the App installed there, so the fourth table's first row: the installation seen, and exit 0.
     holds('first table: gate holding one credential alone, or GATE_APP_ID not as decimal digits', seenOf(world, done));
     assert.doesNotMatch(done.text, ROUTE);
   });
@@ -1774,6 +1789,15 @@ const postedTo = (action) => `${new URL(action).origin}${new URL(action).pathnam
 /** Whether `text` says the run did not check whether the App is installed (R-GATE-118), and claims no installation. */
 const saysUnchecked = (text) => /did not check whether the App is installed/.test(text) && !/\bsaw the App installed\b/.test(text);
 
+/** The lines of `text` saying what a wait saw. */
+const sightOf = (text) => text.split('\n').filter((line) => /\bsaw\b/.test(line));
+
+/** Whether `text` says, once, that the run saw `app` installed on the configured repository, and claims nothing of any other (R-GATE-115). */
+const saysSaw = (text, app) => sightOf(text).length === 1 && new RegExp(`\\bsaw the App ${app.slug} installed on ${REPO}(?![\\w/-])`).test(text) && !/\b(alone|only|other|another|no installation)\b/.test(sightOf(text)[0]);
+
+/** Whether `text` says, once, that the run saw no installation, and nowhere why (R-GATE-116). */
+const saysNone = (text) => sightOf(text).length === 1 && /\bsaw no installation\b/.test(sightOf(text)[0]) && !/\b(because|since|owner|may|might|perhaps|uninstalled)\b/.test(sightOf(text)[0]) && !/\b(not|never) (been )?install/.test(text);
+
 /** The records of the stand-in a run adds to, each read from a mark onward. */
 const MARKED = ['said', 'times', 'log', 'opened', 'pages', 'converted', 'issued', 'apps', 'actions', 'requested', 'answered'];
 
@@ -1915,6 +1939,9 @@ const FACT = {
   'names both accounts': (c) => assert.ok(c.report.includes(c.app.login) && /\bacme\b/.test(c.report.replaceAll(REPO, '')), `both accounts\n${c.text}`),
   'names where to install the App on the repository alone': (c) => assert.ok(namesInstall(c.text, c.app.slug), c.text),
   'says it did not check whether the App is installed': (c) => assert.ok(saysUnchecked(c.text), c.text),
+  'says it saw the App installed on the repository': (c) => assert.ok(saysSaw(c.text, c.app), c.text),
+  'says it saw no installation, and no cause': (c) => assert.ok(saysNone(c.text), c.text),
+  'never says it did not check whether the App is installed': (c) => assert.doesNotMatch(c.text, /did not check/),
   'gives no installation page': (c) => assert.ok(!c.text.includes('/installations/new'), c.text),
   'says the App remains on GitHub': (c) => assert.match(c.report, /\bApp remains on GitHub\b/),
   'says a later run keeps it': (c) => assert.match(c.report, /\blater run given no App id keeps it\b/),
@@ -2025,6 +2052,9 @@ const ASKS = [...ASKED, 'asks before it requests the App', 'requests the App wit
 /** A creating run whose settings hold: the first table's first two rows, and R-GATE-46 before its writes. */
 const CREATES = [...ASKS, ...SETTINGS, 'names the App and where its owner deletes it before its first write', 'names where to install the App on the repository alone', 'says it did not check whether the App is installed'];
 
+/** A waiting run that sees the installation: a creating run on a user's repository whose settings hold, in place of saying it did not check. */
+const WAITS_AND_SEES = [...CREATES.filter((fact) => fact !== 'says it did not check whether the App is installed'), 'says it saw the App installed on the repository', 'never says it did not check whether the App is installed', 'exits 0'];
+
 /** A run that created an App and exits non-zero, not unsure, as R-GATE-86 has it say. */
 const REMAINS_KEPT = ['says the App remains on GitHub', 'says a later run keeps it', 'exits non-zero'];
 const REMAINS_UNKEPT = ['says the App remains on GitHub', 'says a later run does not keep it', 'exits non-zero'];
@@ -2065,9 +2095,9 @@ const CREDENTIAL_REFUSED = [
  * test checks every fact in its row, one at a time, with `holds`.
  */
 const ROWS = {
-  'first table: a user\'s repository, confirmed in the browser': [...CREATES, 'posts the form to the owner\'s page', ...REMAINS_KEPT],
+  'first table: a user\'s repository, confirmed in the browser': [...WAITS_AND_SEES, 'posts the form to the owner\'s page'],
   'first table: an organization\'s repository, confirmed in the browser': [...CREATES, 'posts the form to the owner\'s page', 'exits 0'],
-  'first table: gate holding one credential alone, or GATE_APP_ID not as decimal digits': [...CREATES, ...REMAINS_KEPT],
+  'first table: gate holding one credential alone, or GATE_APP_ID not as decimal digits': WAITS_AND_SEES,
   'first table: the App created under another account': [...ASKS, ...ANOTHER_ACCOUNT],
   'first table: no confirmation returned within the hour': [...ASKED, 'waits until one hour from asking', 'waits no longer than one hour from asking', 'says no confirmation arrived', 'writes no setting', 'leaves gate as it found it', 'sends no request to create the App', 'creates no App', 'answers no confirmation after the hour', 'exits non-zero'],
   'first table: a confirmation at the hour\'s last millisecond': [...ASKED, 'requests the App with its own confirmation\'s code alone', 'bounds its request to create the App by the end of the hour from asking'],
@@ -2133,12 +2163,12 @@ function assertHoldsFor(world, app, { open = true } = {}) {
 }
 
 // proves R-GATE-119, R-GATE-65, R-GATE-69, R-GATE-90, R-GATE-85, R-GATE-89, R-GATE-93, R-GATE-94, R-GATE-95, R-GATE-118, R-GATE-66, R-GATE-68, R-GATE-99
-test('first table: a repository a user owns, and one an organization owns, confirming in the browser: the run creates the App under that owner, makes its settings hold for it, and names where to install it on that repository alone; the organization\'s run exits 0', async (t) => {
+test('first table: a repository a user owns, and one an organization owns, confirming in the browser: the run creates the App under that owner, makes its settings hold for it, and names where to install it on that repository alone; the user\'s run sees the installation, the organization\'s says it did not check, and each exits 0', async (t) => {
   // Where the form posts, for each owner: `ARCHITECTURE.md`, "What the browser asks GitHub for".
   for (const [name, owner, page] of [['a user', 'User', 'https://github.com/settings/apps/new'], ['an organization', 'Organization', 'https://github.com/organizations/acme/settings/apps/new']]) await t.test(name, async (t) => {
     const world = gateWorld(t, { seed: { owner } });
     const done = await world.run([]);
-    // The user's run would wait under R-GATE-108, which C7 builds, and exits non-zero "Until C7 lands".
+    // The user's run waits under R-GATE-108 and sees the App the stand-in shows installed; the organization's does not wait.
     holds(`first table: ${owner === 'User' ? 'a user\'s' : 'an organization\'s'} repository, confirmed in the browser`, seenOf(world, done, { page }));
   });
 });
@@ -2622,16 +2652,418 @@ test('a creating run neither asks for a key file nor names one', async (t) => {
   });
 });
 
-// The outcome "Until C7 lands" gives a run that would wait under R-GATE-108; C7 rewrites this test under D33 rule 3.
-// The break: a user's creating run whose settings hold exiting 0 without seeing the installation.
-test('until C7: a creating run on a user\'s repository whose settings hold names where to install the App, says it did not check whether it is installed, and exits non-zero', async (t) => {
+/** When a wait's clock is moved and read, in milliseconds. */
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+
+/**
+ * A run on `world` given `args`, started and left to go as far as it can with the clock still: until it
+ * has ended, or holds a timer. A creating run holds one before GitHub converts its confirmation, for the
+ * hour that confirmation has, so there only a timer held after it counts. `at` is the clock's time as the
+ * run ended, and `failure` what it threw. The world's own `pause` moves its clock on by itself, so the run
+ * is given one that holds a timer until the test moves the clock.
+ */
+async function started(world, args = []) {
+  const { clock } = world.world.host;
+  clock.pause = (delay) => (delay <= 0 ? Promise.resolve() : new Promise((resolve) => clock.schedule(resolve, delay)));
+  const run = { world, from: mark(world), clock, ended: false };
+  const stop = (outcome) => Object.assign(run, outcome, { ended: true, at: run.clock.now() });
+  world.run(args).then((done) => stop({ done }), (failure) => stop({ failure }));
+  await still(run);
+  return run;
+}
+
+/** Settles once `run` has ended or holds a timer, as `started` gives it. */
+async function still(run) {
+  const { stand } = run.world.run;
+  const since = (name) => stand[name].length - run.from[name];
+  const waits = () => run.clock.pending() > 0 && (since('converted') > 0 || (since('opened') === 0 && run.world.requests.length > run.from.requests));
+  while (!run.ended && !waits()) await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** Moves the clock of `run` to `at`, stopping at the last millisecond before each second and at each second, until the run ends. */
+async function drivenTo(run, at) {
+  for (let second = Math.floor(run.clock.now() / SECOND) + 1; !run.ended && second * SECOND <= at; second += 1) {
+    for (const to of [second * SECOND - 1, second * SECOND]) {
+      if (!run.ended) await run.clock.advance(to);
+      await still(run);
+    }
+  }
+}
+
+/** The line in which `run` names where to install its App: its text, the time it was said at, and its place in the stand-in's log. */
+function installLine(run) {
+  const { stand } = run.world.run;
+  const at = stand.said.findIndex((line, k) => k >= run.from.said && namesInstall(line, stand.apps.at(-1).slug));
+  assert.ok(at >= 0, `the run named no page to install the App at\n${stand.said.join('\n')}`);
+  return { at: stand.times[at], logged: stand.log.indexOf(`said ${stand.said[at]}`) };
+}
+
+/** `run` as the facts read it, with its reads of the installation, once driven past any hour it holds. */
+async function ended(run) {
+  await drivenTo(run, run.clock.now() + 2 * HOUR);
+  assert.ok(run.ended, 'the premise: the run ended');
+  const seen = seenOf(run.world, run.done, { from: run.from });
+  if (seen.seen.log.includes('curl installation')) FACT['never says it did not check whether the App is installed'](seen);
+  return seen;
+}
+
+/** A creating run on `world` driven to its end, whose reads `answer` answers where given, with the start of its wait. */
+async function waited(world, answer) {
+  if (answer) world.run.stand.installation = answer;
+  const run = await started(world);
+  const seen = await ended(run);
+  return { ...seen, run, start: installLine(run).at, reads: world.run.stand.installationReads };
+}
+
+/** Checks each fact `facts` names of `c`, as `FACT` holds it. */
+const facts = (c, names) => { for (const name of names) FACT[name](c); };
+
+/** Whether `run` sends no read once it has ended, though an hour passes. */
+async function readsNoMore({ run, reads }) {
+  const count = reads.length;
+  await run.clock.advance(run.clock.now() + HOUR);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads.length, count, 'a read followed the end of the wait');
+}
+
+/** A later run given no App id, by the journal's "A later run": it keeps the App, sends no request to create one and no read of the installation, and exits 0 with the clock still. */
+async function keptLater({ world, app }) {
+  const before = credentialsHeld(world);
+  const run = await started(world);
+  assert.ok(run.ended, 'the later run waits');
+  const later = seenOf(world, run.done, { from: run.from, app });
+  facts(later, ['asks nothing', 'sends no request to create the App', 'writes no GATE_APP_PRIVATE_KEY', 'names the App it keeps', 'exits 0']);
+  assert.match(later.text, new RegExp(`cannot tell whether the App ${app.id} is installed`));
+  assert.ok(!later.seen.log.includes('curl installation'), 'the later run read the installation');
+  assert.deepEqual(credentialsHeld(world), before);
+  assert.deepEqual({ id: before.id, sent: before.sent }, { id: String(app.id), sent: app.pem }, 'both credentials do not name the App');
+}
+
+/** Answers for a read of the installation: GitHub's statuses, a command L0's timeout ended, and the time a read takes on `world`'s clock. */
+const said = (status, message) => ({ status: 0, timedOut: false, stderr: '', stdout: `${JSON.stringify({ message })}\n${status}` });
+const taking = (world, ms, answer) => async (...read) => {
+  const { clock } = world.world.host;
+  await clock.advance(clock.now() + ms);
+  return typeof answer === 'function' ? answer(...read) : answer;
+};
+
+// proves R-GATE-108, R-GATE-113, R-GATE-115, R-GATE-119
+test('a creating run on a user\'s repository whose settings hold, the App shown installed five minutes in: it names where to install the App before its first read, still waits a second after, ends on the first read that shows the App, reads no more, and exits 0', async (t) => {
   const world = gateWorld(t);
-  const done = await world.run([]);
-  const text = printedBy(world, done);
-  const [app] = world.run.stand.apps;
-  assertHoldsFor(world, app);
-  assert.ok(namesInstall(text, app.slug) && saysUnchecked(text), text);
-  assert.notEqual(done.code, 0, text);
+  world.run.stand.installation = ({ at }) => (at >= 5 * MINUTE ? INSTALLED(world.run.stand.apps[0].id) : NOT_INSTALLED);
+  const run = await started(world);
+  const { at: start, logged } = installLine(run);
+  assert.ok(logged < world.run.stand.log.indexOf('curl installation'), 'the page was not named before the first read');
+  await drivenTo(run, start + SECOND);
+  assert.ok(!run.ended, 'the run ended within a second of its settings holding');
+  const c = await ended(run);
+  facts(c, [...SETTINGS, 'says it saw the App installed on the repository', 'exits 0']);
+  assert.equal(run.at, start + 5 * MINUTE);
+  await readsNoMore({ run, reads: world.run.stand.installationReads });
+});
+
+// proves R-GATE-113, R-GATE-114, R-GATE-116
+test('the clock moved five minutes between the last setting\'s answer and the line naming the page: the wait lasts one hour from that line, and no less and no more', async (t) => {
+  const world = gateWorld(t);
+  const { stand } = world.run;
+  const { clock } = world.world.host;
+  let held;
+  stand.installedOn = [];
+  const { say } = stand.sides;
+  stand.sides.say = (line) => {
+    if (line.includes('/installations/new')) { held = clock.now(); clock.advance(held + 5 * MINUTE); }
+    say(line);
+  };
+  const run = await started(world);
+  const { at: start } = installLine(run);
+  assert.equal(start, held + 5 * MINUTE, 'the premise: five minutes between the answer and the line');
+  assert.equal(stand.installationReads[0].at, start, 'the first read did not start as the wait began');
+  await drivenTo(run, start + HOUR - SECOND);
+  await run.clock.advance(start + HOUR - 1);
+  await still(run);
+  assert.ok(!run.ended, 'the wait ended before its hour');
+  await run.clock.advance(start + HOUR);
+  await still(run);
+  assert.ok(run.ended, 'the wait outlasted its hour');
+  facts(await ended(run), ['says it saw no installation, and no cause', ...REMAINS_KEPT]);
+});
+
+// proves R-GATE-114
+test('the schedule of a wait\'s reads: the first as it begins, each later one 10 seconds after the answer before it, one exactly 10 seconds before the hour and none after that, 360 at most, and none after one shows the App installed', async (t) => {
+  const every = (gap, count, first = 0) => Array.from({ length: count }, (_, k) => first + k * gap * SECOND);
+  const cases = {
+    // Each answer at once: 0 to 3,590 seconds, the last exactly 10 seconds before the hour.
+    'every answer none, at once': { took: () => 0, starts: every(10, 360), ends: HOUR },
+    // Each answer 3 seconds after its read: 13 seconds apart, the last at 3,588.
+    'every answer none, after 3 seconds': { took: () => 3 * SECOND, starts: every(13, 277), ends: HOUR },
+    // The first answer after 5 seconds: 15, 25, … 3,585, and the next would start at 3,595.
+    'the first answer after 5 seconds': { took: (n) => (n === 1 ? 5 * SECOND : 0), starts: [0, ...every(10, 358, 15 * SECOND)], ends: HOUR },
+    'the 31st read showing the App': { took: () => 0, seen: 31, starts: every(10, 31), ends: 300 * SECOND },
+  };
+  for (const [name, { took, seen, starts, ends }] of Object.entries(cases)) await t.test(name, async (t) => {
+    const world = gateWorld(t);
+    const c = await waited(world, async (read, n) => taking(world, took(n), n === seen ? INSTALLED(world.run.stand.apps[0].id) : NOT_INSTALLED)());
+    assert.deepEqual(c.reads.map(({ at }) => at - c.start), starts);
+    assert.ok(c.reads.length <= 360);
+    assert.equal(c.run.at - c.start, ends);
+    facts(c, seen ? ['says it saw the App installed on the repository', 'exits 0'] : ['says it saw no installation, and no cause', 'exits non-zero']);
+    await readsNoMore(c);
+  });
+});
+
+// proves R-GATE-114, R-GATE-116
+test('the clock found past the hour, or in its last 10 seconds, as the 10 seconds between two reads end, as after the host slept: no further read starts, and the run says it saw no installation once the hour has passed', async (t) => {
+  for (const [name, wakes, ends] of [['an hour past the hour', 2 * HOUR, 2 * HOUR], ['at the hour', HOUR, HOUR], ['a millisecond into the last 10 seconds', HOUR - 10 * SECOND + 1, HOUR], ['a second before the hour', HOUR - SECOND, HOUR]]) await t.test(name, async (t) => {
+    const world = gateWorld(t);
+    world.run.stand.installation = () => (world.run.stand.installationReads.length === 1 ? NOT_INSTALLED : INSTALLED(world.run.stand.apps[0].id));
+    const run = await started(world);
+    const { at: start } = installLine(run);
+    await run.clock.advance(start + wakes);
+    await still(run);
+    assert.equal(run.ended, wakes >= HOUR, 'the run ended before its hour, or went on after it');
+    const c = await ended(run);
+    assert.equal(run.at, start + ends);
+    assert.equal(world.run.stand.installationReads.length, 1, 'a read started once the host woke');
+    facts(c, ['says it saw no installation, and no cause', ...REMAINS_KEPT]);
+  });
+});
+
+/** A setting write as the unsure list names it: its setting, and for a policy, a ruleset or an event policy whether it adds, removes, creates or changes one. */
+const LISTED = [
+  [/^PUT environments\/gate$/, /^the environment gate\b/],
+  [/^POST environments\/gate\/deployment-branch-policies$/, /^the deployment-branch policy admitting main in gate\b/],
+  [/^DELETE environments\/gate\/deployment-branch-policies\/6$/, /^the removal of the deployment-branch policy for the tag main from gate\b/],
+  [/^POST environments\/gate\/variables$/, /^the variable GATE_APP_ID in gate\b/],
+  [/^secret set GATE_APP_PRIVATE_KEY$/, /^the secret GATE_APP_PRIVATE_KEY in gate\b/],
+  [/^POST actions\/policies$/, /^the Actions event policy "rigger gate events":/],
+  [/^PUT actions\/policies\/41$/, /^the Actions event policy "policy 41" \(41\):/],
+  [/^POST rulesets$/, /^the ruleset "rigger gate" requiring rigger\/gate on the default branch:/],
+  [/^PUT rulesets\/21$/, /^the ruleset "ruleset 21" \(21\), active and requiring rigger\/gate\b/],
+];
+
+/** Asserts the unsure list of `c` is its request to create the App and each setting write the stand-in received, each once, in the order sent and confirmed, and nothing else (R-GATE-84). */
+function listsWhatItSent(c) {
+  const listed = c.report.split('\n').filter((line) => /^ {4}\S/.test(line)).map((line) => line.trim());
+  const naming = writesOf(c.seen.requests).map((write) => LISTED.find(([spelledAs]) => spelledAs.test(write))?.[1] ?? assert.fail(`no name for ${write}`));
+  const expected = [/^the request to create the gate App:/, ...naming];
+  assert.equal(listed.length, expected.length, c.report);
+  for (const [k, line] of listed.entries()) assert.ok(expected[k].test(line) && line.endsWith(': confirmed'), `${line}\n${expected[k]}`);
+}
+
+// proves R-GATE-116, R-GATE-114, R-GATE-119
+test('a read of the installation GitHub refuses, or leaves unanswered at its 60 seconds or as the hour passes: the run stops unsure at once, names that read, lists what it sent, says it saw no installation and no cause, reads no more, and exits non-zero', async (t) => {
+  const seenLate = (world) => INSTALLED(world.run.stand.apps[0].id);
+  const cases = {
+    'a 403': { answer: () => said(403, 'Forbidden'), named: /HTTP status 403/, ends: 0 },
+    'a 503': { answer: () => said(503, 'Service Unavailable'), named: /HTTP status 503/, ends: 0 },
+    'a 403 after a 404': { answer: (world) => (read, n) => (n === 1 ? NOT_INSTALLED : said(403, 'Forbidden')), named: /HTTP status 403/, ends: 10 * SECOND },
+    'a command that printed no status': { answer: () => ({ status: 7, timedOut: false, stderr: '', stdout: '\n000' }), named: /no HTTP status/, ends: 0 },
+    'its deadline passing, the command then returning a 200 naming the App': { answer: (world) => taking(world, MINUTE, seenLate(world)), named: /no answer by its deadline/, ends: MINUTE },
+    'its deadline passing, the command ended by its timeout': { answer: (world) => taking(world, MINUTE, TIMED_OUT), named: /no answer by its deadline/, ends: MINUTE },
+    // The 360th read starts 10 seconds before the hour, and is unanswered as it passes, whatever its command then returns.
+    ...Object.fromEntries([['a 200 naming the App', seenLate], ['a 404', () => NOT_INSTALLED], ['nothing, ended by its timeout', () => TIMED_OUT]].map(([name, late]) => [
+      `the hour passing, the command then returning ${name}`, { answer: (world) => (read, n) => (n === 360 ? taking(world, 10 * SECOND, late(world))() : NOT_INSTALLED), named: /no answer by its deadline/, ends: HOUR, last: 10 * SECOND },
+    ])),
+  };
+  for (const [name, { answer, named, ends, last }] of Object.entries(cases)) await t.test(name, async (t) => {
+    const world = gateWorld(t);
+    world.run.stand.installation = (...read) => { const held = answer(world); return typeof held === 'function' ? held(...read) : held; };
+    const c = await waited(world);
+    assert.equal(c.run.at - c.start, ends);
+    if (last) assert.equal(c.reads.at(-1).timeout, last, 'the last read was not bounded by the hour');
+    assert.match(c.report, /^rigger setup-gate: stopped unsure: [^\n]*\binstallation\b/);
+    assert.match(c.report.split('\n')[0], named);
+    facts(c, ['says it saw no installation, and no cause', 'says it cannot tell what state the repository and the App are in', 'exits non-zero']);
+    listsWhatItSent(c);
+    assert.equal(c.seen.log.filter(REQUEST).at(-1), 'curl installation', 'a request followed the refused read');
+    await readsNoMore(c);
+  });
+  await t.test('after a removal and a change of a ruleset and an event policy', async (t) => {
+    const seed = { ...heldGate({ variables: {}, secrets: [], branch_policies: [{ id: 5, name: 'main', type: 'branch' }, { id: 6, name: 'main', type: 'tag' }] }), ...rulesetSeed(21, { checks: [check(OTHER_APP)] }), policies: [policy(41, { enforcement: 'disabled' })] };
+    const world = await keptWorld(t, { seed }, [['ruleset', 21], ['policy', 41]]);
+    const c = await waited(world, () => said(403, 'Forbidden'));
+    assert.deepEqual(writesOf(c.seen.requests), ['DELETE environments/gate/deployment-branch-policies/6', 'POST environments/gate/variables', 'secret set GATE_APP_PRIVATE_KEY', 'PUT actions/policies/41', 'PUT rulesets/21'], 'the premise: a removal and two changes');
+    listsWhatItSent(c);
+  });
+});
+
+// proves R-GATE-106, R-GATE-115
+test('a wait whose first read GitHub answers 404 and whose next shows the App installed: the 404 is no refused read, and the run goes on and exits 0', async (t) => {
+  const world = gateWorld(t);
+  const c = await waited(world, (read, n) => (n === 1 ? NOT_INSTALLED : INSTALLED(world.run.stand.apps[0].id)));
+  assert.deepEqual(c.reads.map(({ at }) => at - c.start), [0, 10 * SECOND]);
+  facts(c, ['says it saw the App installed on the repository', 'exits 0']);
+});
+
+/** A repository the App can also be installed on. */
+const SECOND_REPO = 'acme/gadgets';
+
+// proves R-GATE-115, R-GATE-119
+test('fourth table, the installation seen: wherever the App is then installed, the run says the same, that it saw the App installed on the configured repository, claims nothing of another, and exits 0', async (t) => {
+  const texts = [];
+  for (const [name, on] of [['on the configured repository alone', [REPO]], ['on it and another', [REPO, SECOND_REPO]], ['on another alone', [SECOND_REPO]], ['nowhere', []]]) await t.test(name, async (t) => {
+    const world = gateWorld(t);
+    // The read shows it installed whatever `installedOn` holds as the wait ends, which is as the row reads it.
+    const c = await waited(world, () => { world.run.stand.installedOn = on; return INSTALLED(world.run.stand.apps[0].id); });
+    facts(c, ['says it saw the App installed on the repository', 'exits 0']);
+    assert.ok(!c.text.includes(SECOND_REPO), c.text);
+    texts.push(c.report);
+  });
+  assert.equal(texts.length, 4);
+  assert.equal(new Set(texts).size, 1, 'the output turns on where the App is installed');
+});
+
+// proves R-GATE-114, R-GATE-116, R-GATE-119
+test('fourth table, the hour passing with no installation seen: wherever the App is installed, the run waits its hour out, says it saw none and no cause, that the App remains and a later run keeps it, and exits non-zero; a later run keeps it, neither waits nor checks, and exits 0', async (t) => {
+  for (const [name, on, answer] of [
+    ['on the configured repository alone', [REPO], () => NOT_INSTALLED], ['on it and another', [REPO, SECOND_REPO], () => NOT_INSTALLED],
+    ['on another alone', [SECOND_REPO]], ['nowhere', []],
+  ]) await t.test(name, async (t) => {
+    const world = gateWorld(t);
+    world.run.stand.installedOn = on;
+    const c = await waited(world, answer);
+    assert.equal(c.run.at - c.start, HOUR);
+    facts(c, ['says it saw no installation, and no cause', ...REMAINS_KEPT]);
+    await keptLater(c);
+  });
+});
+
+// proves R-GATE-114, R-GATE-119
+test('fourth table, a fault in the wait: the run prints nothing further and reads no more, gate holds both credentials naming the App and every other setting holds, and a later run keeps the App, neither waits nor checks, and exits 0', async (t) => {
+  for (const faulty of [1, 3]) await t.test(`at read ${faulty}`, async (t) => {
+    const world = gateWorld(t);
+    let printed;
+    const c = await waited(world, (read, n) => {
+      if (n < faulty) return NOT_INSTALLED;
+      printed = world.run.stand.said.length;
+      throw fault();
+    });
+    assert.match(c.run.failure?.message ?? 'no fault', /fixture fault/);
+    assert.equal(world.run.stand.said.length, printed, 'the run printed something after the fault');
+    assertHoldsFor(world, c.app);
+    await readsNoMore(c);
+    await keptLater(c);
+  });
+});
+
+// proves R-GATE-109, R-GATE-110, R-GATE-111, R-GATE-112, R-GATE-117, R-GATE-118, R-GATE-119
+test('fourth table, each run that is not a waiting run: it ends with the clock still, reads no installation, and says of the installation and exits as its row gives', async (t) => {
+  const UNCHECKED = ['names where to install the App on the repository alone', 'says it did not check whether the App is installed'];
+  const refusing = (matches) => ({ script: answering(matches, refusal(403, 'Forbidden')) });
+  const tells = (c, id) => assert.match(c.text, new RegExp(`cannot tell whether the App ${id} is installed`));
+  const cases = {
+    'given an App id and key file': { args: (world) => [APP, world.keyPath], holds: ['exits 0'], also: (c) => tells(c, APP) },
+    'keeping an App': { options: { seed: heldGate() }, holds: ['exits 0'], also: (c) => tells(c, APP) },
+    'on an organization\'s repository': { options: { seed: { owner: 'Organization' } }, holds: [...UNCHECKED, 'exits 0'] },
+    'on an organization\'s repository, unable to keep the fact that it created the ruleset': {
+      options: { seed: { owner: 'Organization' }, script: answering(is('POST rulesets'), { status: 0, timedOut: false, stdout: '{}', stderr: '' }) }, holds: [...UNCHECKED, 'exits non-zero'], also: (c) => assert.match(c.text, /could not be kept/),
+    },
+    'the ruleset\'s creation refused': { options: refusing(is('POST rulesets')), holds: [...UNCHECKED, 'exits non-zero'] },
+    'the event policy\'s creation refused': { options: refusing(is('POST actions/policies')), holds: [...UNCHECKED, 'exits non-zero'] },
+    'the write of GATE_APP_ID refused': { options: refusing(VARIABLE_WRITES), holds: ['gives no installation page', 'exits non-zero'] },
+    'the App created under another account': { another: true, holds: ['gives no installation page', 'exits non-zero'] },
+    'a conflict found before asking': { options: { seed: rulesetSeed(21, { checks: [check(OTHER_APP)] }) }, holds: ['creates no App', 'exits non-zero'] },
+    'the last write carried out and never answered': {
+      options: { script: async (request, world) => (is('POST rulesets')(request) ? (await answerFakeGh(world.statePath, request.args, { input: () => request.input }), TIMED_OUT) : undefined) },
+      holds: ['exits non-zero'], also: (c) => { assert.match(c.report, /stopped unsure/); assert.equal(c.seen.log.filter(REQUEST).at(-1), 'forge POST rulesets', 'a request followed the unanswered write'); },
+    },
+  };
+  for (const [name, { args, options, another, holds: names, also }] of Object.entries(cases)) await t.test(name, async (t) => {
+    let world;
+    world = gateWorld(t, { ...options, ...(options?.script && { script: (request) => options.script(request, world) }) });
+    if (another) world.run.stand.github = () => conversion({ ...world.run.stand.create(), login: 'someone-else' });
+    const run = await started(world, args?.(world));
+    assert.ok(run.ended && run.at === 0, 'the run waited');
+    const c = seenOf(world, run.done, { from: run.from });
+    assert.ok(c.seen.log.some((entry) => entry.startsWith('forge ')), 'the premise: the run reached the forge');
+    assert.deepEqual(world.run.stand.installationReads, [], 'the run read the installation');
+    facts(c, names);
+    also?.(c);
+  });
+});
+
+// proves R-GATE-108, R-GATE-115, R-GATE-119
+test('a waiting run whose sink refuses an event, or that cannot keep the fact that it created the ruleset: it goes on, says what it saw, names what went unrecorded, and exits non-zero', async (t) => {
+  const recordedAs = /the event sink refused to record call\.end of the read of the App's installation/;
+  const ofReads = (c) => c.text.split('\n').filter((line) => recordedAs.test(line)).length;
+  const unrecorded = (answer) => { throw refusedEvent('call.end', { exit: answer.status, stdout: answer.stdout }); };
+  await t.test('an event of a read answered 404, twice, then of one showing the App', async (t) => {
+    const world = gateWorld(t);
+    const c = await waited(world, (read, n) => unrecorded(n < 3 ? NOT_INSTALLED : INSTALLED(world.run.stand.apps[0].id)));
+    assert.equal(c.reads.length, 3);
+    facts(c, ['says it saw the App installed on the repository', 'exits non-zero']);
+    assert.equal(ofReads(c), 1, c.text);
+  });
+  await t.test('an event of a read answered 404, the hour then passing', async (t) => {
+    const c = await waited(gateWorld(t), (read, n) => (n === 1 ? unrecorded(NOT_INSTALLED) : NOT_INSTALLED));
+    assert.equal(c.run.at - c.start, HOUR);
+    facts(c, ['says it saw no installation, and no cause', ...REMAINS_KEPT]);
+    assert.equal(ofReads(c), 1, c.text);
+  });
+  await t.test('an event of a read answered 403', async (t) => {
+    const c = await waited(gateWorld(t), () => unrecorded(said(403, 'Forbidden')));
+    assert.match(c.report, /stopped unsure: [^\n]*HTTP status 403/);
+    facts(c, ['says it saw no installation, and no cause', 'exits non-zero']);
+    assert.equal(ofReads(c), 1, c.text);
+  });
+  await t.test('an event of an earlier write', async (t) => {
+    let world;
+    world = gateWorld(t, { script: async (request) => {
+      if (is('PUT environments/gate')(request)) throw callEndRefused(await answerFakeGh(world.statePath, request.args, { input: () => request.input }));
+    } });
+    const c = await waited(world);
+    assert.equal(c.reads.length, 1);
+    facts(c, ['says it saw the App installed on the repository', 'exits non-zero']);
+    assert.match(c.text, /the event sink refused to record call\.end of the environment gate/);
+  });
+  await t.test('the fact that it created the ruleset not kept', async (t) => {
+    const c = await waited(gateWorld(t, { script: answering(is('POST rulesets'), { status: 0, timedOut: false, stdout: '{}', stderr: '' }) }));
+    assert.equal(c.reads.length, 1);
+    facts(c, ['says it saw the App installed on the repository', 'exits non-zero']);
+    assert.ok(c.text.includes(`\n  ${lostFact('ruleset')}`), c.text);
+  });
+});
+
+// proves R-GATE-106, R-GATE-108, R-GATE-116
+test('each states row that exits 0 and a creating run can meet: where no read shows the App installed, the run makes its settings hold, waits its hour out and exits non-zero', async (t) => {
+  const cases = {
+    'a private repository': { seed: { visibility: 'PRIVATE' }, open: false },
+    'an inherited ruleset requiring rigger/gate': { seed: { rules: { main: [branchRule(31, [check(null)], 'Organization')] } } },
+    'classic protection requiring rigger/gate': { seed: protection([check(null)]) },
+    'a private repository\'s policy holding the verb\'s name': { seed: { visibility: 'PRIVATE', policies: [policy(41, { name: POLICY_NAME })] }, open: false },
+    'a fresh checkout, a policy it cannot show it wrote beside it': { seed: { policies: [policy(41)] } },
+  };
+  for (const [name, { seed, open }] of Object.entries(cases)) await t.test(name, async (t) => {
+    const world = gateWorld(t, { seed });
+    const c = await waited(world, () => NOT_INSTALLED);
+    assertHoldsFor(world, c.app, { open });
+    assert.equal(c.run.at - c.start, HOUR);
+    facts(c, ['says it saw no installation, and no cause', 'exits non-zero']);
+  });
+});
+
+// proves R-GATE-114
+test('the key GitHub\'s answer carried, in a waiting run: the verb hands it whole to the App side for each read and to the settings-write side once, to no other dependency, and prints no part of it', async (t) => {
+  const world = gateWorld(t);
+  const canary = keyFile();
+  world.run.stand.github = () => conversion({ ...world.run.stand.create(), pem: canary.text });
+  const handed = [];
+  const recorded = (name, call) => (...args) => {
+    handed.push([name, args]);
+    const made = call(...args);
+    return ['reads', 'writes', 'app'].includes(name) ? new Proxy(made, { get: (held, key) => (typeof held[key] === 'function' ? recorded(`${name}.${String(key)}`, held[key].bind(held)) : held[key]) }) : made;
+  };
+  const { sides } = world.run.stand;
+  for (const name of Object.keys(sides)) sides[name] = recorded(name, sides[name]);
+  sides.kept = recorded('kept', readEvents);
+  const c = await waited(world, (read, n) => (n < 3 ? NOT_INSTALLED : INSTALLED(world.run.stand.apps[0].id)));
+  facts(c, ['exits 0']);
+  const holding = handed.filter(([, args]) => canary.lines.some((line) => textOf(args).includes(line)));
+  assert.deepEqual(holding.map(([name]) => name), ['writes.writeKey', 'app.installed', 'app.installed', 'app.installed']);
+  assert.deepEqual(holding[0][1], [canary.text]);
+  for (const [, [asked]] of holding.slice(1)) assert.deepEqual(asked, { id: c.app.id, key: canary.text, owner: 'acme', name: 'widgets' });
+  assert.ok(!canary.lines.some((line) => c.text.includes(line)), 'the output holds part of the key');
 });
 
 // proves R-GATE-54, R-GATE-61, R-GATE-62, R-GATE-63, R-GATE-64

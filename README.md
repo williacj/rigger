@@ -200,7 +200,7 @@ evidence that would bring it back.
   and labels.
 - [`gh`](https://cli.github.com/) version 2.97.0 or later, authenticated with access to that
   repository and board.
-- `curl`, which `rigger setup-gate` uses to ask GitHub to create the gate App.
+- `curl`, which `rigger setup-gate` uses to ask GitHub to create the gate App, and to check that it is installed.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
 - A Temporal Service for Rigger to connect to: one on your Mac, Temporal Cloud, or one you host.
@@ -232,7 +232,7 @@ the ordinary test suite; engine installation and supported engine hosts are sepa
 npx @williacj/rigger init          # write the core by default: a starter config with one example kind of work, its maker and judge, the agent settings, the hooks and the gate workflow; `init --starter engineering` adds the engineering roles and skills, with a config declaring them in place of the example
 npx @williacj/rigger doctor        # check Node, gh version, gh auth, agent CLI auth, config, Temporal Service, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
 npx @williacj/rigger setup-board   # create the board columns, fields, and labels
-npx @williacj/rigger setup-gate [<app-id> <key-file>]  # create the gate App once you confirm it in the browser, or take the one you name; write the gate's environment, variable, secret and ruleset, and a public repository's event policy
+npx @williacj/rigger setup-gate [<app-id> <key-file>]  # create the gate App once you confirm it in the browser, or take the one you name; write the gate's environment, variable, secret and ruleset, and a public repository's event policy; then, for an App it created under your own account, wait for you to install it on the configured repository and check that it is installed there
 npx @williacj/rigger plan          # show what the next run would pull, and what it refuses, though no sign that would stop that run
 npx @williacj/rigger once          # pull and finish one card, then exit
 npx @williacj/rigger run           # run until the board drains, or, while a clock trigger is declared, until stopped
