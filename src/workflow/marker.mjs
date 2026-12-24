@@ -68,7 +68,7 @@ const FIELDS = {
 const FIELD = /^(item [^:]*|[A-Za-z]+):(?: (.*))?$/;
 
 /** A fence opening a code block, with the run of marks it must be closed by. */
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+export const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 /** The SHA-256 of `text`'s UTF-8 bytes, as 64 lowercase hex characters. */
 const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -285,17 +285,17 @@ function ordered(marker) {
 }
 
 /**
- * The index of the first line from `from` on that opens a second marker block, outside any other
- * fence, or nothing where none does.
+ * The index of the first line from `from` on that is `open` outside any other fence, so it opens a
+ * second block, of a marker by default, or nothing where none does.
  */
-function secondBlock(lines, from) {
+export function secondBlock(lines, from, open = OPEN) {
   let fence = null;
   for (let at = from; at < lines.length; at += 1) {
     const line = lines[at];
     if (fence !== null) {
       const run = /^ {0,3}(`+|~+)[ \t]*$/.exec(line)?.[1];
       if (run !== undefined && run[0] === fence[0] && run.length >= fence.length) fence = null;
-    } else if (line === OPEN) return at;
+    } else if (line === open) return at;
     else fence = FENCE.exec(line)?.[1] ?? null;
   }
   return undefined;
