@@ -2356,7 +2356,7 @@ test('escalation removal leaves files and symbolic links at each hierarchy level
     assert.equal(existsSync(before), false, `${level} ${shape}: earlier eligible role`);
     assert.equal(existsSync(after), false, `${level} ${shape}: later eligible role`);
     const named = level === 'role' ? path : base;
-    assert.ok(here.events().some(({ event, path: left, reason }) => event === 'workspace.left' && left === named && namesPath(reason, path)), `${level} ${shape}: refused path was not named`);
+    assert.ok(here.events().some(({ event, path: left, reason }) => event === 'workspace.left' && left === named && namesPath(reason, path)), `${level} ${shape}: refused path was not named: ${JSON.stringify(here.events().filter(({ event }) => event === 'workspace.left').map(({ reason }) => reason))}`);
     assert.equal(here.events().some(({ event, path: removed }) => event === 'workspace.removed' && removed === path), false);
   }
 });
@@ -2395,7 +2395,7 @@ test('escalation replacement refusals preserve each guarded role before or after
     assert.equal(lstatSync(path).mode, mode);
     assert.equal(branchAt(here.repository, 'held'), branch);
     assert.equal(existsSync(eligible.path), false, `${cell} ${role}: eligible role was not tried`);
-    assert.ok(here.events().some(({ event, path: left, role: named, reason }) => event === 'workspace.left' && left === path && named === role && namesPath(reason, path)), `${cell} ${role}: no named refusal`);
+    assert.ok(here.events().some(({ event, path: left, role: named, reason }) => event === 'workspace.left' && left === path && named === role && namesPath(reason, path)), `${cell} ${role}: no named refusal: ${JSON.stringify(here.events().filter(({ event }) => event === 'workspace.left').map(({ reason }) => reason))}`);
     assert.equal(here.events().some(({ event, path: removed }) => event === 'workspace.removed' && removed === path), false);
   }
 });
@@ -2736,7 +2736,7 @@ test('actual closed cleanup retains and names every person-locked path while rem
   const built = await closedRemoval(here);
   await assert.rejects(built.loop.pull(1), (failure) => {
     assert.ok(failure.errors[0] instanceof AggregateError);
-    for (const path of [made.path, kept.path]) assert.ok(failure.errors[0].errors.some(({ message }) => namesPath(message, path)), `${path} was lost from the actual failure`);
+    for (const path of [made.path, kept.path]) assert.ok(failure.errors[0].errors.some(({ message }) => namesPath(message, path)), `${path} was lost from the actual failure: ${failure.errors[0].errors.map(({ message }) => message).join('; ')}`);
     assert.equal(failure.reached[0].action, 'escalate');
     return true;
   });
@@ -2997,7 +2997,7 @@ test('the removal of a merged card changes nothing in a judge\'s directory and k
       assert.equal(outcome.status, 'rejected', 'the card moved past a check L1 could not make');
       assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.review });
       assert.deepEqual(held(judge.path), found);
-      assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && namesPath(reason, named)));
+      assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && namesPath(reason, named)), JSON.stringify(here.events().filter(({ event }) => event === 'workspace.left').map(({ reason }) => reason)));
       if (other !== undefined) assert.equal(existsSync(other), true, `L1 removed ${other} past a check it could not make`);
     });
   }
@@ -3089,7 +3089,7 @@ test('a gone worktree inside a judge\'s tree, on a branch and locked as an unfin
   assert.deepEqual(await columnsOf(built.fake), { 42: COLUMNS.review });
   assert.equal(existsSync(judge.head), true);
   assert.match(worktreeList(here.repository), /locked initializing/);
-  assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && namesPath(reason, nested)));
+  assert.ok(here.events().some(({ event, path, reason }) => event === 'workspace.left' && path === judge.path && namesPath(reason, nested)), JSON.stringify(here.events().filter(({ event }) => event === 'workspace.left').map(({ reason }) => reason)));
 });
 
 // proves R-WORK-35

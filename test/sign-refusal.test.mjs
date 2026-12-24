@@ -181,7 +181,7 @@ test('S3: a later start retries an unended process and refuses work while it rem
   const stopped = world.events.filter(({ event }) => event === 'sign.stopped');
   assert.equal(stopped.length, 1, 'the run did not record exactly one sign stop');
   assert.ok(stopped[0].signs.some((sign) => sign.kind === 'record' && sign.path === path && /cannot be read/.test(sign.reason)));
-  assert.ok(namesPath(ran.reason.message, path), 'the run did not hand its named sign to the verb');
+  assert.ok(namesPath(ran.reason.message, path), `the run did not hand its named sign to the verb: ${ran.reason.message}`);
 });
 
 // S13's counterexample notices an unreadable record only after it has claimed the next card.
@@ -205,7 +205,7 @@ test('S3: a later start retries an unended process and refuses work while it rem
   const events = world.events();
   assert.equal(events.filter(({ event }) => event === 'sign.stopped').length, 1, result.text);
   assert.deepEqual(events.filter(({ event, layer }) => event === 'pull' && layer === 'L3').map(({ card }) => card), [10], 'a card was claimed after the record became unreadable');
-  assert.ok(namesPath(result.text, path));
+  assert.ok(namesPath(result.text, path), result.text);
   assertNamedSigns(events.find(({ event }) => event === 'sign.stopped').signs, result.text, [{ kind: 'record', path, reason: /Expected property name or '}' in JSON at position 1/ }]);
   assert.notEqual(result.code, 0);
 });
@@ -241,7 +241,7 @@ test('S13 take: a record unreadable at slot release permits no later pull or dis
   const path = join(world.state, 'groups.json');
   assert.ok(stopped[0].signs.some((sign) => sign.kind === 'record' && sign.path === path && /cannot be read/.test(sign.reason)), 'the stop did not name the unreadable record');
   const messages = (error) => [error.message, ...(error.errors ?? []).flatMap(messages)];
-  assert.ok(messages(world.failure()).some((message) => namesPath(message, path)), 'the verb did not receive the record path');
+  assert.ok(messages(world.failure()).some((message) => namesPath(message, path)), `the verb did not receive the record path: ${messages(world.failure())}`);
   assertNamedSigns(stopped[0].signs, world.failure(), [{ kind: 'record', path, reason: /Expected property name or '}' in JSON at position 1/ }]);
 });
 
@@ -780,7 +780,7 @@ test('S14b: a gone read before take permits a later dispatch after a failed writ
   await world.clock.advance(1000);
   await turn(t);
   exitCleanup();
-  assert.ok(namesPath(stderr, join(world.directory, 'groups.json')), 'exit did not name the failed record write');
+  assert.ok(namesPath(stderr, join(world.directory, 'groups.json')), `exit did not name the failed record write: ${stderr}`);
   assert.ok(stderr.includes('controlled record storage full'), 'exit lost why the write failed');
   assertNamedSigns(undefined, stderr,
     [{ kind: 'write', path: join(world.directory, 'groups.json'), reason: 'controlled record storage full' }], true);

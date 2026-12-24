@@ -315,7 +315,7 @@ test('an opening by a hold closer\'s name whose entry is an unreadable closer re
     const before = picture(admissionOf(state));
     const inside = what === 'a directory holding a file' ? picture(path) : undefined;
     const { events, ...admissions } = moduleOver(state);
-    await assert.rejects(admissions.open('hold-a1.json'), (error) => namesPath(error.message, path), what);
+    await assert.rejects(admissions.open('hold-a1.json'), (error) => { assert.ok(namesPath(error.message, path), `${what}: ${error.message}`); return true; });
     assert.deepEqual(picture(admissionOf(state)), before, what);
     if (inside) assert.deepEqual(picture(path), inside, what);
     assert.deepEqual(events, [], what);

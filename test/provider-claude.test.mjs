@@ -80,7 +80,7 @@ test('M8-29: a dispatch real path outside PLAIN is refused as a start failure na
     await assert.rejects(invoked({ directory, agent: join(directory, 'agent.md') }), (failure) => {
       assert.equal(failure.startCause?.kind, 'claude-dispatch-path', 'an unsafe absolute grant must fail before start');
       assert.equal(failure.startCause?.path, directory);
-      assert.ok(namesPath(failure.message, directory), 'the refusal must name the real path');
+      assert.ok(namesPath(failure.message, directory), `the refusal must name the real path: ${failure.message}`);
       return true;
     });
     assert.deepEqual(readFileSync(file), original, 'refusal must leave the declaration untouched');
@@ -378,7 +378,7 @@ async function refusedAsReach(t, names) {
   for (const name of names) {
     const reached = join(base, name);
     mkdirSync(reached);
-    await assert.rejects(invoked(repo, { reach: [reached] }), (failure) => namesPath(failure.message, reached), name);
+    await assert.rejects(invoked(repo, { reach: [reached] }), (failure) => { assert.ok(namesPath(failure.message, reached), `${name}: ${failure.message}`); return true; });
   }
 }
 
