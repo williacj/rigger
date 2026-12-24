@@ -14,8 +14,8 @@
 # whether a live process holds the first slot, how many live waiters are queued, and the
 # one-minute load. With two it is holder=<0|1|2> waiters=<n> load=<x> slots=2, where holder is how
 # many slots a live process holds. A call keeps its ticket until its command starts, and one in a
-# slot the line counts is not also a waiter. It creates, removes and changes nothing, and exits 0, 71 as
-# above, or 75 if the load is unreadable.
+# slot the line counts is not also a waiter. It creates, removes and changes nothing, and exits 0,
+# 71 as above, or 75 if the load is unreadable.
 # Exits 124 at the time limit, otherwise with the command's status (128+N for signal N).
 # Other exits: 2 usage; 71 cannot read the number of slots, or record or take a
 # lock; 75 load average unreadable after retries; 128+N if the wrapper itself gets signal N.
@@ -101,28 +101,27 @@ dead() {
 }
 nap() { sleep "$POLL" & SLEEPER=$!; wait $SLEEPER; SLEEPER=; }
 tickets() { ls "$QUEUE" 2>/dev/null | sort -n; }
-# in_slot <ticket record>: that call holds a slot and has yet to start its command. The lock has the
-# ticket's record, to which the launcher adds lines.
+# in_slot <ticket record> <lock record...>: that call holds one of those slots and has yet to start
+# its command. The lock has the ticket's record, to which the launcher adds lines.
 in_slot() {
-  local l rec
-  [[ "$1" = token=* ]] || return 1
-  for l in "${LOCKS[@]}"; do
-    rec=$(cat "$l" 2>/dev/null) && [[ "$rec"$'\n' = "$1"$'\n'* ]] && return
-  done
+  local ticket=$1 rec; shift
+  [[ "$ticket" = token=* ]] || return 1
+  for rec; do [[ "$rec"$'\n' = "$ticket"$'\n'* ]] && return; done
   return 1
 }
 # status: the --status line. It only reads; a missing slot or queue counts as empty.
 status() {
-  local holder=0 waiters=0 rec t l
+  local held waiters=0 rec t l
+  held=()
   for t in "${LOCKS[@]}"; do
-    rec=$(cat "$t" 2>/dev/null) && ! dead "$rec" && holder=$((holder + 1))
+    rec=$(cat "$t" 2>/dev/null) && ! dead "$rec" && held[${#held[@]}]=$rec
   done
   for t in $(tickets); do
-    rec=$(cat "$QUEUE/$t" 2>/dev/null) && ! dead "$rec" && ! in_slot "$rec" && waiters=$((waiters + 1))
+    rec=$(cat "$QUEUE/$t" 2>/dev/null) && ! dead "$rec" && ! in_slot "$rec" "${held[@]}" && waiters=$((waiters + 1))
   done
   l=$(load); [ -n "$l" ] || { echo "suite-slot: cannot read the load average" >&2; exit 75; }
   [ "$SLOTS" = 1 ] || l="$l slots=$SLOTS"
-  printf 'holder=%s waiters=%s load=%s\n' "$holder" "$waiters" "$l"
+  printf 'holder=%s waiters=%s load=%s\n' "${#held[@]}" "$waiters" "$l"
 }
 [ -n "$STATUS" ] && { status; exit 0; }
 mkdir -p "$DIR" || exit 71
@@ -252,6 +251,11 @@ unshown() {
   local key; key="$1 $(field token "$2") $(field pid "$2")"
   [[ "$SHOWN" != *$'\n'"$key"$'\n'* ]] && SHOWN=$SHOWN$key$'\n'
 }
+ahead_in_slot() {
+  local l
+  for l in "${LOCKS[@]}"; do in_slot "$AHEAD" "$(cat "$l" 2>/dev/null)" && return; done
+  return 1
+}
 held_notice() { notice "$LABEL waiting; slot held by $(field label "$1") (pid $(field pid "$1")) since $(field since "$1")"; }
 # Only the head ticket may take a lock. A waiter ahead is skipped only on positive evidence
 # of its death, by the same test as a holder, so a SIGKILLed waiter never blocks the queue.
@@ -264,7 +268,7 @@ until [ "$(tickets | head -1)" = "${TICKET##*/}" ] && take; do
         log skip "stale_pid=$(field pid "$AHEAD") stale_label=$(field label "$AHEAD") ticket=$HEAD"
       continue
     fi
-    if [ -n "$AHEAD" ] && in_slot "$AHEAD"; then
+    if [ -n "$AHEAD" ] && ahead_in_slot; then
       if unshown held "$AHEAD"; then held_notice "$AHEAD"; fi
     elif [ -n "$AHEAD" ] && unshown queued "$AHEAD"; then
       notice "$LABEL waiting; queued behind $(field label "$AHEAD") (pid $(field pid "$AHEAD")) since $(field since "$AHEAD")"
