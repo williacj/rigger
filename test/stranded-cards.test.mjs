@@ -9,6 +9,7 @@ import { parse } from 'acorn';
 import { join } from 'node:path';
 
 import { plan as planVerb } from '../src/cli/plan.mjs';
+import { recordPath } from '../src/execution/groups.mjs';
 import { closerText, seed } from './admission-world.mjs';
 import { BLOCKER_READ_FAILURES, entriesOf, issueRequest } from './blockers-world.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
@@ -353,9 +354,9 @@ async function nextPoll(world) {
 /** An epic in Ready: a card on the board that no poll pulls or refuses. */
 const EPIC = card(9, 'Ready', { labels: ['type:epic', 'type:change'] });
 
-/** A world over `items` whose clock keeps `rigger run` up, its forge holding `repository` and its agents acting as `plan` says. */
-function heldWorld(t, items, repository = {}, plan = {}) {
-  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: QUIET_CLOCK }, items, plan });
+/** A world over `items` whose `clock` keeps `rigger run` up, its forge holding `repository` and its agents acting as `plan` says. */
+function heldWorld(t, items, repository = {}, plan = {}, clock = QUIET_CLOCK) {
+  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock }, items, plan });
   seedRepositoryAt(world.statePath, repository);
   return world;
 }
@@ -370,7 +371,7 @@ async function firstPoll(world) {
   return world.written.join('\n').split('\n');
 }
 
-// proves R-SCHED-151, R-SCHED-18
+// proves R-SCHED-151
 test('a clock-held run whose first poll finds no card to pull says what the board holds there, admission open or closed', async (t) => {
   for (const [what, closed, opening] of [
     ['open', false, 'rigger run: from board 3, no card was pullable'],
@@ -388,20 +389,107 @@ test('a clock-held run whose first poll finds no card to pull says what the boar
   }
 });
 
-// proves R-SCHED-151
-test('a clock-held run stopped during a first poll that finds no card to pull says what the board holds as it ends', async (t) => {
-  const world = heldWorld(t, [EPIC]);
+/** A clock that keeps `rigger run` up and polling, with `trigger` first due a minute after it starts. */
+const dueInAMinute = (trigger) => ({ poll: 1000, triggers: { daily: { interval: 86400000, anchor: '2026-10-29T12:01Z', catchUp: 'skip', ...trigger } } });
+
+/** What a clock-held run printed of a clock's firing during its first poll: its config's trigger, the lines written, and the status they give. */
+const FIRED = [
+  { before: 'nothing', printed: [], code: 0 },
+  { before: 'a report', trigger: { job: 'report' }, printed: [/^rigger report: /], code: 0 },
+  { before: 'a firing\'s failure', trigger: { card: { title: 'Daily check', labels: ['type:change'], acceptance: '- The check writes a result.' } }, printed: [/could not read its newest number: .*the forge is unavailable/], code: 1 },
+];
+
+/**
+ * A world whose clock-held run is in its first poll, its read of the board not yet answered, when
+ * the clock fires `trigger`, if any, and `then` acts. Where `unread`, that read then fails.
+ */
+function duringFirstPoll(t, items, { trigger, then = () => {}, unread = false }) {
+  // Without a trigger to fire, the one the clock holds is not due in this test.
+  const clock = { poll: 1000, triggers: { daily: { interval: 86400000, anchor: '2026-10-29T12:01Z', catchUp: 'skip', ...(trigger ?? { job: 'report' }) } } };
+  const world = heldWorld(t, items, {}, {}, clock);
   const answer = world.store.answer;
+  // `gh` answers a failed request with its status on standard error and exit 1.
+  const unavailable = (what) => ({ status: 1, stdout: '', stderr: `gh: ${what} is unavailable (HTTP 503)\n` });
+  let firing = false;
+  let acted = false;
   world.store.answer = async (args, context) => {
-    if (pullsOf(world) > 0) world.controller.abort();
-    return answer(args, context);
+    if (firing) return unavailable('the forge');
+    if (acted || pullsOf(world) === 0) return answer(args, context);
+    acted = true;
+    if (trigger !== undefined) {
+      firing = trigger.card !== undefined;
+      await world.clock.advance(world.clock.now() + 60000);
+      firing = false;
+    }
+    then(world);
+    return unread ? unavailable('the board') : answer(args, context);
   };
+  return world;
+}
 
-  const ended = await world.start(optionalRun);
+/** Closes admission in `world`'s state directory, as the owner's hold does. */
+const pauseClaims = (world) => seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
+const PAUSED = 'rigger run: admission is closed by owner: owner pause; time 1760000000123';
 
-  assert.equal(ended.code, 0, ended.text);
-  assert.deepEqual(ended.text.split('\n'), ['rigger run: from board 3, no card was pullable', 'rigger run: the board holds work: 1 card is not Rigger\'s work']);
-  assert.deepEqual(world.written, []);
+// proves R-SCHED-151
+test('a clock-held run that prints a clock\'s firing during its first poll and goes on says what the board holds once, as that poll ends', async (t) => {
+  const HELD = 'rigger run: the board holds work: 1 card is not Rigger\'s work';
+  for (const { before, trigger, printed } of FIRED.filter((each) => each.trigger !== undefined)) {
+    for (const closed of [false, true]) {
+      await t.test(`${before} printed, admission ${closed ? 'closed' : 'open'}`, async (t) => {
+        const world = duringFirstPoll(t, [EPIC], { trigger });
+        if (closed) pauseClaims(world);
+        world.start(optionalRun);
+        await optionalUntil(() => world.settled() || (world.written.length > printed.length && world.clock.pending() > 0));
+
+        assert.match(world.written[0], printed[0]);
+        assert.deepEqual(world.written.slice(1).flatMap((text) => text.split('\n')), [closed ? PAUSED : 'rigger run: from board 3, no card was pullable', HELD]);
+        assert.doesNotMatch((await saidAtNextPoll(world)).join('\n'), /the board holds/);
+        assert.doesNotMatch((await world.stop()).text, /the board holds/);
+      });
+    }
+  }
+});
+
+// proves R-SCHED-151
+test('N6: a clock-held run stopped before its first poll ends prints as it ends what that poll found, and never what the board holds, whatever a clock\'s firing printed first', async (t) => {
+  const UNACCEPTED = card(8, 'Ready', { body: 'Why this matters, and nothing more.' });
+  const REFUSED = '  refuse  #8  missing acceptance';
+  const IDLE = 'rigger run: from board 3, no card was pullable';
+  const SIGN = 'rigger run: signs of an earlier dispatch\'s process: [{"kind":"read","reason":"ps failed","dispatch":"d-earlier"}]';
+  /** Leaves in `world`'s record of process groups a sign of an earlier dispatch's process, one L1 could not read. */
+  const sign = (world) => writeFileSync(recordPath(join(world.consumer, '.rigger')), JSON.stringify([{ group: 900000001, started: 1793275200, dispatch: 'd-earlier', settled: true, unread: [{ kind: 'dispatch', reason: 'ps failed' }] }]));
+  const stray = (world) => seed(join(world.consumer, '.rigger'), 'stray.json', closerText());
+  // What each state's first poll found, as the run ends on it: `quiet` where a firing printed first.
+  for (const { state, items = [EPIC], arrange = () => {}, unread = false, found, quiet = found, code = 0, signed } of [
+    { state: 'admission open', found: () => [IDLE], quiet: () => [], signed: [SIGN] },
+    { state: 'a refused card', items: [EPIC, UNACCEPTED], found: () => [IDLE, REFUSED], signed: [SIGN, REFUSED] },
+    { state: 'admission closed', arrange: pauseClaims, found: () => [PAUSED], signed: [SIGN] },
+    { state: 'admission unreadable', arrange: stray, found: (world) => [`rigger run: admission cannot be read: ${join(world.consumer, '.rigger', 'admission', 'stray.json')} (no closer form)`], code: 1, signed: [SIGN] },
+    // A read that fails ends the pull before it looks for signs, so no sign ends the run there.
+    { state: 'the board unread', unread: true, found: () => ['rigger run: readColumns on board 3 failed: asking for acme\'s board 3, gh: the board is unavailable (HTTP 503)'], code: 1 },
+  ]) {
+    for (const fired of FIRED) {
+      for (const [how, then, said, ends] of [
+        ['stopped', (world) => world.controller.abort(), fired.trigger === undefined ? found : quiet, code],
+        ...(signed === undefined ? [] : [['ended by a sign', sign, () => signed, 1]]),
+      ]) {
+        await t.test(`${state}, ${fired.before} printed, ${how}`, async (t) => {
+          const world = duringFirstPoll(t, items, { trigger: fired.trigger, then, unread });
+          arrange(world);
+
+          const ended = await world.start(optionalRun);
+
+          assert.equal(pullsOf(world), 1, 'the first poll was the only pull');
+          assert.equal(world.written.length, fired.printed.length, world.written.join('\n'));
+          for (const [at, line] of fired.printed.entries()) assert.match(world.written[at], line);
+          assert.doesNotMatch(world.written.join('\n'), /the board holds/);
+          assert.deepEqual(ended.text === '' ? [] : ended.text.split('\n'), said(world));
+          assert.equal(ended.code, Math.max(ends, fired.code));
+        });
+      }
+    }
+  }
 });
 
 /** What `world`'s run writes at its next poll, as lines, once `change` has changed what its forge or its host holds. */
@@ -432,7 +520,7 @@ test('N1: a later poll that finds nothing to pull prints nothing, the board or a
   assert.match(ended.text, /#8\b.*acceptance/, 'the last poll read #8 as refused, which the run says as it ends');
 });
 
-// proves R-SCHED-151, R-SCHED-18
+// proves R-SCHED-151
 test('N2: every later poll with admission closed or unreadable prints the closer or the unreadable path, and never what the board holds', async (t) => {
   for (const [what, name, text, line] of [
     ['closed', 'owner-a1.json', closerText({ reason: 'owner pause' }), /^rigger run: admission is closed by owner: owner pause; time 1760000000123$/],

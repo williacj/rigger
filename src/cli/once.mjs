@@ -489,8 +489,7 @@ async function claiming(verb, limit, opened, {
     handed.code = Math.max(handed.code ?? 0, code);
     write(text);
   };
-  // What the board held, as L3 saw it, at the last pull of a `once` or of a `run` with no clock, or
-  // at the first poll of a kept-up `run` stopped before that poll was handed over.
+  // What the board held, as L3 saw it, at the last pull of a `once` or of a `run` with no clock.
   let seen;
   // The verb hands L3 the process's own environment, which L3 hands every dispatch it makes
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.

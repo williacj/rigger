@@ -1516,9 +1516,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
      * `reached` every card that settled, its failed pulls' cards among them, and as `admission`
      * the closers a pull read. Where the pull the run fires as it starts claims nothing, its
      * hand-over also carries as `board` what the whole board held, as `boardHeld` answers it
-     * (`R-SCHED-151`); no other pull's does. `seen` is called with that account where `stop` fired
-     * before that hand-over, and, with no clock trigger, once the run's pulls settle, where its
-     * last read claimed nothing. It ends only where a
+     * (`R-SCHED-151`); no other pull's does, nor does what a run ends on where `stop` fired
+     * first. With no clock trigger, `seen` is called with that account once the run's pulls settle,
+     * where its last read claimed nothing. It ends only where a
      * hold's closer could not be saved, or once `stop`, an `AbortSignal`, fires: it then polls and
      * fires no more, cancels its timer, pulls at no further slot release, and ends once its claims
      * finish, on what settled since the previous hand-over, in those shapes.
@@ -1797,7 +1797,6 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         await clockWork;
         await stopping;
       }
-      seen(opening);
       return ended();
     },
   };
