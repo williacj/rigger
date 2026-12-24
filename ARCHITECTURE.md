@@ -804,6 +804,8 @@ workflow"). The process installs Temporal's runtime with
      at the same head, and checks that before every merge call.
   3. Any other known answer, such as `continue`, `judge`, or a merge of another pull request or head
      however mergeable, it returns as `not merged`, with no merge call.
+  4. Where the forge refuses the merge call because the gate's own check has not passed, it waits and
+     starts again from the read, within the activity, under the bound `R-SCHED-171` sets.
 - A merge claim holds no slot, so its workflow dispatches no role, whatever the merge activity
   returns. The merge activity records `merge.end` with its outcome before it returns, as v0's lane
   does. A card not merged goes back through admission, where a dispatch needs a slot under N.
@@ -861,7 +863,7 @@ Temporal").
 |---|---|---|
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | `rigger` |
 | Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | `rigger` |
-| Merge | merge, with the re-reads `R-SCHED-26` bounds | `rigger-merge` |
+| Merge | merge, with the re-reads `R-SCHED-26` and `R-SCHED-171` bound | `rigger-merge` |
 | Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, workspace removal, which has L1 remove the card's directories under its claim, and group ending. Group ending has L1 end the groups of a cancelled run's dispatch the Service ended by a timeout | `rigger` |
 
 Each class's start-to-close, heartbeat and cancellation type are set by the card that builds it,
@@ -872,7 +874,9 @@ timeout and interval are the live pair `decide` read for it ("Live settings").
 1. **A merge keeps `R-SCHED-26` whole.** A merge `R-SCHED-26` admits runs its re-reads and its
    merge call to their end. Where its last read is mergeable, it merges the original target, or is
    refused as `R-SCHED-26` gives. No activity limit ends it first while its worker is alive and
-   reaches the Service.
+   reaches the Service. The waits `R-SCHED-171` adds are outside this promise. On a forge slow
+   enough, the start-to-close timeout can come first. The merge then makes no further call, and a
+   later pull asks again.
 2. **A claim is released only after its writes settle.** A claim's workflow returns, and its claim
    is released, only once every mutating activity it started has settled or can make no further
    write to the board, the forge or the card's workspace. The mutating activities are the Writes,
@@ -2546,13 +2550,22 @@ A refused read stops the run unsure (`R-GATE-87`). Each read has its deadline, b
 So a read unanswered at 60 seconds is refused, though the hour has not passed. A read still outstanding
 as the hour passes is refused, whatever its command returns afterwards (`R-GATE-119`).
 
+The verb times this hour on two clocks, and it passes when either shows an hour since the wait
+began: the time of day, and the host's elapsed time, which setting the clock does not move. So a
+clock set back never lengthens the wait, and one set forward can end it early. A host's sleep counts
+by the time of day, and on macOS by the elapsed time too. The verb hands the App side the end of the
+hour, for each read, as the time of day then plus the time left. An answer that comes once either
+clock shows the hour passed is no answer. A clock set back while a read is unanswered can hide that
+read's 60 seconds from the App side, but the process adapter's timer still ends its command.
+
 The verb waits 10 seconds after one read's answer before it starts the next read. It starts no read in
 the hour's last 10 seconds. It sends none after a read shows the App installed. Both figures are
 judgments:
 
 - **The 10-second wait.** Its premise: the second spike's owner took under three minutes to install the
-  App, so 10 seconds is a small part of the wait. It also holds the wait to 360 reads at most. What limit
-  GitHub sets on requests made with an App's signed token is unmeasured.
+  App, so 10 seconds is a small part of the wait. With the hour's bound on elapsed time, it also holds
+  the wait to 360 reads at most. What limit GitHub sets on requests made with an App's signed token is
+  unmeasured.
 - **The last 10 seconds.** Its premise: GitHub ends a request after 10 seconds, so a read started before
   them is usually answered by the hour, and does not stop the run unsure only for being in flight then.
 
@@ -2613,6 +2626,7 @@ listing the account's Apps from the repository's owner: the login the config nam
 | The order of the two credentials' writes | The forge taking both in one request |
 | A token signed for each read | GitHub limiting how many tokens an App signs |
 | 10 seconds after an answer before the next read, and none started in the last 10 | GitHub refusing a waiting run's reads for their rate, or runs stopping unsure on a read in flight at the hour |
+| The wait's hour on the time of day and on elapsed time, whichever passes first | One clock that counts a host's sleep on every supported host, and that setting the clock does not move |
 | 60 seconds for the request that creates the App | A creation GitHub answers later than that |
 
 ### Promotion on a release
@@ -2639,6 +2653,19 @@ its own, beside its reason. L2 answers the same where the forge refuses the merg
 reason. The lane then reads the card again and has L2 run the rule again, holding its turn, until L2
 answers otherwise or the bound `R-SCHED-26` sets has passed. A wait that ends unknown leaves the card
 where it is.
+
+Where the forge refuses the merge call and names the gate's own check as failing, pending or with no
+record, the gate's workflow may not yet have ruled on the newest verdicts. L2 marks that refusal in
+a field of its own. The lane holds its turn, waits 30 seconds, reads the card again and has L2 run
+the rule again. It makes another merge call only where L2 still answers a merge at the pull request
+and head pulled. It does so at most 15 times for one merge (`R-SCHED-171`). It counts those refusals
+and reads no clock for them, so setting the host's clock changes nothing. The forge decides every
+call. The gate's check as set by another app is not such a refusal.
+
+`src/scheduling/merge-wait.mjs` decides both waits, for the lane and for the merge activity.
+`R-SCHED-26`'s 60 seconds start again after each refusal the gate's check causes. Holding the turn
+makes other merges wait. What would reverse that: the event record showing merges held up behind a
+gate that stays red.
 
 ### What the gate cannot tell apart
 
@@ -3135,7 +3162,7 @@ L3 keeps direct set-aside card memory for one invocation. The existing table giv
 | stopped after a judge's two dispatches that never started for different host causes | no hold fires, and without the memory the next pull dispatches that judge again at once, where `R-FAIL-8`'s table has the card stop |
 | judges L2 withheld for an environment failure, among them a judge whose scratch directory was not made | the memory is how L3 meets the rows of `R-FAIL-8`'s table for a judge's directory not made and a judge's scratch directory not made |
 | a move, return or escalation whose write the forge refused | it bounds retries of a refused write, since a released claim fires the next trigger (C22) |
-| a merge, whatever it answered | a merge the lane refused, because the head moved, checks were pending or mergeability was unknown, would be pulled again at once and poll the forge |
+| a merge, whatever it answered | a merge the lane refused, because the head moved, checks were pending or mergeability was unknown, would be pulled again at once and poll the forge. The lane has already waited for a gate that was behind (`R-SCHED-171`), so one still refusing needs a person or a later invocation |
 | a continuing attempt that did not settle | L2 moved nothing, so the next pull would read the same head and markers, answer `continue` again, and dispatch the maker again at once |
 | a closed-card removal followed by a refusal | the refusal leaves the removal conditions unchanged, so the next pull would remove the same directories again at once |
 | while a clock trigger keeps `run` up, a maker whose dispatch L2's settle reads, where all of these hold: | L2's settle answers `set-aside`; without the memory the next pull dispatches the maker again at once, which `R-LOOP-19` rules out |
@@ -3517,16 +3544,17 @@ what it kills, in what order, what it records, and when it stops waiting. Rigger
 host the operating system gives it, and `D29` holds how Rigger's own tests stand in for it.
 The host is no extension point, because no consumer declares one.
 
-The host clock supplies four callable methods. L3 keeps its independent `{ now, pause }` clock.
+The host clock supplies five callable methods. L3 keeps its independent `{ now, pause }` clock.
 
 | Method | Contract |
 |---|---|
 | `now()` | Returns time in milliseconds for the adapter's elapsed-time decisions. |
+| `elapsed()` | Returns whole milliseconds since a fixed point, which setting the host's clock does not move. On macOS it counts the time the host sleeps, and on Linux it does not. The process adapter does not use it. |
 | `pause(delay, value, options)` | Resolves with `value` after `delay` milliseconds. It accepts Node's timer-promise options, including an abort signal and `ref`. |
 | `schedule(done, delay)` | Schedules `done` once after `delay` milliseconds and returns its cancellation handle. It never invokes `done` before returning. The handle may expose `unref()`. |
 | `cancel(handle)` | Prevents the handle's pending callback from running. Repeated cancellation, and cancellation after firing, have no effect. |
 
-The real host retains Node's timer behavior. The process adapter requires all four methods
+The real host retains Node's timer behavior. The process adapter requires the other four methods
 before `runCommand`, `killRecordedGroup` or `containNow` performs a host operation.
 It rejects an absent clock or a non-callable required method with a `TypeError` naming the clock
 or method. A supplied host's clock supplies every adapter deadline and cancellation.
@@ -3810,12 +3838,13 @@ the outage: `R-STATE-36` and `R-STATE-37` govern the run instead, outage or not,
 give ("Signs of an earlier dispatch's process").
 
 A claim held when the outage began is outside that. Each of its activities in flight carries on:
-the merge activity's reads of mergeability and the merge itself among them, under `R-SCHED-26`,
-with that row's deadlines and thresholds measured at each read. What the claim's workflow would
-schedule next waits for the Service. `once` claims nothing where it cannot reach the Service,
-and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs on until
-the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker loses the
-Service"). The Service times it out once it returns, if the timeout has passed (#1599, #1602).
+the merge activity's reads of mergeability and the merge itself among them, under `R-SCHED-26`
+and `R-SCHED-171`, with those rows' deadlines and thresholds measured at each read. What the claim's
+workflow would schedule next waits for the Service. `once` claims nothing where it cannot reach the
+Service, and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs
+on until the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker
+loses the Service"). The Service times it out once it returns, if the timeout has passed (#1599,
+#1602).
 
 A clock trigger reads the same boundary, from #1601's merge. While it is open, no firing begins,
 and each occurrence that comes due counts as missed. At the try that closes it, the engine meets
@@ -4233,8 +4262,9 @@ directory, and it holds no row for `R-WORK-32`. Both of the fifth site's refusal
 What would reverse it: an owner ruling that a role's escalation directory, or that role's scratch
 directory, is not the card's own.
 
-**`merge.decided`.** At the lane's merge decision, L2 records one `merge.decided` under the card. It
-records it once its rule admits the merge, and before it makes the merge call:
+**`merge.decided`.** L2 records one `merge.decided` under the card before each merge call, so a
+merge the lane asks for again records one for each call. It records it once its rule admits the
+merge, and before it makes the merge call:
 
 | Field | What it holds | Absent from the line |
 |---|---|---|
