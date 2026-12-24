@@ -32,7 +32,7 @@ env:
   # The Node major the check runs on: one `engines` admits, and past no end of life.
   NODE_MAJOR: '24'
   # The commit of this repository that supplies the scripts.
-  SELF_HOSTING_COMMIT: '1f3175411699244b137582e266606992c2eed599'
+  SELF_HOSTING_COMMIT: '92a6d12d082efec60dd6e8672deeebc976db80a4'
   # The tree the scripts run from, under the runner's temporary directory.
   TREE: self-hosting-tree
   # The event's issue or pull request number, and whether it is a pull request's.
