@@ -316,17 +316,23 @@ export function firstChildIn(directory) {
 export const BACKSTOP = 406_000;
 
 /** Whether `pid` has gone within `within` ms, looked at once per turn of the event loop. */
-export async function gone(pid, within = BACKSTOP) {
+export async function gone(pid, within = BACKSTOP, {
+  now = Date.now, signal = process.kill, turn = () => new Promise(resolve => setImmediate(resolve)),
+} = {}) {
   // With no `within` it looks until `pid` has gone or the backstop has passed (PV-U31, PV-K26).
-  const deadline = Date.now() + within;
-  while (alive(pid) && Date.now() < deadline) await new Promise((resolve) => setImmediate(resolve));
-  return !alive(pid);
+  const deadline = now() + within;
+  while (signalReaches(pid, signal) && now() < deadline) await turn();
+  return !signalReaches(pid, signal);
 }
 
 /** Whether a process `pid` names is alive: signal 0 reaches it. */
 export function alive(pid) {
+  return signalReaches(pid, process.kill);
+}
+
+function signalReaches(pid, signal) {
   try {
-    process.kill(pid, 0);
+    signal(pid, 0);
     return true;
   } catch (error) {
     if (error.code === 'ESRCH') return false;
@@ -412,7 +418,11 @@ export function heldOutput(t, directory, output, ending = 'exit 0') {
 
 /** A scratch directory holding the file `TAIL` follows. */
 export function holding(t) {
-  const directory = scratch(t);
+  return holdFile(scratch(t));
+}
+
+/** Create the same marker for a fixture whose directory is owned by its caller. */
+export function holdFile(directory) {
   writeFileSync(join(directory, 'hold'), '');
   return directory;
 }

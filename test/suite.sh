@@ -115,7 +115,6 @@ test/init.test.mjs
 test/judge-head-live.test.mjs
 test/kill-recorded.test.mjs
 test/listing-stand-in.test.mjs
-test/never-stop.test.mjs
 test/package.test.mjs
 test/process-fixtures.test.mjs
 test/provider-claude-installed-live.test.mjs
