@@ -3028,7 +3028,7 @@ async function drivenTo(run, at) {
 function installLine(run) {
   const { stand } = run.world.run;
   const at = stand.said.findIndex((line, k) => k >= run.from.said && namesInstall(line, stand.apps.at(-1).slug));
-  assert.ok(at >= 0, `the run named no page to install the App at\n${stand.said.join('\n')}`);
+  assert.ok(at >= 0, `the run named no page to install the App at\n${[...stand.said, run.done?.text ?? ''].join('\n')}`);
   return { at: stand.times[at], logged: stand.log.indexOf(`said ${stand.said[at]}`) };
 }
 
