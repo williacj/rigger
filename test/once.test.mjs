@@ -833,7 +833,7 @@ test('given once over a Review card whose every agent judge has findings at the 
   const again = await invoke();
 
   assert.equal(again.status, 0, again.stderr);
-  assert.deepEqual([...again.stdout.split('\n'), ...again.stderr.split('\n')].filter(Boolean), [`rigger once: from board ${PROJECT}, no card was pullable`]);
+  assert.deepEqual([...again.stdout.split('\n'), ...again.stderr.split('\n')].filter(Boolean), [`rigger once: from board ${PROJECT}, no card was pullable`, 'rigger once: the board holds work: 1 card waits on the forge']);
   const later = eventsOf({ consumer }).slice(before);
   assert.ok(later.some((event) => event.layer === 'L3' && event.event === 'trigger'), 'the second once recorded nothing, so the test proves nothing');
   assert.deepEqual(later.filter((event) => (event.layer === 'L3' && event.event === 'dispatch') || (event.layer === 'L1' && event.event === 'dispatch.start')), []);
@@ -1567,8 +1567,9 @@ test('once prints each closer in the words it printed at #944\'s head, and those
     `rigger once: admission is closed by hold: environment hold; time ${TIME}`,
     `rigger once: admission is closed by owner: owner pause; time ${TIME}`,
   ], ran.out);
-  assert.equal(lines.length, 3, ran.out);
-  assert.match(lines[2], /^ {2}refuse {2}#11 {2}missing acceptance/, ran.out);
+  assert.equal(lines.length, 4, ran.out);
+  assert.equal(lines[2], 'rigger once: the board holds work: 1 card waits on the owner, 1 card refused', ran.out);
+  assert.match(lines[3], /^ {2}refuse {2}#11 {2}missing acceptance/, ran.out);
 
   const sources = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory()
     ? sources(join(dir, entry.name)) : entry.name.endsWith('.mjs') ? [join(dir, entry.name)] : []));
@@ -2246,9 +2247,11 @@ async function endsAsEmpty(verb) {
   assert.deepEqual(blocked.triggers, empty.triggers);
   assert.equal(blocked.triggers.filter((trigger) => trigger === 'drain').length, 1);
   // Its output may name the blocked cards (the PM's C7 on #1815): with any such line left out, it is
-  // the empty board's.
+  // the empty board's. `once` alone says what each board holds: this one work, the empty one none (`R-SCHED-150`).
   const unnamed = blocked.out.split('\n').filter((line) => !/^\s*blocked\s+#3[12]\b/.test(line)).join('\n');
-  assert.equal(unnamed, empty.out);
+  if (verb === runVerb) return assert.equal(unnamed, empty.out);
+  assert.match(empty.out, /^rigger once: the board holds no work$/m);
+  assert.equal(unnamed, empty.out.replace('the board holds no work', 'the board holds work'));
 }
 
 // proves R-SCHED-148
