@@ -252,7 +252,7 @@ const settleOf = (events, scheduled) => ['activityTaskCompletedEventAttributes',
 const configured = (target, heartbeat) => writeFileSync(join(target, 'rigger.config.mjs'), `export default ${JSON.stringify({ ...rigger, temporal: { address: server.address, namespace, tls: false, heartbeat } })};\n`);
 
 // Host reason: wiring; the card workflow carries a card through real activities, real dispatches and the Service's own runs, a second claim of the card included.
-// Ordinary decision counterpart: test/card-decide.test.mjs :: after the maker's settle moves the card to Review, the next `decide` goes on to the card's judges, whether the board read shows Review or still shows Coding
+// Ordinary decision counterpart: test/card-decide.test.mjs :: a `decide` after the maker's settle moved the card to Review goes on to the card's judges, whether its board read shows Review or still shows Coding
 test('a card goes from Ready to merged through the card workflow, its panel of one judge sound, a second claim starting a second run, the heartbeat settings changing mid-run, and the workflow showing no timeout and no handler', SETTLES_WITHIN, async (t) => {
   const config = realpathSync.native(temporaryDirectory('rigger-card-config-'));
   configured(config, BEFORE);
@@ -404,7 +404,7 @@ test('E1, E1b, E2, E5 and E6: a run ended during a dispatch or during `decide` c
 });
 
 // Host reason: wiring; the Service's cancel meets a forge call no heartbeat carries, in a column change and in a merge's head check.
-// Ordinary decision counterpart: test/activities.test.mjs :: a write activity runs to its end once started, whatever its run is asked
+// Ordinary decision counterpart: test/activities.test.mjs :: each activity but the merge is scheduled under its class's limits: one attempt, no heartbeat timeout, and a cancellation that waits for it to end
 test('E3 and E4: a claim cancelled during a column change\'s forge call, or a merge claim during its head check, closes only once that activity has settled, with no forge write starting after the run closed', SETTLES_WITHIN, async (t) => {
   for (const [row, scene_, target, hold] of [
     ['E3', { world: { kinds: kinded(['reviewer']) }, doubles: {} }, {}, 'write'],
@@ -430,7 +430,7 @@ test('E3 and E4: a claim cancelled during a column change\'s forge call, or a me
 });
 
 // Host reason: wiring; a failure the workflow code or an activity leaves reaches the run's close through the Service and the failure converter.
-// Ordinary decision counterpart: test/failures.test.mjs :: each failure the boundary wrapper emits leaves the converter with its type and wording unchanged
+// Ordinary decision counterpart: test/failures.test.mjs :: each failure the activity wrapper emits passes through the failure converter with its type and wording unchanged
 test('F1, F2 and F3: thrown values, a refused `decide` and a maker past its start-to-close timeout each close the run as failed, with a typed failure', SETTLES_WITHIN, async (t) => {
   /** The failure `handle`'s run closed with, as the client reads it. */
   const failure = async (handle) => (await handle.result().then(() => assert.fail('the run returned'), (error) => error)).cause;
@@ -508,7 +508,7 @@ test('J1 and J2: a judge whose prompt exceeds its provider\'s limit is escalated
 });
 
 // Host reason: wiring; the Service's histories of this file's runs replay, in a process of their own, against the bundles that made them, in the same run.
-// Ordinary decision counterpart: test/failures.test.mjs :: each failure the boundary wrapper emits leaves the converter with its type and wording unchanged
+// Ordinary decision counterpart: test/failures.test.mjs :: each failure the activity wrapper emits passes through the failure converter with its type and wording unchanged
 test('every history this file made, the one recorded after the heartbeat settings changed among them, replays against its bundle with no non-determinism error', SETTLES_WITHIN, async () => {
   assert.ok(histories.length > 0, 'the file made histories to replay');
   const directory = realpathSync.native(temporaryDirectory('rigger-card-replay-'));
