@@ -74,6 +74,9 @@ const callEndRefused = ({ status, stdout = '', stderr = '' }) => Object.assign(n
   code: EVENT_REFUSED, result: { exit: status, timedOut: false, stdout: Buffer.from(stdout), stderr: Buffer.from(stderr) }, unrecorded: [{ event: 'call.end', cause: new Error('EIO') }],
 });
 
+/** The real host's own clock, read before a world below puts its own on `realHost`. */
+const { clock: REAL_CLOCK } = realHost;
+
 /** One hour, `R-GATE-49`'s wait for the confirmation, in milliseconds. */
 const HOUR = 3_600_000;
 
@@ -128,7 +131,7 @@ const NOT_INSTALLED = { status: 0, timedOut: false, stderr: '', stdout: `${JSON.
  * owner apart from the App. `opener` answers the opener's call. `times` holds the time on `clock` each
  * line was said at, and `answered` each forge request the sides sent, with its standard input, the
  * exit status it was answered with and the time it was. Each read of the App's installation is in `installationReads`, with the
- * time it started, its timeout and the repository it asks about. `installation` answers each: by default as
+ * time it started, by the clock and by elapsed time, its timeout and the repository it asks about. `installation` answers each: by default as
  * `docs/spikes/app-owner-and-installation-read.md` measured GitHub (U3 and U4), a 200 naming the App where
  * it is installed on that repository, by `installedOn`, and a 404 where it is not.
  */
@@ -171,7 +174,7 @@ function standIn({ send, statePath, clock }) {
   const curl = async (command, args, options) => {
     const repository = /repos\/([^/]+\/[^/]+)\/installation"/.exec(options.input)?.[1];
     if (repository !== undefined) {
-      const read = { at: clock.now(), timeout: options.timeout, repository };
+      const read = { at: clock.now(), elapsed: clock.elapsed(), timeout: options.timeout, repository };
       stand.installationReads.push(read);
       return counted('curl installation', () => stand.installation(read, stand.installationReads.length));
     }
@@ -241,7 +244,11 @@ function gateWorld(t, { seed = {}, workflow = true, script = () => undefined } =
   const keyPath = join(root, 'gate-app.pem');
   writeFileSync(keyPath, key.text);
 
+  // The time of day, which `clock.set` moves apart from the elapsed time the clock's timers run on.
   const clock = manualClock(0);
+  const elapsed = clock.now;
+  let apart = 0;
+  Object.assign(clock, { elapsed: () => elapsed(), now: () => elapsed() + apart, set: (by) => { apart += by; } });
   const world = trackerWorld(clock, 900_050_000);
   world.table.clear();
   world.table.set(700, { pid: 700, parent: 1, group: 700, started: 'Thu Oct 29 12:00:00 2026', state: 'S' });
@@ -296,7 +303,7 @@ async function sendsNothingAfter(world, request, nth = 1) {
   const later = () => log.slice(ended + 1).filter(REQUEST);
   assert.deepEqual(later(), [], 'a request followed the one that ended the run');
   const { clock } = world.world.host;
-  await clock.advance(clock.now() + HOUR);
+  await clock.advance(clock.elapsed() + HOUR);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(later(), [], 'a request followed the return of the run');
 }
@@ -2723,14 +2730,14 @@ const MINUTE = 60 * SECOND;
  * A run on `world` given `args`, started and left to go as far as it can with the clock still: until it
  * has ended, or holds a timer. A creating run holds one before GitHub converts its confirmation, for the
  * hour that confirmation has, so there only a timer held after it counts. `at` is the clock's time as the
- * run ended, and `failure` what it threw. The world's own `pause` moves its clock on by itself, so the run
+ * run ended, `elapsed` its elapsed time, and `failure` what it threw. The world's own `pause` moves its clock on by itself, so the run
  * is given one that holds a timer until the test moves the clock.
  */
 async function started(world, args = []) {
   const { clock } = world.world.host;
   clock.pause = (delay) => (delay <= 0 ? Promise.resolve() : new Promise((resolve) => clock.schedule(resolve, delay)));
   const run = { world, from: mark(world), clock, ended: false };
-  const stop = (outcome) => Object.assign(run, outcome, { ended: true, at: run.clock.now() });
+  const stop = (outcome) => Object.assign(run, outcome, { ended: true, at: run.clock.now(), elapsed: run.clock.elapsed() });
   world.run(args).then((done) => stop({ done }), (failure) => stop({ failure }));
   await still(run);
   return run;
@@ -2744,9 +2751,9 @@ async function still(run) {
   while (!run.ended && !waits()) await new Promise((resolve) => setImmediate(resolve));
 }
 
-/** Moves the clock of `run` to `at`, stopping at the last millisecond before each second and at each second, until the run ends. */
+/** Moves the clock of `run` on until `at` milliseconds have elapsed, stopping at the last millisecond before each second and at each second, until the run ends. */
 async function drivenTo(run, at) {
-  for (let second = Math.floor(run.clock.now() / SECOND) + 1; !run.ended && second * SECOND <= at; second += 1) {
+  for (let second = Math.floor(run.clock.elapsed() / SECOND) + 1; !run.ended && second * SECOND <= at; second += 1) {
     for (const to of [second * SECOND - 1, second * SECOND]) {
       if (!run.ended) await run.clock.advance(to);
       await still(run);
@@ -2764,7 +2771,7 @@ function installLine(run) {
 
 /** `run` as the facts read it, with its reads of the installation, once driven past any hour it holds. */
 async function ended(run) {
-  await drivenTo(run, run.clock.now() + 2 * HOUR);
+  await drivenTo(run, run.clock.elapsed() + 2 * HOUR);
   assert.ok(run.ended, 'the premise: the run ended');
   const seen = seenOf(run.world, run.done, { from: run.from });
   if (seen.seen.log.includes('curl installation')) FACT['never says it did not check whether the App is installed'](seen);
@@ -2799,7 +2806,7 @@ async function keptLater({ world, app }) {
 const said = (status, message) => ({ status: 0, timedOut: false, stderr: '', stdout: `${JSON.stringify({ message })}\n${status}` });
 const taking = (world, ms, answer) => async (...read) => {
   const { clock } = world.world.host;
-  await clock.advance(clock.now() + ms);
+  await clock.advance(clock.elapsed() + ms);
   return typeof answer === 'function' ? answer(...read) : answer;
 };
 
@@ -2885,6 +2892,171 @@ test('the clock found past the hour, or in its last 10 seconds, as the 10 second
     assert.equal(world.run.stand.installationReads.length, 1, 'a read started once the host woke');
     facts(c, ['says it saw no installation, and no cause', ...REMAINS_KEPT]);
   });
+});
+
+/** `answer` to a read that takes `ms`, the clock on `world` set `by` milliseconds halfway through it. */
+const settingDuring = async (world, by, ms, answer) => {
+  const { clock } = world.world.host;
+  await clock.advance(clock.elapsed() + ms / 2);
+  clock.set(by);
+  return taking(world, ms / 2, answer)();
+};
+
+/** A creating run on `world` driven to its end, the clock set `by` milliseconds once `after` have elapsed, between two of its reads, which `answer` answers. */
+async function setBetween(world, after, by, answer) {
+  world.run.stand.installation = answer;
+  const run = await started(world);
+  await drivenTo(run, after);
+  assert.ok(!run.ended, 'the premise: the run was waiting as the clock was set');
+  world.world.host.clock.set(by);
+  return { ...await ended(run), run, reads: world.run.stand.installationReads };
+}
+
+/** Asserts `c` stopped unsure on its last read, the `nth`, with its first line as `named` gives it, and sent nothing after it. */
+async function stoppedAt(c, nth, named) {
+  assert.match(c.report.split('\n')[0], /^rigger setup-gate: stopped unsure: [^\n]*\binstallation\b/);
+  assert.match(c.report.split('\n')[0], named);
+  facts(c, ['says it saw no installation, and no cause', 'exits non-zero']);
+  await sendsNothingAfter(c.world, 'curl installation', nth);
+}
+
+/** What a read started after the clock was set can meet, and how the run then ends: `ms` after that read started. */
+const AFTER_THE_SET = {
+  'showing the App': { reply: (world) => INSTALLED(world.run.stand.apps[0].id), ms: 0 },
+  'refused': { reply: () => said(403, 'Forbidden'), ms: 0, named: /HTTP status 403/ },
+  'unanswered at its 60 seconds': { reply: (world) => taking(world, MINUTE, TIMED_OUT)(), ms: MINUTE, named: /no answer by its deadline/ },
+};
+
+// proves R-GATE-114, R-GATE-116
+test('the clock set back between two reads: the wait still lasts one hour of elapsed time and 360 reads, none in its last 10 seconds, and a later read counts as its answer has it', async (t) => {
+  for (const [name, after, by] of [['10 seconds, in the first pause', 5 * SECOND, -10 * SECOND], ['8 minutes, later', 1005 * SECOND, -8 * MINUTE], ['2 hours, later', 1005 * SECOND, -2 * HOUR]]) {
+    await t.test(`${name}, every answer none`, async (t) => {
+      const c = await setBetween(gateWorld(t), after, by, () => NOT_INSTALLED);
+      assert.deepEqual(c.reads.map(({ elapsed }) => elapsed), Array.from({ length: 360 }, (_, k) => k * 10 * SECOND));
+      assert.equal(c.reads.at(-1).timeout, 10 * SECOND, 'the last read was not bounded by the hour of elapsed time');
+      assert.equal(c.run.elapsed, HOUR);
+      facts(c, ['says it saw no installation, and no cause', ...REMAINS_KEPT]);
+      await sendsNothingAfter(c.world, 'curl installation', 360);
+    });
+    const next = Math.ceil(after / (10 * SECOND)) + 1;
+    for (const [met, { reply, ms, named }] of Object.entries(AFTER_THE_SET)) await t.test(`${name}, the next read ${met}`, async (t) => {
+      const world = gateWorld(t);
+      const c = await setBetween(world, after, by, (read, n) => (n < next ? NOT_INSTALLED : reply(world)));
+      assert.equal(c.run.elapsed, (next - 1) * 10 * SECOND + ms);
+      if (named) return stoppedAt(c, next, named);
+      facts(c, ['says it saw the App installed on the repository', 'exits 0']);
+      await sendsNothingAfter(world, 'curl installation', next);
+    });
+  }
+});
+
+// proves R-GATE-114, R-GATE-115, R-GATE-116
+test('the clock set back 2 hours while a read is unanswered: an answer before the hour of elapsed time counts as it stands and the wait still ends by that hour, and one as that hour passes stops the run unsure, whatever it is', async (t) => {
+  const during = (t, nth, ms, answer) => {
+    const world = gateWorld(t);
+    return waited(world, (read, n) => (n === nth ? settingDuring(world, -2 * HOUR, ms, answer(world)) : NOT_INSTALLED));
+  };
+  const shown = (world) => INSTALLED(world.run.stand.apps[0].id);
+  await t.test('before the hour, a 404', async (t) => {
+    const c = await during(t, 5, 3 * SECOND, () => NOT_INSTALLED);
+    // 0 to 40 seconds, the last answered at 43, then 53, 63, … 3,583.
+    assert.deepEqual(c.reads.map(({ elapsed }) => elapsed), [0, 10, 20, 30, 40, ...Array.from({ length: 354 }, (_, k) => 53 + 10 * k)].map((second) => second * SECOND));
+    assert.equal(c.run.elapsed, HOUR);
+    facts(c, ['says it saw no installation, and no cause', ...REMAINS_KEPT]);
+  });
+  await t.test('before the hour, a 200 naming the App', async (t) => {
+    const c = await during(t, 5, 3 * SECOND, shown);
+    assert.equal(c.run.elapsed, 43 * SECOND);
+    facts(c, ['says it saw the App installed on the repository', 'exits 0']);
+    await sendsNothingAfter(c.world, 'curl installation', 5);
+  });
+  await t.test('before the hour, a 403', async (t) => {
+    const c = await during(t, 5, 3 * SECOND, () => said(403, 'Forbidden'));
+    assert.equal(c.run.elapsed, 43 * SECOND);
+    await stoppedAt(c, 5, /HTTP status 403/);
+  });
+  await t.test('its command ended by its 60 seconds', async (t) => {
+    const c = await during(t, 5, MINUTE, () => TIMED_OUT);
+    assert.equal(c.run.elapsed, 100 * SECOND);
+    await stoppedAt(c, 5, /failed: /);
+  });
+  for (const [name, answer, named] of [['a 200 naming the App', shown, /no answer as the hour passed/], ['a 404', () => NOT_INSTALLED, /no answer as the hour passed/], ['a 403', () => said(403, 'Forbidden'), /failed: /], ['nothing, its command ended by its timeout', () => TIMED_OUT, /failed: /]]) {
+    await t.test(`as the hour passes, ${name}`, async (t) => {
+      const c = await during(t, 360, 10 * SECOND, answer);
+      assert.equal(c.run.elapsed, HOUR);
+      assert.equal(c.reads.at(-1).timeout, 10 * SECOND, 'the last read was not bounded by the hour');
+      await stoppedAt(c, 360, named);
+    });
+  }
+});
+
+// proves R-GATE-114, R-GATE-116
+test('the clock set forward between two reads: the wait ends early, once the clock shows the hour passed, with no read in the last 10 seconds it shows, and a later read counts as its answer has it', async (t) => {
+  for (const [name, after, by, reads, ends] of [
+    // The clock then runs 1,200 seconds ahead: its 3,590th second is 2,390 elapsed.
+    ['20 minutes', 1005 * SECOND, 20 * MINUTE, 240, 2400 * SECOND],
+    ['2 hours', 605 * SECOND, 2 * HOUR, 61, 610 * SECOND],
+    // The next read, at 1,010, starts as the clock shows exactly 10 seconds left.
+    ['to 10 seconds before the hour as the next read is due', 1005 * SECOND, 2580 * SECOND, 102, 1020 * SECOND],
+    ['to a millisecond past that', 1005 * SECOND, 2580 * SECOND + 1, 101, 1020 * SECOND - 1],
+  ]) await t.test(`${name}, every answer none`, async (t) => {
+    const c = await setBetween(gateWorld(t), after, by, () => NOT_INSTALLED);
+    assert.deepEqual(c.reads.map(({ elapsed }) => elapsed), Array.from({ length: reads }, (_, k) => k * 10 * SECOND));
+    assert.ok(c.reads.every(({ at }) => at <= HOUR - 10 * SECOND), 'a read started in the last 10 seconds the clock shows');
+    assert.equal(c.run.elapsed, ends);
+    facts(c, ['says it saw no installation, and no cause', ...REMAINS_KEPT]);
+    await sendsNothingAfter(c.world, 'curl installation', reads);
+  });
+  for (const [met, { reply, ms, named }] of Object.entries(AFTER_THE_SET)) await t.test(`20 minutes, the next read ${met}`, async (t) => {
+    const world = gateWorld(t);
+    const c = await setBetween(world, 1005 * SECOND, 20 * MINUTE, (read, n) => (n < 102 ? NOT_INSTALLED : reply(world)));
+    assert.equal(c.run.elapsed, 1010 * SECOND + ms);
+    if (named) return stoppedAt(c, 102, named);
+    facts(c, ['says it saw the App installed on the repository', 'exits 0']);
+    await sendsNothingAfter(world, 'curl installation', 102);
+  });
+});
+
+// proves R-GATE-114, R-GATE-116
+test('the clock set forward past a read\'s deadline while that read is unanswered: the run stops unsure and says the read had no answer by its deadline, whatever its command returns', async (t) => {
+  const answers = { 'a 200 naming the App': (world) => INSTALLED(world.run.stand.apps[0].id), 'a 404': () => NOT_INSTALLED, 'a 403': () => said(403, 'Forbidden'), 'nothing, ended by its timeout': () => TIMED_OUT };
+  for (const [name, by] of [['a minute', MINUTE], ['2 hours', 2 * HOUR]]) for (const [returned, answer] of Object.entries(answers)) await t.test(`${name}, the command then returning ${returned}`, async (t) => {
+    const world = gateWorld(t);
+    const c = await waited(world, (read, n) => (n === 2 ? settingDuring(world, by, 2 * SECOND, answer(world)) : NOT_INSTALLED));
+    assert.equal(c.run.elapsed, 12 * SECOND);
+    await stoppedAt(c, 2, /no answer by its deadline/);
+  });
+});
+
+// proves R-GATE-84, R-GATE-87
+test('a read of the installation that fails: the run\'s first line names that read and says how it failed, never that GitHub refused it, and the run exits non-zero', async (t) => {
+  const never = () => { throw Object.assign(new Error('curl never started: spawn curl ENOENT'), { code: NOT_STARTED }); };
+  for (const [name, answer, says] of [
+    ['a 403', () => said(403, 'Forbidden'), /\bHTTP status 403$/],
+    ['curl exiting with no HTTP status', () => ({ status: 6, timedOut: false, stderr: '', stdout: '\n000' }), /\bcurl's exit 6 and no HTTP status$/],
+    ['no answer by the deadline', (world) => taking(world, MINUTE, TIMED_OUT)(), /\bno answer by its deadline$/],
+    ['curl never starting', never, /\bnever sent\b/],
+  ]) await t.test(name, async (t) => {
+    const world = gateWorld(t);
+    const c = await waited(world, () => answer(world));
+    const [first] = c.report.split('\n');
+    assert.match(first, /^rigger setup-gate: stopped unsure: the read of the App's installation on acme\/widgets failed: /);
+    assert.match(first, says);
+    assert.doesNotMatch(c.text, /GitHub refused/);
+    facts(c, ['exits non-zero']);
+  });
+});
+
+// proves R-GATE-114
+test('the real host\'s elapsed time is in whole milliseconds, and setting its clock does not move it', (t) => {
+  let monotonic = 1234.9;
+  t.mock.method(performance, 'now', () => monotonic);
+  t.mock.method(Date, 'now', () => 9_000_000);
+  assert.equal(REAL_CLOCK.elapsed(), 1234);
+  Date.now.mock.mockImplementation(() => 0);
+  assert.equal(REAL_CLOCK.elapsed(), 1234);
+  monotonic = 2234.9;
+  assert.equal(REAL_CLOCK.elapsed(), 2234);
 });
 
 /** A setting write as the unsure list names it: its setting, and for a policy, a ruleset or an event policy whether it adds, removes, creates or changes one. */
@@ -3105,22 +3277,25 @@ test('each states row that exits 0 and a creating run can meet: where no read sh
 /** Each dependency `setupGate` lets a test replace, `record`'s sink and that sink's emitters apart, and the host's clock apart from its other answers. */
 const DEPENDENCIES = ['reads', 'writes', 'app', 'receive', 'open', 'kept', 'say', 'record', 'sink', 'emitter', 'host', 'host.clock'];
 
-/** How many characters in a row of a key's body show it: any 32 in a row hold 16 of one line, wherever the body's lines break. */
-const FRAGMENT = 16;
+/** `text` with no line break: a raw one and its indent, one written `\n`, and one `inspect` splits a string at. */
+const unbroken = (text) => text.replace(/\\[nr]|' \+\n\s*'|\s+/g, '');
 
-/** Each `FRAGMENT` characters in a row of `text`, within one run of base64's characters. */
-const fragmentsOf = (text) => (text.match(/[A-Za-z0-9+/=]+/g) ?? []).flatMap((run) => Array.from({ length: Math.max(0, run.length - FRAGMENT + 1) }, (_, at) => run.slice(at, at + FRAGMENT)));
+/** Each 15 characters in a row of `text`, within one run of base64's characters. */
+const fragmentsOf = (text) => (text.match(/[A-Za-z0-9+/=]+/g) ?? []).flatMap((run) => Array.from({ length: Math.max(0, run.length - 14) }, (_, at) => run.slice(at, at + 15)));
 
-/** Whether a fragment of `key`'s body is in `value`: in a string or a buffer it reaches, or in an error's message, a cause or a hidden field. */
+/**
+ * Whether any 16 characters in a row of `key`'s body are in `value`: in a string or a buffer it reaches, or
+ * in an error's message, a cause or a hidden field. Sixteen that hold one of the body's line breaks hold 15
+ * others, so both are read without their line breaks, 15 at a time.
+ */
 const holdsKey = (key, value) => {
-  const text = `${textOf(value)}\n${inspect(value, { depth: 10, showHidden: true, maxStringLength: Infinity, maxArrayLength: Infinity })}`;
-  key.fragments ??= new Set(key.lines.flatMap(fragmentsOf));
-  return fragmentsOf(text).some((fragment) => key.fragments.has(fragment));
+  key.fragments ??= new Set(fragmentsOf(key.lines.join('')));
+  return [textOf(value), inspect(value, { depth: 10, showHidden: true, maxStringLength: Infinity, maxArrayLength: Infinity })].some((text) => fragmentsOf(unbroken(text)).some((fragment) => key.fragments.has(fragment)));
 };
 
 /**
  * Has every dependency of the next run on `world` watched for `key`, read as each call is made: `calls`
- * counts the calls to each, and `holding` those handed any fragment of the key. What a dependency answers is
+ * counts the calls to each, and `holding` those handed any part of the key. What a dependency answers is
  * watched under its name too, so a call of a side's, a receiver's or an emitter's method counts.
  */
 function watchingKey(world, key) {
@@ -3162,11 +3337,12 @@ const ENDINGS = {
     answer: (world) => (read, n) => { if (n === 1) throw refusedEvent('call.end', { exit: 0, stdout: NOT_INSTALLED.stdout }); return INSTALLED(world.run.stand.apps[0].id); }, reads: 2, says: /refused to record call\.end[^]*\bsaw the App\b/,
   },
   'an event of a refused read unrecorded': { answer: () => () => { throw refusedEvent('call.end', { exit: 0, stdout: said(403, 'Forbidden').stdout }); }, reads: 1, says: /stopped unsure: [^\n]*HTTP status 403[^]*refused to record call\.end/ },
+  'a read answered as the hour passes, the clock set back during it': { answer: (world) => (read, n) => (n < 360 ? NOT_INSTALLED : settingDuring(world, -2 * HOUR, 10 * SECOND, INSTALLED(world.run.stand.apps[0].id))), reads: 360, says: /stopped unsure: [^\n]*no answer as the hour passed[^]*\bsaw no installation\b/ },
   'a fault': { answer: () => (read, n) => { if (n === 1) return NOT_INSTALLED; throw fault(); }, reads: 2, faults: true },
 };
 
 // proves R-GATE-114
-test('the key GitHub\'s answer carried, whatever way the wait ends: the verb hands it whole to the App side for each read and to the settings-write side once, no fragment of it to any other dependency, and none is in the output', async (t) => {
+test('the key GitHub\'s answer carried, whatever way the wait ends: the verb hands it whole to the App side for each read and to the settings-write side once, no part of it to any other dependency, and none is in the output', async (t) => {
   for (const [ending, { answer, reads, says, faults }] of Object.entries(ENDINGS)) await t.test(ending, async (t) => {
     const world = gateWorld(t);
     const { stand } = world.run;
@@ -3181,7 +3357,7 @@ test('the key GitHub\'s answer carried, whatever way the wait ends: the verb han
     stand.sides.app = (...args) => { const side = app(...args); return { ...side, installed: (asked, until) => { handed.asked.push(asked); return side.installed(asked, until); } }; };
     const { calls, holding } = watchingKey(world, canary);
     // The output, first and by a message of its own, so no failure prints the key: each line said, the report and status returned, and what a fault carries to the command that prints it.
-    const keepsOut = (name, printed) => assert.ok(!holdsKey(canary, printed), `the ${name} output holds a fragment of the key`);
+    const keepsOut = (name, printed) => assert.ok(!holdsKey(canary, printed), `the ${name} output holds a part of the key`);
     const c = await waited(world, answer(world)).catch((failure) => { keepsOut('failed', [stand.said, failure]); throw failure; });
     for (const [name, printed] of Object.entries({ said: stand.said, answered: c.run.done, thrown: c.run.failure })) keepsOut(name, printed);
 
@@ -3190,7 +3366,7 @@ test('the key GitHub\'s answer carried, whatever way the wait ends: the verb han
     else assert.match(c.report, says);
     assert.deepEqual(Object.entries(calls).filter(([, count]) => count === 0), [], 'a dependency the run never used');
 
-    // Every dependency, by how many of its calls held any fragment of the key.
+    // Every dependency, by how many of its calls held any part of the key.
     assert.deepEqual(holding, { ...Object.fromEntries(DEPENDENCIES.map((name) => [name, 0])), writes: 1, app: reads });
     assert.ok(handed.key.length === 1 && handed.key[0] === canary.text, 'the settings-write side was not handed the whole key, once');
     assert.ok(handed.asked.every(({ key }) => key === canary.text), 'the App side was not handed the whole key');

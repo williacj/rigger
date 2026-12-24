@@ -2546,13 +2546,22 @@ A refused read stops the run unsure (`R-GATE-87`). Each read has its deadline, b
 So a read unanswered at 60 seconds is refused, though the hour has not passed. A read still outstanding
 as the hour passes is refused, whatever its command returns afterwards (`R-GATE-119`).
 
+The verb times this hour on two clocks, and it passes when either shows an hour since the wait
+began: the time of day, and the host's elapsed time, which setting the clock does not move. So a
+clock set back never lengthens the wait, and one set forward can end it early. A host's sleep counts
+by the time of day, and on macOS by the elapsed time too. The verb hands the App side the end of the
+hour, for each read, as the time of day then plus the time left. An answer that comes once either
+clock shows the hour passed is no answer. A clock set back while a read is unanswered can hide that
+read's 60 seconds from the App side, but the process adapter's timer still ends its command.
+
 The verb waits 10 seconds after one read's answer before it starts the next read. It starts no read in
 the hour's last 10 seconds. It sends none after a read shows the App installed. Both figures are
 judgments:
 
 - **The 10-second wait.** Its premise: the second spike's owner took under three minutes to install the
-  App, so 10 seconds is a small part of the wait. It also holds the wait to 360 reads at most. What limit
-  GitHub sets on requests made with an App's signed token is unmeasured.
+  App, so 10 seconds is a small part of the wait. With the hour's bound on elapsed time, it also holds
+  the wait to 360 reads at most. What limit GitHub sets on requests made with an App's signed token is
+  unmeasured.
 - **The last 10 seconds.** Its premise: GitHub ends a request after 10 seconds, so a read started before
   them is usually answered by the hour, and does not stop the run unsure only for being in flight then.
 
@@ -2613,6 +2622,7 @@ listing the account's Apps from the repository's owner: the login the config nam
 | The order of the two credentials' writes | The forge taking both in one request |
 | A token signed for each read | GitHub limiting how many tokens an App signs |
 | 10 seconds after an answer before the next read, and none started in the last 10 | GitHub refusing a waiting run's reads for their rate, or runs stopping unsure on a read in flight at the hour |
+| The wait's hour on the time of day and on elapsed time, whichever passes first | One clock that counts a host's sleep on every supported host, and that setting the clock does not move |
 | 60 seconds for the request that creates the App | A creation GitHub answers later than that |
 
 ### Promotion on a release
@@ -3517,16 +3527,17 @@ what it kills, in what order, what it records, and when it stops waiting. Rigger
 host the operating system gives it, and `D29` holds how Rigger's own tests stand in for it.
 The host is no extension point, because no consumer declares one.
 
-The host clock supplies four callable methods. L3 keeps its independent `{ now, pause }` clock.
+The host clock supplies five callable methods. L3 keeps its independent `{ now, pause }` clock.
 
 | Method | Contract |
 |---|---|
 | `now()` | Returns time in milliseconds for the adapter's elapsed-time decisions. |
+| `elapsed()` | Returns whole milliseconds since a fixed point, which setting the host's clock does not move. On macOS it counts the time the host sleeps, and on Linux it does not. The process adapter does not use it. |
 | `pause(delay, value, options)` | Resolves with `value` after `delay` milliseconds. It accepts Node's timer-promise options, including an abort signal and `ref`. |
 | `schedule(done, delay)` | Schedules `done` once after `delay` milliseconds and returns its cancellation handle. It never invokes `done` before returning. The handle may expose `unref()`. |
 | `cancel(handle)` | Prevents the handle's pending callback from running. Repeated cancellation, and cancellation after firing, have no effect. |
 
-The real host retains Node's timer behavior. The process adapter requires all four methods
+The real host retains Node's timer behavior. The process adapter requires the other four methods
 before `runCommand`, `killRecordedGroup` or `containNow` performs a host operation.
 It rejects an absent clock or a non-callable required method with a `TypeError` naming the clock
 or method. A supplied host's clock supplies every adapter deadline and cancellation.

@@ -370,19 +370,21 @@ async function judgedAndWritten(named, sink, given, sides) {
 /**
  * Waits up to an hour from now for the owner to install the App `id` on `repo`, reading through the App
  * side ("Waiting for the installation"). It answers whether a read showed it there, and throws `Unsure`
- * on a refused read. It reads the clock afresh after each pause, which a host asleep lengthens.
+ * on a refused read. The hour ends once the time of day or the elapsed time shows it passed, each read
+ * afresh after every read and pause: a host asleep lengthens a pause, and the clock can be set.
  */
 async function installation(side, { id, key }, repo, clock, notes) {
   const [owner, name] = repo.split('/');
-  const until = clock.now() + HOUR;
-  for (let left = HOUR; left > 0; left = until - clock.now()) {
-    if (left >= BETWEEN_READS) {
-      const answer = await side.installed({ id, key, owner, name }, until);
+  const [from, began] = [clock.now(), clock.elapsed()];
+  const left = () => HOUR - Math.max(clock.now() - from, clock.elapsed() - began);
+  for (let rest = HOUR; rest > 0; rest = left()) {
+    if (rest >= BETWEEN_READS) {
+      const answer = await side.installed({ id, key, owner, name }, clock.now() + rest);
       notes.push(...unrecordedOf(answer, 'the read of the App\'s installation').filter((note) => !notes.includes(note)));
-      if (answer.outcome === 'refused') throw new Unsure(`GitHub refused the read of the App's installation on ${repo}: ${answer.failure.message}`);
+      if (answer.outcome === 'refused' || left() <= 0) throw new Unsure(`the read of the App's installation on ${repo} failed: ${answer.failure?.message ?? 'it had no answer as the hour passed'}`);
       if (answer.outcome === 'installed') return true;
     }
-    await clock.pause(Math.min(BETWEEN_READS, until - clock.now()));
+    await clock.pause(Math.max(0, Math.min(BETWEEN_READS, left())));
   }
   return false;
 }
