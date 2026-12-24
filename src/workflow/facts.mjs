@@ -157,15 +157,17 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       return hand.length === 0 ? card : { ...card, hand };
     };
     const answered = new Map();
-    for (const card of answers === undefined ? [] : offered) {
+    /** Reads the owner's answers to `card`'s escalations, where L2's next action for it, as its facts now stand, calls for them. */
+    const readAnswer = async (card) => {
       // A Ready card carrying a hand label is refused or ignored before L2 selects anything for
       // it, so L2 reads none of the owner's answers to it (`R-SCHED-44`).
-      if (held.get(card.number).stage === 'ready' && handed(card).hand !== undefined) continue;
+      if (held.get(card.number).stage === 'ready' && handed(card).hand !== undefined) return;
       const reading = answerReading({ ...card, forge: held.get(card.number) }, config);
-      if (reading === undefined) continue;
+      if (reading === undefined) return;
       const facts = await answerOf({ ...card, forge: held.get(card.number) }, { sink: UNRECORDED, ...answers, reads }, reading);
       if (facts !== undefined) answered.set(card.number, facts);
-    }
+    };
+    for (const card of answers === undefined ? [] : offered) await readAnswer(card);
     /** `card` with what L2 read of the owner's answers to it beside it, where it read any, and its hand labels, as `handed` says. */
     const answering = (card) => ({ ...handed(card), ...(answered.has(card.number) ? { answered: answered.get(card.number) } : {}) });
     // A card whose acceptance a judge returned has its issue's comments read, so L2 says the
@@ -174,6 +176,8 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       const facts = held.get(card.number);
       if (facts.comments === undefined || !RETURNS.includes(codeOf({ ...answering(card), forge: facts }, config))) continue;
       [facts.issueComments] = await Promise.allSettled([(async () => reads.readIssueComments(card.number))()]);
+      // A return its issue holds can leave a judge to dispatch, which the owner's answers come before (`R-ESCALATE-6`).
+      if (answers !== undefined && !answered.has(card.number)) await readAnswer(card);
     }
     const pulled = new Set();
     /** The facts of card `number`, which its first decision, the pull's, settles for every later one. */

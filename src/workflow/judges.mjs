@@ -459,16 +459,16 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  *    maker given the owner's such ruling at its full verdict and each agent ruling that is not sound;
  * 2. an Owner card takes the first of these that applies, unless the owner's own critical marker
  *    escalates it under rule 1:
- *    - coverage an agent judge ruled insufficient returns the acceptance to its author, as
- *      `returned` says, whatever the other agent markers are (`R-LOOP-6`, `R-LOOP-45`);
+ *    - coverage an agent judge ruled insufficient returns the acceptance to its author, each such
+ *      judge's return as `returned` says, whatever the other agent markers are (`R-LOOP-6`, `R-LOOP-45`);
  *    - a critical marker ruled before the owner's answer continues the card, as rule 1 says;
  *    - an agent marker that no longer governs, or is not sound, moves it to Review;
  * 3. in Review, coverage ruled insufficient returns the acceptance to its author, as `returned`
- *    says, until the pull request and the card's issue both hold the return, whether or not
+ *    says, until the pull request and the card's issue both hold each judge's return, whether or not
  *    another agent judge is owed a marker (`R-LOOP-6`, `R-LOOP-45`);
  * 4. agent judges owed a marker, absent, unreadable, edited or on another provider than the one
  *    the panel function requires, are dispatched, and only they, as `judgeAnswer` answers them,
- *    spending no round (the architect's r2 ruling 7). With none owed, a return both places hold is
+ *    spending no round (the architect's r2 ruling 7). With none owed, returns both places hold are
  *    answered `ignore`;
  * 5. needs revision, or sound with an item unmet, is a continuing attempt, as `continued` says,
  *    unless the kind's rounds, three where it declares none, are spent: then the card escalates as
@@ -519,6 +519,9 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
     reason: agents.filter((role, at) => states[at] === 'critical')
       .map((role) => markerReason(governing.get(role).marker, items)).join('\n'),
   });
+  // Each judge ruling the coverage insufficient has its return, said one at a time; once every one is said, the first stands (`R-LOOP-45`).
+  const returns = agents.filter((role, at) => states[at] === 'insufficient').map((role) => returned(card, pull, comments, governing.get(role).marker));
+  const returning = returns.find(({ action }) => action === 'return') ?? returns[0];
   if (card.forge.stage === 'owner') {
     // In the owner's column, such a fault continues the card, its maker given each ruling it must
     // answer: the owner's own such fault too, at its full verdict, where its marker names no provider (`D24` rule 2).
@@ -527,16 +530,13 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
     // An agent ruling the acceptance's coverage insufficient returns it to its author first, from
     // this column, so the return is said on the card's issue at this pull (`R-LOOP-6`, `R-LOOP-45`).
     // The owner's own fault that must not merge, unless ruled before the owner's answer, comes before it (`R-ESCALATE-6`).
-    const uncovered = ruling === 'critical' && owner.length === 0 ? undefined : agents.find((role, at) => states[at] === 'insufficient');
-    if (uncovered !== undefined) return returned(card, pull, comments, governing.get(uncovered).marker);
+    if (returning !== undefined && !(ruling === 'critical' && owner.length === 0)) return returning;
     if (older.length > 0 || owner.length > 0) return continued(pull, [...agents.filter((role, at) => states[at] === 'revision'), ...owner].map((role) => governing.get(role)), items);
     // The owner's own fault that must not merge is escalated by `ownerAnswer` whatever its agent judges rule (`R-ESCALATE-6`).
     if (!states.every((state) => state === 'sound') && ruling !== 'critical') return coded('agents-unsound', { action: 'move', to: 'review' }, agents.map((role, at) => `${role}: ${states[at]}`).join('; '));
     return ownerAnswer(card, panel, pull, comments, round, governing.get(OWNER), items);
   }
-  const insufficient = agents.find((role, at) => states[at] === 'insufficient');
-  const returning = insufficient === undefined ? undefined : returned(card, pull, comments, governing.get(insufficient).marker);
-  // A return both its places hold leaves the judges still owed to dispatch. Until the issue's comments are read, it may lack its copy.
+  // Every return both its places hold leaves the judges still owed to dispatch. Until the issue's comments are read, it may lack its copy.
   if (states.includes('owed') && (returning === undefined || (returning.action === 'ignore' && card.forge.issueComments !== undefined))) return judgeAnswer(card, kinds, epicLabel, options);
   if (returning !== undefined) return returning;
   const revising = agents.filter((role, at) => states[at] === 'revision');
