@@ -311,11 +311,14 @@ const holding = (world) => {
   const { issues, pullRequests } = world.state().repository;
   return { issued: issues[0].comments ?? [], comments: pullRequests[0].comments };
 };
+// `R-LOOP-45` sets no order between a return and a judge's dispatch, or between two returns. Where a
+// test below reads one, it holds what the code does while the pull request's head stays in place.
+
 /** The panel's two orders: the judge that rules coverage insufficient declared before the one owing a marker, and after it. */
 const ORDERS = [['reviewer', 'architect'], ['architect', 'reviewer']];
 
 // proves R-LOOP-45, R-LOOP-6
-test('given one agent judge rules coverage insufficient in Review and another owes its marker, the return is said once in each place before that judge is dispatched, at the first return, after a refused issue comment and at a new head, the diff served or refused', async (t) => {
+test('given one agent judge rules coverage insufficient in Review and another owes its marker, the return is said once in each place, and that judge is dispatched by a later once, at the first return, after a refused issue comment and at a new head, the diff served or refused', async (t) => {
   for (const judges of ORDERS) {
     for (const declined of [false, true]) {
       for (const when of ['the first return', 'a retry after a refused issue comment', 'a new head']) {
@@ -339,7 +342,7 @@ test('given one agent judge rules coverage insufficient in Review and another ow
 
           assert.equal(ran.code, 0, ran.text);
           assert.deepEqual(copies(world, 'reviewer', head), [1, 1], ran.text);
-          assert.deepEqual(judged(world), [], 'no judge is dispatched before the return is said');
+          assert.deepEqual(judged(world), [], 'the pull that says the return dispatches no judge');
 
           const returned = said(world);
           const next = await world.start();
@@ -360,7 +363,7 @@ test('given one agent judge rules coverage insufficient in Review and another ow
 });
 
 // proves R-LOOP-45
-test('given one agent judge rules coverage insufficient in Review and another owes its marker, one run says the return once in each place and then dispatches that judge, kept up by a clock or not', async (t) => {
+test('given one agent judge rules coverage insufficient in Review and another owes its marker, one run both says the return once in each place and dispatches that judge, kept up by a clock or not', async (t) => {
   const kept = { poll: 1000, triggers: { report: { interval: 60000, anchor: '2099-01-01T00:00Z', catchUp: 'skip', job: 'report' } } };
   for (const [what, clock] of [['a clock-held run', kept], ['a run with no clock', undefined]]) {
     await t.test(what, async (t) => {
@@ -384,13 +387,13 @@ test('given one agent judge rules coverage insufficient in Review and another ow
       assert.deepEqual(copies(world, 'reviewer', head), [1, 1]);
       assert.equal(said(world).issue.length, 1);
       assert.deepEqual(judged(world), ['architect']);
-      assert.deepEqual(after(world, 'reviewer', head), ['Sound, by architect'], 'the return is said before the judge rules');
+      assert.deepEqual(after(world, 'reviewer', head), ['Sound, by architect'], 'as the code orders them, the judge rules after the return');
     });
   }
 });
 
 // proves R-LOOP-45
-test('given the owed judge ends twice without a readable verdict, the issue holds the return and then the escalation', async (t) => {
+test('given the owed judge ends twice without a readable verdict, the issue holds the return and the escalation', async (t) => {
   const world = panelWorld(t, ORDERS[0], { rules: false });
   const { head } = world;
   reseed(world, { head, comments: [uncovered('reviewer', head)] });
@@ -428,7 +431,7 @@ test('given one agent judge rules coverage insufficient in Review and another a 
 });
 
 // proves R-LOOP-45, R-LOOP-6
-test('given two agent judges rule coverage insufficient, each judge\'s return is said once in each place, in the order the kind declares them, and in Review a third owing its marker is dispatched after both', async (t) => {
+test('given two agent judges rule coverage insufficient, each judge\'s return is said once in each place, and in Review a third owing its marker is dispatched', async (t) => {
   for (const column of ['Review', 'Owner']) {
     for (const judges of [...ORDERS, [...ORDERS[0], 'security'], ['security', ...ORDERS[1]]]) {
       for (const refused of [false, true]) {
@@ -450,7 +453,7 @@ test('given two agent judges rule coverage insufficient, each judge\'s return is
           assert.equal(issueReturns(said(world).issue.slice(0, 1), first, head).length, 1);
           const third = column === 'Review' && judges.includes('security');
           assert.deepEqual(judged(world), third ? ['security'] : []);
-          assert.deepEqual(after(world, second, head), third ? ['Sound, by security'] : [], 'both returns are said before the third judge rules');
+          assert.deepEqual(after(world, second, head), third ? ['Sound, by security'] : [], 'as the code orders them, the third judge rules after both returns');
         });
       }
     }
@@ -547,7 +550,7 @@ test('given one judge rules coverage insufficient in Review and the owner has an
 });
 
 // proves R-LOOP-45
-test('given one agent judge rules coverage insufficient in Review, another owes its marker and the issue\'s comments cannot be read, nothing is posted and no judge dispatched until a later once reads them', async (t) => {
+test('given one agent judge rules coverage insufficient in Review, another owes its marker and the issue\'s comments cannot be read, nothing is posted, and a later once that reads them says the return and dispatches the judge', async (t) => {
   for (const [when, before] of [['at the first return', 0], ['with the return on the pull request alone', 1], ['with the return in both places', 2]]) {
     await t.test(when, async (t) => {
       const world = panelWorld(t, ORDERS[0]);
@@ -574,6 +577,52 @@ test('given one agent judge rules coverage insufficient in Review, another owes 
       assert.deepEqual(copies(world, 'reviewer', head), [1, 1]);
       assert.equal(said(world).issue.length, 1);
       assert.deepEqual(judged(world), ['architect']);
+    });
+  }
+});
+
+// proves R-LOOP-45
+test('given the pull request\'s head moves while a pull reads it, to one a judge ruled coverage insufficient at, that pull may dispatch the judge still owed, and the next once says the return once in each place', async (t) => {
+  for (const when of ['no return said yet', 'the return on the pull request alone', 'a return said at the earlier head']) {
+    await t.test(when, async (t) => {
+      const world = panelWorld(t, ORDERS[0]);
+      const { head } = world;
+      if (when !== 'no return said yet') {
+        const earlier = when === 'the return on the pull request alone' ? head : HEAD;
+        reseed(world, { head: earlier, comments: [uncovered('reviewer', earlier)], refused: earlier === head });
+        await world.start();
+        assert.deepEqual(copies(world, 'reviewer', earlier), [earlier === head ? 0 : 1, 1]);
+      } else reseed(world, { comments: [] });
+      const { issued, comments } = holding(world);
+      reseed(world, { head: HEAD, issued, comments: when === 'the return on the pull request alone' ? comments : [...comments, uncovered('reviewer', head)] });
+      // The head moves once the forge has listed the card's pull requests, before the pull's next read.
+      const answer = world.store.answer.bind(world.store);
+      let moved = false;
+      world.store.answer = async (args, context) => {
+        const reply = await answer(args, context);
+        if (!moved && args.join(' ').includes('pullRequests(headRefName:')) {
+          moved = true;
+          const state = world.state();
+          assert.equal(state.repository.pullRequests[0].sha, HEAD, 'the pull lists the earlier head');
+          state.repository.pullRequests[0].sha = head;
+          writeFileSync(world.statePath, JSON.stringify(state));
+        }
+        return reply;
+      };
+
+      await world.start();
+      assert.ok(moved, 'the head moved during the first pull');
+      // That pull may dispatch the owed judge, or not: the row sets no order.
+      assert.ok(judged(world).length <= 1, judged(world).join(', '));
+
+      await world.start();
+      assert.deepEqual(copies(world, 'reviewer', head), [1, 1]);
+
+      const settled = said(world).issue;
+      for (let run = 0; run < 2; run += 1) await world.start();
+      assert.deepEqual(judged(world), ['architect']);
+      assert.deepEqual(said(world).issue, settled, 'and says it no more');
+      assert.deepEqual(copies(world, 'reviewer', head), [1, 1]);
     });
   }
 });
