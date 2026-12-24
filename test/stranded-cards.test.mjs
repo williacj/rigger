@@ -391,6 +391,35 @@ test('a clock-held run whose first poll finds no card to pull says what the boar
   }
 });
 
+// proves R-SCHED-151
+test('a clock-held run whose first poll finds no card to pull and cannot record its drain says that failure and then what the board holds', async (t) => {
+  const world = heldWorld(t, [EPIC]);
+  const events = join(world.consumer, '.rigger', 'events.jsonl');
+  const forge = world.store.answer;
+  let held;
+  world.store.answer = async (args, context) => {
+    if (held === undefined && pullsOf(world) > 0) {
+      held = readFileSync(events);
+      // A directory where the record belongs refuses every append, whoever runs the test.
+      rmSync(events);
+      mkdirSync(events);
+    }
+    return forge(args, context);
+  };
+
+  world.start(optionalRun);
+  await optionalUntil(() => world.settled() || world.written.length > 0);
+
+  assert.notEqual(held, undefined, 'the first poll had begun when the record refused');
+  const lines = world.written[0].split('\n');
+  assert.equal(lines.length, 2, world.written[0]);
+  assert.match(lines[0], /refused to record the drain trigger/);
+  assert.equal(lines[1], `${FIRST_POLL} work: 1 card is not Rigger's work`);
+  rmdirSync(events);
+  writeFileSync(events, held);
+  assert.equal((await world.stop()).code, 1);
+});
+
 /** What a clock-held run printed of a clock's firing during its first poll: its config's trigger, the lines written, and the status they give. */
 const FIRED = [
   { before: 'nothing', printed: [], code: 0 },
