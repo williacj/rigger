@@ -1851,7 +1851,7 @@ function settingWritten(request, before) {
     assert.ok(policy, `the premise: the removal names a policy gate held before the run: ${write}`);
     return `deployment-branch policy for the ${policy.type} ${policy.name}: removal`;
   }
-  if (write === 'POST environments/gate/variables' || write === 'PATCH environments/gate/variables/GATE_APP_ID') return 'variable GATE_APP_ID';
+  if (write === 'POST environments/gate/variables' || write === 'PATCH environments/gate/variables/GATE_APP_ID') return `variable GATE_APP_ID holding ${JSON.parse(request.input).value}`;
   if (write === 'secret set GATE_APP_PRIVATE_KEY') return 'secret GATE_APP_PRIVATE_KEY';
   if (write === 'POST rulesets') return 'ruleset: creation';
   if (write === 'POST actions/policies') return 'event policy: creation';
@@ -1860,30 +1860,34 @@ function settingWritten(request, before) {
 }
 
 /**
- * The setting write `what`, a line of the run's output less its answer, names, in the form
- * `settingWritten` gives, or undefined where it names none. It reads the setting from the line's
- * opening words and the operation from the line: a deployment-branch policy's is a removal where the
- * line says it removes or deletes one, and an addition otherwise; a ruleset's or an event policy's is a change
- * where the line names it by its id, and a creation otherwise. A policy's branch or tag is the one the
- * line names, and the branch it admits where it names none.
+ * The setting write `what`, a line of the run's output less its indent and its answer, names, in the
+ * form `settingWritten` gives, or undefined where it is not one of these shapes, whole. Each shape is
+ * one the verb prints, its setting named in full, environment included, and its operation read from
+ * the words that state it: a removal's "the removal of", an addition's "admitting", a change's id.
+ * The description after the environment's name, and a removal's word before `gate`, may read
+ * otherwise; any other line, a policy line naming no operation among them, is undefined.
  */
 function settingNamed(what) {
-  if (/^the (removal of the )?deployment-branch policy\b/.test(what)) {
-    const named = /\bfor the (branch|tag) (\S+)/.exec(what);
-    const admitted = /\badmitting (\S+)/.exec(what);
-    const [type, name] = named ? [named[1], named[2]] : admitted ? ['branch', admitted[1]] : [];
-    if (name === undefined) return undefined;
-    const operation = /\b(remov|delet)\w*/.test(what) ? 'removal' : 'addition';
-    return `deployment-branch policy for the ${type} ${name}: ${operation}`;
+  const forms = [
+    [/^the environment gate(?:, [^:]+)?$/, () => 'environment gate'],
+    [/^the deployment-branch policy admitting (\S+) in gate$/, ([name]) => `deployment-branch policy for the branch ${name}: addition`],
+    [/^the removal of the deployment-branch policy for the (branch|tag) (\S+) (?:from|in) gate$/, ([type, name]) => `deployment-branch policy for the ${type} ${name}: removal`],
+    [/^the variable GATE_APP_ID in gate, holding (\d+)$/, ([value]) => `variable GATE_APP_ID holding ${value}`],
+    [/^the secret GATE_APP_PRIVATE_KEY in gate$/, () => 'secret GATE_APP_PRIVATE_KEY'],
+    [new RegExp(`^the ruleset "${RULESET_NAME}" requiring rigger/gate on the default branch$`), () => 'ruleset: creation'],
+    [/^the ruleset "[^"]*" \((\d+)\), active and requiring rigger\/gate pinned to \d+$/, ([id]) => `ruleset ${id}: change`],
+    [new RegExp(`^the Actions event policy "${POLICY_NAME}"$`), () => 'event policy: creation'],
+    [/^the Actions event policy "[^"]*" \((\d+)\)$/, ([id]) => `event policy ${id}: change`],
+  ];
+  for (const [form, named] of forms) {
+    const match = form.exec(what);
+    if (match) return named(match.slice(1));
   }
-  if (/^the environment gate\b/.test(what)) return 'environment gate';
-  if (/^the variable GATE_APP_ID\b/.test(what)) return 'variable GATE_APP_ID';
-  if (/^the secret GATE_APP_PRIVATE_KEY\b/.test(what)) return 'secret GATE_APP_PRIVATE_KEY';
-  const [, kind, id] = /^the (ruleset|Actions event policy) "[^"]*"(?: \((\d+)\))?/.exec(what) ?? [];
-  if (kind === undefined) return undefined;
-  const setting = kind === 'ruleset' ? 'ruleset' : 'event policy';
-  return id === undefined ? `${setting}: creation` : `${setting} ${id}: change`;
+  return undefined;
 }
+
+/** The shape of the line listing the request to create the App, less its indent: the request, then the answer it observed. */
+const CREATE_REQUEST = /^the request to create the gate App: (.+)$/;
 
 /**
  * The lines, less their indent, that an unsure stop's report holds beside its list and that name no
@@ -2017,13 +2021,18 @@ const FACT = {
     assert.ok(c.report.split('\n').some((line) => line.includes(unsent) && /not holding/.test(line) && line.includes(first) && /refused/.test(line) && !/: refused, 403/.test(line)), `the credential it did not send is not named, with why\n${c.report}`);
   },
   'stops unsure, naming the unconfirmed request': (c) => assert.match(c.report, /^rigger setup-gate: stopped unsure: the request to create the gate App/),
-  'stops unsure, naming the refused read': (c) => assert.match(c.report, /^rigger setup-gate: stopped unsure: [^\n]*readEnvironmentVariable[^\n]*HTTP 503/),
+  // The refused read named whole: the read of GATE_APP_ID in gate, in the configured repository, and the forge's 503.
+  'stops unsure, naming the refused read': (c) => assert.ok(c.report.split('\n')[0] === `rigger setup-gate: stopped unsure: the forge refused a read after GitHub created the App: readEnvironmentVariable on board 3 failed: reading environment gate's variable GATE_APP_ID in ${REPO}, gh: Service Unavailable (HTTP 503)`, c.report),
   'says it cannot tell what state the repository and the App are in': (c) => assert.match(c.report, /cannot tell what state the repository and (any|the) App[^\n]* are in/),
   'lists the request to create the App with the answer it observed': (c) => {
-    const listed = c.report.split('\n').filter((line) => /^\s+the request to create the gate App: /.test(line));
+    // Every line after the headline that names the request, whatever its indent or shape, counts.
+    const listed = c.report.split('\n').slice(1).filter((line) => /request to create the gate App/.test(line));
     assert.equal(c.seen.converted.length, 1, 'the premise: the run sent one request to create the App');
     assert.equal(listed.length, c.seen.converted.length, `each request to create the App it sent, listed once\n${c.report}`);
-    for (const line of listed) assert.match(line, c.observedAs ?? /: confirmed$/);
+    for (const line of listed) {
+      const [, answer = ''] = CREATE_REQUEST.exec(line.replace(/^ +/, '')) ?? [];
+      assert.match(answer, c.observedAs ?? /^confirmed$/, `the request listed as the verb lists it, with the answer it observed\n${c.report}`);
+    }
   },
   // R-GATE-84's list, matched one to one with the stand-in's record: each setting write the forge was sent, by its setting and operation, with the answer the stand-in gave it.
   'lists each write it sent with the answer the forge gave': (c) => {
@@ -2032,10 +2041,12 @@ const FACT = {
     const sent = answered.map((each) => `${settingWritten(each, c.before)}: ${answerGiven(each)}`);
     // Every line of the report after its first, at any indent: one this oracle knows names no write, the request to create the App, or a setting write; any other stays in as itself and fails the match.
     const listed = c.report.split('\n').slice(1).flatMap((line) => {
-      const shown = answerShown(line);
-      const what = line.slice(0, shown?.at ?? line.length).trim();
-      if (shown === undefined && NAMES_NO_WRITE.some((form) => form.test(what))) return [];
-      if (what === 'the request to create the gate App' && shown !== undefined) return [];
+      const body = line.replace(/^ +/, '');
+      const shown = answerShown(body);
+      const what = body.slice(0, shown?.at ?? body.length);
+      if (shown === undefined && NAMES_NO_WRITE.some((form) => form.test(body))) return [];
+      // The request to create the App, whose count and answer "lists the request to create the App with the answer it observed" checks.
+      if (CREATE_REQUEST.test(body)) return [];
       return [`${settingNamed(what) ?? `a line naming no setting write this oracle reads: ${line.trim()}`}: ${shown?.answer ?? 'no answer shown'}`];
     });
     assert.deepEqual([...listed].sort(), [...sent].sort(), `the lines naming setting writes, against the writes the stand-in received\n${c.report}`);
