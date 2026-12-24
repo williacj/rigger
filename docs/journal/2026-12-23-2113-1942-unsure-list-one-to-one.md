@@ -1,0 +1,149 @@
+ABOUTME: Records how the tests of setup-gate's unsure stop in a creating run now match its list of setting writes one to one with the writes sent, for #1942.
+
+# A pattern per kind cannot see an operation or an extra line
+
+The list oracle `WRITTEN` held one pattern per spelling of a request, and its checker counted, for
+each pattern, the lines it matched against the requests sent of that spelling. An addition of the
+deployment-branch policy and its removal both match `deployment-branch policy … main`, and a
+removal's request (`DELETE …/deployment-branch-policies/<id>`) had no pattern, so a list line
+naming a removal was never counted. Both final judges on #1929 found it: a removal reported in
+place of the addition sent passed, and so did an unsent removal added to the list.
+
+The checker now builds two lists and compares them as multisets:
+
+- from the stand-in, each setting write it received, read from the request's method, path and JSON
+  body, with the answer the stand-in gave it, sorted as `R-GATE-106` sorts answers (exit 0
+  confirms; a 4xx refuses; any other status confirms nothing; a call L0's timeout ended has no
+  answer). A removal names the policy `gate` held under the id in its path before the run;
+- from the run's report, every line after the first that shows an answer, names a setting write by
+  its opening words, or sits in the list, besides the request to create the App, read into the same
+  `setting: operation: answer` form.
+
+A line of the report that names no setting write the oracle reads stays in the list as itself, so
+it fails the match rather than being skipped. The stand-in's `answered` record now also keeps
+whether L0's timeout ended a call and what it printed on stderr, which the answer is read from.
+
+## Fact table
+
+Every cell is a creating run (no App id) on the default stand-in, the default branch `main`.
+
+| Item | Cell | Test (title opening) | What the stand-in is made to do | Writes sent, with answers |
+| --- | --- | --- | --- | --- |
+| 1, 4 | addition alone | first table: a creating run the forge refuses a read after GitHub's answer… / an addition alone | `gate` absent; the second read of `GATE_APP_ID` answered 503 | environment: confirmed; addition for main: confirmed |
+| 1, 4 | addition and removal | … / an addition and a removal | `gate` holding a policy for the branch release (id 7); same refusal | addition for main: confirmed; removal of branch release: confirmed |
+| 1, 4 | tag named as the default branch | … / the removal of a tag's policy named as the default branch | `gate` holding a policy for the tag main (id 8); same refusal | addition for the branch main: confirmed; removal of the tag main: confirmed |
+| 2, 5 | status that confirms nothing | R-GATE-106: a creating run whose setting write after GitHub's answer stays unconfirmed… / a 502 | release policy held; its removal answered 502 | addition: confirmed; removal of release: status 502 |
+| 2, 5 | no answer | … / no answer | as above; the removal's call ended by L0's timeout | addition: confirmed; removal of release: no answer |
+| 3, 4, 5 | refused, then unconfirmed | order rule 2: a creating run meeting a refused write and then a later write left unconfirmed… | tag main held; the addition answered 403; `POST …/variables` ended by L0's timeout | addition: refused 403; removal of the tag main: confirmed; variable: no answer |
+| 6 | request to create the App unconfirmed | first table: the run's request to create the App unconfirmed… (existing, rows unchanged) | GitHub answers 502, or nothing | no setting write; the list names none |
+
+Item 5's four answers: confirmed (every cell), refused (item 3), a status that confirms nothing
+(item 2, 502), no answer (item 2 and item 3).
+
+Item 7's facts, in each row `UNSURE_AFTER_ANSWER` (item 1) and `UNSURE_AT_WRITE` (items 2 and 3)
+list: the stop names the refused read, or the unconfirmed write as the stand-in's record names it;
+it says it cannot tell what state the repository and the App are in; it lists the request to create
+the App once, with its answer; no request follows the refused read or the unconfirmed write in the
+stand-in's log; it exits non-zero. Each test also checks its premise: the run created one App and
+sent exactly the writes in the table.
+
+Item 8: each of the three tests declares `// proves R-GATE-84, R-GATE-91`; `npm run matrix`
+regenerated `docs/derived/test-matrix.md`.
+
+Item 9: the existing lines changed are `WRITTEN` and its checker, a premise line in "lists the
+request to create the App with the answer it observed" (inserted), the `refused` argument the
+order-rule-2 refused-write subtest passed the old checker (now unused), and the stand-in's
+`answered` record, a helper every test in the file loads (`D33` rule 3; it gains two fields and
+loses none).
+
+## Receipts
+
+Each receipt below is `npm run mutation:receipt` output, with `--source src/cli/setup-gate.mjs
+--count 1 --test test/setup-gate.test.mjs --timeout 900`. Every one found its anchor once, ran the
+file to a verdict three times (unmutated, mutant, restored) with the same test count, and restored
+the source byte-exact (its preimage hash equals its after-run hash).
+
+The three probes, each one change to the product's output:
+
+- **opposite**: in the unsure stop's list of a creating run, the addition of the policy for main is
+  named as its removal. Anchor ``...[...requested, ...sent].map(({ what, reply }) => `  ${what}: ${observed(reply)}`)``;
+  the replacement maps `what` through
+  `made ? what.replace(/^the deployment-branch policy admitting (\S+) in gate$/, 'the removal of the deployment-branch policy for the branch $1 from gate') : what`.
+  The mutant's list for a creating run reads `the removal of the deployment-branch policy for the
+  branch main from gate: confirmed` where the addition was sent; runs given an App id are untouched.
+- **extraRemoval**: the refused-read report gains `  the removal of the deployment-branch policy
+  for the branch release from gate: confirmed`, a removal never sent. Anchor
+  `'the writes it sent, with the answer it observed:', ...[...requested, ...sent]`; the replacement
+  spreads that line in after the header where `stop.message` matches `/refused a read/`.
+- **unconfirmedRemoval**: the same line added to the report of a request to create the App left
+  unconfirmed. Anchor ``'the requests it sent, with the answer it observed:', `  ${request}: ${observed(answer)}`,``;
+  the replacement appends the line.
+
+| Probe | At | Status | Tests (each run) | Named failures in the mutant |
+| --- | --- | --- | --- | --- |
+| opposite | `67b5f87d` (base) | survived | 359 | none |
+| extraRemoval | `67b5f87d` (base) | survived | 359 | none |
+| unconfirmedRemoval | `67b5f87d` (base) | survived | 359 | none |
+| opposite | `b8b5af26` | killed | 367 | the three refused-read cells; the 502 and no-answer cells; the order-rule-2 refused-then-unconfirmed test; C6b's refused read with gate absent and order rule 2's refused write then refused read |
+| extraRemoval | `b8b5af26` | killed | 367 | the three refused-read cells; C6b's refused read (both subtests); order rule 2's one credential alone, and refused write then refused read |
+| unconfirmedRemoval | `b8b5af26` | killed | 367 | C6b's request to create the App unconfirmed, a 502 and no answer |
+
+Every named failure is the assertion "lists each write it sent with the answer the forge gave: the
+lines naming setting writes, against the writes the stand-in received". The base receipts ran from a
+detached scratch worktree at `67b5f87d`, so their test file is the base's.
+
+Two receipts show the added tests read the list's setting and operation, not its wording, each run
+with `--test-name-pattern "lists each setting write it sent once"` (the three added tests, 8 tests
+with subtests):
+
+| Probe | Change | At | Status | Fact changed that no requirement fixes |
+| --- | --- | --- | --- | --- |
+| envWording | the environment's line reads `the environment gate, which admins may not bypass, admitting the branches it names` | `b8b5af26` | survived | the wording after the environment's name |
+| removalWording | a removal's line ends `in gate`, not `from gate` | `b8b5af26` | survived | the preposition before the environment |
+
+## Test fault class
+
+The class: an oracle of setup-gate's unsure-stop list that accepts an absent, opposite or unsent
+setting write.
+
+Searches, each at `b8b5af26` unless it says otherwise:
+
+1. `git grep -nE "WRITTEN(\[| =)" -- test/` returns nothing; at `67b5f87d` it returned the
+   `WRITTEN` table (1812) and its checker's three uses (1948, 1950, 1956) in
+   `test/setup-gate.test.mjs`. The table is gone.
+2. `git grep -n "'lists each write it sent with the answer the forge gave'" -- test/` returns the
+   checker (2015) and four rows: `UNSURE_AFTER_ANSWER` (2127), `UNSURE_AT_WRITE` (2133), the
+   request to create the App unconfirmed (2171) and order rule 2's refused write then refused read
+   (2180). Every one reads the one-to-one checker.
+3. `git grep -nE "assert\.(match|ok)\(text[^;]*(confirmed|refused, [0-9]|which confirms nothing|no answer before)" -- test/setup-gate.test.mjs`
+   returns 11 lines, in five tests:
+
+   ```text
+   543, 544    a run given an App id whose read after its first write is refused stops unsure…
+   563, 565, 566    a write that stays unconfirmed, with a status that confirms nothing and with no answer… (App id)
+   1278, 1279  Table X: a write whose command never started is unconfirmed with no answer… (App id)
+   1404, 1406  order rule 2: a run that stops unsure after a refused write… (App id)
+   1538, 1539  a run that keeps an App, the forge refusing its later read of GATE_APP_ID… (keeps an App)
+   ```
+
+   Each asserts a line is present, so each rejects an absent write, and each names the addition
+   by its whole text, so each rejects it named as a removal. None checks the list holds nothing
+   else, so each accepts an unsent write. None is a creating run: they are runs given an App id or
+   keeping an App, which the card's "Claims" leaves to C3's and C6a's tests and "Lands in" leaves
+   outside "the tests of a creating run that stops unsure". So they are not this card's
+   instances, and this change leaves them as they are. They are named on #1942 for a card of
+   their own.
+4. `git grep -ln "stopped unsure" -- test/` returns only `test/setup-gate.test.mjs`: no other
+   test file reads the unsure list.
+
+## What the added tests catch
+
+| Test title opening | Defect it catches |
+| --- | --- |
+| first table: a creating run the forge refuses a read after GitHub's answer names the App lists each setting write… | In a creating run's refused-read stop, a setting write sent and not listed, listed twice, listed with the wrong answer, named with the opposite operation (killed by opposite), or a write listed that was never sent (killed by extraRemoval), for an addition alone, an addition and a removal, and a tag's policy named main |
+| R-GATE-106: a creating run whose setting write after GitHub's answer stays unconfirmed… | The same list faults where a setting write stays unconfirmed, and an unconfirmed answer shown as anything but the status that confirms nothing, or no answer; the stop not naming the write left unconfirmed, or a request after it |
+| order rule 2: a creating run meeting a refused write and then a later write left unconfirmed… | The same list faults where a refused write precedes the unconfirmed one: the refused write's answer lost, or the stop naming the refused write rather than the unconfirmed one |
+
+`npm run proof:diff -- test/setup-gate.test.mjs` passes them at the base too, as it must: the card
+changes no product code, so the evidence that they discriminate is the receipts above, not a red
+base.
