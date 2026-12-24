@@ -28,6 +28,7 @@ test/check-host-declarations-host.test.mjs
 test/claude-folder-live.test.mjs
 test/codex-judge-shell.test.mjs
 test/command-gate-hook.test.mjs
+test/config-pin-readers.test.mjs
 test/coordinator-launchers.test.mjs
 test/coordinator-suite-slot.test.mjs
 test/coordinator-sweep.test.mjs

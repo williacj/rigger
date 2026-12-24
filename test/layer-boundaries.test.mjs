@@ -698,6 +698,15 @@ test('importing node:module fails, because its loaders reach require by routes t
   }
 });
 
+test('src/config/pin.mjs alone may import isBuiltin and registerHooks from node:module, by name, and no other name or form of it', () => {
+  const guard = "import { isBuiltin, registerHooks } from 'node:module';\nexport const guarded = [isBuiltin, registerHooks];";
+  assert.deepEqual(messages({ 'src/config/pin.mjs': guard }), []);
+  assertBreaks({ 'src/workflow/load.mjs': guard }, 'src/workflow/load.mjs', 'the dynamic-import rule');
+  for (const source of ["import { createRequire } from 'node:module';", "import { isBuiltin, Module } from 'node:module';", "import * as loaders from 'node:module';", "import loaders from 'node:module';", "export { isBuiltin } from 'node:module';", "export * from 'node:module';"]) {
+    assertBreaks({ 'src/config/pin.mjs': source }, 'src/config/pin.mjs', 'the dynamic-import rule');
+  }
+});
+
 test('process.mainModule fails, because it holds a CommonJS module whose require a run-time key could reach', () => {
   for (const source of ['export const main = process.mainModule;', "export const main = process['mainModule'];", 'const { mainModule } = process;\nexport const load = (key) => mainModule[key];']) {
     assertBreaks({ 'src/workflow/load.mjs': source }, 'src/workflow/load.mjs', 'the dynamic-import rule');
