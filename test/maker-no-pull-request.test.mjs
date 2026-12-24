@@ -505,13 +505,16 @@ function loopEscalation(maker, ran) {
   return `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\n${workLines(maker, ran).join('\n')}\n`;
 }
 
-/** A statement that something could not be read, in any of the ways English commonly says it. */
-const NOT_READ = /\bRigger (?:could not|couldn't|cannot|can't|(?:was|is) unable to|failed to) read\b/i;
+/** The ways of saying something cannot be done that `NOT_READ` takes in either voice. */
+const CANNOT = "(?:could not|couldn't|cannot|can't)";
+
+/** A statement that Rigger could not read something, in the active voice or the passive. */
+const NOT_READ = new RegExp(`\\bRigger (?:${CANNOT}|(?:was|is) unable to|failed to) read\\b|\\b${CANNOT} be read by Rigger\\b`, 'i');
 
 /**
  * What `reason` says of each of `notes`: the sentences from the one naming its node id up to the one
- * naming the next note's, each run of whitespace made one space however they are wrapped, with the
- * note's id, author and time taken out, so an author's login is never read as the explanation.
+ * naming the next note's, with the note's id, author and time taken out, so an author's login is
+ * never read as the explanation.
  */
 function explanations(reason, notes) {
   const sentences = reason.split(/(?<=[.!?])\s+/);
@@ -520,8 +523,16 @@ function explanations(reason, notes) {
     const start = naming(id);
     const next = notes.map((other) => naming(other.id)).filter((at) => at > start);
     return sentences.slice(start, next.length === 0 ? sentences.length : Math.min(...next)).join(' ')
-      .replace(/\s+/g, ' ').replaceAll(id, '').replaceAll(author.login, '').replaceAll(createdAt, '');
+      .replaceAll(id, '').replaceAll(author.login, '').replaceAll(createdAt, '');
   });
+}
+
+/** Asserts `explanation`, what Rigger says of comment `id` however it is wrapped, is that it could not read it as the maker's escalation note. */
+function assertSaysUnread(explanation, id = 'the comment') {
+  const said = explanation.replace(/\s+/g, ' ');
+  assert.match(said, NOT_READ, `what Rigger says of ${id} is that it could not read it: ${said}`);
+  assert.match(said, /\bescalation note\b/i, `what Rigger says of ${id} names an escalation note: ${said}`);
+  assert.match(said, /\bmaker\b/i, `what Rigger says of ${id} gives the note to the maker: ${said}`);
 }
 
 /** Asserts `text` holds each of `notes`' references, its node id, author and time, in their order. */
@@ -565,12 +576,7 @@ async function noteCases(t, maker) {
     assert.equal(read.category, 'ambiguous');
     assert.doesNotMatch(read.reason, /^(?:Pull request|Head|Line of work|Workspace):/m);
     namesNotes(read.reason, named, 'the reason read back');
-    for (const [n, said] of explanations(read.reason, named).entries()) {
-      const { id } = named[n];
-      assert.match(said, NOT_READ, `what Rigger says of ${id} is that it could not read it: ${said}`);
-      assert.match(said, /\bescalation\s+note\b/i, `what Rigger says of ${id} names an escalation note: ${said}`);
-      assert.match(said, /\bmaker\b/i, `what Rigger says of ${id} gives the note to the maker: ${said}`);
-    }
+    for (const [n, said] of explanations(read.reason, named).entries()) assertSaysUnread(said, named[n].id);
   });
 }
 
@@ -583,6 +589,37 @@ test('a fresh maker that delivers nothing escalates with its own note where Rigg
 test('a continuing maker that answers nothing escalates with its own note where Rigger reads one, and otherwise with each note of its dispatch Rigger could not read named', async (t) => {
   await noteCases(t, 'continuing');
 });
+
+/** Rigger's message of a comment it could not read, the comment's id, author and time taken out as `explanations` takes them out. */
+const UNREAD_MESSAGE = "Rigger could not read comment , by  at , as the maker's escalation note.";
+
+/** Card #1842's explanations that say Rigger could not read the comment as the maker's escalation note. */
+const ACCEPTED = [
+  ["W1: Rigger's message", UNREAD_MESSAGE],
+  ['W2: a line break in place of each space', UNREAD_MESSAGE.replaceAll(' ', '\n')],
+  ['W3: the passive', "The comment, by  at , could not be read by Rigger as the maker's escalation note."],
+  ['W4: was unable to', "Rigger was unable to read the comment as the maker's escalation note."],
+  ['W5: is unable to', "Rigger is unable to read it as the maker's escalation note."],
+  ['W6: the maker named after the note', 'Rigger failed to read the comment as an escalation note from the maker.'],
+  ["W7: couldn't", "Rigger couldn't read it as the maker's escalation note."],
+];
+
+/** Card #1842's explanations that do not say it. */
+const REJECTED = [
+  ['R1: a different reader', UNREAD_MESSAGE.replace('Rigger', 'the maker')],
+  ['R2: a wrong note role', UNREAD_MESSAGE.replace("the maker's", "the reviewer's")],
+  ['R3: no escalation note', UNREAD_MESSAGE.replace('escalation note', 'comment')],
+  ['R4: the explanation dropped', 'Rigger could not read comment , by  at .'],
+  ['R5: no failure', "Rigger read the comment as the maker's escalation note."],
+];
+
+for (const [name, explanation] of ACCEPTED) {
+  test(`the unread-note check accepts ${name}`, () => assertSaysUnread(explanation));
+}
+
+for (const [name, explanation] of REJECTED) {
+  test(`the unread-note check rejects ${name}`, () => assert.throws(() => assertSaysUnread(explanation), assert.AssertionError));
+}
 
 // proves R-LOOP-21, R-LOOP-32
 test('where the read of the card\'s issue comments fails after a maker exits 0, Rigger posts no escalation, and the failure names the read', async (t) => {
