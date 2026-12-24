@@ -569,4 +569,3 @@ every selected test passes
 +        record('merge.end', { ...target, ...ended, lane: 1 });
 every selected test passes
 ````
-

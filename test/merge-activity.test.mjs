@@ -298,13 +298,62 @@ test('the merge activity asks for a merge again after a refusal for the gate\'s 
     }
     const env = new MockActivityEnvironment({ startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW });
 
-    assert.deepEqual(await driven(clock, env.run(here.acts.merge, TARGET)), { outcome: end.outcome }, row);
+    assert.equal((await driven(clock, env.run(here.acts.merge, TARGET))).outcome, end.outcome, row);
 
     assert.equal(here.calls.filter(mergeCall).length, calls, row);
     assert.equal(clock.now() - NOW, took, `${row}: the time it waited`);
     const ends = here.events().filter(({ event }) => event === 'merge.end');
     assert.deepEqual(ends.map(({ outcome, action, context }) => JSON.parse(JSON.stringify({ outcome, action, context }))), [end], row);
   }
+});
+
+/**
+ * Card 12's merge, its first `refusals` merge calls refused for the gate's check and the next, where
+ * `then` is given, with the reply `then`, run to its end, and then its settle, in the one run. `later`
+ * changes what the forge holds between the two. Answers what the settle answered and the world.
+ */
+async function settledAfter({ refusals, then, later }) {
+  let asked = 0;
+  const { clock, here } = caseWorld({
+    mergeableFrom: 0, commenters: 0, permission: 0, head: 0,
+    atHead: () => { asked += 1; if (asked > refusals) here.alter((repository) => { repository.mergeReplies = { 21: then }; }); },
+  });
+  here.alter((repository) => { repository.mergeReplies = { 21: GATE_FAILING }; });
+  const merging = new MockActivityEnvironment({ activityId: 'merge', startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW });
+  // The workflow carries the merge's answer to its settle through the Service, as JSON.
+  const result = JSON.parse(JSON.stringify(await driven(clock, merging.run(here.acts.merge, TARGET))));
+  assert.equal(result.outcome, 'refused');
+  here.alter(later);
+  const settling = new MockActivityEnvironment({ activityId: 'settle', startToCloseTimeoutMs: LIMITS.settleMerge.startToCloseTimeout, currentAttemptScheduledTimestampMs: clock.now() });
+  return { settled: await driven(clock, settling.run(here.acts.settleMerge, { ...TARGET, ...result })), here };
+}
+
+// proves R-SCHED-171
+test('the settle of a merge that ended on its sixteenth refusal for the gate\'s check writes no column, whatever the forge shows of the pull request by then', async () => {
+  for (const { row, later } of [
+    { row: 'conflicting', later: (repository) => { repository.mergeable[21] = 'CONFLICTING'; } },
+    { row: 'unknown mergeability', later: (repository) => { repository.mergeable[21] = 'UNKNOWN'; } },
+    { row: 'mergeable still', later: () => {} },
+    { row: 'a read that fails, finding no pull request', later: (repository) => { repository.pullRequests = []; } },
+    { row: 'merged by a person', later: (repository) => { repository.pullRequests[0].merged = true; } },
+  ]) {
+    const { settled, here } = await settledAfter({ refusals: 16, then: GATE_FAILING, later });
+    assert.equal(here.calls.filter(mergeCall).length, 16, row);
+    assert.deepEqual(here.moves(), [], row);
+    assert.deepEqual(settled, { outcome: 'kept' }, row);
+  }
+});
+
+// proves R-SCHED-171, R-CONFLICT-1
+test('the settle of a merge refused for the gate\'s check and then for a conflict moves its card to Coding', async () => {
+  // GitHub's message, as `test/forge-contract.test.mjs` records it for a conflict.
+  const { settled, here } = await settledAfter({
+    refusals: 1, then: { status: '405', message: 'Pull Request has merge conflicts' },
+    later: (repository) => { repository.mergeable[21] = 'CONFLICTING'; },
+  });
+  assert.equal(here.calls.filter(mergeCall).length, 2);
+  assert.deepEqual(here.moves(), ['Coding']);
+  assert.deepEqual(settled, { outcome: 'moved', to: 'coding' });
 });
 
 test('the `rigger-merge` worker polls its own task queue, runs one activity at a time, sends each heartbeat to the Service within a second of the last, and runs no workflow, under the identity of the bundle it is handed', async () => {

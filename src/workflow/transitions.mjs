@@ -346,7 +346,9 @@ export function columnChanges({
     /**
      * L3's lane hands over `answer`, what L2's `merge` answered for `card` on `next`, once it has
      * recorded the merge's end. A merge the forge made, or had made already, moves the card to Done
-     * from its column, as `moved` moves it. A refused merge has L2 read the pull request's
+     * from its column, as `moved` moves it. One refused for unknown mergeability, or for the gate's
+     * own check (`R-SCHED-171`), leaves the card where it is, with no read of the pull request, for a
+     * later invocation to read. Any other refused merge has L2 read the pull request's
      * mergeability, and only that read decides a conflict, never the refusal's reason (the
      * architect's r3 ruling 5): read as conflicting, the card moves to coding, its transition's cause
      * naming the conflict, where its maker continues on the pull request (`R-CONFLICT-1`). Any other
@@ -355,7 +357,7 @@ export function columnChanges({
      */
     mergeEnded: async (card, next, answer) => {
       if (['merged', 'already merged'].includes(answer.outcome)) return moved(card, { to: 'done' });
-      if (answer.outcome !== 'refused' || answer.unknownMergeability) return undefined;
+      if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;
       let mergeable;
       try {
         mergeable = await cardReads(card.number).readMergeable(next.pull);

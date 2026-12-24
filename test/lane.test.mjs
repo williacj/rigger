@@ -424,6 +424,46 @@ test('the sixteenth refusal of one merge for the gate\'s check ends it refused, 
 });
 
 // proves R-SCHED-171
+test('the sixteenth refusal of one merge for the gate\'s check writes no column, whatever the forge shows of the pull request after it', async () => {
+  for (const { row, change } of [
+    { row: 'conflicting', change: ({ repository }) => repository.update(1521, { mergeable: 'conflicting' }) },
+    { row: 'unknown mergeability', change: ({ repository }) => repository.update(1521, { mergeable: 'unknown' }) },
+    { row: 'mergeable still', change: () => {} },
+    { row: 'a read that fails', change: ({ repository }) => { repository.operations.readMergeable = async () => { throw new Error('the forge did not answer'); }; } },
+    { row: 'merged by a person', change: ({ repository }) => repository.update(1521, { merged: true }) },
+  ]) {
+    const fake = boardOf([cardIn(152, COLUMNS.review)]);
+    const moves = [];
+    const items = { ...fake.operations, moveItem: (id, column) => { moves.push(column); return fake.operations.moveItem(id, column); } };
+    const { built } = behindGate(152, { refusals: 15, fake, items });
+    built.repository.answerMerge(() => { change(built); return gateRefusal(); });
+
+    const [pulled] = await Promise.allSettled([built.loop.pull()]);
+
+    assert.equal(built.repository.merges().length, 16, row);
+    assert.deepEqual({ outcome: endsOf(built)[0].outcome, context: endsOf(built)[0].context }, { outcome: 'refused', context: 'rigger/gate' }, row);
+    assert.deepEqual(moves, [], row);
+    assert.equal((await columnsOf(fake))[152], COLUMNS.review, row);
+    assert.equal(pulled.status, 'fulfilled', row);
+  }
+});
+
+// proves R-SCHED-171, R-CONFLICT-1
+test('a merge refused for the gate\'s check and then for a conflict moves its card to Coding, as one first refused for a conflict does', async () => {
+  const { built } = behindGate(153);
+  built.repository.answerMerge(() => {
+    built.repository.update(1531, { mergeable: 'conflicting' });
+    return { outcome: 'refused', reason: 'conflict' };
+  });
+
+  await built.loop.pull();
+
+  assert.equal(built.repository.merges().length, 2);
+  assert.deepEqual({ outcome: endsOf(built)[0].outcome, reason: endsOf(built)[0].reason }, { outcome: 'refused', reason: 'conflict' });
+  assert.equal((await columnsOf(built.fake))[153], COLUMNS.coding);
+});
+
+// proves R-SCHED-171
 test('the fifteenth refusal of one merge for the gate\'s check is followed by another merge call, which merges it', async () => {
   const { built } = behindGate(144, { refusals: 15 });
 
@@ -465,6 +505,54 @@ test('the 60 seconds of unknown mergeability start again at the first unknown an
   assert.equal(built.repository.merges().length, 1);
   assert.equal(endsOf(built)[0].outcome, 'not merged');
   assert.match(endsOf(built)[0].reason, /unknown/);
+});
+
+// proves R-SCHED-171
+test('each merge of one run has its own count of refusals for the gate\'s check', async () => {
+  const clock = manualClock(START, { onPause: (delay) => clock.advance(clock.now() + delay) });
+  const built = merging([154, 155], { clock });
+  // Card 154's merge takes all sixteen refusals, and card 155's fifteen before the forge makes it.
+  for (let call = 0; call < 31; call += 1) built.repository.answerMerge(() => gateRefusal());
+
+  await built.loop.pull();
+
+  assert.deepEqual([1541, 1551].map((pull) => built.repository.merges().filter(({ number }) => number === pull).length), [16, 16]);
+  assert.deepEqual(endsOf(built).map(({ card, outcome }) => ({ card, outcome })), [{ card: 154, outcome: 'refused' }, { card: 155, outcome: 'merged' }]);
+});
+
+// proves R-SCHED-171
+test('an unknown mergeability among the refusals for the gate\'s check leaves their count as it was', async () => {
+  const { built, waits } = behindGate(156, { refusals: 15 });
+  built.repository.answerMerge(() => ({ outcome: 'refused', reason: 'unknown' }));
+  // Refused more often than the bound allows, so a lane that counts afresh still ends.
+  for (let call = 0; call < 5; call += 1) built.repository.answerMerge(() => gateRefusal());
+
+  await built.loop.pull();
+
+  assert.deepEqual(waits, [...Array.from({ length: 15 }, () => 30_000), 5_000]);
+  assert.equal(built.repository.merges().length, 17, 'sixteen refused for the gate and one for unknown mergeability');
+  assert.equal(endsOf(built)[0].outcome, 'refused');
+});
+
+// proves R-SCHED-171
+test('the 60 seconds of unknown mergeability run from the first unknown answer, and not from the merge\'s start before it', async () => {
+  const { built, clock } = behindGate(157, { refusals: 0 });
+  const read = built.repository.operations.readMergeable;
+  const answered = [];
+  let reads = 0;
+  built.repository.operations.readMergeable = async (pull) => {
+    reads += 1;
+    if (reads === 1) return read(pull);
+    // The lane's first read takes 50 seconds to answer.
+    if (reads === 2) await clock.advance(START + 50_000);
+    answered.push((clock.now() - START) / 1_000);
+    return 'unknown';
+  };
+
+  await built.loop.pull();
+
+  assert.deepEqual(answered, [50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110]);
+  assert.equal(endsOf(built)[0].outcome, 'not merged');
 });
 
 // proves R-SCHED-171
