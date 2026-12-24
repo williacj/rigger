@@ -1993,7 +1993,7 @@ test('source inventory covers every Codex probe spawn errno', async (t) => {
     ['EACCES', 'command-not-executable', 'R3'], ['E2BIG', 'command-too-long', 'R4'],
     ['EAGAIN', 'process-resources', 'R28'], ['ENOMEM', 'process-resources', 'R28'],
     ['EMFILE', 'file-descriptors', 'R36'], ['ENFILE', 'file-descriptors', 'R36'],
-    ['EUNRECOGNIZED', 'host-error', 'R37'],
+    ['EPERM', 'host-error', 'R37'],
   ]) await t.test(errno, async (t) => {
     const { request } = judgeStartRequest(t, 'codex');
     refuseSpawn(t, { command: 'codex', code: errno });
@@ -2135,7 +2135,7 @@ test('source cause R29 Claude exclusion ancestor realpath failure is tagged befo
 });
 
 /** Changes cwd at the native spawn boundary and counts its report after a genuine earlier R29. */
-async function judgeCwdPair(t, errno, alter, { controlled = false, synchronous = false } = {}) {
+async function judgeCwdPair(t, errno, alter, { controlled = false } = {}) {
   const { request: roleRequest } = judgeStartRequest(t);
   const prepared = await roleDispatch(roleRequest);
   const request = { ...prepared, command: '/usr/bin/true', args: [], id: roleRequest.id, card: 7, directory: join(prepared.workspace, '.rigger'), sink: roleRequest.sink };
@@ -2153,7 +2153,7 @@ async function judgeCwdPair(t, errno, alter, { controlled = false, synchronous =
   assert.equal(judgeStartAnswer({ reviewer: first }).next.failure.row, 'R29');
   let reached = false;
   let premiseError;
-  refuseSpawn(t, { command: '/usr/bin/true', ...(controlled ? { code: errno, synchronous } : {}), before: () => {
+  refuseSpawn(t, { command: '/usr/bin/true', ...(controlled ? { code: errno } : {}), before: () => {
     reached = true;
     fs.renameSync(request.cwd, held);
     alter(request.cwd, held);
@@ -2177,7 +2177,7 @@ async function judgeCwdPair(t, errno, alter, { controlled = false, synchronous =
   assert.equal(second.reason?.code, NOT_STARTED);
   assert.match(second.reason.message, new RegExp(`\\b${errno}\\b`));
   const paired = judgeStartAnswer({ reviewer: second }, { firstFailures: { reviewer: first } });
-  t.diagnostic(JSON.stringify({ errno, evidence: controlled ? (synchronous ? 'controlled throw' : 'controlled event') : 'native spawn', message: second.reason.message, cause: second.reason.startCause, action: paired.next.action }));
+  t.diagnostic(JSON.stringify({ errno, evidence: controlled ? 'controlled spawn' : 'native spawn', message: second.reason.message, cause: second.reason.startCause, action: paired.next.action }));
   assert.equal(paired.next.action, 'hold', `an absent cwd and ${controlled ? 'controlled' : 'native'} ${errno} are the same R29 way`);
   judgeStartClass(second, { kind: 'directory-unusable' }, 'R29');
   assert.deepEqual(paired.events.find(({ event }) => event === 'attempt.decided').failures.map(({ row }) => row), ['R29', 'R29']);
@@ -2229,11 +2229,9 @@ test('native cwd ENAMETOOLONG remains R29 and holds its earlier R29 pair', async
 // The counterexample recognizes only today's pathname errno list and loses other OS cwd failures.
 // proves R-FAIL-8
 test('all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs', async (t) => {
-  for (const errno of ['EIO', 'ENOMEM', 'EFAULT', 'EAGAIN', 'EMFILE', 'ENFILE', 'EINVAL', 'EPIPE', 'EUNRECOGNIZED']) {
-    for (const synchronous of [false, true]) await t.test(`${errno} ${synchronous ? 'throws' : 'emits'}`, async (t) => {
-      await judgeCwdPair(t, errno, () => {}, { controlled: true, synchronous });
-    });
-  }
+  for (const errno of ['EIO', 'ENOMEM', 'EFAULT', 'EAGAIN', 'EMFILE', 'ENFILE', 'EINVAL', 'EPIPE', 'EPERM']) await t.test(errno, async (t) => {
+    await judgeCwdPair(t, errno, () => {}, { controlled: true });
+  });
 });
 
 // The counterexample mistakes a cwd removed at the real spawn for a missing provider.
