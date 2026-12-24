@@ -122,16 +122,16 @@ failed spawn.
   asserts what it did: cause `host-error`, row `R37`, and the hold on a second dispatch. It
   declares `R-FAIL-8` still.
 
-## Guarded mutations, under `npm test`
+## Guarded mutations
 
-Each run was
-`npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs` at `d7e52373`. For
-each mutation of `src/substrate/process.mjs`, a driver checked that the anchor occurred once, read
-the replacement back, ran, restored the original bytes, checked `git status` of the file clean,
-and ran the same command again. It required a named failing test, equal test counts in both runs
-and a green reverted run. Every guard held.
+Run at `902ee687`, base `8a07dcfe`. It differs from `d7e52373` under `test/` by one space in the
+`EPERM` test.
 
-Every reverted run ended: exit 0; `tests 250`, `pass 250`, `fail 0`, `cancelled 0`.
+For each mutation of `src/substrate/process.mjs`, a driver checked that the anchor occurred once,
+read the replacement back, ran `npm test` over the two caller files, restored the original bytes,
+checked `git status` of the file clean and ran the same command again. `npm run mutation:receipt`
+then ran the same mutation against one test pattern. The output of all three is under
+"Mutation output".
 
 | Code | Mutated line | Mutated run (exit 1, `tests 250`) | A failing test passing the code | Its assertion |
 |---|---|---|---|---|
@@ -149,42 +149,2833 @@ Every reverted run ended: exit 0; `tests 250`, `pass 250`, `fail 0`, `cancelled 
 | `EINVAL` | the same, `'EINVAL'` | `pass 248`, `fail 2` | `EINVAL`, in the cwd recheck test | the same for `EINVAL`: `'stop' !== 'hold'` |
 | `EPIPE` | the same, `'EPIPE'` | `pass 248`, `fail 2` | `EPIPE`, in the cwd recheck test | the same for `EPIPE`: `'stop' !== 'hold'` |
 
-`npm run mutation:receipt` at `d7e52373`, base `8a07dcfe`, ran each of the thirteen mutations
-again against one test pattern and reported `killed` for each, with the anchor found once, equal
-test counts across its three runs and the source restored.
-
 ## The added test
 
 The retitled `EPERM` test counts as one a change adds.
 
 - **Defect it catches:** L0 giving a cause to an errno it does not list, as the `EPERM` mutation
-  above does.
-- **`proof:diff`** (`test/judge-start-source.test.mjs`, base `8a07dcfe`, head `d7e52373`): both
-  runs exit 0 with 46 tests, and the test passes in each. No source changes on this card.
-- **`mutation:receipt`, `survived`:** replacement `the process adapter never started` for
-  `the process adapter did not start`. The test reads `reason.message` and requires only that it
-  holds no editorial id. No requirement or title fixes that wording.
+  does.
+- **`proof:diff`:** the test passes at the base and at the head. No source changes on this card.
+- **`mutation:receipt`, `survived`:** the test reads `reason.message` and requires only that it
+  holds no editorial id. No requirement or title fixes the wording the replacement changes.
+
+Their output is under "Added-test output".
 
 ## `npm test` at the code head
 
-At `d7e52373`, exit 0:
+At `902ee687`, exit 0:
 
 ```
-ℹ tests 8098
+ℹ tests 8097
 ℹ suites 0
-ℹ pass 8096
+ℹ pass 8095
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 2
-ℹ duration_ms 234873.391333
+ℹ duration_ms 233108.10975
 ```
 
-The workspace then held one untracked scratch file, `compare-1877.test.mjs`, emptied to its header
-line, which `node --test` counts as one passing test. A tree without it runs 8097.
-
 The baseline before the change, at `8a07dcfe`, exited 0 with `tests 8106`, `pass 8104`, `fail 0`,
-`todo 2`. Nine of the difference are the cwd test's second run of each errno. An earlier baseline
-attempt on the same tree failed on 60-second test bounds in `test/once.test.mjs` while the host's
-load average was about 30, and another was stopped at a 30-minute limit. `test/once.test.mjs`
-passed alone, and the full run passed once the load fell.
+`todo 2`. The difference is the cwd test's second run of each errno. An earlier baseline attempt on
+the same tree failed on 60-second test bounds in `test/once.test.mjs` while the host's load average
+was about 30, and another was stopped at a 30-minute limit. `test/once.test.mjs` passed alone, and
+the full run passed once the load fell.
+
+## What the quoted output leaves out
+
+- From an `npm test` run: the per-test lines, stack frames, and the failing blocks of tests other
+  than the one named for the code.
+- From a receipt: `readBack`, the whole mutated source file, whose change `diff` shows; each run's
+  `stdout`, `stderr` and `events`; and each test's fields other than outcome and name. `capture`
+  keeps the length and hash of each stream.
+- From `proof:diff`: each run's streams, events and test records. Its `tests` list is one line each.
+- The checkout's path is written `<checkout>` and the temporary root `<tmp>`.
+
+## Mutation output
+
+### `ENOENT`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..60f5f46a 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2342,7 +2342,7 @@ function spawned(command, spawning, cwd, host = realHost) {
+ /** The host's spawn errors that name a cause, with whether the cause concerns the executable. */
+ const SPAWN_CAUSES = {
+   ERR_INVALID_ARG_VALUE: ['command-character'],
+-  ENOENT: ['command-missing', true],
++  ENOENT: ['host-error'],
+   ENFILE: ['file-descriptors', false],
+   EMFILE: ['file-descriptors', false],
+   ENOMEM: ['process-resources', false],
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 244
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33607.231542
+
+test at test/judge-start-source.test.mjs:65:1
+✖ a missing CLI with an existing working directory is tagged in L0, carried by L1 with the provider, and classed R2 (3.889458ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   kind: 'host-error'
+  -   kind: 'command-missing',
+  -   provider: 'claude'
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { kind: 'host-error' },
+    expected: { kind: 'command-missing', provider: 'claude' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ source cause R2 a missing Codex probe CLI is reported by L1 with the configured provider
+✖ source cause R2 the role provider survives L1 invocation handoff when the adapter command has another name
+✖ original
+✖ changed
+✖ a missing CLI with an existing working directory is tagged in L0, carried by L1 with the provider, and classed R2
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33704.168459
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "ENOENT: ['command-missing', true]," --count 1 --replacement "ENOENT: ['host-error']," --test test/judge-start-source.test.mjs --test-name-pattern "a missing CLI with an existing working directory" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "ENOENT: ['command-missing', true],",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..60f5f46a 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2342,7 +2342,7 @@ function spawned(command, spawning, cwd, host = realHost) {\n /** The host's spawn errors that name a cause, with whether the cause concerns the executable. */\n const SPAWN_CAUSES = {\n   ERR_INVALID_ARG_VALUE: ['command-character'],\n-  ENOENT: ['command-missing', true],\n+  ENOENT: ['host-error'],\n   ENFILE: ['file-descriptors', false],\n   EMFILE: ['file-descriptors', false],\n   ENOMEM: ['process-resources', false],\n",
+ "failures": [
+  {
+   "name": "a missing CLI with an existing working directory is tagged in L0, carried by L1 with the provider, and classed R2",
+   "kind": "assertion",
+   "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   kind: 'host-error'\n-   kind: 'command-missing',\n-   provider: 'claude'\n  }\n",
+   "actual": "{ kind: 'host-error' }",
+   "expected": "{ kind: 'command-missing', provider: 'claude' }"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=a missing CLI with an existing working directory test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 87788,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass a missing CLI with an existing working directory is tagged in L0, carried by L1 with the provider, and classed R2"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4987,
+    "sha256": "b1152cc7206f5b1cdb403cef7346b9a169a12578de01b7759906c105be7f4361",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=a missing CLI with an existing working directory test/judge-start-source.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 87872,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "fail a missing CLI with an existing working directory is tagged in L0, carried by L1 with the provider, and classed R2"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 7847,
+    "sha256": "10a816f5a62d6123e8cf298dcd689f19b0d675b4e08b9bf5efd4bec30d9db55b",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=a missing CLI with an existing working directory test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 87943,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass a missing CLI with an existing working directory is tagged in L0, carried by L1 with the provider, and classed R2"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4986,
+    "sha256": "72cfd90fb96a03b99b198ab5b466e5e607ba67cbe7a87d9eb525a1c801f648a7",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `EACCES`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..99072bcd 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2348,7 +2348,7 @@ const SPAWN_CAUSES = {
+   ENOMEM: ['process-resources', false],
+   EAGAIN: ['process-resources', false],
+   E2BIG: ['command-too-long', false],
+-  EACCES: ['command-not-executable', true],
++  EACCES: ['host-error'],
+ };
+ 
+ /** A failed spawn: recheck cwd for every errno, since OS and filesystem errors are not a closed list. */
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 243
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33572.457375
+
+test at test/judge-start-source.test.mjs:88:1
+✖ EACCES from the spawn is tagged at L0, reported by L1, classed R3, and holds a matching second dispatch (2.165958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   kind: 'host-error'
+  -   kind: 'command-not-executable',
+  -   provider: 'claude'
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { kind: 'host-error' },
+    expected: { kind: 'command-not-executable', provider: 'claude' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ EACCES
+✖ a real provider file without execute permission remains R3 while its working directory is searchable
+✖ original
+✖ changed
+✖ EACCES from the spawn is tagged at L0, reported by L1, classed R3, and holds a matching second dispatch
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33814.306875
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "EACCES: ['command-not-executable', true]," --count 1 --replacement "EACCES: ['host-error']," --test test/judge-start-source.test.mjs --test-name-pattern "EACCES from the spawn" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "EACCES: ['command-not-executable', true],",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..99072bcd 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2348,7 +2348,7 @@ const SPAWN_CAUSES = {\n   ENOMEM: ['process-resources', false],\n   EAGAIN: ['process-resources', false],\n   E2BIG: ['command-too-long', false],\n-  EACCES: ['command-not-executable', true],\n+  EACCES: ['host-error'],\n };\n \n /** A failed spawn: recheck cwd for every errno, since OS and filesystem errors are not a closed list. */\n",
+ "failures": [
+  {
+   "name": "EACCES from the spawn is tagged at L0, reported by L1, classed R3, and holds a matching second dispatch",
+   "kind": "assertion",
+   "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   kind: 'host-error'\n-   kind: 'command-not-executable',\n-   provider: 'claude'\n  }\n",
+   "actual": "{ kind: 'host-error' }",
+   "expected": "{ kind: 'command-not-executable', provider: 'claude' }"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EACCES from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 22155,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EACCES from the spawn is tagged at L0, reported by L1, classed R3, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4937,
+    "sha256": "8a4b90e229b5a5f075ede3490bc410040c34c32f6edc25b61e4265d04676c377",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EACCES from the spawn test/judge-start-source.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 22238,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "fail EACCES from the spawn is tagged at L0, reported by L1, classed R3, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 8465,
+    "sha256": "7c2e891a54a28e3eef5a4eb6a55603839f9b2cb85862a9189892a8bde6deef1f",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EACCES from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 22309,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EACCES from the spawn is tagged at L0, reported by L1, classed R3, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4938,
+    "sha256": "84b17b440beed2994636d47ad9fb56eff029ffd2a5b697a637509c2f348ab9c9",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `E2BIG`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..e52a63bf 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2347,7 +2347,7 @@ const SPAWN_CAUSES = {
+   EMFILE: ['file-descriptors', false],
+   ENOMEM: ['process-resources', false],
+   EAGAIN: ['process-resources', false],
+-  E2BIG: ['command-too-long', false],
++  E2BIG: ['host-error'],
+   EACCES: ['command-not-executable', true],
+ };
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 247
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33582.346083
+
+test at test/judge-start-source.test.mjs:94:1
+✖ E2BIG from the spawn is tagged at L0, reported by L1, classed R4, and holds a matching second dispatch (1.781333ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   kind: 'host-error'
+  -   kind: 'command-too-long'
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { kind: 'host-error' },
+    expected: { kind: 'command-too-long' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ E2BIG
+✖ E2BIG from the spawn is tagged at L0, reported by L1, classed R4, and holds a matching second dispatch
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33617.64775
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "E2BIG: ['command-too-long', false]," --count 1 --replacement "E2BIG: ['host-error']," --test test/judge-start-source.test.mjs --test-name-pattern "E2BIG from the spawn" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "E2BIG: ['command-too-long', false],",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..e52a63bf 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2347,7 +2347,7 @@ const SPAWN_CAUSES = {\n   EMFILE: ['file-descriptors', false],\n   ENOMEM: ['process-resources', false],\n   EAGAIN: ['process-resources', false],\n-  E2BIG: ['command-too-long', false],\n+  E2BIG: ['host-error'],\n   EACCES: ['command-not-executable', true],\n };\n \n",
+ "failures": [
+  {
+   "name": "E2BIG from the spawn is tagged at L0, reported by L1, classed R4, and holds a matching second dispatch",
+   "kind": "assertion",
+   "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   kind: 'host-error'\n-   kind: 'command-too-long'\n  }\n",
+   "actual": "{ kind: 'host-error' }",
+   "expected": "{ kind: 'command-too-long' }"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=E2BIG from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 55880,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass E2BIG from the spawn is tagged at L0, reported by L1, classed R4, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4935,
+    "sha256": "9d2ded50a1c6ea06a3d06f77dd7243a165ab26b7a1c165d99b86049b8f516450",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=E2BIG from the spawn test/judge-start-source.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 55963,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "fail E2BIG from the spawn is tagged at L0, reported by L1, classed R4, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 8148,
+    "sha256": "6e6a96a3d7b2f39224b782193ca7110722dfaf850b979ddf9c36e51acbe2039f",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=E2BIG from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 56034,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass E2BIG from the spawn is tagged at L0, reported by L1, classed R4, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4933,
+    "sha256": "805888dd5eb84a439b4a1539c0e6858e9e41b003344575f64f5da611893d9a9f",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `EAGAIN`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..39724bbd 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2346,7 +2346,7 @@ const SPAWN_CAUSES = {
+   ENFILE: ['file-descriptors', false],
+   EMFILE: ['file-descriptors', false],
+   ENOMEM: ['process-resources', false],
+-  EAGAIN: ['process-resources', false],
++  EAGAIN: ['host-error'],
+   E2BIG: ['command-too-long', false],
+   EACCES: ['command-not-executable', true],
+ };
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 247
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33655.925291
+
+test at test/judge-start-source.test.mjs:100:1
+✖ EAGAIN from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch (2.077917ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   kind: 'host-error'
+  -   kind: 'process-resources'
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { kind: 'host-error' },
+    expected: { kind: 'process-resources' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ EAGAIN
+✖ EAGAIN from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33727.285166
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "EAGAIN: ['process-resources', false]," --count 1 --replacement "EAGAIN: ['host-error']," --test test/judge-start-source.test.mjs --test-name-pattern "EAGAIN from the spawn" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "EAGAIN: ['process-resources', false],",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..39724bbd 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2346,7 +2346,7 @@ const SPAWN_CAUSES = {\n   ENFILE: ['file-descriptors', false],\n   EMFILE: ['file-descriptors', false],\n   ENOMEM: ['process-resources', false],\n-  EAGAIN: ['process-resources', false],\n+  EAGAIN: ['host-error'],\n   E2BIG: ['command-too-long', false],\n   EACCES: ['command-not-executable', true],\n };\n",
+ "failures": [
+  {
+   "name": "EAGAIN from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch",
+   "kind": "assertion",
+   "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   kind: 'host-error'\n-   kind: 'process-resources'\n  }\n",
+   "actual": "{ kind: 'host-error' }",
+   "expected": "{ kind: 'process-resources' }"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EAGAIN from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 89574,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EAGAIN from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4946,
+    "sha256": "8eab6354947b8b6c63640bdf9cf3a2355e2b7fe21eaa5f47d91eb99fb0c189d0",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EAGAIN from the spawn test/judge-start-source.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 89658,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "fail EAGAIN from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 8182,
+    "sha256": "ccc4d29e720a2652c8ea32f1c2ceb4cd46bf6e3f364ce787a429b54a77a59cef",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EAGAIN from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 89729,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EAGAIN from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4950,
+    "sha256": "559099ff9c649e51ed0ba263cd0cc5ed9336b27263525b7ad64228e7e085706e",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `ENOMEM`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..313cf731 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2345,7 +2345,7 @@ const SPAWN_CAUSES = {
+   ENOENT: ['command-missing', true],
+   ENFILE: ['file-descriptors', false],
+   EMFILE: ['file-descriptors', false],
+-  ENOMEM: ['process-resources', false],
++  ENOMEM: ['host-error'],
+   EAGAIN: ['process-resources', false],
+   E2BIG: ['command-too-long', false],
+   EACCES: ['command-not-executable', true],
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 247
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33606.79075
+
+test at test/judge-start-source.test.mjs:106:1
+✖ ENOMEM from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch (2.285958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   kind: 'host-error'
+  -   kind: 'process-resources'
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { kind: 'host-error' },
+    expected: { kind: 'process-resources' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ ENOMEM
+✖ ENOMEM from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33437.4505
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "ENOMEM: ['process-resources', false]," --count 1 --replacement "ENOMEM: ['host-error']," --test test/judge-start-source.test.mjs --test-name-pattern "ENOMEM from the spawn" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "ENOMEM: ['process-resources', false],",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..313cf731 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2345,7 +2345,7 @@ const SPAWN_CAUSES = {\n   ENOENT: ['command-missing', true],\n   ENFILE: ['file-descriptors', false],\n   EMFILE: ['file-descriptors', false],\n-  ENOMEM: ['process-resources', false],\n+  ENOMEM: ['host-error'],\n   EAGAIN: ['process-resources', false],\n   E2BIG: ['command-too-long', false],\n   EACCES: ['command-not-executable', true],\n",
+ "failures": [
+  {
+   "name": "ENOMEM from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch",
+   "kind": "assertion",
+   "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   kind: 'host-error'\n-   kind: 'process-resources'\n  }\n",
+   "actual": "{ kind: 'host-error' }",
+   "expected": "{ kind: 'process-resources' }"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=ENOMEM from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 23941,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass ENOMEM from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4944,
+    "sha256": "9f41f112817a516e193919fd9a1b856a97d2c091117a61c746decc2c69c6cf06",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=ENOMEM from the spawn test/judge-start-source.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 24025,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "fail ENOMEM from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 8186,
+    "sha256": "42d0a1eb1eb5397ebe2382ead3ccc3e78f9d950499f7f8d90e679d486757817a",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=ENOMEM from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 24098,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass ENOMEM from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4950,
+    "sha256": "89bebebf1f06c5c9390e10683f6b8c98cf3a23a4e4b97314d7c1bede7ad3f425",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `EMFILE`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..3d34e18b 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2344,7 +2344,7 @@ const SPAWN_CAUSES = {
+   ERR_INVALID_ARG_VALUE: ['command-character'],
+   ENOENT: ['command-missing', true],
+   ENFILE: ['file-descriptors', false],
+-  EMFILE: ['file-descriptors', false],
++  EMFILE: ['host-error'],
+   ENOMEM: ['process-resources', false],
+   EAGAIN: ['process-resources', false],
+   E2BIG: ['command-too-long', false],
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 247
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33347.948375
+
+test at test/judge-start-source.test.mjs:112:1
+✖ EMFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch (2.017917ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   kind: 'host-error'
+  -   kind: 'file-descriptors'
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { kind: 'host-error' },
+    expected: { kind: 'file-descriptors' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ EMFILE
+✖ EMFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33325.595875
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "EMFILE: ['file-descriptors', false]," --count 1 --replacement "EMFILE: ['host-error']," --test test/judge-start-source.test.mjs --test-name-pattern "EMFILE from the spawn" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "EMFILE: ['file-descriptors', false],",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..3d34e18b 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2344,7 +2344,7 @@ const SPAWN_CAUSES = {\n   ERR_INVALID_ARG_VALUE: ['command-character'],\n   ENOENT: ['command-missing', true],\n   ENFILE: ['file-descriptors', false],\n-  EMFILE: ['file-descriptors', false],\n+  EMFILE: ['host-error'],\n   ENOMEM: ['process-resources', false],\n   EAGAIN: ['process-resources', false],\n   E2BIG: ['command-too-long', false],\n",
+ "failures": [
+  {
+   "name": "EMFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch",
+   "kind": "assertion",
+   "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   kind: 'host-error'\n-   kind: 'file-descriptors'\n  }\n",
+   "actual": "{ kind: 'host-error' }",
+   "expected": "{ kind: 'file-descriptors' }"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EMFILE from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 57671,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EMFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4950,
+    "sha256": "955ef6114589c763a8fa5aa6901fc9919f6edf1392fbebcf2f9a62116dde1e16",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EMFILE from the spawn test/judge-start-source.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 57754,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "fail EMFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 8177,
+    "sha256": "ec51028cf3e4ebd6e0c3220a0d3dfd86254a146178431379686408e3a09fc6a4",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EMFILE from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 57824,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EMFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4941,
+    "sha256": "0ebab92535138b57e7d0c3449d7124a3f3d9190fb4d97c548bce4d66326bb577",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `ENFILE`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..c24c9c97 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2343,7 +2343,7 @@ function spawned(command, spawning, cwd, host = realHost) {
+ const SPAWN_CAUSES = {
+   ERR_INVALID_ARG_VALUE: ['command-character'],
+   ENOENT: ['command-missing', true],
+-  ENFILE: ['file-descriptors', false],
++  ENFILE: ['host-error'],
+   EMFILE: ['file-descriptors', false],
+   ENOMEM: ['process-resources', false],
+   EAGAIN: ['process-resources', false],
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 247
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33120.206042
+
+test at test/judge-start-source.test.mjs:118:1
+✖ ENFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch (2.081291ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   kind: 'host-error'
+  -   kind: 'file-descriptors'
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { kind: 'host-error' },
+    expected: { kind: 'file-descriptors' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ ENFILE
+✖ ENFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33306.840917
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "ENFILE: ['file-descriptors', false]," --count 1 --replacement "ENFILE: ['host-error']," --test test/judge-start-source.test.mjs --test-name-pattern "ENFILE from the spawn" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "ENFILE: ['file-descriptors', false],",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..c24c9c97 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2343,7 +2343,7 @@ function spawned(command, spawning, cwd, host = realHost) {\n const SPAWN_CAUSES = {\n   ERR_INVALID_ARG_VALUE: ['command-character'],\n   ENOENT: ['command-missing', true],\n-  ENFILE: ['file-descriptors', false],\n+  ENFILE: ['host-error'],\n   EMFILE: ['file-descriptors', false],\n   ENOMEM: ['process-resources', false],\n   EAGAIN: ['process-resources', false],\n",
+ "failures": [
+  {
+   "name": "ENFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch",
+   "kind": "assertion",
+   "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   kind: 'host-error'\n-   kind: 'file-descriptors'\n  }\n",
+   "actual": "{ kind: 'host-error' }",
+   "expected": "{ kind: 'file-descriptors' }"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=ENFILE from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 91359,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass ENFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4947,
+    "sha256": "02a5bf682ae0eb751dafc7758e8d65b32a9547f8b76f88ce707d282b3ac6e59d",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=ENFILE from the spawn test/judge-start-source.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 91442,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "fail ENFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 8169,
+    "sha256": "06335b34cdea6fcfe66c1643ec9017c253bfa4cbf6379eb5181a2e845bb8b58d",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=ENFILE from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 91514,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass ENFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4948,
+    "sha256": "1b3bf2835ca569555e6eb93d6b6aad6cfa7ffc5b7864549a40f3d73bbe622c47",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `ERR_INVALID_ARG_VALUE`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..a1143935 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2341,7 +2341,7 @@ function spawned(command, spawning, cwd, host = realHost) {
+ 
+ /** The host's spawn errors that name a cause, with whether the cause concerns the executable. */
+ const SPAWN_CAUSES = {
+-  ERR_INVALID_ARG_VALUE: ['command-character'],
++  ERR_INVALID_ARG_VALUE: ['host-error'],
+   ENOENT: ['command-missing', true],
+   ENFILE: ['file-descriptors', false],
+   EMFILE: ['file-descriptors', false],
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 249
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33357.727584
+
+test at test/judge-start-source.test.mjs:130:1
+✖ a synchronous spawn rejection for an unpassable character is tagged at L0 and classed R5 (2.12175ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   kind: 'host-error'
+  -   kind: 'command-character'
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { kind: 'host-error' },
+    expected: { kind: 'command-character' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ a synchronous spawn rejection for an unpassable character is tagged at L0 and classed R5
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33634.559416
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "ERR_INVALID_ARG_VALUE: ['command-character']," --count 1 --replacement "ERR_INVALID_ARG_VALUE: ['host-error']," --test test/judge-start-source.test.mjs --test-name-pattern "a synchronous spawn rejection for an unpassable" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "ERR_INVALID_ARG_VALUE: ['command-character'],",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..a1143935 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2341,7 +2341,7 @@ function spawned(command, spawning, cwd, host = realHost) {\n \n /** The host's spawn errors that name a cause, with whether the cause concerns the executable. */\n const SPAWN_CAUSES = {\n-  ERR_INVALID_ARG_VALUE: ['command-character'],\n+  ERR_INVALID_ARG_VALUE: ['host-error'],\n   ENOENT: ['command-missing', true],\n   ENFILE: ['file-descriptors', false],\n   EMFILE: ['file-descriptors', false],\n",
+ "failures": [
+  {
+   "name": "a synchronous spawn rejection for an unpassable character is tagged at L0 and classed R5",
+   "kind": "assertion",
+   "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   kind: 'host-error'\n-   kind: 'command-character'\n  }\n",
+   "actual": "{ kind: 'host-error' }",
+   "expected": "{ kind: 'command-character' }"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=a synchronous spawn rejection for an unpassable test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 25745,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass a synchronous spawn rejection for an unpassable character is tagged at L0 and classed R5"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4872,
+    "sha256": "252c3dc64587b48774629fbebd4939bbe229a8a064874e3aa95d61144a54b436",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=a synchronous spawn rejection for an unpassable test/judge-start-source.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 25828,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "fail a synchronous spawn rejection for an unpassable character is tagged at L0 and classed R5"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 7514,
+    "sha256": "4b24668d9c94356fbe0733fbc83c8636c3515053f57b3549de8ab74b9390ad4f",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=a synchronous spawn rejection for an unpassable test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 25899,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass a synchronous spawn rejection for an unpassable character is tagged at L0 and classed R5"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4868,
+    "sha256": "b498741099be2a0bc948920951a8fd7719ee2f989607adb20650eaa51779aef6",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `EPERM`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..07aaed6f 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2354,7 +2354,7 @@ const SPAWN_CAUSES = {
+ /** A failed spawn: recheck cwd for every errno, since OS and filesystem errors are not a closed list. */
+ function spawnFailure(command, error, cwd, host = realHost) {
+   const failure = notStarted(command, error.message);
+-  const classified = SPAWN_CAUSES[error.code] ?? ['host-error'];
++  const classified = SPAWN_CAUSES[error.code] ?? ['process-resources'];
+   const [kind, executable] = classified;
+   failure.startCause = unusable(cwd, host) !== undefined
+     ? { kind: 'directory-unusable' } : { kind, ...(executable ? { command } : {}) };
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 247
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33793.214084
+
+test at test/judge-start-source.test.mjs:124:1
+✖ EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch (2.0925ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   kind: 'process-resources'
+  -   kind: 'host-error'
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { kind: 'process-resources' },
+    expected: { kind: 'host-error' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ EPERM
+✖ EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33571.617292
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "?? ['host-error'];" --count 1 --replacement "?? ['process-resources'];" --test test/judge-start-source.test.mjs --test-name-pattern "EPERM from the spawn" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "?? ['host-error'];",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..07aaed6f 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2354,7 +2354,7 @@ const SPAWN_CAUSES = {\n /** A failed spawn: recheck cwd for every errno, since OS and filesystem errors are not a closed list. */\n function spawnFailure(command, error, cwd, host = realHost) {\n   const failure = notStarted(command, error.message);\n-  const classified = SPAWN_CAUSES[error.code] ?? ['host-error'];\n+  const classified = SPAWN_CAUSES[error.code] ?? ['process-resources'];\n   const [kind, executable] = classified;\n   failure.startCause = unusable(cwd, host) !== undefined\n     ? { kind: 'directory-unusable' } : { kind, ...(executable ? { command } : {}) };\n",
+ "failures": [
+  {
+   "name": "EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch",
+   "kind": "assertion",
+   "message": "Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   kind: 'process-resources'\n-   kind: 'host-error'\n  }\n",
+   "actual": "{ kind: 'process-resources' }",
+   "expected": "{ kind: 'host-error' }"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EPERM from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 59467,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4945,
+    "sha256": "f0eb11c743a68c9c4e7ca47f6530830f9b5bad8fdd9cefa6c76cb1db0346b842",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EPERM from the spawn test/judge-start-source.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 59548,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "fail EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 8175,
+    "sha256": "eede713fde0443d618c80061ebec19edd9b3b23bb85cad70dd1020328bf1aa19",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EPERM from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 59620,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4937,
+    "sha256": "9acb5b39c674a8282d542683d4dce0274a34e8dce6419a85ca316ed0e0808b03",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `EIO`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..8203f4ee 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2356,7 +2356,7 @@ function spawnFailure(command, error, cwd, host = realHost) {
+   const failure = notStarted(command, error.message);
+   const classified = SPAWN_CAUSES[error.code] ?? ['host-error'];
+   const [kind, executable] = classified;
+-  failure.startCause = unusable(cwd, host) !== undefined
++  failure.startCause = error.code !== 'EIO' && unusable(cwd, host) !== undefined
+     ? { kind: 'directory-unusable' } : { kind, ...(executable ? { command } : {}) };
+   return failure;
+ }
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 248
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33649.355583
+
+test at test/environment-retry.test.mjs:2232:118
+✖ EIO (86.465208ms)
+  AssertionError [ERR_ASSERTION]: an absent cwd and controlled EIO are the same R29 way
+  
+  'stop' !== 'hold'
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'stop',
+    expected: 'hold',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ EIO
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33689.10325
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "failure.startCause = unusable(cwd, host) !== undefined" --count 1 --replacement "failure.startCause = error.code !== 'EIO' && unusable(cwd, host) !== undefined" --test test/environment-retry.test.mjs --test-name-pattern "all spawn errors recheck an actually missing cwd" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "failure.startCause = unusable(cwd, host) !== undefined",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..8203f4ee 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2356,7 +2356,7 @@ function spawnFailure(command, error, cwd, host = realHost) {\n   const failure = notStarted(command, error.message);\n   const classified = SPAWN_CAUSES[error.code] ?? ['host-error'];\n   const [kind, executable] = classified;\n-  failure.startCause = unusable(cwd, host) !== undefined\n+  failure.startCause = error.code !== 'EIO' && unusable(cwd, host) !== undefined\n     ? { kind: 'directory-unusable' } : { kind, ...(executable ? { command } : {}) };\n   return failure;\n }\n",
+ "failures": [
+  {
+   "name": "EIO",
+   "kind": "assertion",
+   "message": "an absent cwd and controlled EIO are the same R29 way\n\n'stop' !== 'hold'\n",
+   "actual": "'stop'",
+   "expected": "'hold'"
+  },
+  {
+   "name": "all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs",
+   "kind": "not an assertion",
+   "message": "'1 subtest failed'"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 93148,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "pass all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 32279,
+    "sha256": "0cb86acdeeb67b5037dfa8849a2fb7b10428324a38d63d2a59e58aee0c654cf3",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 94008,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "fail EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "fail all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 36203,
+    "sha256": "761ac1c16b008bf35c7ca8eb134fbcf449c7b3ed8b1cf293ec659c1731dd7584",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 94852,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "pass all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 32286,
+    "sha256": "4d08be3a75546fb0417216a9c8502d1cabf666ec2e303c077d5a2ce55b7d86ff",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `EFAULT`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..50c63111 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2356,7 +2356,7 @@ function spawnFailure(command, error, cwd, host = realHost) {
+   const failure = notStarted(command, error.message);
+   const classified = SPAWN_CAUSES[error.code] ?? ['host-error'];
+   const [kind, executable] = classified;
+-  failure.startCause = unusable(cwd, host) !== undefined
++  failure.startCause = error.code !== 'EFAULT' && unusable(cwd, host) !== undefined
+     ? { kind: 'directory-unusable' } : { kind, ...(executable ? { command } : {}) };
+   return failure;
+ }
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 248
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33589.1615
+
+test at test/environment-retry.test.mjs:2232:118
+✖ EFAULT (87.588792ms)
+  AssertionError [ERR_ASSERTION]: an absent cwd and controlled EFAULT are the same R29 way
+  
+  'stop' !== 'hold'
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'stop',
+    expected: 'hold',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ EFAULT
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33545.723667
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "failure.startCause = unusable(cwd, host) !== undefined" --count 1 --replacement "failure.startCause = error.code !== 'EFAULT' && unusable(cwd, host) !== undefined" --test test/environment-retry.test.mjs --test-name-pattern "all spawn errors recheck an actually missing cwd" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "failure.startCause = unusable(cwd, host) !== undefined",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..50c63111 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2356,7 +2356,7 @@ function spawnFailure(command, error, cwd, host = realHost) {\n   const failure = notStarted(command, error.message);\n   const classified = SPAWN_CAUSES[error.code] ?? ['host-error'];\n   const [kind, executable] = classified;\n-  failure.startCause = unusable(cwd, host) !== undefined\n+  failure.startCause = error.code !== 'EFAULT' && unusable(cwd, host) !== undefined\n     ? { kind: 'directory-unusable' } : { kind, ...(executable ? { command } : {}) };\n   return failure;\n }\n",
+ "failures": [
+  {
+   "name": "EFAULT",
+   "kind": "assertion",
+   "message": "an absent cwd and controlled EFAULT are the same R29 way\n\n'stop' !== 'hold'\n",
+   "actual": "'stop'",
+   "expected": "'hold'"
+  },
+  {
+   "name": "all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs",
+   "kind": "not an assertion",
+   "message": "'1 subtest failed'"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 29852,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "pass all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 32270,
+    "sha256": "ac98f943c885c685bffa4426fe118d4203224c87af4b6dfb82cbb65c196d4276",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 30718,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "fail EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "fail all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 36227,
+    "sha256": "453bdef126fae17a27c6fd58542998c56f68ff24bf31a27a194f68d9c3214e9c",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 31571,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "pass all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 32288,
+    "sha256": "6a0ff111ce07415c36424ad044cf3d4633b00ee8c42a3bfeddf7e29382b4bbd7",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `EINVAL`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..69dcfbd0 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2356,7 +2356,7 @@ function spawnFailure(command, error, cwd, host = realHost) {
+   const failure = notStarted(command, error.message);
+   const classified = SPAWN_CAUSES[error.code] ?? ['host-error'];
+   const [kind, executable] = classified;
+-  failure.startCause = unusable(cwd, host) !== undefined
++  failure.startCause = error.code !== 'EINVAL' && unusable(cwd, host) !== undefined
+     ? { kind: 'directory-unusable' } : { kind, ...(executable ? { command } : {}) };
+   return failure;
+ }
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 248
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33829.157959
+
+test at test/environment-retry.test.mjs:2232:118
+✖ EINVAL (89.643041ms)
+  AssertionError [ERR_ASSERTION]: an absent cwd and controlled EINVAL are the same R29 way
+  
+  'stop' !== 'hold'
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'stop',
+    expected: 'hold',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ EINVAL
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33656.292375
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "failure.startCause = unusable(cwd, host) !== undefined" --count 1 --replacement "failure.startCause = error.code !== 'EINVAL' && unusable(cwd, host) !== undefined" --test test/environment-retry.test.mjs --test-name-pattern "all spawn errors recheck an actually missing cwd" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "failure.startCause = unusable(cwd, host) !== undefined",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..69dcfbd0 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2356,7 +2356,7 @@ function spawnFailure(command, error, cwd, host = realHost) {\n   const failure = notStarted(command, error.message);\n   const classified = SPAWN_CAUSES[error.code] ?? ['host-error'];\n   const [kind, executable] = classified;\n-  failure.startCause = unusable(cwd, host) !== undefined\n+  failure.startCause = error.code !== 'EINVAL' && unusable(cwd, host) !== undefined\n     ? { kind: 'directory-unusable' } : { kind, ...(executable ? { command } : {}) };\n   return failure;\n }\n",
+ "failures": [
+  {
+   "name": "EINVAL",
+   "kind": "assertion",
+   "message": "an absent cwd and controlled EINVAL are the same R29 way\n\n'stop' !== 'hold'\n",
+   "actual": "'stop'",
+   "expected": "'hold'"
+  },
+  {
+   "name": "all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs",
+   "kind": "not an assertion",
+   "message": "'1 subtest failed'"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 65914,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "pass all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 32274,
+    "sha256": "c9174a8067d15ed0bfa9db23c679008ba5db5762062ad2f98482c3bb355cefc5",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 66779,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "fail EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "fail all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 36226,
+    "sha256": "82e98691d11d4d4dffcbeb6b9fa323ee9d41908ee38c2fcbde1bc6e38e131cc7",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 67630,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "pass all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 32272,
+    "sha256": "57fa5dcc95dd8e915049b3dfd1e2362d8fe4f87158f8ae72e6587df69c578383",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+### `EPIPE`
+
+```diff
+diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs
+index 34bb4631..71b6d31f 100644
+--- a/src/substrate/process.mjs
++++ b/src/substrate/process.mjs
+@@ -2356,7 +2356,7 @@ function spawnFailure(command, error, cwd, host = realHost) {
+   const failure = notStarted(command, error.message);
+   const classified = SPAWN_CAUSES[error.code] ?? ['host-error'];
+   const [kind, executable] = classified;
+-  failure.startCause = unusable(cwd, host) !== undefined
++  failure.startCause = error.code !== 'EPIPE' && unusable(cwd, host) !== undefined
+     ? { kind: 'directory-unusable' } : { kind, ...(executable ? { command } : {}) };
+   return failure;
+ }
+```
+
+Mutated: `npm test -- test/judge-start-source.test.mjs test/environment-retry.test.mjs`, exit 1. The failing test named for this code, and the summary:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 248
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33610.64625
+
+test at test/environment-retry.test.mjs:2232:118
+✖ EPIPE (87.945417ms)
+  AssertionError [ERR_ASSERTION]: an absent cwd and controlled EPIPE are the same R29 way
+  
+  'stop' !== 'hold'
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'stop',
+    expected: 'hold',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+```
+
+The test names in that run's failing-tests section:
+
+```
+✖ EPIPE
+```
+
+Reverted: the same command, exit 0, source sha256 `486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1` as before the mutation and `git status` of it empty:
+
+```
+> @williacj/rigger@0.2.0 test
+> sh test/suite.sh test/judge-start-source.test.mjs test/environment-retry.test.mjs
+ℹ tests 250
+ℹ suites 0
+ℹ pass 250
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33675.514459
+```
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "failure.startCause = unusable(cwd, host) !== undefined" --count 1 --replacement "failure.startCause = error.code !== 'EPIPE' && unusable(cwd, host) !== undefined" --test test/environment-retry.test.mjs --test-name-pattern "all spawn errors recheck an actually missing cwd" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "killed",
+ "anchor": {
+  "text": "failure.startCause = unusable(cwd, host) !== undefined",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..71b6d31f 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2356,7 +2356,7 @@ function spawnFailure(command, error, cwd, host = realHost) {\n   const failure = notStarted(command, error.message);\n   const classified = SPAWN_CAUSES[error.code] ?? ['host-error'];\n   const [kind, executable] = classified;\n-  failure.startCause = unusable(cwd, host) !== undefined\n+  failure.startCause = error.code !== 'EPIPE' && unusable(cwd, host) !== undefined\n     ? { kind: 'directory-unusable' } : { kind, ...(executable ? { command } : {}) };\n   return failure;\n }\n",
+ "failures": [
+  {
+   "name": "EPIPE",
+   "kind": "assertion",
+   "message": "an absent cwd and controlled EPIPE are the same R29 way\n\n'stop' !== 'hold'\n",
+   "actual": "'stop'",
+   "expected": "'hold'"
+  },
+  {
+   "name": "all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs",
+   "kind": "not an assertion",
+   "message": "'1 subtest failed'"
+  }
+ ],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 2587,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "pass all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 32286,
+    "sha256": "d66a9853634d09ca6c9ec989be8aed23d0f9c9bd70126a8f8570fc2ed99a8d2f",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 1,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 3450,
+   "code": 1,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "fail EPIPE",
+   "pass EPERM",
+   "fail all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 36221,
+    "sha256": "fe04eb9863bdf0530c4a2fc3a14bb99b199e8fa8902b83c5bcfe55f7366b93d9",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=all spawn errors recheck an actually missing cwd test/environment-retry.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 10,
+  "native": {
+   "pid": 4298,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EIO",
+   "pass ENOMEM",
+   "pass EFAULT",
+   "pass EAGAIN",
+   "pass EMFILE",
+   "pass ENFILE",
+   "pass EINVAL",
+   "pass EPIPE",
+   "pass EPERM",
+   "pass all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 32280,
+    "sha256": "be80809f2d4d34bc2fef10c195f41b7b74ab1c6ed3e881b4e94298a4ba83ada7",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+## Added-test output
+
+`npm run mutation:receipt -- --source src/substrate/process.mjs --anchor "the process adapter did not start" --count 1 --replacement "the process adapter never started" --test test/judge-start-source.test.mjs --test-name-pattern "EPERM from the spawn" --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "mutation:receipt",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "check4": "Check 4, what the mutation did, is the maker's to state.",
+ "mutated": true,
+ "status": "survived",
+ "anchor": {
+  "text": "the process adapter did not start",
+  "expected": 1,
+  "found": 1
+ },
+ "restoration": {
+  "preimageHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "beforeRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "afterRunHash": "486082671eb9509a3150acddcb9ddcad48213ea40b3fb9a18eb4e79d3e602aa1",
+  "status": ""
+ },
+ "diff": "diff --git a/src/substrate/process.mjs b/src/substrate/process.mjs\nindex 34bb4631..3e914fd6 100644\n--- a/src/substrate/process.mjs\n+++ b/src/substrate/process.mjs\n@@ -2416,7 +2416,7 @@ function shown(value) {\n }\n \n /** The failure for a call whose `command` never started, saying `why`. */\n-const notStarted = (command, why) => Object.assign(new Error(`the process adapter did not start ${command}: ${why}`), { code: NOT_STARTED });\n+const notStarted = (command, why) => Object.assign(new Error(`the process adapter never started ${command}: ${why}`), { code: NOT_STARTED });\n \n /** Attaches the cause a start could not pass, in substrate terms, with only the identity it concerns. */\n export const startFailure = (failure, kind, identity = {}) => Object.assign(failure, { startCause: { kind, ...identity } });\n",
+ "failures": [],
+ "unmutated": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EPERM from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 5287,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4945,
+    "sha256": "2bb0f07083a028d9e7a4159a32ead62da825c7de8d3a4dd46c930e6cd283d75c",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "mutant": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EPERM from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 5372,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4945,
+    "sha256": "7ff5dc79f4162ae06f20cff4bb0fc19b8c8b6351c3acc5eb4752d20cc57db1b3",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ },
+ "restored": {
+  "command": "sh test/suite.sh --import=file://<checkout>/scripts/mutation-receipt.mjs --test-reporter=<checkout>/scripts/mutation-receipt.mjs --test-name-pattern=EPERM from the spawn test/judge-start-source.test.mjs",
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "native": {
+   "pid": 5441,
+   "code": 0,
+   "signal": null
+  },
+  "tests": [
+   "pass EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch"
+  ],
+  "fileVerdicts": 0,
+  "capture": {
+   "stdout": {
+    "bytes": 4944,
+    "sha256": "e9252ed361e3a3b48bcf8746dec646c0e4d2864d6e5a282732c74e2bfb222795",
+    "faithful": true
+   },
+   "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "faithful": true
+   }
+  }
+ }
+}
+```
+
+`npm run proof:diff -- test/judge-start-source.test.mjs --timeout 600`, exit 0:
+
+```json
+{
+ "tool": "proof:diff",
+ "head": "902ee68728790dc5c0a1d79df422f5fb302731e7",
+ "base": "8a07dcfe2778faaa90fd52171e1e3b6d5f279ae2",
+ "dependencyChanges": [],
+ "runs": {
+  "base": {
+   "status": "pass",
+   "exit": 0,
+   "count": 46,
+   "native": {
+    "pid": 5662,
+    "code": 0,
+    "signal": null
+   },
+   "capture": {
+    "stdout": {
+     "bytes": 121385,
+     "sha256": "c2ea64561cabf006ee9167e46a5e5b00128f1bf55f75065bcf52ff77ff508386",
+     "faithful": true
+    },
+    "stderr": {
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "faithful": true
+    }
+   }
+  },
+  "head": {
+   "status": "pass",
+   "exit": 0,
+   "count": 46,
+   "native": {
+    "pid": 5777,
+    "code": 0,
+    "signal": null
+   },
+   "capture": {
+    "stdout": {
+     "bytes": 121363,
+     "sha256": "bdccccd6bce72cdea4ec6aebe6440993cb6b5891c1fcdb1e0f1054aa2053c87f",
+     "faithful": true
+    },
+    "stderr": {
+     "bytes": 0,
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "faithful": true
+    }
+   }
+  }
+ },
+ "tests": [
+  "base pass, head pass, passes at the base: proves nothing new: a missing CLI with an existing working directory is tagged in L0, carried by L1 with the provider, and classed R2",
+  "base pass, head pass, passes at the base: proves nothing new: ENOENT after the working directory was removed is tagged in L0 as an unusable directory and classed R29",
+  "base pass, head pass, passes at the base: proves nothing new: EACCES from the spawn is tagged at L0, reported by L1, classed R3, and holds a matching second dispatch",
+  "base pass, head pass, passes at the base: proves nothing new: E2BIG from the spawn is tagged at L0, reported by L1, classed R4, and holds a matching second dispatch",
+  "base pass, head pass, passes at the base: proves nothing new: EAGAIN from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch",
+  "base pass, head pass, passes at the base: proves nothing new: ENOMEM from the spawn is tagged at L0, reported by L1, classed R28, and holds a matching second dispatch",
+  "base pass, head pass, passes at the base: proves nothing new: EMFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch",
+  "base pass, head pass, passes at the base: proves nothing new: ENFILE from the spawn is tagged at L0, reported by L1, classed R36, and holds a matching second dispatch",
+  "base pass, head pass, passes at the base: proves nothing new: EPERM from the spawn is tagged at L0, reported by L1, classed R37, and holds a matching second dispatch",
+  "base pass, head pass, passes at the base: proves nothing new: a synchronous spawn rejection for an unpassable character is tagged at L0 and classed R5",
+  "base pass, head pass, passes at the base: proves nothing new: a judge directory the census cannot read back is tagged at L0 by its real path and classed R14",
+  "base pass, head pass, passes at the base: proves nothing new: a scratch directory the census cannot read back is tagged at L0 by its real path and classed R15",
+  "base pass, head pass, passes at the base: proves nothing new: a groups record changed and unreadable on the second dispatch read is reported by L1 as a sign",
+  "base pass, head pass, passes at the base: proves nothing new: an unreadable initial groups record is reported by L1 as a sign",
+  "base pass, head pass, passes at the base: proves nothing new: L1 reports no dispatch id as never started with its source cause and L2 classes R22",
+  "base pass, head pass, passes at the base: proves nothing new: L1 reports a card the groups record cannot hold as never started with its source cause and L2 classes R22",
+  "base pass, head pass, passes at the base: proves nothing new: L1 reports a nonpositive timeout as never started with its source cause and L2 classes R23",
+  "base pass, head pass, passes at the base: proves nothing new: L1 reports no event emitter as never started with its source cause and L2 classes R24",
+  "base pass, head pass, passes at the base: proves nothing new: L1 reports a groups record whose directory cannot be made as never started with its source cause and L2 classes R25",
+  "base pass, head pass, passes at the base: proves nothing new: a working directory outside the judge directory is tagged at L1 and classed R30",
+  "base pass, head pass, passes at the base: proves nothing new: another dispatch holding the judge directory is tagged at L1 and classed R31",
+  "base pass, head pass, passes at the base: proves nothing new: source cause R29 l1-scratch names an unusable directory before any spawn",
+  "base pass, head pass, passes at the base: proves nothing new: source cause R29 l1-identity names an unusable directory before any spawn",
+  "base pass, head pass, passes at the base: proves nothing new: source cause R29 l0-cwd names an unusable directory before any spawn",
+  "base pass, head pass, passes at the base: proves nothing new: 1 / JSON",
+  "base pass, head pass, passes at the base: proves nothing new: 1 / list",
+  "base pass, head pass, passes at the base: proves nothing new: 1 / entry",
+  "base pass, head pass, passes at the base: proves nothing new: 2 / JSON",
+  "base pass, head pass, passes at the base: proves nothing new: 2 / list",
+  "base pass, head pass, passes at the base: proves nothing new: 2 / entry",
+  "base pass, head pass, passes at the base: proves nothing new: source inventory covers each invalid groups record at both dispatch reads",
+  "base pass, head pass, passes at the base: proves nothing new: writeFileSync",
+  "base pass, head pass, passes at the base: proves nothing new: renameSync",
+  "base pass, head pass, passes at the base: proves nothing new: source inventory covers each groups record write stage",
+  "base pass, head pass, passes at the base: proves nothing new: directory",
+  "base pass, head pass, passes at the base: proves nothing new: scratch",
+  "base pass, head pass, passes at the base: proves nothing new: source inventory covers unresolved L0 census directory and scratch paths",
+  "base pass, head pass, passes at the base: proves nothing new: cwd",
+  "base pass, head pass, passes at the base: proves nothing new: workspace",
+  "base pass, head pass, passes at the base: proves nothing new: source inventory covers unreadable main and judge directory at the L1 containment check",
+  "base pass, head pass, passes at the base: proves nothing new: original",
+  "base pass, head pass, passes at the base: proves nothing new: changed",
+  "base pass, head pass, passes at the base: proves nothing new: representative-R14 original and changed judge directories retain their real refusal identity",
+  "base pass, head pass, passes at the base: proves nothing new: original",
+  "base pass, head pass, passes at the base: proves nothing new: changed",
+  "base pass, head pass, passes at the base: proves nothing new: representative-R15 original and changed scratch directories retain their real refusal identity"
+ ]
+}
+```
