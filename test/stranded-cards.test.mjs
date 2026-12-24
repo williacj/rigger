@@ -479,8 +479,8 @@ test('N3: every later poll whose read of the board fails, or whose trigger event
     mkdirSync(events);
     for (const poll of [1, 2]) {
       const before = world.written.length;
+      // The clock's wake settles once a poll that claims nothing has: no trigger event marks this one.
       await world.clock.advance(world.clock.now() + 1000);
-      await optionalUntil(() => world.settled() || (world.written.length > before && world.clock.pending() > 0));
       const said = world.written.slice(before).flatMap((text) => text.split('\n'));
       assert.equal(said.length, 1, `poll ${poll}: ${said.join('\n')}`);
       assert.match(said[0], /refused to record the pull trigger/);
@@ -522,25 +522,28 @@ test('N5: the pull fired as a card frees its slot, finding nothing to pull, prin
     assert.deepEqual(await saidAtNextPoll(world), []);
     await world.stop();
   });
+  const plan = { 10: { engineer: { pr: true }, reviewer: { findings: true } } };
+  /** What the run says of card #10, once its maker and its judge have ended. */
+  const worked = (world) => [
+    `rigger run: claimed #10 from board 3; its maker exited 0 and pull request #11 is open from rigger-10, so the card is in review, in its workspace, ${join(world.workspaceRoot, 'rigger-10')}`,
+    "rigger run: card #10's judge `reviewer` exited 0",
+  ];
   await t.test('a first poll that works a card', async (t) => {
-    const world = heldWorld(t, [card(10, 'Ready')], {}, { 10: { engineer: { pr: true }, reviewer: { findings: true } } });
-    assert.deepEqual(await firstPoll(world), [
-      `rigger run: claimed #10 from board 3; its maker exited 0 and pull request #11 is open from rigger-10, so the card is in review, in its workspace, ${join(world.workspaceRoot, 'rigger-10')}`,
-      "rigger run: card #10's judge `reviewer` exited 0",
-    ]);
+    const world = heldWorld(t, [card(10, 'Ready')], {}, plan);
+    assert.deepEqual(await firstPoll(world), worked(world));
     assert.equal(pullsOf(world), 2, 'the first poll, and the pull its freed slot fired');
     assert.deepEqual(await saidAtNextPoll(world), []);
     await world.stop();
   });
-  await t.test('a later poll that sets a card aside', async (t) => {
-    const world = heldWorld(t, [EPIC], { ...returned, ...refusal });
+  await t.test('a later poll that works a card', async (t) => {
+    const world = heldWorld(t, [EPIC], {}, plan);
     await firstPoll(world);
-    changeForge(world, ({ model }) => model.items.push(row.card));
+    changeForge(world, ({ model }) => model.items.push(card(10, 'Ready')));
     const before = world.written.length;
     await nextPoll(world);
-    // The claiming poll's freed slot fires the third pull, and what settled is written after it.
-    await optionalUntil(() => world.settled() || (pullsOf(world) === 3 && world.written.length > before && world.clock.pending() > 0));
-    assert.deepEqual(world.written.slice(before).flatMap((text) => text.split('\n')), [refused]);
+    await optionalUntil(() => world.settled() || world.written.length > before);
+    assert.equal(pullsOf(world), 3, 'the first poll, the poll that claimed the card, and the pull its freed slot fired');
+    assert.deepEqual(world.written.slice(before).flatMap((text) => text.split('\n')), worked(world));
     assert.deepEqual(await saidAtNextPoll(world), []);
     await world.stop();
   });
