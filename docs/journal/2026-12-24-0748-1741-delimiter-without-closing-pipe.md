@@ -87,6 +87,9 @@ behaviour-keeping mutation could change.
 
 Neither changed test declares a requirement, under the card's diagnostic admission.
 
+The rewritten test, `a requirement file holding no row table fails, naming the file`, still checks
+what it did (no table lines, no delimiter, a delimiter one cell short), and now the reason too.
+
 ## The fault-class search
 
 `grep -n 'holding no row table' test/duplicate-id-check.test.mjs`:
