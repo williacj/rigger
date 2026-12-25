@@ -3807,19 +3807,19 @@ record still covers that agent's commands while they run in a recorded group or 
 ### A dispatch's scratch directory
 
 This section places where each scratch directory lies, what removes it once its dispatch ends
-(`R-WORK-71`), and what tries again (`R-WORK-46`). L1's part lives in `src/execution/workspace.mjs`.
+(`R-WORK-78`), and what tries again (`R-WORK-46`). L1's part lives in `src/execution/workspace.mjs`.
 
 **The path.** L1 makes each dispatch of a role a scratch directory at
 `scratch/<topic>/<role>-<dispatch id>`. No two dispatches share an id, so the directory holds nothing
 an earlier dispatch left, and nothing an earlier one left is at its path to refuse it (`R-WORK-45`).
-At a path that dispatches shared, a checkout `R-WORK-71` retains would be at the next dispatch's
+At a path that dispatches shared, a checkout `R-WORK-78` retains would be at the next dispatch's
 path, and `R-WORK-26` would refuse that dispatch.
 
 The id in the name joins the directory to the dispatch's entry in L1's record of process groups, and
 to its events in the event record. The path therefore adds nothing to what `.rigger/` holds.
 
 The name is flat because of what may lie at `scratch/<topic>/<role>`, a path that names no dispatch.
-A directory there is a leftover from before `R-WORK-71` was met. L1 makes no dispatch's directory at
+A directory there is a leftover from before `R-WORK-78` was met. L1 makes no dispatch's directory at
 that path or under it, and leaves what is there for a person, except where `R-WORK-35` or
 `R-WORK-56` removes the card's directories. Where it is a git checkout, a directory under it would
 lie in a checkout, and `R-WORK-26` would refuse the dispatch. A sibling of it is not refused.
@@ -3841,7 +3841,7 @@ group, L1 retains the directory. The first retry after no such sign stands remov
 
 Once a role's dispatch has settled, and before L1 removes its scratch directory, L3 has L2 read the
 card's labels again under the claim. Where that read shows the escalation label, L1 retains the
-directory (`R-WORK-71`). Where the read fails, the latest read of the card's labels that succeeded
+directory (`R-WORK-78`). Where the read fails, the latest read of the card's labels that succeeded
 stands, whether L2 made it at the card's pull or since then under the claim. L1 retains the directory
 where that read showed the label, and removes it where it did not. The pull's read showed no such
 label, since `R-ESCALATE-10` dispatches nothing for a card carrying one. L3 holds what the latest
@@ -3851,9 +3851,8 @@ nothing else about the outcome.
 What would reverse it: a scratch directory removed after a failed read, from a card that carried the
 label by then, that a person needed.
 
-**A checkout under the directory.** A process outside the dispatch could have made a checkout there,
-so the path alone does not show who did. L1 takes a git checkout as the dispatch's, and removes it
-with the directory, only where all of these hold:
+**A checkout under the directory.** L1 takes a git checkout as the dispatch's, whoever put it there,
+and removes it with the directory, only where all of these hold (`R-WORK-78`):
 
 - the directory's name carries the dispatch's id, and L1 made the directory new for that dispatch;
 - it is still that directory, by real path, device and inode;
@@ -3864,12 +3863,14 @@ with the directory, only where all of these hold:
 L1 records the directory's real path, device and inode in the event of its make, under the dispatch's
 id. A removal reads the identity from that event, whether it comes as the dispatch ends, at a retry,
 or after a restart, when the dispatch's entry in the record of process groups may be gone. Where L1
-cannot read that event, it cannot show who made the checkout.
+cannot read that event, it does not take the checkout as the dispatch's.
 
-L1 changes nothing in any other checkout, retains the scratch directory holding it, and leaves both
-for a person (`R-WORK-71`). That these conditions show who made the checkout is a judgment. Its
-premise is that Rigger gives the path to that dispatch and to nothing else. What would reverse it:
-one checkout found there that something else made.
+Where only a sign stops it, "A sign" above says what follows. L1 changes nothing in any other
+checkout, retains the scratch directory holding it, and leaves both for a person.
+
+These conditions do not show who made a checkout. Rigger gives the path to that dispatch and to
+nothing else, so the directory is treated as the dispatch's alone. What would reverse it: a checkout
+removed this way that a person needed.
 
 **The retries.** L1 tries again to remove each retained leftover of a card, at these points:
 
@@ -3888,7 +3889,7 @@ in this order:
    not take as the dispatch's is left for a person, and L1 removes the rest.
 
 The rules of the removal include the label read, except where `R-WORK-35` removes the card's
-directories, as `R-WORK-71`'s table has it.
+directories, as `R-WORK-78`'s table has it.
 
 **What `doctor` names.** `rigger doctor` names the retained directories (`R-WORK-49`) from the code
 of two layers. L1 lists the directories. L2 answers which row of `R-WORK-48` retains one, because
