@@ -129,6 +129,7 @@ const FAKE_REPOSITORY = {
   pullRequests: [{
     number: FACTS.pull.number, head: FACTS.pull.branch, sha: FACTS.pull.head, base: FACTS.pull.base, merged: true, mergeBase: FACTS.pull.head,
     title: 'A merged pull request', body: 'Its body.', diff: DIFF,
+    files: FACTS.pull.numstat.map(({ path, deleted }) => ({ filename: path, status: deleted === 0 ? 'added' : 'modified' })),
     comments: [comment('A ruling.', 'williacj', '2026-11-04T00:00:00Z'), comment('Another.', 'williacj', '2026-11-05T00:00:00Z')],
   }],
   branches: ['main', FACTS.pull.branch],
