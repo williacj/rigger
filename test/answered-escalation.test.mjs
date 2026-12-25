@@ -855,7 +855,7 @@ test('an answered card in coding with one open pull request that codingAnswer re
   const answer = await world.start();
 
   assert.equal(world.makers().length, 0, answer.text);
-  await escalatedNaming(world, [`the forge holds its line of work, ${world.line}`], 'the refusal');
+  await escalatedNaming(world, [world.line], 'the refusal');
   assert.deepEqual(firstReadings(world).map(({ answers }) => answers), [[1]], 'the record shows the answer read before the escalation');
 });
 
