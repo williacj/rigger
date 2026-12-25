@@ -25,7 +25,8 @@ dispatch against every reason to keep its directory, the changed tests, the muta
 The tests of the path and the event of the make failed before the code that passes them. **The tests
 of the removal itself were written after its first draft**, so none of them was seen red first. The
 mutations below stand in for that red: each takes one guard or one step away, and a named test fails.
-The test of a mounted volume did fail first: "inside: the file on the volume is gone".
+The test of a mounted volume did fail first: "inside: the file on the volume is gone". So did the locks
+of another reason and of none, over #2012's `unlock`: "so L0 leaves its lock in place".
 
 ## The rows, and the test of each
 
@@ -38,7 +39,8 @@ The test of a mounted volume did fail first: "inside: the file on the volume is 
 | a dispatch of any role | SE, "removed whichever way its dispatch ends", for a maker and a judge; JL |
 | a command that never started | SE, the same test, cases "its command never starts" and "its preparation fails" |
 | a git repository inside | SD, "a removal takes each leftover"; SE, "a git repository a process outside the dispatch puts in"; JL |
-| a worktree of the repository | SD, "a removal takes each leftover", four cases, a lock among them; JL |
+| a worktree of the repository | SD, "a removal takes each leftover", six cases, three of them locked; JL |
+| a locked worktree a live `git worktree add` may be making | SD, "a locked worktree in the scratch directory that a live git worktree add may be making" and "L0 removes a lock of another reason, or of none" |
 | a checkout Rigger does not take | SD, "a git checkout in a directory L1 cannot show it made", an unread make event among its cases |
 | a worktree of another repository | SD, "a checkout whose git directory lies outside" |
 | a symbolic link, a verdict, what Rigger made, anything else | SD, "a removal takes each leftover" |
@@ -104,19 +106,17 @@ way are `test/workspace.test.mjs`, whose directories stand for ones from before 
 - **A registration a person locked, whose directory was already gone, stays registered.**
 - **L1 reads the directory's identity again just before it removes it.** A process that swaps the
   directory in the instant between is not caught.
-- **The item on a locked worktree waits for #2012.** That card makes L0 refuse a lock that is no
-  interrupted add's, and checks for a live `git worktree add`. The change here to `unlock` builds on
-  it, so it follows once #2012 is on `main`.
 - **No live check ran, so no real Codex or Claude session has used the shorter path.** The 22-byte
   test measures the path the adapter hands it.
 
 ## Mutations
 
-Each is one `npm run mutation:receipt` at `dd644aec`, except K3, K21 and
-K22, at `62dfd95f`, and K30 and K31, at `81f78764`. Each anchor occurred once, the replacement was read back, the mutant ran
-as many tests as the unmutated file, and the restored source was clean and green. All 31 were killed by the assertion the row describes. "W" is `src/execution/workspace.mjs`,
-"A" `src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`, "G" `src/execution/groups.mjs`
-and "O" `src/cli/once.mjs`.
+Each is one `npm run mutation:receipt` at `dd644aec`, except K3, K21 and K22, at `62dfd95f`, and K30 and
+K31, at `81f78764`, and K32 to K35, at `d7f9559f`. Each anchor occurred once, the replacement was read
+back, the mutant ran as many tests as the unmutated file, and the restored source was clean and green.
+All 35 were killed by the assertion the row describes. "W" is `src/execution/workspace.mjs`, "A"
+`src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`, "G" `src/execution/groups.mjs` and "O"
+`src/cli/once.mjs`.
 
 | | What was taken away or changed | A test that failed, and what it said |
 |---|---|---|
@@ -151,6 +151,10 @@ and "O" `src/cli/once.mjs`.
 | K29 | W: every dispatch has the same digits | SE, "given a judge's session that made a git repository": the two paths are equal |
 | K30 | W: devices are not compared | JL, "a volume mounted inside": "inside: the file on the volume is gone" |
 | K31 | W: the directory's own device is the one compared with | the same test: "at the path: the file on the volume is gone" |
+| K32 | W: the removal does not say it took the worktree | SD, "a removal takes each leftover": "locked with another reason", the worktree is retained |
+| K33 | `src/substrate/worktrees.mjs`: a taken worktree's path is not looked at | SD, "L0 removes a lock of another reason, or of none": a missing rejection, "it stands" |
+| K34 | the same: a live add is not looked for where the worktree was taken | SD, "a locked worktree in the scratch directory that a live git worktree add": nothing is retained |
+| K35 | the same: any lock goes once the path is empty | SD, "L0 removes a lock of another reason, or of none": a missing rejection, "nobody took it" |
 
 At `dd644aec`, K22 failed its test by a `TypeError` and not by an assertion, because the test read the
 row of a leftover that was not answered. The test asserts it since `62dfd95f`, and the three ran again.
@@ -175,16 +179,16 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 
 ### Changes that keep every behaviour
 
-Each added or retitled test stays green under one of these, so it does not fix that fact. The
-receipts of SD are at `62dfd95f`, those of `test/role-dispatch.test.mjs` at `587d910a`, and the
-others at `5e273e59`.
+Each added or retitled test stays green under one of these, so it does not fix that fact. All 16 receipts were
+taken again at `d7f9559f`, after `main` with #2012 was merged in.
 
 | Fact changed | Tests, all green |
 |---|---|
-| the mode of the directory L1 makes, 0700 in place of the umask's | SD 19, SE 10, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
-| how the failure of a make words the role and the card | SD 19, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
-| how the reason for the escalation label is worded | SD 19 |
-| how the reason for a mounted volume is worded | JL, "a volume mounted inside", at `81f78764` |
+| the mode of the directory L1 makes, 0700 in place of the umask's | SD 21, SE 10, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
+| how the failure of a make words the role and the card | SD 21, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
+| how the reason for the escalation label is worded | SD 21 |
+| how the reason for a mounted volume is worded | JL, "a volume mounted inside" |
+| how the refusal of a lock is worded | SD 21 |
 | how an unanswered issue is worded | SE, "L2 reads a card's labels anew" |
 
 ### `proof:diff`
@@ -196,31 +200,49 @@ its claim. At the head all of them pass.
 
 ## Runs
 
-- **The deterministic tier**, in the hook of the push of `5e273e59`: 8,632 tests, none failed. The tier
-  runs again in the push that carries this entry.
+### The deterministic tier and the static checks
+
+- **The whole tier** ran in the hook of each push: 8,632 tests at `5e273e59` and at `ff741d28`, none
+  failed. It runs again in the push that carries this entry.
+- **By file at the merge of `main` with #2012 and #2003**, none failed: `scratch-directory` 21,
+  `scratch-ends` 10, `network-boundary` 15, `judge-directory` 136, `maker-git` 34, `git-environment` 19
+  and `gh-guard-reach` 3.
 - **`npm run preflight -- 2007`** at `5e273e59` failed one step, `added-timer`: six retitled tests of
   `test/role-dispatch.test.mjs` armed git's real bounds. They run git under a manual clock since
-  `aeacf67d`. Every other step passed.
-- **Host files at `5e273e59`**, one at a time on a second Mac. 32 files ran and 30 were green. The two
-  others failed because of this change, on what their tests expected:
-  - `test/maker-dispatch.test.mjs`, 1 of 12: it named the old path.
-  - `test/restart-kill.test.mjs`, 3 of 23: it lists every event of a maker, and the removal adds four.
+  `aeacf67d`, and it exited 0 at `7d27aa20`.
+- **Static checks**: `npm run matrix:check`, the package budget, spec-style, references, paths, ids, words
+  and headers report nothing. The change to `ARCHITECTURE.md` is the card's text word for word.
+### Host files
 
-  Both are corrected in `aeacf67d`, and each is green on this host.
-- **The 30 green files**: `activities-host`, `card-workflow-host`, `demo`, `directory-census`, `dispatch`,
-  `dispatch-activities-host`, `escalation-directory-host`, `escalation-loop-host`, `escalation-once-host`,
-  `exit-cleanup`, `hold-close-verbs`, `in-process-fixtures-host`, `init`, `judge-dispatch-host`,
-  `judge-leftovers`, `kill-recorded`, `loop-host`, `loop-pull-host`, `loop-world-host`, `once-host`,
-  `package`, `printable-closer-verbs`, `process-adapter`, `provider-codex-host`, `restart-concurrency`,
-  `run`, `stand-in-agent`, `step-restart-kill`, `verb-forge-kill` and `worktrees`.
-- **An earlier host run**, at `dd644aec`, failed 5 tests in `printable-closer-verbs`,
-  `provider-codex-host` and `worktrees`, which expected the old path or L1's old exports. `9e01d209`
-  corrected them.
-- **Ten more host files at `5e273e59`**, all green: `call-events`, `check-host-declarations-host`,
-  `config-pin-readers`, `event-sink`, `guard-probe-kill`, `listing-stand-in`, `never-stop`,
-  `path-spelling`, `process-fixtures` and `record-commit`. `maker-dispatch` and `restart-kill` are green
-  on the second Mac at `7d27aa20`.
-- **`test/judge-leftovers.test.mjs`** with the change for a mounted volume: 61 tests, none failed.
-- **Not run**: the live files, which start real agent sessions.
-- **Static checks**: `npm run matrix:check`, the package budget, spec-style, references, paths, ids and
-  headers report nothing. The change to `ARCHITECTURE.md` is the card's text word for word.
+Each ran by itself on a second Mac. **At `5e273e59`, 42 files ran and 40 were green.** The two others
+failed because of this change, on what their tests expected, and `aeacf67d` corrected both:
+
+| File | At `5e273e59` | Rerun at `7d27aa20` |
+|---|---|---|
+| `maker-dispatch` | 1 of 12 failed: it named the old path | 12, none failed |
+| `restart-kill` | 3 of 23 failed: it lists every event of a maker, and the removal adds four | 23, none failed |
+
+The 40 green files: `activities-host`, `call-events`, `card-workflow-host`,
+`check-host-declarations-host`, `config-pin-readers`, `demo`, `directory-census`, `dispatch`,
+`dispatch-activities-host`, `escalation-directory-host`, `escalation-loop-host`,
+`escalation-once-host`, `event-sink`, `exit-cleanup`, `guard-probe-kill`, `hold-close-verbs`,
+`in-process-fixtures-host`, `init`, `judge-dispatch-host`, `judge-leftovers`, `kill-recorded`,
+`listing-stand-in`, `loop-host`, `loop-pull-host`, `loop-world-host`, `never-stop`, `once-host`,
+`package`, `path-spelling`, `printable-closer-verbs`, `process-adapter`, `process-fixtures`,
+`provider-codex-host`, `record-commit`, `restart-concurrency`, `run`, `stand-in-agent`,
+`step-restart-kill`, `verb-forge-kill` and `worktrees`.
+
+An earlier run, at `dd644aec`, failed 5 tests in `printable-closer-verbs`, `provider-codex-host` and
+`worktrees`, which expected the old path or L1's old exports. `9e01d209` corrected them.
+
+**At `d7f9559f`, with #2012 merged in**, 11 affected files ran one at a time on this Mac: `judge-leftovers`
+61, `worktrees` 68, `once-host` 8, `escalation-once-host` 4, `escalation-loop-host` 35, `maker-dispatch`
+12, `restart-kill` 23, `printable-closer-verbs` 18, `dispatch-activities-host` 10, `loop-host` 7 and
+`hold-close-verbs` 44. Ten were green at once.
+
+`worktrees` failed 1 of 68, "unlocking a locked registration whose directory is gone", and passed all 68
+when run again alone. L0 had refused the unlock because a live process looked like a `git worktree add`
+of the test's `rigger-1`. That #2012 test reads this Mac's real process table, and other suites ran
+beside it. The process was not identified, so a neighbour's add is the likely cause, not a shown one.
+
+**Not run**: the live files, which start real agent sessions.
