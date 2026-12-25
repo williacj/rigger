@@ -8,5 +8,7 @@ import { run } from './verbs.mjs';
 // `verbs.mjs`, and a guard comparing this file against `process.argv[1]` would have to resolve
 // the symlink an installed bin is reached through.
 const { text, code } = await run(process.argv.slice(2));
-(code === 0 ? console.log : console.error)(text);
-process.exit(code);
+// The exit waits for the write, because an exit drops what a pipe has not yet taken. Node calls back
+// once the reader has the whole text, however late, or once the write failed, as it does where the
+// reader has gone (`writable.write`, "callback", in Node's stream documentation).
+(code === 0 ? process.stdout : process.stderr).write(`${text}\n`, () => process.exit(code));

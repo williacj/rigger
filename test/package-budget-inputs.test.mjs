@@ -1,5 +1,6 @@
 // ABOUTME: Checks that the package budget follows the independently supplied architecture amount.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

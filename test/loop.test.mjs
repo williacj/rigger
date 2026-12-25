@@ -2236,7 +2236,7 @@ test('a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED d
       const made = await making(number);
       if (number === 42 && !fs.existsSync(join(made.path, '.git'))) {
         gitIn(made.repository, 'commit', '--allow-empty', '-m', 'fixture');
-        fs.rmdirSync(made.path);
+        fs.rmSync(made.path, { recursive: true });
         worktreeAt(made.repository, made.path, 'rigger-42');
       }
       fs.mkdirSync(join(made.path, '.claude', 'agents'), { recursive: true });
@@ -4064,11 +4064,12 @@ test('reopening before closed facts prevents removal while reopening after the s
 
 import { clonedFromOrigin } from './git-repository.mjs';
 import { makeWorkspace } from '../src/execution/workspace.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 // proves R-WORK-56, R-WORK-37
 test('a new attempt after closed cleanup retains the real directories it creates on later eligible-looking Coding reads after dispatch ends', SETTLES_WITHIN, async (t) => {
   const number = 203;
-  const { repository } = clonedFromOrigin(temporaryDirectory('rigger-closed-coding-git-'));
+  const { repository } = clonedFromOrigin(temporaryDirectory('rigger-closed-coding-git-'), agentFiles(config));
   const root = temporaryDirectory('rigger-closed-coding-root-');
   let built;
   let removals = 0;

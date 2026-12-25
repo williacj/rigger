@@ -13,6 +13,7 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 
 import { bounded } from '../src/scheduling/activities.mjs';
 import { FAILURE_TYPES, failureConverter } from '../src/scheduling/failures.mjs';
+import './gh-guard.mjs';
 
 /** A failure the wrapper makes of what `act` throws, as activity `name`, in an activity cancelled first where `cancel` says so. */
 async function wrapped(name, act, cancel = false) {

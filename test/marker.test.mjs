@@ -2,6 +2,7 @@
 // and evidence digests, the instruction that asks a judge for one, and the one read of a pull
 // request's comments that finds each role's governing marker.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

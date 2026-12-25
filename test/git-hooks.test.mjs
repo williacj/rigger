@@ -2,6 +2,7 @@
 // red suite has the hook git runs for that operation, and that each hook reaches the one script
 // holding the check rather than carrying a copy of it.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

@@ -17,7 +17,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installFakeGh } from './fake-gh.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
-import { COLUMNS, FIELDS, PROJECT, REPO, consumerConfig } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, PROJECT, REPO, consumerConfig, agentFiles } from './verb-consumer.mjs';
 
 // Host reason: wiring.
 // Rigger decision: none; L3 forwards the host unconditionally, and maker success establishes the premise.
@@ -110,7 +110,7 @@ function pushedRun({ side, work = true, refuseEnd = false }) {
   const settings = { ...consumerConfig(1), telemetry: { push: true }, clock: { poll: 1000, triggers: { hourly: {
     interval: 3_600_000, anchor: new Date(START).toISOString(), catchUp: 'skip', job: 'report',
   } } } };
-  const consumer = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n` });
+  const consumer = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) });
   gitIn(consumer, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   withOrigin(consumer, origin);
