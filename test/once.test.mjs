@@ -42,6 +42,31 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The consumer's config: the template's, with its repository, its board and N 3 filled in, and kinds listing no provisioning. */
 const config = () => consumerConfig(3);
 
+/** The reason the one closer of a consumer's admission gives. */
+function heldReason(consumer) {
+  const directory = admissionOf(join(consumer, '.rigger'));
+  const closers = readdirSync(directory);
+  assert.equal(closers.length, 1, closers.join(', '));
+  return JSON.parse(readFileSync(join(directory, closers[0]), 'utf8')).reason;
+}
+
+/**
+ * Asserts the consumer's record holds two dispatches of `role`, each failing on `file` before the
+ * next step, the first tried again and the second held, and that admission closes only then.
+ */
+function assertHeldOnSecondFailure(consumer, role, file) {
+  const steps = ['dispatch', 'attempt.failed', 'attempt.decided', 'admission.close'];
+  const events = readEvents(join(consumer, '.rigger')).filter((each) => steps.includes(each.event) && (each.event !== 'dispatch' || each.role === role));
+  assert.deepEqual(events.map(({ event, attempt, decision }) => (event.startsWith('attempt.') ? [event, attempt, ...(decision ? [decision] : [])] : [event])), [
+    ['dispatch'], ['attempt.failed', 1], ['attempt.decided', 1, 'again'],
+    ['dispatch'], ['attempt.failed', 2], ['attempt.decided', 2, 'hold'], ['admission.close'],
+  ]);
+  const [first, firstFailed, , second, secondFailed] = events;
+  assert.notEqual(first.dispatch, second.dispatch);
+  assert.deepEqual([firstFailed, secondFailed].map(({ dispatch, maker, judge }) => [dispatch, maker ?? judge]), [[first.dispatch, role], [second.dispatch, role]]);
+  for (const { reason } of [firstFailed, secondFailed]) assert.ok(reason.includes(file), reason);
+}
+
 test('once, given N 3 and two ready cards L2 would dispatch and none in coding or review, claims exactly one card, which ends in the coding column', async () => {
   // #10 is the older card, so it is the one pulled first, and #20 stays where it was.
   const ran = await once({ items: [card(20, 'Ready'), card(10, 'Ready')] });
@@ -675,6 +700,35 @@ test('given once where the maker does not start, once exits non-zero, and prints
   const attempts = err.split('\n').filter((line) => /^attempt [12]: /.test(line));
   assert.deepEqual(attempts.map((line) => /^attempt (\d+): /.exec(line)?.[1]), ['1', '2']);
   assert.ok(attempts.every((line) => /settings\.json is no JSON/.test(line)), err);
+});
+
+// The defects this catches are a maker started with no prompt, whose line says only that it exited 1, and a hold on one failure.
+// proves R-FAIL-8
+test('given once on Claude Code where the maker\'s agent file was never committed, no maker starts, the card\'s line names the file, and the second failure closes admission with a reason naming it', SETTLES_WITHIN, async () => {
+  const agent = plannedAgent();
+  const { consumer, ran } = onceWithAgent(agent, { items: [card(10, 'Ready')] }, { agents: ['reviewer'] });
+
+  const { code, out, err } = await ran;
+
+  assert.notEqual(code, 0, out);
+  assert.deepEqual(agent.runs(), []);
+  assert.match(err, /^rigger once: .*#10\b.*\.claude\/agents\/engineer\.md/m);
+  assertHeldOnSecondFailure(consumer, 'engineer', '.claude/agents/engineer.md');
+  assert.match(heldReason(consumer), /#10\b.*\.claude\/agents\/engineer\.md/s);
+});
+
+// The defects this catches are a judge started with no prompt, twice, which escalates the card and leaves admission open, and a hold on one failure.
+// proves R-FAIL-8
+test('given once on Claude Code where a judge\'s agent file is absent from the main line, that judge does not start, and its second failure closes admission with a reason naming the file', SETTLES_WITHIN, async () => {
+  const agent = plannedAgent({ 10: { engineer: { pr: true } } });
+  const { consumer, ran } = onceWithAgent(agent, { items: [card(10, 'Ready')] }, { agents: ['engineer'] });
+
+  const { code, out } = await ran;
+
+  assert.notEqual(code, 0, out);
+  assert.deepEqual(agent.runs().map(({ role }) => role), ['engineer']);
+  assertHeldOnSecondFailure(consumer, 'reviewer', '.claude/agents/reviewer.md');
+  assert.match(heldReason(consumer), /#10\b.*\.claude\/agents\/reviewer\.md/s);
 });
 
 test('given once where the stand-in maker exits 0 and opens a pull request, and the judge then dispatched under the same claim fails, once prints the claimed line with the maker\'s outcome and the judge\'s failure naming the card and the judge, and exits non-zero', SETTLES_WITHIN, async (t) => {

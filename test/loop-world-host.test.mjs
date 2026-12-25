@@ -187,7 +187,7 @@ test('a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED d
       const made = await making(number);
       if (number === 42 && !fs.existsSync(join(made.path, '.git'))) {
         gitIn(made.repository, 'commit', '--allow-empty', '-m', 'fixture');
-        fs.rmdirSync(made.path);
+        fs.rmSync(made.path, { recursive: true });
         worktreeAt(made.repository, made.path, 'rigger-42');
       }
       fs.mkdirSync(join(made.path, '.claude', 'agents'), { recursive: true });
