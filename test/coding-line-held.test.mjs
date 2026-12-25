@@ -112,7 +112,7 @@ const HELD_ROWS = {
   'C3, every judge sound and mergeable': [['reviewer', 'sound']],
 };
 
-// proves R-ESCALATE-12
+// proves R-ESCALATE-9, R-ESCALATE-12
 test('rows C1 to C3: a Coding card with one open pull request is escalated as ambiguous, naming its line of work, its pull request and that pull request\'s head, in both histories', async (t) => {
   for (const [row, rulings] of Object.entries(HELD_ROWS)) {
     for (const history of Object.keys(HISTORIES)) {
@@ -248,7 +248,7 @@ test('a hand-labelled card in Review or in the owner\'s column, never escalated,
   }
 });
 
-// proves R-ESCALATE-12
+// proves R-ESCALATE-9, R-ESCALATE-12
 test('a Ready card escalated for its line of work names its pull request and head where exactly one is open, and none otherwise', async (t) => {
   const rows = {
     'one open pull request': [{}, true],
