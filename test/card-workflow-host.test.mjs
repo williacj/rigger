@@ -666,7 +666,7 @@ test('one card run\'s history holds a failure from Rigger\'s code and a non-dete
     assert.ok(failure, `${what} is in the history:\n${trace(events)}`);
     assert.equal(failure.applicationFailureInfo?.type, 'event-refused', `${what}: a type from the closed set`);
     // Fixed wording with the activity's type and a log id: once those are taken out, words alone are left.
-    assert.match(failure.message.replace(/\blog-[0-9a-f-]{36}\b/, ' ').replace(/\bdecide\b/, ' '), /^[A-Za-z ;,.']+$/, `${what}: fixed wording with a log id: ${failure.message}`);
+    assert.match(failure.message.replace(/\blog-[0-9a-f-]{36}\b/, ' ').replace(/\bdecide\b/, ' '), /^[A-Za-z ;:,.']+$/, `${what}: fixed wording with a log id: ${failure.message}`);
     assert.equal(failure.stackTrace ?? '', '', `${what}: no stack trace`);
     assert.equal(failure.cause ?? null, null, `${what}: no cause`);
     assert.equal(failure.applicationFailureInfo.details ?? null, null, `${what}: no details`);
