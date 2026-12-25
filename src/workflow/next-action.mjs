@@ -61,10 +61,12 @@ const LINE_REFUSALS = Object.freeze(['line-held', 'line-merged', 'several-pull-r
 
 /**
  * L2's loop-raised escalation of `card` in place of `refusal`, its refusal for the forge's hold on
- * its line of work, saying too whatever advice the refusal holds (`R-ESCALATE-12`).
+ * its line of work, saying too whatever advice the refusal holds (`R-ESCALATE-12`). It names the
+ * pull request and its head where exactly one is open, and otherwise neither (`R-ESCALATE-7`).
  */
 const escalatedHold = (card, refusal) => routed(recoded(refusal, { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop',
-  reason: refusal.advice === undefined ? refusal.reason : `${refusal.reason}. ${refusal.advice}`, line: card.forge.line }));
+  reason: refusal.advice === undefined ? refusal.reason : `${refusal.reason}. ${refusal.advice}`, line: card.forge.line,
+  ...(card.forge.open.length === 1 ? { pull: card.forge.open[0].number, head: card.forge.open[0].head } : {}) }));
 
 /**
  * The reason codes only a pull's answer for a blocked card carries. The pull alone applies the

@@ -69,6 +69,12 @@ function lineWorld(t, { column = 'Coding', judges = ['reviewer'], rulings = [], 
   return Object.assign(world, { head, before });
 }
 
+/** Asserts `comment` names pull request #101 and `world`'s head as the work where `one` is open, and otherwise no pull request or head. */
+function assertNamesPull(world, comment, one, what) {
+  const named = comment.split('\n').filter((line) => /^(Pull request|Head): /.test(line));
+  assert.deepEqual(named, one ? ['Pull request: #101', `Head: ${world.head}`] : [], `${what}: ${comment}`);
+}
+
 /** Asserts `world`'s run escalated the card as `category`, one new comment matching each of `names`, moved it to Owner and dispatched nobody. */
 async function assertEscalated(world, category, names, what) {
   assert.deepEqual(world.requests, [], `${what}: no maker and no judge was dispatched`);
@@ -107,16 +113,20 @@ const HELD_ROWS = {
 };
 
 // proves R-ESCALATE-12
-test('rows C1 to C3: a Coding card with one open pull request is escalated as ambiguous, naming its line of work, in both histories', async (t) => {
+test('rows C1 to C3: a Coding card with one open pull request is escalated as ambiguous, naming its line of work, its pull request and that pull request\'s head, in both histories', async (t) => {
   for (const [row, rulings] of Object.entries(HELD_ROWS)) {
     for (const history of Object.keys(HISTORIES)) {
-      await t.test(`${row}, ${history}`, async (t) => {
-        const world = lineWorld(t, { rulings, history });
+      for (const judges of [['reviewer'], ['reviewer', 'owner']]) {
+        const cell = `${row}, ${history}, judged by ${judges.join(' and ')}`;
+        await t.test(cell, async (t) => {
+          const world = lineWorld(t, { rulings, history, judges });
 
-        await world.start();
+          await world.start();
 
-        await assertEscalated(world, 'ambiguous', [/\brigger-10\b/], row);
-      });
+          await assertEscalated(world, 'ambiguous', [/\brigger-10\b/], cell);
+          assertNamesPull(world, (await cardOf(world)).comments.at(-1), true, cell);
+        });
+      }
     }
   }
 });
@@ -232,8 +242,28 @@ test('a hand-labelled card in Review or in the owner\'s column, never escalated,
         await world.start();
 
         await assertEscalated(world, 'ambiguous', [/rigger-10/], `${column}, ${row}`);
+        assertNamesPull(world, (await cardOf(world)).comments.at(-1), false, `${column}, ${row}`);
       });
     }
+  }
+});
+
+// proves R-ESCALATE-12
+test('a Ready card escalated for its line of work names its pull request and head where exactly one is open, and none otherwise', async (t) => {
+  const rows = {
+    'one open pull request': [{}, true],
+    'one open and one merged': [{ forge: (world, head) => ({ pullRequests: [pullOf(world, 100, mainHead(world), { merged: true }), pullOf(world, 101, head)] }) }, true],
+    ...Object.fromEntries(['its branch and no pull request', 'two open pull requests', 'a merged pull request'].map((row) => [row, [HAND_HELD[row], false]])),
+  };
+  for (const [row, [given, one]] of Object.entries(rows)) {
+    await t.test(row, async (t) => {
+      const world = lineWorld(t, { ...given, column: 'Ready' });
+
+      await world.start();
+
+      await assertEscalated(world, 'ambiguous', [/rigger-10/], row);
+      assertNamesPull(world, (await cardOf(world)).comments.at(-1), one, row);
+    });
   }
 });
 
