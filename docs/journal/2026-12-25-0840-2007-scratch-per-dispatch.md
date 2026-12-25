@@ -175,6 +175,9 @@ architect ruled for the whole class, and the card was revised at digest `afdb06a
   repository, a bare repository, and a repository holding a deleted submodule's git directory. Each
   compares every file outside before and after. "A checkout whose git directory lies outside" has four
   more cases, three of them at a path git lists as a worktree, and each stays.
+- **A listed worktree whose `.git` names another worktree of the repository is removed.** All three
+  conditions hold of it. The other one keeps its files, its registration, its lock and its commit: SD, "a
+  worktree of the repository in the scratch directory whose .git names another worktree of it".
 - **Thirteen of those cases failed on the source of `c6e66c28`**, and pass now. Git 2.54.0 takes no
   notice of a `core.worktree` in an included file as it looks for the tree, so those six passed before too.
 - **The search.** `--show-prefix`, `--show-toplevel` and `isWorktree` over `src/`: the first is gone. The
@@ -332,6 +335,7 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 | Test | Defect |
 |---|---|
 | SD, "given a worktree an earlier dispatch left where the file system will not resolve it" | one unreadable leftover refuses every later dispatch |
+| SD, "a worktree of the repository in the scratch directory whose .git names another worktree of it" | removing one worktree unregisters, unlocks or deletes another |
 | SD, "a link or a file put at the scratch path" | the removal follows a link and deletes what it leads to, or takes for its own what it did not make |
 | `test/role-dispatch.test.mjs`, the makes before the adapter is asked, and where no base exists | the adapter is handed a directory that is not there |
 | the same, "L1 records under the card the scratch directory it made for each dispatch" | two dispatches share a path, or the event lacks the role |

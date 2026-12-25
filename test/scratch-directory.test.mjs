@@ -172,6 +172,28 @@ function retainedAs(here, answer, path, row, message) {
 
 const branches = (repository) => gitIn(repository, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').trim().split('\n');
 
+// proves R-WORK-78
+test('a worktree of the repository in the scratch directory whose .git names another worktree of it is removed with its own registration, and the other keeps its files, its registration, its lock and its commit', async (t) => {
+  const here = world(t);
+  const path = await here.make();
+  const other = detachedWorktreeAt(here.repository, join(here.directory, 'other'), gitIn(here.repository, 'rev-parse', 'HEAD').trim());
+  const commit = committedAt(other);
+  writeFileSync(join(other, 'uncommitted'), 'uncommitted\n');
+  LOCKS['with another reason'](here.repository, other);
+  const [before, registered, status] = [contents(other), worktreeList(here.repository), gitIn(other, 'status', '--porcelain')];
+  const tree = worktreeAt(here.repository, join(path, 'tree'), 'made-by-session');
+  writeFileSync(join(tree, '.git'), readFileSync(join(other, '.git')));
+
+  assert.deepEqual(await here.remove(path), { left: [], unrecorded: [] });
+
+  assert.equal(existsSync(path), false);
+  assert.deepEqual(contents(other), before);
+  assert.equal(worktreeList(here.repository), registered);
+  assert.equal(gitIn(other, 'rev-parse', 'HEAD').trim(), commit);
+  assert.equal(gitIn(other, 'status', '--porcelain'), status);
+  assert.ok(branches(here.repository).includes('made-by-session'));
+});
+
 /** Each place a checkout's `core.worktree` can say its working tree is, given the checkout, the scratch directory `at` and an `outside` directory. */
 const TREES = {
   'its own root': (tree) => tree,
