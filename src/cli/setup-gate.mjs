@@ -2,7 +2,7 @@
 // run descended from a dispatch, reads what earlier runs kept and the repository's settings, judges
 // conflicts and ownership, then writes the gate's settings one at a time through L0's settings-write
 // side. Given nothing, it keeps the App `gate` holds, or asks the owner to confirm one, creates it, and,
-// for a user's repository, waits for the owner to install it.
+// for a user's repository, waits for the owner to install it before it writes the ruleset.
 
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -44,6 +44,9 @@ const ownerSteps = (app) => `left to you: creating the gate App, and installing 
 
 /** The line `R-GATE-60` has a run that keeps the App `app` print. */
 const keepsSteps = (app) => `it keeps the App ${app} that GATE_APP_ID in gate names; it cannot tell whether the App ${app} is installed on the repository`;
+
+/** How each instruction to install the App ends (`R-GATE-128`). */
+const AGAIN = 'if it is not installed there, then run rigger setup-gate again in this checkout';
 
 /** Why `R-GATE-23` refuses `appId` as an App id, or null where it names an App. */
 function appIdRefusal(appId) {
@@ -277,6 +280,9 @@ async function judgedAndWritten(named, sink, given, sides) {
     key = made.key;
   }
 
+  const install = made && `install the App ${made.slug} on ${config.repo} alone, at ${pages.install(made.slug)}`;
+  // A ruleset an earlier run wrote that still blocks merges, since the App it requires no longer posts.
+  const blocking = pins.some((pin) => pin !== null && Number(pin) !== app) ? [`${named_(mine)} still requires ${GATE_CONTEXT} from another App, so merges stay blocked until a later run changes it`] : [];
   const side = sides.writes(board, { emitter });
   const write = async (what, call, creates) => {
     let reply;
@@ -321,7 +327,6 @@ async function judgedAndWritten(named, sink, given, sides) {
     const paired = firstReply.outcome === 'confirmed' && (given || made) && (await second()).outcome === 'confirmed';
     if (given && firstReply.outcome !== 'confirmed') await second();
     key = undefined;
-    const install = made && `install the App ${made.slug} on ${config.repo} alone, at ${pages.install(made.slug)}`;
     const keeps = 'the App remains on GitHub, and a later run given no App id keeps it';
     if (made) owner = paired ? [`${install}; it did not check whether the App is installed`, keeps]
       : ['the App remains on GitHub, and a later run given no App id does not keep it'];
@@ -332,6 +337,16 @@ async function judgedAndWritten(named, sink, given, sides) {
     }
     if (sent.some(({ reply }) => reply.outcome === 'refused')) {
       return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...skipped, `wrote no ruleset requiring ${GATE_CONTEXT}, because the forge refused a write above`, ...notes, ...lost, ...owner], 1);
+    }
+    // A waiting run (`R-GATE-108`) writes the ruleset only once it sees the App installed, as GitHub can refuse one pinned to an App that is not.
+    if (made && seen.owner === 'user') {
+      sides.say(`rigger setup-gate: it has not yet written the ruleset requiring ${GATE_CONTEXT}, and writes it once it sees the App installed; if this run stops before then, install the App, then run rigger setup-gate again in this checkout`);
+      sides.say(`rigger setup-gate: ${install}; it waits for that until one hour from now`);
+      owner = [keeps];
+      installed = false;
+      installed = await installation(sides.app({ clock: sides.clock, emitter }), made, config.repo, sides.clock, notes);
+      made.key = undefined;
+      if (!installed) return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), `${sight()[0]}, so it wrote no ruleset requiring ${GATE_CONTEXT}`, `${install}, ${AGAIN}`, ...blocking, ...notes, ...lost, ...owner], 1);
     }
     // A repair keeps every rule and other required check the ruleset holds, the gate's pinned to the App once.
     const pinned = { context: GATE_CONTEXT, integration_id: app };
@@ -351,20 +366,19 @@ async function judgedAndWritten(named, sink, given, sides) {
     };
     if (!mine) await write(`the ruleset "${RULESET_NAME}" requiring ${GATE_CONTEXT} on the default branch`, () => side.createRuleset(body), 'ruleset');
     else if (!holding) await write(`${named_(mine)}, active and requiring ${GATE_CONTEXT} pinned to ${id}`, () => side.changeRuleset(mine.id, { ...body, name: mine.name }));
-    // A waiting run (`R-GATE-108`): it created the App for a user's repository, and every setting holds.
-    if (made && seen.owner === 'user' && sent.every(({ reply }) => reply.outcome === 'confirmed')) {
-      sides.say(`rigger setup-gate: ${install}; it waits for that until one hour from now`);
-      owner = [keeps];
-      installed = false;
-      installed = await installation(sides.app({ clock: sides.clock, emitter }), made, config.repo, sides.clock, notes);
-    }
   } catch (stop) {
     if (!(stop instanceof Unsure)) throw stop;
-    return said(`stopped unsure: ${stop.message}`, [`it cannot tell what state the repository${made ? ' and the App it created are' : ' is'} in`, 'the writes it sent, with the answer it observed:', ...[...requested, ...sent].map(({ what, reply }) => `  ${what}: ${observed(reply)}`), ...notes, ...lost, ...sight(), ...(made ? [] : owner)], 1);
+    return said(`stopped unsure: ${stop.message}`, [`it cannot tell what state the repository${made ? ' and the App it created are' : ' is'} in`, 'the writes it sent, with the answer it observed:', ...[...requested, ...sent].map(({ what, reply }) => `  ${what}: ${observed(reply)}`), ...notes, ...lost, ...sight(), ...(installed === false ? [`wrote no ruleset requiring ${GATE_CONTEXT}`, `${install}, ${AGAIN}`, ...blocking] : []), ...(made ? [] : owner)], 1);
   }
-  if (sent.some(({ reply }) => reply.outcome === 'refused')) return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...notes, ...lost, ...owner], 1);
+  // Every other refusal returned above, so one here is of the ruleset, the last write.
+  if (sent.some(({ reply }) => reply.outcome === 'refused')) {
+    const account = { login: config.repo.split('/')[0], kind: seen.owner };
+    const finish = sent.at(-1).reply.status !== 422 ? [] : [`GitHub can refuse this ruleset where the App ${id} is not installed on ${config.repo}: install the App there, ${AGAIN}`,
+      ...blocking, ...(made ? [] : [`GitHub lists the Apps ${account.login} owns at ${pages.list(account)}`])];
+    return said(`the gate's settings do not all hold on ${config.repo}`, [...sent.map(({ what, reply }) => `${what}: ${observed(reply)}`), ...finish, ...notes, ...lost, ...sight(), ...owner], 1);
+  }
   const holds = notes.length + lost.length === 0;
-  return said(`${holds ? 'made' : 'wrote'} the gate's settings ${holds ? 'hold ' : ''}on ${config.repo}`, [...sent.map(({ what }) => `wrote ${what}`), ...notes, ...lost, ...sight(), ...owner], holds && installed !== false ? 0 : 1);
+  return said(`${holds ? 'made' : 'wrote'} the gate's settings ${holds ? 'hold ' : ''}on ${config.repo}`, [...sent.map(({ what }) => `wrote ${what}`), ...notes, ...lost, ...sight(), ...owner], holds ? 0 : 1);
 }
 
 /**
@@ -426,7 +440,8 @@ async function asking(repo, kind, emitter, { app, receive, open, say, clock }, n
   const answer = await app({ clock, emitter }).create(code, asked + HOUR);
   const request = 'the request to create the gate App';
   notes.push(...unrecordedOf(answer, request));
-  requested.push({ what: request, reply: answer });
+  // The outcome alone, as the answer holds the App's key, which the verb drops when the wait ends.
+  requested.push({ what: request, reply: { outcome: answer.outcome } });
   const remains = 'the App remains on GitHub, and a later run given no App id does not keep it';
   if (answer.outcome === 'unsent') return said(`created no App and wrote no setting: ${answer.failure.message}`, notes, 1);
   if (answer.outcome === 'refused') return said(`created no App and wrote no setting: GitHub refused ${request}, with status ${answer.status}`, [answer.reason ? `GitHub's reason: ${answer.reason}` : 'it withholds GitHub\'s reason, as it could carry part of a secret', ...notes], 1);

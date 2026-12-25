@@ -3,6 +3,7 @@
 // which also follows the notice on an issue a closer names and closes the status issues for `resume`.
 
 import { FIXED_LABELS } from '../config/validate.mjs';
+import { withoutHome } from '../substrate/home-path.mjs';
 
 import { WRITERS } from './marker.mjs';
 import { firstAbove } from './first-above.mjs';
@@ -21,6 +22,7 @@ const failedPart = (failure) => (failure.step !== undefined ? `step \`${failure.
  * The status issue's body for hold `id`: its closer's `reason` and `run`, and, where it is opened at
  * the hold, from L2's `hold` answer, the failing card, each attempt's class and what failed, the
  * dispatch ids of the attempts that recorded one, and `admission`, the admission directory's path.
+ * It names no home directory (`R-SAFE-13`).
  */
 export function holdBody({ id, reason, run, hold, admission }) {
   const attempts = hold === undefined ? [] : [hold.firstFailure, hold.failure];
@@ -32,14 +34,14 @@ export function holdBody({ id, reason, run, hold, admission }) {
     `- Run: ${run}`,
     ...(admission === undefined ? [] : [`- Admission record: ${admission}`]),
   ];
-  return `${TITLE}: ${reason}\n\n${lines.join('\n')}\n\n${holdLine(id)}\n`;
+  return withoutHome(`${TITLE}: ${reason}\n\n${lines.join('\n')}\n\n${holdLine(id)}\n`);
 }
 
 /**
  * The comment for hold `id` on a status issue already open (`R-SCHED-25`): its closer's `reason`,
- * and the failing `card` where the hold names one.
+ * and the failing `card` where the hold names one. It names no home directory (`R-SAFE-13`).
  */
-export const holdComment = ({ id, reason, card }) => `Rigger closed admission again: ${reason}\n\n${card === undefined ? '' : `- Card: #${card}\n\n`}${holdLine(id)}\n`;
+export const holdComment = ({ id, reason, card }) => withoutHome(`Rigger closed admission again: ${reason}\n\n${card === undefined ? '' : `- Card: #${card}\n\n`}${holdLine(id)}\n`);
 
 /**
  * One printable line saying what `thrown` was, whatever value was thrown, and never itself a

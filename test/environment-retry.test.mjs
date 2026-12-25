@@ -39,6 +39,7 @@ import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { standInCodex } from './stub-claude.mjs';
 import { noEditorialIds, refuseSpawn, HOST_REPORTS, changedCountedIdentity } from './judge-start-fixture.mjs';
 import { dispatch as judgeDispatchOnL1 } from '../src/execution/run.mjs';
+import { namesPath } from './judge-record.mjs';
 
 
 // The counterexample throws away L2's escalation answer or records its move from Ready.
@@ -677,7 +678,7 @@ test('L1 reports a judge\'s scratch directory not made, whose contents the file 
 
   assert.equal(failure?.code, NOT_STARTED, failure?.stack);
   assert.equal(failure.missing, path);
-  assert.ok(failure.message.includes(path), failure.message);
+  assert.ok(namesPath(failure.message, path), failure.message);
 });
 
 // proves R-FAIL-8
@@ -751,7 +752,7 @@ const withheldOf = (built) => recorded(built, 'L2', 'judge.withheld', (each) => 
 function withheldOnce(built, failure, path) {
   const withheld = recorded(built, 'L2', 'judge.withheld', (each) => each.card === 7);
   assert.deepEqual(withheldOf(built), [{ role: 'reviewer', missing: path, classed: 'environment' }], JSON.stringify(withheld));
-  assert.ok(withheld[0].reason.includes(path), withheld[0].reason);
+  assert.ok(namesPath(withheld[0].reason, path), withheld[0].reason);
   assert.equal(recorded(built, 'L1', 'dispatch.start', (each) => each.card === 7).length, 0);
   assert.equal(recorded(built, 'L3', 'pull', (each) => each.card === 7).length, 1);
   assert.equal(failure, undefined, failure?.stack);

@@ -223,6 +223,8 @@ const UNCOVERED = { coverage: 'insufficient', coverageReason: 'it names no verb'
 /** An acceptance longer than the prompt a judge on Codex may be handed, 1,048,576 bytes. */
 const LONG = `## Acceptance\n\n- ${'x'.repeat(1_048_577)}\n`;
 const RETURNED = [`Rigger returns card #12's acceptance to its author: the judge reviewer ruled its coverage insufficient at head ${HEAD}, acceptance digest ${DIGEST}.`, '', 'reviewer\'s reason: it names no verb', '', 'The acceptance returns to its author, who revises it. No judge rewrites it.', ''].join('\n');
+/** The return said on card 12's issue, written out by hand. */
+const ISSUE_RETURNED = [`Rigger returns this card's acceptance to its author: on pull request #21, the judge reviewer ruled its coverage insufficient at head ${HEAD}, acceptance digest ${DIGEST}.`, '', 'reviewer\'s reason: it names no verb', '', 'The acceptance returns to its author, who revises it. No judge rewrites it.', ''].join('\n');
 const returned = () => { const held = ruled([UNCOVERED]); held.pullRequests[0].comments.push({ body: RETURNED, createdAt: '2026-10-01T12:00:00Z' }); return held; };
 const review = (repository, kinds = REVIEWED) => ({ stage: 'review', kinds, repository });
 
@@ -239,6 +241,10 @@ const explains = (said, reason, what) => {
 };
 /** What `decide` answers beside a dispatch it decides: the world's heartbeat values, read for it, and the longest time L1 may run it, `timeout`. */
 const decided = (timeout) => ({ heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout });
+/** What `decide` answers beside an attempt's dispatch or continuation, the first of a run with no workspace yet made: its round, and the role and step where it names them. */
+const attempting = (fields = {}) => ({ round: 1, prepare: true, ...fields });
+/** What `decide` answers beside a judge answer naming the reviewer alone, with no step: the round and the judge. */
+const panel = { round: 1, judges: [{ role: 'reviewer', steps: [] }] };
 
 const ANSWERED = [
   ['status-issue', 'ignore', [], { labels: ['rigger:status'] }],
@@ -253,14 +259,14 @@ const ANSWERED = [
   ['line-merged', 'move', 'the forge holds pull request #21, merged from its line of work rigger-12', review(pushed(HEAD, { merged: true })), { to: 'done' }],
   ['several-pull-requests', 'escalate', 'the forge holds more than one open pull request from its line of work rigger-12: #21, #22', review({ ...pushed(HEAD), pullRequests: [...pushed(HEAD).pullRequests, { number: 22, head: 'rigger-12', sha: HEAD }] }), { category: 'ambiguous' }],
   ['no-pull-request', 'escalate', 'the forge holds no pull request from its line of work rigger-12, open or merged', { stage: 'owner' }, { category: 'ambiguous' }],
-  ['work-owed', 'dispatch', ['change'], {}],
-  ['work-owed', 'remove', ['change'], review({ pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, closed: true }] }), { following: 'dispatch' }],
+  ['work-owed', 'dispatch', ['change'], {}, attempting()],
+  ['work-owed', 'remove', ['change'], review({ pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, closed: true }] }), { following: 'dispatch', ...attempting() }],
   ['maker-ended', 'settled', ['1'], { stage: 'coding', handed: { maker: { status: 'fulfilled', value: { exit: 0 } } } }],
   ['attempt-again', 'again', ['environment', 'install', 'second cause'], { ...HELD, handed: PREPARED }],
   ['attempts-alike', 'hold', ['environment', 'install', 'first cause', 'second cause'], HELD],
   ['attempts-spent', 'stop', ['environment', 'install', '7', 'second cause'], { ...HELD, handed: { ...HELD.handed, firstFailure: { class: 'environment', step: 'install', exit: 7 } } }],
   ['attempt-refused', 'escalate', 'it was refused', { handed: { ...PREPARED, outcomes: [], workspace: refused('WORKSPACE_REFUSED') } }, { category: 'ambiguous' }],
-  ['judges-owed', 'judge', ['reviewer'], review(pushed(HEAD)), decided(14_400_000)],
+  ['judges-owed', 'judge', ['reviewer'], review(pushed(HEAD)), { ...decided(14_400_000), ...panel }],
   ['judges-settled', 'ignore', [], { answer: judgeAnswer(READY, STEPS) }],
   ['judge-ended', 'ignore', ['reviewer', 'it was refused'], { ...review(pushed(HEAD)), handed: { judgeSettled: { judge: JUDGE, comments: refused() } } }],
   ['judge-failed-twice', 'escalate', `Judge reviewer failed twice at head ${HEAD}, acceptance ${DIGEST}: dispatches d-1 and ${DISPATCH}.`, { ...review(pushed(HEAD)), handed: { judgeSettled: { judge: JUDGE, comments: { status: 'fulfilled', value: [] }, outcome: { status: 'fulfilled', value: { exit: 1 }, dispatch: DISPATCH }, record: { status: 'fulfilled', value: [{ event: 'judge.failed', role: 'reviewer', head: HEAD, digest: JUDGE.facts.revision, dispatch: 'd-1' }] } } } }, { category: 'ambiguous', pull: 21, head: HEAD }],
@@ -270,13 +276,13 @@ const ANSWERED = [
   ['diff-refused', 'ignore', 'readDiff on board 6 failed: reading pull request #21\'s diff in williacj/rigger, gh: the diff is too large (HTTP 406)', review(pushed(HEAD, { declined: 'the diff is too large' }))],
   ['critical', 'escalate', 'reviewer (critical): keep the files; unmet item 1: The verb prints its help.', review(ruled([{ verdict: 'critical', items: ['unmet'], toSound: 'keep the files' }])), { category: 'critical', pull: 21, head: HEAD }],
   ['coverage-insufficient', 'return', RETURNED, review(ruled([UNCOVERED])), { pull: 21 }],
-  ['coverage-returned', 'ignore', `pull request #21 already holds the comment returning the acceptance for reviewer's marker at head ${HEAD}, acceptance digest ${DIGEST}`, review(returned())],
-  ['needs-revision', 'continue', 'reviewer (needs revision): print it; unmet item 1: The verb prints its help.', continuing(), { pull: 21, head: HEAD }],
+  ['coverage-returned', 'ignore', `pull request #21 already holds the comment returning the acceptance for reviewer's marker at head ${HEAD}, acceptance digest ${DIGEST}`, { ...review(returned()), issueComments: [{ body: ISSUE_RETURNED, createdAt: '2026-10-01T12:00:00Z' }] }],
+  ['needs-revision', 'continue', 'reviewer (needs revision): print it; unmet item 1: The verb prints its help.', continuing(), { pull: 21, head: HEAD, ...attempting() }],
   ['rounds-spent', 'escalate', '1 of 1 rounds spent.\nreviewer (needs revision): print it; unmet item 1: The verb prints its help.', { ...continuing(), kinds: { change: { ...REVIEWED.change, rounds: 1 } } }, { category: 'ambiguous', pull: 21, head: HEAD }],
   ['agents-sound', 'move', [HEAD, 'reviewer'], review(ruled(SOUND)), { to: 'owner' }],
   ['agents-unsound', 'move', ['reviewer', 'owed'], { ...review(pushed(HEAD)), stage: 'owner' }, { to: 'review' }],
   ['owner-owed', 'ignore', `every agent judge is sound, and the owner has written no marker at head ${HEAD}, acceptance digest ${DIGEST}`, { ...review(ruled(SOUND)), stage: 'owner' }],
-  ['conflicting', 'continue', ['#21', 'conflicting'], { ...review(ruled(SOUND, {}, 'CONFLICTING')), stage: 'coding' }, { pull: 21, head: HEAD }],
+  ['conflicting', 'continue', ['#21', 'conflicting'], { ...review(ruled(SOUND, {}, 'CONFLICTING')), stage: 'coding' }, { pull: 21, head: HEAD, ...attempting() }],
   ['mergeability-unknown', 'ignore', 'the forge reads pull request #21\'s mergeability as unknown', { ...review(ruled(SOUND, {}, 'UNKNOWN')), stage: 'coding' }],
   ['rules-unavailable', 'refuse', 'pull request #21 is not merged, because the forge offers this repository no effective rules for its base branch, so the checks they require are unavailable evidence: readEffectiveRules on board 6 failed: reading effective rules for branch main in williacj/rigger, gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)', review({ ...ruled(SOUND), ruleFailures: { main: { message: 'Upgrade to GitHub Pro or make this repository public to enable this feature.', status: '403' } } }, REVIEWER_ALONE)],
   ['gate-admits', 'merge', ['#21', HEAD], review(ruled(SOUND), REVIEWER_ALONE), { pull: 21, head: HEAD }],
@@ -303,16 +309,16 @@ test('`decide` answers an action, a reason code and only values the Service may 
   const two = { change: { ...STEPS.change, provisioning: ['install', 'build'] } };
   const stepping = (done) => ({ kinds: two, handed: { provisioning: { install: { run: 'npm ci', required: true }, build: { run: 'npm run build', required: true } }, outcomes: Array(done).fill({ status: 'fulfilled', value: { exit: 0 } }) } });
   for (const [what, world, result, reason] of [
-    ['a ready card', {}, { action: 'dispatch', code: 'work-owed' }, ['change']],
-    ['an attempt whose first step is due', stepping(0), { action: 'dispatch', code: 'work-owed', ...decided(1_800_000) }, ['install']],
-    ['an attempt whose second step is due', stepping(1), { action: 'dispatch', code: 'work-owed', ...decided(1_800_000) }, ['build']],
-    ['an attempt whose steps have run', stepping(2), { action: 'dispatch', code: 'work-owed', ...decided(14_400_000) }, ['engineer']],
+    ['a ready card', {}, { action: 'dispatch', code: 'work-owed', ...attempting() }, ['change']],
+    ['an attempt whose first step is due', stepping(0), { action: 'dispatch', code: 'work-owed', ...decided(1_800_000), ...attempting({ step: 'install', role: 'engineer' }) }, ['install']],
+    ['an attempt whose second step is due', stepping(1), { action: 'dispatch', code: 'work-owed', ...decided(1_800_000), ...attempting({ step: 'build', role: 'engineer' }) }, ['build']],
+    ['an attempt whose steps have run', stepping(2), { action: 'dispatch', code: 'work-owed', ...decided(14_400_000), ...attempting({ role: 'engineer' }) }, ['engineer']],
     ['a refusal naming forge text', { answer: coded('line-held', { action: 'refuse', card: CARD, reason: MARKER }) }, { action: 'refuse', code: 'line-held' }, MARKER],
     ['an escalation', { answer: coded('critical', { action: 'escalate', category: 'critical', class: 'card-local', raiser: 'loop', reason: MARKER, pull: 21, head: HEAD, destination: 'owner', line: MARKER }) }, { action: 'escalate', code: 'critical', category: 'critical', pull: 21, head: HEAD }, MARKER],
-    ['a removal', { stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, closed: true }] } }, { action: 'remove', code: 'work-owed', following: 'dispatch' }, ['change']],
-    ['a continuation', continuing(), { action: 'continue', code: 'needs-revision', pull: 21, head: HEAD }, 'reviewer (needs revision): print it; unmet item 1: The verb prints its help.'],
+    ['a removal', { stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, closed: true }] } }, { action: 'remove', code: 'work-owed', following: 'dispatch', ...attempting() }, ['change']],
+    ['a continuation', continuing(), { action: 'continue', code: 'needs-revision', pull: 21, head: HEAD, ...attempting() }, 'reviewer (needs revision): print it; unmet item 1: The verb prints its help.'],
     ['a move', { stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, merged: true }] } }, { action: 'move', code: 'line-merged', to: 'done' }, 'the forge holds pull request #21, merged from its line of work rigger-12'],
-    ['a card owed its judges', reviewed(), { action: 'judge', code: 'judges-owed', ...decided(14_400_000) }, ['reviewer']],
+    ['a card owed its judges', reviewed(), { action: 'judge', code: 'judges-owed', ...decided(14_400_000), ...panel }, ['reviewer']],
     ['a diff the forge refuses', reviewed({ declined: 'the diff is too large' }), { action: 'ignore', code: 'diff-refused' }, 'readDiff on board 6 failed: reading pull request #21\'s diff in williacj/rigger, gh: the diff is too large (HTTP 406)'],
     ['a judge whose verdict could not be read', { ...reviewed(), handed: { judgeSettled: { judge: { role: 'reviewer' }, comments: { status: 'rejected', reason: new Error(MARKER) } } } }, { action: 'ignore', code: 'judge-ended' }, ['reviewer', MARKER]],
     ['a panel that ended with a judge not dispatched', { ...reviewed(), handed: { judged: { reviewer: { decision: { action: 'ignore', withheld: ['reviewer'] } } } } }, { action: 'ignore', code: 'panel-ended' }, ['reviewer']],

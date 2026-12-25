@@ -815,3 +815,46 @@ test('P33: step 2 refuses a configured push remote or a config read failure, and
     assert.equal(calls.length, 2, 'a refused step 2 started a later git call');
   }
 });
+
+/** A push address with user information, and what the engine writes of it. */
+const ADDRESS = 'https://user:pass@host.invalid/o/r.git';
+const WRITTEN = 'https://<userinfo>@host.invalid/o/r.git';
+
+// proves R-SAFE-1
+test('where a push\'s reason names an address or quotes git, it holds <userinfo> in place of the address\'s user information', async (t) => {
+  const remote = () => ({ stdout: `${ADDRESS}\n` });
+  // A hook's own words, as git 2.54.0 printed them against a local bare origin whose pre-receive
+  // hook declined the push in these words.
+  const declined = { exit: 1, stderr: `remote: declined ${ADDRESS}        \nerror: failed to push some refs to 'origin'\n`,
+    stdout: `To origin\n!\t${COMMIT}:${DATA_REF}\t[remote rejected] (pre-receive hook declined)\nDone\n` };
+  // The server's explanation after git's `fatal: remote error: `, as gitprotocol-pack(5) gives an ERR line.
+  const failing = () => ({ exit: 128, stderr: `fatal: remote error: no access to ${ADDRESS}\n` });
+  for (const [what, steps, outcome, ...named] of [
+    ['more than one push URL', { remote: () => ({ stdout: `${ADDRESS}\nhttps://c:d@two.invalid/r\n` }) }, 'failed', WRITTEN, 'https://<userinfo>@two.invalid/r'],
+    ['another ref at the address', { remote, 'ls-remote': () => ({ stdout: `${TIP}\trefs/heads/${DATA_REF}\n` }) }, 'failed', WRITTEN, `refs/heads/${DATA_REF}`],
+    ['a git step that exits non-zero', { remote, 'ls-remote': failing }, 'failed', `no access to ${WRITTEN}`],
+    ['a refused push', { remote, push: () => declined }, 'refused', `declined ${WRITTEN}`],
+    ['a git call that throws', { remote, 'ls-remote': () => { throw Object.assign(new Error(`could not start git for ${ADDRESS}`), { code: NOT_STARTED }); } }, 'failed', `for ${WRITTEN}`],
+  ]) {
+    const { answer } = await controlled(t, { steps });
+    assert.equal(answer.outcome, outcome, what);
+    for (const each of named) assert.ok(answer.reason.includes(each), `${what}: ${answer.reason}`);
+    assert.ok(!answer.reason.includes('user:pass') && !answer.reason.includes('c:d'), `${what}: ${answer.reason}`);
+  }
+});
+
+// proves R-SAFE-1
+test('the push hands git its address as origin gave it, user information included, in its ls-remote, fetch and push calls', async (t) => {
+  let fetched = false;
+  const { answer, calls } = await controlled(t, { steps: {
+    remote: () => ({ stdout: `${ADDRESS}\n` }),
+    'commit-tree': (args) => (args.includes('-p') && !fetched ? LACKING['commit-tree'](args) : { stdout: `${COMMIT}\n` }),
+    fetch: () => { fetched = true; return {}; },
+  } });
+  assert.equal(answer.outcome, 'pushed', answer.reason);
+  assert.deepEqual(calls.filter((call) => ['ls-remote', 'fetch', 'push'].includes(subcommandOf(call))).map((call) => [subcommandOf(call), call.args.find((arg) => arg.endsWith(ADDRESS))]), [
+    ['ls-remote', ADDRESS],
+    ['fetch', ADDRESS],
+    ['push', `remote.rigger-data-push.url=${ADDRESS}`],
+  ]);
+});

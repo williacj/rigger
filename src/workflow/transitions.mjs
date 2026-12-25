@@ -8,6 +8,7 @@ import { LINE_DELETED, LINE_MOVED } from '../execution/workspace.mjs';
 import { readSide, repositoryReads } from '../substrate/forge/read.mjs';
 import { itemWriteSide } from '../substrate/forge/item-write.mjs';
 import { repositoryWriteSide } from '../substrate/forge/repository-write.mjs';
+import { withoutHome } from '../substrate/home-path.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { escalationDestination, makerEscalation, makerNote, reasonNaming, routingComment, escalationRoleInstruction, unreadNotes } from './escalation.mjs';
@@ -367,14 +368,24 @@ export function columnChanges({
       return mergeable === 'conflicting' ? change(card, card.column === columns.owner ? 'conflictedFromOwner' : 'conflicted') : undefined;
     },
 
-    /** Posts L2's return comment on its pull request, without changing the card's column. */
+    /**
+     * Posts L2's return comment on its pull request, where the answer holds one, and then its
+     * comment on the card's issue, where it holds one, without changing the card's column (`R-LOOP-45`). The pull
+     * request's comes first, so a later pull that finds it there and not the issue's posts the
+     * issue's alone.
+     */
     returned: async (card, next) => {
-      try {
-        await repositoryFor(card).postComment(next.pull, next.comment);
-      } catch (refusal) {
-        if (refusal.made) throw madeUnrecorded(`card #${card.number}'s return comment on pull request #${next.pull} was posted`, refusal);
-        throw new Error(`card #${card.number}'s return comment on pull request #${next.pull} was refused: ${refusal.message}`, { cause: refusal });
-      }
+      const posted = async (where, post) => {
+        try {
+          await post();
+        } catch (refusal) {
+          if (refusal.made) throw madeUnrecorded(`card #${card.number}'s return comment on ${where} was posted`, refusal);
+          throw new Error(`card #${card.number}'s return comment on ${where} was refused: ${refusal.message}`, { cause: refusal });
+        }
+      };
+      const writes = repositoryFor(card);
+      if (next.comment !== undefined) await posted(`pull request #${next.pull}`, () => writes.postComment(next.pull, next.comment));
+      if (next.issue !== undefined) await posted(`its issue, for pull request #${next.pull}`, () => writes.postIssueComment(card.number, next.issue));
     },
 
     /** Posts the route before L3 makes any directory or dispatches the role. */
@@ -598,7 +609,7 @@ export function columnChanges({
   };
 }
 
-/** The selected reason and available work identifiers, as data on the card's issue. */
+/** The selected reason and available work identifiers, as data on the card's issue, naming no home directory (`R-SAFE-13`). */
 function escalationComment(card, { category, item, reason, pull, head, line, workspace, tip, tipUnread }) {
   const work = [
     ...(item === undefined ? [] : [`Acceptance item: ${item}`]),
@@ -607,7 +618,7 @@ function escalationComment(card, { category, item, reason, pull, head, line, wor
     ...(line === undefined ? [] : [`Line of work: ${line}`]),
     ...(workspace === undefined ? [] : [`Workspace: ${workspace}, ${tipUnread === undefined ? `its line of work at ${tip}` : `its tip not read: ${tipUnread}`}`]),
   ];
-  return `Rigger escalates card #${card.number} to the owner (${category}).\n\n${reason}${work.length === 0 ? '' : `\n\n${work.join('\n')}`}\n`;
+  return withoutHome(`Rigger escalates card #${card.number} to the owner (${category}).\n\n${reason}${work.length === 0 ? '' : `\n\n${work.join('\n')}`}\n`);
 }
 
 /** One ruling a continuing maker was handed, as `continued` in judges.mjs handed it. */

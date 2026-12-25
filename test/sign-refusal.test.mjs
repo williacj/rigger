@@ -14,11 +14,12 @@ import { manualClock } from './clock-report-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { descent, holdsMark } from '../src/execution/run.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { repositoryAt, worktreeAt } from './git-repository.mjs';
+import { namesPath } from './judge-record.mjs';
 
 /** L1's observable events and an injected L0 host using the documented ps contracts in trackerWorld. */
 function signWorld(t) {
@@ -71,6 +72,49 @@ function assertNamedSigns(signs, output, expected, everySign = false) {
     assert.ok(printed.some((report) => report.some((sign) => matches(required, sign))), `printable report lost the required ${required.kind} details`);
   }
 }
+
+/** A command line holding an address with user information, and what the engine records of it. */
+const LINE = 'controlled https://user:pass@host.invalid/o/r.git';
+const RECORDED = 'controlled https://<userinfo>@host.invalid/o/r.git';
+
+// proves R-SAFE-1
+test('a process L0 could not end is recorded in groups.json with <userinfo> in place of an address\'s user information', { timeout: 10_000 }, async (t) => {
+  const world = signWorld(t);
+  Object.assign(world.table.get(world.escaped), { refuses: true, cmd: LINE });
+  const running = world.start('d-first');
+  await turn(t);
+  world.finish(3);
+  await running;
+  const text = readFileSync(join(world.directory, 'groups.json'), 'utf8');
+  assert.deepEqual(JSON.parse(text)[0].unended.map(({ pid, cmd }) => ({ pid, cmd })), [{ pid: world.escaped, cmd: RECORDED }]);
+  assert.ok(!text.includes('user:pass'), text);
+});
+
+// proves R-SAFE-1
+test('a start names a running recorded process with <userinfo> in its failure, its sign.stopped event and groups.json, whether or not the entry holds a command line or a start time', { timeout: 10_000 }, async (t) => {
+  const { loop } = await import('../src/scheduling/loop.mjs');
+  const started = Date.UTC(2026, 9, 29, 12) / 1000;
+  // Without a start time L0 does not try to end the process again, so the entry alone names it.
+  for (const held of [{ cmd: LINE, started }, { cmd: LINE }, { started }, {}]) {
+    const world = signWorld(t);
+    Object.assign(world.table.get(world.escaped), { refuses: true, cmd: LINE });
+    const path = join(world.directory, 'groups.json');
+    writeFileSync(path, JSON.stringify([{ group: world.group, started, dispatch: 'd-earlier', settled: true, unended: [{ pid: world.escaped, name: 'controlled', ...held }] }]));
+    const unexpected = () => assert.fail('work was read or started beside the sign');
+    const engine = loop({ config: {}, board: { readColumns: unexpected }, facts: unexpected, decide: unexpected, l2: {}, sink: world.sink,
+      kill: () => killRecordedGroups({ directory: world.directory, sink: world.sink, host: world.host }), workspace: unexpected, judgeDirectory: unexpected, removeDirectories: unexpected,
+      state: world.directory, environment: {}, run: 'r-sign', host: world.host, clock: world.clock });
+    const [ran] = await Promise.allSettled([engine.run()]);
+    assert.equal(ran.status, 'rejected');
+    const stopped = world.events.filter(({ event }) => event === 'sign.stopped');
+    const rewritten = readFileSync(path, 'utf8');
+    const entry = `an entry holding ${Object.keys(held).join(' and ') || 'neither'}`;
+    assert.equal(stopped.length, 1, entry);
+    assertNamedSigns(stopped[0].signs, ran.reason, [{ kind: 'unended', pid: world.escaped, name: 'controlled', cmd: RECORDED }], true);
+    assert.deepEqual(JSON.parse(rewritten)[0].unended.map(({ pid, cmd }) => ({ pid, cmd })), [{ pid: world.escaped, cmd: RECORDED }], entry);
+    for (const text of [ran.reason.message, JSON.stringify(world.events), rewritten]) assert.ok(!text.includes('user:pass'), `${entry}: ${text}`);
+  }
+});
 
 // S1's counterexample removes the entry when containment settles despite a refused descendant kill.
 // proves R-STATE-31, R-STATE-37
@@ -180,7 +224,7 @@ test('S3: a later start retries an unended process and refuses work while it rem
   const stopped = world.events.filter(({ event }) => event === 'sign.stopped');
   assert.equal(stopped.length, 1, 'the run did not record exactly one sign stop');
   assert.ok(stopped[0].signs.some((sign) => sign.kind === 'record' && sign.path === path && /cannot be read/.test(sign.reason)));
-  assert.ok(ran.reason.message.includes(path), 'the run did not hand its named sign to the verb');
+  assert.ok(namesPath(ran.reason.message, path), `the run did not hand its named sign to the verb: ${ran.reason.message}`);
 });
 
 // S13's counterexample notices an unreadable record only after it has claimed the next card.
@@ -204,7 +248,7 @@ test('S3: a later start retries an unended process and refuses work while it rem
   const events = world.events();
   assert.equal(events.filter(({ event }) => event === 'sign.stopped').length, 1, result.text);
   assert.deepEqual(events.filter(({ event, layer }) => event === 'pull' && layer === 'L3').map(({ card }) => card), [10], 'a card was claimed after the record became unreadable');
-  assert.ok(result.text.includes(path));
+  assert.ok(namesPath(result.text, path), result.text);
   assertNamedSigns(events.find(({ event }) => event === 'sign.stopped').signs, result.text, [{ kind: 'record', path, reason: /Expected property name or '}' in JSON at position 1/ }]);
   assert.notEqual(result.code, 0);
 });
@@ -240,7 +284,7 @@ test('S13 take: a record unreadable at slot release permits no later pull or dis
   const path = join(world.state, 'groups.json');
   assert.ok(stopped[0].signs.some((sign) => sign.kind === 'record' && sign.path === path && /cannot be read/.test(sign.reason)), 'the stop did not name the unreadable record');
   const messages = (error) => [error.message, ...(error.errors ?? []).flatMap(messages)];
-  assert.ok(messages(world.failure()).some((message) => message.includes(path)), 'the verb did not receive the record path');
+  assert.ok(messages(world.failure()).some((message) => namesPath(message, path)), `the verb did not receive the record path: ${messages(world.failure())}`);
   assertNamedSigns(stopped[0].signs, world.failure(), [{ kind: 'record', path, reason: /Expected property name or '}' in JSON at position 1/ }]);
 });
 
@@ -780,7 +824,7 @@ test('S14b: a gone read before take permits a later dispatch after a failed writ
   await world.clock.advance(1000);
   await turn(t);
   exitCleanup();
-  assert.ok(stderr.includes(join(world.directory, 'groups.json')), 'exit did not name the failed record write');
+  assert.ok(namesPath(stderr, join(world.directory, 'groups.json')), `exit did not name the failed record write: ${stderr}`);
   assert.ok(stderr.includes(full), 'exit lost why the write failed');
   assertNamedSigns(undefined, stderr,
     [{ kind: 'write', path: join(world.directory, 'groups.json'), reason: full }], true);
