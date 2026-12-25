@@ -1081,6 +1081,11 @@ test('host runner runs two listed files with no overlap', (t) => {
   const result = spawnSync('sh', [copy, '--host'], { encoding: 'utf8', env: environment, timeout: BACKSTOP });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   for (const name of names) assert.ok(reportsPassedTest(result.stdout, 'records interval ' + name), result.stdout);
+  for (const name of names) {
+    for (const endpoint of ['start', 'end']) {
+      assert.ok(existsSync(join(directory, name + '-' + endpoint)), name + ' missing interval ' + endpoint);
+    }
+  }
   const times = Object.fromEntries(names.map((name) => [name, {
     start: BigInt(readFileSync(join(directory, name + '-start'), 'utf8')),
     end: BigInt(readFileSync(join(directory, name + '-end'), 'utf8')),
