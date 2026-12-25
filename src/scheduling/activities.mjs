@@ -326,6 +326,27 @@ function unstartedJudge(held, role, outcome) {
 }
 
 /**
+ * What dispatch `outcome.dispatch` of judge `role` of `held`, the run's kept answer, comes to, its
+ * L1 outcome `outcome` and its instruction `judge`: settled once, by whichever reaches it first of
+ * the dispatch's own return and the settle of it the Service ended by a timeout, so a completion the
+ * Service never received counts the dispatch no second time ("Redo on Temporal"). One that never
+ * started is handed to L2 at once (`unstartedJudge`); one that ran keeps its outcome for the panel's
+ * decision, whose `judgeSettle` settles it.
+ */
+function concluded(held, role, judge, outcome) {
+  const ran = held.panel[role];
+  if (ran.concluded?.dispatch === outcome.dispatch) return ran.concluded.answer;
+  let answer;
+  if (unstarted(outcome)) answer = unstartedJudge(held, role, outcome);
+  else {
+    Object.assign(ran, { judge, outcome });
+    answer = { outcome: 'ran' };
+  }
+  ran.concluded = { dispatch: outcome.dispatch, answer };
+  return answer;
+}
+
+/**
  * The activities `LIMITS` names, for the engine's process. A workflow hands each a card's number, or
  * ids and enums beside it, and is answered with the like. L2's whole answer stays here, for the
  * write that carries it out in the same run; a write that finds none fails, and the claim is redone.
@@ -643,19 +664,17 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     /**
      * Settles judge `judge`'s dispatch the Service ended by a timeout, exactly as v0 settles a
      * judge's dispatch ("Redo on Temporal"): it awaits L1's outcome of the dispatch in this process,
-     * L1 having ended its group, so the outcome keeps its exit code, and hands it to `judgeSettle`.
-     * A dispatch that never started is handed to L2 as v0's `directories` ask hands it. One this
-     * process holds no outcome of, as a dead engine's, is not settled. L2's decision is kept for the
-     * panel's.
+     * L1 having ended its group, so the outcome keeps its exit code, and concludes it once
+     * (`concluded`), the panel's decision settling one that ran through `judgeSettle`. A dispatch
+     * that never started is handed to L2 as v0's `directories` ask hands it. One this process holds
+     * no outcome of, as a dead engine's, is not settled.
      */
     settleJudge: async ({ card, judge: role }) => {
       const held = kept(card);
       const ran = held.panel?.[role];
       if (ran?.pending === undefined) return { outcome: 'left' };
       const { judge, outcome } = await ran.pending;
-      if (unstarted(outcome)) return unstartedJudge(held, role, outcome);
-      ran.decision = await judgeSettle({ card, judge, outcome, ask: held.ask, facts, readRecord });
-      return { outcome: 'settled' };
+      return { outcome: concluded(held, role, judge, outcome).outcome === 'again' ? 'again' : 'settled' };
     },
 
     /**
@@ -1183,9 +1202,7 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
         held.attempt.maker = { ...outcome, dispatch: id };
         return { outcome: 'ran' };
       }
-      if (unstarted(outcome)) return unstartedJudge(held, judge, { ...outcome, dispatch: id });
-      Object.assign(ran, { judge: answer, outcome: { ...outcome, dispatch: id } });
-      return { outcome: 'ran' };
+      return concluded(held, judge, answer, { ...outcome, dispatch: id });
     },
 
     /** Stops each dispatch of the card running here, has L1 end every group the record names for the card, and settles once each has ended or is recorded as not ended. */

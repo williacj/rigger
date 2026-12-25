@@ -51,7 +51,7 @@ const inTurn = (planned = []) => {
  *   judge's role: a list of failure names by call, as `UNMADE` names them.
  * - `mergedFirst`, where true, has the forge hold the pull request merged by the merge's own read of it.
  * - `holds` names each role whose first preparation waits, once it has written `<role>.preparing`,
- *   until the test writes `<role>.go`.
+ *   until the test writes `<role>.go`, or until the dispatch is stopped, when it writes `<role>.stopped`.
  * - `heartbeat` is the pair `decide` reads.
  */
 async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses = [], unrecorded, root, doubles, missing = {}, scratch = [], holds = [], fails = {}, mergedFirst = false, heartbeat }) {
@@ -97,14 +97,15 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
     dispatching: {
       now: Date.now,
       contact: (limit) => serviceContact(connection, { limit }),
-      role: async ({ answer, cwd }) => {
+      role: async ({ answer, cwd, stopping }) => {
         const count = (dispatched.get(answer.role) ?? 0) + 1;
         dispatched.set(answer.role, count);
         writeFileSync(join(root, `${answer.role}.instruction`), answer.instruction ?? '');
         // A held role's preparation waits for the test, from the first dispatch of it on.
         if (holds.includes(answer.role) && count === 1) {
           writeFileSync(join(root, `${answer.role}.preparing`), '');
-          while (!existsSync(join(root, `${answer.role}.go`))) await new Promise((resolve) => { setTimeout(resolve, 100); });
+          while (!existsSync(join(root, `${answer.role}.go`)) && !stopping.signal.aborted) await new Promise((resolve) => { setTimeout(resolve, 100); });
+          if (stopping.signal.aborted) writeFileSync(join(root, `${answer.role}.stopped`), '');
         }
         if (scratch.includes(answer.role)) throw Object.assign(new Error(`the scratch directory for ${answer.role} is a file L1 did not make, so R-WORK-26 refuses it`), { code: SCRATCH_REFUSED });
         const command = count <= (missing[answer.role] ?? 0) ? join(doubles, `${answer.role}-cli-not-installed`) : '/bin/sh';
@@ -113,7 +114,8 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
     },
   });
   const code = { code: readFileSync(bundle, 'utf8') };
-  const workers = await riggerWorkers(connection, { namespace, taskQueue, bundle: code, failureConverterPath: converter, ...here.given });
+  // A scene on the queue `rigger` leaves the queue to the workers' own default.
+  const workers = await riggerWorkers(connection, { namespace, ...(taskQueue === 'rigger' ? {} : { taskQueue }), bundle: code, failureConverterPath: converter, ...here.given });
   process.stdout.write('polling\n');
   await Promise.all(workers.map((worker) => worker.run()));
 }

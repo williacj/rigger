@@ -960,14 +960,15 @@ function columnOf(here) {
 // Host reason: wiring; one engine process hosts both workers over one set of activities, so the merge's settle on `rigger` reads the answer the merge kept on `rigger-merge`.
 // Ordinary decision counterpart: test/merge-activity.test.mjs :: the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
 test('one process hosting the workers `src/scheduling/workers.mjs` builds carries a merge claim to Done: the merge completed on `rigger-merge`, its settle on `rigger`', SETTLES_WITHIN, async (t) => {
-  const here = await built(t, 'workers-merge', { world: { stage: 'review', kinds: kinded(['reviewer']), repository: pushed([markerComment({ card: CARD, pull: PULL, head: TIP, body: PASSING })]) } });
+  // The scene names the queue `rigger`, so its engine runs the workers on their default queue.
+  const here = await built(t, 'rigger', { world: { stage: 'review', kinds: kinded(['reviewer']), repository: pushed([markerComment({ card: CARD, pull: PULL, head: TIP, body: PASSING })]) } });
   const { result, events } = await here.ran(await here.claim({ pull: PULL, head: TIP }));
   assert.equal(result.value?.outcome, 'merged', `the merge call answered merged:\n${traceOf(events)}`);
   const [merge] = scheduledOn(events).filter(({ name }) => name === 'merge');
   const [settle] = scheduledOn(events).filter(({ name }) => name === 'settleMerge');
   assert.equal(merge.queue, 'rigger-merge', 'the merge is scheduled on rigger-merge');
   assert.ok(settledOn(events, merge)?.result, 'the merge completed');
-  assert.equal(settle.queue, 'workers-merge', 'the merge\'s settle is scheduled on the rigger worker\'s queue');
+  assert.equal(settle.queue, 'rigger', 'the merge\'s settle is scheduled on the `rigger` queue');
   assert.ok(settledOn(events, settle)?.result, `the merge's settle completed:\n${traceOf(events)}`);
   assert.equal(columnOf(here), 'done', `the card is in Done: ${decoded(settledOn(events, settle).result.payloads[0]).outcome}, ${JSON.stringify(here.forge().writes)}`);
 });
@@ -1092,13 +1093,30 @@ test('R-LOOP-29 and #1663 row I: a judge that fails twice through the card workf
  * A judge-failure escalation the forge refused through the card workflow, #1663's row A: two
  * claims whose judge fails, the second's escalation comment refused, the card left in Review.
  */
+/** The escalation comments on card `CARD`'s issue in `here`'s forge, as L2 writes one for an ambiguous escalation to the owner. */
+const escalationComments = (here) => (here.forge().repository.issues.find(({ number }) => number === CARD).comments ?? []).filter(({ body }) => body.startsWith(`Rigger escalates card #${CARD} to the owner (ambiguous).`));
+
+/** Asserts that `here`'s forge holds the escalation's writes: its comment naming `reason`, the card in Owner and the escalation label on its issue. */
+function escalationWritten(here, reason, what) {
+  assert.ok(escalationComments(here).some(({ body }) => body.includes(reason)), `${what}: the escalation's comment, naming its reason, is on the card's issue`);
+  assert.equal(columnOf(here), 'owner', `${what}: the card is with the owner`);
+  assert.ok(labelsOf(here).includes('rigger:escalated'), `${what}: the card's issue carries the escalation label`);
+}
+
+/** Asserts that `here`'s forge holds none of an escalation's writes: no escalation comment, the card in Review and no escalation label. */
+function escalationUnwritten(here, what) {
+  assert.deepEqual(escalationComments(here), [], `${what}: no escalation comment on the card's issue`);
+  assert.equal(columnOf(here), 'review', `${what}: the card is still in Review`);
+  assert.ok(!labelsOf(here).includes('rigger:escalated'), `${what}: no escalation label on the card's issue`);
+}
+
 async function refusedEscalation(t, name, refusal = { commentReplies: { [CARD]: { status: '500', message: 'Server Error' } } }) {
   const here = await built(t, name, { world: reviewing(['reviewer'], [], { repository: { ...pushed(), ...refusal } }), doubles: { reviewer: 'fail' } });
   await here.ran(await here.claim());
   const refused = await here.ran(await here.claim());
   assert.equal(refused.result.status, 'rejected', `the premise: the escalation's write was refused:\n${traceOf(refused.events)}`);
   assert.equal(l2Of(here, 'review.escalate').length, 1, 'the premise: the escalation was recorded');
-  assert.equal(columnOf(here), 'review', 'the premise: the card is still in Review');
+  escalationUnwritten(here, 'the premise');
   return here;
 }
 
@@ -1110,6 +1128,7 @@ function escalatedAgain(here, ran, what) {
   assert.deepEqual([raised[1].category, raised[1].reason], [raised[0].category, raised[0].reason], `${what}: with the same category and reason, naming the same two failed dispatches`);
   assert.deepEqual(dispatchesOf(ran.events, 'reviewer'), [], `${what}: no judge dispatched`);
   assert.equal(l2Of(here, 'judge.failed').length, 2, `${what}: no further failure`);
+  escalationWritten(here, raised[0].reason, what);
 }
 
 // Host reason: wiring; a refused judge-failure escalation is escalated again by a later claim's `decide` and escalation write through the card workflow.
@@ -1125,6 +1144,7 @@ test('#1663 rows A, C, E, F and K through the card workflow: a refused judge-fai
     const here = await refusedEscalation(t, 'row-c');
     const again = await here.ran(await here.claim());
     assert.equal(again.result.status, 'rejected', 'C: the retried comment refused as well');
+    escalationUnwritten(here, 'C, refused again');
     assert.deepEqual(dispatchesOf(again.events, 'reviewer'), [], 'C: no judge dispatched in that claim');
     here.alter((repository) => { delete repository.commentReplies; });
     const third = await here.ran(await here.claim());
@@ -1132,6 +1152,7 @@ test('#1663 rows A, C, E, F and K through the card workflow: a refused judge-fai
     assert.equal(raised.length, 3, 'C: escalated again in the claim after');
     assert.deepEqual([raised[2].category, raised[2].reason], [raised[0].category, raised[0].reason], 'C: with the same category and reason');
     assert.deepEqual(dispatchesOf(third.events, 'reviewer'), [], 'C: no judge dispatched in either');
+    escalationWritten(here, raised[0].reason, 'C');
   });
   await t.test('E', async (t) => {
     const here = await refusedEscalation(t, 'row-e');
@@ -1165,6 +1186,7 @@ test('#1663 row B through the card workflow: an escalation whose comment the for
   assert.equal(refused.result.status, 'rejected', `the premise: the comment's report refused:\n${traceOf(refused.events)}`);
   assert.equal((here.forge().repository.issues.find(({ number }) => number === CARD).comments ?? []).length, 1, 'the premise: the comment is on the card\'s issue');
   assert.equal(columnOf(here), 'review', 'the premise: no move was tried');
+  assert.ok(!labelsOf(here).includes('rigger:escalated'), 'the premise: no escalation label was added');
   here.rewrite({ unrecorded: undefined });
   here.engine.child.kill('SIGKILL');
   await here.restart();
@@ -1213,7 +1235,7 @@ test('#1663 row J through the card workflow: a recorded judge-failure escalation
       assert.equal(raised.length, 2, `${row}: escalated again`);
       assert.deepEqual([raised[1].category, raised[1].reason], ['ambiguous', reason], `${row}: with the same category and reason`);
       assert.deepEqual(dispatchesOf(ran.events, 'reviewer'), [], `${row}: no judge dispatched`);
-      assert.equal(columnOf(here), 'owner', `${row}: the card is with the owner`);
+      escalationWritten(here, reason, row);
     });
   }
 });
@@ -1317,11 +1339,29 @@ test('A1 to A10: an attempt the card workflow could not make takes v0\'s path, e
     assert.deepEqual(l2Of(here, 'attempt.decided').map(({ decision }) => decision), ['again', 'hold'], 'A3: the reason recorded');
     assert.deepEqual(l2Of(here, 'judge.failed'), [], 'A3: no judge.failed for either');
   });
+  await t.test('A3, the first dispatch\'s completion lost: the worker settles it, then the Service ends it by its heartbeat timeout', async (t) => {
+    const here = await built(t, 'a3-lost', { world: reviewing(), doubles: { reviewer: 'mark' }, missing: { reviewer: 2 }, holds: ['reviewer'], relay: true });
+    const handle = await here.claim();
+    await until(() => existsSync(join(here.root, 'reviewer.preparing')), t);
+    here.relay.refuse();
+    writeFileSync(join(here.root, 'reviewer.go'), '');
+    // The premise: the worker settled the failed launch while the Service still awaits its dispatch.
+    await until(() => decisionsOf(here).length === 1, t);
+    await timedOut(handle);
+    here.relay.pass();
+    const { result, events } = await here.ran(handle);
+    assert.equal(endedWith(events, 'reviewer'), HEARTBEAT_TIMEOUT, `A3: the Service ended the first dispatch by its heartbeat timeout:\n${traceOf(events)}`);
+    assert.equal(result.status, 'fulfilled', 'A3: the run returned');
+    assert.equal(dispatchesOf(events, 'reviewer').length, 2, 'A3: the judge tried once more');
+    assert.deepEqual(decisionsOf(here), ['again', 'hold'], 'A3: one decision for each dispatch');
+    assert.equal(here.closers().length, 1, 'A3: admission closed after the second');
+  });
   await t.test('A4: a judge\'s directory not made, beside another judge', async (t) => {
     const { here, events } = await claimOf(t, 'a4', { world: reviewing(['reviewer', 'architect']), doubles: { reviewer: 'mark', architect: 'mark' }, fails: { reviewer: ['not made'] } });
     assert.deepEqual(dispatchesOf(events, 'reviewer'), [], 'A4: that judge not dispatched');
     assert.equal(dispatchesOf(events, 'architect').length, 1, 'A4: the other judge dispatched');
     const next = await here.ran(await here.claim());
+    assert.equal(next.result.status, 'fulfilled', `A4: the next claim's run returned:\n${traceOf(next.events)}`);
     assert.equal(dispatchesOf(next.events, 'reviewer').length, 1, `A4: the next start tries the first judge again:\n${traceOf(next.events)}`);
   });
   for (const [row, options, refusal] of [
@@ -1477,12 +1517,32 @@ test('a judge\'s dispatch the Service ends by a timeout is settled as v0 settles
       if (heartbeat) here.relay.refuse();
       await timedOut(handle);
       if (heartbeat) here.relay.pass();
-      writeFileSync(join(here.root, 'reviewer.go'), '');
+      // The premise: the worker learned the dispatch was ended before its process could start.
+      await until(() => existsSync(join(here.root, 'reviewer.stopped')), t);
       const { events } = await here.ran(handle);
       assert.equal(endedWith(events, 'reviewer'), heartbeat ? HEARTBEAT_TIMEOUT : START_TO_CLOSE, `${row}: the Service ended it by that timeout:\n${traceOf(events)}`);
       assert.deepEqual(l2Of(here, 'judge.failed'), [], `${row}: no judge.failed`);
     });
   }
+  await t.test('a heartbeat timeout of a judge whose process ended on the worker, its completion lost', async (t) => {
+    const here = await built(t, 'timeout-lost', { world: reviewing(), doubles: { reviewer: 'hang' }, relay: true });
+    const handle = await here.claim();
+    const pid = await here.pid('reviewer');
+    here.relay.refuse();
+    process.kill(pid, 'SIGTERM');
+    // The premise: L1 recorded the dispatch's end on the worker while the Service still awaits it.
+    await until(() => here.record('dispatch.end').length === 1, t);
+    await timedOut(handle);
+    here.relay.pass();
+    const { result, events } = await here.ran(handle);
+    assert.equal(endedWith(events, 'reviewer'), HEARTBEAT_TIMEOUT, `the Service ended it by its heartbeat timeout:\n${traceOf(events)}`);
+    assert.equal(result.status, 'fulfilled', 'the run returned');
+    const failures = l2Of(here, 'judge.failed');
+    assert.equal(failures.length, 1, 'one judge.failed for the one dispatch');
+    assert.equal(failures[0].outcome.exit, exitOf(here, failures[0].dispatch), 'its outcome carries the exit code L1 recorded');
+    assert.deepEqual(l2Of(here, 'review.escalate'), [], 'one failure escalates nothing');
+    assert.equal(columnOf(here), 'review', 'the card stays in Review');
+  });
   await t.test('a judge\'s process group reaped after the engine running it died', async (t) => {
     const here = await built(t, 'timeout-engine-died', { world: reviewing(), doubles: { reviewer: 'hang-then-mark' } });
     const handle = await here.claim();

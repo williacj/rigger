@@ -788,13 +788,14 @@ test('a dispatch scheduled on a queue no worker polls, whose heartbeat values ch
  */
 function realDirectories(directory) {
   const { source, origin, repository } = clonedFromOrigin(directory);
+  const main = gitIn(source, 'rev-parse', 'HEAD').trim();
   gitIn(source, 'commit', '-q', '--allow-empty', '-m', 'the card\'s line of work');
   gitIn(source, 'push', '-q', origin, 'HEAD:refs/heads/rigger-12');
   const head = gitIn(source, 'rev-parse', 'HEAD').trim();
   const root = join(directory, 'worktrees');
   const topic = 'rigger-{number}';
   return {
-    head,
+    head, main, root,
     build: (record) => async (sink) => ({
       workspace: await workspaceHandle({ root, topic, repository, sink }),
       judgeDirectory: judgeDirectoryHandle({ root, topic, repository, sink, record }),
@@ -812,24 +813,24 @@ test('under the workers `src/scheduling/workers.mjs` builds, an event the sink r
     ['an attempt\'s workspace preparation', 'workspace.made', async (acts, env) => {
       await env.run(acts.decide, { card: CARD });
       return env.run(acts.prepareWorkspace, { card: CARD });
-    }, {}],
+    }, { fields: ({ root }) => [`path: '${join(root, 'rigger-12')}'`, "branch: 'rigger-12'"] }],
     ['a judge\'s directory', 'workspace.made', async (acts, env) => {
       await env.run(acts.decide, { card: CARD });
       return env.run(acts.prepareWorkspace, { card: CARD, judge: 'reviewer' });
-    }, { stage: 'review', kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } }, opened: true }],
+    }, { stage: 'review', kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } }, opened: true, fields: ({ root, main, head }) => ["role: 'reviewer'", `path: '${join(root, 'judges', 'rigger-12', 'reviewer')}'`, `main: '${main}'`, `head: '${head}'`] }],
     ['a routed role\'s escalation directory', 'workspace.made', async (acts, env) => {
       await env.run(acts.decide, { card: CARD });
       await env.run(acts.escalate, { card: CARD });
       return env.run(acts.prepareWorkspace, { card: CARD, escalation: true });
-    }, { stage: 'coding', routed: true, opened: true }],
+    }, { stage: 'coding', routed: true, opened: true, fields: ({ root, main, head }) => ["role: 'pm'", `path: '${join(root, 'escalations', 'rigger-12', 'pm')}'`, `main: '${main}'`, `head: '${head}'`] }],
     ['the removal of the card\'s directories', 'workspace.removed', async (acts, env, refusing) => {
       await env.run(acts.decide, { card: CARD });
       await env.run(acts.prepareWorkspace, { card: CARD });
       refusing();
       return env.run(acts.removeWorkspace, { card: CARD });
-    }, { late: true }],
+    }, { late: true, fields: ({ root }) => [`path: '${join(root, 'rigger-12')}'`] }],
   ];
-  for (const [what, event, drive, { stage, kinds, routed, late, opened }] of cases) {
+  for (const [what, event, drive, { stage, kinds, routed, late, opened, fields }] of cases) {
     await t.test(what, async () => {
       const directory = realpathSync.native(temporaryDirectory('rigger-workers-refused-'));
       const directories = realDirectories(directory);
@@ -850,7 +851,10 @@ test('under the workers `src/scheduling/workers.mjs` builds, an event the sink r
       assert.ok(failure, `${what}: the activity fails on the refusal`);
       const entry = log.find((line) => line.includes(`the record of ${event}`));
       assert.ok(entry, `${what}: the worker's log names the refused ${event}: ${JSON.stringify(log)}`);
-      assert.match(entry, /path: '\//, `${what}: the log holds the event's fields`);
+      // L1's layout under the handles' root (`src/execution/workspace.mjs`): the attempt's workspace at
+      // its topic, a judge's and a routed role's directory under their family, topic and role, made at
+      // the repository's main commit and the card's pushed head.
+      for (const field of fields(directories)) assert.ok(entry.includes(field), `${what}: the log holds the event's ${field}: ${entry}`);
       assert.match(entry, /ENOSPC/, `${what}: the log holds the refusal`);
     });
   }
