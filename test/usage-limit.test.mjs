@@ -409,9 +409,10 @@ test('a run a clock trigger keeps up polls on where a usage limit\'s closer is s
   let ended = false;
   running.catch(() => {}).then(() => { ended = true; });
 
-  await waitFor(() => ended || (world.statusIssues().length === 1 && world.clock.pending() > 0));
+  await waitFor(() => ended || (recorded(world, 'L3', 'slot.release').length === 1 && world.clock.pending() > 0));
   assert.equal(ended, false, 'the run goes on past the refused event');
   assert.equal(world.admission().state, 'closed');
+  assert.equal(world.statusIssues().length, 1);
   removeClosers(world.directory);
   await waitFor(async () => {
     await world.clock.advance(world.clock.now() + POLL);
