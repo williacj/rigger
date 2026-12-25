@@ -60,10 +60,32 @@ Four receipts change a fact the tests read and nothing fixes, and each answered 
 No receipt covers the tests of the config's source and of the topic rule's, whose assertions on the
 head are as they were, beyond those four.
 
+## A test that named the pin read by its position
+
+`the gate keeps its fixture ruling on stdout` in `test/call-events.test.mjs` failed at `c1317f6e`, and
+both judges' control runs passed it there with the base's gate script. It took the pin read for the
+gate's third call. The rule now reads the default branch once more, so it is the fourth. The test
+joins this card under `R-CARD-42` and `D33` rule 3.3, and it declares no requirement.
+
+At `1f125094` it finds the pin read by the path in the request the fake `gh` was sent. It still checks
+the exact ruling on standard output, that each call is a forge read, that the pin read ends `failed`
+and that every other ends `ok`. It now also checks that the gate records one call for each request
+sent.
+
+| Receipt at `1f125094` | Answer |
+|---|---|
+| a call whose `gh` exits non-zero ends `ok` | `killed`: `call.end 3`, `'ok' !== 'failed'` |
+| the rule reads the default branch once more again | `survived`: the order of the reads is no longer a premise |
+
+`git grep -nE "PIN_READ|third call ends|call\.end \\$\{index\}" c1317f6e -- test` finds three lines, all in
+that test. A search of the test files naming either script for `readDefaultBranch`,
+`defaultBranchRef` and an index or a count on calls or events finds no other that depends on the
+number or order of the gate's reads.
+
 ## The host-tier files
 
-`npm run test:host -- test/config-pin-readers.test.mjs test/workflow-files.test.mjs`, on macOS at
-`1ded60fd`, exit 0:
+The two files the card names, `npm run test:host -- test/config-pin-readers.test.mjs
+test/workflow-files.test.mjs`, ran on macOS at `1ded60fd`, before the head. Exit 0:
 
 ```
 ℹ tests 114
@@ -71,6 +93,21 @@ head are as they were, beyond those four.
 ℹ fail 0
 ℹ skipped 0
 ```
+
+They then ran with every other host-tier file that names either script: `test/call-events.test.mjs`,
+`test/in-process-fixtures-host.test.mjs`, `test/package.test.mjs`, `test/record-commit.test.mjs` and
+`test/suite-tiers.test.mjs`. That run was on the tree of `1f125094` but for the wording of one comment in
+`test/call-events.test.mjs`. Exit 0:
+
+```
+ℹ tests 768
+ℹ pass 768
+ℹ fail 0
+ℹ skipped 0
+```
+
+`test/call-events.test.mjs` alone, at `1f125094`: 26 tests, 26 pass. A journal cannot quote a run at its
+own commit, so CI's full host job, `full_host`, covers the head.
 
 ## The scripts on a pull request
 
