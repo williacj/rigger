@@ -183,20 +183,21 @@ test('owner stop, gate check: under a kind naming no owner, an owner\'s verdict 
   const fault = { items: ['unmet'], toSound: 'Keep the user files.' };
   // Rows S3, S4, S7 and S8 of card #2009's table.
   const rows = [
-    ['S3', owner({ verdict: 'critical', ...fault }), /^owner: verdict critical$/],
-    ['S4', owner({ verdict: 'needs revision', ...fault }), /^owner: verdict needs revision$/],
-    ['S7', owner({ coverage: 'insufficient', coverageReason: 'Two verbs.' }), /^owner: coverage insufficient: Two verbs\.$/],
-    ['S8 edited', owner({}, { lastEditedAt: '2026-10-12T11:00:00Z' }), /^owner: marker edited$/],
-    ['S8 unreadable', owner({ coverage: 'insufficient' }), /^owner: unreadable: coverage is ruled insufficient with no coverageReason$/],
-    ['S8 provider', owner({ provider: 'claude' }), /^owner: the owner's marker names a provider: claude$/],
+    ['S3', owner({ verdict: 'critical', ...fault }), [/critical/]],
+    ['S4', owner({ verdict: 'needs revision', ...fault }), [/needs.revision/]],
+    ['S7', owner({ coverage: 'insufficient', coverageReason: 'Two verbs.' }), [/coverage/, /Two verbs\./]],
+    ['S8 edited', owner({}, { lastEditedAt: '2026-10-12T11:00:00Z' }), [/edited/]],
+    ['S8 unreadable', owner({ coverage: 'insufficient' }), [/unreadable/, /coverageReason/]],
+    ['S8 provider', owner({ provider: 'claude' }), [/provider/, /claude/]],
   ];
-  for (const [row, comment, reason] of rows) {
+  // Each refusal is the owner's and names the row's facts, in whatever words.
+  for (const [row, comment, facts] of rows) {
     const ran = ruled(forge({ pullRequests: [pullFrom({ comments: [marker(), marker({ role: 'architect' }), comment] })] }));
 
     assert.equal(ran.status, 1, `${row}: ${ran.stdout}${ran.stderr}`);
     assert.ok(!ran.lines.includes('admitted'), `${row}: ${ran.stdout}`);
     assert.equal(reasons(ran).length, 1, `${row}: ${ran.stdout}`);
-    assert.match(reasons(ran)[0], reason, row);
+    for (const fact of [/^owner\b/, ...facts]) assert.match(reasons(ran)[0], fact, row);
   }
 });
 

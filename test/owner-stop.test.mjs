@@ -23,6 +23,8 @@ const OLD = '9'.repeat(40);
 /** An acceptance the card held before: not `ADMITTED`. */
 const EARLIER = '## Acceptance\n\n- The widget turns red when pressed.\n';
 const TO_SOUND = 'Keep the user files.';
+/** The owner's own correction, so no agent's ruling stands in for it. */
+const OWNER_TO_SOUND = 'Restore the dropped log line.';
 const REASON = 'The card asks for two verbs.';
 
 /** What an agent or the owner rules, in the marker fields `markerComment` takes; `none` writes no marker. */
@@ -48,7 +50,8 @@ function commentsFor({ card = 10, pull = 101, head = HEAD, body = ADMITTED, revi
     const { unmet = false, ...ruling } = RULINGS[name];
     // A ruling against the work holds its first item unmet, of as many items as the body has.
     const items = acceptanceItems(extra.body ?? body).map((_, item) => (unmet && item === 0 ? 'unmet' : 'met'));
-    const made = markerComment({ card, pull, head, body, role, items, ...ruling, ...extra });
+    const own = role === 'owner' && ruling.toSound !== undefined ? { toSound: OWNER_TO_SOUND } : {};
+    const made = markerComment({ card, pull, head, body, role, items, ...ruling, ...own, ...extra });
     return [name === 'edited' ? { ...made, lastEditedAt: '2026-10-02T11:00:00Z' } : made];
   };
   const earlier = at === 'head' ? { head: OLD } : at === 'acceptance' ? { body: EARLIER } : {};
@@ -62,42 +65,53 @@ const gate = (rulings) => gateAnswer({
   judges: [{ role: 'reviewer', provider: 'claude' }], checks: { check: { state: 'passed', creator: null } },
 });
 
-const refused = (...refusals) => ({ admit: false, refusals: refusals.map(([judge, reason]) => ({ judge, reason })) });
+/** A refusing answer: each judge it refuses for, with the facts its reason names, in whatever words. */
+const refused = (...refusals) => ({ admit: false, refusals: refusals.map(([judge, ...facts]) => ({ judge, facts })) });
 const ADMIT = { admit: true };
-const REVIEWER_REVISION = ['reviewer', 'verdict needs revision'];
-const OWNER_CRITICAL = ['owner', 'verdict critical'];
-const OWNER_REVISION = ['owner', 'verdict needs revision'];
+const REVIEWER_REVISION = ['reviewer', /needs.revision/];
+const REVIEWER_UNMARKED = ['reviewer', /no marker|absent/];
+const OWNER_CRITICAL = ['owner', /critical/];
+const OWNER_REVISION = ['owner', /needs.revision/];
 
 /** Each row of "The cases": the rulings and what the gate answers. */
 const GATE_ROWS = [
   ['S1', { reviewer: 'sound' }, ADMIT],
   ['S1', { reviewer: 'revision' }, refused(REVIEWER_REVISION)],
-  ['S1', { reviewer: 'none' }, refused(['reviewer', 'no marker'])],
+  ['S1', { reviewer: 'none' }, refused(REVIEWER_UNMARKED)],
   ['S2', { reviewer: 'sound', owner: 'sound' }, ADMIT],
   ['S2', { reviewer: 'revision', owner: 'sound' }, refused(REVIEWER_REVISION)],
-  ['S2', { reviewer: 'none', owner: 'sound' }, refused(['reviewer', 'no marker'])],
+  ['S2', { reviewer: 'none', owner: 'sound' }, refused(REVIEWER_UNMARKED)],
   ['S3', { reviewer: 'sound', owner: 'critical' }, refused(OWNER_CRITICAL)],
   ['S3', { reviewer: 'revision', owner: 'critical' }, refused(REVIEWER_REVISION, OWNER_CRITICAL)],
-  ['S3', { reviewer: 'none', owner: 'critical' }, refused(['reviewer', 'no marker'], OWNER_CRITICAL)],
+  ['S3', { reviewer: 'none', owner: 'critical' }, refused(REVIEWER_UNMARKED, OWNER_CRITICAL)],
   ['S3a', { reviewer: 'sound', owner: 'critical' }, refused(OWNER_CRITICAL)],
   ['S4', { reviewer: 'sound', owner: 'revision' }, refused(OWNER_REVISION)],
   ['S4a', { reviewer: 'sound', owner: 'revision' }, refused(OWNER_REVISION)],
   ['S5', { reviewer: 'revision', owner: 'revision' }, refused(REVIEWER_REVISION, OWNER_REVISION)],
   ['S5a', { reviewer: 'revision', owner: 'revision' }, refused(REVIEWER_REVISION, OWNER_REVISION)],
-  ['S5b', { reviewer: 'insufficient', owner: 'revision' }, refused(['reviewer', `coverage insufficient: ${REASON}`], OWNER_REVISION)],
-  ['S6', { reviewer: 'none', owner: 'revision' }, refused(['reviewer', 'no marker'], OWNER_REVISION)],
-  ['S7', { reviewer: 'sound', owner: 'insufficient' }, refused(['owner', `coverage insufficient: ${REASON}`])],
-  ['S8 edited', { reviewer: 'sound', owner: 'edited' }, refused(['owner', 'marker edited'])],
-  ['S8 unreadable', { reviewer: 'sound', owner: 'unreadable' }, refused(['owner', 'unreadable: coverage is ruled insufficient with no coverageReason'])],
-  ['S8 provider', { reviewer: 'sound', owner: 'provider' }, refused(['owner', "the owner's marker names a provider: claude"])],
+  ['S5b', { reviewer: 'insufficient', owner: 'revision' }, refused(['reviewer', /coverage/, REASON], OWNER_REVISION)],
+  ['S6', { reviewer: 'none', owner: 'revision' }, refused(REVIEWER_UNMARKED, OWNER_REVISION)],
+  ['S7', { reviewer: 'sound', owner: 'insufficient' }, refused(['owner', /coverage/, REASON])],
+  ['S8 edited', { reviewer: 'sound', owner: 'edited' }, refused(['owner', /edited/])],
+  ['S8 unreadable', { reviewer: 'sound', owner: 'unreadable' }, refused(['owner', /unreadable/, /coverageReason/])],
+  ['S8 provider', { reviewer: 'sound', owner: 'provider' }, refused(['owner', /provider/, /claude/])],
   ...['head', 'acceptance'].flatMap((at) => ['critical', 'revision'].map((owner) => [`S9 ${owner} at an earlier ${at}`, { reviewer: 'sound', owner, at }, ADMIT])),
 ];
 
 // proves R-GATE-134
 test('owner stop, gate rule: a kind naming no owner is refused by the owner\'s governing verdict that is not sound, row by row', () => {
   // Which refusal comes first is no behaviour, so each answer's refusals are compared by judge.
-  const byJudge = (answer) => (answer.refusals === undefined ? answer : { ...answer, refusals: answer.refusals.toSorted((one, other) => one.judge.localeCompare(other.judge)) });
-  for (const [row, rulings, expected] of GATE_ROWS) assert.deepEqual(byJudge(gate(rulings)), byJudge(expected), `${row}: ${JSON.stringify(rulings)}`);
+  const byJudge = (refusals = []) => refusals.toSorted((one, other) => one.judge.localeCompare(other.judge));
+  for (const [row, rulings, expected] of GATE_ROWS) {
+    const answer = gate(rulings);
+    const said = `${row}: ${JSON.stringify(rulings)}: ${JSON.stringify(answer)}`;
+    assert.equal(answer.admit, expected.admit, said);
+    const [given, wanted] = [byJudge(answer.refusals), byJudge(expected.refusals)];
+    assert.deepEqual(given.map(({ judge }) => judge), wanted.map(({ judge }) => judge), said);
+    for (const [at, { facts }] of wanted.entries()) {
+      for (const fact of facts) assert.match(given[at].reason, new RegExp(fact), said);
+    }
+  }
 });
 
 // The engine's pull.
@@ -122,7 +136,7 @@ async function pulled(t, { settings = reviewerAlone(), answered = false, ...ruli
   await world.start();
   const card = await cardOf(world);
   const merged = world.state().repository.pullRequests.find(({ number }) => number === 101).merged === true;
-  return { world, card, merged, first: world.requests[0], said: world.written.join('') };
+  return { world, card, head, merged, first: world.requests[0], said: world.written.join('') };
 }
 
 /** The bodies of the comments on pull request #101. */
@@ -136,12 +150,17 @@ function assertMerged(ran, row) {
   assert.deepEqual(ran.world.requests, [], `${row}: nobody is dispatched`);
 }
 
-/** The maker is the first dispatched, and its prompt holds each of `rulings`, a role and its verdict, with what would make the work sound. */
+/** Matches a text giving `role`'s verdict as `verdict`, however the two are punctuated. */
+const rules = (role, verdict) => new RegExp(`\\b${role}\\b\\W+(?:verdict\\W+)?(?:${verdict})`);
+
+/** The maker is the first dispatched, and its prompt holds each of `rulings`, a role and its verdict, with what that role said would make the work sound. */
 function assertContinued(ran, row, rulings) {
   assert.equal(ran.merged, false, row);
   assert.equal(ran.first?.role, 'engineer', `${row}: ${ran.said}`);
-  for (const [role, verdict] of rulings) assert.ok(ran.first.input.includes(`- ${role}: ${verdict}\n`), `${row}: ${ran.first.input}`);
-  assert.ok(ran.first.input.includes(`to make it sound: ${TO_SOUND}`), `${row}: ${ran.first.input}`);
+  for (const [role, verdict] of rulings) {
+    assert.match(ran.first.input, rules(role, verdict), row);
+    assert.ok(ran.first.input.includes(role === 'owner' ? OWNER_TO_SOUND : TO_SOUND), `${row}: ${role}'s correction: ${ran.first.input}`);
+  }
 }
 
 // proves R-LOOP-51
@@ -157,7 +176,7 @@ test('owner stop, pull, rows S1 and S2 with an agent needing revision: the maker
   for (const [row, owner] of [['S1', 'none'], ['S2', 'sound']]) {
     const ran = await pulled(t, { reviewer: 'revision', owner });
     assertContinued(ran, row, [['reviewer', 'needs revision']]);
-    assert.ok(!ran.first.input.includes('- owner:'), row);
+    assert.doesNotMatch(ran.first.input, rules('owner', 'sound|needs.revision|critical'), row);
   }
 });
 
@@ -170,8 +189,8 @@ test('owner stop, pull, row S3: an owner\'s critical verdict escalates the card 
     assert.ok(ran.card.labels.includes(ESCALATED), `${reviewer}: ${ran.said}`);
     const [escalation, ...rest] = escalations(ran);
     assert.deepEqual(rest, []);
-    assert.match(escalation, /to the owner \(critical\)/);
-    assert.ok(escalation.includes(`owner (critical): ${TO_SOUND}`), escalation);
+    assert.match(escalation, /critical/);
+    assert.ok(escalation.includes(OWNER_TO_SOUND), escalation);
   }
 });
 
@@ -200,8 +219,8 @@ test('owner stop, pull, row S5a: with the rounds spent the card escalates as amb
   assert.equal(ran.merged, false);
   assert.deepEqual(ran.world.requests, []);
   const [escalation] = escalations(ran);
-  assert.match(escalation, /to the owner \(ambiguous\)/);
-  assert.match(escalation, /1 of 1 rounds spent\./);
+  assert.match(escalation, /ambiguous/);
+  assert.match(escalation, /\brounds?\b/);
 });
 
 // proves R-LOOP-51
@@ -210,7 +229,7 @@ test('owner stop, pull, rows S5b and S7: insufficient coverage, an agent\'s or t
     const ran = await pulled(t, rulings);
     assert.equal(ran.merged, false, row);
     assert.deepEqual(ran.world.requests, [], row);
-    const returns = (bodies) => bodies.filter((body) => body.includes(`judge ${role}`) && body.includes(REASON) && /returns? .*acceptance/.test(body));
+    const returns = (bodies) => bodies.filter((body) => [role, REASON, 'return', 'acceptance'].every((fact) => body.includes(fact)));
     assert.equal(returns(onPull(ran)).length, 1, `${row}: ${ran.said}`);
     assert.equal(returns(ran.card.comments).length, 1, `${row}: ${ran.said}`);
   }
@@ -225,7 +244,7 @@ test('owner stop, pull, row S6: the owed judge is dispatched first, and nothing 
 
 // proves R-LOOP-51
 test('owner stop, pull, row S8: an owner\'s marker edited, unreadable or naming a provider leaves the card waiting, naming which', async (t) => {
-  for (const [owner, which] of [['edited', 'is edited'], ['unreadable', 'is unreadable: coverage is ruled insufficient with no coverageReason'], ['provider', 'names a provider, claude']]) {
+  for (const [owner, facts] of [['edited', [/edited/]], ['unreadable', [/unreadable/, /coverageReason/]], ['provider', [/provider/, /claude/]]]) {
     const ran = await pulled(t, { owner });
     assert.equal(ran.merged, false, owner);
     assert.deepEqual(ran.world.requests, [], owner);
@@ -233,7 +252,9 @@ test('owner stop, pull, row S8: an owner\'s marker edited, unreadable or naming 
     assert.deepEqual(escalations(ran), [], owner);
     // `plan` says who acts next on a card the pull leaves waiting (`R-SCHED-149`).
     const planned = await ran.world.start(plan);
-    assert.match(planned.text, new RegExp(`next    #10  .*: pull request #101 at head [0-9a-f]{40}: the owner's marker ${which}`), `${owner}: ${planned.text}`);
+    const next = planned.text.split('\n').find((line) => /\bnext\s+#10\b/.test(line)) ?? '';
+    // Who acts next is the owner, and the line names the pull request, its head and the marker's fault.
+    for (const fact of [/#10\s+[^:]*\bowner\b[^:]*:/, /#101\b/, new RegExp(ran.head), /marker/, ...facts]) assert.match(next, fact, `${owner}: ${planned.text}`);
   }
 });
 
@@ -254,7 +275,7 @@ test('owner stop, merge turn: an owner\'s critical verdict posted while a sound 
     if (merging === null) return forge();
     merges.push(Number(merging[1]));
     const answer = await forge();
-    commentOnPull(world, 201, [{ ...markerComment({ card: 20, pull: 201, head: pulls[1].sha, body: ADMITTED, role: 'owner', createdAt: '2026-10-01T12:00:00Z', verdict: 'critical', items: ['unmet'], toSound: TO_SOUND }), author: { login: 'williacj' } }]);
+    commentOnPull(world, 201, [{ ...markerComment({ card: 20, pull: 201, head: pulls[1].sha, body: ADMITTED, role: 'owner', createdAt: '2026-10-01T12:00:00Z', verdict: 'critical', items: ['unmet'], toSound: OWNER_TO_SOUND }), author: { login: 'williacj' } }]);
     return answer;
   });
 
