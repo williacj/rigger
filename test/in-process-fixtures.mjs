@@ -175,6 +175,11 @@ export function logicalCodex(options, { clock } = {}) {
       const completed = new Promise((resolve) => { finish = resolve; });
       if (!isCodexProbe(args)) {
         runs.push(codexSessionRecord({ args, cwd, input, home, pid }));
+        // A session's text and exit, where its test sets them; the first finish is the one that counts.
+        if (options?.session !== undefined) {
+          output.push(options.session.print);
+          finish(options.session.exit);
+        }
         finish(0);
         return { completed, output: () => [...output] };
       }

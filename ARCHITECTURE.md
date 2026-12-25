@@ -598,14 +598,15 @@ and its hook, and Codex's `.codex/config.toml`. Each forks the Claude Code agent
 its own starter config declares. Only the `engineering` starter forks Claude Code's skills. The
 adapter also covers which model each tier selects, and how an agent file, a prompt and a directory become the CLI's
 command line, standard input and environment. The adapter also declares its CLI's prompt limit
-in UTF-8 bytes, or none. A variable the adapter sets holds a path under the
-dispatch's directory or its scratch directory. L1 never removes that path before the dispatch has
-settled. L1 runs that
+in UTF-8 bytes, or none. The adapter also says whether its CLI's captured output reports that a
+usage limit refused the dispatch, and the reset time where the CLI gave one ("Failure model", "A
+provider's usage limit"). A variable the adapter sets holds a path under the dispatch's directory or
+its scratch directory. L1 never removes that path before the dispatch has settled. L1 runs that
 command line as it runs a step's. The adapter also names, from the directory a dispatch runs in and
 the environment it runs under, the one folder its CLI keeps for that directory outside the
 dispatch's directories, or none. This document uses folder for that directory alone. The Codex
-adapter names none. The adapter passes the CLI no setting that widens what the
-consumer's own provider settings allow, with four exceptions:
+adapter names none. The adapter passes the CLI no setting that widens what the consumer's own
+provider settings allow, with four exceptions:
 
 - **A reached directory.** A directory a dispatch reaches is one Rigger gives the dispatch beside
   the directory it runs in, and today that is only a judge's `head`. For each such directory, the
@@ -3153,6 +3154,41 @@ L2's class `out` is not the whole of `R-FAIL-8`'s out class. Every other row tha
 keeps the outcome the table states. An optional step that failed or never started lets the work
 proceed (`R-PROV-2`). A maker that ran its first command and then failed stays the work's failure.
 
+**A provider's usage limit.** A dispatch its provider stopped at a usage limit (`R-FAIL-9`) is in
+none of the classes above. Its answer passes through the layers in this order:
+
+1. **L0 recognises it.** The provider adapter reads the standard output L1 captured, and only the
+   lines its CLI writes as its own events. It never reads the text an agent wrote inside one. It
+   answers that a usage limit refused the dispatch, with the reset time where the CLI gave one, or
+   it answers nothing. Where the output holds more than one usage status, the last one governs.
+2. **L1 carries it.** L1 asks the adapter about a role's dispatch that exited non-zero within its
+   time, and about no other. It puts the provider and the adapter's answer on the dispatch's
+   result, beside the exit code. An output the adapter cannot read is one it answers nothing for,
+   and never fails the dispatch.
+3. **L2 answers it.** L3 hands L2 the result unread as each role's dispatch settles: a maker's, a
+   judge's, or that of the role an escalation goes to. It does so before L2 reads the forge for
+   that dispatch, so a failed read never hides a limit. L2 answers `hold` at the first such
+   dispatch. That answer names the card, the dispatch, the provider, and the reset time or that it
+   is not known.
+4. **L3 closes admission.** It follows that `hold` as it follows any other, links the hold's closer
+   and calls L2's notice function. The closer's reason and the status issue say what L2's answer
+   names, and never that two attempts failed. A limit met while admission is closed links a closer
+   of its own, unless its card already holds one under that claim.
+5. **The settle goes on.** L2 then settles the dispatch as it settles any other, with one
+   exception. For a judge that left no verdict L2 can read, L2 records no `judge.failed`, and the
+   card stays where it is (`R-LOOP-50`).
+
+Reading for a usage limit is the only reading Rigger makes of what an agent's CLI wrote in a
+dispatch. A message the adapter does not recognise changes nothing, and its dispatch is answered as
+any other non-zero exit. The reset time is for the owner to read. No layer acts on it, and it never
+reopens admission (`R-SCHED-23`).
+
+The memories L3 keeps of cards and actions are unchanged, so a maker a limit stopped is still
+bound by `R-LOOP-19` in the invocation that ran it.
+
+What would reverse this placement: a provider whose CLI reports a limit somewhere other than its
+standard output, or an adapter's answer that closed admission where no limit had been reached.
+
 An environment failure retries the card once, with three exceptions:
 
 - a dispatch of the role an escalation goes to that never started, which L3 retries alone as set
@@ -3249,7 +3285,7 @@ An attempt at a card runs in this order, under the card's one claim and slot:
 
    Once an agent judge's dispatch that started settles, L3 has L2 read the card's markers again
    under the same claim. L3 hands L2 L1's report of how the dispatch ended unread.
-   L2 decides whether it failed under `R-LOOP-25`, at the head and acceptance digest it was
+   L2 decides whether it failed under `R-LOOP-50`, at the head and acceptance digest it was
    dispatched for.
 
    Where L2 instead routes the maker's note to a role, L3 dispatches that role in the judges' place, first having L1 make the
@@ -3367,7 +3403,7 @@ under the card's claim, and nowhere else. It is not in L3's memory of cards it d
 again, and not in `.rigger/`. That failure to start does not survive the invocation.
 A Rigger that stops between those two dispatches loses the count, as between a maker's two
 attempts. The next invocation's failure to start that judge is then a first failure.
-A failure under `R-LOOP-25` survives in the event record (`R-STATE-4`). L2 records each as
+A failure under `R-LOOP-50` survives in the event record (`R-STATE-4`). L2 records each as
 `judge.failed`, under the dispatch's id, with the fields "Telemetry" names. Where the read after
 that dispatch finds both a failure and that judge's readable verdict, L2 records `judge.failed`
 before the verdict's `marker.read`.
@@ -3717,7 +3753,7 @@ keeps no state beyond the record. A later start looks again.
 
 **Attempts.** L3 hands L2 no outcome of a dispatch a sign kept from starting. L2 therefore counts
 no attempt for it, and it counts toward no hold under `R-FAIL-8` (`R-STATE-39`). A judge's dispatch
-a sign kept from starting is no judge failure under `R-LOOP-25`, and L2 records no `judge.failed`
+a sign kept from starting is no judge failure under `R-LOOP-50`, and L2 records no `judge.failed`
 for it. So it counts toward no escalation under `R-LOOP-26`, which L2 counts from those events. The
 next pull answers the card from its facts, as for any card.
 

@@ -104,6 +104,7 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-GATE-68 | — `R-GATE-52` does not apply to the run. |  | 2026-12-24 | R-GATE-131 |
 | R-GATE-111 | — every setting `R-GATE-106` names for the repository's visibility holds for that App, as the forge's answers to the run show; |  | 2026-12-24 | R-GATE-126 |
 | R-WORK-71 | Once a dispatch has ended, and before Rigger acts on its outcome, Rigger removes the dispatch's scratch directory and every leftover in it, whatever role the dispatch was for. A leftover is anything under that directory, a git repository among them, that was not there when the dispatch began. Rigger removes a git checkout, or a worktree of the repository Rigger works, only where it shows that the dispatch made it. A dispatch has ended once Rigger has ended its processes, or recorded those it could not end, as `R-STATE-17`, `R-STATE-19` and `R-STATE-29` oblige. Rigger retains only what a row of `### R-WORK-71 — A dispatch's scratch directory once it ends` retains. | | 2026-12-24 | R-WORK-78 |
+| R-LOOP-25 | A judge's dispatch that started, and ended without leaving a verdict Rigger can read at the head and acceptance it was dispatched for, has failed. A judge's dispatch that ran past its time has failed, whatever it left. Either failure spends no round. Its cases are in `### R-LOOP-25 — A judge that leaves no verdict`. | | 2026-12-25 | R-LOOP-50 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 
@@ -1118,3 +1119,18 @@ Each row is one thing under a dispatch's scratch directory once the dispatch has
 | judges of one panel running together | in: removing one judge's scratch directory changes nothing in another's |
 | a file the session wrote outside its scratch directory | out: `R-WORK-31` bounds where it lands, and `R-WORK-71` removes nothing outside the scratch directory |
 | anything in the directory the dispatch ran in: the card's workspace, a judge's directory, or an escalation directory | out: `R-WORK-13`, `R-WORK-20`, `R-WORK-32`, `R-WORK-35` and `R-WORK-56` answer it |
+
+### R-LOOP-25 — A judge that leaves no verdict`. | the engine | the test suite | |
+
+### R-LOOP-25 — A judge that leaves no verdict
+
+| How the judge's dispatch ended | What it left at the head and acceptance it was dispatched for | Scope |
+|---|---|---|
+| it exited non-zero | no verdict | in: failed |
+| it exited successfully | no verdict | in: failed |
+| it exited, successfully or not | a verdict Rigger cannot read | in: failed |
+| it ran past its time (`R-LOOP-15`) | anything | in: failed |
+| it exited, successfully or not | a verdict Rigger can read | out: the verdict is read as any other |
+| it exited, successfully or not | Rigger cannot read the forge to tell whether it left a verdict | out: not counted; the next read of the forge answers it |
+| it never started | — | out: `### R-FAIL-8 — Environment failures and the hold` |
+| Rigger killed it at a later start, as a process a dead engine left | — | out: not the judge's failure |

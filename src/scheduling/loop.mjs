@@ -18,7 +18,8 @@ import { EVENT_REFUSED, NOT_STARTED, whenElapsed } from '../substrate/process.mj
 import { judgeIdentity } from '../workflow/judges.mjs';
 import { actionIdentity, makerAction } from '../workflow/next-action.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
-import { causeOf } from '../workflow/status-issue.mjs';
+import { causeOf, limitReason } from '../workflow/status-issue.mjs';
+import { usageLimitAnswer } from '../workflow/transitions.mjs';
 import { admission, admissionPath, admissions } from './admission.mjs';
 import { lane } from './lane.mjs';
 import { boardHeld, pullOrder } from './pull-order.mjs';
@@ -662,7 +663,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * start the sink refuses starts nothing, and rejects naming the card and the role. `stamp`, handed
    * the answer and the id, answers the answer `roleDispatch` is handed, so that L2's `dispatched`
    * writes a judge's id into its instruction (the architect's r2 ruling 6 on #642). The outcome
-   * carries the id as `dispatch`, as `dispatchStep`'s does.
+   * carries the id as `dispatch`, as `dispatchStep`'s does. Before it settles, L3 has L2 answer for a
+   * usage limit and closes admission on its `hold`, as `limited` says.
    */
   const dispatchRole = async (card, answer, { cwd, directory, reach, scratch, repository, maker, judge }, fields, stamp = (given) => given, id = `d-${randomUUID()}`) => {
     if (stoppedSigns.length > 0) throw signFailure(stoppedSigns);
@@ -680,7 +682,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (outcome.reason?.code === SIGN_STOPPED) throw signFailure(stoppedSigns);
     const result = outcome.status === 'fulfilled' ? outcome.value : outcome.reason?.result;
     if (result !== undefined) keepOutput({ directory: state, id, card: card.number, sink, result });
-    return { ...outcome, dispatch: id };
+    const ended = { ...outcome, dispatch: id };
+    await limited(card, answer.role, ended);
+    return ended;
   };
 
   /** The facts call each claimed card was decided by at its pull, by card. */
@@ -705,8 +709,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * Closes admission for L2's `hold` answer `answer`, linking the hold's closer through this loop's
    * one admission handle, and answers `{ closer }`, or `{ failure }` where the close rejected,
    * keeping that failure as `unsaved`. Its reason names the card, and each of L2's two failures as
-   * `JSON.stringify` writes it. Only a card's first `hold` under its claim links a closer; a later
-   * one answers that close.
+   * `JSON.stringify` writes it, or, for a dispatch stopped at a usage limit, what `limitReason`
+   * says. Only a card's first `hold` under its claim links a closer; a later one answers that close.
    */
   const holding = (answer) => {
     if (!holds.has(answer.card)) holds.set(answer.card, closing(answer));
@@ -718,9 +722,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * awaits L2's notice call for it, as `notify` says. A notice that failed is carried on the closer
    * as `notice`, naming the step and its cause.
    */
-  const closing = async ({ card, role, firstFailure, failure }) => {
+  const closing = async (answer) => {
+    const { card, role, firstFailure, failure, limit } = answer;
     const whose = role === undefined ? `card #${card}` : `card #${card}'s judge \`${role}\``;
-    const reason = `${whose} was held after two failures the same way: ${JSON.stringify(firstFailure)}, then ${JSON.stringify(failure)}`;
+    const reason = limit !== undefined ? limitReason(answer) : `${whose} was held after two failures the same way: ${JSON.stringify(firstFailure)}, then ${JSON.stringify(failure)}`;
     let closer;
     try {
       closer = await admissionRecord.close({ kind: 'hold', reason });
@@ -728,8 +733,30 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       unsaved ??= thrown;
       return { failure: thrown };
     }
-    const notice = await notify(closer.id, { card, firstFailure, failure });
+    const notice = await notify(closer.id, limit === undefined ? { card, firstFailure, failure } : answer);
     return { closer: notice?.failed === undefined ? closer : { ...closer, notice: notice.failed }, unrecorded: notice?.unrecorded ?? [] };
+  };
+
+  /** What failed of each claimed card's hold at a usage limit, by card, which `work` reports once the claim's work ends. */
+  const limitFailures = new Map();
+
+  /**
+   * Hands L2 `outcome`, how the dispatch of `role` for `card` settled, unread, before L2 reads the
+   * forge for it, and closes admission where L2 answers `hold`, its provider having stopped it at a
+   * usage limit ("Failure model", "A provider's usage limit"). The settle goes on whatever became of
+   * that hold, so a closer not saved, a notice that failed and a step whose record the sink refused
+   * are kept for the card's own report. A card already held under its claim links no second closer.
+   */
+  const limited = async (card, role, outcome) => {
+    const answer = usageLimitAnswer(card, role, outcome);
+    if (answer === undefined || holds.has(card.number)) return;
+    const { closer, failure, unrecorded = [] } = await holding(answer);
+    const failures = [
+      ...(failure === undefined ? [] : [noOutcome(`card #${card.number} was held at a usage limit, and its closer was not saved`, failure)]),
+      ...(closer?.notice === undefined ? [] : [noticeFailure({ id: closer.id, ...closer.notice })]),
+      ...unrecorded,
+    ];
+    if (failures.length > 0) limitFailures.set(card.number, failures);
   };
 
   /** The tail of L3's calls to L2's notice function, which run one at a time ("Failure model"). */
@@ -1354,6 +1381,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       aside = true;
     }
     if (aside) setAsides?.add(card.number);
+    const unheld = [...(failure === null ? [] : [failure]), ...(limitFailures.get(card.number) ?? [])];
+    limitFailures.delete(card.number);
+    if (unheld.length > 0) failure = unheld.length === 1 ? unheld[0] : new AggregateError(unheld, `card #${card.number} was held at a usage limit, and ${unheld.length} failures stand beside that hold`);
     failure = released(release, claim, failure);
     holds.delete(card.number);
     asking.delete(card.number);

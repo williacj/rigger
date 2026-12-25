@@ -24,6 +24,18 @@ import { clockAuthor } from './clock-mark.mjs';
 import { firstAbove } from './first-above.mjs';
 
 /**
+ * L2's answer for `outcome`, how the dispatch of `role` for card `card` settled, before L2 reads the
+ * forge for it: a `hold` where its provider stopped it at a usage limit (`R-FAIL-9`), naming the
+ * card, the role, the dispatch, the `provider` and `resetsAt`, the time the limit resets where the
+ * CLI gave one, and otherwise nothing. L1's result carries the limit whether the outcome fulfilled
+ * or a refused record rejected it.
+ */
+export function usageLimitAnswer(card, role, outcome) {
+  const limit = (outcome.status === 'fulfilled' ? outcome.value : outcome.reason?.result)?.usageLimit;
+  return limit === undefined ? undefined : { action: 'hold', card: card.number, role, dispatch: outcome.dispatch, limit };
+}
+
+/**
  * Each change L2 makes to a card's column, by its cause, as the column keys it leaves and enters.
  * Only `created`, for a card L2 opens from a clock firing, enters `ready` in code.
  */

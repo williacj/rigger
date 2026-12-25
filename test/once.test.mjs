@@ -2336,7 +2336,7 @@ const commentName = (comment, index) => `comment ${comment.id ?? `IC_11_${index 
 
 // Each dispatch's row is varied against each of the other's, so neither can hide what the other
 // owes. An edit (N3) changes no naming, so it is paired with N1 alone. Where no comment is left on the pull request, the escalation names none.
-// proves R-LOOP-48, R-LOOP-25
+// proves R-LOOP-48, R-LOOP-50
 test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dispatch\'s id, and each dispatch none names, for every pair of rows of "Naming an unreadable verdict"', async (t) => {
   for (const [one, first] of Object.entries(NAMING_ROWS)) for (const [two, second] of Object.entries(NAMING_ROWS)) if ((one !== 'N3' && two !== 'N3') || one === 'N1' || two === 'N1') await t.test(`${one} then ${two}`, async () => {
     const run = await namingRun([first, second]);
