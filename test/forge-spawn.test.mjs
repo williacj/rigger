@@ -27,6 +27,7 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { bareWorld, moduleAt } from './bare-run.mjs';
+import { stubGh } from './stub-gh.mjs';
 import { until } from './process-fixtures.mjs';
 
 /** The board every read here names; the stand-in answers whatever it is asked. */
@@ -566,15 +567,13 @@ test('in a bare run, a process a test starts with the environment it inherited i
 test('in a bare run, a test that puts its own gh first on PATH after the guard has loaded reaches that gh', (t) => {
   const world = bareWorld(t);
   const answer = join(world.directory, 'answer.json');
-  const own = join(world.directory, 'own');
-  mkdirSync(own);
-  writeFileSync(join(own, 'gh'), '#!/bin/sh\necho "own gh: $*"\n', { mode: 0o755 });
+  const own = stubGh({ stdout: 'own gh\n', warmingEnv: { GH_CONFIG_DIR: world.env.GH_CONFIG_DIR } });
   world.write(
     "import { test } from 'node:test';",
     "import { spawnSync } from 'node:child_process';",
     "import { writeFileSync } from 'node:fs';",
     "test('puts its own gh first', () => {",
-    `  process.env.PATH = ${JSON.stringify(`${own}${delimiter}`)} + process.env.PATH;`,
+    `  process.env.PATH = ${JSON.stringify(`${own.dir}${delimiter}`)} + process.env.PATH;`,
     answering(['pr', 'list'], answer),
     '});',
   );
@@ -582,7 +581,8 @@ test('in a bare run, a test that puts its own gh first on PATH after the guard h
   const ran = bare(world);
 
   assert.equal(ran.status, 0, ran.stdout + ran.stderr);
-  assert.deepEqual(answered(answer), { status: 0, stdout: 'own gh: pr list\n', stderr: '' });
+  assert.deepEqual(answered(answer), { status: 0, stdout: 'own gh\n', stderr: '' });
+  assert.deepEqual(own.calls(), ['pr list']);
   assert.deepEqual(world.calls(), []);
 });
 
