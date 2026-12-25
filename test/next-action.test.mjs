@@ -2,6 +2,7 @@
 // Review, when its markers say a fresh verdict covers it, refused when two kinds select it
 // or the form check refuses it, and otherwise dispatched under its one kind.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

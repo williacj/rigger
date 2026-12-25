@@ -1,5 +1,6 @@
 // ABOUTME: Exercises the standalone coordinator sweep's actual entry point with in-process process and filesystem answers.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';

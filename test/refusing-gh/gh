@@ -1,0 +1,6 @@
+#!/bin/sh
+# ABOUTME: The `gh` test/gh-guard.mjs puts first on PATH where test/suite.sh did not: it refuses
+# every call, naming its arguments, and reaches no network. It is a committed file, so it outlasts
+# the run, whose late starts of `gh` would otherwise find the next `gh` on PATH.
+printf '%s\n' "gh: refused, a test file started without test/suite.sh reaches no real forge: gh $*" >&2
+exit 1

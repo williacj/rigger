@@ -1,6 +1,7 @@
 // ABOUTME: Tests L2's column changes and L3's lane, in process with stub forge sides, given a forge
 // write's rejection marked made, and the same rejection unmarked, which each reports as it did.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

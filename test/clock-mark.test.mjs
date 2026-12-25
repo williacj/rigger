@@ -1,5 +1,6 @@
 // ABOUTME: Tests a clock firing's mark over Table M's names, time values and exact body lines.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

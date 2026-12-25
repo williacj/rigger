@@ -1,5 +1,6 @@
 // ABOUTME: Checks census retention at a skipped mid-exec first read using an injected clock and authored responses.
 
+import './gh-guard.mjs';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
