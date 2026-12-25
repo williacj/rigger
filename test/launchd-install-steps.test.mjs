@@ -1,6 +1,7 @@
 // ABOUTME: Binds the README's launchd installation steps to the shipped LaunchAgent template:
 // its placeholders, its label, its path in the package and its log paths. Reads only those two files.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';

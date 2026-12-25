@@ -2,6 +2,7 @@
 // result is read, the request that creates the gate App, the read of its installation, the token,
 // each call's deadline, the manifest and the pages the run names.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import { createPublicKey, verify } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';

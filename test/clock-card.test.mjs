@@ -1,5 +1,6 @@
 // ABOUTME: Tests L2's clock card opening, body and author, ordered writes and failure boundaries.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
