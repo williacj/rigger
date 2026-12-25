@@ -51,7 +51,7 @@ gate check test sees one refusal, so no order.
 
 ## Receipts
 
-`npm run mutation:receipt`, each at head `128e5518`, where both test files equal the pull request's.
+`npm run mutation:receipt`, each at head `f745d213`, where both test files equal the pull request's.
 Each ran green unmutated and restored its source. `J` is `src/workflow/judges.mjs`. Every `killed` was
 an `AssertionError` in the named test.
 
@@ -67,15 +67,39 @@ an `AssertionError` in the named test.
 | K5 | `J`: `governing.get(OWNER) : undefined` → the first owner marker `readMarkers` lists at any head | pattern `rows S1, S2 and S9` | 1 | killed |
 | K6 | `scripts/gate-check.mjs`: `gateAnswer({ comments, ...round` → comments filtered to the panel's roles | `G`, pattern `owner stop` | 1 | killed |
 
-`proof:diff` ran on `test/owner-stop.test.mjs` at `128e5518`, and on `test/gate-check.test.mjs` at
-`f2c01527`, whose copy of that file is the same. The "Base" column is from those two reports.
+| P1 | `J`: `...(toSound === undefined ? {} : { toSound }),` → the same, dropping it where `role === OWNER` | pattern `row S5:` | 1 | killed |
+| P2 | `J`: `marker is ${why}` → `marker: ${why}` | pattern `row S8` | 1 | survived |
+
+`proof:diff` ran on both test files at `f745d213`, the gate check's with `--timeout 900` after the
+default bound stopped its base run. The "Base" column is from those two reports.
+
+## The ruling at `cb63d5c5`
+
+The reviewer named two test faults. Both are fixed in the two test files.
+
+- **A shared value hid which caller supplied it.** The owner's marker and the agent's gave one
+  correction, so row S5 passed with the owner's left out. The owner's now has its own, and each ruling
+  a maker is handed is checked against its own role's. P1 is the reviewer's probe, which survived then.
+- **An assertion fixed wording that nothing else fixes.** Row S8 required "the owner's marker is". It
+  now asserts the facts: who acts next, the pull request, its head and the fault. P2 is the reviewer's
+  probe, which was killed then. The same fault in the gate rule's and the gate check's reasons, and in
+  the escalation and return comments' prose, is loosened to facts as well.
+
+The reviewer's two searches, rerun at `f745d213`:
+
+- `rg -n 'TO_SOUND|assertContinued|to make it sound' test/owner-stop.test.mjs`. Lines 25, 34 and 35:
+  the agent's correction. Lines 27, 53, 193 and 278: the owner's own. Line 157: `assertContinued`,
+  whose line 162 picks the correction by role. Lines 178, 205 and 213: its callers. Line 178 hands the
+  agent's ruling alone, and 205 the owner's alone. Only line 213, row S5, hands both, and it is fixed.
+- `rg -n --glob '*.mjs' "new RegExp.*owner's marker.*which" test`: no hits.
 
 ## Runs
 
 - `npm run test:host` over `config-pin-readers`, `escalation-loop-host`, `escalation-once-host`,
   `loop-host`, `loop-pull-host`, `once-host`, `judge-dispatch-host`, `merge-activity-host`,
   `card-workflow-host`, `dispatch-activities-host`, `activities-host` and `workflow-files`: 228 passed,
-  0 failed, 0 skipped. The rest of the host tier is left to CI.
+  0 failed, 0 skipped. Run again at `f745d213`, with the same result. The rest of the host tier is left
+  to CI.
 - The pre-commit hook ran the deterministic tier on each commit that landed.
 - **A failed push, not yet filed.** The first push at `4c9c4832` failed the pre-push run: 8,829 passed
   and 2 failed. A second push of the same commit passed. The one-minute load average was 11, and the
