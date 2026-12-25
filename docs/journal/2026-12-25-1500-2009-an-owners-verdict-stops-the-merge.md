@@ -77,6 +77,20 @@ an `AssertionError` in the named test.
   `card-workflow-host`, `dispatch-activities-host`, `activities-host` and `workflow-files`: 228 passed,
   0 failed, 0 skipped. The rest of the host tier is left to CI.
 - The pre-commit hook ran the deterministic tier on each commit that landed.
+- **A failed push, not yet filed.** The first push at `4c9c4832` failed the pre-push run: 8,829 passed
+  and 2 failed. A second push of the same commit passed. The one-minute load average was 11, and the
+  fifteen-minute one 19, soon after the failure. Neither test is one this change edits:
+  - `test/once.test.mjs`, "beside an architect whose start event is refused": one case passed its
+    60,000 ms bound, and one printed `architect exited 0` where it expects the refusal, after a
+    refused 300,000 ms timer arm.
+  - `test/role-dispatch.test.mjs`, "a Codex role and a provisioning step leave the configuration home
+    alone": `SIGN_STOPPED`, the process-table read having timed out after 5,000 ms.
+
+  `D33` rule 5 gives each a card of its own. The session could not list issues to look for one already
+  filed, so it filed none.
+- The first run of the suite also found two new tests starting stand-in executables, which the
+  deterministic tier refuses, and a source line `test/network-boundary.test.mjs` holds by text. All
+  were this change's own, and are fixed.
 - No baseline run preceded the work, though `AGENTS.md`, "Before you start", asks for one.
 - The maker's untracked scratch files are left in `.claude-tmp/`: removing them needed an approval an
   unattended session cannot get.
