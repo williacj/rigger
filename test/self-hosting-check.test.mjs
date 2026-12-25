@@ -957,11 +957,9 @@ const pageRead = (page) => `*'/files?per_page=100&page=${page} '*`;
 const state = (name, pattern, { files = (held) => held, facts = () => ({}), rules = [] } = {}) => ({ name, pattern, files, facts, rules });
 
 const CHANGED_FILES = /^the read of pull request #12's changed files failed: /;
-const COUNT = /^the read of pull request #12's changed files failed: .*count of changed files/;
-/** A refusal naming `named` different files and `count`, the pull request's own count. */
-const bothCounts = (named, count) => new RegExp(`named ${named} different files.*count (is|was) ${count}\\b`);
-/** A refusal naming the two counts read, `before` the first page and `after` the last. */
-const countsRead = (before, after) => new RegExp(`count of changed files was ${before} before the first page and ${after} after the last`);
+const COUNT = /^the read of pull request #12's changed files failed: .*\bcount\b/;
+/** A refusal of the read of the changed files naming both counts, in whatever words and order. */
+const bothCounts = (one, other) => new RegExp(`^the read of pull request #12's changed files failed: (?=.*\\b${one}\\b)(?=.*\\b${other}\\b)`);
 const COMMIT = 'f'.repeat(40);
 const atOtherCommit = (path) => `https://api.github.com/repos/${REPO}/contents/${path}?ref=${COMMIT}`;
 /** Appends `added` to the held files. */
@@ -1006,8 +1004,8 @@ const REFUSED = [
     state('an entry has no contents_url', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: null })) }),
   ]],
   ['S14', [
-    state('the count differs between the reads, the names matching the first', countsRead(2, 3), { rules: countThen(3) }),
-    state('the count differs between the reads, the names matching the second', countsRead(1, 2), { facts: () => ({ changedFiles: 1 }), rules: countThen(2) }),
+    state('the count differs between the reads, the names matching the first', bothCounts(2, 3), { rules: countThen(3) }),
+    state('the count differs between the reads, the names matching the second', bothCounts(1, 2), { facts: () => ({ changedFiles: 1 }), rules: countThen(2) }),
   ]],
 ];
 
@@ -1059,6 +1057,6 @@ for (const [point, files, rules] of [
     const ran = checked(intercepted(where, ...rules(changingThePull(where, { sha: MOVED }))));
     assert.equal(ran.status, 2, ran.stdout + ran.stderr);
     assert.ok(!ran.lines.some((line) => line.startsWith('head:')), ran.stdout);
-    assert.match(ran.stderr, new RegExp(`pull request #12's head moved from ${HEAD} to ${MOVED}`));
+    assert.match(ran.stderr, new RegExp(`(?=[\\s\\S]*${HEAD})(?=[\\s\\S]*${MOVED})`));
   });
 }

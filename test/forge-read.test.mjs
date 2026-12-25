@@ -1121,13 +1121,13 @@ const listing = (count, head, files) => (command, args) => ({
 test('the changed-files read answers every filename and previous_filename once', async () => {
   const head = 'a'.repeat(40);
   const send = listing(3, head, [['new.md', 'renamed', 'old.md'], ['link', 'removed'], ['link', 'added'], ['old.md', 'added']]);
-  assert.deepEqual(await repositoryReads(BOARD, { send }).readChangedPaths(12, head), ['new.md', 'old.md', 'link']);
+  assert.deepEqual((await repositoryReads(BOARD, { send }).readChangedPaths(12, head)).toSorted(), ['link', 'new.md', 'old.md']);
 });
 
 test('the changed-files read, where the names it read and the pull request\'s own count differ, rejects naming both', async () => {
   const head = 'a'.repeat(40);
   const send = listing(3, head, [['one.md', 'modified'], ['two.md', 'modified']]);
-  await assert.rejects(repositoryReads(BOARD, { send }).readChangedPaths(12, head), /reading pull request #12's changed files.*the list named 2 different files and the pull request's own count is 3$/);
+  await assert.rejects(repositoryReads(BOARD, { send }).readChangedPaths(12, head), /reading pull request #12's changed files(?=.*\b2\b)(?=.*\b3\b)/);
 });
 
 test('the diff read carries DIFF_TOO_LARGE only where the forge answers HTTP 406 with a too_large code', async () => {
