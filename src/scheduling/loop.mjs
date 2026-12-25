@@ -290,7 +290,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
      * its start failed before this read finished.
      */
     const available = (item) => !claims.has(item.number) && generations.get(item.number) === readAt.get(item.number) && !setAsides?.skips(item, read);
-    await endSkips(items.filter(({ number }) => setAsides?.awaits(number, read)), setAsides, read, memory);
+    // A card another pull has claimed is at work, not skipped, so this pull asks L2 for no answer to it.
+    await endSkips(items.filter(({ number }) => !claims.has(number) && setAsides?.awaits(number, read)), setAsides, read, memory);
     const offered = items.filter(available);
     const decide = await facts(offered);
     const unclaimed = offered.filter(available);
