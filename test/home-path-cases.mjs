@@ -40,6 +40,7 @@ export const CASES = [
   { row: 'N6, a home of /', home: '/', text: 'see /Users/a/x and / and //' },
   { row: 'N6, an empty home', home: '', text: 'see /Users/a/x' },
   { row: 'N6, a home that is no absolute path', home: 'Users/a', text: 'see Users/a/x and /Users/a/x' },
+  { row: 'N6, a home the lookup fails for', home: `/Users/a${'/'.repeat(5000)}`, text: 'see /Users/a/x' },
 ];
 
 /** What `act` answers with `HOME` holding `home`, or unset where it is undefined, `HOME` put back after. */
