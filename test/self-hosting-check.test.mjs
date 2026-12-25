@@ -378,6 +378,13 @@ function assertRefused(ran, pattern, head = HEAD) {
   assert.match(reasons(ran)[0] ?? '(no reason)', pattern, ran.stdout);
 }
 
+/** Asserts the run on a pull request that is not covered printed no head, exited 2 and named `condition`. */
+function assertNotCovered(ran, condition) {
+  assert.equal(ran.status, 2, ran.stdout + ran.stderr);
+  assert.ok(!ran.lines.some((line) => line.startsWith('head: ')), ran.stdout);
+  assert.match(ran.stderr, condition);
+}
+
 /** Asserts the run passed the pull request on `head`. */
 function assertPassed(ran, head = HEAD) {
   assert.equal(ran.status, 0, ran.stdout + ran.stderr);
@@ -572,12 +579,28 @@ test('where the read of the pull request fails, the check exits 2 naming the rea
   assert.match(ran.stderr, /the read of pull request #12 failed: .*HTTP 502/);
 });
 
-test('a pull request from a fork, or whose head repository was deleted, fails, naming why, whatever its diff touches, and reads no marker', () => {
+test('a pull request from a fork, or whose head repository was deleted, fails, naming why, whatever its diff touches, and the check prints no head and reads no marker', () => {
   for (const diff of [changing('.githooks/pre-commit'), changing('docs/notes.md')]) {
     const forked = forge({ pullRequests: [pullFrom({ from: 'someone/rigger', diff })] });
-    assertRefused(checked(forked), /^pull request #12 is from someone\/rigger, not williacj\/rigger$/);
+    assertNotCovered(checked(forked), /^pull request #12 is from someone\/rigger, not williacj\/rigger$/m);
     assert.equal(readMarkers(forked), false);
-    assertRefused(checked(forge({ pullRequests: [pullFrom({ headRepositoryDeleted: true, diff })] })), /^pull request #12's head repository was deleted/);
+    const deleted = forge({ pullRequests: [pullFrom({ headRepositoryDeleted: true, diff })] });
+    assertNotCovered(checked(deleted), /^pull request #12's head repository was deleted/m);
+    assert.equal(readMarkers(deleted), false);
+  }
+});
+
+test('the check rules on no pull request that is closed, merged or into another base than the default branch, whether or not its diff can be read: it names the condition that fails, prints no head and reads no marker', () => {
+  for (const [facts, condition] of [
+    [{ closed: true }, /^pull request #12 is closed, not open$/m],
+    [{ merged: true }, /^pull request #12 is merged, not open$/m],
+    [{ base: 'release' }, /^pull request #12's base is release, not the default branch, main$/m],
+  ]) {
+    for (const diff of [{}, { declined: 'Sorry, the diff exceeded the maximum number of lines (20000)' }]) {
+      const where = forge({ pullRequests: [pullFrom({ ...facts, ...diff, comments: [ownerMarker()] })] });
+      assertNotCovered(checked(where), condition);
+      assert.equal(readMarkers(where), false, 'a marker was read');
+    }
   }
 });
 
@@ -606,14 +629,14 @@ test('the check counts no owner marker from an author whose permission is not ad
   assertRefused(checked(refused), /^the read of pull request #12's comments failed: .*permission for williacj: gh: Resource not accessible by integration \(HTTP 403\)$/);
 });
 
-test('the check takes the topic rule from the default branch\'s config, never from the base\'s or the head\'s: where each of those names another topic, it maps the branch by the default branch\'s', () => {
+test('the check takes the topic rule from the default branch\'s config, never from the head\'s: where the head names another topic, it maps the branch by the default branch\'s', () => {
   const other = moduleOf({ ...rigger, worktrees: { ...rigger.worktrees, topic: 'other-{number}' } });
-  const where = forge({ branches: { release: { 'rigger.config.mjs': other }, [BRANCH]: { 'rigger.config.mjs': other, '.githooks/pre-commit': 'hook\n' } } });
+  const where = forge({ branches: { [BRANCH]: { 'rigger.config.mjs': other, '.githooks/pre-commit': 'hook\n' } } });
   const head = gitIn(where.origin, 'rev-parse', BRANCH).trim();
-  seedRepository(where.fake, { repo: REPO, issues: [{ number: CARD, title: 'Card seven', body: BODY, labels: ['type:change'] }], pullRequests: [pullFrom({ sha: head, base: 'release', comments: [ownerMarker({ head })] })] });
+  seedRepository(where.fake, { repo: REPO, issues: [{ number: CARD, title: 'Card seven', body: BODY, labels: ['type:change'] }], pullRequests: [pullFrom({ sha: head, comments: [ownerMarker({ head })] })] });
   const ran = checked(where);
   assertPassed(ran, head);
-  assert.ok(ran.lines.includes('base: release') && ran.lines.includes(`card: #${CARD}`), ran.stdout);
+  assert.ok(ran.lines.includes(`card: #${CARD}`), ran.stdout);
 });
 
 test('the check reads AGENTS.md at the default-branch commit the config was read at: a path that commit lists, and this repository\'s AGENTS.md does not, is ruled on, so the check holds no copy of either list', () => {
@@ -668,6 +691,42 @@ test('given the forge answers another head when the check reads the pull request
   assert.match(ran.stderr, new RegExp(`pull request #12's head moved from ${head} to ${moved} while its diff was read, so nothing is posted for this event`));
 });
 
+/** A shell line that gives the fake forge's one pull request the facts `change` holds, its head as it was. */
+function changingThePull(where, change) {
+  const script = join(temporaryDirectory('rigger-self-hosting-change-'), 'change.mjs');
+  const state = JSON.stringify(join(where.path, 'board.json'));
+  writeFileSync(script, [
+    '// ABOUTME: Changes facts of the one pull request the fake forge holds.',
+    "import { readFileSync, writeFileSync } from 'node:fs';",
+    `const state = JSON.parse(readFileSync(${state}, 'utf8'));`,
+    `Object.assign(state.repository.pullRequests[0], ${JSON.stringify(change)});`,
+    `writeFileSync(${state}, JSON.stringify(state));`,
+    '',
+  ].join('\n'));
+  return `'${process.execPath}' '${script}'`;
+}
+
+test('for a pull request that is no longer covered, by its base or by its state, the check exits 2, prints no head and names the condition that fails', () => {
+  for (const [change, condition] of [
+    [{ base: 'release' }, /^pull request #12's base is release, not the default branch, main$/m],
+    [{ closed: true }, /^pull request #12 is closed, not open$/m],
+  ]) {
+    const where = forge({ pullRequests: [pullFrom({ diff: changing('docs/notes.md') })] });
+    assertNotCovered(checked(wrapped(where, { after: 'vnd.github.diff', then: changingThePull(where, change) })), condition);
+  }
+});
+
+test('where the read of the default branch fails, the check fails an open pull request from the repository on its head, naming the read', () => {
+  const ran = checked(wrapped(forge({ pullRequests: [pullFrom({ diff: changing('docs/notes.md') })] }), { failing: 'defaultBranchRef' }));
+  assertRefused(ran, /^the read of the default branch failed: .*HTTP 502/);
+  assert.equal(reasons(ran).length, 1, ran.stdout);
+
+  // The read after the diff refuses alike: from then on the repository names no default branch.
+  const where = forge({ pullRequests: [pullFrom({ diff: changing('docs/notes.md') })] });
+  const again = checked(wrapped(where, { after: 'vnd.github.diff', then: `git -C '${where.origin}' symbolic-ref HEAD refs/heads/absent` }));
+  assertRefused(again, /^the read of the default branch failed: .*holds no default branch/);
+});
+
 test('given the diff read fails, or the forge refuses the diff as too large, the check fails the pull request on the head it read, naming the diff read', () => {
   assertRefused(checked(wrapped(forge({ pullRequests: [pullFrom({ comments: [ownerMarker()] })] }), { failing: 'vnd.github.diff' })), /^the read of pull request #12's diff failed: .*HTTP 502/);
   assertRefused(checked(forge({ pullRequests: [pullFrom({ declined: 'Sorry, the diff exceeded the maximum number of lines (20000)', comments: [ownerMarker()] })] })), /^the read of pull request #12's diff failed: .*maximum number of lines.*HTTP 406/);
@@ -693,7 +752,7 @@ test('the script imports marker.mjs, gate.mjs and scripts/gate-check.mjs by rela
 
 test('the script\'s config read is defaultConfig, imported from scripts/gate-check.mjs, and it defines no config read of its own', () => {
   const source = readFileSync(SCRIPT, 'utf8');
-  assert.ok(source.split('\n').includes("import { defaultConfig } from '../../scripts/gate-check.mjs';"));
+  assert.ok(source.split('\n').includes("import { coverageOf, defaultConfig } from '../../scripts/gate-check.mjs';"));
   assert.match(source, /= await defaultConfig\(reads, env\.GITHUB_REPOSITORY\);/);
   assert.doesNotMatch(source, /rigger\.config\.mjs|consumerConfig|\bvalidate\(|function defaultConfig|readDefaultBranch/);
   assert.doesNotMatch(source, /\bimport\(/, 'the script holds an import() of its own');

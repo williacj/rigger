@@ -2105,14 +2105,15 @@ reads:
 
 The script hands the rule no required checks, because the forge enforces those itself. One run of
 the script rules on one pull request. To admit, it prints the line `admitted` and exits 0. It prints
-the head SHA it read, and each reason it refuses on a line beginning `refused: `. On an `issues`
-event the script maps the card to its open pull requests itself, because the event names none.
+the head SHA of a pull request the gate covers, and each reason it refuses on a line beginning
+`refused: `. On an `issues` event the script maps the card to its covered pull requests itself,
+because the event names none.
 
 The gate workflow's posting job declares `environment: gate`, which admits it only from the default branch.
 Its steps run in this order:
 
 1. The gate script runs once for each pull request the event concerns. On an `issues` event, those
-   are the card's open pull requests the script mapped.
+   are the card's covered pull requests the script mapped.
 2. An inline step, with no third-party action, mints the gate App's token.
 3. For each run of the script, a step posts `rigger/gate` on the SHA that run printed. It posts
    success only where the run exited 0, printed the line `admitted`, and printed no line beginning
@@ -2123,8 +2124,11 @@ admitted. A config can end the process before the rule answers, or change the ex
 refuses. Step 3 is no defence against a config written to defeat the gate, which can print the line
 `admitted` itself. The default branch selects the config, so a pull request cannot supply its own.
 
-With no pull request open, the script rules on none and the workflow posts nothing. With several
-open, the workflow posts on each one's head the state of that pull request's own run.
+The gate covers a pull request only where it is open, its head is a branch of the same repository,
+and its base is the default branch. For any other, the script maps the event to no pull request and
+the workflow posts nothing. Where the rule reads a pull request the gate no longer covers, it prints
+no head SHA, and that run posts nothing. The `self-hosting` check covers the same pull requests, by
+the gate script's own definition, and asks again once it has read the diff.
 
 On the forge, the App's private key and its minted token reach only the mint and post steps of each
 posting job.
@@ -2155,10 +2159,11 @@ neither would do: any Actions run's `GITHUB_TOKEN` satisfies such a pin, a workf
 branch included (#643, Q-a).
 
 Correctness never relies on cancellation, because a run GitHub marked cancelled still posted (#701,
-finding 6). Each posting job instead runs in a concurrency group keyed on the card, with
-`cancel-in-progress: false`. Each run reads its facts at its start, and posts on the SHA it read. One
-card's runs then execute one at a time, so the last run starts after the last event and posts last.
-That one run of a group executes at a time is GitHub's documented behaviour, not measured here. Two
+finding 6). Each posting job instead runs in a concurrency group, with `cancel-in-progress: false`.
+The group is keyed on the card, or on the pull request's own number where the gate does not cover it
+or it names no card. Each run reads its facts at its start, and posts on the SHA it read. One card's
+runs then execute one at a time, so the last run starts after the last event and posts last. That
+one run of a group executes at a time is GitHub's documented behaviour, not measured here. Two
 overlapping runs of one group would reverse this.
 
 The `workflows` ruleset rule is not used. #701 measured it refused on a probe repository that a
@@ -2697,7 +2702,8 @@ The forge check carries three residuals of its own:
 - After an acceptance edit, the earlier status stands until the next run of the card's concurrency
   group posts. Under `cancel-in-progress: false`, an earlier run that read the old acceptance can
   still post after the edit.
-- An issue event whose read of the card's pull requests fails leaves the earlier status in place.
+- An event leaves the earlier status in place where the script cannot read the default branch, or the
+  pull requests the event concerns, as it maps the event.
 - A head can go without a status. A newer run in the card's concurrency group cancels one still
   pending, whatever `cancel-in-progress` says. In #664's exit run, GitHub cancelled 28 of the
   fixture's 60 gate runs (#758). The last run still starts after the last event and posts last.
