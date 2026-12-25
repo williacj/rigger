@@ -9,7 +9,7 @@
 | `src/cli/init.mjs` | One entry declares the core and one the `engineering` starter. `init` forks only what the entry names. It reads its starter arguments before it spawns or writes anything. Given the starter over a config already there, it has the validator rule on the config in force and says which roles that config lacks, or why it was refused or not read. |
 | `src/cli/verbs.mjs` | `init --help` and `init -h` print the help, unless a starter argument stands beside them. The help's line for `init` names `--starter engineering`. |
 | `templates/core.config.mjs` and the `maker` and `judge` agent files | The core's one kind of work, its two roles, and no provisioning step. |
-| `docs/guide.md` | Setup says what each command writes. One `git add` commits either. |
+| `docs/guide.md` | Setup says what each command writes, and gives a `git add` for each. |
 | `docs/spec/`, `ARCHITECTURE.md` | `R-INIT-26` and `R-INIT-27` replace `R-INIT-22` and `R-INIT-23`, in the card's words. |
 
 The count `npm run budget:package` prints, its lines for `src/cli/` and `src/config/` added up, goes
@@ -27,9 +27,9 @@ row gives. The whole package goes from 13,571 to 13,603, of 13,980, and the comm
   template would have another name, needs that revisited.
 - **When the config in force is read.** After every refusal `init` makes and before its first write,
   so that a kill the sink refused still stops `init` before it writes.
-- **The guide's `git add`.** It names `'.claude/*.md'`, quoted, which git matches at every depth, so it
-  takes the agent files and any skills. A path `.claude/skills` would fail after the core, and
-  `.claude` alone would commit a person's own `.claude/settings.local.json`.
+- **The guide's `git add`.** One command for each choice, naming every file by its own path. A
+  directory or a pattern also takes files of the owner's beside the ones `init` writes. See "After
+  the first review".
 
 ## The failures first
 
@@ -157,6 +157,42 @@ By hand, from a copy of the package in a scratch directory, over throwaway repos
 - With `.claude/hooks` unwritable, plain `init` stopped the same way, and a second run finished it.
 - The starter over the core wrote the other 11 files and named the five roles the config lacks.
 
+## After the first review
+
+Both judges found that the guide's one `git add`, with `'.claude/*.md'`, staged the owner's own
+Markdown, which the next commands commit and push. The class is a published command that stages more
+than `rigger init` wrote.
+
+- **Red first.** With files of the owner's added to `test/guide-setup.test.mjs`, the old command staged
+  eight of them after the core: five under the pattern outside skills, two inside `.claude/skills`, and
+  `.claude/hooks/mine.mjs`, because `.claude/hooks` was named as a directory.
+- **The fix.** Each choice has its own command, naming files alone. After both runs of `init`, both
+  commands are run. The test checks the three cases.
+- **The search.** `grep -rnE "git (add|commit|stage|push)|npm publish"` over `README.md`, `docs/*.md`,
+  `templates/` and `src/`. The guide's step is the only command that stages files. The other hits are
+  permission rules in `templates/claude/settings.json`, comments in the hook, the engine's own pushes,
+  and a line each in the build plan and the host document. `init` prints no git command.
+- **The repeated starter argument.** `test/init-starters.test.mjs` counts how often the refusal names
+  each argument, and no longer reads what stands between them.
+
+`npm run mutation:receipt` at `0ab97cb9`:
+
+| Mutation | Receipt |
+|---|---|
+| the core's command drops an agent file | killed |
+| the starter's command drops a skill | killed |
+| the core's command names `.claude/agents` | killed |
+| the starter's command names a skill's directory | killed |
+| the core's command names a file of the starter's | killed |
+| a repeated starter argument named once | killed |
+| the refusal's separator changed to "and" | survived, as it should |
+| the guide's commit message reworded | survived, as it should |
+
+The two receipts above for the guide's `git add` at `bde0cb07` are of the command this replaced.
+
+`main` was merged first. Three files were edited while that merge's hook ran, so its run is no evidence.
+The push hook runs the whole tier at the head.
+
 ## Limits
 
 - What a failed write leaves behind is as it was: `R-INIT-19`'s table puts it out of scope.
@@ -166,3 +202,5 @@ By hand, from a copy of the package in a scratch directory, over throwaway repos
   That file is outside the card.
 - The live tests were not run. The three files that call plain `init` bring agent files of their own and
   read only the settings and the Codex declaration, which the core holds.
+- The guide's command cannot know that a file at one of its paths was the owner's before `init` ran,
+  and left alone. The guide tells the owner to take that path out. `.gitignore` is added whole.
