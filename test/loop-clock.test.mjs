@@ -1,4 +1,5 @@
 // ABOUTME: Proves that loop pauses follow only their own clock and selected deadline.
+import './gh-guard.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { manualClock } from './loop-clock.mjs';

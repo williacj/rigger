@@ -28,6 +28,9 @@ import { COLUMNS } from './loop-world.mjs';
 import config from '../rigger.config.mjs';
 import { agentFiles } from './verb-consumer.mjs';
 import { fixture, gitFailingDetachedAdd, withFirstOnPath } from './process-fixtures.mjs';
+import { heldWorktreeAdd, hidingOtherAdds, unreadableProcessTable, untimedGit } from './process-fixtures.mjs';
+import { makeEscalationDirectory } from '../src/execution/workspace.mjs';
+import { NOT_STARTED } from '../src/substrate/process.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, with card 42's pull request head pushed
@@ -37,6 +40,7 @@ import { fixture, gitFailingDetachedAdd, withFirstOnPath } from './process-fixtu
  */
 function world(t) {
   const directory = scratch(t);
+  hidingOtherAdds(directory);
   const { source, origin, repository } = clonedFromOrigin(directory, agentFiles(config));
   gitIn(source, 'switch', '-q', '-c', 'rigger-42');
   gitIn(source, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'commit', '-q', '--allow-empty', '-m', 'the maker\'s work');
@@ -60,6 +64,12 @@ function world(t) {
     return pushed;
   };
   return { directory, source, origin, repository, root, state, sink, events, head, main, path, make, push };
+}
+
+/** `world`, whose git calls arm no real timer, for a test added since this file's conversion was ruled (`D30` rule 2). */
+function untimedWorld(t) {
+  untimedGit(t);
+  return world(t);
 }
 
 test('given card 42, topic rigger-{number} and judge role reviewer, L1 makes the judge\'s directory at the real path of <root>/judges/rigger-42/reviewer', async (t) => {
@@ -343,6 +353,33 @@ test('given a judge directory whose head is a detached worktree locked with Rigg
   assert.equal(headOf(made.main), here.main());
   assert.doesNotMatch(worktreeList(here.repository), /locked/);
 });
+
+for (const { family, make, code } of [
+  { family: 'judge', make: (here, over) => here.make(over), code: WORKSPACE_NOT_MADE },
+  { family: 'escalation role', code: NOT_STARTED, make: (here, over) => makeEscalationDirectory({ root: here.root, topic: 'rigger-{number}', card: 42, role: 'reviewer', head: here.head, repository: here.repository, sink: here.sink, ...over }) },
+]) {
+  const pathOf = (here) => (family === 'judge' ? here.path : join(here.root, 'escalations', 'rigger-42', 'reviewer'));
+  const state = (here) => ({ listed: worktreeList(here.repository), files: contents(pathOf(here)) });
+
+  test(`given a live git worktree add of the main of the directory for ${family} reviewer, started from the repository, L1 fails naming the directory and leaves the lock, the directory and its files as they were`, async (t) => {
+    const here = untimedWorld(t);
+    await heldWorktreeAdd(t, here.repository, ['--detach', join(pathOf(here), 'main'), here.main()]);
+    if (family === 'judge') startRecorded(here.sink, here.path);
+    const before = state(here);
+    assert.match(before.listed, new RegExp(`\\nlocked ${ADDING}\\n`));
+    await refusedNaming(make(here), pathOf(here), code, 'is a live one');
+    assert.deepEqual(state(here), before);
+  });
+
+  test(`given the main of the directory for ${family} reviewer locked with Rigger's own reason initializing, and a read of the processes that fails, L1 fails naming the directory and leaves the lock`, async (t) => {
+    const here = untimedWorld(t);
+    detachedWorktreeAt(here.repository, join(pathOf(here), 'main'), here.main(), '--lock', '--reason', ADDING);
+    if (family === 'judge') startRecorded(here.sink, here.path);
+    const before = state(here);
+    await refusedNaming(make(here, { host: unreadableProcessTable() }), pathOf(here), code, 'could not read');
+    assert.deepEqual(state(here), before);
+  });
+}
 
 // proves R-WORK-20, R-WORK-21
 test('given a judge directory holding main, where git still lists head locked with Rigger\'s own reason initializing though its directory is gone, L1 replaces it at this attempt\'s commits', async (t) => {
