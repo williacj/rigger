@@ -3841,9 +3841,12 @@ group, L1 retains the directory. The first retry after no such sign stands remov
 
 Once a role's dispatch has settled, and before L1 removes its scratch directory, L3 has L2 read the
 card's labels again under the claim. Where that read shows the escalation label, L1 retains the
-directory (`R-WORK-71`). Where the read fails, the label state L2 read at the card's pull stands. It
-showed no such label, since `R-ESCALATE-10` dispatches nothing for a card carrying one, so L1
-removes the directory. A failed read is recorded, and changes nothing else about the outcome.
+directory (`R-WORK-71`). Where the read fails, the latest read of the card's labels that succeeded
+stands, whether L2 made it at the card's pull or since then under the claim. L1 retains the directory
+where that read showed the label, and removes it where it did not. The pull's read showed no such
+label, since `R-ESCALATE-10` dispatches nothing for a card carrying one. L3 holds what the latest
+read showed for the claim alone, and hands it to L2 unread. A failed read is recorded, and changes
+nothing else about the outcome.
 
 What would reverse it: a scratch directory removed after a failed read, from a card that carried the
 label by then, that a person needed.
@@ -3857,6 +3860,11 @@ with the directory, only where all of these hold:
 - the dispatch's containment settled, and no sign names the directory;
 - the checkout's git directory lies inside the scratch directory, or the checkout is a worktree of
   the repository Rigger works.
+
+L1 records the directory's real path, device and inode in the event of its make, under the dispatch's
+id. A removal reads the identity from that event, whether it comes as the dispatch ends, at a retry,
+or after a restart, when the dispatch's entry in the record of process groups may be gone. Where L1
+cannot read that event, it cannot show who made the checkout.
 
 L1 changes nothing in any other checkout, retains the scratch directory holding it, and leaves both
 for a person (`R-WORK-71`). That these conditions show who made the checkout is a judgment. Its

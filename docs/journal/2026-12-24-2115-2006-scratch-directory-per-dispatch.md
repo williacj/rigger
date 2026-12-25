@@ -37,8 +37,6 @@ Read at `bcb60693`.
 
 ## Left to the card that builds it
 
-- The text does not say where L1 reads a directory's device and inode after a restart, once the entry
-  in the record of process groups is gone. A checkout it cannot show is the dispatch's is retained.
 - `dispatchRole` throws on a sign before it reaches `keepOutput`, and `src/scheduling/activities.mjs`
   rejects there when a role's preparation fails. The removal has to run on both paths.
 - `R-WORK-71`'s row for a failed read that has not settled waits on the drafts of #1514.
