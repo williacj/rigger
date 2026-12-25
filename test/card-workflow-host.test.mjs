@@ -16,6 +16,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import proto from '@temporalio/proto';
+import { ApplicationFailure } from '@temporalio/common';
 
 import rigger from '../rigger.config.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
@@ -742,6 +743,18 @@ test('a card-<n> run the production claims start carries the identity rigger-<ve
   assert.deepEqual(await pulling, [{ card, ...returned }]);
 });
 
+/** A worker polling `taskQueue`, running the card workflow's own bundle over `activities`, the test's scripted ones, and shut down at the test's end. */
+async function scriptedWorker(t, taskQueue, activities) {
+  const native = await workerConnection({ address: server.address, tls: false }, {});
+  const worker = await temporalWorker(native, { namespace, taskQueue, bundle, activities });
+  const running = worker.run();
+  t.after(async () => {
+    worker.shutdown();
+    await running;
+    await native.close();
+  });
+}
+
 /** The decision a dispatching claim's `decide` answers for a maker, under the least heartbeat settings the validator admits. */
 const MAKER = Object.freeze({ action: 'dispatch', code: null, round: 1, heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout: 60_000 });
 
@@ -777,14 +790,7 @@ test('a card-<n> run\'s result names the column it left the card in: its claim\'
     holdNotice: answer('holdNotice', { outcome: 'placed' }),
     escalate: answer('escalate', { outcome: 'moved', to: 'owner' }),
   };
-  const native = await workerConnection({ address: server.address, tls: false }, {});
-  const worker = await temporalWorker(native, { namespace, taskQueue: 'placed', bundle, activities });
-  const running = worker.run();
-  t.after(async () => {
-    worker.shutdown();
-    await running;
-    await native.close();
-  });
+  await scriptedWorker(t, 'placed', activities);
   for (const [card, row] of cards) {
     const handle = await client.workflow.start('card', { taskQueue: 'placed', workflowId: `card-${card}`, args: [{ card, limits: ALL_LIMITS }] });
     const result = await handle.result();
@@ -793,4 +799,25 @@ test('a card-<n> run\'s result names the column it left the card in: its claim\'
     const held = JSON.parse(temporalCli(server.address, namespace, 'workflow', 'result', '--workflow-id', `card-${card}`, '--output', 'json'));
     assert.deepEqual(held.result, result, `${row.name}: the result the Service holds, ${JSON.stringify(held)}`);
   }
+});
+
+// Host reason: wiring; the production claims read a failed run's own history from the Service for the column it last moved the card to.
+// Ordinary decision counterpart: test/claims.test.mjs :: a card a card-<n> run set aside keeps the column the run left it in as its compared column, so clock-held polls keep it skipped until it is moved
+test('a card-<n> run that closes failed after its claim moved the card rejects, through the production claims, naming the column it last moved the card to', SETTLES_WITHIN, async (t) => {
+  const failing = async () => { throw ApplicationFailure.create({ type: 'scripted', message: 'a scripted settle that fails', nonRetryable: true }); };
+  await scriptedWorker(t, 'failing', {
+    decide: async () => MAKER,
+    changeColumn: async () => ({ outcome: 'moved', to: 'coding' }),
+    prepareWorkspace: async () => ({ outcome: 'made' }),
+    dispatchRole: async () => ({ outcome: 'ran' }),
+    settleMaker: failing,
+  });
+  const { claims } = await recordedClaims(t);
+  const card = 9601;
+  await client.workflow.start('card', { taskQueue: 'failing', workflowId: `card-${card}`, args: [{ card, limits: ALL_LIMITS }] });
+  const failure = await claims.result(card).then(() => assert.fail('the run returned'), (error) => error);
+  assert.equal(failure.to, 'coding', `the failure names the claim's column: ${failure.message}`);
+  // The Service holds the run failed, as a client of its own reads it.
+  const described = JSON.parse(temporalCli(server.address, namespace, 'workflow', 'describe', '--workflow-id', `card-${card}`, '--output', 'json'));
+  assert.match(JSON.stringify(described), /FAILED/, 'the run closed failed');
 });

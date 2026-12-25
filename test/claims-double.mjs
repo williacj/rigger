@@ -9,7 +9,8 @@
  *
  * `answer({ card, target, claim })` is what the run the engine starts for `card` returns, or a
  * promise of it: `target` is the merge target the engine handed, `{}` for a dispatching claim, and
- * `claim` counts this card's runs from 1. A run whose answer rejects closes failed with that failure.
+ * `claim` counts this card's runs from 1. A run whose answer rejects closes failed with that failure,
+ * which names as `to` the column the run last moved the card to, as `cardClaims` names it.
  *
  * `open(card)` opens a run of `card` the engine did not start, as a run open at a start is, and
  * answers `{ close(result), fail(failure) }`, which close it. `started` holds each start the double

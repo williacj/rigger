@@ -396,12 +396,15 @@ const SETTLED_ASIDE = Object.freeze(['moved', 'routed', 'set-aside']);
  * aside, as `work` and `remember` set it aside; and the maker's settle of a dispatch or a continue
  * carries an outcome, which sets it aside where the settle set it aside or an escalation was written,
  * and always for a continue, as `work` sets aside a continue whose settle answered no facts. A panel's
- * decision carries no outcome, and only an escalation in it sets the card aside, as `judges` remembers.
- * A hold, a move and a return are not set aside.
+ * decision carries no outcome, and only an escalation in it, or its end naming a withheld judge,
+ * sets the card aside, as `judges` remembers; a panel that ended with every judge it dispatched
+ * settled is not, so the next pull merges or continues the work. A hold, a move and a return are not
+ * set aside.
  */
 function setAsideBy(result) {
   if (result?.action === undefined) return true;
   const action = result.action === 'remove' ? result.following : result.action;
+  if (action === 'ignore' && result.code === 'panel-ended') return result.withheld?.length > 0;
   if (ASIDE.includes(action)) return true;
   if (!['dispatch', 'continue'].includes(action) || result.outcome === undefined) return false;
   return action === 'continue' || SETTLED_ASIDE.includes(result.outcome);
@@ -1473,8 +1476,14 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       reached = { card: card.number, ...result };
       setAsides?.placed(card.number, config.board.columns[result?.to]);
       if (setAsideBy(result)) setAsides?.add(card.number);
+      // A maker the run settled ran, so a no-clock run leaves the action out of later pulls, as `attempt` does.
+      if (claim.scope !== undefined && claim.next !== undefined && makerAction(claim.next) && makerAction(result) && result.outcome !== undefined) {
+        claim.scope.memory.actions.add(`${card.number}:${actionIdentity(claim.next)}`);
+      }
     } catch (thrown) {
       failure = thrown;
+      // The run's failure names the last column it moved the card to, as a thrown change carries its `column`.
+      setAsides?.placed(card.number, config.board.columns[thrown?.to]);
       // A run that closed failed is set aside, so the slot it frees cannot claim it again at once,
       // as v0 sets aside a failed continue, move, return or escalation; a start not made sets
       // nothing aside and frees no slot, as v0's does not.

@@ -179,6 +179,24 @@ export async function runStarted(client, { workflowId, workflowType, taskQueue, 
 /** What the latest run of workflow `workflowId` returns, awaited through `client`, or its failure where it closed otherwise. */
 export const runResult = (client, workflowId) => client.workflow.getHandle(workflowId).result();
 
+/**
+ * Each activity the latest run of workflow `workflowId` completed, in order, as its history holds it
+ * read through `client`: `{ name, result }`, the activity's type name and its answer, a JSON payload
+ * as the SDK's default converter writes one.
+ */
+export async function runActivities(client, workflowId) {
+  const { events } = await client.workflow.getHandle(workflowId).fetchHistory();
+  const names = new Map();
+  const completed = [];
+  for (const event of events) {
+    if (event.activityTaskScheduledEventAttributes) names.set(String(event.eventId), event.activityTaskScheduledEventAttributes.activityType.name);
+    const done = event.activityTaskCompletedEventAttributes;
+    const payload = done?.result?.payloads?.[0];
+    if (done) completed.push({ name: names.get(String(done.scheduledEventId)), result: payload === undefined ? undefined : JSON.parse(Buffer.from(payload.data).toString('utf8')) });
+  }
+  return completed;
+}
+
 /** The identity of a worker that loads `bundle`: `rigger-<version>-<code hash>`, the hash the bundle's own. */
 export const workerIdentity = (bundle) => `rigger-${version}-${createHash('sha256').update(bundle.code).digest('hex')}`;
 

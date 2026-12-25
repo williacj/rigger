@@ -231,7 +231,8 @@ export const bounded = (name, act) => async (input) => {
  * The fields of `fields` that hold a value, each checked to be a value the Service may store
  * (`ARCHITECTURE.md`, boundary rule 2): a string of its closed set, a commit's SHA or a number. A
  * role or a step is checked against the config's names, `names.roles` and `names.steps`, as a
- * column is against `columns`, and each judge of `judges` field by field. No check converts the
+ * column is against `columns`, each judge of `judges` field by field, and each withheld judge of
+ * `withheld` as a role. No check converts the
  * value it reads, so a value of another type that reads as one is refused.
  */
 function storable(fields, columns, names = { roles: [], steps: [] }) {
@@ -246,6 +247,7 @@ function storable(fields, columns, names = { roles: [], steps: [] }) {
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
     heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
     role: among(names.roles), step: among(names.steps), round: numbered, prepare: (value) => value === true, judges: listOf(judge),
+    withheld: listOf(among(names.roles)),
   };
   const held = Object.entries(fields).filter(([, value]) => value !== undefined);
   for (const [field, value] of held) {
@@ -519,7 +521,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       judged[role] = { decision: ran?.outcome === undefined ? ran?.decision : await judgeSettle({ card, judge: ran.judge, outcome: ran.outcome, ask: own.ask, facts, readRecord }) };
     }
     const decision = own.ask({ judged });
-    const result = storable({ action: decision.action, code: decision.code ?? null, pull: decision.pull, head: decision.head, category: decision.category }, columns, names);
+    const result = storable({ action: decision.action, code: decision.code ?? null, pull: decision.pull, head: decision.head, category: decision.category, withheld: decision.withheld }, columns, names);
     recorded(card, result, decision.why);
     keep(card, own.item, decision, undefined, { judged: own.judged });
     return result;
