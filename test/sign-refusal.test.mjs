@@ -14,7 +14,7 @@ import { manualClock } from './clock-report-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { descent, holdsMark } from '../src/execution/run.mjs';
 import { realHost } from '../src/substrate/host.mjs';
@@ -71,6 +71,49 @@ function assertNamedSigns(signs, output, expected, everySign = false) {
     assert.ok(printed.some((report) => report.some((sign) => matches(required, sign))), `printable report lost the required ${required.kind} details`);
   }
 }
+
+/** A command line holding an address with user information, and what the engine records of it. */
+const LINE = 'controlled https://user:pass@host.invalid/o/r.git';
+const RECORDED = 'controlled https://<userinfo>@host.invalid/o/r.git';
+
+// proves R-SAFE-1
+test('a process L0 could not end is recorded in groups.json with <userinfo> in place of an address\'s user information', { timeout: 10_000 }, async (t) => {
+  const world = signWorld(t);
+  Object.assign(world.table.get(world.escaped), { refuses: true, cmd: LINE });
+  const running = world.start('d-first');
+  await turn(t);
+  world.finish(3);
+  await running;
+  const text = readFileSync(join(world.directory, 'groups.json'), 'utf8');
+  assert.deepEqual(JSON.parse(text)[0].unended.map(({ pid, cmd }) => ({ pid, cmd })), [{ pid: world.escaped, cmd: RECORDED }]);
+  assert.ok(!text.includes('user:pass'), text);
+});
+
+// proves R-SAFE-1
+test('a start names a running recorded process with <userinfo> in its failure, its sign.stopped event and groups.json, whether or not the entry holds a command line or a start time', { timeout: 10_000 }, async (t) => {
+  const { loop } = await import('../src/scheduling/loop.mjs');
+  const started = Date.UTC(2026, 9, 29, 12) / 1000;
+  // Without a start time L0 does not try to end the process again, so the entry alone names it.
+  for (const held of [{ cmd: LINE, started }, { cmd: LINE }, { started }, {}]) {
+    const world = signWorld(t);
+    Object.assign(world.table.get(world.escaped), { refuses: true, cmd: LINE });
+    const path = join(world.directory, 'groups.json');
+    writeFileSync(path, JSON.stringify([{ group: world.group, started, dispatch: 'd-earlier', settled: true, unended: [{ pid: world.escaped, name: 'controlled', ...held }] }]));
+    const unexpected = () => assert.fail('work was read or started beside the sign');
+    const engine = loop({ config: {}, board: { readColumns: unexpected }, facts: unexpected, decide: unexpected, l2: {}, sink: world.sink,
+      kill: () => killRecordedGroups({ directory: world.directory, sink: world.sink, host: world.host }), workspace: unexpected, judgeDirectory: unexpected, removeDirectories: unexpected,
+      state: world.directory, environment: {}, run: 'r-sign', host: world.host, clock: world.clock });
+    const [ran] = await Promise.allSettled([engine.run()]);
+    assert.equal(ran.status, 'rejected');
+    const stopped = world.events.filter(({ event }) => event === 'sign.stopped');
+    const rewritten = readFileSync(path, 'utf8');
+    const entry = `an entry holding ${Object.keys(held).join(' and ') || 'neither'}`;
+    assert.equal(stopped.length, 1, entry);
+    assertNamedSigns(stopped[0].signs, ran.reason, [{ kind: 'unended', pid: world.escaped, name: 'controlled', cmd: RECORDED }], true);
+    assert.deepEqual(JSON.parse(rewritten)[0].unended.map(({ pid, cmd }) => ({ pid, cmd })), [{ pid: world.escaped, cmd: RECORDED }], entry);
+    for (const text of [ran.reason.message, JSON.stringify(world.events), rewritten]) assert.ok(!text.includes('user:pass'), `${entry}: ${text}`);
+  }
+});
 
 // S1's counterexample removes the entry when containment settles despite a refused descendant kill.
 // proves R-STATE-31, R-STATE-37

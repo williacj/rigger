@@ -3407,6 +3407,12 @@ the group, is recorded nowhere. One that joined the group after the last read be
 that a parent outside the group reaped at once, is such a process, and the code records that case
 under `D16` rule 3.
 
+`<userinfo>` stands in place of an address's user information in each command line L0 records, and in
+each failure of a git call that its workspace adapter or its push side reports. That information is
+what stands between `://` and the last `@` before the next `/` or blank. L1 applies the same rule to
+each entry it reads from its record. L0 never tells one recorded process from another by its command
+line.
+
 A dispatch runs in a directory Rigger made for it, which no other dispatch uses while it runs. A
 card's maker and its provisioning steps run one at a time in the card's workspace. Each judge runs
 in a directory of its own, `judges/<topic>/<role>` under the worktree root, which L1 makes fresh
