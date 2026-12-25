@@ -18,7 +18,7 @@ import { gitIn } from './git-repository.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
 import { admissionOf } from './admission-world.mjs';
-import { COLUMNS, FIELDS, KINDS, PROJECT, REPO, agentFiles, card, consumerConfig } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, KINDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
 import { assertPushEnd, held as heldStream } from './push-fixtures.mjs';
 import { assertUnreadablePull, rolesRan, policyCases, panelled, FEATURE_REFUSED, privateFreeSettings, forgeOf, streamOf } from './run-policy-world.mjs';
 import { fixture, shellQuote } from './process-fixtures.mjs';
@@ -283,7 +283,7 @@ function runPushing(board) {
   const directory = temporaryDirectory('rigger-run-push-');
   const origin = join(directory, 'origin.git');
   const text = `export default ${JSON.stringify({ ...config(1), telemetry: { push: true } })};\n`;
-  const consumer = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': text, ...agentFiles(config(1)) }), origin);
+  const consumer = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': text }), origin);
   const dir = temporaryDirectory('rigger-run-gh-');
   installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, ...board } });
   installAgentCli(dir);
