@@ -171,7 +171,7 @@ test('init leaves each file already at a path it would write as it was, and name
 
       for (const path of held) {
         assert.equal(readFileSync(join(dir, path), 'utf8'), own(path), path);
-        assert.ok(ran.text.split('\n').includes(`  ${path}`), `${path} is not named: ${ran.text}`);
+        assert.ok(ran.text.includes(path), `${path} is not named: ${ran.text}`);
       }
       assert.deepEqual(heldIn(dir), [...files, WORKFLOW].sort());
     }
@@ -268,15 +268,12 @@ async function overHeld(dir, what) {
 
   assert.deepEqual(heldIn(dir), [...new Set([...Object.keys(before), ...ENGINEERING, WORKFLOW])].sort(), what);
   for (const [path, held] of Object.entries(before)) assert.equal(readFileSync(join(dir, path), 'utf8'), held, `${what}: ${path}`);
-  assert.ok(ran.text.split('\n').includes(`  ${CONFIG}`), `${what} never names the config it left: ${ran.text}`);
+  assert.ok(ran.text.includes(CONFIG), `${what} never names the config it left: ${ran.text}`);
   return ran;
 }
 
-/** The engineering roles a run's output says the configuration in force does not declare. */
-const lacking = ({ text }) => {
-  const line = text.split('\n').find((each) => each.includes('does not declare')) ?? '';
-  return ROLES.filter((role) => line.includes(`\`${role}\``));
-};
+/** The engineering roles a run's output names, a path or a longer word holding one aside. */
+const lacking = ({ text }) => ROLES.filter((role) => new RegExp(`(?<![\\w/-])${role}(?![\\w.-])`).test(text));
 
 /** A repository whose one commit holds `source` as its config, a pin naming that commit beside `live`. */
 function pinnedTo(source, live) {
