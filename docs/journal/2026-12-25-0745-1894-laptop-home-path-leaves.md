@@ -10,7 +10,9 @@ path. Every figure here is a measurement made on 2026-12-25.
 
 ## What was replaced
 
-The base is `f47f4d5f628b681169dadb9d9188942908331309`. `git grep -lF` there counted 319 files with the path, and 322 with the path or its
+The script ran on `f47f4d5f628b681169dadb9d9188942908331309`, the commit each report names. `main` was merged later, at
+`5a47eb63ff3770c47f097bb1a7a8680ed14709ab`, which is the branch's base. Its commits between the two change none of the scrubbed
+files and add neither form of the path. `git grep -lF` at the first counted 319 files with the path, and 322 with the path or its
 dashed form, all under `docs/` and `test/`. The card's script changed those 322 files and no other.
 
 At the head, counted by the same command over every tracked file:
@@ -37,7 +39,7 @@ perl -pi -e 's/CommandLine/<redacted>/g if $. == 320' docs/spikes/projects-v2-mi
 Then, in a clone that has both commits, with the head's SHA in `head`:
 
 ```sh
-base=f47f4d5f628b681169dadb9d9188942908331309
+base=5a47eb63ff3770c47f097bb1a7a8680ed14709ab
 git worktree add --detach /tmp/scrub-check "$base" && cd /tmp/scrub-check
 sh /tmp/replace.sh "$base"
 git add -A && git write-tree
@@ -46,7 +48,7 @@ git diff -R --cached "$head" -- docs/spikes
 git diff -R --cached "$head" -- test
 ```
 
-`git write-tree` gives `f695f66ef59d5504ffc17cdda8bfdb27c9620049`. The `--stat` names every file the head changes by hand:
+`git write-tree` gives `d8e464639af9bfc02a92ad9b66959889b55354ed`. The `--stat` names every file the head changes by hand:
 
 - the 17 reports in `docs/spikes/`, where the next command shows the added sentences alone;
 - `test/provider-claude.test.mjs`, the only file under `test/`;
@@ -127,7 +129,8 @@ for (const [name, line] of Object.entries(lines)) console.log(`${name}: ${rowsIn
 ## The push check, and the memory it needs
 
 On the Studio, with its private list, the check read every commit the branch adds before this entry's, up to
-`a017ccfef76d97bf005f72860c3e1299306a842e`. It exited 0 and refused nothing.
+`a017ccfef76d97bf005f72860c3e1299306a842e`. It exited 0 and refused nothing. Read by itself, the merge
+of `main`, `e3e328df426a0987c0b1166e4bbb47a0f3cde250`, was not refused either.
 
 The card gives a heap limit of 24000 MB. This push uses `NODE_OPTIONS=--max-old-space-size=5000`, because 5000 is the
 smallest limit that was seen to pass:
