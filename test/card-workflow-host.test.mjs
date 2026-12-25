@@ -34,7 +34,8 @@ import { markerComment } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
 import { alive, fixture, until } from './process-fixtures.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
-import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.mjs';
+import { fileNamespace, runDevServer } from './temporal-dev-server.mjs';
+import { temporalCli } from './temporal-dev-server.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The card workflow's source and its failure converter's, as a worker and the replay load them. */

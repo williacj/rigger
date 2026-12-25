@@ -3,14 +3,16 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 
 import { Connection } from '@temporalio/client';
 import { NativeConnection, Runtime } from '@temporalio/worker';
 
-import { clientConnection, connectionOptions, readCredentials, temporalClient, workerConnection } from '../src/substrate/temporal.mjs';
+import { clientConnection, connectionOptions, readCredentials, workerConnection } from '../src/substrate/temporal.mjs';
+import { temporalClient } from '../src/substrate/temporal.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 const LOCAL = { address: '127.0.0.1:7233', namespace: 'widgets', tls: false };
