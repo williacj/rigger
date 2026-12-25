@@ -816,12 +816,12 @@ test('under the workers `src/scheduling/workers.mjs` builds, an event the sink r
     ['a judge\'s directory', 'workspace.made', async (acts, env) => {
       await env.run(acts.decide, { card: CARD });
       return env.run(acts.prepareWorkspace, { card: CARD, judge: 'reviewer' });
-    }, { stage: 'review', kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } } }],
+    }, { stage: 'review', kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } }, opened: true }],
     ['a routed role\'s escalation directory', 'workspace.made', async (acts, env) => {
       await env.run(acts.decide, { card: CARD });
       await env.run(acts.escalate, { card: CARD });
       return env.run(acts.prepareWorkspace, { card: CARD, escalation: true });
-    }, { stage: 'coding', routed: true }],
+    }, { stage: 'coding', routed: true, opened: true }],
     ['the removal of the card\'s directories', 'workspace.removed', async (acts, env, refusing) => {
       await env.run(acts.decide, { card: CARD });
       await env.run(acts.prepareWorkspace, { card: CARD });
@@ -829,7 +829,7 @@ test('under the workers `src/scheduling/workers.mjs` builds, an event the sink r
       return env.run(acts.removeWorkspace, { card: CARD });
     }, { late: true }],
   ];
-  for (const [what, event, drive, { stage, kinds, routed, late }] of cases) {
+  for (const [what, event, drive, { stage, kinds, routed, late, opened }] of cases) {
     await t.test(what, async () => {
       const directory = realpathSync.native(temporaryDirectory('rigger-workers-refused-'));
       const directories = realDirectories(directory);
@@ -838,11 +838,12 @@ test('under the workers `src/scheduling/workers.mjs` builds, an event the sink r
       const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map(String).join(' '))]));
       const here = workersWorld({
         at: join(directory, 'world'), stage, kinds, refuses: (name, fields, context) => refusing && name === event && context.layer === 'L1',
-        repository: { branches: ['rigger-12'], pullRequests: [{ number: 21, head: 'rigger-12', sha: directories.head, mergeBase: 'd'.repeat(40), comments: [] }] },
+        // A judge's directory and a routed role's are made at the head of the card's open pull request; an attempt's workspace, for a card with none.
+        repository: opened ? { branches: ['rigger-12'], pullRequests: [{ number: 21, head: 'rigger-12', sha: directories.head, mergeBase: 'd'.repeat(40), comments: [] }] } : {},
       });
       const given = { ...here.given, directories: directories.build(here.events) };
-      // A maker's escalation routed to the role `pm`, as L2's settle answers one, stands in for the facts.
-      if (routed) given.facts = async () => () => ({ action: 'escalate', code: 'maker-escalated', category: 'ambiguous', raiser: 'maker', destination: 'pm', head: directories.head, item: 1, reason: 'the item names no verb', why: 'the maker escalated' });
+      // An escalation L2 routes to the role `pm`, in the form its answers take, a code of its closed set among it, stands in for the facts.
+      if (routed) given.facts = async () => () => ({ action: 'escalate', code: 'judge-refused', category: 'ambiguous', raiser: 'maker', destination: 'pm', head: directories.head, item: 1, reason: 'the item names no verb', why: 'the maker escalated' });
       const acts = await workerActivities(given);
       const env = new MockActivityEnvironment({ heartbeatTimeoutMs: HEARTBEAT.timeout, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: Date.now() }, { logger });
       const failure = await drive(acts, env, () => { refusing = true; }).then(() => undefined, (thrown) => thrown);

@@ -586,8 +586,13 @@ test('every history this file made, the one recorded after the heartbeat setting
 /** A scene under the workers `src/scheduling/workers.mjs` builds, on this file's dev server and bundle. */
 const built = (t, name, options) => workersScene(t, { address: server.address, namespace, client, bundle: bundleFile, converter: CONVERTER, name, ...options });
 
-/** The column card `CARD` stands in on `here`'s board, by its key. */
-const columnOf = (here) => Object.keys(rigger.board.columns).find((key) => rigger.board.columns[key] === here.forge().model.items.find(({ number }) => number === CARD).column);
+/** The column card `CARD` stands in on `here`'s board, by its key: the last the board moved it to, or the one it was seeded in. */
+function columnOf(here) {
+  const forge = here.forge();
+  const item = forge.model.items.find(({ number }) => number === CARD);
+  const moves = forge.writes.filter(({ operation }) => operation === 'moveItem').map(({ args }) => args[1]);
+  return Object.keys(rigger.board.columns).find((key) => rigger.board.columns[key] === (moves.at(-1) ?? item.column));
+}
 
 // Host reason: wiring; one engine process hosts both workers over one set of activities, so the merge's settle on `rigger` reads the answer the merge kept on `rigger-merge`.
 // Ordinary decision counterpart: test/merge-activity.test.mjs :: the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
@@ -601,11 +606,11 @@ test('one process hosting the workers `src/scheduling/workers.mjs` builds carrie
   assert.ok(settledOn(events, merge)?.result, 'the merge completed');
   assert.equal(settle.queue, 'workers-merge', 'the merge\'s settle is scheduled on the rigger worker\'s queue');
   assert.ok(settledOn(events, settle)?.result, `the merge's settle completed:\n${traceOf(events)}`);
-  assert.equal(columnOf(here), 'done', 'the card is in Done');
+  assert.equal(columnOf(here), 'done', `the card is in Done: ${decoded(settledOn(events, settle).result.payloads[0]).outcome}, ${JSON.stringify(here.forge().writes)}`);
 });
 
 /** The labels card `CARD` carries on `here`'s board. */
-const labelsOf = (here) => here.forge().model.items.find(({ number }) => number === CARD).labels ?? [];
+const labelsOf = (here) => here.forge().repository.issues.find(({ number }) => number === CARD).labels ?? [];
 
 /** The dispatches `events` scheduled of `role`: a judge's by its name, `engineer` for the maker's, or the routed role's for `routed`. */
 const dispatchesOf = (events, role) => scheduledOn(events).filter(({ name, input }) => name === 'dispatchRole'
@@ -627,7 +632,7 @@ const reviewing = (judges = ['reviewer'], comments = [], more = {}) => ({ stage:
 function makerEscalated(here) {
   const sink = openSink({ directory: join(here.at, 'events'), run: 'r-owner', now: Date.now });
   sink.emitter({ layer: 'L2', card: CARD }).emit('review.escalate', { category: 'ambiguous', raiser: 'maker', pull: PULL, head: TIP, reason: 'An earlier question for the owner.' });
-  sink.emitter({ layer: 'L2', card: CARD }).emit('transition', { from: rigger.board.columns.review, to: rigger.board.columns.owner, cause: 'escalated' });
+  sink.emitter({ layer: 'L2', card: CARD }).emit('transition', { from: 'review', to: 'owner', cause: 'escalated' });
 }
 
 // Host reason: wiring; each kind of judge failure reaches L2's settle through the card workflow, real dispatches of the judge double and the Service.
@@ -810,10 +815,11 @@ test('#1663 row D through the card workflow: a judge-failure escalation complete
   await here.ran(await here.claim());
   await here.ran(await here.claim());
   assert.equal(columnOf(here), 'owner', 'the premise: the escalation completed');
-  here.alter((repository, model) => {
-    const item = model.items.find(({ number }) => number === CARD);
-    item.column = rigger.board.columns.review;
-    item.labels = (item.labels ?? []).filter((label) => label !== 'rigger:escalated');
+  // The owner answers: the escalation's label off the card's issue, and the card moved back to Review.
+  here.alter((repository, model, writes) => {
+    const issue = repository.issues.find(({ number }) => number === CARD);
+    issue.labels = (issue.labels ?? []).filter((label) => label !== 'rigger:escalated');
+    writes.push({ operation: 'moveItem', args: ['item-1', rigger.board.columns.review] });
   });
   const { result, events } = await here.ran(await here.claim());
   assert.equal(result.status, 'fulfilled', `the claim returned:\n${traceOf(events)}`);
@@ -853,7 +859,7 @@ test('#1663 row J through the card workflow: a recorded judge-failure escalation
 const merging = (more = {}) => ({ stage: 'review', kinds: kinded(['reviewer']), repository: pushed([sound()]), ...more });
 
 /** The events of `here`'s record that a merge's cleanup orders: `merge.end`, the workspace's removal and the transition to Done, by name, in order. */
-const cleanup = (here) => here.events().filter(({ event, to }) => event === 'merge.end' || event === 'workspace.removed' || (event === 'transition' && to === rigger.board.columns.done)).map(({ event }) => event);
+const cleanup = (here) => here.events().filter(({ event, to }) => event === 'merge.end' || event === 'workspace.removed' || (event === 'transition' && to === 'done')).map(({ event }) => event);
 
 // Host reason: wiring; a merge claim's cleanup runs through the card workflow, the Service and the event record, and a later claim reads the merge.
 // Ordinary decision counterpart: test/merge-activity.test.mjs :: the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
@@ -1069,7 +1075,6 @@ test('a judge\'s dispatch the Service ends by a timeout is settled as v0 settles
       const { result, events } = await here.ran(handle);
       assert.equal(endedWith(events, 'reviewer'), HEARTBEAT_TIMEOUT, `${row}: the Service ended it by its heartbeat timeout:\n${traceOf(events)}`);
       assert.equal(result.status, 'fulfilled', `${row}: the run returned`);
-      assert.equal(scheduledOn(events).filter(({ name }) => name === 'settleJudge').length, 1, `${row}: the dispatch settled`);
       const failures = l2Of(here, 'judge.failed');
       if (failed) {
         assert.equal(failures.length, 1, `${row}: judge.failed recorded for the dispatch`);

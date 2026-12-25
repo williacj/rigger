@@ -109,9 +109,12 @@ export const trace = (events) => events.flatMap((each) => {
  * the engine process over them, polling the task queue `name`, given `options` as
  * `test/workers-process.mjs` takes them, through a relay where `relay` is set, with the card's
  * workspace already made where `premade` is. Each process it leaves is killed at the test's end.
+ * With `RIGGER_ENGINE_LOG` set in the environment, the engine's log is written to the test's own.
  * `claim()` starts a claim of the card as the engine starts one, a merge claim where a target is
  * given; `ran(handle)` awaits a run's close and answers its history's events; `restart()` starts
- * another engine process over the same directories.
+ * another engine process over the same directories; `alter(edit)` hands `edit` the fake forge's
+ * repository, board model and board writes to change in place. A run a claim leaves open is
+ * terminated at the test's end.
  */
 export async function workersScene(t, { address, namespace, client, bundle, converter, name, world = {}, doubles = {}, heartbeat = HEARTBEAT, relay: relayed = false, premade = false, ...options }) {
   const root = realpathSync.native(temporaryDirectory(`rigger-workers-${name}-`));
@@ -135,7 +138,7 @@ export async function workersScene(t, { address, namespace, client, bundle, conv
     const child = spawn(process.execPath, [PROCESS, file], { stdio: ['pipe', 'pipe', 'pipe'] });
     t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
     const log = [];
-    child.stderr.on('data', (chunk) => log.push(chunk.toString('utf8')));
+    child.stderr.on('data', (chunk) => { log.push(chunk.toString('utf8')); if (process.env.RIGGER_ENGINE_LOG) process.stderr.write(chunk); });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     const said = (await lines.next()).value;
     assert.equal(said, 'polling', `the engine process polls: ${log.join('')}`);
@@ -148,7 +151,12 @@ export async function workersScene(t, { address, namespace, client, bundle, conv
     get engine() { return engine; },
     restart: async () => { engine = await start(); return engine; },
     rewrite: (changes) => writeFileSync(file, JSON.stringify(Object.assign(settings, changes))),
-    claim: (target = {}, limits = ALL_LIMITS) => client.workflow.start('card', { taskQueue: name, workflowId: `card-${CARD}`, args: [{ card: CARD, ...target, limits }] }),
+    claim: async (target = {}, limits = ALL_LIMITS) => {
+      const handle = await client.workflow.start('card', { taskQueue: name, workflowId: `card-${CARD}`, args: [{ card: CARD, ...target, limits }] });
+      // A run a failing test leaves open would refuse the next test's claim of the same card.
+      t.after(async () => { if ((await handle.describe()).status.name === 'RUNNING') await handle.terminate('the test ended'); });
+      return handle;
+    },
     ran: async (handle) => {
       const run = client.workflow.getHandle(handle.workflowId, handle.firstExecutionRunId);
       const [result] = await Promise.allSettled([run.result()]);
@@ -158,7 +166,7 @@ export async function workersScene(t, { address, namespace, client, bundle, conv
     runs: (role) => (existsSync(join(root, `${role}.ran`)) ? readFileSync(join(root, `${role}.ran`), 'utf8').split('\n').filter(Boolean).length : 0),
     instruction: (role) => readFileSync(join(root, `${role}.instruction`), 'utf8'),
     forge: () => JSON.parse(readFileSync(join(at, 'board.json'), 'utf8')),
-    alter: (edit) => { const state = JSON.parse(readFileSync(join(at, 'board.json'), 'utf8')); edit(state.repository, state.model); writeFileSync(join(at, 'board.json'), JSON.stringify(state)); },
+    alter: (edit) => { const state = JSON.parse(readFileSync(join(at, 'board.json'), 'utf8')); edit(state.repository, state.model, state.writes); writeFileSync(join(at, 'board.json'), JSON.stringify(state)); },
     events: () => (existsSync(streamPath(events)) ? readEvents(events) : []),
     record: (event) => (existsSync(streamPath(events)) ? readEvents(events) : []).filter((each) => each.event === event),
     /** Each closer the admission record holds, as its file holds it: none where admission is open. */

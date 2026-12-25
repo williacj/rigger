@@ -3,7 +3,7 @@
 // admission record, every forge call recorded, and what `workerActivities` is handed, L1's handles
 // built by the test over the sink it is handed.
 
-import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import rigger from '../rigger.config.mjs';
@@ -55,10 +55,11 @@ async function driven(steps, record, name) {
  * - The engine's queue of notices holds a card by closing admission in the state directory with v0's
  *   reason (`closing` in `src/scheduling/loop.mjs`), then making L2's notice for it.
  *
- * `given` is what `workerActivities` takes, `directories` and the Dispatch activities' own,
- * `dispatching`, among it; the rest is read back as the test needs it.
+ * `given` is what `workerActivities` takes, `readHeartbeat`, `maker`, `beaten`, the Service's
+ * record of an activity, `directories` and the Dispatch activities' own, `dispatching`, among it; the rest is read back as the test needs it.
  */
-export function workersWorld({ at, stage = 'ready', title = 'Add a verb', labels = ['type:change'], body = PASSING, beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, issueComments = [], refuses = () => false, before = async () => {}, unrecorded = () => false, readHeartbeat = async () => HEARTBEAT, maker = () => ({}), directories, dispatching = {}, now = Date.now } = {}) {
+export function workersWorld({ at, stage = 'ready', title = 'Add a verb', labels = ['type:change'], body = PASSING, beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, issueComments = [], refuses = () => false, before = async () => {}, unrecorded = () => false, readHeartbeat = async () => HEARTBEAT, maker = () => ({}), beaten, directories, dispatching = {}, now = Date.now } = {}) {
+  if (at !== undefined) mkdirSync(at, { recursive: true });
   const directory = realpathSync.native(at ?? temporaryDirectory('rigger-workers-'));
   const statePath = join(directory, 'board.json');
   const config = { ...rigger, kinds, escalate, handLabels: [] };
@@ -104,6 +105,7 @@ export function workersWorld({ at, stage = 'ready', title = 'Add a verb', labels
     send,
     sink,
     awaited: async () => true,
+    beaten,
     maker,
     readHeartbeat,
     readRecord,
