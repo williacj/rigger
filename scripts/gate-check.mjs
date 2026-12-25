@@ -5,7 +5,7 @@
 
 // It is run as one of three modes, each named by its first argument:
 // - `card`: the card the event concerns, printed as `card=<number>` for the first job's output;
-// - `map`: the open pull requests the event concerns, one number per line;
+// - `map`: the covered pull requests the event concerns, one number per line;
 // - `rule <number>`: the gate's answer for that pull request, exiting 0 where the rule admits.
 // The event reaches it through the environment alone: `GITHUB_REPOSITORY`, `NUMBER`, the issue or
 // pull request number the event names, `IS_PULL`, `true` where that number is a pull request's,
@@ -28,7 +28,7 @@ import { GATE_CONTEXT, gateAnswer } from '../src/workflow/gate.mjs';
 import { acceptanceDigest, undispatchedInstruction } from '../src/workflow/marker.mjs';
 import { kindOf, panelOf } from '../src/workflow/next-action.mjs';
 
-/** The exit status of a run that read no pull request to rule on, so the workflow posts nothing. */
+/** The exit status of a run that read no covered pull request to rule on, so the workflow posts nothing. */
 const UNREAD = 2;
 
 /** What a failed read says, prefixed with what was being read. */
@@ -91,6 +91,30 @@ export async function defaultConfig(reads, repository) {
   return { config: loaded.config, at, commit: branch.head };
 }
 
+/**
+ * Whether the gate covers `pull`, a pull request as `readPullRequestByNumber` answers it: it is
+ * open, its head is a branch of `repository`, and its base is that repository's default branch
+ * (`ARCHITECTURE.md`, "The required check on the forge"). Answers `{}` where it does,
+ * `{ uncovered }` naming the condition that fails, or `{ problem }` where the default branch
+ * could not be read. This repository's self-hosting check covers a pull request by it too.
+ */
+export async function coverageOf(reads, repository, pull) {
+  const named = `pull request #${pull.number}`;
+  if (pull.state !== 'open') return { uncovered: `${named} is ${pull.state}, not open` };
+  if (!pull.fromRepository) {
+    return { uncovered: pull.headRepository === null
+      ? `${named}'s head repository was deleted, so its head is not ${repository}'s`
+      : `${named} is from ${pull.headRepository}, not ${repository}` };
+  }
+  let name;
+  try {
+    ({ name } = await reads.readDefaultBranch());
+  } catch (error) {
+    return { problem: failedRead('the default branch', error) };
+  }
+  return pull.base === name ? {} : { uncovered: `${named}'s base is ${pull.base}, not the default branch, ${name}` };
+}
+
 /** The event's number from `NUMBER`, or a throw naming it. */
 function eventNumber(env) {
   const number = Number(env.NUMBER);
@@ -100,8 +124,9 @@ function eventNumber(env) {
 
 /**
  * The `card` mode: the card the event concerns. An issue's is its own number. A pull request's is
- * the number the default branch's topic rule names for its head branch, and where none is named,
- * or the config cannot be read, the pull request's own number, so its runs still share one group.
+ * the number the default branch's topic rule names for its head branch. Where none is named, the
+ * gate does not cover the pull request, or the default branch or its config cannot be read, it is
+ * the pull request's own number, so its runs still share one group.
  */
 export async function card({ env, reads, out, log }) {
   const number = eventNumber(env);
@@ -116,6 +141,12 @@ export async function card({ env, reads, out, log }) {
     log(failedRead(`pull request #${number}`, error));
     return UNREAD;
   }
+  const { uncovered, problem: unread } = await coverageOf(reads, env.GITHUB_REPOSITORY, pull);
+  if (uncovered || unread) {
+    log(uncovered ?? unread);
+    out(`card=${number}`);
+    return 0;
+  }
   const { config, problem } = await defaultConfig(reads, env.GITHUB_REPOSITORY);
   if (problem) log(problem);
   const resolved = config === undefined ? null : cardOfBranch(worktreeTopic(config), pull.branch);
@@ -125,14 +156,27 @@ export async function card({ env, reads, out, log }) {
 }
 
 /**
- * The `map` mode: the open pull requests the event concerns, one per line. A pull request's event
- * concerns that pull request. An issue's concerns the open pull requests from the branch the
- * default branch's topic rule names for it, which may be none.
+ * The `map` mode: the covered pull requests the event concerns, one per line. A pull request's event
+ * concerns that pull request. An issue's concerns the covered pull requests from the branch the
+ * default branch's topic rule names for it. Either may be none, and the log then says why.
  */
 export async function map({ env, reads, out, log }) {
   const number = eventNumber(env);
   if (env.IS_PULL === 'true') {
-    out(String(number));
+    let pull;
+    try {
+      pull = await reads.readPullRequestByNumber(number);
+    } catch (error) {
+      log(failedRead(`pull request #${number}`, error));
+      return 1;
+    }
+    const { uncovered, problem } = await coverageOf(reads, env.GITHUB_REPOSITORY, pull);
+    if (problem) {
+      log(problem);
+      return 1;
+    }
+    if (uncovered) log(uncovered);
+    else out(String(number));
     return 0;
   }
   const { config, problem } = await defaultConfig(reads, env.GITHUB_REPOSITORY);
@@ -149,13 +193,25 @@ export async function map({ env, reads, out, log }) {
     return 1;
   }
   if (open.length === 0) log(`issue #${number} has no open pull request from ${branch}, so nothing is posted`);
-  for (const pull of open) out(String(pull.number));
+  const covered = [];
+  for (const pull of open) {
+    // `readPullRequests` answers the repository's own pull requests alone, these the open ones.
+    const { uncovered, problem: unread } = await coverageOf(reads, env.GITHUB_REPOSITORY, { ...pull, state: 'open', fromRepository: true });
+    if (unread) {
+      log(unread);
+      return 1;
+    }
+    if (uncovered) log(uncovered);
+    else covered.push(pull.number);
+  }
+  for (const pull of covered) out(String(pull));
   return 0;
 }
 
 /**
  * The `rule` mode: reads pull request `number` and everything the rule rules on, after the run
- * starts, and prints its head SHA, the facts it read and every refusal. A judge the rule still
+ * starts, and prints its head SHA, the facts it read and every refusal. For a pull request the
+ * gate does not cover it prints no head, and logs the condition that fails. A judge the rule still
  * needs has the marker block it must post printed beside its required provider.
  */
 async function rule({ env, reads, number, out, log }) {
@@ -168,18 +224,18 @@ async function rule({ env, reads, number, out, log }) {
     log(failedRead(`pull request #${number}`, error));
     return UNREAD;
   }
+  const { uncovered, problem: unread } = await coverageOf(reads, env.GITHUB_REPOSITORY, pull);
+  if (uncovered) {
+    log(uncovered);
+    return UNREAD;
+  }
   out(`head: ${pull.head}`);
   out(`base: ${pull.base}`);
   const refuse = (...reasons) => {
     for (const reason of reasons) out(`refused: ${reason}`);
     return 1;
   };
-  if (!pull.fromRepository) {
-    return refuse(pull.headRepository === null
-      ? `pull request #${number}'s head repository was deleted, so its head is not ${env.GITHUB_REPOSITORY}'s`
-      : `pull request #${number} is from ${pull.headRepository}, not ${env.GITHUB_REPOSITORY}`);
-  }
-  if (pull.state !== 'open') return refuse(`pull request #${number} is ${pull.state}, not open`);
+  if (unread) return refuse(unread);
   const { config, at, problem } = await defaultConfig(reads, env.GITHUB_REPOSITORY);
   if (problem) return refuse(problem);
   out(`config: \`${CONFIG}\` on the default branch, ${at}`);
