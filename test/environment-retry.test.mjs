@@ -40,6 +40,7 @@ import { standInCodex } from './stub-claude.mjs';
 import { noEditorialIds, refuseSpawn, HOST_REPORTS, changedCountedIdentity } from './judge-start-fixture.mjs';
 import { dispatch as judgeDispatchOnL1 } from '../src/execution/run.mjs';
 import { namesPath } from './judge-record.mjs';
+import { basename } from 'node:path';
 
 
 // The counterexample throws away L2's escalation answer or records its move from Ready.
@@ -65,6 +66,17 @@ test('a card-local workspace refusal escalates under its claim and records its m
   assert.equal(recorded(built, 'L3', 'slot.release').length, 1);
 });
 
+/**
+ * A scratch base for judge `role` alone, whose directory `made` is, that R-WORK-27 refuses: a
+ * symbolic link to that directory, beside the card's own base.
+ */
+function linkedBase(made, role) {
+  const path = `${made.scratch}-${role}`;
+  mkdirSync(dirname(path), { recursive: true });
+  symlinkSync(made.path, path);
+  return path;
+}
+
 /** A refused reviewer and a held architect, with the real loop, transitions and stand-in provider. */
 function refusedPanel({ ready = false, scratchRefusal = false, other = 'verdict', refuseWrite } = {}) {
   const built = ownerWrites(judgeWorld({ cards: [cardIn(7, ready ? COLUMNS.ready : COLUMNS.review)],
@@ -81,9 +93,7 @@ function refusedPanel({ ready = false, scratchRefusal = false, other = 'verdict'
         throw reason;
       }
       const made = await built.handed.judgeDirectory(card, role, head);
-      mkdirSync(made.scratch, { recursive: true });
-      writeFileSync(join(made.scratch, role), `${role}'s preserved file\n`);
-      return made;
+      return { ...made, scratch: linkedBase(made, role) };
     }
     if (other === 'host withheld') throw Object.assign(new Error('EACCES reading architect directory'), { code: WORKSPACE_NOT_MADE, path: join(built.scratch, role) });
     return built.handed.judgeDirectory(card, role, head);
@@ -126,7 +136,7 @@ test('two real judge scratch refusals stay distinct from not made and produce on
   assert.deepEqual(reached.judges.map(({ outcome }) => outcome.reason.code), ['SCRATCH_REFUSED', 'SCRATCH_REFUSED']);
   for (const role of ['reviewer', 'architect']) {
     assert.ok(comment.includes(reached.judges.find((judge) => judge.role === role).outcome.reason.message), comment);
-    assert.equal(readFileSync(join(built.scratch, 'workspaces', 'scratch', 'rigger-7', role), 'utf8'), `${role}'s preserved file\n`);
+    assert.equal(fs.readlinkSync(join(built.scratch, 'workspaces', 'scratch', `rigger-7-${role}`)), join(built.scratch, 'workspaces', 'judges', 'rigger-7', role));
   }
   assert.deepEqual(recorded(built, 'L2', 'judge.withheld'), []);
   assert.deepEqual(recorded(built, 'L1', 'dispatch.start'), []);
@@ -402,9 +412,7 @@ test('run does not pull again a card escalated for each card-local refusal or st
       const workspace = async (number) => {
         if (code === 'SCRATCH_REFUSED') {
           const made = await making(number);
-          mkdirSync(made.scratch, { recursive: true });
-          writeFileSync(join(made.scratch, 'engineer'), 'kept\n');
-          return made;
+          return { ...made, scratch: linkedBase(made, 'engineer') };
         }
         throw Object.assign(new Error(`${code} at ${path}`), { code, path });
       };
@@ -443,9 +451,7 @@ test('a judge scratch refusal remains SCRATCH_REFUSED and escalates its card', a
   let built;
   const judgeDirectory = async (card, role, head) => {
     const made = await built.handed.judgeDirectory(card, role, head);
-    mkdirSync(made.scratch, { recursive: true });
-    writeFileSync(join(made.scratch, role), 'kept\n');
-    return made;
+    return { ...made, scratch: linkedBase(made, role) };
   };
   built = judgeWorld({ cards: [cardIn(7, COLUMNS.review)], forge: { pullRequests: [pullFor(7)] },
     kinds: { change: { ...KINDS.change, judges: ['reviewer'] } } });
@@ -457,7 +463,7 @@ test('a judge scratch refusal remains SCRATCH_REFUSED and escalates its card', a
   assert.equal(reached.judges[0].outcome.reason.code, 'SCRATCH_REFUSED');
   assert.equal(built.owner.held().issues[0].comments.length, 1);
   assert.equal(recorded(built, 'L2', 'attempt.decided', (each) => each.card === 7).length, 0);
-  assert.equal(readFileSync(join(built.scratch, 'workspaces', 'scratch', 'rigger-7', 'reviewer'), 'utf8'), 'kept\n');
+  assert.equal(fs.readlinkSync(join(built.scratch, 'workspaces', 'scratch', 'rigger-7-reviewer')), join(built.scratch, 'workspaces', 'judges', 'rigger-7', 'reviewer'));
 });
 
 // proves R-FAIL-8
@@ -660,9 +666,9 @@ const rejection = (placed, { base = placed.base, adapters = ANSWERING } = {}) =>
   answer: JUDGE, cwd: join(placed.directory, 'main'), directory: placed.directory, scratch: base, repository: placed.repository, reach: [], env: {}, sink: placed.sink, id: 'd-judge', card: 7, adapters,
 }).then(() => undefined, (failure) => failure);
 
-/** Makes `<base>/<role>` a directory whose contents the file system will not list, putting its mode back once `t` ends. */
+/** A scratch base for judge `role` alone, beside the card's own `base`, that the file system will not search, putting its mode back once `t` ends. */
 function unlisted(t, base, role) {
-  const path = join(base, role);
+  const path = `${base}-${role}`;
   mkdirSync(path, { recursive: true });
   chmodSync(path, 0o000);
   t.after(() => chmodSync(path, 0o700));
@@ -670,30 +676,28 @@ function unlisted(t, base, role) {
 }
 
 // proves R-FAIL-8
-test('L1 reports a judge\'s scratch directory not made, whose contents the file system would not list, as a dispatch that did not start naming that directory as missing', async (t) => {
+test('L1 reports a judge\'s scratch directory not made, whose scratch base the file system would not search, as a dispatch that did not start naming that directory as missing', async (t) => {
   const placed = layout(t);
   const path = unlisted(t, placed.base, 'reviewer');
 
-  const failure = await rejection(placed);
+  const failure = await rejection(placed, { base: path });
 
   assert.equal(failure?.code, NOT_STARTED, failure?.stack);
-  assert.equal(failure.missing, path);
-  assert.ok(namesPath(failure.message, path), failure.message);
+  assert.equal(failure.missing, join(path, 'judge'));
+  assert.ok(namesPath(failure.message, join(path, 'judge')), failure.message);
 });
 
 // proves R-FAIL-8
 test('L1 reports neither a judge\'s scratch directory refused under R-WORK-26 nor an invocation its adapter rejected as a judge\'s scratch directory not made', async (t) => {
   const placed = layout(t);
-  mkdirSync(placed.base, { recursive: true });
-  writeFileSync(join(placed.base, 'reviewer'), 'kept\n');
-  const refused = await rejection(placed);
+  const refused = await rejection(placed, { base: linkedBase({ scratch: placed.base, path: placed.directory }, 'reviewer') });
   const other = await rejection(placed, { base: join(placed.root, 'other', 'rigger-7'), adapters: { 'stand-in': { async invocation() { throw new Error('the adapter refuses this invocation'); } } } });
 
   assert.equal(refused?.code, 'SCRATCH_REFUSED', refused?.stack);
   assert.ok(refused.message.includes('R-WORK-26'), refused.message);
   assert.equal(other?.code, NOT_STARTED, other?.stack);
   assert.ok(other.message.includes('the adapter refuses this invocation'), other.message);
-  assert.ok(existsSync(join(placed.root, 'other', 'rigger-7', 'reviewer')), 'L1 made the scratch directory before the adapter rejected');
+  assert.ok(existsSync(join(placed.root, 'other', 'rigger-7', 'judge')), 'L1 made the scratch directory before the adapter rejected');
   assert.deepEqual([Object.hasOwn(refused, 'missing'), Object.hasOwn(other, 'missing')], [false, false]);
 });
 
@@ -740,42 +744,35 @@ function spoiledWorld({ judges = ['reviewer'], spoil = () => undefined, roles, r
 /** What a run of `engine` rejected with, or nothing where it fulfilled. */
 const ran = (engine) => engine.run().then(() => undefined, (failure) => failure);
 
-/** The `judge.withheld` events of card 7 in `built`, each as its role, its scratch directory and its class. */
+/** The `judge.withheld` events of card 7 in `built`, each as its role, the scratch base its dispatch's directory was to lie in, and its class. */
 const withheldOf = (built) => recorded(built, 'L2', 'judge.withheld', (each) => each.card === 7)
-  .map(({ role, scratch: missing, class: classed }) => ({ role, missing, classed }));
+  .map(({ role, scratch: missing, class: classed }) => {
+    assert.match(basename(missing), /^[0-9a-f]{8}$/);
+    return { role, missing: dirname(missing), classed };
+  });
 
 /**
  * Asserts that `failure`, the run's, is none, that the run over `built` withheld card 7's
- * `reviewer` once for its scratch directory `path`, naming it and the cause, started no dispatch of
+ * `reviewer` once for its scratch directory in the scratch base `path`, naming it and the cause, started no dispatch of
  * it, and pulled the card once.
  */
 function withheldOnce(built, failure, path) {
   const withheld = recorded(built, 'L2', 'judge.withheld', (each) => each.card === 7);
   assert.deepEqual(withheldOf(built), [{ role: 'reviewer', missing: path, classed: 'environment' }], JSON.stringify(withheld));
-  assert.ok(namesPath(withheld[0].reason, path), withheld[0].reason);
+  assert.ok(namesPath(withheld[0].reason, withheld[0].scratch), withheld[0].reason);
   assert.equal(recorded(built, 'L1', 'dispatch.start', (each) => each.card === 7).length, 0);
   assert.equal(recorded(built, 'L3', 'pull', (each) => each.card === 7).length, 1);
   assert.equal(failure, undefined, failure?.stack);
 }
 
 // proves R-FAIL-8
-test('run withholds a judge whose scratch directory was not made because the file system would not list it, and pulls its card no more in that invocation', async (t) => {
-  let path;
-  const world = spoiledWorld({ spoil: (made, role) => { path = unlisted(t, made.scratch, role); } });
-
-  const failure = await ran(world.invocation());
-
-  withheldOnce(world.built, failure, path);
-});
-
-// proves R-FAIL-8
 test('run withholds a judge whose scratch directory was not made because the file system answered EACCES on its scratch base', async (t) => {
   let path;
-  const world = spoiledWorld({ spoil: (made, role) => {
+  const world = spoiledWorld({ spoil: (made) => {
     mkdirSync(made.scratch, { recursive: true });
     chmodSync(made.scratch, 0o000);
     t.after(() => chmodSync(made.scratch, 0o700));
-    path = join(made.scratch, role);
+    path = made.scratch;
   } });
 
   const failure = await ran(world.invocation());
@@ -787,13 +784,13 @@ test('run withholds a judge whose scratch directory was not made because the fil
 // proves R-FAIL-8
 test('run withholds a judge whose scratch directory was not made because the file system answered an error to its mkdir', async (t) => {
   let path;
-  const world = spoiledWorld({ spoil: (made, role) => {
+  const world = spoiledWorld({ spoil: (made) => {
     const above = join(made.path, 'read-only');
     mkdirSync(above);
     chmodSync(above, 0o500);
     t.after(() => chmodSync(above, 0o700));
-    path = join(above, 'rigger-7', role);
-    return join(above, 'rigger-7');
+    path = join(above, 'rigger-7');
+    return path;
   } });
 
   const failure = await ran(world.invocation());
@@ -805,11 +802,11 @@ test('run withholds a judge whose scratch directory was not made because the fil
 // proves R-FAIL-8
 test('run withholds a judge whose scratch directory was not made because its scratch base lies on a path the file system cannot resolve', async () => {
   let path;
-  const world = spoiledWorld({ spoil: (made, role) => {
+  const world = spoiledWorld({ spoil: (made) => {
     const loopAt = join(made.path, 'loop');
     symlinkSync(loopAt, loopAt);
-    path = join(loopAt, 'rigger-7', role);
-    return join(loopAt, 'rigger-7');
+    path = join(loopAt, 'rigger-7');
+    return path;
   } });
 
   const failure = await ran(world.invocation());
@@ -826,7 +823,7 @@ test('run withholds a judge whose scratch directory was not made because git\'s 
     `exec '${GIT}' "$@"`,
   ].join('\n'));
   let path;
-  const world = spoiledWorld({ spoil: (made, role) => { path = join(made.scratch, role); } });
+  const world = spoiledWorld({ spoil: (made) => { path = made.scratch; } });
   const engine = world.invocation();
 
   const failure = await withFirstOnPath(stand, async () => {
@@ -864,6 +861,7 @@ test('of two judges, run withholds the one whose scratch directory was not made 
   let path;
   const world = spoiledWorld({ judges: ['reviewer', 'architect'], spoil: (made, role) => {
     if (role === 'reviewer') path = unlisted(t, made.scratch, role);
+    return role === 'reviewer' ? path : undefined;
   } });
 
   const failure = await ran(world.invocation());
@@ -880,7 +878,7 @@ test('of two judges, run withholds the one whose scratch directory was not made 
 // proves R-FAIL-8
 test('L3 carries a judge withheld because its scratch directory was not made among none of the judges it dispatched, as it carries one withheld for its directory', async (t) => {
   const world = spoiledWorld({ judges: ['reviewer', 'architect'], spoil: (made, role) => {
-    if (role === 'reviewer') unlisted(t, made.scratch, role);
+    return role === 'reviewer' ? unlisted(t, made.scratch, role) : undefined;
   } });
 
   const [reached] = await world.invocation().pull(1);
@@ -893,18 +891,16 @@ test('L2 is handed a judge\'s scratch directory not made apart from one refused 
   let path;
   const roles = { ...config.roles, pm: { ...config.roles.pm, agent: '../outside/pm.md' } };
   const world = spoiledWorld({ judges: ['reviewer', 'architect', 'pm'], roles, ready: true, spoil: (made, role) => {
+    if (role === 'architect') return linkedBase(made, role);
     if (role === 'reviewer') path = unlisted(t, made.scratch, role);
-    if (role === 'architect') {
-      mkdirSync(made.scratch, { recursive: true });
-      writeFileSync(join(made.scratch, role), 'kept\n');
-    }
+    return role === 'reviewer' ? path : undefined;
   } });
 
   await ran(world.invocation());
 
   const reports = Object.assign({}, ...world.handed);
   assert.deepEqual(Object.keys(reports).sort(), ['architect', 'pm', 'reviewer']);
-  assert.deepEqual(Object.fromEntries(Object.entries(reports).map(([role, { reason }]) => [role, [reason.code, reason.missing]])), {
+  assert.deepEqual(Object.fromEntries(Object.entries(reports).map(([role, { reason }]) => [role, [reason.code, reason.missing === undefined ? undefined : dirname(reason.missing)]])), {
     reviewer: [NOT_STARTED, path], architect: ['SCRATCH_REFUSED', undefined], pm: [NOT_STARTED, undefined],
   });
   assert.deepEqual(withheldOf(world.built), [{ role: 'reviewer', missing: path, classed: 'environment' }]);
@@ -914,7 +910,7 @@ test('L2 is handed a judge\'s scratch directory not made apart from one refused 
 test('a judge whose adapter rejects its invocation is not withheld for scratch and holds after its matching second dispatch failure', async () => {
   const roles = { ...config.roles, reviewer: { ...config.roles.reviewer, agent: '../outside/reviewer.md' } };
   let path;
-  const world = spoiledWorld({ roles, spoil: (made, role) => { path = join(made.scratch, role); } });
+  const world = spoiledWorld({ roles, spoil: (made) => { path = made.scratch; } });
 
   const failure = await world.invocation().pull(1).then(() => assert.fail('the matching pair must hold'), (failure) => failure);
   const [reached] = failure.reached;
@@ -922,16 +918,13 @@ test('a judge whose adapter rejects its invocation is not withheld for scratch a
   assert.equal(reached.judges[0].role, 'reviewer');
   assert.equal(reached.judges[0].failure.decision, 'hold');
   assert.ok(reached.judges[0].failure.failure.reason.includes('R-SAFE-6'), reached.judges[0].failure.message);
-  assert.ok(existsSync(path), 'L1 made the judge\'s scratch directory');
+  assert.equal(fs.readdirSync(path).length, 2, 'L1 made each dispatch of the judge a scratch directory');
   assert.deepEqual(withheldOf(world.built), []);
 });
 
 // proves R-FAIL-8
 test('a judge\'s scratch directory refused under R-WORK-26 is not withheld as not made and escalates its card', async () => {
-  const world = spoiledWorld({ spoil: (made, role) => {
-    mkdirSync(made.scratch, { recursive: true });
-    writeFileSync(join(made.scratch, role), 'kept\n');
-  } });
+  const world = spoiledWorld({ spoil: linkedBase });
 
   const [reached] = await world.invocation().pull(1);
 
@@ -942,7 +935,7 @@ test('a judge\'s scratch directory refused under R-WORK-26 is not withheld as no
 
 // proves R-FAIL-8
 test('for a judge withheld because its scratch directory was not made, L2 answers neither again nor hold', async (t) => {
-  const world = spoiledWorld({ spoil: (made, role) => { unlisted(t, made.scratch, role); } });
+  const world = spoiledWorld({ spoil: (made, role) => unlisted(t, made.scratch, role) });
 
   await ran(world.invocation());
 
@@ -954,7 +947,7 @@ test('for a judge withheld because its scratch directory was not made, L2 answer
 
 // proves R-FAIL-8
 test('after an invocation withholding a judge whose scratch directory was not made, admission stays open', async (t) => {
-  const world = spoiledWorld({ spoil: (made, role) => { unlisted(t, made.scratch, role); } });
+  const world = spoiledWorld({ spoil: (made, role) => unlisted(t, made.scratch, role) });
 
   await ran(world.invocation());
 
@@ -966,9 +959,7 @@ test('after an invocation withholding a judge whose scratch directory was not ma
 // proves R-FAIL-8
 test('the invocation after one that withheld a judge whose scratch directory was not made dispatches that judge again', async (t) => {
   let spoiling = true;
-  const world = spoiledWorld({ spoil: (made, role) => {
-    if (spoiling) unlisted(t, made.scratch, role);
-  } });
+  const world = spoiledWorld({ spoil: (made, role) => (spoiling ? unlisted(t, made.scratch, role) : undefined) });
   await ran(world.invocation());
   assert.equal(withheldOf(world.built).length, 1);
   chmodSync(withheldOf(world.built)[0].missing, 0o700);
@@ -1436,6 +1427,10 @@ function assertRefusalInput(input, label) {
   assert.equal(existsSync(input.path), true, `${label} must remain after escalation: ${input.path}`);
   const stat = fs.lstatSync(input.path, { bigint: true });
   assert.deepEqual([stat.dev, stat.ino, stat.mode], input.identity, `${label} identity and permissions are unchanged`);
+  if (input.target !== undefined) {
+    assert.equal(fs.readlinkSync(input.path), input.target, `${label} leads where it did`);
+    return;
+  }
   if (input.children !== undefined) {
     assert.equal(stat.isDirectory(), true, `${label} remains a directory`);
     assert.deepEqual(fs.readdirSync(input.path).sort(), input.children.map(({ path }) => path.slice(input.path.length + 1)), `${label} entries are unchanged`);
@@ -1452,7 +1447,7 @@ function assertJudgeRefusal(world, result, role) {
   assert.ok(input, 'the fixture recorded a physical refused input');
   const refusal = result.reached[0].judges.find((judge) => judge.role === role).outcome.reason;
   assert.equal(refusal.code, input.children === undefined ? 'SCRATCH_REFUSED' : 'WORKSPACE_REFUSED');
-  assert.equal(refusal.path, input.path, 'the report names the physical refused input');
+  assert.equal(input.target === undefined ? refusal.path : dirname(refusal.path), input.path, 'the report names the physical refused input');
   assertRefusalInput(input, `${role}'s refused input`);
   for (const [peer, saved] of world.peerInputs) assertRefusalInput(saved, `${peer}'s retained peer input`);
 }
@@ -1494,14 +1489,12 @@ function judgePairWorld(t, { ready = false, plans = { reviewer: ['host', 'host']
       writeFileSync(join(made.main, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(npm ci && npm test)'] } }));
     }
     if (mode === 'scratch-refused') {
-      mkdirSync(made.scratch, { recursive: true });
-      rmSync(join(made.scratch, role), { recursive: true, force: true });
-      const path = join(made.scratch, role);
-      writeFileSync(path, 'kept\n');
+      const path = linkedBase(made, role);
+      made.scratch = path;
       const stat = fs.lstatSync(path, { bigint: true });
-      refusedScratch.set(role, { path, bytes: readFileSync(path), identity: [stat.dev, stat.ino, stat.mode] });
+      refusedScratch.set(role, { path, target: fs.readlinkSync(path), identity: [stat.dev, stat.ino, stat.mode] });
     }
-    if (mode === 'scratch-unmade') unlisted(t, made.scratch, role);
+    if (mode === 'scratch-unmade') made.scratch = unlisted(t, made.scratch, role);
     if (mode === 'head-step-exit') writeFileSync(join(made.head, 'broken'), 'fail\n');
     if (mode === 'head-step-not-started') rmSync(join(made.head, 'step-dir'), { recursive: true, force: true });
     else mkdirSync(join(made.head, 'step-dir'), { recursive: true });
@@ -1674,13 +1667,12 @@ test('Table A and B retry-scratch-refused', async (t) => {
   const refused = result.reached[0].judges.find(({ role }) => role === 'reviewer').outcome.reason;
   assert.equal(refused.code, 'SCRATCH_REFUSED');
   const original = world.refusedScratch.get('reviewer');
-  assert.equal(refused.path, original.path, 'the reported refusal names the actual fixture input');
-  assert.equal(existsSync(refused.path), true, 'the refused retry scratch path must remain after escalation');
-  assert.deepEqual(readFileSync(refused.path), original.bytes, 'the refused file bytes are unchanged');
-  assert.equal(readFileSync(refused.path, 'utf8'), 'kept\n', 'the fixture retained its independent content premise');
-  const stat = fs.lstatSync(refused.path, { bigint: true });
-  assert.equal(stat.isFile(), true);
-  assert.deepEqual([stat.dev, stat.ino, stat.mode], original.identity, 'the refused file identity and permissions are unchanged');
+  assert.equal(dirname(refused.path), original.path, 'the reported refusal names the actual fixture input');
+  assert.ok(namesPath(refused.message, original.path), refused.message);
+  const stat = fs.lstatSync(original.path, { bigint: true });
+  assert.equal(stat.isSymbolicLink(), true, 'the refused link must remain after escalation');
+  assert.equal(fs.readlinkSync(original.path), original.target, 'the refused link leads where it did');
+  assert.deepEqual([stat.dev, stat.ino, stat.mode], original.identity, 'the refused link\'s identity and permissions are unchanged');
 });
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
@@ -1965,7 +1957,7 @@ test('source cause R29 claude-head-realpath is attached where its directory read
 // proves R-FAIL-8
 test('source cause R29 codex-tmp-realpath is attached where its directory read fails', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  let active = false; let reads = 0; const original = fs.realpathSync.native; judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (active && path === join(request.scratch, request.answer.role) && ++reads === 2) throw Object.assign(new Error('EIO rereading scratch'), { code: 'EIO' }); return original(path, ...args); }); request.adapters = { codex: { invocation: (input) => { active = true; return ADAPTERS.codex.invocation(input); } } };
+  let active = false; let reads = 0; const original = fs.realpathSync.native; judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (active && path === join(request.scratch, 'judge') && ++reads === 2) throw Object.assign(new Error('EIO rereading scratch'), { code: 'EIO' }); return original(path, ...args); }); request.adapters = { codex: { invocation: (input) => { active = true; return ADAPTERS.codex.invocation(input); } } };
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'directory-unusable' }, 'R29');
 });

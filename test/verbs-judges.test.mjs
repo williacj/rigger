@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import template from '../templates/rigger.config.mjs';
@@ -95,10 +96,10 @@ for (const name of ['once', 'run']) {
 }
 
 // proves R-FAIL-8
-test('rigger run withholds a judge whose scratch directory was not made because the file system would not list it, pulls its card no more in that invocation, and the next invocation dispatches that judge again', (t) => {
+test('rigger run withholds a judge whose scratch directory was not made because the file system would not search its scratch base, pulls its card no more in that invocation, and the next invocation dispatches that judge again', (t) => {
   const here = world(t);
   // The card's scratch base sits beside the judges' directories under the worktree root.
-  const path = join(dirname(dirname(here.judges)), 'scratch', LINE, 'reviewer');
+  const path = join(dirname(dirname(here.judges)), 'scratch', LINE);
   mkdirSync(path, { recursive: true });
   chmodSync(path, 0o000);
   t.after(() => chmodSync(path, 0o700));
@@ -107,8 +108,9 @@ test('rigger run withholds a judge whose scratch directory was not made because 
   const first = here.verb('run');
 
   const withheld = ofCard('L2', 'judge.withheld');
-  assert.deepEqual(withheld.map(({ role, scratch: missing, class: classed }) => ({ role, missing, classed })), [{ role: 'reviewer', missing: path, classed: 'environment' }], first.said);
-  assert.ok(withheld[0].reason.includes(path), withheld[0].reason);
+  assert.deepEqual(withheld.map(({ role, scratch: missing, class: classed }) => ({ role, missing, classed })), [{ role: 'reviewer', missing: join(path, basename(withheld[0]?.scratch ?? '')), classed: 'environment' }], first.said);
+  assert.match(basename(withheld[0].scratch), /^[0-9a-f]{8}$/);
+  assert.ok(withheld[0].reason.includes(withheld[0].scratch), withheld[0].reason);
   assert.equal(ofCard('L3', 'pull').length, 1, first.said);
   assert.equal(ofCard('L1', 'dispatch.start').length, 0, first.said);
 

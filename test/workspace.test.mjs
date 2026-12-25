@@ -1651,7 +1651,7 @@ test('removing a merged card clears its workspace, judge and scratch directories
   const made = await here.make(42);
   const head = here.push('head for a judge');
   const judge = await workspaceRemoval.makeJudgeDirectory({ root: here.root, topic: 'rigger-{number}', card: 42, role: 'reviewer', head, repository: here.repository, sink: here.sink });
-  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, repository: here.repository, sink: here.sink });
+  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, dispatch: 'd-5c7a7c40', repository: here.repository, sink: here.sink });
   const other = join(here.root, 'unrelated');
   mkdirSync(other);
   const before = here.events().length;
@@ -2683,7 +2683,7 @@ test('closed cleanup reaches shared real Git removal for every directory class b
   const branch = branchAt(here.repository, 'rigger-42');
   const head = here.push('head for the closed card judge');
   const judge = await workspaceRemoval.makeJudgeDirectory({ root: here.root, topic: 'rigger-{number}', card: 42, role: 'reviewer', head, repository: here.repository, sink: here.sink });
-  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, repository: here.repository, sink: here.sink });
+  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, dispatch: 'd-5c7a7c40', repository: here.repository, sink: here.sink });
   writeFileSync(join(scratch, 'content'), 'closed scratch content');
   const escalation = escalationRole(here, 'architect', ['main', 'head']);
   const other = escalationRole(here, 'reviewer', ['main'], 43);
@@ -2730,7 +2730,7 @@ test('actual closed cleanup retains and names every person-locked path while rem
   const kept = escalationRole(here, 'a-kept', ['main']);
   lockWorktreeAt(here.repository, kept.trees[0], 'escalation kept by a person');
   const eligible = escalationRole(here, 'z-eligible', ['main', 'head']);
-  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, repository: here.repository, sink: here.sink });
+  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, dispatch: 'd-5c7a7c40', repository: here.repository, sink: here.sink });
   writeFileSync(join(scratch, 'content'), 'eligible sibling content');
   const before = { workspace: held(made.path), escalation: held(kept.path), branch: branchAt(here.repository, 'rigger-42') };
   const built = await closedRemoval(here);
@@ -2964,7 +2964,7 @@ function endedNaming(here, judge, named) {
 
 /** Each other directory a card has, made by L1 in `here`, as a name and a make that answers its path. */
 const OTHERS = [
-  ['a scratch directory', (here) => workspaceRemoval.makeScratch({ base: join(here.root, 'scratch', 'rigger-42'), role: 'architect', card: 42, repository: here.repository, sink: here.sink })],
+  ['a scratch directory', (here) => workspaceRemoval.makeScratch({ base: join(here.root, 'scratch', 'rigger-42'), role: 'architect', card: 42, dispatch: 'd-5c7a7c40', repository: here.repository, sink: here.sink })],
   ['the workspace', async (here) => (await here.make(42)).path],
   ['a second judge\'s directory', async (here) => (await reviewerIn(here, 'architect')).path],
 ];

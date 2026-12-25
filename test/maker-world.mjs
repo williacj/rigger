@@ -34,11 +34,13 @@ const cardOf = (branch) => Number(/^rigger-(\d+)$/.exec(branch)?.[1]);
  *
  * `refuse(context, event, fields)` answers whether the sink refuses that append, which it then
  * refuses naming it; `onAppend(context, event, fields)` runs after each append the sink accepts.
- * `roles` replaces this repository's roles where a test gives them.
+ * `roles` replaces this repository's roles where a test gives them. `removeScratch` and `escalated`
+ * stand in for L1's removal of a scratch directory and L2's read of the card's labels before it.
  */
 export function dispatchWorld(agent, {
   clock, readTimeout,
   cards = [1], concurrency = 1, steps = [], provisioning = {}, refuse = () => false, onAppend = () => {}, roles = config.roles,
+  removeScratch = async () => ({ left: [], unrecorded: [] }), escalated = async () => false,
 } = {}) {
   const directory = temporaryDirectory('rigger-maker-');
   const settings = { ...config, concurrency };
@@ -66,16 +68,17 @@ export function dispatchWorld(agent, {
     return { open, merged: [], closed: [] };
   };
   const l2 = columnChanges({ config: settings, sink, items: fake.operations, reads: readsServing(pullRequests), repositoryWrites: { ...refusingWrites(), postIssueComment: async () => {}, addIssueLabel: async () => [] } });
+  l2.carriesEscalation = escalated;
   const kinds = { change: { ...KINDS.change, provisioning: steps } };
   const decide = (card, outcomes, attempt) => nextAction(card, kinds, undefined, { columns: COLUMNS, roles, provisioning, outcomes, sink, ...attempt });
   const workspaces = join(directory, 'workspaces');
   const environment = { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: agent.first(), RIGGER_STAND_IN_MARK: MARK };
   const built = loop({
     host: agent.host, clock, readTimeout,
-    config: settings, board: handleOn(fake), decide, facts: factsOverNothing(settings, decide), l2, sink, kill: async () => {}, workspace: makingWorkspaces(workspaces), judgeDirectory: makingJudgeDirectories(temporaryDirectory('rigger-judge-directories-')), removeDirectories: async () => {}, state: directory, environment, run: 'r-maker',
+    config: settings, board: handleOn(fake), decide, facts: factsOverNothing(settings, decide), l2, sink, kill: async () => {}, workspace: makingWorkspaces(workspaces), judgeDirectory: makingJudgeDirectories(temporaryDirectory('rigger-judge-directories-')), removeDirectories: async () => {}, removeScratch, state: directory, environment, run: 'r-maker',
   });
   const events = () => (existsSync(streamPath(directory)) ? readEvents(directory) : []);
-  return { loop: built, fake, agent, events, directory, workspace: (number) => join(workspaces, `rigger-${number}`) };
+  return { loop: built, fake, agent, events, directory, sink, workspace: (number) => join(workspaces, `rigger-${number}`) };
 }
 
 /** The events of `layer` named `event` among `events`. */

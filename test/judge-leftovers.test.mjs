@@ -1260,3 +1260,31 @@ test('a head L1 made, which no judge replaced, is replaced by the next make, and
   assert.equal(start?.workspace, second.path, JSON.stringify(start));
   assert.equal(here.end('d-next')?.exit, 0);
 });
+
+// Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge whose own git makes a repository and a worktree under the scratch directory L1 made for it.
+// Ordinary decision counterpart: test/scratch-directory.test.mjs :: a removal takes each leftover the table removes: files, a verdict, links and never their targets, repositories, and worktrees with their registration and not their branch
+// proves R-WORK-78
+test('a git repository and a worktree of the repository a judge\'s dispatch makes in its scratch directory are gone once rigger once ends that dispatch, the worktree registered no more and its branch kept', (t) => {
+  const here = consumer(t, [
+    'set -e',
+    'main=$PWD',
+    'cd ../../../../scratch/rigger-40/*',
+    'git init -q own',
+    'git -C "$main" worktree add -q -b judged "$PWD/tree"',
+    'git -C "$main" worktree list --porcelain > ../../../../listed',
+    'ls -A > ../../../../held',
+    'pwd -P > ../../../../at',
+  ].join('\n'));
+
+  const said = here.verb();
+
+  const read = (name) => readFileSync(join(here.directory, name), 'utf8').trim();
+  const path = read('at');
+  assert.ok(['own', 'tree'].every((name) => read('held').split('\n').includes(name)), `the judge's session made neither: ${read('held')}`);
+  assert.ok(read('listed').split('\n').includes(`worktree ${path}/tree`), read('listed'));
+  assert.equal(existsSync(path), false, said);
+  assert.equal(worktreeList(here.target).includes(path), false, worktreeList(here.target));
+  assert.equal(gitIn(here.target, 'rev-parse', 'refs/heads/judged').trim(), gitIn(here.target, 'rev-parse', 'HEAD').trim());
+  assert.deepEqual(here.events().filter((each) => each.event === 'workspace.removed').map(({ role, path: at }) => ({ role, path: at })), [{ role: 'reviewer', path }]);
+  assert.equal(here.events().some((each) => each.event === 'workspace.left'), false, said);
+});

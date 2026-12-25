@@ -26,7 +26,7 @@ test('a maker exiting 0 with a child running and no PR has the child killed, and
   mkdirSync(base, { recursive: true });
   repositoryAt(join(root, 'repository'));
   writeFileSync(join(root, 'hold'), '');
-  const agent = fixture(root, 'maker', `${leaveWorking('scratch/rigger-671/engineer/work', 'child')}\nexit 0`);
+  const agent = fixture(root, 'maker', `${leaveWorking('scratch/rigger-671/maker/work', 'child')}\nexit 0`);
   const sink = openSink({ directory: state, run: 'r-test', now: () => 0 });
   const adapter = { invocation: async () => ({ command: agent, args: [], input: Buffer.alloc(0), unset: [], env: {} }) };
   const answer = { role: 'engineer', agent: '.claude/agents/engineer.md', provider: 'stand-in', tier: 'standard', timeout: 60_000, instruction: '', evidence: '' };

@@ -226,7 +226,7 @@ test('run names every refused escalation write at an attempt or the judges and p
       let path;
       const result = await withFirstOnPath(agent.dir, () => ran(run, [card(984, stage === 'attempt' ? 'Ready' : 'Review')], {}, { settings, refuse, prepare: ({ consumer, fake }) => {
         path = stage === 'attempt' ? join(dirname(consumer), 'widgets-worktrees', 'rigger-984')
-          : join(dirname(consumer), 'widgets-worktrees', 'scratch', 'rigger-984', 'reviewer');
+          : join(dirname(consumer), 'widgets-worktrees', 'judges', 'rigger-984', 'reviewer');
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, 'preserved owner file\n');
         if (stage === 'judges') {

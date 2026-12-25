@@ -156,9 +156,9 @@ function withheldReason(ran, role) {
   return withheld[0].reason;
 }
 
-/** Makes `reviewer`'s scratch directory of card #10 under `worktrees` a directory no one may list, so L1 cannot make it fresh. */
+/** Makes card #10's scratch base under `worktrees` a directory no one may search, so L1 cannot make `reviewer`'s scratch directory in it. */
 const unlistedScratch = (t) => (worktrees) => {
-  const path = join(worktrees, 'scratch', 'rigger-10', 'reviewer');
+  const path = join(worktrees, 'scratch', 'rigger-10');
   mkdirSync(path, { recursive: true });
   chmodSync(path, 0o000);
   t.after(() => chmodSync(path, 0o700));
@@ -176,7 +176,7 @@ for (const verb of ['once', 'run']) {
 
     assert.notEqual(ran.code, 0, ran.out);
     const reason = withheldReason(ran, 'reviewer');
-    assert.match(reason, /scratch\/rigger-10\/reviewer/, reason);
+    assert.match(reason, /scratch\/rigger-10\/[0-9a-f]{8}/, reason);
     const line = `rigger ${verb}: card #10's judge \`reviewer\` was not dispatched, because its scratch directory could not be made: ${reason}`;
     assert.ok(`${ran.err}\n`.includes(`${line}\n`), ran.err);
     assert.ok(!ran.err.includes('was not dispatched, because its directory could not be made'), ran.err);

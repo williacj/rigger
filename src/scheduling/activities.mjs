@@ -19,6 +19,7 @@ import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { FAILURE_TYPES } from './failures.mjs';
 import { CODES } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD, unrecordedNamed } from '../workflow/transitions.mjs';
+import { scratchEnded } from './loop.mjs';
 import { mergeWaits } from './merge-wait.mjs';
 
 /**
@@ -814,9 +815,11 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
  * ended what an earlier attempt left, as L1's `dispatch` does before its command (`R-STATE-51`). A
  * role is handed L2's instruction for the id L3 records: the maker's with its escalation naming it,
  * a judge's as L2 prepares it, its marker naming it. L1's output is kept under that id whenever L1
- * settles with it, a cancelled dispatch's included (`R-RECORD-19`).
+ * settles with it, a cancelled dispatch's included (`R-RECORD-19`). A role's scratch directory is
+ * removed through `removeScratch`, L1's, however its dispatch settles, once `l2` has read the card's
+ * labels, as `scratchEnded` says (`R-WORK-78`).
  */
-export function dispatchActivities({ answers, columns, state, sink: recording, environment, workspace, judgeDirectory, removeDirectories, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
+export function dispatchActivities({ answers, columns, state, sink: recording, environment, workspace, judgeDirectory, removeDirectories, removeScratch, l2, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
   // Each record these activities, or L1 and L0 under them, ask for through the `sink` handed here
   // passes through this one, so each the sink refuses reaches the worker's log on the host as it is
   // refused, whatever later wraps or replaces the failure (`R-RECORD-9`). The injected `workspace`,
@@ -1007,9 +1010,19 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
         await unstopped(stopping, `dispatch ${id}'s role preparation`);
         // Each command the preparation starts is recorded as the dispatch's group while it runs, so a stop or the card's group ending ends it.
         const prepared = preparationStop({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout });
-        const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink: through, id, card, stopping: prepared });
-        await unstopped(stopping, `dispatch ${id}`);
-        const [settled] = await Promise.allSettled([dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout, ...handed })]);
+        let scratch;
+        const run = async () => {
+          const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink: through, id, card, stopping: prepared });
+          scratch = handed.scratch;
+          await unstopped(stopping, `dispatch ${id}`);
+          return dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout, ...handed });
+        };
+        const [settled] = await Promise.allSettled([run()]);
+        // Inside what `beating` runs, since it throws on a cancel once this has settled, and through
+        // `sink`, since a refused event of the removal fails no dispatch (`R-WORK-78`).
+        const ended = await scratchEnded({ path: scratch ?? settled.reason?.scratch, card, role: answer.role, dispatch: id, latest: held.escalation ??= {}, l2, removeScratch, sink });
+        for (const each of ended?.left ?? []) log.warn(`card #${card}'s role \`${each.role}\` left ${each.path} in its scratch directory, which Rigger keeps`, each);
+        for (const each of ended?.unrecorded ?? []) log.warn(`the ${each.event} of card #${card}'s role \`${each.role}\`'s scratch directory went unrecorded`, each);
         // Both streams are kept under the dispatch's id whenever L1 settled with them, a cancelled dispatch's too.
         const result = settled.status === 'fulfilled' ? settled.value : settled.reason?.result;
         if (result !== undefined) keepOutput({ directory: state, id, card, sink: through, result });

@@ -249,7 +249,7 @@ test('for each judge, L3 has L1 make the judge\'s directory before any of that j
   }
 });
 
-test('for each judge, L3 hands roleDispatch the card\'s scratch base from the judge directory make, and L1 makes <scratch>/<role> fresh after L3\'s dispatch event and before the judge\'s dispatch.start, which L1\'s record names as its scratch directory', SETTLES_WITHIN, async () => {
+test('for each judge, L3 hands roleDispatch the card\'s scratch base from the judge directory make, and L1 makes the dispatch\'s own scratch directory in it after L3\'s dispatch event and before the judge\'s dispatch.start, which L1\'s record names as its scratch directory', SETTLES_WITHIN, async () => {
   const built = judgeWorld(reviewed(7));
   const entries = [];
   built.agent.plan(7, 'reviewer', { hold: true });
@@ -260,9 +260,9 @@ test('for each judge, L3 hands roleDispatch the card\'s scratch base from the ju
   built.agent.release(7, 'reviewer');
   await pulled;
 
-  const scratch = join(built.scratch, 'workspaces', 'scratch', 'rigger-7', 'reviewer');
   const events = built.events();
   const { l3 } = judgeDispatch(built, 7, 'reviewer');
+  const scratch = join(built.scratch, 'workspaces', 'scratch', 'rigger-7', l3.dispatch.slice(2, 10));
   const dispatched = events.indexOf(events.find((each) => each.layer === 'L3' && each.dispatch === l3.dispatch));
   const made = events.findIndex((each) => each.layer === 'L1' && each.event === 'workspace.made' && each.role === 'reviewer' && each.path === scratch);
   const start = events.findIndex((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.dispatch === l3.dispatch);

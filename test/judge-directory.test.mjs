@@ -661,7 +661,7 @@ test('a make beside a path git lists that leads nowhere, a link to itself, makes
     }],
     ['a scratch directory beside a head linked to itself', async (here) => {
       const made = await besideLinkedHead(here);
-      const scratchDirectory = await makeScratch({ base: made.scratch, role: 'reviewer', card: 42, repository: here.repository, sink: here.sink });
+      const scratchDirectory = await makeScratch({ base: made.scratch, role: 'reviewer', dispatch: 'd-0b51de00', card: 42, repository: here.repository, sink: here.sink });
       assert.equal(lstatSync(scratchDirectory).isDirectory(), true);
     }],
     ['trees as L1 made them beside a worktree elsewhere linked to itself', async (here) => {
