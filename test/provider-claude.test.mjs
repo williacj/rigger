@@ -470,8 +470,8 @@ test('a tool acting through the owner\'s account that the directory\'s own setti
 // proves R-SAFE-9
 test('the invocation withholds SavePlugin and PublishPlugin, each unless the directory\'s own settings allow it', async (t) => {
   const repo = consumer(t);
-  const plugins = ['SavePlugin', 'PublishPlugin'];
-  const withheld = async () => after((await invoked(repo)).args, '--disallowedTools').split(',').filter((tool) => plugins.includes(tool));
+  const plugins = ['PublishPlugin', 'SavePlugin'];
+  const withheld = async () => after((await invoked(repo)).args, '--disallowedTools').split(',').filter((tool) => plugins.includes(tool)).sort();
   assert.deepEqual(await withheld(), plugins);
   put(repo.directory, '.claude/settings.json', { permissions: { allow: ['SavePlugin'] } });
   assert.deepEqual(await withheld(), ['PublishPlugin']);

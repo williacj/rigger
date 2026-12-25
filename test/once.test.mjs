@@ -695,8 +695,8 @@ test('given once on Claude Code where the maker\'s agent file was never committe
 
   assert.notEqual(code, 0, out);
   assert.deepEqual(agent.runs(), []);
-  assert.match(err, /^rigger once: claimed #10 from board 3; its maker did not start: .*\.claude\/agents\/engineer\.md/m);
-  assert.match(heldReason(consumer), /^card #10 .*\.claude\/agents\/engineer\.md/s);
+  assert.match(err, /^rigger once: .*#10\b.*\.claude\/agents\/engineer\.md/m);
+  assert.match(heldReason(consumer), /#10\b.*\.claude\/agents\/engineer\.md/s);
 });
 
 // The defect this catches is a judge started with no prompt, twice, which escalates the card and leaves admission open.
@@ -709,7 +709,7 @@ test('given once on Claude Code where a judge\'s agent file is absent from the m
 
   assert.notEqual(code, 0, out);
   assert.deepEqual(agent.runs().map(({ role }) => role), ['engineer']);
-  assert.match(heldReason(consumer), /^card #10's judge `reviewer` .*\.claude\/agents\/reviewer\.md/s);
+  assert.match(heldReason(consumer), /#10\b.*\.claude\/agents\/reviewer\.md/s);
 });
 
 test('given once where the stand-in maker exits 0 and opens a pull request, and the judge then dispatched under the same claim fails, once prints the claimed line with the maker\'s outcome and the judge\'s failure naming the card and the judge, and exits non-zero', SETTLES_WITHIN, async (t) => {

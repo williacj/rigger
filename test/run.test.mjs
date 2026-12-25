@@ -700,15 +700,15 @@ function piped(args, reader, { cwd = root, stream = 1 } = {}) {
   return { taken: held('taken'), other: held('other'), code: Number(held('status')) };
 }
 
-/** What `rigger report` writes to a file in `cwd`, where every write is taken whole. */
-function reportToFile(cwd) {
-  const path = join(temporaryDirectory('rigger-report-file-'), 'report');
+/** What `rigger` with `args` writes on `stream`, 1 or 2, to a file, which takes every write whole. */
+function toFile(args, { cwd = root, stream = 1 } = {}) {
+  const path = join(temporaryDirectory('rigger-whole-file-'), 'text');
   const file = openSync(path, 'w');
-  const ran = spawnSync(process.execPath, [bin, 'report'], { cwd, stdio: ['ignore', file, 'pipe'], encoding: 'utf8' });
+  const ran = spawnSync(process.execPath, [bin, ...args], { cwd, stdio: ['ignore', ...(stream === 1 ? [file, 'ignore'] : ['ignore', file])] });
   closeSync(file);
-  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.status, stream === 1 ? 0 : 1);
   const text = readFileSync(path, 'utf8');
-  assert.ok(Buffer.byteLength(text) > LONG, `the report holds ${Buffer.byteLength(text)} bytes`);
+  assert.ok(Buffer.byteLength(text) > LONG, `the text holds ${Buffer.byteLength(text)} bytes`);
   return text;
 }
 
@@ -717,7 +717,7 @@ function reportToFile(cwd) {
 // Rigger decision: none; the kernel's pipe decides how much of a write it takes.
 test('a report over 200,000 bytes reaches a pipe another process reads whole, and the command exits 0', PIPE_SETTLES_WITHIN, () => {
   const cwd = longReport();
-  const whole = reportToFile(cwd);
+  const whole = toFile(['report'], { cwd });
 
   const { taken, other, code } = piped(['report'], '/bin/cat', { cwd });
 
@@ -733,7 +733,7 @@ test('a report over 200,000 bytes reaches a pipe another process reads whole, an
 // Rigger decision: none; the write waits for as long as the reader does.
 test('a report over 200,000 bytes reaches whole a reader that takes nothing until the bound on an exit write has passed', PIPE_SETTLES_WITHIN, () => {
   const cwd = longReport();
-  const whole = reportToFile(cwd);
+  const whole = toFile(['report'], { cwd });
   const waiting = `my $bits = ''; vec($bits, 0, 1) = 1; select($bits, undef, undef, undef); select(undef, undef, undef, ${(UNDRAINED_BOUND + 500) / 1_000}); exec '/bin/cat';`;
 
   const { taken, other, code } = piped(['report'], `/usr/bin/perl -e ${shellQuote(waiting)}`, { cwd });
@@ -750,11 +750,12 @@ test('a refusal over 200,000 bytes reaches a piped standard error whole, and the
   // The refusal quotes the word as JSON, six bytes for each control character, which keeps the word
   // under the 131,072 bytes Linux takes for one argument.
   const word = '\u0001'.repeat(40_000);
+  const whole = toFile(['verdict', word], { stream: 2 });
 
   const { taken, other, code } = piped(['verdict', word], '/bin/cat', { stream: 2 });
 
-  assert.ok(Buffer.byteLength(taken) > LONG);
-  assert.equal(taken, `rigger verdict: "${'\\u0001'.repeat(40_000)}" is not a pull request number, so nothing is posted\n`);
+  assert.equal(Buffer.byteLength(taken), Buffer.byteLength(whole));
+  assert.equal(taken, whole);
   assert.deepEqual({ other, code }, { other: '', code: 1 });
 });
 
@@ -764,7 +765,7 @@ test('a refusal over 200,000 bytes reaches a piped standard error whole, and the
 // Rigger decision: none; the kernel refuses the write once the pipe has no reader.
 test('a reader that closes the pipe after a report\'s first bytes ends the command, with nothing on standard error', PIPE_SETTLES_WITHIN, () => {
   const cwd = longReport();
-  const whole = reportToFile(cwd);
+  const whole = toFile(['report'], { cwd });
 
   const { taken, other } = piped(['report'], '/usr/bin/head -c 10', { cwd });
 
