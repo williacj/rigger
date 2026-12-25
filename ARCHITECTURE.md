@@ -657,7 +657,7 @@ the dispatch, the marker's instruction and the gate all take their provider from
 
 ### The starters `init` writes
 
-A starter is a set of templates `init` forks, with the starter config it writes (`R-INIT-22`). The
+A starter is a set of templates `init` forks, with the starter config it writes (`R-INIT-26`). The
 core is the set `init` forks where it is given no starter, and a consumer cannot name it as one.
 `engineering` is the one starter `init` offers. The templates are L4's, shipped under `templates/`;
 which of them each set holds is the CLI's.
@@ -678,7 +678,7 @@ Forge adapter row states. No entry names the launchd template or the systemd uni
 **Where each starter config is held.** The core's starter config, which `init` writes with no
 starter named, is `templates/core.config.mjs`. The `engineering` starter's is
 `templates/rigger.config.mjs`. In a repository holding no `rigger.config.mjs`, `init` writes the one
-its entry names under that name (`R-INIT-22`, `R-INIT-24`).
+its entry names under that name (`R-INIT-26`, `R-INIT-24`).
 
 **Who reads `--starter`.** The CLI reads it, which is none of the eight layers: `init`, in
 `src/cli/init.mjs`, is the entry point boundary rule 4 names for its arguments. `init` checks the
@@ -3445,7 +3445,10 @@ L2 decides whether the card is attempted again, and L3 attempts it under the sam
 L0's workspace adapter runs every git operation it makes on one repository one at a time. It
 retries, a bounded number of times, a fetch that another process's fetch beat to the
 remote-tracking ref, and records each retry. This is not L3's repo lane, which orders merges. An
-agent's own git commands in its workspace are outside the queue.
+agent's own git commands in its workspace are outside the queue. The adapter's git calls run no hook from
+the repository's hook directory, which is `core.hooksPath`, or `.git/hooks` where that is unset. Each
+worktree it makes keeps the repository's own hook settings, so a commit or a push made there runs
+its hooks.
 
 A process still in the command's group when the direct child exits is terminated by L0, and recorded
 by name and command line where a read before the kill found it; it never changes the exit code. For
