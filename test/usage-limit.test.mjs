@@ -4,12 +4,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import nodeFs, { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import nodeFs, { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 
 import config from '../rigger.config.mjs';
 import { dispatch } from '../src/execution/run.mjs';
+import { once as onceVerb } from '../src/cli/once.mjs';
+import { run as runVerb } from '../src/cli/run.mjs';
+import { readEvents } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
@@ -18,7 +21,10 @@ import * as codex from '../src/substrate/providers/codex.mjs';
 import { moduleOver, namesIn, removeClosers, seed } from './admission-world.mjs';
 import { cardIn, judgeWorld, pullFor, recorded } from './judge-world.mjs';
 import { logicalCodex } from './in-process-fixtures.mjs';
-import { completedCommands, controlJudgeCleanup, loopAgent } from './loop-agent.mjs';
+import { completedCommands, controlJudgeCleanup, loopAgent, verbWorld } from './loop-agent.mjs';
+import { forgeAt } from './fake-gh.mjs';
+import { repositoryAt, withOrigin } from './git-repository.mjs';
+import { COLUMNS as CONSUMER_COLUMNS, FIELDS, PROJECT, REPO, agentFiles, card, consumerConfig } from './verb-consumer.mjs';
 import { keptUp } from './kept-up-run.mjs';
 import { manualClock } from './loop-clock.mjs';
 import { COLUMNS, PASSING, makingJudgeDirectories, waitFor } from './loop-world.mjs';
@@ -60,6 +66,9 @@ const ON_CLAUDE = Object.fromEntries(Object.entries(config.roles).map(([name, ro
 
 /** The poll of a `run` a clock trigger keeps up, in milliseconds. */
 const POLL = 1000;
+
+/** The clock trigger that keeps a `run` up without firing while a test lasts. */
+const QUIET = { later: { interval: 3_600_000, anchor: '2099-01-01T00:00Z', catchUp: 'skip', job: 'report' } };
 
 /**
  * A judge world over `numbers`, each a card in `column`, one in Review with its open pull request.
@@ -119,6 +128,9 @@ const ROLES = { maker: { column: 'ready', role: 'engineer' }, judge: { column: '
 /** A reset time the CLI did not give, however it is said. */
 const UNKNOWN = /not known|unknown|not given/i;
 
+/** A claim that two attempts failed, however it is said; that one did is true, and may be said. */
+const TWO_ATTEMPTS = /\b(?:two|2|both|second)\s+(?:\w+\s+)?(?:attempt|dispatch|failure|time)|\battempt 2\b|\btwice\b/i;
+
 /** Asserts admission is closed by one hold whose reason names `card`, `provider`, `dispatch` and `resets`. */
 function closedAtLimit(world, { card = 7, role, provider = 'claude', resets }) {
   const { state, closers } = world.admission();
@@ -128,7 +140,7 @@ function closedAtLimit(world, { card = 7, role, provider = 'claude', resets }) {
   assert.equal(kind, 'hold');
   for (const text of [`#${card}`, provider, 'usage limit', world.dispatched(role).at(-1).dispatch]) assert.ok(reason.includes(text), `the reason names ${text}: ${reason}`);
   assert.ok(resets === undefined ? UNKNOWN.test(reason) : reason.includes(resets), reason);
-  assert.doesNotMatch(reason, /two|twice|attempt/i);
+  assert.doesNotMatch(reason, TWO_ATTEMPTS);
 }
 
 // The break: a limit a CLI reports is lost between its output and L3, or its reset time is.
@@ -157,9 +169,8 @@ test('a usage limit whose event gives no reset time closes admission, saying the
   });
 });
 
-// The break: only Claude Code's limit is recognised, or the closer names the wrong provider.
-// proves R-FAIL-9
-test('a judge on Codex whose turn failed at a usage limit closes admission, naming Codex', SETTLES_WITHIN, async () => {
+/** A judge world whose reviewer runs on Codex, its session printing `print` and exiting 1. */
+function codexJudged(print) {
   const roles = { ...ON_CLAUDE, reviewer: { ...ON_CLAUDE.reviewer, provider: 'codex' } };
   // Codex reads its role from the agent file in the judge's `main`, which this world leaves empty.
   const making = makingJudgeDirectories(temporaryDirectory('rigger-usage-limit-codex-'));
@@ -170,10 +181,25 @@ test('a judge on Codex whose turn failed at a usage limit closes admission, nami
     writeFileSync(file, 'You judge one card.\n');
     return made;
   };
-  const world = limitWorld({ roles, judgeDirectory, codexSession: { print: CODEX_REFUSED, exit: 1 } });
+  return limitWorld({ roles, judgeDirectory, codexSession: { print, exit: 1 } });
+}
+
+// The break: only Claude Code's limit is recognised, or the closer names the wrong provider.
+// proves R-FAIL-9
+test('a judge on Codex whose turn failed at a usage limit closes admission, naming Codex', SETTLES_WITHIN, async () => {
+  const world = codexJudged(CODEX_REFUSED);
   await world.pull();
   closedAtLimit(world, { role: 'reviewer', provider: 'codex' });
   assert.deepEqual(world.failures(), []);
+});
+
+// The break: a message that is no string is turned into one, and closes the board.
+// proves R-FAIL-9
+test('a judge on Codex whose failed turn holds the words in a message that is no string closes no admission, and counts as failed', SETTLES_WITHIN, async () => {
+  const world = codexJudged(turnFailed(['hit your usage limit']));
+  await world.pull();
+  assert.equal(world.admission().state, 'open');
+  assert.equal(world.failures().length, 1);
 });
 
 /** The maker's or the role's escalation note for card 7's dispatch `id`, in the fenced form `ARCHITECTURE.md`, "Escalation", documents. */
@@ -226,7 +252,7 @@ test('a usage limit still closes admission where every read of the forge after t
 
 // The break: the status issue is written for two attempts, or leaves out what the owner needs.
 // proves R-FAIL-9
-test('the status issue a usage limit opens names the card, the provider and the reset time or that it is not known, and no second attempt', SETTLES_WITHIN, async (t) => {
+test('the status issue a usage limit opens names the card, the provider and the reset time or that it is not known, and never that two attempts failed', SETTLES_WITHIN, async (t) => {
   for (const [name, print, resets] of [['a reset time', REFUSED, new RegExp(RESETS)], ['no reset time', UNDATED, UNKNOWN]]) await t.test(name, async () => {
     const world = limitWorld();
     world.agent.plan(7, 'reviewer', { print, exit: 1 });
@@ -236,7 +262,7 @@ test('the status issue a usage limit opens names the card, the provider and the 
     const { dispatch: id } = world.dispatched('reviewer')[0];
     for (const fact of ['#7', 'claude', id]) assert.ok(opened.body.includes(fact), `the issue names ${fact}: ${opened.body}`);
     assert.match(opened.body, resets);
-    for (const said of [opened.body, ...world.reasons()]) assert.doesNotMatch(said, /two|twice|attempt/i);
+    for (const said of [opened.body, ...world.reasons()]) assert.doesNotMatch(said, TWO_ATTEMPTS);
   });
 });
 
@@ -296,7 +322,7 @@ function faulted(t, name, act) {
   t.after(() => { nodeFs[name] = real; syncBuiltinESMExports(); });
 }
 
-const broken = () => Object.assign(new Error("EIO: the test's fault"), { code: 'EIO' });
+const broken = () => Object.assign(new Error('EIO'), { code: 'EIO' });
 /** A fault in the link that gives a hold its closer: refused, or made and answered as a failure. */
 const linking = (made) => ['linkSync', (link, from, to) => {
   if (!/hold-[^/]*\.json$/.test(to)) return link(from, to);
@@ -320,7 +346,8 @@ async function closedThrough(t, { before = () => {}, refused, fault }) {
   const world = limitWorld({ column: 'ready', refuseEvent: ({ event }) => {
     if (event !== 'admission.close' || refused === undefined) return false;
     refused(at);
-    return true;
+    // Only `EIO`, so that the event's name in a report is Rigger's own.
+    throw broken();
   } });
   at = join(world.directory, 'admission');
   mkdirSync(at, { recursive: true });
@@ -364,18 +391,6 @@ test('where a usage limit\'s closer is saved and a step after it fails, admissio
   });
 });
 
-// The break: the report of the lost event claims a closer the owner's `resume` has since removed.
-// proves R-RECORD-9
-test('where the closer whose event is refused is gone before its notice, the pull names that event, opens no status issue and leaves admission open', SETTLES_WITHIN, async (t) => {
-  const { world, holds, said } = await closedThrough(t, { refused: (at) => readdirSync(at).filter(isHold).forEach((name) => rmSync(join(at, name))) });
-
-  assert.deepEqual(holds, []);
-  assert.equal(world.admission().state, 'open');
-  assert.match(said, /admission\.close/);
-  assert.doesNotMatch(said, /not saved|unsaved/i);
-  assert.deepEqual(world.statusIssues(), []);
-});
-
 /** Each way a closer is not saved. */
 const NOT_SAVED = [
   ['the directory takes no file', { before: (at) => chmodSync(at, 0o500) }],
@@ -401,8 +416,7 @@ test('however the closer of a usage limit fails to be saved, the card is still s
 // The break: a run a clock trigger keeps up takes the refused event for a closer it could not save, and ends.
 // proves R-RECORD-9
 test('a run a clock trigger keeps up polls on where a usage limit\'s closer is saved and its event refused, and pulls again once admission reopens', SETTLES_WITHIN, async (t) => {
-  const quiet = { later: { interval: 3_600_000, anchor: '2099-01-01T00:00Z', catchUp: 'skip', job: 'report' } };
-  const world = limitWorld({ clockTriggers: quiet, refuseEvent: ({ event }) => event === 'admission.close' });
+  const world = limitWorld({ clockTriggers: QUIET, refuseEvent: ({ event }) => event === 'admission.close' });
   world.agent.plan(7, 'reviewer', { print: REFUSED, exit: 1 });
   const { running, stop } = keptUp({ loop: world.loop() });
   t.after(() => stop().catch(() => {}));
@@ -419,6 +433,162 @@ test('a run a clock trigger keeps up polls on where a usage limit\'s closer is s
     return ended || world.dispatched('reviewer').length === 2;
   });
   assert.equal(ended, false, 'the run polls again');
+});
+
+/** What each `node:fs` call the close and its notice make is handed first: a path, or a descriptor of one. */
+const CALLS = ['openSync', 'writeFileSync', 'closeSync', 'linkSync', 'fstatSync', 'readFileSync', 'unlinkSync', 'lstatSync', 'readdirSync', 'renameSync', 'appendFileSync'];
+
+/**
+ * Watches each step the first hold's close and its notice take in `admission`, from the making of
+ * the temporary file on, as `call on what`: the temporary file, the closer, the directory or the
+ * event. `faults` maps a step to how it fails: `once`, `always`, or `made`, which takes effect and
+ * still fails. `resume` names the step before which every closer is removed, as the owner's
+ * `rigger resume` does. Answers the steps taken, in order.
+ */
+function closeSteps(t, { faults = {}, resume, at }) {
+  const taken = [];
+  const paths = new Map();
+  const failed = new Set();
+  const real = Object.fromEntries(CALLS.map((name) => [name, nodeFs[name]]));
+  const on = (name, path, rest) => {
+    if (path === at) return 'directory';
+    if (name === 'appendFileSync') return /"event":"admission\.close"/.test(rest[0]) ? 'event' : undefined;
+    if (typeof path !== 'string' || dirname(path) !== at) return undefined;
+    return isHold(path.slice(at.length + 1)) ? 'closer' : 'temporary';
+  };
+  for (const name of CALLS) faulted(t, name, (_, given, ...rest) => {
+    const path = paths.get(given) ?? given;
+    const act = () => {
+      const answer = real[name](given, ...rest);
+      if (name === 'openSync') paths.set(answer, given);
+      if (name === 'closeSync') paths.delete(given);
+      return answer;
+    };
+    const what = on(name, path, rest);
+    const step = `${name} ${what}`;
+    if (what === undefined || (taken.length === 0 && step !== 'openSync temporary')) return act();
+    if (step === resume && !taken.includes(step)) real.readdirSync(at).filter(isHold).forEach((each) => real.unlinkSync(join(at, each)));
+    taken.push(step);
+    const how = faults[step];
+    if (how === undefined || (how !== 'always' && failed.has(step))) return act();
+    failed.add(step);
+    if (how === 'made' || name === 'closeSync') act();
+    throw broken();
+  });
+  return taken;
+}
+
+/** The directory's listing as the disk gives it, whatever fault a test has injected. */
+const LISTING = nodeFs.readdirSync;
+
+/**
+ * `verb`, `rigger once` or a `rigger run` its clock trigger keeps up, over a consumer whose one
+ * Ready card's maker stops at a usage limit, its close meeting what `closeSteps` is handed. Answers
+ * what the command printed, whether a run went on, the steps taken, the holds left on disk, how many
+ * status issues the forge holds, and `again`, the next invocation.
+ */
+async function commanded(t, verb, met) {
+  const root = temporaryDirectory('rigger-usage-limit-verb-');
+  const settings = { ...consumerConfig(1), clock: { poll: POLL, triggers: QUIET } };
+  const consumer = withOrigin(repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) }), join(root, 'origin.git'));
+  const fake = forgeAt(temporaryDirectory('rigger-usage-limit-gh-'), { repo: REPO, project: PROJECT, board: { columns: CONSUMER_COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] } });
+  const clock = manualClock(undefined, { onPause: async () => {} });
+  const { options } = verbWorld(consumer, fake, clock, { 10: { engineer: { print: REFUSED, exit: 1 } } });
+  const state = join(realpathSync(consumer), '.rigger');
+  const at = join(state, 'admission');
+  const holds = () => LISTING(at).filter(isHold);
+  const taken = closeSteps(t, { ...met, at });
+  const written = [];
+  const stop = new AbortController();
+  let ended = false;
+  const running = verb({ ...options, write: (text) => written.push(text), stop: stop.signal });
+  running.then(() => { ended = true; }, () => { ended = true; });
+  if (verb === runVerb) await waitFor(() => ended || (clock.pending() > 0 && readEvents(state).some(({ event }) => event === 'slot.release')));
+  const goesOn = verb === runVerb && !ended;
+  stop.abort();
+  const { text, code } = await running;
+  const issues = () => (JSON.parse(readFileSync(fake.statePath, 'utf8')).repository?.issues ?? []).filter(({ title }) => title === 'Rigger closed admission').length;
+  const again = async () => ({ said: (await verb(options)).text, issues: issues() });
+  return { said: [...written, text].join('\n'), code, goesOn, taken, holds: holds(), issues: issues(), again };
+}
+
+/** Says a closer was not saved, says nobody can tell, and says a hold closes admission now. */
+const UNSAVED = /not saved|unsaved/i;
+const UNTOLD = /cannot be told/i;
+const CLOSED_NOW = /admission is closed by hold/;
+
+const [LINK, REFUSED_EVENT] = ['linkSync temporary', { 'appendFileSync event': 'once' }];
+/** Each step from the removal of the temporary file to the notice's rename, in the order they are taken. */
+const AFTER_LINK = ['unlinkSync temporary', 'appendFileSync event', 'lstatSync directory', 'readdirSync directory', 'openSync closer', 'renameSync closer'];
+
+/**
+ * Runs both commands over each of `rows`, what the close and its notice meet, and checks what the
+ * disk then shows, what the command says and what it does: whether a closer is there, how many
+ * status issues were opened, whether a run goes on, and the words it must and must never print.
+ */
+async function eachRow(t, { rows, holds, issues, goesOn, says = [], never }) {
+  for (const { faults, resume } of rows) for (const [name, verb] of [['once', onceVerb], ['run', runVerb]]) await t.test(`rigger ${name}: ${JSON.stringify({ faults, resume })}`, async (t) => {
+    const ran = await commanded(t, verb, { faults, resume });
+
+    for (const step of [...Object.keys(faults), ...(resume === undefined ? [] : [resume])]) assert.ok(ran.taken.includes(step), `the close met ${step}: ${ran.taken}`);
+    const expected = (value) => (typeof value === 'function' ? value(faults, verb) : value);
+    assert.deepEqual({ holds: ran.holds.length, issues: ran.issues, goesOn: ran.goesOn }, { holds: expected(holds), issues: expected(issues), goesOn: goesOn && verb === runVerb }, ran.said);
+    for (const said of says) assert.match(ran.said, said);
+    for (const said of never) assert.doesNotMatch(ran.said, said);
+    // A closer is presented as closing admission only where a read found it, as its notice did.
+    if (ran.issues === 0) assert.doesNotMatch(ran.said, CLOSED_NOW);
+    else if (verb === runVerb) assert.match(ran.said, CLOSED_NOW);
+    assert.equal(/admission\.close/.test(ran.said), 'appendFileSync event' in faults, `the refused event is named, and no other: ${ran.said}`);
+    assert.match(ran.said, /claimed #10[^\n]*exited 1/, 'the settle went on');
+    assert.equal(ran.code, 1);
+  });
+}
+
+// The break: a standing closer is denied, its refused event goes unnamed, or a run ends for it.
+// proves R-RECORD-9
+test('whatever call fails, a usage limit\'s closer that is there is saved: its notice is made, a refused event is named, and a run goes on', SETTLES_WITHIN, (t) => eachRow(t, {
+  rows: [{}, { [LINK]: 'made' }, { 'unlinkSync temporary': 'once' }, { 'unlinkSync temporary': 'made' }, REFUSED_EVENT, { 'appendFileSync event': 'made' }, { [LINK]: 'made', ...REFUSED_EVENT }, { [LINK]: 'made', 'unlinkSync temporary': 'once', ...REFUSED_EVENT }].map((faults) => ({ faults })),
+  holds: 1, issues: 1, goesOn: true, never: [UNSAVED, UNTOLD],
+}));
+
+// The break: a closer that was not saved is said to stand, or nobody hears of it.
+// proves R-RECORD-9
+test('a usage limit\'s closer that was never made is reported as not saved, and a run ends', SETTLES_WITHIN, (t) => eachRow(t, {
+  rows: [...['openSync', 'writeFileSync', 'closeSync'].flatMap((call) => ['once', 'made'].map((how) => ({ faults: { [`${call} temporary`]: how } }))), { faults: { [LINK]: 'once' } }],
+  holds: 0, issues: 0, goesOn: false, says: [UNSAVED], never: [UNTOLD, CLOSED_NOW],
+}));
+
+// The break: a closer the owner's `resume` removed is presented as closing admission, or its lost event unsaid.
+// proves R-RECORD-9
+test('a usage limit\'s closer a resume removed, at any step after its link, is said neither to close admission nor to be unsaved, and a run goes on', SETTLES_WITHIN, (t) => eachRow(t, {
+  rows: AFTER_LINK.flatMap((resume) => [{}, REFUSED_EVENT].map((faults) => ({ resume, faults }))),
+  holds: 0, issues: 0, goesOn: true, never: [UNSAVED, UNTOLD, CLOSED_NOW],
+}));
+
+// The break: a failed check is taken for proof, so a guess is stated as what the disk holds.
+// proves R-RECORD-9
+test('where a usage limit\'s closer cannot be read after its link failed, neither saved nor not saved is claimed, and a run ends', SETTLES_WITHIN, (t) => eachRow(t, {
+  rows: [{ [LINK]: 'once', 'openSync closer': 'once' }, { [LINK]: 'made', 'openSync closer': 'always' }, ...['openSync', 'fstatSync', 'readFileSync', 'closeSync'].map((call) => ({ [LINK]: 'made', [`${call} closer`]: 'once' }))].map((faults) => ({ faults })),
+  holds: ({ [LINK]: how }) => (how === 'made' ? 1 : 0), issues: 0, goesOn: false, says: [UNTOLD], never: [UNSAVED, CLOSED_NOW],
+}));
+
+// The break: a closer nobody could read again is presented as standing, or its missing notice goes unsaid.
+// proves R-RECORD-9
+test('where a usage limit\'s closer is made and cannot be read again for its notice, the command says so, and a run goes on', SETTLES_WITHIN, (t) => eachRow(t, {
+  rows: ['lstatSync directory', 'readdirSync directory', 'openSync closer', 'readFileSync closer'].flatMap((step) => ['once', 'always'].map((how) => ({ faults: { [step]: how } }))),
+  // A run's next pull reads admission again, and makes the notice where that read answers.
+  holds: 1, issues: (faults, verb) => (verb === runVerb && !Object.values(faults).includes('always') ? 1 : 0), goesOn: true, says: [UNTOLD], never: [UNSAVED],
+}));
+
+// The break: a closer nobody could tell of is lost for good, though it stood all along.
+// proves R-RECORD-9
+test('a closer that could not be read after its link failed is found by the next invocation, which claims no card and makes its notice', SETTLES_WITHIN, async (t) => {
+  const ran = await commanded(t, onceVerb, { faults: { [LINK]: 'made', 'openSync closer': 'once' } });
+  assert.match(ran.said, UNTOLD);
+  const { said, issues } = await ran.again();
+  assert.match(said, CLOSED_NOW);
+  assert.doesNotMatch(said, /claimed/);
+  assert.equal(issues, 1);
 });
 
 /** Card 7's judge run to the end of the pull with `act`, `early` printed as it starts, on a clock that passes its time once `late`. */
@@ -522,6 +692,14 @@ test('each adapter answers a usage limit from its own events alone, the last sta
     [claude, usageEvent({ status: 'rejected', resetsAt: 'soon' }), {}],
     [claude, usageEvent({ status: 'rejected', resetsAt: 1e300 }), {}],
     [claude, CODEX_REFUSED, undefined],
+    // Each field either adapter reads, holding the right words or number in the wrong type.
+    ...[['rejected'], { rejected: true }, true, null].map((status) => [claude, usageEvent({ status, resetsAt: RESETS_AT }), undefined]),
+    ...['rejected', ['rejected']].map((info) => [claude, usageEvent(info), undefined]),
+    ...[String(RESETS_AT), [RESETS_AT], { at: RESETS_AT }, true, null, 0, -1].map((resetsAt) => [claude, usageEvent({ status: 'rejected', resetsAt }), {}]),
+    [claude, `${JSON.stringify({ type: ['rate_limit_event'], rate_limit_info: { status: 'rejected' } })}\n`, undefined],
+    ...[['hit your usage limit'], { text: 'hit your usage limit' }, 7, true, null].map((message) => [codex, turnFailed(message), undefined]),
+    ...['hit your usage limit', ['hit your usage limit'], null].map((error) => [codex, `${JSON.stringify({ type: 'turn.failed', error })}\n`, undefined]),
+    [codex, `${JSON.stringify({ type: ['turn.failed'], error: { message: 'hit your usage limit' } })}\n`, undefined],
     [codex, '', undefined],
     [codex, CODEX_REFUSED, {}],
     [codex, turnFailed('stream disconnected before completion'), undefined],

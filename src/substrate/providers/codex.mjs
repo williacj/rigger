@@ -158,7 +158,8 @@ export function usageLimit(stdout) {
   const refused = stdout.toString('utf8').split('\n').filter((line) => line.includes('turn.failed')).some((line) => {
     try {
       const event = JSON.parse(line);
-      return event?.type === 'turn.failed' && String(event.error?.message).includes('hit your usage limit');
+      const message = event?.type === 'turn.failed' ? event.error?.message : undefined;
+      return typeof message === 'string' && message.includes('hit your usage limit');
     } catch {
       return false;
     }

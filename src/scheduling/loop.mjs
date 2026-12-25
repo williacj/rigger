@@ -37,6 +37,9 @@ const noOutcome = (sentence, reason) => {
   return new Error(`${sentence}: ${causeOf(cause)}`, { cause });
 };
 
+/** What a close that rejected with `failure`, and left no closer L3 can name, says of its closer. */
+const unsavedCloser = (failure) => (admissions(failure) && failure.unknown ? 'whether its closer was saved cannot be told' : 'its closer was not saved');
+
 /** L3 selects its notice fields while retaining the producer's made mark and refused events. */
 function noticeAnswer({ failed, issue, closed }) {
   return {
@@ -708,10 +711,11 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   /**
    * Closes admission for L2's `hold` answer `answer`, linking the hold's closer through this loop's
    * one admission handle, and answers `{ closer }`, or `{ failure }` where the closer was not saved,
-   * keeping that failure as `unsaved`. A closer saved whose `admission.close` event the sink refused
-   * is answered as any other, that refusal beside it under `unrecorded`. Its reason names the card, and each of L2's two failures as
-   * `JSON.stringify` writes it, or, for a dispatch stopped at a usage limit, what `limitReason`
-   * says. Only a card's first `hold` under its claim links a closer; a later one answers that close.
+   * or admission cannot tell whether it was, keeping that failure as `unsaved`. A closer saved whose
+   * `admission.close` event the sink refused is answered as any other, that refusal beside it under
+   * `unrecorded`. Its reason names the card, and each of L2's two failures as `JSON.stringify`
+   * writes it, or, for a dispatch stopped at a usage limit, what `limitReason` says. Only a card's
+   * first `hold` under its claim links a closer; a later one answers that close.
    */
   const holding = (answer) => {
     if (!holds.has(answer.card)) holds.set(answer.card, closing(answer));
@@ -721,7 +725,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   /**
    * Links the closer for `holding`'s first `hold` answer of a card, then, under the card's claim,
    * awaits L2's notice call for it, as `notify` says. A notice that failed is carried on the closer
-   * as `notice`, naming the step and its cause.
+   * as `notice`, naming the step and its cause. A closer the notice did not find, as
+   * where `resume` removed it, is not answered, so nothing reports it as closing admission; where
+   * admission could not be read, `unrecorded` says so.
    */
   const closing = async (answer) => {
     const { card, role, firstFailure, failure, limit } = answer;
@@ -732,14 +738,15 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     try {
       closer = await admissionRecord.close({ kind: 'hold', reason });
     } catch (thrown) {
-      if (!admissions(thrown) || thrown.closer === undefined) {
+      if (!admissions(thrown) || thrown.closed === undefined) {
         unsaved ??= thrown;
         return { failure: thrown };
       }
-      closer = thrown.closer;
+      closer = thrown.closed;
       refused.push(thrown);
     }
     const notice = await notify(closer.id, limit === undefined ? { card, firstFailure, failure } : answer);
+    if (notice?.unseen) closer = undefined;
     return { closer: notice?.failed === undefined ? closer : { ...closer, notice: notice.failed }, unrecorded: [...refused, ...(notice?.unrecorded ?? [])] };
   };
 
@@ -758,7 +765,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (answer === undefined || holds.has(card.number)) return;
     const { closer, failure, unrecorded = [] } = await holding(answer);
     const failures = [
-      ...(failure === undefined ? [] : [noOutcome(`card #${card.number} was held at a usage limit, and its closer was not saved`, failure)]),
+      ...(failure === undefined ? [] : [noOutcome(`card #${card.number} was held at a usage limit, and ${unsavedCloser(failure)}`, failure)]),
       ...(closer?.notice === undefined ? [] : [noticeFailure({ id: closer.id, ...closer.notice })]),
       ...unrecorded,
     ];
@@ -770,9 +777,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
 
   /**
    * Queues a call to L2's notice function for hold `id`, handed `hold`, L2's `hold` answer, where
-   * the call is the hold's own, and answers how it ended: undefined where, as it starts, no closer
-   * carries the id or the closer names an issue; `{ gone }` where a rename found the closer gone and
-   * L3 ended the call; otherwise what L2 answered, a call that threw answering as `failed`.
+   * the call is the hold's own, and answers how it ended: undefined where, as it starts, the closer
+   * names an issue; `{ unseen }` where no closer read as the call starts carries the id, or a rename
+   * found the closer gone and L3 ended the call; otherwise what L2 answered, a call that threw answering as `failed`.
    */
   const notify = (id, hold, issueState) => {
     noticing = noticing.then(() => noticed(id, hold, issueState)).catch((thrown) => ({ failed: { step: 'notice', cause: causeOf(thrown) } }));
@@ -788,12 +795,17 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * call queued behind another that renamed the closer hands L2 nothing, and the next trigger reads
    * the issue it now names. L3 hands L2 that state; where L2 answers that the notice closed for that
    * hold, L3 removes its closer through `admission.mjs`, the event naming the issue's close as what
-   * reopened admission. A removal whose event the sink refused answers as `unrecorded`, the refusal.
+   * reopened admission. A removal whose event the sink refused answers as `unrecorded`, the refusal,
+   * as does a hold's own call that could not read admission to find its closer.
    */
   const noticed = async (id, hold, issueState) => {
-    const closers = admissionRecord.read().closers ?? [];
+    const { closers = [], unreadable } = admissionRecord.read();
     const closer = closers.find((each) => each.id === id);
-    if (closer === undefined || closer.issue !== issueState?.issue) return undefined;
+    if (closer === undefined) {
+      const unread = hold !== undefined && unreadable !== undefined;
+      return { unseen: true, unrecorded: unread ? [new Error(`whether hold ${id} still closes admission cannot be told, and its notice was not made: ${unreadable.map(({ path, cause }) => `${path} (${cause})`).join(', ')}`)] : [] };
+    }
+    if (closer.issue !== issueState?.issue) return undefined;
     const others = closers.filter((each) => each.issue !== undefined && each.id !== id).map((each) => Number(each.issue));
     let { name } = closer;
     // Each action L3 makes whose record the sink refused, kept by L3 whatever L2 does next.
@@ -806,7 +818,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         const [outcome] = await Promise.allSettled([(async () => admissionRecord.rename(name, asked))()]);
         if (outcome.value?.gone) {
           await steps.return();
-          return { gone: true, unrecorded };
+          return { unseen: true, unrecorded };
         }
         if (outcome.status === 'fulfilled') ({ name } = outcome.value);
         // A rename made whose record the sink refused: the closer is at its new name, and the refusal is L3's to report.
@@ -967,9 +979,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       }
       if (answer.action === 'hold') {
         const { closer, failure: unsavedBy, unrecorded = [] } = await holding(answer);
-        if (unsavedBy !== undefined) throw new AggregateError([ended(answer, true), unsavedBy], `card #${card.number} was held, and its closer was not saved`);
-        // The closer's own event, or a step L3 made of its notice, that the sink refused stays beside the held card.
-        if (unrecorded.length > 0) throw new AggregateError([Object.assign(ended(answer, true), { closer }), ...unrecorded], `card #${card.number} was held, and an event of its hold went unrecorded`);
+        if (unsavedBy !== undefined) throw new AggregateError([ended(answer, true), unsavedBy], `card #${card.number} was held, and ${unsavedCloser(unsavedBy)}`);
+        // What the sink refused of the closer or its notice, or a closer that could not be read again, stays beside the held card.
+        if (unrecorded.length > 0) throw new AggregateError([Object.assign(ended(answer, true), { closer }), ...unrecorded], `card #${card.number} was held, and part of its hold failed`);
         throw Object.assign(ended(answer, true), { closer });
       }
       if (answer.action === 'stop') throw ended(answer, false);
