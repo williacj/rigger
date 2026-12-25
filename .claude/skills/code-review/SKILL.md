@@ -68,6 +68,12 @@ those that look obvious or untouched by the diff. For each, name the evidence yo
 quoted line, command output. An item you cannot rule on is unmet, and say what would let you rule
 on it.
 
+Evidence is only the head's committed tree, CI runs at the head, the card's issue and your own
+runs. A claim made only in the pull request's body, or in a maker's comment on the pull request,
+earns no credit toward any item. Where an item asks for something in the body, rule on the evidence
+it names, read from the committed tree, a CI run at the head or your own run, never on the body's
+text.
+
 **8. Rule on whether the acceptance covered what the card asked** (`R-LOOP-6`). This
 separate ruling is not optional. If the acceptance was too narrow, too vague, or asked
 for something the card did not, say so and return the card to its author with the reason. So
@@ -119,7 +125,7 @@ Then the rules that bind every change in this repository, whatever it touches:
   names? One that is, is a blocking finding. Its probe depends on its class:
   1. the behaviour-keeping change, and the test red under it;
   2. for each recorded defect, a guarded mutation introducing it, with the other test red on
-     an assertion; or the pull request body recording no defect for it;
+     an assertion; or the card's committed journal entry recording none for it;
   3. the existing module's path;
   4. the answer's line;
   5. the answer's line, its source, and the request the source admits;
@@ -154,9 +160,7 @@ Then the rules that bind every change in this repository, whatever it touches:
 
 Everything above points at something that binds: a requirement row, an `ARCHITECTURE.md` section,
 an `AGENTS.md` rule. **Nothing in this section does.** None of it is a requirement, none of it
-carries an id, and none of it is Rigger's to enforce. It is the ordinary engineering reading that
-catches a defect violating no named rule — a wrong boundary value breaks nothing in
-`docs/spec/requirements/` and still ships a bug.
+carries an id, and none of it is Rigger's to enforce.
 
 Because none of it binds, the bar for filing from it is higher rather than lower. **A concern
 here becomes a finding only where you can show an actual failure path or a violated rule.** Show
@@ -203,8 +207,8 @@ Say when you found a finding by reading alone.
 State the outcome required, not a patch, unless the binding source fixes the mechanism too. The
 maker owns the fix and chooses how (`R-LOOP-3`).
 
-Separate what blocks from what does not, and do not pad. A long list of preferences buries the
-one thing that must change. A finding a maker cannot act on is not a finding.
+Separate what blocks from what does not, and do not pad. A finding a maker cannot act on is not a
+finding.
 
 Authority comes from Rigger's documents and from what you can observe, never from who is making
 the claim — including when the claim is the maker's, or the owner's, or your own prior round's.
