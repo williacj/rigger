@@ -1,18 +1,18 @@
 // ABOUTME: Proves L3's failure converter in-process: each failure the activity wrapper emits passes
-// through it with its type and wording unchanged.
+// through it with its type and wording unchanged, and each failure it emits holds no stack trace
+// and no cause.
 
-// No `// proves`: the data rule these failures fall under, `R-SAFE-12`, lands with #1899, and no
-// registered requirement states the converter's pass-through. The pull request's mutation shows the
-// test discriminates.
+// The pass-through test declares no `// proves`: no registered requirement states the converter's
+// pass-through. The pull request's mutation shows the test discriminates.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CancelledFailure, defaultFailureConverter, defaultPayloadConverter } from '@temporalio/common';
+import { ApplicationFailure, CancelledFailure, defaultFailureConverter, defaultPayloadConverter } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
 
 import { bounded } from '../src/scheduling/activities.mjs';
-import { FAILURE_TYPES, failureConverter } from '../src/scheduling/failures.mjs';
+import { FAILURE_TYPES, failureConverter, WORKFLOW_CODE } from '../src/scheduling/failures.mjs';
 
 /** A failure the wrapper makes of what `act` throws, as activity `name`, in an activity cancelled first where `cancel` says so. */
 async function wrapped(name, act, cancel = false) {
@@ -43,4 +43,24 @@ test('each failure the activity wrapper emits passes through the failure convert
     if (plain.applicationFailureInfo) types.add(plain.applicationFailureInfo.type);
   }
   assert.deepEqual([...types].sort(), Object.values(FAILURE_TYPES).sort(), 'every type of the closed set is among the cases');
+});
+
+// proves R-SAFE-12
+test('each failure the failure converter emits holds no stack trace and no cause, whatever the error it is handed carried', () => {
+  // Each error carries a cause holding text no failure may, and a stack trace naming a path on the host.
+  const cause = () => new Error('forge text at /Users/someone/work/x.mjs:1:1');
+  const stacked = (error) => Object.assign(error, { stack: `${error.message}\n    at /Users/someone/work/x.mjs:1:1` });
+  // One case for each branch of the converter: each type of its closed set, a cancellation, and an error outside the set.
+  const cases = [
+    ...[...Object.values(FAILURE_TYPES), WORKFLOW_CODE].map((type) => [type, stacked(ApplicationFailure.create({ message: `a failure of type ${type}`, type, cause: cause() }))]),
+    ['cancelled', stacked(new CancelledFailure('the dispatch was ended', [], cause()))],
+    ['an Error', stacked(new Error('an error outside the set', { cause: cause() }))],
+    ['an ApplicationFailure of another type', stacked(ApplicationFailure.create({ message: 'another type', type: 'elsewhere', cause: cause() }))],
+    ['a string', 'a string thrown'],
+  ];
+  for (const [what, error] of cases) {
+    const stored = failureConverter.errorToFailure(error, defaultPayloadConverter);
+    assert.equal(stored.stackTrace, '', `${what}: no stack trace`);
+    assert.equal(stored.cause ?? null, null, `${what}: no cause`);
+  }
 });
