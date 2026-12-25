@@ -13,8 +13,8 @@
 | `docs/spec/`, `ARCHITECTURE.md` | `R-INIT-26` and `R-INIT-27` replace `R-INIT-22` and `R-INIT-23`, in the card's words. |
 
 The count `npm run budget:package` prints, its lines for `src/cli/` and `src/config/` added up, goes
-from 3,066 at `14758595`, #2002's head this branch starts from, to 3,098, of the 3,130 the "CLI and
-config" row gives. The whole package goes from 13,368 to 13,400, of 13,980, and the command exits 0.
+from 3,065 at the merge base `6aec84cd` to 3,097 with this change, of the 3,130 the "CLI and config"
+row gives. The whole package goes from 13,571 to 13,603, of 13,980, and the command exits 0.
 
 ## Choices the card left open
 
@@ -143,7 +143,11 @@ At `bde0cb07` `test/init.test.mjs` failed one test of its 134, "init writes ever
 names each one it wrote". It looks for the engineer's agent file in the plan, and had not been given the
 starter. `c3829f76` gives it, and changes nothing else.
 
-The deterministic tier ran whole at `bde0cb07`, in the push hook, and passed.
+The deterministic tier ran whole in the push hook at `bde0cb07` and at `85376e35`, and passed.
+
+With `main` at `6aec84cd` merged in, each deterministic test file this change touches ran again, with
+`test/network-boundary.test.mjs`, `test/layer-boundaries.test.mjs` and
+`test/verdict-surface.test.mjs`. All passed.
 
 By hand, from a copy of the package in a scratch directory, over throwaway repositories:
 
