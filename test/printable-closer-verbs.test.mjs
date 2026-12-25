@@ -72,10 +72,11 @@ for (const [verb, rows] of [['once', REASONS], ['run', REASONS.slice(0, 2)]]) {
 
       assert.equal(ran.code, 0, ran.err);
       const lines = linesOf(ran.out);
-      assert.equal(lines.length, 2, ran.out);
+      assert.equal(lines.length, verb === 'once' ? 3 : 2, ran.out);
+      if (verb === 'once') assert.equal(lines[1], 'rigger once: the board holds work: 1 card refused', ran.out);
       assert.equal(lines[0], `rigger ${verb}: admission is closed by owner: ${printed}; time ${TIME}`, ran.out);
       assert.equal(lines[0], `rigger ${verb}: ${closerLine({ kind: 'owner', reason, time: TIME })}`, ran.out);
-      assert.match(lines[1], /#11.*missing acceptance/, ran.out);
+      assert.match(lines.at(-1), /#11.*missing acceptance/, ran.out);
       assert.deepEqual(ran.runs(), []);
     });
   }
