@@ -8,7 +8,8 @@ import { basename, join } from 'node:path';
 
 import { once } from '../src/cli/once.mjs';
 import { run } from '../src/cli/run.mjs';
-import { namesIn, removeClosers, seed as seedCloser } from './admission-world.mjs';
+import { removeClosers, seed as seedCloser } from './admission-world.mjs';
+import { namesIn } from './admission-world.mjs';
 import { ANSWERED, ESCALATED, askedMarker, failedRead, issueOf, mainHead, pushLine, ruling } from './answered-escalation-world.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
