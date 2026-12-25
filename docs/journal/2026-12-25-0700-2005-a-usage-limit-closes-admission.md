@@ -3,8 +3,9 @@
 
 Card #2005, acceptance digest `00d5a39a12eb8d176e048d441d3577575b336f5c108d195949dc604e0913558c`, 21
 items. The pull request is #2059; its maker is Claude and its judge is Codex. Round one ruled on
-`7466728a` at 18 items. This entry describes the head after it. The code and tests were last changed at
-`397a4532`, on `main` at `c3ccefb2`, and the commit after it changes this entry alone.
+`7466728a` at 18 items, and round two on `0fa8cfbc` at 21. This entry describes the head after round two.
+The code under `src/` was last changed at `6f98ada7`, on `main` at `1ae84cf1`, and the tests at `9c3c2821`.
+`main` at `bb0aa7e4` was merged after that.
 
 ## What round one changed
 
@@ -42,41 +43,80 @@ Each is a test in `test/usage-limit.test.mjs`.
 | the sink refuses the dispatch's end | the result still carries the limit |
 | a limit falls between two real failures of a judge | the two failures count, and the limit does not |
 
+## What round two changed
+
+Each finding names a fault class. These are the searches of the whole head, run at `6f98ada7`, and what
+became of each hit.
+
+- **A failed check taken as proof of absence.** `git grep -nE "catch \{|return false" --
+  src/scheduling/admission.mjs` finds four places. Two turn a thrown value into words, and one answers
+  "gone" on `ENOENT` alone. The fourth is the removal of the temporary file, which called that file left
+  whenever the call failed. It now reads the file. The faulty check itself is gone.
+- **A closer handed on after a read found it gone.** `git grep -nE "await notify\(" --
+  src/scheduling/loop.mjs` finds three calls. `closing` hands a closer on and now drops one its notice did
+  not find. The other two carry only failures.
+- **A double that supplies the name a refused admission event is checked for.** The architect's search,
+  `git grep -nF -e admission.close -e 'admission\.close' -- test`, mostly finds checks of recorded events,
+  which take nothing from a refusal. These hits check a report's words:
+  - Two in `test/usage-limit.test.mjs` had the fault. Their refusals now say only `EIO`.
+  - One in `test/admission-events.test.mjs` had it, through `refusingSink` in `test/admission-world.mjs`.
+    So did that file's two checks for `admission.open`. `R-CARD-42` makes them this card's, and
+    `refusingSink` now says only `EIO`.
+  - Those in `test/hold-close.test.mjs` and `test/pause-resume.test.mjs` need the engine's own words
+    before the name, so they are no instances.
+  - Doubles for other layers' events were not examined.
+- **A field read without its type.** Of the fields the two `usageLimit` functions read, only Codex's
+  `message` was converted. The adapter test now gives each field of both adapters a wrong type.
+
+The check that a reason claims no second attempt also refused the true words "one attempt". It now
+refuses only a claim of two.
+
 ## A closer's steps
 
-What the pull says of a closer must match what the disk holds. `src/scheduling/admission.mjs` saves a
-closer by making the directory, listing it, writing a temporary file and linking the closer to that file.
-It then removes the temporary file and records `admission.close`. Whatever fails before the link leaves no
-closer, so nothing needs reading back. After the link a failure of its own carries the closer to L3. The
-fault class is a report about a closer that the disk contradicts. The search
-`git grep -nE "not saved|unsaved" -- src/scheduling src/cli` found it at two reports in
-`src/scheduling/loop.mjs`, the usage limit's and the hold's after two failures. Both take the closer from
-one function, `closing`, so the correction there answers both.
+What Rigger says and does after it tries to save a closer follows from what the disk shows when it looks,
+and not from which call failed. A link whose call failed proves nothing, so `src/scheduling/admission.mjs`
+then reads the closer's name once. That one read replaces a comparison of two files' identities. The
+notice reads admission again before it writes.
 
-| What fails | Disk | What the pull says and does |
+Each row ran through `rigger once` and through a `rigger run` its clock trigger keeps up, over a real
+directory. Each checks the closers on disk, the status issues, the printed words and whether the run goes
+on. "Made" means that the call took effect and still failed.
+
+| What the disk shows | Rows | What Rigger says and does |
 |---|---|---|
-| the directory cannot be made, listed or written | no closer | not saved; no status issue; the card is settled |
-| the link is refused | no closer | the same |
-| the link is made and its call fails | the closer | nothing failed; the status issue opens |
-| the temporary file is left | the closer | the same |
-| the event is refused, alone or after either row above | the closer | names the event as unrecorded; the status issue opens; the card is settled |
-| the event is refused and the closer is gone before its notice | no closer | names the event; no status issue; admission is open |
-| the event is refused in a `run` a clock trigger keeps up | the closer | the run polls on, and pulls again once admission reopens |
+| the closer is there | nothing fails; the link made; the removal of the temporary file fails, or is made; the event refused, or made; the link made and the event refused, with and without the temporary file left | saved: the status issue opens, a refused event is named, a run goes on |
+| the closer was never made | the temporary file's opening, write or close fails or is made; the link fails | not saved; no status issue; a run ends |
+| `resume` removed the closer | before the removal of the temporary file, the event, each read for the notice, or its first rename, each with the event taken and refused | nothing says it closes admission or was not saved; a refused event is named; a run goes on |
+| the link failed, and the closer's opening, status, read or close fails too | the link made or not; the read failing once or for good | whether it was saved cannot be told; no status issue; a run ends |
+| the closer is made, and the notice cannot read it again | the directory's status or listing, or the closer's opening or read, failing once or for good | whether it still closes admission cannot be told; a run goes on, and its next pull that can read the closer makes the notice |
 
-`test/hold-close.test.mjs`'s test of a closer whose event is refused passes unchanged. The failure for a
-card held after two failures now says "an event of its hold went unrecorded", since that event may be the
-closer's own.
+Two choices follow from the card and from "Failure model":
+
+- **A run ends where Rigger cannot tell.** The card lets a run go on for a closer that is saved. "Failure
+  model" has a run that could not save one pull no further card, and a pull while admission may be open
+  would dispatch into the limit. The next invocation reads the closer, claims nothing and makes the
+  notice, which has a test of its own.
+- **A closer removed between a failed link and the read is reported as not saved.** The disk then looks
+  as it does where the closer was never made, and nothing tells the two apart.
+
+One ordering is not covered. A hold after two failures (`R-FAIL-8`) keeps the closer its notice found, and
+the command prints that closer once the pull's other cards end. A `resume` between the two is not read
+again, as at the merge base. A closer gone by its notice is not printed, which a test shows.
+
+`test/hold-close.test.mjs`'s test of a closer whose event is refused passes unchanged.
 
 ## Mutations
 
-Each is one `npm run mutation:receipt` run at `397a4532` over `test/usage-limit.test.mjs`. Every
+Each is one `npm run mutation:receipt` run over `test/usage-limit.test.mjs`, unless its row names another
+file. They ran at `6f98ada7`, or, from "any failed link for one made" on, at `614b82f4`, which changes no
+file under `src/`, unless the row names another commit. Every
 unmutated run passed, and each killed mutant failed on assertions of the named test.
 
 | Changed | Status | Failing test, or the fact changed |
 |---|---|---|
-| the closer's words "was stopped at" become "met" | survived, all 40 tests run | the exact words of the reason, which no requirement fixes |
-| the status issue's label "Limit resets" becomes "The limit lifts" | survived, all 40 tests run | a field's label |
-| "its reset time is not known" becomes "when it resets is unknown" | survived, all 40 tests run | the words for a time not known |
+| the closer's words "was stopped at" become "met" | survived, all 128 tests run | the exact words of the reason, which no requirement fixes |
+| the status issue's label "Limit resets" becomes "The limit lifts" | survived, all 128 tests run | a field's label |
+| "its reset time is not known" becomes "when it resets is unknown" | survived, all 128 tests run | the words for a time not known |
 | `settledJudge` ignores the limit | killed | twice at one head |
 | `settledJudge` excuses every non-zero exit | killed | a judge that exits non-zero twice |
 | L1 asks about a dispatch that ran past its time | killed | the "ran past its time" row |
@@ -90,15 +130,31 @@ unmutated run passed, and each killed mutant failed on assertions of the named t
 | L3 asks after a read of the forge, without waiting | killed | the failed reads |
 | the status issue is written as for two attempts | killed | the status issue |
 | the Codex adapter takes any `turn.failed` | killed | each adapter answers from its own events |
-| L3 takes a closer saved with its event refused for one not saved | killed | the event refused, the closer gone, and the run kept up |
-| L3 notices that closer and still ends the run | killed | the run kept up |
-| L3 drops the refused event | killed | the event refused, and the closer gone |
-| admission takes a link made with a failed call for none | killed | the link made though its call failed |
-| admission takes any failed link for one made | killed | the link refused |
+| the Codex adapter converts a message that is no string | killed | the array message, and each adapter |
+| L3 takes a closer saved with its event refused for one not saved | killed | the closer there, the closer removed, and the run kept up |
+| L3 notices that closer and still ends the run | killed | the closer there, the closer removed, and the run kept up |
+| L3 drops the refused event | killed | the closer there, and the closer removed |
+| admission's failure leaves out the refused event's name | killed | the closer there, whose refusal says only `EIO` |
+| L3 reports only the sink's own words | killed | the same |
+| admission takes any failed link for none made | killed | the closer there |
+| admission takes any failed link for one made | killed | the closer never made |
+| admission takes a failed read for absence | killed | neither claimed |
+| admission takes a failed read for a closer | killed | neither claimed |
+| L3 says "not saved" where nobody can tell | killed | neither claimed |
+| a run goes on where nobody can tell | killed | neither claimed |
+| admission's failure carries the closer where the commands print it as standing | killed | the closer removed |
+| L3 says nothing where the notice cannot read the closer again | killed | the closer not read again |
+| L3 hands on a closer its notice found gone | killed, at `9c3c2821` | the hold after two failures, removed |
+| admission's failure leaves out the refused event's name | killed, over `test/admission-events.test.mjs` | that file's checks for the event's name |
 
-`npm run proof:diff -- test/usage-limit.test.mjs` passed at the head and failed at the base. The five
-rows that are out pass at both, since they hold today's answer still; five of the mutants above red
-them. Every other test fails or reaches no verdict at the base, where no adapter has `usageLimit`.
+At `614b82f4` the mutant that hands on a closer its notice found gone survived, since a usage limit prints
+no such field. The test of a hold after two failures was added for it, and kills it.
+
+`npm run proof:diff -- test/usage-limit.test.mjs` exited 0 at `614b82f4` against `1ae84cf1`: every test
+passed at the head. The rows that are out, and the Codex message that is no string, pass at both, since
+they hold today's answer still; six of the mutants above red them. Every other test fails or reaches no
+verdict at the base, where no adapter has `usageLimit`. The test added at `9c3c2821` was not in that run;
+the mutant above is its evidence.
 
 The comment above each added test in `test/usage-limit.test.mjs` names the defect it catches. These
 tests read no fact the three surviving mutants changed, and no other unfixed fact: the row test, the
@@ -120,13 +176,16 @@ judge that fails twice with no limit, the adapter table and the L1 test.
 
 ## Runs
 
-`test/usage-limit.test.mjs` passes, 40 tests, and so does `test/hold-close.test.mjs`, 21. The push of
-this entry runs the whole deterministic tier, and it lands only where that passes. `matrix:check`,
-`lint:spec-style`, `check:references`, `check:ids`, `check:paths`, `check:words`, `check:headers`,
-`budget:package` and `budget:instructions` each exited 0.
+The commit hooks run only the test files a change touches. At the merge `6f98ada7` they ran 7,575 tests:
+7,573 passed, 0 failed and 2 were marked todo. The whole deterministic tier has not run at this head. The
+push runs it, and lands only where it passes. `test/usage-limit.test.mjs` passes, 133 with its rows, and
+so does `test/hold-close.test.mjs`, 21. Against the source round two judged, 51 of the 128 it then held
+failed, and none of them in the rows where the closer was never made. `matrix:check`, `lint:spec-style`,
+`check:references`, `check:ids`, `check:paths`, `check:words`, `check:headers`, `budget:package` and
+`budget:instructions` each exited 0.
 
-These host files passed at `2079ec07`, before round one, on two other Macs, one file at a time. They run
-again at the pushed head, which this entry cannot record; #2059 gives that result.
+These host files passed at `0fa8cfbc`, before round two, on another Mac, one file at a time. They run again
+at the pushed head, which this entry cannot record; #2059 gives that result.
 
 | File | Tests passed |
 |---|---|
