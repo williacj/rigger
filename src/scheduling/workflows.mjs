@@ -48,18 +48,23 @@ function timeoutOf(failure) {
 
 /**
  * Schedules activity `name` with `input` under `limits`, once `RiggerStep` names it, as `step`
- * says of a dispatch. Once the run is cancelled it schedules nothing, and fails as the cancellation.
- * An activity's own failure leaves as the failure the activity made, with its type and wording.
+ * says of a dispatch. Once the run is cancelled it schedules nothing, and fails as the cancellation;
+ * an activity that answers after the cancel was asked fails as the cancellation too, so no answer
+ * ends a cancelled run as returned. An activity's own failure leaves as the failure the activity
+ * made, with its type and wording.
  */
 async function act(name, input, limits, step) {
   if (CancellationScope.current().consideredCancelled) throw new CancelledFailure(`${runOf()} was cancelled, so it schedules nothing more`);
   upsertSearchAttributes([{ key: RIGGER_STEP, value: riggerStep(name, step) }]);
+  let answer;
   try {
-    return await proxyActivities(limits)[name](input);
+    answer = await proxyActivities(limits)[name](input);
   } catch (failure) {
     if (failure instanceof ActivityFailure && failure.cause instanceof ApplicationFailure) throw failure.cause;
     throw failure;
   }
+  if (CancellationScope.current().consideredCancelled) throw new CancelledFailure(`${runOf()} was cancelled while ${name} ran, which has settled`);
+  return answer;
 }
 
 /** What `dispatched` answers for a dispatch the Service ended by its heartbeat timeout, so the run decides again. */
@@ -159,13 +164,15 @@ async function dispatching({ card, limits }) {
 /**
  * A merge claim of `card` for pull request `pull` at `head`: the merge, on `rigger-merge`; then, only
  * where L2's merge call answered merged, already merged or refused, the card's directories removed
- * for a merge made, and the merge's settle. Any other outcome settles nothing.
+ * for a merge made, and the merge's settle, handed what the merge answered of an unknown
+ * mergeability and of a last refusal for the gate's own check (`R-SCHED-171`). Any other outcome
+ * settles nothing.
  */
 async function merging({ card, pull, head, limits }) {
   const merged = await act('merge', { card, pull, head }, { ...limits.merge, taskQueue: 'rigger-merge' });
   if (!['merged', 'already merged', 'refused'].includes(merged.outcome)) return merged;
   if (merged.outcome !== 'refused') await act('removeWorkspace', { card }, limits.removeWorkspace);
-  const settled = await act('settleMerge', { card, pull, outcome: merged.outcome, ...(merged.unknown ? { unknown: true } : {}) }, limits.settleMerge);
+  const settled = await act('settleMerge', { card, pull, outcome: merged.outcome, ...(merged.unknown ? { unknown: true } : {}), ...(merged.gateBehind ? { gateBehind: true } : {}) }, limits.settleMerge);
   return { ...merged, ...(settled.to === undefined ? {} : { to: settled.to }) };
 }
 

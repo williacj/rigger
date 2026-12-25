@@ -72,6 +72,13 @@ const kinded = (judges) => ({ change: { select: { labels: ['type:change'] }, mak
 /** The card's pull request at `TIP`, as the maker double opens it, with `comments`. */
 const pushed = (comments = []) => ({ branches: ['rigger-12'], rules: { main: [] }, mergeable: { [PULL]: 'MERGEABLE' }, pullRequests: [{ number: PULL, head: 'rigger-12', sha: TIP, mergeBase: 'd'.repeat(40), comments }] });
 
+/** The queries every workflow answers without a handler of its own, as the SDK's workflow metadata lists them for a workflow that defines none. */
+const BUILT_IN_QUERIES = Object.freeze(['__stack_trace', '__enhanced_stack_trace', '__temporal_workflow_metadata']);
+
+/** GitHub's refusals of a merge, in the form `test/forge-contract.test.mjs` records: the gate's own check failing, as `test/merge-activity.test.mjs` names it, and a conflict. */
+const GATE_FAILING = Object.freeze({ status: '405', message: 'Repository rule violations found\n\nRequired status check "rigger/gate" is failing.' });
+const CONFLICT = Object.freeze({ status: '405', message: 'Pull Request has merge conflicts' });
+
 /** The role and step names `RiggerStep` may hold, as `decide` checks its own against them. */
 const NAMES = configNames(rigger);
 
@@ -130,7 +137,7 @@ const DOUBLE = {
  * process the scene leaves, the workers and the doubles included, is killed at the test's end by
  * the pid it recorded. `restart()` starts another worker over the same directories and forge.
  */
-async function scene(t, name, { world, doubles, relay: relayed = false, hold, heartbeat = HEARTBEAT, config, slowKill, refuses }) {
+async function scene(t, name, { world, doubles, relay: relayed = false, hold, heartbeat = HEARTBEAT, config, slowKill, refuses, unwaited, afterMerge }) {
   const root = realpathSync.native(temporaryDirectory(`rigger-card-${name}-`));
   const at = join(root, 'world');
   const paths = { state: join(root, 'state'), workspace: join(root, 'workspace'), judges: join(root, 'judges'), doubles: join(root, 'doubles') };
@@ -144,7 +151,7 @@ async function scene(t, name, { world, doubles, relay: relayed = false, hold, he
   });
   const relay = relayed ? await temporalRelay(server.address) : undefined;
   if (relay) t.after(() => relay.close());
-  const options = { address: relay?.address ?? server.address, namespace, taskQueue: name, bundle: bundleFile, converter: CONVERTER, at, world, refuses, ...paths, heartbeat, config, slowKill, hold };
+  const options = { address: relay?.address ?? server.address, namespace, taskQueue: name, bundle: bundleFile, converter: CONVERTER, at, world, refuses, ...paths, heartbeat, config, slowKill, hold, unwaited, afterMerge };
   writeFileSync(join(root, 'options.json'), JSON.stringify(options));
   const worker = await startWorker(t, join(root, 'options.json'));
   return {
@@ -233,6 +240,9 @@ function noneAfterCancel(events, what, excepted = []) {
 /** The forge writes `here`'s worker started at or after `time`. */
 const writesFrom = (here, time) => here.calls().filter(({ side, started }) => side !== 'read' && started >= time);
 
+/** The forge writes `here`'s worker started strictly after `time`, a fraction of a millisecond as the Service records it. */
+const writesAfter = (here, time) => here.calls().filter(({ side, started }) => side !== 'read' && started > time);
+
 /** The close time of the run whose events are `events`, as the Service recorded it. */
 const closedAt = (events) => { const last = events.at(-1); return Number(last.eventTime.seconds) * 1_000 + last.eventTime.nanos / 1e6; };
 
@@ -268,7 +278,7 @@ test('a card goes from Ready to merged through the card workflow, its panel of o
   const { definition } = await handle.query('__temporal_workflow_metadata');
   assert.deepEqual(definition.signalDefinitions, [], 'W2: no signal');
   assert.deepEqual(definition.updateDefinitions, [], 'W2: no update');
-  assert.deepEqual(definition.queryDefinitions.filter(({ name }) => !name.startsWith('__')), [], 'W2: no query but Temporal\'s built-in ones');
+  assert.deepEqual(definition.queryDefinitions.filter(({ name }) => !BUILT_IN_QUERIES.includes(name)), [], 'W2: no query but Temporal\'s built-in ones');
   // The live settings change while the maker runs, so the judge's dispatch is scheduled under the new values.
   configured(config, CHANGED);
   writeFileSync(join(here.root, 'engineer.go'), 'go\n');
@@ -401,6 +411,23 @@ test('E1, E1b, E2, E5 and E6: a run ended during a dispatch or during `decide` c
     assert.deepEqual(writesFrom(here, asked), [], 'E6: no forge write after the cancel');
     stepsUpserted(events, 'E6');
   });
+  await t.test('E6, its `decide` answering what the claim does not act on', async (t) => {
+    const here = await scene(t, 'e6-last', { world: { stage: 'review', kinds: kinded(['reviewer']), repository: pushed([markerComment({ card: CARD, pull: PULL, head: TIP, body: PASSING })]) }, doubles: {}, hold: 'board read' });
+    const handle = await claimed('e6-last');
+    await here.says('holding');
+    const asked = Date.now();
+    await handle.cancel();
+    here.release();
+    const events = await closed(handle);
+    const canceled = first(events, 'workflowExecutionCanceledEventAttributes');
+    assert.ok(canceled, `E6, decide last: closed cancelled:\n${trace(events)}`);
+    const [decide] = scheduledIn(events);
+    assert.equal(decide.name, 'decide');
+    assert.ok(settleOf(events, decide).id < canceled.id, 'E6, decide last: after `decide` settled');
+    noneAfterCancel(events, 'E6, decide last');
+    assert.deepEqual(writesFrom(here, asked), [], 'E6, decide last: no forge write after the cancel');
+    stepsUpserted(events, 'E6, decide last');
+  });
 });
 
 // Host reason: wiring; the Service's cancel meets a forge call no heartbeat carries, in a column change and in a merge's head check.
@@ -408,22 +435,46 @@ test('E1, E1b, E2, E5 and E6: a run ended during a dispatch or during `decide` c
 test('E3 and E4: a claim cancelled during a column change\'s forge call, or a merge claim during its head check, closes only once that activity has settled, with no forge write starting after the run closed', SETTLES_WITHIN, async (t) => {
   for (const [row, scene_, target, hold] of [
     ['E3', { world: { kinds: kinded(['reviewer']) }, doubles: {} }, {}, 'write'],
+    // The claim's column change its last act: its pull request merged, so `decide` answers the move to Done.
+    ['E3, the move last', { world: { stage: 'review', kinds: kinded(['reviewer']), repository: { pullRequests: [{ number: PULL, head: 'rigger-12', sha: TIP, merged: true }] } }, doubles: {} }, {}, 'write'],
     ['E4', { world: { stage: 'review', kinds: kinded(['reviewer']), repository: pushed([markerComment({ card: CARD, pull: PULL, head: TIP, body: PASSING })]) }, doubles: {} }, { pull: PULL, head: TIP }, 'head check'],
   ]) {
     // Each row's worker is killed as its row ends, so no row's `rigger-merge` worker takes another's merge.
     await t.test(row, async (t) => {
-      const here = await scene(t, row.toLowerCase(), { ...scene_, hold });
-      const handle = await claimed(row.toLowerCase(), target);
+      const queue = row.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const here = await scene(t, queue, { ...scene_, hold });
+      const handle = await claimed(queue, target);
       await here.says('holding');
       await handle.cancel();
       here.release();
       const events = await closed(handle);
       const canceled = first(events, 'workflowExecutionCanceledEventAttributes');
-      assert.ok(canceled, `${row}: closed cancelled`);
-      const held = scheduledIn(events).find(({ name }) => name === (row === 'E3' ? 'changeColumn' : 'merge'));
+      assert.ok(canceled, `${row}: closed cancelled:\n${trace(events)}`);
+      const held = scheduledIn(events).find(({ name }) => name === (row === 'E4' ? 'merge' : 'changeColumn'));
       assert.ok(settleOf(events, held).id < canceled.id, `${row}: after the held activity settled`);
       noneAfterCancel(events, row);
-      assert.deepEqual(writesFrom(here, closedAt(events) + 1), [], `${row}: no forge write starting after the run closed`);
+      assert.deepEqual(writesAfter(here, closedAt(events)), [], `${row}: no forge write starting after the run closed`);
+      stepsUpserted(events, row);
+    });
+  }
+});
+
+// Host reason: wiring; the merge's answer, its refusal for the gate's own check among it, reaches the merge's settle through the card workflow and the Service.
+// Ordinary decision counterpart: test/merge-activity.test.mjs :: the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
+// proves R-SCHED-171, R-CONFLICT-1
+test('a merge claim whose merge ends on its sixteenth refusal for the gate\'s check leaves its card in Review though the pull request conflicts by its settle, and one refused for a conflict moves it to Coding', SETTLES_WITHIN, async (t) => {
+  for (const [row, reply, calls, columns] of [['gate', GATE_FAILING, 16, []], ['conflict', CONFLICT, 1, ['coding']]]) {
+    await t.test(row, async (t) => {
+      const repository = { ...pushed([markerComment({ card: CARD, pull: PULL, head: TIP, body: PASSING })]), mergeReplies: { [PULL]: reply } };
+      const here = await scene(t, `merge-${row}`, { world: { stage: 'review', kinds: kinded(['reviewer']), repository }, doubles: {}, unwaited: true, afterMerge: { [PULL]: 'CONFLICTING' } });
+      const handle = await claimed(`merge-${row}`, { pull: PULL, head: TIP });
+      const merged = await handle.result();
+      const events = await closed(handle);
+      assert.equal(merged.outcome, 'refused', `${row}: the merge refused:\n${trace(events)}`);
+      assert.equal(here.calls().filter(({ args }) => args[1]?.endsWith(`/pulls/${PULL}/merge`)).length, calls, `${row}: its merge calls`);
+      assert.ok(scheduledIn(events).some(({ name }) => name === 'settleMerge'), `${row}: the merge settled`);
+      const moves = here.forge().writes.filter(({ operation }) => operation === 'moveItem').map(({ args }) => args[1]);
+      assert.deepEqual(moves, columns.map((key) => rigger.board.columns[key]), `${row}: the card's moves:\n${trace(events)}`);
       stepsUpserted(events, row);
     });
   }
@@ -496,7 +547,12 @@ test('J1 and J2: a judge whose prompt exceeds its provider\'s limit is escalated
     assert.equal(raised.length, 1, `${row}: one escalation`);
     assert.equal(raised[0].category, 'ambiguous');
     assert.match(raised[0].reason, /reviewer/);
-    assert.match(raised[0].reason, /1048576 UTF-8 bytes/);
+    assert.match(raised[0].reason, /\b1048576\b/);
+    const comments = here.forge().repository.issues.find(({ number }) => number === CARD).comments ?? [];
+    assert.equal(comments.length, 1, `${row}: one escalation comment on the card's issue: ${JSON.stringify(comments.map(({ body }) => body))}`);
+    assert.match(comments[0].body, /ambiguous/, `${row}: the comment names the category`);
+    assert.match(comments[0].body, /reviewer/, `${row}: the comment names the judge`);
+    assert.match(comments[0].body, /\b1048576\b/, `${row}: the comment names the limit`);
     assert.equal(existsSync(join(here.root, 'reviewer.ran')), false, `${row}: no process started for the oversized judge`);
     if (row === 'J2') {
       const architect = scheduledIn(events).find(({ name, input }) => name === 'dispatchRole' && input.judge === 'architect');

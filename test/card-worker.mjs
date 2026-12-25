@@ -39,8 +39,12 @@ const HOLDS = {
  * - `slowKill`, where given, has L0's host deliver each `SIGKILL` that many milliseconds late.
  * - `hold` names one of `HOLDS`: the first such forge call waits for a line on stdin, once the
  *   worker has said `holding` on stdout.
+ * - `unwaited`, where true, has every wait of the merge's end at once rather than after its time,
+ *   as a count-based retry allows; `afterMerge`, where given, is the forge's mergeability by pull
+ *   request once the merge activity has answered, as a push between the merge and its settle
+ *   leaves it.
  */
-async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses, state, workspace, judges, doubles, heartbeat, config, slowKill, hold }) {
+async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses, state, workspace, judges, doubles, heartbeat, config, slowKill, hold, unwaited, afterMerge }) {
   const connection = await workerConnection({ address, tls: false }, {});
   const client = await clientConnection({ address, tls: false }, {});
   const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -54,7 +58,7 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
       return true;
     },
   };
-  const { acts, dispatches } = activitiesWorld({
+  const { acts, dispatches, alter } = activitiesWorld({
     ...world,
     // The engine hands L2 the config's provisioning always, none where it declares none (`src/cli/once.mjs`).
     handed: { provisioning: {}, ...world.handed },
@@ -64,7 +68,7 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
     readHeartbeat: live === undefined ? async () => heartbeat : live.read,
     maker: () => ({ tip: TIP }),
     // The merge's own waits, and its write's wait for the Service to hold the heartbeat it sent.
-    pause: undefined,
+    pause: unwaited ? () => new Promise(setImmediate) : undefined,
     beaten: (activity) => activityBeat(client, { namespace, ...activity }),
     before: async (call) => {
       appendFileSync(join(at, 'calls.jsonl'), `${JSON.stringify({ side: call.side, args: call.args.slice(0, 4), started: call.started })}\n`);
@@ -86,6 +90,13 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
   });
   const code = { code: readFileSync(bundle, 'utf8') };
   const activities = { ...acts, ...dispatches };
+  if (afterMerge !== undefined) {
+    activities.merge = async (input) => {
+      const answer = await acts.merge(input);
+      alter((repository) => { Object.assign(repository.mergeable, afterMerge); });
+      return answer;
+    };
+  }
   const workers = [
     await temporalWorker(connection, { namespace, taskQueue, bundle: code, activities, failureConverterPath: converter }),
     await mergeWorker(connection, { namespace, bundle: code, activities, failureConverterPath: converter }),
