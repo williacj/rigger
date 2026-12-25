@@ -110,37 +110,51 @@ fetch of 10,845 took 234 ms. A run of 300 s is not the far end of that spread at
 It is a fetch that made no progress at all: one not scheduled, or one waiting on something that
 never came.
 
-**Where the code reaches such a stop.** L0 sends `SIGSTOP` in two places in
-`src/substrate/process.mjs`: the census of a command's group, and the sweep of a dispatch's
-directory (`sweeping`). #528 found the census leaving a process stopped for good, and the sweep's
-own comment names a case where a process it stopped stays stopped. A stopped fetch would give
-exactly the occurrence: no output, no exit, and the `SIGKILL` at the timeout reaching it anyway,
-for 137. But neither reaches this fetch by what the code says. The census signals its own
-command's group, and this fetch leads a group of its own. The sweep stops only processes working
-in its dispatch's directory, and this fetch works in the test's own repository under its own
-scratch directory. Only a pid or group id reused between a census's look and its stop, or a
-dispatch directory that encloses another test's scratch, would let either reach it. I found no
-evidence of either, and did not search every test for the second. In this file the tests run one
-at a time, so only a full suite puts another file's census or sweep beside the fetch, as the
-occurrence's commit hook did.
+**Where L0 sends `SIGSTOP` at this base.** Read at `410989a1` in `src/substrate/process.mjs`:
 
-**Other stops the evidence leaves open.** `/usr/bin/git` launches the real git through Xcode's
-tools, which is where run 17's 191 ms went; a launch that waits there would show as a fetch with
-no `GIT_TRACE2_EVENT` `start` event at all. A wait between `git fetch` and its `git-upload-pack`
-would show as a fetch whose last entered region never left, beside a live `upload-pack`.
+- The group census sends none. Its comment says L0 never stops the group to read it (`:805`,
+  the owner's O62 on #539, after #528 found a stopped group leaving a `setsid` child stopped for
+  good). Its group checks send signal 0 only: `occupied` and `answers` (`:529`-`:540`), called
+  from the census at `:961`-`:962`.
+- The one `SIGSTOP` is `halt` (`:1568`-`:1577`), called only from `sweeping` (`:1741`). Each
+  round of the sweep stops every process its list returns, and resumes one only once a later
+  round's list no longer returns it (`:1725`-`:1744`). That list is either the processes of
+  Rigger's user working in the sweep's directories, read through `lsof`, or, where the sweep is
+  given a tracked set, the pids of recorded descendants (`:1721`), whose identities `trackedIn`
+  confirms again only while the sweep holds them stopped (`:280`-`:285`). `descendants` hands a
+  call's tracked set to the sweep (`:1838`-`:1845`).
 
-**The measurement that would settle it.** The harness this card used, run on every full `npm test`
-on the host where the failure happened, until a fetch passes 60 s. Then three readings decide:
+A stopped fetch would give the occurrence: no output, no exit, and L0's `SIGKILL` at the timeout
+reaching it anyway, for 137. By the code, the directory list cannot return this fetch, which works
+in the test's own repository under its own scratch directory, unless some dispatch directory
+encloses another test's scratch. The tracked list could return it only if a recorded descendant's
+pid had been reused by the fetch. I found no evidence of either, and did not search every test for
+the first. L0 is also not the only possible sender: tests send `SIGSTOP` themselves, as
+`test/never-stop.test.mjs:939`-`:958` does to a `tail` it then confirms in state `T`. In this file
+the tests run one at a time, so only a full suite puts another file's sweep or signal beside the
+fetch, as the occurrence's commit hook did.
 
-- the watcher's `ps` at 60 s: whether the fetch and its children show `stat` `T`, stopped, and
-  what `wchan` each waits in;
-- the `sample` of the fetch and its children: the stack each is blocked in;
-- the fetch's `GIT_TRACE2_EVENT` records: no `start` event places the stop before git ran, and
-  otherwise the last region entered and not left names the phase.
+**Other waits the evidence leaves open.** `/usr/bin/git` launches the real git through Xcode's
+tools, which is where run 17's 191 ms went. A wait between `git fetch` and its `git-upload-pack`
+is another.
 
-A stopped fetch makes it L0's cause, under "Lands in". A launch stuck before git starts makes it
-the host's. A wait inside git's own phases makes it git's. The card does not name the occurrence's
-host, and these runs were on the mini, so they do not show whether that host differs.
+**What the harness's readings can and cannot show.** On a fetch past 60 s, the watcher's `ps`
+(`stat`, `wchan`), the `sample` stacks and the fetch's `GIT_TRACE2_EVENT` records show where the
+fetch is waiting: a fetch with no trace2 `start` event never reached git, and otherwise the last
+region entered and not left names the phase. They do not show why. A `T` state says the fetch is
+stopped, not who stopped it, and a fetch stopped from outside during its handshake with
+`upload-pack` shows the same `T` and the same last region, `remote_refs`, as one stopped by L0.
+So these readings place the wait, and leave its cause open.
+
+**The measurement that would settle it.** Alongside the harness, on every full `npm test` on the
+host where the failure happened, until a fetch passes 60 s: a record of every `SIGSTOP` sent
+during the run, by L0's `halt` and by every test, each with the sender's pid, the target pid and
+the time, and of every `SIGCONT` the same way. A fetch whose pid received a `SIGSTOP` with no
+later `SIGCONT` before its timeout names its sender, and the sender's record names the path that
+stopped it. A stalled fetch whose pid received none was not stopped, and its trace2 region and
+`sample` then place the wait in the launch or in git. The card does not name the occurrence's
+host, and these runs were on the mini, so they do not show whether that host differs. Taking that
+record means instrumenting the senders in the harness's copy, not in the product.
 
 ## The sweep
 
