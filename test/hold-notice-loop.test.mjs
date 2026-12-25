@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import config from '../rigger.config.mjs';
@@ -13,6 +14,7 @@ import { columnChanges } from '../src/workflow/transitions.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { holdBody } from '../src/workflow/status-issue.mjs';
 import { moduleOver, removeClosers, seed } from './admission-world.mjs';
+import { fromHome } from './home-path-cases.mjs';
 import { forge } from './notice-forge.mjs';
 import { KINDS, boardOf, handleOn } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -180,7 +182,7 @@ test('a hold with no status issue open has L2 open one through its column change
     { number: 4, title: 'Rigger closed admission', labels: ['rigger:status'] },
   ]);
   // The opened body names the admission directory, which L3 holds under its state directory.
-  assert.ok(world.issues[1].body.includes(`- Admission record: ${join(handed.state, 'admission')}\n`), world.issues[1].body);
+  assert.ok(world.issues[1].body.includes(`- Admission record: ${fromHome(join(handed.state, 'admission'), homedir())}\n`), world.issues[1].body);
   assert.deepEqual(world.onBoard, [{ id: 'item-4', number: 4, column: 'Owner' }]);
   assert.equal(moduleOver(handed.state).read().state, 'closed');
 });

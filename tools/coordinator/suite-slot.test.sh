@@ -3,7 +3,9 @@
 # Each test gets its own SUITE_SLOT_DIR under $TMPDIR and a fake load read from a file.
 
 SLOT="$(cd "$(dirname "$0")" && pwd)/suite-slot.sh"
-ROOT=$(mktemp -d "${TMPDIR:-/tmp}/suite-slot-test.XXXXXX")
+# ROOT is absolute and normal whatever TMPDIR is, as the paths suite-slot.sh logs are. Where there is
+# no directory the file stops here, before the trap that removes ROOT is set.
+ROOT=$(mktemp -d "${TMPDIR:-/tmp}/suite-slot-test.XXXXXX") && ROOT=$(CDPATH= cd -P -- "$ROOT" && pwd -P) || exit 1
 PASS=0; FAIL=0; BGPIDS=""
 
 now() { perl -MTime::HiRes=time -e 'printf "%.6f\n", time'; }

@@ -11,6 +11,7 @@ import { inspect } from 'node:util';
 
 import { realHost } from './host.mjs';
 import { writeWhole } from './standard-error.mjs';
+import { withoutUserinfo } from './userinfo.mjs';
 
 /** Refuses an incomplete L0 clock or missing ending source before an adapter entry point performs host operations. */
 function requireHost({ clock, ending }) {
@@ -767,7 +768,7 @@ function* beforeKill(group, members, sightings, kill, timeout, deadline, now = r
 function* namedNow(pids) {
   try {
     const names = yield* namesOf(pids, function* (args) { return yield args; });
-    const commands = rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command=']);
+    const commands = recordable(rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command=']));
     return pids.filter((pid) => names.has(pid) && commands.has(pid)).map((pid) => ({ pid, name: names.get(pid), cmd: commands.get(pid) }));
   } catch {
     return [];
@@ -955,8 +956,9 @@ export function* census(group, kill, deadline, now = realHost.clock.now, trace) 
     const { before, lines, names, commands, after } = round;
     for (const pid of new Set([...before.keys(), ...lines.keys(), ...commands.keys(), ...after.keys()])) {
       if (!sightings.has(pid)) sightings.set(pid, undefined);
-      // The first command read tests consistency; the second supplies the recorded command line.
-      if (names.has(pid) && commands.has(pid)) sightings.set(pid, { pid, name: names.get(pid), cmd: commands.get(pid) });
+      // The first command read tests consistency, on the text as read; the second supplies the
+      // recorded command line.
+      if (names.has(pid) && commands.has(pid)) sightings.set(pid, { pid, name: names.get(pid), cmd: withoutUserinfo(commands.get(pid)) });
     }
     unseen = after.size === 0 && occupied(group, kill) ? 'named no process of the group while it still had one'
       : !after.has(group) && answers(group, kill) ? `left out the group's leader, ${group}, while signal 0 still reached its pid`
@@ -966,7 +968,7 @@ export function* census(group, kill, deadline, now = realHost.clock.now, trace) 
       continue;
     }
     const living = [...after].filter(([, state]) => live(state)).map(([pid]) => pid);
-    last = living.filter((pid) => names.has(pid) && commands.has(pid)).map((pid) => ({ pid, name: names.get(pid), cmd: commands.get(pid) }));
+    last = living.filter((pid) => names.has(pid) && commands.has(pid)).map((pid) => ({ pid, name: names.get(pid), cmd: withoutUserinfo(commands.get(pid)) }));
     const settled = [before, after].every((states) => [...states.values()].every((state) => !state.startsWith('?')));
     const agreed = settled && samePids(before, after) && living.every((pid) => names.has(pid) && commands.has(pid) && lines.get(pid) === commands.get(pid));
     trace?.({ phase: 'round.decision', round: serial, clock: now(), deadline, agreed, settled, members: last });
@@ -1010,11 +1012,14 @@ function rowsOf(printed) {
     const row = /^\s*(\d+) (.*)$/.exec(line);
     // A row this cannot read is a process it cannot name, so the census fails rather than
     // leave that process out of it.
-    if (!row) throw new Error(`the process table held a row the census cannot read: ${JSON.stringify(line)}`);
+    if (!row) throw new Error(`the process table held a row the census cannot read: ${JSON.stringify(withoutUserinfo(line))}`);
     rows.set(Number(row[1]), row[2]);
   }
   return rows;
 }
+
+/** Each command line of a read of that column, by pid, as L0 records it (`R-SAFE-1`). */
+const recordable = (rows) => new Map([...rows].map(([pid, line]) => [pid, withoutUserinfo(line)]));
 
 /**
  * Runs each read of the process table `looks` yields in `ps`, one at a time, and waits out each
@@ -1436,7 +1441,7 @@ function* described(stuck, named = []) {
   const known = new Map(named.map((member) => [member.pid, member]));
   const unknown = stuck.filter(({ pid }) => !known.has(pid)).map(({ pid }) => pid);
   const names = unknown.length === 0 ? new Map() : yield* namesOf(unknown, function* (args) { return yield args; });
-  const commands = unknown.length === 0 ? new Map() : rowsOf(yield ['-ww', '-p', unknown.join(','), '-o', 'pid=,command=']);
+  const commands = unknown.length === 0 ? new Map() : recordable(rowsOf(yield ['-ww', '-p', unknown.join(','), '-o', 'pid=,command=']));
   return stuck.map(({ pid, reason }) => ({ pid, name: known.get(pid)?.name ?? names.get(pid), cmd: known.get(pid)?.cmd ?? commands.get(pid), reason }));
 }
 
@@ -1753,7 +1758,7 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
       for (const pid of held) ours.add(pid);
       held.clear();
       const names = yield* namesOf([...before.keys()], function* (args) { return yield args; });
-      const commands = rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command=']);
+      const commands = recordable(rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command=']));
       const after = rowsOf(yield ['-p', pids.join(','), '-o', 'pid=,stat=']);
       if (!stopped(after) || ![before, names, commands].every((each) => samePids(each, after))) continue;
       const killedNow = [];

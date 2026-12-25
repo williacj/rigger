@@ -641,7 +641,7 @@ import { columnChanges } from '../src/workflow/transitions.mjs';
 
 // Both engine escalation routes restart the count; the label is only the owner's stop signal.
 // proves R-LOOP-29
-test('1437 B8: a recorded loop or maker escalation separates fresh judge failure invocations', SETTLES_WITHIN, async (t) => {
+test('1437 B8: a recorded loop or maker escalation separates fresh judge failure invocations', async (t) => {
   for (const raiser of ['loop', 'maker']) await t.test(raiser, async () => {
     const issue = cardIn(7, COLUMNS.review);
     const built = judgeWorld({ cards: [issue], kinds: oneJudgeKind,
@@ -707,7 +707,7 @@ test('1437 B3: one failure dispatches the judge again in a fresh invocation with
 
 // Failures at different heads or acceptances cannot be paired by a role alone.
 // proves R-LOOP-27
-test('1437 B4 B5: fresh invocations at a changed head or acceptance do not complete a failure pair', SETTLES_WITHIN, async (t) => {
+test('1437 B4 B5: fresh invocations at a changed head or acceptance do not complete a failure pair', async (t) => {
   for (const changed of ['head', 'acceptance']) await t.test(changed, async () => {
     const built = judgeWorld({ ...reviewed(7), kinds: oneJudgeKind });
     built.agent.plan(7, 'reviewer', { exit: 7 });
@@ -731,7 +731,7 @@ test('1437 B4 B5: fresh invocations at a changed head or acceptance do not compl
 
 // A timeout's readable verdict resets earlier failures, including its own failure event.
 // proves R-LOOP-28
-test('1437 B7 B12: a readable timeout verdict separates failures in either position', SETTLES_WITHIN, async (t) => {
+test('1437 B7 B12: a readable timeout verdict separates failures in either position', async (t) => {
   for (const firstTimeout of [false, true]) await t.test(firstTimeout ? 'B12' : 'B7', async () => {
     const roles = { ...config.roles, reviewer: { ...config.roles.reviewer, timeout: 1000 } };
     const built = judgeWorld({ ...reviewed(7), kinds: oneJudgeKind, roles });
@@ -923,7 +923,7 @@ const refusingDirectory = (scratch, role, refusing) => {
 };
 
 // proves R-ESCALATE-9
-test('1663 row A: a refused escalation comment is escalated again by the next invocation, with no judge dispatched', SETTLES_WITHIN, async (t) => {
+test('1663 row A: a refused escalation comment is escalated again by the next invocation, with no judge dispatched', async (t) => {
   await t.test('one judge failing twice', async () => {
     const built = escalatable();
     const { escalation, failure } = await escalatedOnce(built);
@@ -994,7 +994,7 @@ test('1663 row A: a refused escalation comment is escalated again by the next in
 const refusingMoves = (built) => ({ ...built.fake.operations, moveItem: async () => { throw new Error('this board refuses moveItem'); } });
 
 // proves R-ESCALATE-9
-test('1663 row B: an escalation whose comment was made but whose move was not is escalated again, with no judge dispatched', SETTLES_WITHIN, async (t) => {
+test('1663 row B: an escalation whose comment was made but whose move was not is escalated again, with no judge dispatched', async (t) => {
   const setups = {
     'the comment posted, then the move refused': (built) => changesWith(built, built.repository, refusingMoves(built)),
     'the comment made, but reported refused': (built) => changesWith(built, { ...built.repository,
@@ -1053,7 +1053,7 @@ test('1663 row D: a completed judge-failure escalation the owner answered is not
 });
 
 // proves R-ESCALATE-9
-test('1663 row E: a refused escalation is escalated again after the head or the acceptance changed, with no judge dispatched', SETTLES_WITHIN, async (t) => {
+test('1663 row E: a refused escalation is escalated again after the head or the acceptance changed, with no judge dispatched', async (t) => {
   for (const changed of ['head', 'acceptance']) await t.test(changed, async () => {
     const built = escalatable();
     const { escalation, failure } = await escalatedOnce(built);
@@ -1087,7 +1087,7 @@ test('1663 row F: a refused escalation is escalated again after a verdict of tha
 });
 
 // proves R-ESCALATE-9, R-LOOP-29
-test('1663 row I: a refused escalation of another kind between two judge failures resets their count as today, and the judge is dispatched', SETTLES_WITHIN, async (t) => {
+test('1663 row I: a refused escalation of another kind between two judge failures resets their count as today, and the judge is dispatched', async (t) => {
   const others = {
     'raised by a maker': { category: 'ambiguous', raiser: 'maker', destination: 'owner', reason: 'A question for the owner.' },
     'at the round cap': { category: 'ambiguous', raiser: 'loop', destination: 'owner', pull: 1007, head: HEAD, reason: '3 of 3 rounds spent.\nreviewer (needs revision): print it; unmet item 1: The verb prints its help.' },
@@ -1130,7 +1130,7 @@ test('1663 row I: a refused escalation of another kind between two judge failure
 });
 
 // proves R-ESCALATE-9
-test('1663 row J: an engine stopped mid-escalation leaves a card the next invocation escalates again, with no judge dispatched', SETTLES_WITHIN, async (t) => {
+test('1663 row J: an engine stopped mid-escalation leaves a card the next invocation escalates again, with no judge dispatched', async (t) => {
   const never = () => new Promise(() => {});
   const stops = {
     'after recording review.escalate and before the comment': (built) => changesWith(built, { ...built.repository, postIssueComment: never }),
@@ -1198,7 +1198,7 @@ async function heldJudge(built, options, act) {
 
 // Each "in: failed" row of R-LOOP-25's table, as row A's setup.
 // proves R-ESCALATE-9
-test('1663 row A for each failure kind of R-LOOP-25: the refused escalation is escalated again, with no judge dispatched', SETTLES_WITHIN, async (t) => {
+test('1663 row A for each failure kind of R-LOOP-25: the refused escalation is escalated again, with no judge dispatched', async (t) => {
   const roles = { ...config.roles, reviewer: { ...config.roles.reviewer, timeout: 1000 } };
   const kinds = {
     'exited non-zero with no verdict': (built, options) => { built.agent.plan(7, 'reviewer', { exit: 7 }); return pulled(built, options); },

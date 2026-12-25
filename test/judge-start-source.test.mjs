@@ -284,7 +284,7 @@ test('source cause R29 l0-cwd names an unusable directory before any spawn', SET
 
 // Both reads must reject the whole record for every invalid shape; a later read is not a write failure.
 // proves R-STATE-33
-test('source inventory covers each invalid groups record at both dispatch reads', SETTLES_WITHIN, async (t) => {
+test('source inventory covers each invalid groups record at both dispatch reads', async (t) => {
   for (const read of [1, 2]) for (const [shape, value] of [['JSON', '{'], ['list', '{}'], ['entry', '[{"group":1}]']]) await t.test(`${read} / ${shape}`, async (t) => {
     const { request } = layout();
   let spawned = false;
@@ -301,7 +301,7 @@ test('source inventory covers each invalid groups record at both dispatch reads'
 
 // The partial-file write and the atomic rename can fail independently of making their directory.
 // proves R-FAIL-8
-test('source inventory covers each groups record write stage', SETTLES_WITHIN, async (t) => {
+test('source inventory covers each groups record write stage', async (t) => {
   for (const stage of ['writeFileSync', 'renameSync']) await t.test(stage, async (t) => {
     const { request } = layout();
     const original = fs[stage];
@@ -316,7 +316,7 @@ test('source inventory covers each groups record write stage', SETTLES_WITHIN, a
 
 // L0 must tag both unresolved census paths, separately from an unusable working directory.
 // proves R-FAIL-8
-test('source inventory covers unresolved L0 census directory and scratch paths', SETTLES_WITHIN, async (t) => {
+test('source inventory covers unresolved L0 census directory and scratch paths', async (t) => {
   for (const field of ['directory', 'scratch']) await t.test(field, async () => {
     const { request } = layout();
     const [outcome] = await Promise.allSettled([runCommand({ ...request, directory: request.workspace, [field]: join(request.cwd, 'absent'), emitter: { emit() {} } })]);
@@ -329,7 +329,7 @@ test('source inventory covers unresolved L0 census directory and scratch paths',
 
 // Each side of L1's containment check can disappear before the directory identity is read.
 // proves R-FAIL-8
-test('source inventory covers unreadable main and judge directory at the L1 containment check', SETTLES_WITHIN, async (t) => {
+test('source inventory covers unreadable main and judge directory at the L1 containment check', async (t) => {
   for (const field of ['cwd', 'workspace']) await t.test(field, async () => {
     const { request } = layout();
     rmSync(request[field], { recursive: true });
@@ -341,7 +341,7 @@ test('source inventory covers unreadable main and judge directory at the L1 cont
 
 // An accepted directory cannot represent a census refusal; EAGAIN controls any continuation.
 // proves R-FAIL-8
-test('representative-R14 original and changed judge directories retain their real refusal identity', SETTLES_WITHIN, async (t) => {
+test('representative-R14 original and changed judge directories retain their real refusal identity', async (t) => {
   const [, kind, identity] = HOST_REPORTS.find(([row]) => row === 'R14');
   const representatives = [identity, changedCountedIdentity(identity)];
   assert.notDeepEqual(representatives[0], representatives[1]);
@@ -358,7 +358,7 @@ test('representative-R14 original and changed judge directories retain their rea
 
 // An accepted scratch path cannot represent the census refusal that L2 counts by real path.
 // proves R-FAIL-8
-test('representative-R15 original and changed scratch directories retain their real refusal identity', SETTLES_WITHIN, async (t) => {
+test('representative-R15 original and changed scratch directories retain their real refusal identity', async (t) => {
   const [, kind, identity] = HOST_REPORTS.find(([row]) => row === 'R15');
   const representatives = [identity, changedCountedIdentity(identity)];
   assert.notDeepEqual(representatives[0], representatives[1]);

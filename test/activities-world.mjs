@@ -39,7 +39,7 @@ export const NOW = 1_797_328_800_000;
  * order, and `alter` changes what the repository and the board hold, as a maker or a person does between two
  * activities. The rest go to `activities` as they are.
  */
-export function activitiesWorld({ stage = 'ready', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, readHeartbeat = async () => HEARTBEAT, dispatching = {}, ...given } = {}) {
+export function activitiesWorld({ stage = 'ready', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, readHeartbeat = async () => HEARTBEAT, dispatching = {}, issueComments = [], ...given } = {}) {
   const directory = realpathSync.native(temporaryDirectory('rigger-activities-'));
   const statePath = join(directory, 'board.json');
   const config = { ...rigger, kinds, escalate, handLabels };
@@ -48,7 +48,7 @@ export function activitiesWorld({ stage = 'ready', labels = ['type:change'], bod
     repo: config.repo, owner: config.board.owner, project: config.board.project,
     model: { columns: Object.values(config.board.columns), labels: [], items: [{ type: 'issue', repository: config.repo, ...card, column: config.board.columns[stage] }, ...beside] }, writes: [], sent: [],
   }));
-  seedRepositoryAt(statePath, { ...repository, issues: [card, ...(repository.issues ?? [])] });
+  seedRepositoryAt(statePath, { ...repository, issues: [{ ...card, comments: issueComments }, ...(repository.issues ?? [])] });
   const store = forgeStore(statePath);
   const calls = [];
   const send = async (command, args, { side, timeout }) => {

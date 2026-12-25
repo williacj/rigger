@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { atExit } from '../substrate/process.mjs';
 import { writeWhole } from '../substrate/standard-error.mjs';
+import { withoutUserinfo } from '../substrate/userinfo.mjs';
 import { processSigns } from '../substrate/process.mjs';
 import { isAbsolute, join } from 'node:path';
 
@@ -26,7 +27,10 @@ export const readGroups = (directory) => readEntries(recordPath(directory));
 /** Reads an unfinished write without removing or replacing it. */
 export const readPartial = (directory) => readEntries(partialPath(directory));
 
-/** Validates a whole record before any entry reaches a caller. */
+/**
+ * Validates a whole record before any entry reaches a caller, each command line it holds read with
+ * no address's user information (`R-SAFE-1`).
+ */
 function readEntries(path) {
   let text;
   try {
@@ -37,7 +41,7 @@ function readEntries(path) {
   }
   let entries;
   try {
-    entries = JSON.parse(text);
+    entries = JSON.parse(text, (key, value) => (key === 'cmd' && typeof value === 'string' ? withoutUserinfo(value) : value));
   } catch (cause) {
     throw new Error(`L1's record of process groups ${path} cannot be read as entries: ${cause.message}`, { cause });
   }
