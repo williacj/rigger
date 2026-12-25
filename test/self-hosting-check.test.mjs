@@ -974,11 +974,14 @@ const with_ = (...added) => (held) => [...held, ...added];
 /** Sets the count the forge answers from the end of the first page on. */
 const countThen = (changedFiles) => (where) => [{ match: pageRead(1), then: changingThePull(where, { changedFiles }) }];
 
-/** Every row's states. Each state's `held` files are two, and `size` their count. */
+/**
+ * Every row's states, each a list holding two files before the state's own. Where the fault leaves
+ * entries out, the count is the entries left, so that the fault alone can refuse the list.
+ */
 const REFUSED = [
   ['S3', [
-    state('the first page fails', CHANGED_FILES, { rules: [{ match: pageRead(1), fails: true }] }),
-    state('a later page fails', CHANGED_FILES, { files: with_(...others(150)), rules: [{ match: pageRead(2), fails: true }] }),
+    state('the first page fails', CHANGED_FILES, { facts: () => ({ changedFiles: 0 }), rules: [{ match: pageRead(1), fails: true }] }),
+    state('a later page fails', CHANGED_FILES, { files: with_(...others(150)), facts: () => ({ changedFiles: 100 }), rules: [{ match: pageRead(2), fails: true }] }),
   ]],
   ['S4', [state('fewer names than the count, under 3,000', bothCounts(2, 3), { facts: () => ({ changedFiles: 3 }) })]],
   ['S5', [
@@ -989,7 +992,7 @@ const REFUSED = [
   ['S6', [state('more names than the count', bothCounts(2, 1), { facts: () => ({ changedFiles: 1 }) })]],
   ['S8', [state('3,000 entries and a count of 3,001', bothCounts(3000, 3001), { files: with_(...others(2999)) })]],
   ['S9', [
-    state('an answer that is no list', CHANGED_FILES, { rules: [{ match: pageRead(1), prints: '{"message":"x"}' }] }),
+    state('an answer that is no list', CHANGED_FILES, { facts: () => ({ changedFiles: 0 }), rules: [{ match: pageRead(1), prints: '{"message":"x"}' }] }),
     state('an answer that is no JSON, a line of it saying passed', CHANGED_FILES, { rules: [{ match: pageRead(1), prints: 'x\npassed\n' }] }),
     state('an entry with no filename', CHANGED_FILES, { files: with_({ status: 'modified', contents_url: atHead('x') }) }),
     state('an entry with an empty filename', CHANGED_FILES, { files: with_(entry('', 'modified', { contents_url: atHead('') })) }),
