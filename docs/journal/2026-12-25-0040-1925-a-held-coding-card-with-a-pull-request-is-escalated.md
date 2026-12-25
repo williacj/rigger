@@ -374,3 +374,12 @@ Suites:
   `b660bab2`: 7,583 pass, 0 fail, 2 todo.
 - Host at `cd779b4f`: the sixteen files above, 268 pass, 0 fail. The whole host tier stays unproved here.
 - `npm run budget:package`: 13,676 production lines of 13,980.
+- `test/answered-escalation.test.mjs` at `eb277d77`: 127 pass, 0 fail.
+
+A side effect: an answered, unlabelled Owner card with one open pull request now makes L2 read the
+event record, whatever the card's next action. A record that cannot be read, such as one holding a
+damaged line, then stops the whole pull, and `rigger plan`. The merge base does not stop there. A
+Review card with one open pull request already stops both the same way. A temporary probe through
+`once`, over a record with a line that is not JSON, stopped with exit 1 for each card, naming the
+line, and did not merge. For `plan` this comes from reading `src/cli/plan.mjs`, which reports the
+same failure.
