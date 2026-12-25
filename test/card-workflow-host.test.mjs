@@ -864,12 +864,21 @@ const cleanup = (here) => here.events().filter(({ event, to }) => event === 'mer
 // Host reason: wiring; a merge claim's cleanup runs through the card workflow, the Service and the event record, and a later claim reads the merge.
 // Ordinary decision counterpart: test/merge-activity.test.mjs :: the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
 // proves R-WORK-35, R-RECORD-9
-test('a merge through the card workflow records merge.end, then removes the workspace, then moves the card to Done; with merge.end refused, or the merge call made but its record refused, it removes nothing and moves nothing, and a later claim that reads the merge does both', SETTLES_WITHIN, async (t) => {
+test('a merge through the card workflow, made or already made, records merge.end, then removes the workspace, then moves the card to Done; with merge.end refused, or the merge call made but its record refused, it removes nothing and moves nothing, and a later claim that reads the merge does both', SETTLES_WITHIN, async (t) => {
   await t.test('the merge made and merge.end accepted', async (t) => {
     const here = await built(t, 'cleanup-made', { world: merging(), premade: true });
     const { result, events } = await here.ran(await here.claim({ pull: PULL, head: TIP }));
     assert.equal(result.value?.outcome, 'merged', `the merge was made:\n${traceOf(events)}`);
     assert.deepEqual(cleanup(here), ['merge.end', 'workspace.removed', 'transition'], 'merge.end, then the workspace\'s removal, then the transition to Done');
+    assert.equal(columnOf(here), 'done');
+  });
+  await t.test('the merge already made', async (t) => {
+    // GitHub, or a person, merged the pull request after L2 read it, before the merge call.
+    const here = await built(t, 'cleanup-already', { world: merging(), premade: true, mergedFirst: true });
+    const { result, events } = await here.ran(await here.claim({ pull: PULL, head: TIP }));
+    assert.equal(result.value?.outcome, 'already merged', `the merge call answered already merged:\n${traceOf(events)}`);
+    assert.deepEqual(cleanup(here), ['merge.end', 'workspace.removed', 'transition'], 'merge.end, then the workspace\'s removal, then the transition to Done');
+    assert.equal(existsSync(join(here.root, 'workspace')), false, 'the workspace removed');
     assert.equal(columnOf(here), 'done');
   });
   for (const [row, options, failed] of [
@@ -1011,11 +1020,14 @@ test('E1 to E8: an escalation routed to a role takes v0\'s path through the card
   await t.test('E2: the role still working', async (t) => {
     const here = await built(t, 'e2-routed', { world: escalating(), doubles: { engineer: 'note:ambiguous', pm: 'hang' } });
     const handle = await here.claim();
-    await here.pid('pm');
+    // The role's process, unless the run closes first, as it does where the role is never dispatched.
+    const closed = here.ran(handle).then(({ events }) => { throw new assert.AssertionError({ message: `E2: the run closed before the role started:\n${traceOf(events)}` }); });
+    await Promise.race([here.pid('pm'), closed]);
+    closed.catch(() => {});
     assert.equal(columnOf(here), 'coding', 'E2: the card in its column');
     assert.ok(!labelsOf(here).includes('rigger:escalated'), 'E2: carrying no escalation label');
     await handle.cancel();
-    await here.ran(handle);
+    await closed.catch(() => {});
   });
   for (const [row, double, missing, admissionOpen] of [['E4: the role writes an escalation note of its own', 'note:ambiguous'], ['E5: the role exits non-zero', 'fail'], ['E7: the role\'s dispatch fails to start twice', 'push', 2, true]]) {
     await t.test(row, async (t) => {

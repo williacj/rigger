@@ -49,11 +49,12 @@ const inTurn = (planned = []) => {
  *   dispatches, and `scratch` each role whose scratch directory L1 refuses under `R-WORK-26`.
  * - `fails` plans L1's failure to make each directory, by family, `workspace`, `escalation` or a
  *   judge's role: a list of failure names by call, as `UNMADE` names them.
+ * - `mergedFirst`, where true, has the forge hold the pull request merged by the merge's own read of it.
  * - `holds` names each role whose first preparation waits, once it has written `<role>.preparing`,
  *   until the test writes `<role>.go`.
  * - `heartbeat` is the pair `decide` reads.
  */
-async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses = [], unrecorded, root, doubles, missing = {}, scratch = [], holds = [], fails = {}, heartbeat }) {
+async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses = [], unrecorded, root, doubles, missing = {}, scratch = [], holds = [], fails = {}, mergedFirst = false, heartbeat }) {
   const connection = await workerConnection({ address, tls: false }, {});
   const client = await clientConnection({ address, tls: false }, {});
   const planned = new Map();
@@ -73,6 +74,13 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
     },
     unrecorded: (call) => unrecorded !== undefined && String(call.args[1]).includes(unrecorded),
     readHeartbeat: async () => heartbeat,
+    // The forge merges the pull request between L2's read and the merge call, as GitHub or a person may: at
+    // the merge's own read of it (`mergePullRequest` in `src/substrate/forge/repository-write.mjs`).
+    before: async (call) => {
+      if (mergedFirst && call.side === 'read' && /^repos\/[^/]+\/[^/]+\/pulls\/\d+$/.test(call.args[1]) && call.args[3] === 'GET') {
+        here.alter((repository) => { for (const pull of repository.pullRequests) pull.merged = true; });
+      }
+    },
     maker: () => ({ tip: TIP }),
     beaten: (activity) => activityBeat(client, { namespace, ...activity }),
     directories: async (sink) => ({
