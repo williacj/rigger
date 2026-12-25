@@ -7,7 +7,7 @@ import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { verbWorld } from './loop-agent.mjs';
 import { waitFor } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { COLUMNS, FIELDS, PROJECT, REPO, consumerConfig } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, PROJECT, REPO, consumerConfig, agentFiles } from './verb-consumer.mjs';
 import { START } from './clock-report-world.mjs';
 import { onClock } from './clock-report-verb-world.mjs';
 import { run as runVerb } from '../src/cli/run.mjs';
@@ -31,6 +31,7 @@ export function keptUpRunVerb({ items = [], plan = {}, clock, triggers = HOURLY_
   const settings = { ...consumerConfig(concurrency), clock: { poll: 1000, triggers } };
   const repository = repositoryAt(join(root, 'consumer'), {
     'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`,
+    ...agentFiles(settings),
   });
   // The fake forge opens a pull request against `main`, so the consumer's line is `main`, whatever
   // the host's `init.defaultBranch` names.

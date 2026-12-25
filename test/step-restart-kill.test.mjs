@@ -16,6 +16,7 @@ import { installFakeGh } from './fake-gh.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { TAIL, alive, ended, fixture, holding, leave, read, until } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
@@ -44,7 +45,7 @@ function consumerIn(t) {
   t.after(() => Promise.all(started.map(ended)));
   const directory = holding(t);
   const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, concurrency: 3 };
-  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` });
+  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) });
   mkdirSync(join(directory, 'fake'));
   const fake = installFakeGh(join(directory, 'fake'), {
     repo: REPO, project: PROJECT, board: { columns: Object.values(template.board.columns), fields: [{ name: template.board.priority.field, options: template.board.priority.options }], items: [card(10)] },

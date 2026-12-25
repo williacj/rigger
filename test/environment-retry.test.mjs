@@ -38,6 +38,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { standInCodex } from './stub-claude.mjs';
 import { noEditorialIds, refuseSpawn, HOST_REPORTS, changedCountedIdentity } from './judge-start-fixture.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 import { dispatch as judgeDispatchOnL1 } from '../src/execution/run.mjs';
 
 
@@ -548,7 +549,7 @@ test('a maker that never starts is tried twice in a fresh workspace, and its pul
 // proves R-FAIL-2
 test('a maker command that never starts records two L1 ends and a clean second workspace', async (t) => {
   const directory = scratch(t);
-  const { repository } = clonedFromOrigin(directory);
+  const { repository } = clonedFromOrigin(directory, agentFiles(config));
   const bad = temporaryDirectory('rigger-bad-maker-');
   writeFileSync(join(bad, 'claude'), `#!${join(bad, 'absent-interpreter')}\n`, { mode: 0o755 });
   let handle;
@@ -1141,6 +1142,15 @@ test('source cause R7 codex-link is tagged at L0 and reported by L1 with its cou
 // proves R-FAIL-8
 test('source cause R8 codex-agent-read is tagged at L0 and reported by L1 with its counted identity', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
+  rmSync(join(request.cwd, 'agent.md'));
+  const [outcome] = await Promise.allSettled([roleDispatch(request)]);
+  judgeStartClass(outcome, { kind: 'agent-unreadable', file: 'agent.md' }, 'R8');
+});
+
+// The counterexample starts Claude Code on a judge whose agent file the main line lacks.
+// proves R-FAIL-8
+test('source cause R8 claude-agent-read is tagged at L0 and reported by L1 with its counted identity', async (t) => {
+  const { request } = judgeStartRequest(t, 'claude');
   rmSync(join(request.cwd, 'agent.md'));
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'agent-unreadable', file: 'agent.md' }, 'R8');

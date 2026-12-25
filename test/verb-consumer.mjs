@@ -27,3 +27,6 @@ export const KINDS = Object.fromEntries(Object.entries(template.kinds).map(([nam
 
 /** The consumer's config: the template's, with its repository, its board and N `concurrency` filled in, and kinds listing no provisioning. */
 export const consumerConfig = (concurrency) => ({ ...template, repo: REPO, board: { ...template.board, project: PROJECT }, concurrency, kinds: KINDS });
+
+/** The agent file each of `roles` in `settings` names, every role unless told otherwise, as the files a consumer commits. */
+export const agentFiles = (settings, roles = Object.keys(settings.roles)) => Object.fromEntries(roles.map((role) => [settings.roles[role].agent, `# ${role}\n`]));

@@ -15,6 +15,7 @@ import { standInAgent } from './stub-claude.mjs';
 import { warmed } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { BODY, REASON } from './escalation-world.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 /** Existing stand-in acts make/push the PR; the wrapper only posts the new escalation note. */
 function world({ pull = false, pushed = false, refuseRoute = false } = {}) {
@@ -22,7 +23,7 @@ function world({ pull = false, pushed = false, refuseRoute = false } = {}) {
   const settings = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 },
     kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } },
     provisioning: {}, escalate: { ambiguous: 'pm' } };
-  const consumer = repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n` });
+  const consumer = repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) });
   gitIn(consumer, 'branch', '-M', 'main');
   const origin = join(root, 'origin.git');
   withOrigin(consumer, origin);

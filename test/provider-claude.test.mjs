@@ -465,6 +465,20 @@ test('a tool acting through the owner\'s account that the directory\'s own setti
   for (const tool of OWNERS.filter((each) => each !== 'SendMessage')) assert.ok(withheld.includes(tool), tool);
 });
 
+// The defect this catches is a dispatch offered a tool that saves to, or publishes from, the owner's
+// account. Claude Code's own definition of `SavePlugin` says it saves to the person's account (#2002).
+// proves R-SAFE-9
+test('the invocation withholds SavePlugin and PublishPlugin, each unless the directory\'s own settings allow it', async (t) => {
+  const repo = consumer(t);
+  const plugins = ['SavePlugin', 'PublishPlugin'];
+  const withheld = async () => after((await invoked(repo)).args, '--disallowedTools').split(',').filter((tool) => plugins.includes(tool));
+  assert.deepEqual(await withheld(), plugins);
+  put(repo.directory, '.claude/settings.json', { permissions: { allow: ['SavePlugin'] } });
+  assert.deepEqual(await withheld(), ['PublishPlugin']);
+  put(repo.directory, '.claude/settings.json', { permissions: { allow: ['PublishPlugin'] } });
+  assert.deepEqual(await withheld(), ['SavePlugin']);
+});
+
 // proves R-SAFE-7
 test('the invocation withholds every built-in plugin the directory does not enable', async (t) => {
   // #473's report withheld its two built-in plugins by `enabledPlugins` (c36), and #519's report
@@ -604,12 +618,27 @@ test('the Claude Code folder uses CLAUDE_CONFIG_DIR when set and HOME only when 
   assert.equal(claude.cliFolder(directory, { HOME: 'relative' }).home, 'relative/.claude');
 });
 
-test('the agent file the invocation hands the CLI is the one given, under the directory, and is not read', async (t) => {
-  // The adapter does not check that the file exists: the CLI reports a missing one.
+test('the agent file the invocation hands the CLI is the one given, under the directory, as its path and not its text', async (t) => {
+  // The defect this catches is a session handed another role's file, or the file's text in place of its path.
   const repo = consumer(t);
-  const absent = join(repo.directory, '.claude', 'agents', 'absent.md');
-  const { args } = await invoked(repo, { agent: absent });
-  assert.equal(after(args, '--append-system-prompt-file'), absent);
+  const other = join(repo.directory, '.claude', 'agents', 'other.md');
+  writeFileSync(other, '# Another role\n');
+  const { args } = await invoked(repo, { agent: other });
+  assert.equal(after(args, '--append-system-prompt-file'), other);
+  assert.deepEqual(args.filter((arg) => arg.includes('Another role')), []);
+});
+
+// The defect this catches is a CLI started on a role with no prompt, which exits 1 and says why only in its own output.
+// proves R-FAIL-8
+test('an agent file that is absent, or that is a directory, is refused before the CLI starts, as unreadable and naming the file', async (t) => {
+  const repo = consumer(t);
+  mkdirSync(join(repo.directory, '.claude', 'agents', 'directory.md'));
+  for (const agent of ['.claude/agents/absent.md', '.claude/agents/directory.md']) {
+    await assert.rejects(invoked(repo, { agent }), (failure) => {
+      assert.deepEqual(failure.startCause, { kind: 'agent-unreadable', file: agent });
+      return true;
+    });
+  }
 });
 
 // proves R-SAFE-6
