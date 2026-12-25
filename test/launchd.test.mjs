@@ -320,7 +320,10 @@ test('every program or config refusal leaves the target and package bytes names 
     const program = cause === 'missing' ? join(root, 'absent') : cause === 'directory' ? dirname(file) : file;
     if (cause === 'manifest') writeFileSync(join(root, 'package.json'), '{"name":"other"}');
     if (cause === 'config') unlinkSync(join(target, 'rigger.config.mjs'));
-    for (const path of [...entries(target), ...entries(root)]) utimesSync(path, 0, 0);
+    // An hour back lets any write move a time, and stays inside the three days after which macOS's
+    // dirhelper sweeps /var/folders/, the default TMPDIR (cards #1845 and #2024).
+    const pinned = Math.floor(Date.now() / 1000) - 3600;
+    for (const path of [...entries(target), ...entries(root)]) utimesSync(path, pinned, pinned);
     const before = [stamp(target), stamp(root)];
     const ran = await doctor({ ...options, readLaunchdJob: async () => ({ program, exitTimeout: cause === 'timeout' ? 5 : 180 }) });
     assert.equal(ran.code, 1, `${cause}: ${ran.text}`);

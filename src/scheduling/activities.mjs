@@ -795,7 +795,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
  *   answered, in the attempt's workspace, or judge `judge`'s step named `step`, in its `head`;
  * - `dispatchRole({ card, judge, interval })` dispatches the maker `decide` answered, in the attempt's
  *   workspace, or judge `judge`, from its `main`;
- * - `endGroups({ card })` has L1 end every group the record names for the card (`R-STATE-50`).
+ * - `endGroups({ card })` stops each dispatch of the card running in this process, then has L1 end
+ *   every group the record names for the card (`R-STATE-50`).
  *
  * A dispatch runs through L1's `dispatch`, under the state directory `state`, `environment`, L0's
  * `host` and `readTimeout`, and L3 records its `dispatch` event first, as v0's loop does. It names
@@ -821,6 +822,9 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
   // refused, whatever later wraps or replaces the failure (`R-RECORD-9`). The injected `workspace`,
   // `judgeDirectory` and `removeDirectories` record through whatever sink their builder gave them.
   const sink = reporting(recording);
+  // The stop of each dispatch of a card that runs in this process, by card, so the card's group
+  // ending stops each before it ends their groups (`R-STATE-50`).
+  const running = new Map();
   const kept = (card) => keptIn(answers, card);
   const judgeOf = (held, role) => {
     const judge = held.answer.action === 'judge' ? held.answer.judges?.find((each) => each.role === role) : undefined;
@@ -852,15 +856,25 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
    * ends the dispatch's group, and throws once L1 has settled. Where the activity's heartbeat timeout
    * has passed with no read reaching the Service, it does the same, then waits for the SDK to deliver
    * the end before it throws ("When a worker loses the Service"). A dispatch stopped before `run`
-   * would start, by a cancel delivered before the activity ran, starts nothing. `run` records
+   * would start, by a cancel delivered before the activity ran, starts nothing. The group ending of
+   * card `card` stops it as a cancel does, wherever the SDK has yet to deliver one: it then throws
+   * once L1 has settled, as the Service has already closed the dispatch's activity, unless its
+   * heartbeat timeout has passed, where it still waits for the SDK's end first. `run` records
    * through `sink`, which notes each record the sink refuses: where any was refused and nothing
    * cancelled the dispatch, it fails as unrecorded, whatever L1 answered and however it wrapped the
    * refusal (`R-RECORD-9`). Otherwise it answers L1's outcome as `Promise.allSettled` records it.
    */
-  const beating = async (details, interval, run) => {
+  const beating = async (card, details, interval, run) => {
     const timeout = activityInfo().heartbeatTimeoutMs;
     const cancelled = cancellationSignal();
     const stopping = new AbortController();
+    let fenced = false;
+    const fence = () => {
+      fenced = true;
+      stopping.abort();
+    };
+    const fences = running.get(card) ?? new Set();
+    running.set(card, fences.add(fence));
     const refusals = [];
     let contacted = now();
     let reading = false;
@@ -893,11 +907,15 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
     } finally {
       stop();
       cancelled.removeEventListener('abort', end);
+      fences.delete(fence);
+      if (fences.size === 0) running.delete(card);
     }
+    // Once the heartbeat timeout has passed unread, the dispatch waits for the SDK's end, the card's group ending or not.
     if (lost && !cancelled.aborted) await new Promise((resolve) => { cancelled.addEventListener('abort', resolve, { once: true }); });
     const reported = outcome.status === 'rejected' && [EVENT_REFUSED, SIGN_STOPPED].includes(outcome.reason?.code);
     // The cancellation leaves the activity holding nothing of what L1 could not record, which `reporting` wrote to the host's log as the sink refused it.
     if (cancelled.aborted) throw new CancelledFailure(`the dispatch was ended, and L1 has ended its group: ${cancelled.reason?.message ?? cancelled.reason}`);
+    if (fenced) throw new CancelledFailure(`card #${card}'s group ending ran, so the dispatch started nothing after it, and L1 has ended its group`);
     if (refusals.length > 0) throw Object.assign(new Error(`the event sink refused ${refusals.length} record(s) of the dispatch (${refusals.join(', ')}), each in the worker's log as it was refused`, outcome.status === 'rejected' ? { cause: outcome.reason } : {}), { code: EVENT_REFUSED });
     if (reported) throw outcome.reason;
     return outcome;
@@ -951,7 +969,7 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
       const place = made(held, judge);
       const id = `d-${randomUUID()}`;
       started(card, id, { step: step.name, ...(judge === undefined ? { attempt: held.attempt.number } : { role: judge }) }, `step \`${step.name}\``);
-      const outcome = await beating({ role: judge ?? makerOf(held.item), round: held.round }, interval, (stopping, through) => dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout, ...stepDispatch(step, judge === undefined ? place.path : place.head, environment) }));
+      const outcome = await beating(card, { role: judge ?? makerOf(held.item), round: held.round }, interval, (stopping, through) => dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout, ...stepDispatch(step, judge === undefined ? place.path : place.head, environment) }));
       if (judge === undefined) {
         held.attempt.outcomes.push({ ...outcome, dispatch: id });
         return { outcome: 'ran' };
@@ -983,7 +1001,7 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
       const answer = judge === undefined ? dispatchedEscalation(held.answer.maker, id) : namedIn(ready, judge);
       started(card, id, { role: answer.role, tier: answer.tier, ...(judge === undefined ? { attempt: held.attempt.number } : {}) }, `role \`${answer.role}\``);
       const directories = judge === undefined ? { cwd: place.path, directory: place.path, reach: [], maker: true } : { cwd: place.main, directory: place.path, reach: [place.head], judge: true };
-      const outcome = await beating({ role: answer.role, round: held.round }, interval, async (stopping, through) => {
+      const outcome = await beating(card, { role: answer.role, round: held.round }, interval, async (stopping, through) => {
         // L1 ends what an earlier attempt left before the role's preparation starts anything (`R-STATE-51`).
         await earlierEnded(held, { id }, through);
         await unstopped(stopping, `dispatch ${id}'s role preparation`);
@@ -1003,8 +1021,11 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
       return { outcome: 'ran' };
     },
 
-    /** Has L1 end every group the record names for the card, and settles once each has ended or is recorded as not ended. */
+    /** Stops each dispatch of the card running here, has L1 end every group the record names for the card, and settles once each has ended or is recorded as not ended. */
     endGroups: async ({ card }) => {
+      // Each dispatch of the card still running here is stopped first, so none starts a command
+      // once its groups are ended: one started before this is in the record this reads.
+      for (const fence of running.get(card) ?? []) fence();
       await endRecordedGroups({ directory: state, sink, host, readTimeout, ends: (entry) => entry.card === card });
       return { outcome: 'ended' };
     },
