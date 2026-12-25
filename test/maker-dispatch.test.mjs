@@ -411,7 +411,7 @@ test('R-SAFE-4: real Claude and Codex role dispatch preserve account access', SE
         env: engine, sink, id: `account-${provider}`, card: 1300,
       });
     }, `${provider}: the real role preparation must succeed before observing account access`);
-    const scratch = realpathSync.native(join(base, 'engineer'));
+    const scratch = realpathSync.native(join(base, 'accountc'));
     assert.equal(prepared.scratch, scratch, `${provider}: L1 made the declared scratch directory`);
     let result;
     await assert.doesNotReject(async () => {

@@ -75,6 +75,13 @@ const scratchOf = (directory) => join(dirname(directory), 'scratch', 'rigger-141
 /** The scratch directory under the scratch base `base` of dispatch `d-role`, whose id has no more than eight characters after its `d-`. */
 const madeIn = (base) => join(base, 'role');
 
+/** The real host under a manual clock, so the bounds on the scratch make's git arm no real timer. */
+function untimedHost() {
+  const clock = manualClock();
+  clock.pause = (delay) => clock.advance(clock.now() + delay);
+  return { ...realHost, clock };
+}
+
 /** The repository of a dispatch whose directory is `directory`: an empty git repository, `repository/`, beside it. */
 const repositoryOf = (directory) => join(dirname(directory), 'repository');
 
@@ -620,7 +627,7 @@ test('roleDispatch makes the dispatch\'s scratch directory before it asks the ad
   const { directory, cwd, scratch: base, sink } = layout(t);
   const { adapter, asked } = scratchReading('/usr/bin/true');
 
-  await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
 
   assert.deepEqual(asked, [{ scratch: madeIn(base), there: true, holds: [] }]);
 });
@@ -630,7 +637,7 @@ test('roleDispatch makes the scratch base and the dispatch\'s scratch directory 
   const base = join(root, 'worktrees', 'scratch', 'rigger-42');
   const { adapter, asked } = scratchReading('/usr/bin/true');
 
-  await roleDispatch({ answer: answerOf({ role: 'reviewer' }), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 42, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf({ role: 'reviewer' }), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 42, adapters: { 'stand-in': adapter } });
 
   assert.deepEqual(asked, [{ scratch: madeIn(base), there: true, holds: [] }]);
 });
@@ -666,8 +673,8 @@ test('L1 records under the card the scratch directory it made for each dispatch,
   const { directory, cwd, scratch: base, state, sink } = layout(t);
   const { adapter } = scratchReading('/usr/bin/true');
 
-  await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
-  await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role-2', card: 1412, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role-2', card: 1412, adapters: { 'stand-in': adapter } });
 
   assert.deepEqual(scratchEventsIn(state), [
     { event: 'workspace.made', card: 1412, role: 'engineer', path: madeIn(base) },
@@ -684,7 +691,7 @@ async function assertScratchRefused({ root, directory, cwd, state, sink }, base,
   const { command, args } = agentIn(root);
   const { adapter, asked } = scratchReading(command, { args });
   let failure;
-  await throughL1({ answer: answerOf(), cwd, directory, scratch: base, reach: [], env: {}, sink, state, adapters: { 'stand-in': adapter } })
+  await throughL1({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, reach: [], env: {}, sink, state, adapters: { 'stand-in': adapter } })
     .then(() => assert.fail('L1 settled'), (thrown) => { failure = thrown; });
   assert.equal(failure.code, code, failure.stack);
   assert.ok(namesPath(failure.message, path), `the failure does not name ${path}: ${failure.message}`);
@@ -846,7 +853,7 @@ test('a refused workspace.made or workspace.failed while roleDispatch makes a sc
     if (event === 'workspace.failed') { rmdirSync(base); symlinkSync(directory, base); }
     const { adapter, asked } = scratchReading('/usr/bin/true');
     let failure;
-    await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink: refusing(sink, event), id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } })
+    await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink: refusing(sink, event), id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } })
       .then(() => assert.fail(`${event}: roleDispatch settled`), (thrown) => { failure = thrown; });
     assert.equal(failure.code, EVENT_REFUSED, `${event}: ${failure.stack}`);
     assert.ok(failure.message.includes(event), `${event}: ${failure.message}`);
@@ -1006,7 +1013,7 @@ test('given a worktree of the repository registered inside the dispatch\'s scrat
   assert.ok(worktreeList(repository).includes(tree), 'git no longer lists the worktree, so the test proves nothing');
   const { adapter, asked } = scratchReading('/usr/bin/true');
 
-  await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository, reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository, reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
 
   assert.deepEqual(asked, [{ scratch: path, there: true, holds: [] }]);
 });
@@ -1626,10 +1633,7 @@ test('roleDispatch hands its stop to the role\'s scratch make, to the adapter an
   const { directory, cwd, sink, state } = layout(t);
   const running = standIn('/usr/bin/true');
   const stopping = new AbortController();
-  // The scratch make's git runs under a manual clock, so its bounds arm no real timer.
-  const clock = manualClock();
-  clock.pause = (delay) => clock.advance(clock.now() + delay);
-  const host = { ...realHost, clock };
+  const host = untimedHost();
   const prepared = preparationStop({ id: 'd-role', card: 1412, stopping: stopping.signal, directory: state, sink, host });
   await roleDispatch({ host, answer: answerOf(), cwd, directory, scratch: scratchOf(directory), repository: repositoryOf(directory), reach: [], maker: true, env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': running.adapter }, stopping: prepared });
   assert.equal(running.requests[0]?.stopping, prepared, 'the adapter was handed the dispatch\'s stop');
