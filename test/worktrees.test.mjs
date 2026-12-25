@@ -1015,8 +1015,9 @@ function addAbove(pid) {
   }
 }
 
-for (const { what, make, tree } of [
+for (const { what, make, tree, topic = 'rigger-{number}' } of [
   { what: 'a card\'s workspace', make: 'makeWorkspace', tree: (made) => made.path },
+  { what: 'a card\'s workspace under a topic ps prints another way', make: 'makeWorkspace', topic: 'rigger-\u{1FAE9}-{number}', tree: (made) => made.path },
   { what: 'a judge\'s main', make: 'makeJudgeDirectory', tree: (made) => made.main },
 ]) {
   // Host reason: OS behaviour; a real git outlives the engine SIGKILL ends, and the real process table shows it.
@@ -1030,7 +1031,7 @@ for (const { what, make, tree } of [
     gitIn(source, 'commit', '-qm', 'many files');
     gitIn(source, 'push', '-q', origin, 'HEAD:refs/heads/main');
     const state = join(directory, 'state');
-    const given = { root: join(directory, 'worktrees'), topic: 'rigger-{number}', card: 42, repository, ...(make === 'makeJudgeDirectory' ? { role: 'reviewer', head: headOf(source) } : {}) };
+    const given = { root: join(directory, 'worktrees'), topic, card: 42, repository, ...(make === 'makeJudgeDirectory' ? { role: 'reviewer', head: headOf(source) } : {}) };
     const checkout = holdingCheckout(t, repository);
     t.after(() => checkout.release());
     const engine = spawn(process.execPath, ['--input-type=module', '-e', `

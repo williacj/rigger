@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import { closeSync, constants as files, existsSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { statSync } from 'node:fs';
+import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -792,26 +793,37 @@ export function holdingCheckout(t, repository) {
  * A real `git worktree add` held partway through its checkout, as one an engine's death orphaned can
  * be: git has registered the worktree, written `HEAD` and locked it with its own reason, and has
  * files still to write. It runs in `cwd`, on the repository at `repository`, given `args` after
- * `git worktree add`, and `options` between `git` and `worktree`. Settles on its pid once it is held.
- * The teardown ends it with SIGKILL and settles once every process of it has exited, which its
- * closed standard error shows.
+ * `git worktree add`, and `options` between `git` and `worktree`, by the git at `git`. Settles once it
+ * is held on its pid and `end`, which ends it with SIGKILL and settles once every process of it has
+ * exited, as its closed standard error shows. The teardown calls `end` too.
  */
-export async function heldWorktreeAdd(t, repository, args, { cwd = repository, options = [] } = {}) {
+export async function heldWorktreeAdd(t, repository, args, { cwd = repository, options = [], git = GIT } = {}) {
   const { gitEnvironment } = createRequire(import.meta.url)('../src/substrate/git-environment.mjs');
   const checkout = holdingCheckout(t, repository);
-  const child = spawn(GIT, [...options, 'worktree', 'add', '--quiet', ...args], { cwd, env: gitEnvironment(), stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawn(git, [...options, 'worktree', 'add', '--quiet', ...args], { cwd, env: gitEnvironment(), stdio: ['ignore', 'ignore', 'pipe'] });
   let said = '';
   child.stderr.on('data', (chunk) => { said += chunk; });
   const closed = once(child, 'close');
-  t.after(async () => {
+  const end = async () => {
     child.kill('SIGKILL');
     checkout.release();
     await closed;
-  });
+  };
+  t.after(end);
   await until(() => checkout.begun() || child.exitCode !== null, t);
   assert.equal(child.exitCode, null, `git worktree add ended before it was held: ${said}`);
   checkout.settled();
-  return { pid: child.pid };
+  return { pid: child.pid, end };
+}
+
+/**
+ * A symbolic link to git at a path in `directory` that holds a space. A process started through it
+ * keeps that path at the start of its command line.
+ */
+export function spacedGit(directory) {
+  mkdirSync(join(directory, 'My Tools'));
+  symlinkSync(GIT, join(directory, 'My Tools', 'git'));
+  return join(directory, 'My Tools', 'git');
 }
 
 /** Whether `args` ask `ps` for the owner and command line of every process, as L0 does before it removes a lock. */
@@ -823,16 +835,32 @@ function readingProcessTable(read) {
   return { ...realHost, execFile: (tool, args, ...rest) => (commandLinesAsked(args) ? read(realHost.execFile, tool, args, ...rest) : realHost.execFile(tool, args, ...rest)) };
 }
 
+/** `host`, with each read of one process's own command name made by `read`, given the host's own and its arguments. */
+function readingCommandNames(read, host) {
+  return { ...host, execFile: (tool, args, ...rest) => (args.at(-1) === 'comm=' ? read(host.execFile, tool, args, ...rest) : host.execFile(tool, args, ...rest)) };
+}
+
+/** The real host, whose `ps` is handed a column it does not know at each read of one process's own command name, so it fails in its own words. */
+export function unnamingProcessTable() {
+  const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
+  return readingCommandNames((run, tool, args, ...rest) => run(tool, ['-A', '-o', 'nonsense'], ...rest), realHost);
+}
+
 /**
  * The real host, whose read of every process's command line answers `lines`, beside this process's
- * own row, each as a row of this user's. A row's form is what `/bin/ps -A -ww -o
+ * own row, each as a row of this user's. A line is its text, or `{ line, name }`, where `name` is the
+ * process's own command name: `ps -o comm=` prints it whole with a newline, and for a process that has
+ * gone prints nothing and exits 1, as it does here for one with no `name`. A row's form is what `/bin/ps -A -ww -o
  * pid=,ruid=,command=` printed on macOS 27.2.1 on 2026-12-24: the pid and the real uid, each
  * right-aligned in blanks, then the command line, in which U+2028 and U+2029 print as themselves.
  */
-export const listingCommandLines = (lines) => readingProcessTable((run, tool, args, options, done) => {
+export const listingCommandLines = (lines) => readingCommandNames((run, tool, args, options, done) => {
+  const name = lines[Number(args[args.indexOf('-p') + 1]) - 900_000_001]?.name;
+  queueMicrotask(() => (name === undefined ? done(Object.assign(new Error('exited 1'), { code: 1 }), '', '') : done(null, `${name}\n`, '')));
+}, readingProcessTable((run, tool, args, options, done) => {
   const row = (pid, line) => `${String(pid).padStart(5)} ${String(process.getuid()).padStart(5)} ${line}\n`;
-  queueMicrotask(() => done(null, [row(process.pid, process.execPath), ...lines.map((line, index) => row(900_000_001 + index, line))].join(''), ''));
-});
+  queueMicrotask(() => done(null, [row(process.pid, process.execPath), ...lines.map((each, index) => row(900_000_001 + index, each.line ?? each))].join(''), ''));
+}));
 
 /** The last name of each directory `hidingOtherAdds` was handed in this test file's process. */
 const shown = [];
@@ -849,8 +877,10 @@ export function hidingOtherAdds(directory) {
   if (shown.push(basename(directory)) > 1) return;
   const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
   const real = { ...realHost };
-  // The add itself, and never a process whose arguments only speak of one, such as this one given a test's name.
-  const kept = (row) => !/^ *\d+ +\d+ (?:.*\/)?git(?: -.*)? worktree add /s.test(row) || shown.some((name) => row.includes(name));
+  // L0's own pattern for a process that is surely an add, so this hides no row L0 would not count: a
+  // process whose arguments only speak of an add, and one L0 would ask more about, are both shown.
+  const adds = (row) => createRequire(import.meta.url)('../src/substrate/worktrees.mjs').WORKTREE_ADD.test(row.replace(/^ *\d+ +\d+ /, ''));
+  const kept = (row) => !adds(row) || shown.some((name) => row.includes(name));
   mock.getter(realHost, 'execFile', () => (tool, args, options, done) => real.execFile(tool, args, options, !commandLinesAsked(args) ? done
     : (error, stdout, stderr) => done(error, stdout.split('\n').filter(kept).join('\n'), stderr)));
 }

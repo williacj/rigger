@@ -6,7 +6,7 @@ import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { gitEnvironment } from './git-environment.mjs';
-import { commandLines, EVENT_REFUSED, NOT_STARTED, runUntilStopped } from './process.mjs';
+import { commandLines, commandName, EVENT_REFUSED, NOT_STARTED, runUntilStopped } from './process.mjs';
 import { withoutUserinfo } from './userinfo.mjs';
 
 /**
@@ -61,27 +61,41 @@ const RACED = /cannot lock ref '(refs\/remotes\/[^']+)': is at \S+ but expected 
 export const ADDING = 'initializing';
 
 /**
- * The start of a command line that is git's own `git worktree add`, with git spelled by its name or
- * by a path, which may hold a space, and any options of git's own before `worktree`. `ps` joins
- * arguments by spaces, so where an option's value ends is not known, and another git command given
- * an option can match too. Such a match only leaves a lock in place.
+ * A command line that is surely git's own `git worktree add`: it begins with git, spelled by its name
+ * or by a path that holds no space, then any options of git's own, then `worktree add`. `ps` joins
+ * arguments by spaces, so where an option's value ends is not known, and another git command given an
+ * option can match too. Such a match only leaves a lock in place.
  */
-const WORKTREE_ADD = /^(?:.*\/)?git(?: -.*)? worktree add(?: |$)/s;
+export const WORKTREE_ADD = /^(?:[^ ]*\/)?git(?: -.*)? worktree add(?: |$)/is;
 
-/** A name `ps` prints as itself: one that holds no control, format or unassigned character (`commandLines`). */
-const PRINTED = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u;
+/** The same, where text holding a space comes before `/git`: git at such a path, or another program whose arguments speak of one. */
+const PERHAPS_WORKTREE_ADD = /^.*\/git(?: -.*)? worktree add(?: |$)/is;
 
-/** `text` in one normal form and case, since git composes the arguments it is given, and a volume may fold case. */
-const folded = (text) => text.normalize('NFC').toLowerCase();
+/** A name of printable ASCII alone, which is all `ps` is relied on to print as it is. */
+const PLAIN = /^[ -~]+$/;
 
 /**
- * Whether the process whose command line is `line` could be the `git worktree add` making the
- * worktree that each of `paths` names: it is one, and it holds the last name of one of them. The
- * whole path is not compared, because the add may name it through a symbolic link, or by where it
- * runs. Where `ps` may print a name otherwise, any `git worktree add` could be the one.
+ * The pid of a live process of the user's that could be the `git worktree add` making the worktree
+ * that each of `paths` names, or nothing. It is one that runs git's own `git worktree add` and holds
+ * the last name of one of them, in any case, since a volume may fold it. The whole path is not
+ * compared, because the add may name it through a symbolic link, or by where it runs. `ps` may print
+ * a name that is not `PLAIN` another way, so where either is not, any `git worktree add` could be the one.
+ *
+ * Where the command line does not settle whether the process is git, its own command name does, and
+ * one that cannot be read counts as git.
  */
-const couldBeAdding = (line, paths) => WORKTREE_ADD.test(line)
-  && paths.map((path) => basename(path)).some((name) => !PRINTED.test(name) || folded(line).includes(folded(name)));
+async function addAtWork(paths, host) {
+  const names = paths.map((path) => basename(path));
+  const named = (line) => names.some((name) => !PLAIN.test(name) || line.toLowerCase().includes(name.toLowerCase()));
+  for (const { pid, line } of await commandLines(host)) {
+    if (!named(line)) continue;
+    if (WORKTREE_ADD.test(line)) return pid;
+    if (!PERHAPS_WORKTREE_ADD.test(line)) continue;
+    const name = await commandName(pid, host).catch(() => '');
+    if (name === '' || /git[^/]*$/i.test(name)) return pid;
+  }
+  return undefined;
+}
 
 /** The remote whose default branch is the main line. */
 const ORIGIN = 'origin';
@@ -486,8 +500,8 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * it, went with the add that took it, so there is nothing to remove. A process table that
      * cannot be read rejects, and leaves the lock.
      *
-     * The read waits in the one git queue, so no `git worktree add` of this module's own is live
-     * while it runs, and one for another card is never taken for the add that left the lock.
+     * The reads wait in the one git queue, so no `git worktree add` of this module's own is live
+     * while they run, and one for another card is never taken for the add that left the lock.
      */
     async unlock(path) {
       const lockAt = async () => {
@@ -498,14 +512,13 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       };
       const held = await lockAt();
       if (held === undefined) return;
-      let lines;
+      let adding;
       try {
-        lines = await queued(() => commandLines(host));
+        adding = await queued(() => addAtWork([path, held.at], host));
       } catch (cause) {
         throw new Error(`${path} is locked by \`git worktree add\`, and L0 could not read whether one is still at work, so it leaves the lock in place: ${cause.message}`, { cause });
       }
-      const adding = lines.find(({ line }) => couldBeAdding(line, [path, held.at]));
-      if (adding !== undefined) throw new Error(`${path} is locked by \`git worktree add\`, and process ${adding.pid} is a live one that may be making it, so L0 leaves the lock in place`);
+      if (adding !== undefined) throw new Error(`${path} is locked by \`git worktree add\`, and process ${adding} is a live one that may be making it, so L0 leaves the lock in place`);
       if (await lockAt() === undefined) return;
       const result = await call(['worktree', 'unlock', held.at]);
       if (result.exit !== 0 && await lockAt() !== undefined) throw failed(git, result, timeout);

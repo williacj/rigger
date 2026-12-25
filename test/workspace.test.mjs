@@ -41,7 +41,7 @@ import { damagedRecord, namesPath, recordOf, secondEngineRecord, startRecorded, 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { admission } from '../src/scheduling/admission.mjs';
-import { afterProcessTable, alive, ended, heldWorktreeAdd, hidingOtherAdds, unreadableProcessTable, untimedGit } from './process-fixtures.mjs';
+import { afterProcessTable, alive, ended, heldWorktreeAdd, hidingOtherAdds, spacedGit, unnamingProcessTable, unreadableProcessTable, untimedGit } from './process-fixtures.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, a root for workspaces and a sink, in a
@@ -1141,61 +1141,79 @@ test('given a registration at card 44\'s workspace path on a branch other than r
   assert.equal(listedAt(here.repository, here.path), before);
 });
 
-/** A held `git worktree add` of card 44's workspace on rigger-44, given the directory as `through` spells it and `options`, and all it holds as it starts. */
-async function heldWorkspace(t, here, { through = join(here.root, 'rigger-44'), ...over } = {}) {
+/** A held `git worktree add` of card 44's workspace on `branch`, given the directory as `through` spells it and `options`, and all it holds as it starts. */
+async function heldWorkspace(t, here, { branch = 'rigger-44', through = join(here.root, branch), ...over } = {}) {
   mkdirSync(here.root, { recursive: true });
-  const add = await heldWorktreeAdd(t, here.repository, ['-b', 'rigger-44', through], over);
-  const path = join(here.root, 'rigger-44');
-  const state = () => ({ listed: worktreeList(here.repository), files: contents(path) });
-  assert.ok(listedAt(here.repository, path)?.includes(`\nlocked ${ADDING}`), worktreeList(here.repository));
+  const add = await heldWorktreeAdd(t, here.repository, ['-b', branch, through], over);
+  const path = join(here.root, branch);
+  const at = realpathSync(path);
+  const state = () => ({ listed: worktreeList(here.repository, true), files: contents(at) });
+  assert.ok(state().listed.split('\0\0').some((record) => record.startsWith(`worktree ${at}\0`) && record.includes(`\0locked ${ADDING}`)), state().listed);
   return { add, path, state };
 }
 
-// proves R-WORK-13
-test('given a live git worktree add of card 44\'s workspace path on rigger-44, started from the repository and locked with the reason git worktree add writes, an attempt at card 44 leaves the lock in place', async (t) => {
+/** The ways a live add of card 44's workspace on `branch` may be started, each as what `heldWorkspace` is given for it. */
+const STARTS = {
+  repository: () => ({}),
+  linked(here, branch) {
+    const alias = join(here.directory, 'alias');
+    symlinkSync(here.root, alias);
+    return { cwd: worktreeAt(here.repository, join(here.directory, 'linked'), 'linked'), through: join(alias, branch) };
+  },
+  option: () => ({ options: ['-c', 'core.quotePath=false'] }),
+  link(here, branch) {
+    mkdirSync(here.root, { recursive: true });
+    mkdirSync(join(here.directory, 'elsewhere'));
+    symlinkSync(join(here.directory, 'elsewhere'), join(here.root, branch));
+    return {};
+  },
+  spaced: (here) => ({ git: spacedGit(here.directory) }),
+};
+
+/** Asserts that an attempt at card 44, whose workspace a live add started as `STARTS[start]` is making, fails and changes nothing. */
+async function refusesLiveAdd(t, start, topic = 'rigger-{number}') {
   const here = untimedWorld(t);
-  const { add, path, state } = await heldWorkspace(t, here);
+  const branch = topic.replace('{number}', '44');
+  const { add, path, state } = await heldWorkspace(t, here, { branch, ...STARTS[start](here, branch) });
   const before = state();
-  const failure = await refusedNaming(here.make(44), path);
+  const failure = await refusedNaming(here.make(44, { topic }), path);
   assert.ok(failure.message.includes(`process ${add.pid} `), failure.message);
   assert.deepEqual(state(), before);
-});
+  return { here, add, path, branch };
+}
 
 // proves R-WORK-13
-test('given a live git worktree add of card 44\'s workspace, started from another linked worktree of the repository and naming the directory through a symbolic link, an attempt at card 44 fails and leaves the lock, the directory and its files as they were', async (t) => {
-  const here = untimedWorld(t);
-  const linked = worktreeAt(here.repository, join(here.directory, 'linked'), 'linked');
-  const alias = join(here.directory, 'alias');
-  symlinkSync(here.root, alias);
-  const { path, state } = await heldWorkspace(t, here, { cwd: linked, through: join(alias, 'rigger-44') });
-  const before = state();
-  await refusedNaming(here.make(44), path);
-  assert.deepEqual(state(), before);
-});
+test('given a live git worktree add of card 44\'s workspace path on rigger-44, started from the repository and locked with the reason git worktree add writes, an attempt at card 44 leaves the lock in place', async (t) => { await refusesLiveAdd(t, 'repository'); });
 
 // proves R-WORK-13
-test('given a live git worktree add of card 44\'s workspace whose command line has an option between git and worktree, an attempt at card 44 fails and leaves the lock', async (t) => {
-  const here = untimedWorld(t);
-  const { path, state } = await heldWorkspace(t, here, { options: ['-c', 'core.quotePath=false'] });
-  const before = state();
-  await refusedNaming(here.make(44), path);
-  assert.deepEqual(state(), before);
-});
+test('given a live git worktree add of card 44\'s workspace, started from another linked worktree of the repository and naming the directory through a symbolic link, an attempt at card 44 fails and leaves the lock, the directory and its files as they were', async (t) => { await refusesLiveAdd(t, 'linked'); });
 
 // proves R-WORK-13
-test('given a live git worktree add of card 44\'s workspace path, where that path is a symbolic link to a directory of another name, an attempt at card 44 fails and leaves the lock and the files as they were', async (t) => {
-  const here = untimedWorld(t);
-  mkdirSync(here.root, { recursive: true });
-  const target = join(here.directory, 'elsewhere');
-  mkdirSync(target);
-  symlinkSync(target, join(here.root, 'rigger-44'));
-  await heldWorktreeAdd(t, here.repository, ['-b', 'rigger-44', join(here.root, 'rigger-44')]);
-  const state = () => ({ listed: worktreeList(here.repository), files: contents(target) });
-  const before = state();
-  assert.ok(before.listed.includes(`worktree ${target}\n`) && before.listed.includes(`\nlocked ${ADDING}`), before.listed);
-  await refusedNaming(here.make(44), join(here.root, 'rigger-44'));
-  assert.deepEqual(state(), before);
+test('given a live git worktree add of card 44\'s workspace whose command line has an option between git and worktree, an attempt at card 44 fails and leaves the lock', async (t) => { await refusesLiveAdd(t, 'option'); });
+
+// proves R-WORK-13
+test('given a live git worktree add of card 44\'s workspace path, where that path is a symbolic link to a directory of another name, an attempt at card 44 fails and leaves the lock and the files as they were', async (t) => { await refusesLiveAdd(t, 'link'); });
+
+// proves R-WORK-13
+test('given a live git worktree add of card 44\'s workspace by a git whose path holds a space, an attempt at card 44 fails and leaves the lock, whether or not the process\'s own command name can be read', async (t) => {
+  const { here, path, add } = await refusesLiveAdd(t, 'spaced');
+  const failure = await refusedNaming(here.make(44, { host: unnamingProcessTable() }), path);
+  assert.ok(failure.message.includes(`process ${add.pid} `), failure.message);
 });
+
+/** A topic holding U+1FAE9, which git takes in a branch name and `/bin/ps` on macOS 27.2.1 prints as `^AM-zM-i`. */
+const REWRITTEN = 'rigger-\u{1FAE9}-{number}';
+
+for (const start of ['repository', 'linked', 'option', 'link']) {
+  test(`given a topic ps prints another way, and a live git worktree add of card 44's workspace, started as in the case ${start}, an attempt at card 44 fails and leaves the lock and the files as they were, and once the add has ended an attempt makes a fresh workspace`, async (t) => {
+    const { here, add, path, branch } = await refusesLiveAdd(t, start, REWRITTEN);
+    await add.end();
+    const made = await here.make(44, { topic: REWRITTEN });
+    assert.equal(branchOf(made.path), branch);
+    assert.equal(realpathSync(made.path), realpathSync(path));
+    assert.equal(gitIn(made.path, 'status', '--porcelain'), '');
+  });
+}
 
 /** Card 44's workspace as a `git worktree add` cut short leaves it, its directory there, locked with `reason` and holding a file. */
 function lockedWorkspace(here, reason = ADDING) {
@@ -1224,11 +1242,11 @@ test('given card 44\'s own workspace locked with the reason git worktree add wri
 test('given card 44\'s own workspace locked with the reason git worktree add writes, and a shell working in it whose command line names a git worktree add of it, an attempt at card 44 makes a fresh workspace there', async (t) => {
   const here = untimedWorld(t);
   const path = lockedWorkspace(here);
-  const shell = spawn('/bin/sh', ['-c', `read line; : git worktree add ${path}`], { cwd: path, stdio: ['pipe', 'ignore', 'ignore'] });
-  t.after(() => ended(shell));
-  await once(shell, 'spawn');
+  const shells = ['git', '/usr/bin/git', '/Applications/My Tools/git -c core.quotePath=false'].map((git) => spawn('/bin/sh', ['-c', `read line; : ${git} worktree add ${path}`], { cwd: path, stdio: ['pipe', 'ignore', 'ignore'] }));
+  t.after(() => Promise.all(shells.map((shell) => ended(shell))));
+  await Promise.all(shells.map((shell) => once(shell, 'spawn')));
   assertFresh(here.repository, await here.make(44), path);
-  assert.equal(alive(shell.pid), true, 'the shell ended before the attempt did, so the test proves nothing');
+  assert.ok(shells.every((shell) => alive(shell.pid)), 'a shell ended before the attempt did, so the test proves nothing');
 });
 
 for (const gone of [false, true]) {
@@ -2135,11 +2153,12 @@ test('a gone judge worktree locked by an interrupted add is unlocked and pruned'
 /** Card 42's directories a merged card's removal unlocks, each where it lies, and what `git worktree add` is given to make it. */
 const REMOVED = [
   { what: 'workspace', at: 'rigger-42', args: ['-b', 'rigger-42'] },
+  { what: 'workspace under a topic ps prints another way', at: REWRITTEN.replace('{number}', '42'), args: ['-b', REWRITTEN.replace('{number}', '42')], topic: REWRITTEN, liveOnly: true },
   { what: 'judge\'s main', at: 'judges/rigger-42/reviewer/main', args: ['--detach'] },
   { what: 'escalation role\'s main', at: 'escalations/rigger-42/pm/main', args: ['--detach'] },
 ];
 
-for (const { what, at, args } of REMOVED) {
+for (const { what, at, args, topic = 'rigger-{number}', liveOnly = false } of REMOVED) {
   test(`given a live git worktree add of a merged card's ${what}, started from the repository, the removal of its directories fails, naming it, and leaves the lock, the directory and its files as they were`, async (t) => {
     const here = untimedWorld(t);
     const path = join(here.root, at);
@@ -2149,13 +2168,13 @@ for (const { what, at, args } of REMOVED) {
     const before = state();
     assert.ok(before.listed.includes(`\nlocked ${ADDING}`), before.listed);
 
-    await assert.rejects(workspaceRemoval.removeCardDirectories({ root: here.root, topic: 'rigger-{number}', card: 42, repository: here.repository, sink: here.sink, record: here.events }), /could not remove all directories/);
+    await assert.rejects(workspaceRemoval.removeCardDirectories({ root: here.root, topic, card: 42, repository: here.repository, sink: here.sink, record: here.events }), /could not remove all directories/);
 
     assert.deepEqual(state(), before);
     assert.ok(here.events().some(({ event, path: left, reason }) => event === 'workspace.left' && path.startsWith(left) && reason.includes('is a live one')));
   });
 
-  for (const gone of [false, true]) {
+  for (const gone of liveOnly ? [] : [false, true]) {
     test(`given a merged card's ${what}, its directory ${gone ? 'gone' : 'there'}, locked with the reason git worktree add writes, and a read of the processes that fails, the removal of its directories fails and leaves the lock`, async (t) => {
       const here = untimedWorld(t);
       const path = join(here.root, at);

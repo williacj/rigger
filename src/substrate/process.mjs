@@ -2538,3 +2538,13 @@ export async function commandLines(host = realHost) {
   if (!rows.some(({ pid }) => pid === host.pid())) throw new Error('the read of the process table left out this process, so it may have left out others');
   return rows.filter(({ uid }) => uid === host.uid());
 }
+
+/**
+ * What `ps` gives as the command name of the process `pid` alone, or nothing where it lists none: on
+ * macOS argv[0] whole, since it is the last column, which tells where the program's own name ends in a
+ * command line. Measured with `/bin/ps` on macOS 27.2.1 on 2026-12-25: git at a path holding a space
+ * prints that path, and `/bin/sh` prints `/bin/sh`, whatever its arguments say.
+ */
+export async function commandName(pid, host = realHost) {
+  return (await run(host.ps, ['-ww', '-p', String(pid), '-o', 'comm='], READ_TIMEOUT, READ_TIMEOUT, host)).trimEnd();
+}
