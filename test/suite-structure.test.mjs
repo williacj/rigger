@@ -1,5 +1,6 @@
 // ABOUTME: Tests process-free suite source and report contracts in the deterministic tier.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

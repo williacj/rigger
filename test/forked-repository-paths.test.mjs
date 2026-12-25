@@ -1,5 +1,6 @@
 // ABOUTME: Checks repository implementation paths in every asset init plans for a consumer.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { basename, relative, resolve } from 'node:path';

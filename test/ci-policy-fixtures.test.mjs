@@ -1,6 +1,7 @@
 // ABOUTME: Tests the workflow reader the CI policy tests share, for the YAML it reads beyond plain
 // mappings and sequences: an anchored sequence item and its aliases.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

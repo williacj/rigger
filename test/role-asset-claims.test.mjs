@@ -1,5 +1,6 @@
 // ABOUTME: Claims the role instructions carried by the assets init plans for a consumer.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { plan } from '../src/cli/init.mjs';

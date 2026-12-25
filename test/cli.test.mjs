@@ -1,6 +1,7 @@
 // ABOUTME: Tests the CLI surface against the README's "Install and usage" block, which is the
 // CLI spec: which verbs `--help` lists, in what order, and that every one of them has landed.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

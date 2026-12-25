@@ -1,6 +1,7 @@
 // ABOUTME: Tests the placement #1001 holds `rigger resume`'s unreadable-admission words to: L3 imports
 // nothing from the CLI, and `src/cli/resume.mjs` defines no escaping, leaving it to `doctor.mjs`.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
