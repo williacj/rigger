@@ -43,6 +43,10 @@ has your config give each column a display name, so this guide calls each by its
 4. **`owner`.** Where the card's kind of work names you as a judge, the card waits here for you, and
    you are asked only once every agent judge is satisfied ([`R-LOOP-11`](spec/requirements/R-LOOP-11.md)). You
    post your verdict with [`rigger verdict`](../README.md#install-and-usage).
+   Where the card's kind does not name you as a judge, you are asked for no verdict. A
+   `rigger verdict` with `needs-revision` or `critical` still stops the card's merge
+   ([`R-LOOP-51`](spec/requirements/R-LOOP-51.md), [`R-GATE-134`](spec/requirements/R-GATE-4.md)). A new commit
+   or a changed acceptance ends that stop, so say it again if you still object.
 5. **`done`.** Work reaches the main line only through the gate
    ([`R-GATE-1`](spec/requirements/R-GATE-1.md)). The gate admits it only when every configured judge has
    returned a sound verdict, in the terms of the "Verdict vocabulary" row of [`ARCHITECTURE.md`,

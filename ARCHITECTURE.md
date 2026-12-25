@@ -42,7 +42,7 @@ occurrences fire, firing one the Schedule did not deliver ("Clock triggers on Te
 | **L4 Quality** | What the work is and what good means: kinds of work, their maker and judge sets, and the providers those run on, roles, review procedure, provisioning steps, recorded decisions, which improvement roles run and which signals count | How Rigger runs, beyond the engine settings the extension points name | Nothing. L2 records what a role produced: findings by code and judge, rounds per kind of work, rework, later defect escape. L3 records each dispatch's role and tier, from which L5 derives the tier corrections tier accuracy counts ("Telemetry") | The owner, in the consumer's repository | The consumer's repository; Rigger ships templates under `templates/` |
 | **L5 Observation** | How every layer's events are recorded and which signals derive from them. Whether and when the stream is pushed to the data ref | Anything that acts on them. L5 records and derives, never decides | The report. Each push's outcome | Engineer cards | `src/observation/` |
 | **L6 Improvement** | What to propose, and to whom, from L5's signals. The object-level loop reorders L3's queue and re-tiers within L4. The meta-level loop proposes changes to any layer. | It changes no code, in any layer, ever | Proposals with target layer, and their outcome | Spec rows | `src/improvement/` |
-| **L7 Owner** | Recorded decisions, config, the last verdict when named as a judge, or where the consumer's own check asks for it, answers to escalations | | | | A person |
+| **L7 Owner** | Recorded decisions, config, the last verdict when named as a judge, or where the consumer's own check asks for it, a verdict that stops a merge whatever the card's kind (`R-GATE-134`), answers to escalations | | | | A person |
 
 ## Boundary rules
 
@@ -2059,6 +2059,23 @@ kind's judges and the provider each agent judge must run on, the pull request's 
 digest and the required checks' states. It answers admit, or a refusal naming each missing, stale or
 unsound piece. The rule tells the owner by the role `owner`. It refuses an agent judge handed no
 provider, and a card whose labels select two providers for one of its roles.
+
+Where a card's kind names no owner judge, the rule still reads the owner's governing marker
+(`R-GATE-134`). With none, it rules on the kind's judges alone. With one, it refuses unless that
+marker is sound, as it would for a kind that names the owner. A marker it cannot read, an edited
+one included, therefore refuses. This makes the owner no judge of the card: the rule asks for no
+owner's marker, and a sound one stands in for no judge.
+
+In Review, L2 reads the same marker for such a kind, and answers it so (`R-LOOP-51`):
+
+- A critical one escalates the card before any judge is dispatched, unless an owner's answer to an
+  escalation follows it, as `R-ESCALATE-34` has it.
+- One needing revision never goes ahead of an agent judge still owed a marker, nor of a return of
+  the acceptance. The maker then continues the card, given it beside each agent ruling it must
+  answer. It spends no round of its own, so with every agent judge sound it continues the card
+  whatever rounds are spent.
+- Any other is answered once every agent judge is sound, as in the owner's column. The card stays in
+  Review.
 
 The rule holds no opinion. It reads no text outside the marker's schema, and it never decides which
 judges a card needs or which checks count. L4 names the judges and their providers. The forge's rules name the checks.
