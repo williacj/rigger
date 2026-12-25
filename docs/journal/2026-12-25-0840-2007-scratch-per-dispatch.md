@@ -16,11 +16,16 @@ dispatch against every reason to keep its directory, the changed tests, the muta
 - **Rule 2 of the layer boundaries reads names.** L3 keeps the latest answer of the label read, and
   a variable called `labels` for it broke the rule. L3 holds only what L2 answered.
 
+- **A recursive removal empties a mounted volume.** With a disk image mounted in the scratch directory,
+  or at its path, the removal deleted the volume's files and failed only at the mount point. The
+  architect's probe found it. L1 now compares devices before it removes anything.
+
 ## The order of the work
 
 The tests of the path and the event of the make failed before the code that passes them. **The tests
 of the removal itself were written after its first draft**, so none of them was seen red first. The
 mutations below stand in for that red: each takes one guard or one step away, and a named test fails.
+The test of a mounted volume did fail first: "inside: the file on the volume is gone".
 
 ## The rows, and the test of each
 
@@ -38,6 +43,7 @@ mutations below stand in for that red: each takes one guard or one step away, an
 | a worktree of another repository | SD, "a checkout whose git directory lies outside" |
 | a symbolic link, a verdict, what Rigger made, anything else | SD, "a removal takes each leftover" |
 | a removal that fails | SD, "where a removal fails partway" and "a check the file system or git gives no answer to" |
+| a mounted volume | JL, "a volume mounted inside a dispatch's scratch directory, or at its path", on macOS |
 | an event Rigger cannot record | SD and SE, "an event of the removal the sink refuses"; `test/once.test.mjs`, "once prints what a dispatch left" |
 | an obliged process | SE, "a process the session leaves running in its group" |
 | a sign | SD, "L1 retains a dispatch's scratch directory while its record" and "a process a failed write left out" |
@@ -98,17 +104,17 @@ way are `test/workspace.test.mjs`, whose directories stand for ones from before 
 - **A registration a person locked, whose directory was already gone, stays registered.**
 - **L1 reads the directory's identity again just before it removes it.** A process that swaps the
   directory in the instant between is not caught.
-- **#2012 changes what L0 unlocks.** Once it lands, L0 refuses a lock that is no interrupted add's. The
-  removal unlocks a worktree a session made and locked in its own directory, and "a locked worktree of
-  the repository" in SD goes red until the two are settled.
+- **The item on a locked worktree waits for #2012.** That card makes L0 refuse a lock that is no
+  interrupted add's, and checks for a live `git worktree add`. The change here to `unlock` builds on
+  it, so it follows once #2012 is on `main`.
 - **No live check ran, so no real Codex or Claude session has used the shorter path.** The 22-byte
   test measures the path the adapter hands it.
 
 ## Mutations
 
 Each is one `npm run mutation:receipt` at `dd644aec`, except K3, K21 and
-K22, at `62dfd95f`. Each anchor occurred once, the replacement was read back, the mutant ran
-as many tests as the unmutated file, and the restored source was clean and green. All 29 were killed by the assertion the row describes. "W" is `src/execution/workspace.mjs`,
+K22, at `62dfd95f`, and K30 and K31, at `81f78764`. Each anchor occurred once, the replacement was read back, the mutant ran
+as many tests as the unmutated file, and the restored source was clean and green. All 31 were killed by the assertion the row describes. "W" is `src/execution/workspace.mjs`,
 "A" `src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`, "G" `src/execution/groups.mjs`
 and "O" `src/cli/once.mjs`.
 
@@ -143,6 +149,8 @@ and "O" `src/cli/once.mjs`.
 | K27 | A: the removal does not wait for the dispatch to settle | SE, "a process the session leaves running": what was seen differs |
 | K28 | W: a repository inside is not taken | SE, "a git repository a process outside the dispatch puts in": true !== false |
 | K29 | W: every dispatch has the same digits | SE, "given a judge's session that made a git repository": the two paths are equal |
+| K30 | W: devices are not compared | JL, "a volume mounted inside": "inside: the file on the volume is gone" |
+| K31 | W: the directory's own device is the one compared with | the same test: "at the path: the file on the volume is gone" |
 
 At `dd644aec`, K22 failed its test by a `TypeError` and not by an assertion, because the test read the
 row of a leftover that was not answered. The test asserts it since `62dfd95f`, and the three ran again.
@@ -176,6 +184,7 @@ others at `5e273e59`.
 | the mode of the directory L1 makes, 0700 in place of the umask's | SD 19, SE 10, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
 | how the failure of a make words the role and the card | SD 19, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
 | how the reason for the escalation label is worded | SD 19 |
+| how the reason for a mounted volume is worded | JL, "a volume mounted inside", at `81f78764` |
 | how an unanswered issue is worded | SE, "L2 reads a card's labels anew" |
 
 ### `proof:diff`
@@ -207,6 +216,11 @@ its claim. At the head all of them pass.
 - **An earlier host run**, at `dd644aec`, failed 5 tests in `printable-closer-verbs`,
   `provider-codex-host` and `worktrees`, which expected the old path or L1's old exports. `9e01d209`
   corrected them.
+- **Ten more host files at `5e273e59`**, all green: `call-events`, `check-host-declarations-host`,
+  `config-pin-readers`, `event-sink`, `guard-probe-kill`, `listing-stand-in`, `never-stop`,
+  `path-spelling`, `process-fixtures` and `record-commit`. `maker-dispatch` and `restart-kill` are green
+  on the second Mac at `7d27aa20`.
+- **`test/judge-leftovers.test.mjs`** with the change for a mounted volume: 61 tests, none failed.
 - **Not run**: the live files, which start real agent sessions.
 - **Static checks**: `npm run matrix:check`, the package budget, spec-style, references, paths, ids and
   headers report nothing. The change to `ARCHITECTURE.md` is the card's text word for word.
