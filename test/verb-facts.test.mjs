@@ -12,7 +12,6 @@ import { withFirstOnPath } from './process-fixtures.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { gitIn } from './git-repository.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { v220Trace } from './v220-trace.mjs';
 
 import template from '../templates/rigger.config.mjs';
@@ -200,8 +199,6 @@ test('plan lists every converted forge cell as an ambiguous escalation and keeps
   assert.deepEqual(result.model.writes(), []);
 });
 
-const { 60_000: SETTLES_WITHIN } = BOUNDS;
-
 // A closed admission must hide the forge card once its refusal becomes a pull action.
 // proves R-ESCALATE-12
 test('plan under a closed admission hides a converted forge escalation and retains ordinary refusals', async () => {
@@ -211,14 +208,15 @@ test('plan under a closed admission hides a converted forge escalation and retai
 
   assert.equal(result.code, 0, result.text);
   assert.match(result.text, /admission is closed by owner: owner pause/);
-  assert.doesNotMatch(result.text, /#701\b/);
+  // The card is named only as waiting on the owner while admission is closed (`R-SCHED-149`), never as a pull, an escalation or a refusal.
+  assert.deepEqual(result.text.split('\n').filter((line) => /#701\b/.test(line)), ['  next    #701  the owner: admission is closed'], result.text);
   assert.match(refusalOf(result.text, 709), /missing acceptance/);
   assert.deepEqual(result.model.writes(), []);
 });
 
 // The counterexample retries an escalation write or hides which owner write the forge refused.
 // proves R-ESCALATE-12
-test('run names every refused escalation write at an attempt or the judges and pulls the card once', SETTLES_WITHIN, async (t) => {
+test('run names every refused escalation write at an attempt or the judges and pulls the card once', async (t) => {
   v220Trace.start(t);
   for (const stage of ['attempt', 'judges']) for (const refuse of [undefined, 'comment', 'move', 'label']) {
     await t.test(`${stage} / ${refuse ?? 'success'}`, async () => {

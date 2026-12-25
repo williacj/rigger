@@ -8,12 +8,31 @@ import { judgeAnswer } from '../src/workflow/judges.mjs';
 import { EventEmitter } from 'node:events';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
+import { getSystemErrorMap, inspect } from 'node:util';
 
-/** Node's no-pid spawn contract, also exercised by test/dispatch.test.mjs's controlled child. */
-export function failedSpawn(command, code) {
-  const child = new EventEmitter();
-  queueMicrotask(() => child.emit('error', Object.assign(new Error(`spawn ${command} ${code}`), { code })));
-  return child;
+/**
+ * The errnos `ChildProcess.prototype.spawn`, in Node v26.15.1's `lib/internal/child_process.js`,
+ * emits as an `error` event. It throws every other one.
+ */
+const EMITTED = ['EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'ENOENT'];
+
+/**
+ * How Node's failed spawn of `command` reports `code`, from the same source: the error, and
+ * whether `spawn` throws it. An emitted error is the one the `onexit` handler builds, and a thrown
+ * one a bare `ErrnoException(err, 'spawn')`. A null byte is refused before either, by
+ * `validateArgumentNullCheck` in `lib/child_process.js`.
+ */
+function failedSpawn(command, args, code) {
+  if (code === 'ERR_INVALID_ARG_VALUE') {
+    const message = `The argument 'file' must be a string without null bytes. Received ${inspect(`${command}\0`)}`;
+    return { thrown: true, error: Object.assign(new TypeError(message), { code }) };
+  }
+  const [errno] = [...getSystemErrorMap()].find(([, [name]]) => name === code) ?? [];
+  assert.notEqual(errno, undefined, `${code} is no errno of this host, so no failed spawn carries it`);
+  const thrown = !EMITTED.includes(code);
+  const syscall = thrown ? 'spawn' : `spawn ${command}`;
+  const identity = thrown ? {} : { path: command, spawnargs: [...args] };
+  return { thrown, error: Object.assign(new Error(`${syscall} ${code}`), { errno, code, syscall, ...identity }) };
 }
 
 const fulfilled = (value) => ({ status: 'fulfilled', value });
@@ -64,15 +83,18 @@ export function changedCountedIdentity(identity) {
   return { [key]: `${value}-another` };
 }
 
-/** Runs before the selected spawn, raising a supplied errno or letting the host decide its result. */
-export function refuseSpawn(t, { command, code, before = () => {}, synchronous = false }) {
+/** Runs before the selected spawn, then fails it with `code` as Node would, or lets the host decide. */
+export function refuseSpawn(t, { command, code, before = () => {} }) {
   const spawn = childProcess.spawn;
   t.mock.method(childProcess, 'spawn', (name, args, options) => {
     const selected = command === undefined || name === command;
     if (selected) before();
     if (!selected || code === undefined) return spawn(name, args, { ...options, env: options?.env });
-    if (synchronous) throw Object.assign(new Error(`spawn ${name} ${code}`), { code });
-    return failedSpawn(name, code);
+    const { thrown, error } = failedSpawn(name, args, code);
+    if (thrown) throw error;
+    const child = new EventEmitter();
+    queueMicrotask(() => child.emit('error', error));
+    return child;
   });
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });

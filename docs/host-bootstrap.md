@@ -292,6 +292,17 @@ ps -axo pid=,command= | grep -E '([c]odex-(maker|judge|resume|retry)[.]sh|[s]uit
 
 No matching script may be running when you pull. From `~/GitHub/rigger`, run `git pull --ff-only` only after that check shows no matches. A process the session did not start belongs to the owner; do not stop it to make a pull possible.
 
+## Give a host two suite slots
+
+`tools/coordinator/suite-slot.sh` runs one command at a time unless the file `slots` in the suite slot directory holds `2`. Its header gives the values and the load limits. Set a host to two slots with:
+
+~~~sh
+dir="${RIGGER_WORKTREE_ROOT:-$HOME/GitHub/rigger-worktrees}/suite-slot"
+mkdir -p "$dir" && echo 2 > "$dir/slots.tmp" && mv -f "$dir/slots.tmp" "$dir/slots"
+~~~
+
+The rename puts a finished file in place, so no call reads it half-written. To return to one slot, run the same command with `echo 1`. Calls already running or waiting keep the count they started with.
+
 ## The pre-push content check
 
 `.githooks/pre-push` runs `.githooks/refuse-private-content.mjs`, which refuses a push that would publish content of four shapes or an entry of the private list. Its header names what it reads.

@@ -223,6 +223,8 @@ const UNCOVERED = { coverage: 'insufficient', coverageReason: 'it names no verb'
 /** An acceptance longer than the prompt a judge on Codex may be handed, 1,048,576 bytes. */
 const LONG = `## Acceptance\n\n- ${'x'.repeat(1_048_577)}\n`;
 const RETURNED = [`Rigger returns card #12's acceptance to its author: the judge reviewer ruled its coverage insufficient at head ${HEAD}, acceptance digest ${DIGEST}.`, '', 'reviewer\'s reason: it names no verb', '', 'The acceptance returns to its author, who revises it. No judge rewrites it.', ''].join('\n');
+/** The return said on card 12's issue, written out by hand. */
+const ISSUE_RETURNED = [`Rigger returns this card's acceptance to its author: on pull request #21, the judge reviewer ruled its coverage insufficient at head ${HEAD}, acceptance digest ${DIGEST}.`, '', 'reviewer\'s reason: it names no verb', '', 'The acceptance returns to its author, who revises it. No judge rewrites it.', ''].join('\n');
 const returned = () => { const held = ruled([UNCOVERED]); held.pullRequests[0].comments.push({ body: RETURNED, createdAt: '2026-10-01T12:00:00Z' }); return held; };
 const review = (repository, kinds = REVIEWED) => ({ stage: 'review', kinds, repository });
 
@@ -274,7 +276,7 @@ const ANSWERED = [
   ['diff-refused', 'ignore', 'readDiff on board 6 failed: reading pull request #21\'s diff in williacj/rigger, gh: the diff is too large (HTTP 406)', review(pushed(HEAD, { declined: 'the diff is too large' }))],
   ['critical', 'escalate', 'reviewer (critical): keep the files; unmet item 1: The verb prints its help.', review(ruled([{ verdict: 'critical', items: ['unmet'], toSound: 'keep the files' }])), { category: 'critical', pull: 21, head: HEAD }],
   ['coverage-insufficient', 'return', RETURNED, review(ruled([UNCOVERED])), { pull: 21 }],
-  ['coverage-returned', 'ignore', `pull request #21 already holds the comment returning the acceptance for reviewer's marker at head ${HEAD}, acceptance digest ${DIGEST}`, review(returned())],
+  ['coverage-returned', 'ignore', `pull request #21 already holds the comment returning the acceptance for reviewer's marker at head ${HEAD}, acceptance digest ${DIGEST}`, { ...review(returned()), issueComments: [{ body: ISSUE_RETURNED, createdAt: '2026-10-01T12:00:00Z' }] }],
   ['needs-revision', 'continue', 'reviewer (needs revision): print it; unmet item 1: The verb prints its help.', continuing(), { pull: 21, head: HEAD, ...attempting() }],
   ['rounds-spent', 'escalate', '1 of 1 rounds spent.\nreviewer (needs revision): print it; unmet item 1: The verb prints its help.', { ...continuing(), kinds: { change: { ...REVIEWED.change, rounds: 1 } } }, { category: 'ambiguous', pull: 21, head: HEAD }],
   ['agents-sound', 'move', [HEAD, 'reviewer'], review(ruled(SOUND)), { to: 'owner' }],

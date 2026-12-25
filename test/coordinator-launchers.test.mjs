@@ -1587,6 +1587,51 @@ test('mini.sh pick rejects malformed or extra status lines and reports every unu
   }
 });
 
+/** Makes a host answer `line`, in the form the header of suite-slot.sh gives for --status. */
+const answers = (host, line) => writeFileSync(slotScript(host), `#!/bin/sh\necho '${line}'\n`);
+
+// Host reason: wiring; the slot's stdout over ssh depends on no decision Rigger makes.
+test('mini.sh pick takes the host with the fewest jobs to finish before a new one starts, then the fewest jobs, then the lowest load', () => {
+  const w = world('coord-mini-slots-');
+  const winner = secondHost(w, { destination: FIRST });
+  const loser = secondHost(w, { destination: SECOND });
+  const picks = () => [[FIRST, SECOND], [SECOND, FIRST]].forEach(listed => pick(w, winner, listed, FIRST));
+  // The first row again, answered by suite-slot.sh itself.
+  occupy(winner, true, 0);
+  occupy(loser, true, 0);
+  writeFileSync(join(slotDir(winner), 'slots'), '2\n');
+  picks();
+  for (const [picked, over] of [
+    ['holder=1 waiters=0 load=1 slots=2', 'holder=1 waiters=0 load=1'],
+    ['holder=0 waiters=0 load=1', 'holder=1 waiters=0 load=1 slots=2'],
+    ['holder=1 waiters=0 load=1', 'holder=2 waiters=1 load=1 slots=2'],
+    ['holder=2 waiters=0 load=1 slots=2', 'holder=1 waiters=1 load=1'],
+    ['holder=0 waiters=0 load=1', 'holder=0 waiters=0 load=2 slots=2'],
+  ]) {
+    answers(winner, picked);
+    answers(loser, over);
+    picks();
+  }
+});
+
+// Host reason: wiring; the slot's stdout over ssh depends on no decision Rigger makes.
+test('mini.sh pick skips as malformed a status line with another slot count, or two holders and no count', () => {
+  const w = world('coord-mini-slots-parse-');
+  const first = secondHost(w, { destination: FIRST });
+  secondHost(w, { destination: SECOND, loadCommand: 'echo 9' });
+  const reason = line => {
+    answers(first, line);
+    return pick(w, first, [FIRST, SECOND], SECOND, [FIRST]).messages[0];
+  };
+  const malformed = reason('not a status line');
+  for (const line of [
+    'holder=0 waiters=0 load=1 slots=1',
+    'holder=0 waiters=0 load=1 slots=3',
+    'holder=0 waiters=0 load=1 slots=2 x',
+    'holder=2 waiters=0 load=1',
+  ]) assert.equal(reason(line), malformed, line);
+});
+
 // Host reason: wiring; mini.sh's refusals before ssh depend on no decision Rigger makes.
 test('mini.sh pick refuses arguments, --host and invalid host lists before ssh', () => {
   const { host, mini } = miniSetup('coord-mini-pick-refuse-');

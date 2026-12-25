@@ -8,7 +8,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { chmodSync, closeSync, openSync, readSync, unlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { countWords } from '../scripts/instruction-budget.mjs';
@@ -31,8 +31,12 @@ function fixture() {
   const base = gitIn(root, 'rev-parse', 'HEAD').trim();
   gitIn(root, 'update-ref', 'refs/remotes/origin/main', base);
   // An identical-byte rewrite must move this fixed mtime, without a sleep or clock-resolution bet.
-  utimesSync(join(root, 'allowed/existing.mjs'), 0, 0);
-  assert.equal(statSync(join(root, 'allowed/existing.mjs'), { bigint: true }).mtimeNs, 0n);
+  // An hour back is far enough for that, and well inside the three days after which macOS's
+  // dirhelper sweeps /var/folders/, the default TMPDIR, and could take a file pinned older mid-test
+  // (card #1845).
+  const pinned = Math.floor(Date.now() / 1000) - 3600;
+  utimesSync(join(root, 'allowed/existing.mjs'), pinned, pinned);
+  assert.equal(statSync(join(root, 'allowed/existing.mjs'), { bigint: true }).mtimeNs, BigInt(pinned) * 1_000_000_000n);
   const bodyFile = join(directory, 'card.md');
   writeFileSync(bodyFile, '- **Lands in:**\n  - `allowed/`\n');
   return { root, directory, base, bodyFile };
@@ -875,7 +879,7 @@ function measuredCommittedPatch(f, path, minimumBytes = 2_516_423) {
 
 function patchSpoolPath(path) {
   return typeof path === 'string' && path.endsWith('evidence.blob')
-    && dirname(path).includes('rigger-preflight-');
+    && basename(dirname(path)).startsWith('rigger-preflight-');
 }
 
 function runWithPatchResources(f, options) {

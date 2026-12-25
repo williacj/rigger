@@ -200,7 +200,7 @@ evidence that would bring it back.
   and labels.
 - [`gh`](https://cli.github.com/) version 2.97.0 or later, authenticated with access to that
   repository and board.
-- `curl`, which `rigger setup-gate` uses to ask GitHub to create the gate App.
+- `curl`, which `rigger setup-gate` uses to ask GitHub to create the gate App, and to check that it is installed.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
 - A Temporal Service for Rigger to connect to: one on your Mac, Temporal Cloud, or one you host.
@@ -232,7 +232,7 @@ the ordinary test suite; engine installation and supported engine hosts are sepa
 npx @williacj/rigger init          # write the core by default: a starter config with one example kind of work, its maker and judge, the agent settings, the hooks and the gate workflow; `init --starter engineering` adds the engineering roles and skills, with a config declaring them in place of the example
 npx @williacj/rigger doctor        # check Node, gh version, gh auth, agent CLI auth, config, Temporal Service, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
 npx @williacj/rigger setup-board   # create the board columns, fields, and labels
-npx @williacj/rigger setup-gate [<app-id> <key-file>]  # create the gate App once you confirm it in the browser, or take the one you name; write the gate's environment, variable, secret and ruleset, and a public repository's event policy
+npx @williacj/rigger setup-gate [<app-id> <key-file>]  # create the gate App once you confirm it in the browser, or take the one you name; write the gate's environment, variable and secret, and a public repository's event policy; for an App it created under your own account, wait for you to install it on the configured repository and check that it is installed there; and last, write the ruleset
 npx @williacj/rigger plan          # show what the next run would pull, and what it refuses, though no sign that would stop that run
 npx @williacj/rigger once          # pull and finish one card, then exit
 npx @williacj/rigger run           # run until the board drains, or, while a clock trigger is declared, until stopped
@@ -300,6 +300,25 @@ timing and mode, that launchd makes a missing one itself (Q-m2).
 To unload the label, run `launchctl bootout gui/<uid>/com.williacj.rigger`. It exits 0 for a
 loaded label, and step 4's `print` then exits 113 (S2 report, Q-o1 and Q-o2). To unload it for
 good, run that `bootout`, then remove `~/Library/LaunchAgents/com.williacj.rigger.plist`.
+
+### Installing the Temporal Service job
+
+Skip this where Rigger connects to Temporal Cloud or to a Service you host, which need nothing
+installed on your Mac. Where the Service runs on your Mac, a second per-user LaunchAgent keeps it
+up. It runs `temporal server start-dev` on `127.0.0.1`, with one Namespace for each repository
+Rigger works. It listens on `127.0.0.1`. Rigger treats it as the supervised Service only where
+`temporal.address` names `127.0.0.1` itself, so to use it, set `temporal.address` to
+`127.0.0.1:7233` and `tls` to `false`. An `address` naming `localhost` may resolve to the same
+listener, but Rigger does not treat it as the supervised Service. An `address` naming `[::1]` does
+not reach this job.
+
+1. Copy `templates/launchd/com.williacj.rigger.temporal.plist` from the installed package to
+   `~/Library/LaunchAgents/`.
+2. Replace each placeholder: the `temporal` executable's absolute path, the database file's path
+   outside every checkout, and each repository's Namespace.
+3. Install it with `launchctl bootout`, then `launchctl bootstrap`, as for `run`'s job.
+
+The Service's Web UI is then at `http://127.0.0.1:8233`.
 
 ## Configuration
 

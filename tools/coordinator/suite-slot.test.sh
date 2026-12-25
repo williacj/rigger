@@ -3,7 +3,9 @@
 # Each test gets its own SUITE_SLOT_DIR under $TMPDIR and a fake load read from a file.
 
 SLOT="$(cd "$(dirname "$0")" && pwd)/suite-slot.sh"
-ROOT=$(mktemp -d "${TMPDIR:-/tmp}/suite-slot-test.XXXXXX")
+# ROOT is absolute and normal whatever TMPDIR is, as the paths suite-slot.sh logs are. Where there is
+# no directory the file stops here, before the trap that removes ROOT is set.
+ROOT=$(mktemp -d "${TMPDIR:-/tmp}/suite-slot-test.XXXXXX") && ROOT=$(CDPATH= cd -P -- "$ROOT" && pwd -P) || exit 1
 PASS=0; FAIL=0; BGPIDS=""
 
 now() { perl -MTime::HiRes=time -e 'printf "%.6f\n", time'; }
@@ -22,15 +24,40 @@ wait_for() {
 alive() { kill -0 "$1" 2>/dev/null; }
 dead() { ! kill -0 "$1" 2>/dev/null; }
 has() { grep -q -- "$2" "$1" 2>/dev/null; }
-bg_track() { BGPIDS="$BGPIDS $1"; }
-# reap <pid>: wait for a background job with a bound; a job still running after 20s fails and is killed.
+# started_at <pid>: when the process that has the pid now started, in seconds since the epoch; prints
+# nothing where that cannot be read. macOS's date takes the first form, and Linux's the second.
+started_at() {
+  local s; s=$(LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null) && [ -n "$s" ] || return 1
+  LC_ALL=C TZ=UTC date -j -f '%a %b %d %T %Y' "$s" +%s 2>/dev/null || LC_ALL=C TZ=UTC date -d "$s" +%s 2>/dev/null
+}
+# bg_track <pid>: record a process for reap and cleanup, with its start time in STARTED_<pid>.
+bg_track() { BGPIDS="$BGPIDS $1"; eval "STARTED_$1=\$(started_at $1)"; return 0; }
+# tracked <pid>: the process that has the pid now is the one bg_track recorded. The host gives the pid
+# of a finished process to another, so a start time that is missing or different means it may not be.
+tracked() {
+  local was="STARTED_$1" now; now=$(started_at "$1")
+  [ -n "$now" ] && [ "$now" = "${!was}" ]
+}
+# reap <pid> [seconds]: wait for a tracked background job with a bound, 20s by default. A job still
+# running after it fails and is killed; a process that is not the job is left alone, with no wait.
 reap() {
-  wait_for 20 dead "$1" || { bad "pid $1 still running after 20s"; kill -KILL "$1" 2>/dev/null; }
+  local limit=${2:-20}
+  wait_for "$limit" dead "$1" || {
+    bad "pid $1 still running after ${limit}s"
+    tracked "$1" || return 1
+    kill -KILL "$1" 2>/dev/null
+  }
   wait "$1"
 }
+# cleanup: end what still runs of the tracked processes, and of those that wrote a child.pid file,
+# which started no later than the file was written.
 cleanup() {
-  for p in $BGPIDS; do kill -KILL "$p" 2>/dev/null; done
-  for f in "$ROOT"/*/child.pid; do [ -f "$f" ] && kill -KILL "$(cat "$f")" 2>/dev/null; done
+  local p f now
+  for p in $BGPIDS; do tracked "$p" && kill -KILL "$p" 2>/dev/null; done
+  for f in "$ROOT"/*/child.pid; do
+    [ -s "$f" ] && p=$(cat "$f") && now=$(started_at "$p") || continue
+    [ "$now" -le "$(perl -e 'print((stat shift)[9])' "$f")" ] && kill -KILL "$p" 2>/dev/null
+  done
   rm -rf "$ROOT"
 }
 trap cleanup EXIT
@@ -883,6 +910,367 @@ for mode in early term ignore kill; do
     if [ "$mode" != early ]; then check "$mode command gone" dead "$child"; fi
   fi
 done
+
+# 12. A host that declares two slots. Each job appends its name to $T/events when it starts, then
+# runs until $T/<name>.go exists and exits with its second argument.
+# Host reason: wiring; the slots are real processes, locks and signals. No decision Rigger makes
+# controls the coordinator slot.
+# declare_slots <content>: rename a finished file into place, as a host's operator does.
+declare_slots() {
+  mkdir -p "$SUITE_SLOT_DIR"
+  printf '%s' "$1" > "$SUITE_SLOT_DIR/slots.tmp" && mv -f "$SUITE_SLOT_DIR/slots.tmp" "$SUITE_SLOT_DIR/slots"
+}
+slots_setup() { # slots_setup <name> <content of slots>
+  setup "$1"; declare_slots "$2"
+  export HOLDS=$T; mkdir "$T/bin"
+  # The wrapper sleeps once a poll and the job never uses this sleep, so its lines count polls.
+  printf '%s\n' '#!/bin/sh' 'echo nap >> "$NAPS"' 'exec /bin/sleep "$@"' > "$T/bin/sleep"
+  chmod +x "$T/bin/sleep"
+  printf '%s\n' 'echo $$ > "$1/$2.pid"; echo "$2" >> "$1/events"' \
+    'while [ ! -e "$1/$2.go" ] && [ -d "$1" ]; do /bin/sleep 0.05; done' \
+    '[ -z "$4" ] || "$4" "inner-$2" -- touch "$1/$2.inner"' 'exit "${3:-0}"' > "$T/job"
+}
+# gated <name>: a job that reads load 99 until $T/low exists. The first reading after that is 5, and
+# any later one is held until $T/logged exists. Then the perl handed its command is held until
+# $T/launched exists. So the call can be stopped at each step between taking its slot and starting.
+gated() {
+  printf '%s\n' '[ -e "$HOLDS/low" ] || { echo 99; exit; }' 'mkdir "$HOLDS/read" 2>/dev/null && { echo 5; exit; }' \
+    'touch "$HOLDS/logging"; while [ ! -e "$HOLDS/logged" ] && [ -d "$HOLDS" ]; do /bin/sleep 0.05; done; echo 5' > "$T/gate"
+  printf '%s\n' '#!/bin/sh' "case \"\$*\" in *\"\$HOLDS/job \$HOLDS $1\"*)" \
+    'touch "$HOLDS/launching"; while [ ! -e "$HOLDS/launched" ] && [ -d "$HOLDS" ]; do /bin/sleep 0.05; done ;; esac' \
+    "exec $(command -v perl) \"\$@\"" > "$T/bin/perl"
+  chmod +x "$T/bin/perl"
+  SUITE_SLOT_LOAD_CMD="sh $T/gate" job "$@"
+}
+holds_gated() { check "$CASE: $1 holds a slot for the load" wait_for 10 has "$T/$1.err" "load 99"; }
+# starts_before <first> <second>: <first> is gated in a slot, the other slot is free, and <second>
+# is next. At each step <second> stays out, and it starts once <first> has.
+starts_before() {
+  holds_gated "$1"; polls "$2"; not_started "$2"
+  exact_status "$CASE-gated" "holder=1 waiters=1 load=5 slots=2"
+  touch "$T/low"; check "$CASE: $1 has read a low load" wait_for 10 test -e "$T/logging"
+  polls "$2"; not_started "$2"
+  touch "$T/logged"; check "$CASE: $1 is being launched" wait_for 10 test -e "$T/launching"
+  polls "$2"; not_started "$2"
+  touch "$T/launched"; runs "$1"; runs "$2"
+}
+# exact_status <name> <line>: --status prints that line and one newline, and no other byte.
+exact_status() {
+  status_is "$1" "$2"
+  check "status: $1 prints exactly one line" cmp -s "$ROOT/$1.out" <(printf '%s\n' "$2")
+}
+# job <name> [exit status] [suite-slot.sh, to call it before exiting]: ask for a slot; sets P_<name>.
+job() {
+  NAPS="$T/$1.naps" PATH="$T/bin:$PATH" "$SLOT" "$1" -- sh "$T/job" "$T" "$@" 2>"$T/$1.err" &
+  eval "P_$1=\$!"; bg_track $!
+}
+started() { grep -Fqx -- "$1" "$T/events" 2>/dev/null; }
+runs() { check "$CASE: $1 runs" wait_for 10 started "$1"; }
+waits() { check "$CASE: $1 is queued" wait_for 10 queued "$1"; }
+# forget <pid>: stop tracking a job already waited for, which leaves cleanup nothing to end.
+forget() { BGPIDS="$BGPIDS "; BGPIDS=${BGPIDS/ $1 / }; BGPIDS=${BGPIDS% }; }
+# ends <name> <status>: let the job finish, and check its wrapper's status.
+ends() {
+  local pid; eval "pid=\$P_$1"
+  touch "$T/$1.go"; reap "$pid"; check "$CASE: $1 exits $2" [ $? = "$2" ]
+  forget "$pid"
+}
+naps() { cat "$T/$1.naps" 2>/dev/null | wc -l; }
+napped() { [ "$(naps "$1")" -ge "$2" ]; }
+# polls <name>: ten more polls, so that whatever the waiter was going to do or say it has.
+polls() { check "$CASE: $1 polls on" wait_for 20 napped "$1" $(( $(naps "$1") + 10 )); }
+in_first() { check "$CASE: $1 is in the first slot" has "$SUITE_SLOT_DIR/lock" "^label=$1\$"; }
+not_in_first() { check "$CASE: $1 is not in the first slot" [ -z "$(grep "^label=$1\$" "$SUITE_SLOT_DIR/lock" 2>/dev/null)" ]; }
+not_started() { check "$CASE: $1 has not started" [ -z "$(grep -Fx -- "$1" "$T/events")" ]; }
+# both_held: jobs a and b run at once, a in the first slot and b in the second (row A).
+both_held() {
+  job a "$1" "$3"; runs a
+  job b "$2" "$3"; runs b
+  in_first a; not_in_first b
+  check "$CASE: a and b run at once" test ! -e "$T/a.go" -a ! -e "$T/b.go" -a "$(events)" = "a b "
+}
+
+TRACKED=$BGPIDS
+
+# Rows A and B, with each slot freeing first.
+CASE=slots-first-frees; slots_setup $CASE 2; both_held
+job w1; waits w1; job w2; waits w2
+ends a 0; runs w1; in_first w1; polls w2
+exact_status $CASE "holder=2 waiters=1 load=5 slots=2"
+ends b 0; runs w2; not_in_first w2
+check "$CASE: jobs start in the order they came" [ "$(events)" = "a b w1 w2 " ]
+ends w1 0; ends w2 0
+
+CASE=slots-second-frees; slots_setup $CASE 2; both_held
+job w1; waits w1; job w2; waits w2
+ends b 0; runs w1; in_first a; not_in_first w1; polls w2
+exact_status $CASE "holder=2 waiters=1 load=5 slots=2"
+ends a 0; runs w2; in_first w2
+check "$CASE: jobs start in the order they came" [ "$(events)" = "a b w1 w2 " ]
+ends w1 0; ends w2 0
+exact_status $CASE-after "holder=0 waiters=0 load=5 slots=2"
+
+# Row B where both slots are free before the first waiter has started. Here w1 waits for the load.
+for frees in "a b" "b a"; do
+  CASE="slots-order-${frees% *}"; slots_setup "$CASE" 2; both_held
+  gated w1; waits w1; job w2; waits w2
+  ends "${frees% *}" 0; holds_gated w1; ends "${frees#* }" 0
+  starts_before w1 w2
+  check "$CASE: jobs start in the order they came" [ "$(events)" = "a b w1 w2 " ]
+  check "$CASE: w2 names w1 once as a holder" [ "$(grep -c 'held by w1 ' "$T/w2.err")" = 1 ]
+  ends w1 0; ends w2 0; check "$CASE: no ticket is left" queue_empty
+done
+
+# A call killed while it waits for the load leaves nothing that keeps the next one out.
+CASE=slots-gated-killed; slots_setup $CASE 2
+job a; runs a; gated b; holds_gated b
+job w; waits w; polls w; not_started w
+kill -KILL "$P_b"; reap "$P_b" 2>/dev/null; forget "$P_b"
+runs w; check "$CASE: no ticket is left" queue_empty
+ends w 0; ends a 0
+
+# A command that ends takes away only its own ticket. The queue was empty, so x's has the same number.
+CASE=slots-ticket-reused; slots_setup $CASE 1
+job a; runs a; job x; waits x
+check "$CASE: x has the number a had" [ "$(ls "$SUITE_SLOT_DIR/queue")" = 1 ]
+echo 99 > "$T/load"; ends a 0
+check "$CASE: x holds the slot for the load" wait_for 10 has "$T/x.err" "load 99"
+check "$CASE: x still has its ticket" [ "$(ls "$SUITE_SLOT_DIR/queue")" = 1 ]
+echo 5 > "$T/load"; runs x; ends x 0
+
+# Row A with neither call waiting for the other to have started.
+CASE=slots-together; slots_setup $CASE 2
+job a; job b; runs a; runs b
+exact_status $CASE "holder=2 waiters=0 load=5 slots=2"
+ends a 0; ends b 0
+
+# A waiter names each holder once, also when a holder's record gains its command's group meanwhile.
+named_once() { check "$CASE: $1 is named once" [ "$(grep -c "held by $1 " "$T/w.err")" = 1 ]; }
+CASE=slots-notices; slots_setup $CASE 2; both_held
+job w; waits w; polls w
+named_once a; named_once b
+check "$CASE: nothing else is printed" [ "$(wc -l < "$T/w.err" | tr -d ' ')" = 2 ]
+ends a 0; ends b 0; ends w 0
+
+CASE=slots-notice-gated; slots_setup $CASE 2
+job a; runs a
+echo 99 > "$T/high"; SUITE_SLOT_LOAD_CMD="cat $T/high" job b
+check "$CASE: b holds its slot for the load" wait_for 10 has "$T/b.err" "load 99"
+job w; waits w; polls w
+echo 5 > "$T/high"; runs b; polls w
+named_once a; named_once b
+ends a 0; ends b 0; ends w 0
+
+# With one slot a call waiting for the load is a holder and not also a waiter, as is a call in a
+# second slot only while the host declares two.
+CASE=slots-one-gated; slots_setup $CASE 1
+gated a; holds_gated a
+exact_status $CASE "holder=1 waiters=0 load=5"
+job w; waits w; polls w; named_once a
+exact_status $CASE-queued "holder=1 waiters=1 load=5"
+touch "$T/low" "$T/logged" "$T/launched"; runs a; polls w; named_once a
+check "$CASE: nothing else is printed" [ "$(wc -l < "$T/w.err" | tr -d ' ')" = 1 ]
+ends a 0; ends w 0
+
+CASE=slots-lowered-gated; slots_setup $CASE 2
+job a; runs a; gated b; holds_gated b
+exact_status $CASE "holder=2 waiters=0 load=5 slots=2"
+declare_slots 1
+exact_status $CASE-one "holder=1 waiters=1 load=5"
+touch "$T/low" "$T/logged" "$T/launched"; runs b
+exact_status $CASE-started "holder=1 waiters=0 load=5"
+ends a 0; ends b 0
+
+# Row C. A lock rewritten under the wrong name would change a's record and free b's slot.
+CASE=slots-orphan; slots_setup $CASE 2; both_held
+cp "$SUITE_SLOT_DIR/lock" "$T/first"
+kill -KILL "$P_b"; reap "$P_b" 2>/dev/null; forget "$P_b"
+check "$CASE: b's command outlives its wrapper" alive "$(cat "$T/b.pid")"
+job w; waits w; polls w; not_started w
+check "$CASE: w waits on b" has "$T/w.err" "held by b "
+exact_status $CASE "holder=2 waiters=1 load=5 slots=2"
+check "$CASE: the first slot's lock is unchanged while b's command lives" cmp -s "$T/first" "$SUITE_SLOT_DIR/lock"
+touch "$T/b.go"; runs w
+check "$CASE: b's command had gone when w started" dead "$(cat "$T/b.pid")"
+check "$CASE: the first slot's lock is unchanged once w has the second" cmp -s "$T/first" "$SUITE_SLOT_DIR/lock"
+ends w 0; ends a 0
+
+# Row D, from each slot, with the count unchanged and after it has dropped to 1.
+for count in 2 1; do
+  CASE=slots-nested-$count; slots_setup $CASE 2; both_held 3 4 "$SLOT"
+  declare_slots $count
+  ends b 4; ends a 3
+  for name in a b; do
+    check "$CASE: the call inside $name ran" test -e "$T/$name.inner"
+    check "$CASE: it ran directly" has "$LOG" "event=nested label=inner-$name .*holder=$name\$"
+    check "$CASE: it took no ticket" [ -z "$(grep "event=queue label=inner-$name " "$LOG")" ]
+  done
+done
+
+# Row E.
+CASE=slots-lowered; slots_setup $CASE 2; both_held 3 4
+declare_slots 1
+job c; waits c; polls c; not_started c
+ends b 4; polls c; not_started c
+ends a 3; runs c; in_first c; ends c 0
+
+# Row F.
+CASE=slots-raised; slots_setup $CASE 1
+job a; runs a; job w; waits w
+declare_slots 2
+job x; waits x; polls w; polls x; not_started w; not_started x
+check "$CASE: x waits behind w" has "$T/x.err" "queued behind w "
+ends a 0; runs w; in_first w; runs x; not_in_first x
+check "$CASE: w starts before x" [ "$(events)" = "a w x " ]
+ends w 0; ends x 0
+
+# Row F, with the second slot free from before w has started.
+CASE=slots-raised-order; slots_setup $CASE 1
+job a; runs a; gated w; waits w
+declare_slots 2
+job x; waits x; ends a 0
+starts_before w x
+check "$CASE: w starts before x" [ "$(events)" = "a w x " ]
+ends w 0; ends x 0
+
+CASE=slots-one; slots_setup $CASE 1
+job a; runs a; job b; waits b; polls b; not_started b
+exact_status $CASE "holder=1 waiters=1 load=5"
+ends a 0; runs b; ends b 0
+
+# One line naming the file, and nothing started or left. An unreadable file is the last case.
+for content in '' 0 3 02 two '2 2' unreadable; do
+  CASE="slots '$content'"; setup "slots-bad-${content// /-}"
+  case $content in unreadable) declare_slots 2; chmod 000 "$SUITE_SLOT_DIR/slots" ;; *) declare_slots "$content" ;; esac
+  for args in "bad -- touch $T/ran" --status; do
+    # shellcheck disable=SC2086
+    "$SLOT" $args >"$T/out" 2>"$T/err"; st=$?
+    check "$CASE: ${args%% *} exits 71" [ "$st" = 71 ]
+    check "$CASE: ${args%% *} prints one line" [ "$(wc -l < "$T/err" | tr -d ' ')" = 1 ]
+    check "$CASE: ${args%% *} names the file" grep -Fq "$SUITE_SLOT_DIR/slots" "$T/err"
+    check "$CASE: ${args%% *} prints no status" [ ! -s "$T/out" ]
+  done
+  check "$CASE: no command started" [ ! -e "$T/ran" ]
+  check "$CASE: no ticket is left" queue_empty
+  check "$CASE: no lock is left" [ -z "$(find "$SUITE_SLOT_DIR" -name '*lock*')" ]
+done
+
+# A limit reached in the second slot frees that slot alone.
+CASE=slots-limit; slots_setup $CASE 2
+job a 7; runs a
+"$SLOT" --limit 1 late -- sh "$T/job" "$T" late 2>"$T/late.err" & PW=$!; bg_track $PW
+reap "$PW"; check "$CASE: the second slot's run ends at its limit" [ $? = 124 ]; forget "$PW"
+check "$CASE: it had started" started late
+exact_status $CASE "holder=1 waiters=0 load=5 slots=2"
+job b; runs b; in_first a; not_in_first b
+ends b 0; ends a 7
+
+# A read that fails is an error whatever it printed first, unless the file has gone.
+printf '%s\n' '#!/bin/sh' '[ "$1" = "$SUITE_SLOT_DIR/slots" ] || exec /bin/cat "$@"' \
+  '[ -z "$GOES" ] || rm "$1"; printf 2; exit 1' > "$SHIM/cat"
+chmod +x "$SHIM/cat"
+CASE=slots-partial; slots_setup $CASE 20
+for args in "bad -- touch $T/ran" --status; do
+  # shellcheck disable=SC2086
+  PATH="$SHIM:$PATH" "$SLOT" $args >"$T/out" 2>"$T/err"; st=$?
+  check "$CASE: ${args%% *} exits 71" [ "$st" = 71 ]
+  check "$CASE: ${args%% *} prints one line" [ "$(wc -l < "$T/err" | tr -d ' ')" = 1 ]
+  check "$CASE: ${args%% *} names the file" grep -Fq "$SUITE_SLOT_DIR/slots" "$T/err"
+  check "$CASE: ${args%% *} prints no status" [ ! -s "$T/out" ]
+done
+check "$CASE: no command started" [ ! -e "$T/ran" ]
+check "$CASE: no ticket is left" queue_empty
+check "$CASE: no lock is left" [ -z "$(find "$SUITE_SLOT_DIR" -name '*lock*')" ]
+GOES=1 PATH="$SHIM:$PATH" "$SLOT" --status >"$T/out" 2>"$T/err"
+check "$CASE: a file removed before the read counts as absent" [ "$(cat "$T/out")" = "holder=0 waiters=0 load=5" ]
+rm "$SHIM/cat"
+
+# The load limit: a call waits at 0.01 above it, and starts at it.
+load_limit() { # load_limit <count> <limit> [SUITE_SLOT_MAX_LOAD]
+  CASE="slots-load-$1-$2"; slots_setup "$CASE" "$1"
+  [ -z "$3" ] || export SUITE_SLOT_MAX_LOAD=$3
+  echo "$2.01" > "$T/load"; job a
+  check "$CASE: a waits at $2.01" wait_for 10 has "$T/a.err" "load $2.01"
+  polls a; check "$CASE: a has not started" [ ! -e "$T/events" ]
+  echo "$2" > "$T/load"; runs a; ends a 0
+}
+load_limit 1 24; load_limit 2 48; load_limit 2 40 40
+
+# --status, with no final newline in the file: declare_slots writes none.
+CASE=slots-status; slots_setup $CASE 2
+exact_status $CASE-none "holder=0 waiters=0 load=5 slots=2"
+job a; runs a
+exact_status $CASE-first "holder=1 waiters=0 load=5 slots=2"
+job b; runs b; job w; waits w
+exact_status $CASE-both "holder=2 waiters=1 load=5 slots=2"
+ends a 0; runs w; ends w 0
+exact_status $CASE-second "holder=1 waiters=0 load=5 slots=2"
+declare_slots 1
+exact_status $CASE-lowered "holder=0 waiters=0 load=5"
+declare_slots 2$'\n'
+exact_status $CASE-newline "holder=1 waiters=0 load=5 slots=2"
+ends b 0
+check "slots: no finished job is still tracked" [ "$BGPIDS" = "$TRACKED" ]
+
+# bg_track, reap and cleanup signal the recorded process alone. Each case's `ps` comes from a directory
+# of $T: `past` gives every pid an earlier start time, `blind` fails, and `real`, which is not there,
+# leaves the host's own.
+setup records
+mkdir "$T/past" "$T/blind"
+printf '%s\n' '#!/bin/sh' 'echo "Wed Jan  1 00:00:00 2020"' > "$T/past/ps"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$T/blind/ps"
+chmod +x "$T/past/ps" "$T/blind/ps"
+# live: a child of this shell that ends by itself, so a case that goes wrong is bounded; sets LIVE.
+live() { sleep 60 & LIVE=$!; }
+# killed <pid>, spared <pid>: whether SIGKILL reached that child. SIGTERM ends a spared one, and a
+# SIGKILL sent earlier shows in the status instead.
+killed() { wait_for 10 dead "$1" || return 1; wait "$1" 2>/dev/null; [ $? = 137 ]; }
+spared() { kill -TERM "$1" 2>/dev/null; wait "$1" 2>/dev/null; [ $? = 143 ]; }
+# clean_tracked <ps at bg_track> <ps at cleanup>: a cleanup that knows only a new live process.
+clean_tracked() {
+  live
+  ( BGPIDS=; ROOT=$T/root; PATH="$T/$1:$PATH" bg_track "$LIVE"; PATH="$T/$2:$PATH" cleanup )
+}
+# clean_file <ps at cleanup> [touch's options]: the same, known only from a child.pid file.
+clean_file() {
+  live; mkdir -p "$T/root/case"; echo "$LIVE" > "$T/root/case/child.pid"
+  [ -z "$2" ] || touch "$2" "$3" "$T/root/case/child.pid"
+  ( BGPIDS=; ROOT=$T/root; PATH="$T/$1:$PATH" cleanup )
+}
+clean_tracked real real; check "records: cleanup ends a tracked process" killed "$LIVE"
+clean_tracked past real; check "records: cleanup spares a process that started after its pid was tracked" spared "$LIVE"
+clean_tracked blind real; check "records: cleanup spares a tracked pid with no start time at bg_track" spared "$LIVE"
+clean_tracked real blind; check "records: cleanup spares a tracked pid with no start time at cleanup" spared "$LIVE"
+clean_tracked blind blind; check "records: cleanup spares a tracked pid with no start time at either" spared "$LIVE"
+clean_file real; check "records: cleanup ends a process known only from child.pid" killed "$LIVE"
+clean_file real -t 202001010000; check "records: cleanup spares a process that started after its child.pid was written" spared "$LIVE"
+clean_file blind; check "records: cleanup spares a child.pid process with no start time at cleanup" spared "$LIVE"
+(
+  BGPIDS=; ROOT=$T/root; mkdir -p "$ROOT/case"
+  live; bg_track "$LIVE"; echo "$LIVE" > "$ROOT/case/child.pid"
+  kill -KILL "$LIVE"; wait "$LIVE" 2>/dev/null
+  cleanup >"$T/out" 2>&1; touch "$T/cleaned"
+)
+check "records: cleanup prints nothing where every recorded process has ended" test -e "$T/cleaned" -a ! -s "$T/out"
+
+# reap_live <ps at bg_track> <ps at the limit>: reap a live child of the shell that calls it, with no
+# time to wait; $T/out gets what reap printed, then what became of the child.
+reap_live() {
+  (
+    BGPIDS=; live; PATH="$T/$1:$PATH" bg_track "$LIVE"
+    PATH="$T/$2:$PATH" reap "$LIVE" 0
+    if [ $? = 137 ]; then echo killed; elif spared "$LIVE"; then echo spared; fi
+  ) >"$T/out" 2>&1
+}
+reaped() { # reaped <what> <killed or spared>
+  check "records: reap reports $1 at its limit" has "$T/out" "^FAIL - pid [0-9]* still running after 0s\$"
+  check "records: $1 is $2 by reap" has "$T/out" "^$2\$"
+}
+reap_live real real; reaped "the tracked process" killed
+reap_live past real; reaped "a process that started after its pid was tracked" spared
+reap_live blind real; reaped "a child with no start time at bg_track" spared
+reap_live real blind; reaped "a child with no start time at the limit" spared
+reap_live blind blind; reaped "a child with no start time at either" spared
 
 echo "# pass $PASS fail $FAIL"
 [ "$FAIL" = 0 ]

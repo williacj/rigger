@@ -41,7 +41,7 @@ export const NOW = 1_797_328_800_000;
  * already holding a forge keeps it, as a worker started again over the same forge does. The rest go to
  * `activities` as they are.
  */
-export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, readHeartbeat = async () => HEARTBEAT, dispatching = {}, ...given } = {}) {
+export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, readHeartbeat = async () => HEARTBEAT, dispatching = {}, issueComments = [], ...given } = {}) {
   const directory = realpathSync.native(at ?? temporaryDirectory('rigger-activities-'));
   const statePath = join(directory, 'board.json');
   const config = { ...rigger, kinds, escalate, handLabels };
@@ -51,7 +51,7 @@ export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', lab
       repo: config.repo, owner: config.board.owner, project: config.board.project,
       model: { columns: Object.values(config.board.columns), labels: [], items: [{ type: 'issue', repository: config.repo, ...card, column: config.board.columns[stage] }, ...beside] }, writes: [], sent: [],
     }));
-    seedRepositoryAt(statePath, { ...repository, issues: [card, ...(repository.issues ?? [])] });
+    seedRepositoryAt(statePath, { ...repository, issues: [{ ...card, comments: issueComments }, ...(repository.issues ?? [])] });
   }
   const store = forgeStore(statePath);
   const calls = [];

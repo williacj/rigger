@@ -272,6 +272,90 @@ test('a read answering a merge of the pull request at another head than its clai
   assert.deepEqual(here.calls.filter(mergeCall), [], 'no merge call');
 });
 
+/** GitHub's refusal of a merge for the gate's own check, in the form `test/forge-contract.test.mjs` records for a failing one. */
+const GATE_FAILING = { status: '405', message: 'Repository rule violations found\n\nRequired status check "rigger/gate" is failing.' };
+
+// proves R-SCHED-171
+test('the merge activity asks for a merge again after a refusal for the gate\'s check, as the lane does: it merges once the gate has passed, ends refused at a sixteenth refusal, and makes no call for another head', async () => {
+  for (const { row, refusals, moved, calls, took, end } of [
+    { row: 'one refusal, then a merge', refusals: 1, calls: 2, took: 30_000, end: { outcome: 'merged' } },
+    // Refused more often than the bound allows, so a merge that asks for too long still ends.
+    { row: 'a sixteenth refusal', refusals: 20, calls: 16, took: 450_000, end: { outcome: 'refused', context: 'rigger/gate' } },
+    { row: 'one refusal, then another head its judge ruled sound', refusals: 1, moved: 'e'.repeat(40), calls: 1, took: 30_000, end: { outcome: 'not merged', action: 'merge' } },
+  ]) {
+    let asked = 0;
+    const { clock, here } = caseWorld({
+      mergeableFrom: 0, commenters: 0, permission: 0, head: 0,
+      atHead: () => { asked += 1; if (asked > refusals) here.alter((repository) => { delete repository.mergeReplies; }); },
+    });
+    here.alter((repository) => { repository.mergeReplies = { 21: GATE_FAILING }; });
+    // The maker pushes halfway through the first wait, and the judge rules the new head sound.
+    if (moved !== undefined) {
+      clock.after(15_000).then(() => here.alter((repository) => {
+        repository.pullRequests[0].sha = moved;
+        repository.pullRequests[0].comments.push(markerComment({ card: CARD, pull: 21, head: moved, body: PASSING, createdAt: '2026-10-01T13:00:00Z' }));
+      }));
+    }
+    const env = new MockActivityEnvironment({ startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW });
+
+    assert.equal((await driven(clock, env.run(here.acts.merge, TARGET))).outcome, end.outcome, row);
+
+    assert.equal(here.calls.filter(mergeCall).length, calls, row);
+    assert.equal(clock.now() - NOW, took, `${row}: the time it waited`);
+    const ends = here.events().filter(({ event }) => event === 'merge.end');
+    assert.deepEqual(ends.map(({ outcome, action, context }) => JSON.parse(JSON.stringify({ outcome, action, context }))), [end], row);
+  }
+});
+
+/**
+ * Card 12's merge, its first `refusals` merge calls refused for the gate's check and the next, where
+ * `then` is given, with the reply `then`, run to its end, and then its settle, in the one run. `later`
+ * changes what the forge holds between the two. Answers what the settle answered and the world.
+ */
+async function settledAfter({ refusals, then, later }) {
+  let asked = 0;
+  const { clock, here } = caseWorld({
+    mergeableFrom: 0, commenters: 0, permission: 0, head: 0,
+    atHead: () => { asked += 1; if (asked > refusals) here.alter((repository) => { repository.mergeReplies = { 21: then }; }); },
+  });
+  here.alter((repository) => { repository.mergeReplies = { 21: GATE_FAILING }; });
+  const merging = new MockActivityEnvironment({ activityId: 'merge', startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW });
+  // The workflow carries the merge's answer to its settle through the Service, as JSON.
+  const result = JSON.parse(JSON.stringify(await driven(clock, merging.run(here.acts.merge, TARGET))));
+  assert.equal(result.outcome, 'refused');
+  here.alter(later);
+  const settling = new MockActivityEnvironment({ activityId: 'settle', startToCloseTimeoutMs: LIMITS.settleMerge.startToCloseTimeout, currentAttemptScheduledTimestampMs: clock.now() });
+  return { settled: await driven(clock, settling.run(here.acts.settleMerge, { ...TARGET, ...result })), here };
+}
+
+// proves R-SCHED-171
+test('the settle of a merge that ended on its sixteenth refusal for the gate\'s check writes no column, whatever the forge shows of the pull request by then', async () => {
+  for (const { row, later } of [
+    { row: 'conflicting', later: (repository) => { repository.mergeable[21] = 'CONFLICTING'; } },
+    { row: 'unknown mergeability', later: (repository) => { repository.mergeable[21] = 'UNKNOWN'; } },
+    { row: 'mergeable still', later: () => {} },
+    { row: 'a read that fails, finding no pull request', later: (repository) => { repository.pullRequests = []; } },
+    { row: 'merged by a person', later: (repository) => { repository.pullRequests[0].merged = true; } },
+  ]) {
+    const { settled, here } = await settledAfter({ refusals: 16, then: GATE_FAILING, later });
+    assert.equal(here.calls.filter(mergeCall).length, 16, row);
+    assert.deepEqual(here.moves(), [], row);
+    assert.equal(settled.outcome, 'kept', row);
+  }
+});
+
+// proves R-SCHED-171, R-CONFLICT-1
+test('the settle of a merge refused for the gate\'s check and then for a conflict moves its card to Coding', async () => {
+  // GitHub's message, as `test/forge-contract.test.mjs` records it for a conflict.
+  const { settled, here } = await settledAfter({
+    refusals: 1, then: { status: '405', message: 'Pull Request has merge conflicts' },
+    later: (repository) => { repository.mergeable[21] = 'CONFLICTING'; },
+  });
+  assert.equal(here.calls.filter(mergeCall).length, 2);
+  assert.deepEqual(here.moves(), ['Coding']);
+  assert.equal(settled.outcome, 'moved');
+});
+
 test('the `rigger-merge` worker polls its own task queue, runs one activity at a time, sends each heartbeat to the Service within a second of the last, and runs no workflow, under the identity of the bundle it is handed', async () => {
   const bundle = { code: 'the bundled workflow code' };
   const connection = { name: 'the worker\'s connection' };
