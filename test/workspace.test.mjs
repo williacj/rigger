@@ -3560,8 +3560,9 @@ test('in a maker\'s workspace L1 made, a commit runs the repository\'s pre-commi
 test('a setting the caller\'s environment gives Git through GIT_CONFIG_COUNT still reaches the git calls that make a workspace', async (t) => {
   const here = hookedWorld(t);
   // Only the inherited setting says where this address leads, so the fetch fails without it.
-  gitIn(here.repository, 'remote', 'set-url', 'origin', 'inherited:origin');
-  const inherited = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${here.origin}.insteadOf`, GIT_CONFIG_VALUE_0: 'inherited:origin' };
+  const address = join(here.directory, 'inherited-only');
+  gitIn(here.repository, 'remote', 'set-url', 'origin', address);
+  const inherited = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${here.origin}.insteadOf`, GIT_CONFIG_VALUE_0: address };
   const before = Object.keys(inherited).map((name) => [name, process.env[name]]);
   t.after(() => {
     for (const [name, value] of before) {
