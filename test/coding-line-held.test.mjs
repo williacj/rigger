@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
-  ANSWERED, ESCALATED, answeredWorld, answering, by, cardOf, dispatchId, escalationText, failedRead, issueOf, mainHead, moving,
+  ANSWERED, ESCALATED, PERMISSIONS, answeredWorld, answering, by, cardOf, dispatchId, escalationText, failedRead, issueOf, mainHead, moving,
   permitAgain, pushLine, recordBefore,
 } from './answered-escalation-world.mjs';
 import { createFakeRepository, markerComment } from './fake-repository.mjs';
@@ -659,6 +659,19 @@ test('an owner\'s card whose timeline shows an answer has it recorded once, from
       assert.deepEqual(firstRead(world), [[1]], `${row}: recorded once`);
     });
   }
+});
+
+// proves R-ESCALATE-11
+test('a facts call handed no sink, as `rigger plan` makes it, answers an answered owner\'s card as one that records', async () => {
+  const head = 'a'.repeat(40);
+  const settings = settingsFor(['reviewer']);
+  const decide = (each) => nextAction(each, settings.kinds, undefined, { roles: settings.roles, sink: { emitter: () => ({ emit: () => {} }) } });
+  const reads = () => createFakeRepository({ issues: [issueOf(10, [ANSWERED])], permissions: PERMISSIONS, pullRequests: [{ number: 101, head: 'rigger-10', sha: head, mergeable: 'mergeable', comments: [markerComment({ card: 10, pull: 101, head, body: ADMITTED, items: ['met'] })] }] }).operations;
+  const card = boardCard(10, 'Owner', { labels: ['type:change'] });
+
+  const next = (await factsCall({ config: settings, reads: reads(), decide, answers: { record: () => [] } })([card]))(card);
+
+  assert.deepEqual([next.action, next.pull], ['merge', 101], JSON.stringify(next));
 });
 
 /** Has `world`'s board show its items without the escalation label, as a board behind its issues does. */
