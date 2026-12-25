@@ -118,12 +118,19 @@ async function panel(card, limits, decision) {
   if (failed !== undefined) throw CancellationScope.current().consideredCancelled ? new CancelledFailure(`${runOf()} was cancelled, and each of its judges' dispatches has settled`) : failed.reason;
   const decided = await act('decide', { card }, limits.decide);
   if (decided.action !== 'escalate') return decided;
-  return { ...decided, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+  return { ...decided, ...(await act('escalate', { card }, limits.escalate)) };
 }
 
-/** A dispatching claim of `card`: `decide`, then what its answer names, until it answers something not acted on, which the run returns. */
+/**
+ * A dispatching claim of `card`: `decide`, then what its answer names, until it answers something not
+ * acted on, which the run returns. The result names as `to` the column the run left the card in: the
+ * claim's, a later settle's, escalation's or move's, as v0's loop takes each for the compared column.
+ */
 async function dispatching({ card, limits }) {
   let claimed = false;
+  // The column the claim's change, or a later settle's, left the card in, which the result names as `to` unless a later change moved it.
+  let at;
+  const placed = () => (at === undefined ? {} : { to: at });
   for (;;) {
     const decision = await act('decide', { card }, limits.decide);
     let { action } = decision;
@@ -132,7 +139,7 @@ async function dispatching({ card, limits }) {
       action = decision.following;
     }
     if (!claimed && CLAIMING.includes(action)) {
-      await act('changeColumn', { card }, limits.changeColumn);
+      at = (await act('changeColumn', { card }, limits.changeColumn)).to;
       claimed = true;
     }
     if (action === 'dispatch' || action === 'continue') {
@@ -146,18 +153,22 @@ async function dispatching({ card, limits }) {
     } else if (action === 'again') continue;
     if (action === 'dispatch' || action === 'continue' || action === 'settled') {
       const { outcome } = await act('settleMaker', { card }, limits.settleMaker);
-      if (outcome === 'review') continue;
-      if (outcome !== 'escalate') return { ...decision, outcome };
-      return { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+      // A settle answering `review` returned the card to Review (`settled` in transitions.mjs).
+      if (outcome === 'review') {
+        at = 'review';
+        continue;
+      }
+      if (outcome !== 'escalate') return { ...decision, outcome, ...placed() };
+      return { ...decision, ...placed(), ...(await act('escalate', { card }, limits.escalate)) };
     }
-    if (action === 'judge') return panel(card, limits, decision);
-    if (action === 'hold') return { ...decision, outcome: (await act('holdNotice', { card }, limits.holdNotice)).outcome };
-    if (action === 'escalate') return { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+    if (action === 'judge') return { ...placed(), ...(await panel(card, limits, decision)) };
+    if (action === 'hold') return { ...decision, outcome: (await act('holdNotice', { card }, limits.holdNotice)).outcome, ...placed() };
+    if (action === 'escalate') return { ...decision, ...placed(), ...(await act('escalate', { card }, limits.escalate)) };
     if (action === 'move') {
       if (decision.to === 'done') await act('removeWorkspace', { card }, limits.removeWorkspace);
       return { ...decision, outcome: (await act('changeColumn', { card }, limits.changeColumn)).outcome };
     }
-    return decision;
+    return { ...decision, ...placed() };
   }
 }
 

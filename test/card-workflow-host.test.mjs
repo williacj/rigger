@@ -28,7 +28,7 @@ import { markerComment } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
 import { alive, fixture, until } from './process-fixtures.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
-import { fileNamespace, runDevServer } from './temporal-dev-server.mjs';
+import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
@@ -740,4 +740,57 @@ test('a card-<n> run the production claims start carries the identity rigger-<ve
   const returned = { action: 'move', code: null, to: 'done', outcome: 'moved' };
   await closeRun(card, { result: returned });
   assert.deepEqual(await pulling, [{ card, ...returned }]);
+});
+
+/** The decision a dispatching claim's `decide` answers for a maker, under the least heartbeat settings the validator admits. */
+const MAKER = Object.freeze({ action: 'dispatch', code: null, round: 1, heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout: 60_000 });
+
+/**
+ * Each claim whose run result names `to`, the column the run left the card in, as the engine takes
+ * it for the compared column: `decides`, what each `decide` answers in turn; `answers`, what each
+ * other activity answers, as `changeColumn` and `escalate` answer in `src/scheduling/activities.mjs`;
+ * and `to`, the column key the result names, or undefined where the run moved the card nowhere.
+ */
+const PLACED = [
+  { name: 'a claim stopped after its column change', decides: [{ ...MAKER, prepare: true }, { action: 'stop', code: null }], answers: {}, to: 'coding' },
+  { name: 'a claim held after its column change', decides: [{ ...MAKER, prepare: true }, { action: 'hold', code: null }], answers: { holdNotice: { outcome: 'placed' } }, to: 'coding' },
+  { name: 'a maker whose settle set the card aside', decides: [MAKER], answers: { settleMaker: { outcome: 'set-aside' } }, to: 'coding' },
+  { name: 'a maker whose escalation was written to Owner', decides: [MAKER], answers: { settleMaker: { outcome: 'escalate' }, escalate: { outcome: 'moved', to: 'owner' } }, to: 'owner' },
+  { name: 'a maker whose escalation was routed to a role', decides: [MAKER], answers: { settleMaker: { outcome: 'escalate' }, escalate: { outcome: 'routed' } }, to: 'coding' },
+  { name: 'an escalation after the column change', decides: [{ ...MAKER, prepare: true }, { action: 'escalate', code: null }], answers: { escalate: { outcome: 'moved', to: 'owner' } }, to: 'owner' },
+  { name: 'a panel\'s escalation, its claim moving nothing', decides: [{ action: 'judge', code: null, round: 1, judges: [] }, { action: 'escalate', code: null }], answers: { changeColumn: { outcome: 'kept' }, escalate: { outcome: 'moved', to: 'owner' } }, to: 'owner' },
+  { name: 'a panel\'s stop after the maker\'s settle returned the card to Review', decides: [MAKER, { action: 'judge', code: null, round: 1, judges: [] }, { action: 'stop', code: null }], answers: { settleMaker: { outcome: 'review' } }, to: 'review' },
+  { name: 'a panel\'s merge, its claim moving nothing', decides: [{ action: 'judge', code: null, round: 1, judges: [] }, { action: 'merge', code: null, pull: PULL, head: TIP }], answers: { changeColumn: { outcome: 'kept' } }, to: undefined },
+];
+
+// Host reason: wiring; the card workflow's own code shapes the result each run returns through the Service, which is what the engine takes the compared column from.
+// Ordinary decision counterpart: test/set-aside-memory.test.mjs :: S5 claims: a card a card-<n> run set aside keeps the column the run left it in as its compared column, and clock-held polls keep it skipped
+test('a card-<n> run\'s result names the column it left the card in: its claim\'s column, or the column a later settle or escalation moved it to', SETTLES_WITHIN, async (t) => {
+  const cards = new Map(PLACED.map((row, at) => [9501 + at, { ...row, decided: 0 }]));
+  const answer = (name, fallback) => async ({ card }) => cards.get(card).answers[name] ?? fallback;
+  const activities = {
+    decide: async ({ card }) => { const row = cards.get(card); row.decided += 1; return row.decides[row.decided - 1]; },
+    changeColumn: answer('changeColumn', { outcome: 'moved', to: 'coding' }),
+    prepareWorkspace: answer('prepareWorkspace', { outcome: 'made' }),
+    dispatchRole: answer('dispatchRole', { outcome: 'ran' }),
+    settleMaker: answer('settleMaker', { outcome: 'left' }),
+    holdNotice: answer('holdNotice', { outcome: 'placed' }),
+    escalate: answer('escalate', { outcome: 'moved', to: 'owner' }),
+  };
+  const native = await workerConnection({ address: server.address, tls: false }, {});
+  const worker = await temporalWorker(native, { namespace, taskQueue: 'placed', bundle, activities });
+  const running = worker.run();
+  t.after(async () => {
+    worker.shutdown();
+    await running;
+    await native.close();
+  });
+  for (const [card, row] of cards) {
+    const handle = await client.workflow.start('card', { taskQueue: 'placed', workflowId: `card-${card}`, args: [{ card, limits: ALL_LIMITS }] });
+    const result = await handle.result();
+    assert.equal(result.to, row.to, `${row.name}: ${JSON.stringify(result)}`);
+    // The Service holds that result, as a client of its own reads it.
+    const held = JSON.parse(temporalCli(server.address, namespace, 'workflow', 'result', '--workflow-id', `card-${card}`, '--output', 'json'));
+    assert.deepEqual(held.result, result, `${row.name}: the result the Service holds, ${JSON.stringify(held)}`);
+  }
 });
