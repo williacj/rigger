@@ -16,6 +16,7 @@ export const CASES = [
   { row: 'N1, twice in one line', text: 'cp /Users/a/x /Users/a/y', shown: 'cp ~/x ~/y' },
   { row: 'N1, a home reported with a trailing /', home: '/Users/a/', text: 'see /Users/a/x', shown: 'see ~/x' },
   { row: 'N1, a home holding a .', home: '/Users/a.b', text: 'see /Users/a.b/x', shown: 'see ~/x' },
+  { row: 'N1, a home holding a line break', home: '/Users/two\nparts', text: 'kept /Users/two\nparts/x\nand on', shown: 'kept ~/x\nand on' },
   { row: 'N2, at the end of the text', text: 'cd /Users/a', shown: 'cd ~' },
   { row: 'N2, before a . that ends a sentence', text: 'It ran in /Users/a. It passed.', shown: 'It ran in ~. It passed.' },
   { row: 'N2, before a . at the end of the text', text: 'It ran in /Users/a.', shown: 'It ran in ~.' },
@@ -53,8 +54,11 @@ export async function underHome(home, act) {
   }
 }
 
-/** `path` as Rigger writes it on the forge, from `~` where it is under the home directory `home`. */
-export const fromHome = (path, home) => (path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path);
+/** `path` as Rigger writes it on the forge, from `~` where it is under the home directory `home`, with or without a trailing `/`. */
+export function fromHome(path, home) {
+  const directory = home.replace(/\/+$/, '');
+  return directory !== '' && path.startsWith(`${directory}/`) ? `~${path.slice(directory.length)}` : path;
+}
 
 /** The round a verdict `verdictSaying` writes was dispatched for, as the check is given it. */
 export const ROUND = { card: 42, pull: 77, head: 'a'.repeat(40), digest: 'b'.repeat(64), count: 1, role: 'reviewer', provider: 'codex', dispatch: 'd-11111111-2222-3333-4444-555555555555', evidence: 'e'.repeat(64) };

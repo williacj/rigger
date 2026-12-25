@@ -569,18 +569,21 @@ test('installed under a plain path or one holding what a shell reads, the check 
 // proves R-LOOP-49
 test('the installed check, run as a process with HOME naming a directory, refuses a verdict holding that path and reads it once ~ replaces it', () => {
   const script = join(installFromTarball().consumer, 'node_modules', '@williacj', 'rigger', 'scripts', 'verdict-check.mjs');
-  const home = temporaryDirectory('rigger-check-home-');
   const file = join(temporaryDirectory('rigger-check-verdict-'), 'verdict.md');
   const { count, ...round } = ROUND;
   const args = Object.entries({ ...round, items: count }).flatMap(([name, value]) => [`--${name}`, String(value)]);
-  const check = (text) => {
-    writeFileSync(file, verdictSaying(text));
-    return spawnSync(process.execPath, [script, file, ...args], { encoding: 'utf8', env: { ...gitEnvironment(), HOME: home } });
-  };
 
-  const refused = check(`kept ${home}/run.log`);
-  assert.deepEqual([refused.status, refused.stdout.split('\n')[0]], [1, 'refused'], refused.stderr);
-  assert.match(refused.stdout, /\bline 16\b.*write ~/);
-  const readable = check('kept ~/run.log');
-  assert.deepEqual([readable.status, readable.stdout], [0, 'readable\n'], readable.stderr);
+  for (const [prefix, named] of [['rigger-check-home-', ['16']], ['rigger-check-\nhome-', ['16', '17']]]) {
+    const home = temporaryDirectory(prefix);
+    const check = (text) => {
+      writeFileSync(file, verdictSaying(text));
+      return spawnSync(process.execPath, [script, file, ...args], { encoding: 'utf8', env: { ...gitEnvironment(), HOME: home } });
+    };
+
+    const refused = check(`kept ${home}/run.log`);
+    assert.deepEqual([refused.status, refused.stdout.split('\n')[0]], [1, 'refused'], refused.stderr);
+    assert.deepEqual([...refused.stdout.matchAll(/\bline (\d+)\b.*write ~/g)].map(([, line]) => line), named);
+    const readable = check('kept ~/run.log');
+    assert.deepEqual([readable.status, readable.stdout], [0, 'readable\n'], readable.stderr);
+  }
 });

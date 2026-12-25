@@ -2,7 +2,7 @@
 // read of that one comment, what in it is at fault where the gate reads no verdict, and each line of
 // it that names the home directory.
 
-import { withoutHome } from '../substrate/home-path.mjs';
+import { linesNamingHome } from '../substrate/home-path.mjs';
 import { judgeRead } from './gate.mjs';
 import { itemsRuled, noMarkerWhy, parseMarker, readMarkers } from './marker.mjs';
 
@@ -28,9 +28,7 @@ export function checkVerdict(body, given) {
     const held = read.marker[key];
     if (held !== given[key]) faults.push(held === undefined ? `the field ${key} is absent, where the instruction gives ${given[key]}` : `the field ${key} holds ${held}, where the instruction gives ${given[key]}`);
   }
-  for (const [at, line] of body.split(/\r?\n/).entries()) {
-    if (withoutHome(line) !== line) faults.push(`line ${at + 1} names the home directory; write ~ in its place`);
-  }
+  for (const line of linesNamingHome(body)) faults.push(`line ${line} names the home directory; write ~ in its place`);
   return faults.length === 0 ? { readable: true } : { readable: false, faults };
 }
 
