@@ -14,7 +14,7 @@ import { parse } from 'acorn';
 
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { TEMPORAL_SDK } from './layer-boundaries.mjs';
-import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY, activityImport } from './layer-boundaries.mjs';
+import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY, temporalL3Import } from './layer-boundaries.mjs';
 import { rereadImport } from './layer-boundaries.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { PULL, assertRefused, run, world } from './verdict-world.mjs';
@@ -234,7 +234,7 @@ function imports(file, tree, target) {
       if (file === TEMPORAL_SDK.adapter && (TEMPORAL_SDK.packages.includes(specifier) || specifier === 'node:tls')) return false;
       // The receiver's listener loads no module from a string or a path; only the receiver imports it.
       if (file === 'src/substrate/confirmation.mjs' && specifier === 'node:http') return false;
-      if (activityImport(file, tree.get(file), node)) return false;
+      if (temporalL3Import(file, tree.get(file), node)) return false;
       if (file === 'src/config/pin.mjs' && tree.get(file).slice(node.start, node.end) === "import { isBuiltin, registerHooks } from 'node:module';") return false;
       // The configuration's live re-read starts one worker, on its own module, and loads nothing else by it.
       if (rereadImport(file, tree.get(file), specifier)) return false;

@@ -25,6 +25,8 @@ import { removeWorktreeAt } from './git-repository.mjs';
 import { damagedRecord, inProcessGit, recordOf, secondEngineRecord, startRecorded, treeAsRead, whileUnreadable, withoutDigests, withoutMakes } from './judge-record.mjs';
 import { KINDS, cardIn, judgeWorld, pullFor, recorded } from './judge-world.mjs';
 import { COLUMNS } from './loop-world.mjs';
+import config from '../rigger.config.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 import { fixture, gitFailingDetachedAdd, withFirstOnPath } from './process-fixtures.mjs';
 import { heldWorktreeAdd, hidingOtherAdds, unreadableProcessTable, untimedGit } from './process-fixtures.mjs';
 import { makeEscalationDirectory } from '../src/execution/workspace.mjs';
@@ -39,7 +41,7 @@ import { NOT_STARTED } from '../src/substrate/process.mjs';
 function world(t) {
   const directory = scratch(t);
   hidingOtherAdds(directory);
-  const { source, origin, repository } = clonedFromOrigin(directory);
+  const { source, origin, repository } = clonedFromOrigin(directory, agentFiles(config));
   gitIn(source, 'switch', '-q', '-c', 'rigger-42');
   gitIn(source, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'commit', '-q', '--allow-empty', '-m', 'the maker\'s work');
   gitIn(source, 'push', '-q', origin, 'rigger-42');

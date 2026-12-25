@@ -204,6 +204,7 @@ test('Claude dispatch settings append only the exact card escalation rule with a
   mkdirSync(head);
   const declared = { allow: ['Bash(npm test)'], deny: ['WebFetch'], ask: ['Bash(git push:*)'] };
   writeFileSync(join(directory, '.claude', 'settings.json'), JSON.stringify({ permissions: declared }));
+  writeFileSync(join(directory, 'agent.md'), '# Fixture role\n');
   const request = { agent: join(directory, 'agent.md'), tier: 'standard', prompt: 'Follow the escalation instruction.', directory };
   for (const reach of [[], [head]]) {
     for (const card of [12, 83]) {
