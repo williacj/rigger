@@ -482,6 +482,7 @@ async function scratchReplaceable({ base, path, repository, adapter }) {
   const there = scratchChecked(base, path);
   await unregistered({ path, there, repository, adapter });
   if (there) {
+    checkoutsIn(path, []); // Rejects where a volume is mounted there, whose files the removal would take.
     const checkout = checkoutIn(path);
     if (checkout !== undefined) throw replacementRefused(`${path} holds ${checkout}, a git checkout, which may be a worktree of another repository, so L1 leaves it as it is`, 'R-WORK-28');
   }

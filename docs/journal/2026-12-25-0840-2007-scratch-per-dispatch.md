@@ -19,6 +19,9 @@ dispatch against every reason to keep its directory, the changed tests, the muta
 - **A recursive removal empties a mounted volume.** With a disk image mounted in the scratch directory,
   or at its path, the removal deleted the volume's files and failed only at the mount point. The
   architect's probe found it. L1 now compares devices before it removes anything.
+- **What git was asked about can change before the deletion.** The answers take a queued call each, and a
+  checkout that came meanwhile was in none of them. L1 now reads everything there again, last.
+- **Told no git directory, git looks above.** Asking it in the checkout was not enough: L0 names the `.git`.
 - **Working out where a `.git` leads deleted another repository's checkout.** Both judges found it. Git
   resolves a relative `gitdir:` from the checkout, and L1 resolved it from the file its `.git` linked
   to. L1 now asks git, and works nothing out for itself.
@@ -52,7 +55,7 @@ of another reason and of none, over #2012's `unlock`: "so L0 leaves its lock in 
 | a worktree of another repository | SD, "a checkout whose git directory lies outside" and "L1 deletes a checkout in the scratch directory only where git" |
 | a symbolic link, a verdict, what Rigger made, anything else | SD, "a removal takes each leftover" |
 | a removal that fails | SD, "where a removal fails partway" and "a check the file system or git gives no answer to" |
-| a mounted volume | JL, "a volume mounted inside a dispatch's scratch directory, or at its path", on macOS |
+| a mounted volume | JL, "a volume mounted inside a dispatch's scratch directory, or at its path", on macOS, as the dispatch ends and as the card's directories are removed |
 | an event Rigger cannot record | SD and SE, "an event of the removal the sink refuses"; `test/once.test.mjs`, "once prints what a dispatch left" |
 | an obliged process | SE, "a process the session leaves running in its group" |
 | a sign | SD, "L1 retains a dispatch's scratch directory while its record" and "a process a failed write left out" |
@@ -129,7 +132,7 @@ contents are already gone by then. That is the row's "partway", and what remains
 ### An independent attack before the push
 
 A session that did not write this change attacked it at `5642541a`, with the probes it wrote. It
-found three things to change. The fourth row was found while the third was corrected. Each test failed
+found the first three things below. The maker found the fourth while correcting the third. Each test failed
 on the source of `5642541a`, or of the step before it, and passes now.
 
 | What went wrong | What holds now | Test |
@@ -138,6 +141,7 @@ on the source of `5642541a`, or of the step before it, and passes now.
 | Where git could not follow a checkout's `.git`, it looked above. A bare repository there, or one with `core.worktree`, answered as if the checkout were its top, and the checkout was deleted | L0 names the git directory to git, so git never looks above | SD, the 20 ways. The expected answer is git's under `GIT_CEILING_DIRECTORIES`, which L1 does not use |
 | An unreadable worktree outside `scratch/` stopped every prune, so a maker whose workspace was deleted was refused. The merge base does not refuse it | Only one under `scratch/` stops a prune. L1 says which, and L0 names no path | `test/judge-directory.test.mjs`, "given a worktree outside every scratch directory that L1 cannot read" |
 | A leftover worktree whose own directory cannot be searched still resolves, so nothing spared it. Git's prune asks after its `.git`, and forgot it | L1 asks after the same `.git` | `test/judge-directory.test.mjs`, "given a worktree an earlier dispatch", now with both kinds of leftover |
+| A volume kept as the dispatch ended was emptied when the card's directories were removed. The attacker's second reading, at `6816a692`, found it | That removal compares devices too, before it removes anything | JL, "a volume mounted inside", in all three cases |
 
 ### The searches
 
@@ -192,8 +196,20 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
   goes for a repository inside that holds a submodule whose checkout was deleted: git, asked in that
   submodule's git directory, exits 128.
 - **A registration a person locked, whose directory was already gone, stays registered.**
-- **L1 checks the directory, and all it holds, just before it removes it.** Another program that swaps
-  the directory, or adds to it, in the instant between is not caught. Another dispatch of the same engine cannot.
+- **What an outside process writes there while L1 scans and deletes the directory can be lost.** That is
+  no instant for a large tree. One run each, on a Mac busy with other suites at a load of about 30: 1.9
+  seconds for 2,000 directories, and 15.8 for 20,000. In a third run of 20,000, a separate process added
+  another repository's worktree once the deletion had begun, and its uncommitted file was deleted. The
+  engine does nothing else meanwhile: its longest pause was 1.5 seconds and 14. Another dispatch of the
+  same engine cannot come between.
+- **A `.git` that links to a file, whose text is overwritten in place while git is asked, is missed.** L1
+  compares the link and not the file it leads to. A `.git` or a `commondir` overwritten itself is caught.
+- **A worktree outside the directory loses its repository, where that repository lay inside.** Its files
+  stay. The card has a repository the session made deleted.
+- **While one card has a leftover L1 cannot read, removing another card's directories fails.** Its checks
+  are handed no exemption, so the settle after that card's merge is skipped until a person clears it.
+- **A volume mounted there stops the removal of the card's directories** until it is unmounted, and the
+  scratch directory is named.
 - **No live check ran, so no real Codex or Claude session has used the shorter path.** The 22-byte
   test measures the path the adapter hands it.
 
