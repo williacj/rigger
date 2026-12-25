@@ -1079,3 +1079,11 @@ for (const [point, files, rules] of [
     assert.match(ran.stderr, new RegExp(`(?=[\\s\\S]*${HEAD})(?=[\\s\\S]*${MOVED})`));
   });
 }
+
+for (const [read, failing] of [['whole', []], ['refused', [{ match: pageRead(2), fails: true }]]]) {
+  test(`given a diff too large and a pull request closed while its list is read, the read of the list ${read}, the check exits 2 and prints no head`, () => {
+    const where = forge({ pullRequests: [largePull(others(150))] });
+    const ran = checked(intercepted(where, { match: pageRead(1), then: changingThePull(where, { closed: true }) }, ...failing));
+    assertNotCovered(ran, /\bclosed\b/);
+  });
+}
