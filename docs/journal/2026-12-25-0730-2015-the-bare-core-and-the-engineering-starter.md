@@ -112,8 +112,8 @@ Each failed once plain `init` wrote the core, and now names the starter, unless 
   core's plan and the starter's as one, because each forks agent files the other does not.
 - `test/launchd-template.test.mjs`, "plan skips a launchd directory …": its fixture held only a config,
   and now holds every template but `launchd/`. It names the exact files planned.
-- `test/guide-setup.test.mjs`: the guide's `git add` now holds a quoted pattern, which the test reads
-  as a shell would. It checks both sets, and that `.claude/settings.local.json` is not added.
+- `test/guide-setup.test.mjs`: it runs the guide's `git add` for the core, for the starter and for
+  both, among files of the consumer's own, and compares the index with `init`'s plan.
 - `test/config-pin-readers.test.mjs`: one title, which said `init` has one template.
 
 **Two tests are gone** (`D33` rule 3): "a template for a provider Rigger has no destination for is
@@ -126,7 +126,8 @@ nowhere to go. The second also checked that each known provider's file lands in 
 "every provider template lands where that provider reads it" checks.
 
 The import of `copyFileSync` in `test/init.test.mjs` and `test/launchd-template.test.mjs` is removed:
-only the tests changed here used it, and the card's author reads the acceptance as allowing that. Both files ran again and passed.
+only the tests changed here used it, and the card's author reads the acceptance as allowing that.
+Both files ran again and passed.
 
 ## Runs
 

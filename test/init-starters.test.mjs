@@ -48,7 +48,7 @@ const REFUSED = [
   [['--starter', '--help'], 'a starter argument naming no starter', ['--starter --help']],
   [['--starter='], 'a starter argument naming no starter', ['--starter=']],
   [['--starter', '--starter', 'engineering'], 'more than one starter argument', ['--starter --starter', '--starter engineering']],
-  [['--starter', 'engineering', '--starter', 'engineering'], 'more than one starter argument', ['"--starter engineering", "--starter engineering"']],
+  [['--starter', 'engineering', '--starter', 'engineering'], 'more than one starter argument', ['--starter engineering', '--starter engineering']],
   [['--starter', 'engineering', '--starter', 'marketing'], 'more than one starter argument', ['--starter engineering', '--starter marketing']],
   [['--starter', 'marketing'], 'a starter it does not offer', ['--starter marketing']],
   [['--starter=marketing'], 'a starter it does not offer', ['--starter=marketing']],
@@ -71,7 +71,10 @@ test('init refuses each starter argument that gives it no starter it offers, nam
 
       assert.notEqual(ran.code, 0, `${what}: ${ran.text}`);
       assert.ok(ran.text.includes(why), `${what}: ${ran.text}`);
-      for (const each of named) assert.ok(ran.text.includes(each), `${what} never names ${each}: ${ran.text}`);
+      for (const each of named) {
+        const times = named.filter((other) => other === each).length;
+        assert.equal(ran.text.split(each).length - 1, times, `${what} names ${each} other than ${times} times: ${ran.text}`);
+      }
       assert.deepEqual(everything(dir), before, what);
     }
   }

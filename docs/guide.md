@@ -112,10 +112,6 @@ nothing posts, and so blocks the pull request that would add the workflow.
    workspace from the default branch, so a role whose agent file is not there is never started. The
    gate check reads the config from the default branch too.
 
-   The one `git add` below serves the core and the engineering starter alike. Keep the quotes around
-   `.claude/*.md`: git then matches it at every depth, so it takes the role prompts and, where you
-   have them, the skills.
-
    Add .rigger/ to `.gitignore` before that commit. It is Rigger's own record of its runs, which
    [`rigger setup-board`](../README.md#install-and-usage) has already begun, and it holds paths on
    your machine.
@@ -123,10 +119,35 @@ nothing posts, and so blocks the pull request that would add the workflow.
    The files reach the default branch through a pull request, because the `pre-push` hook `rigger
    init` installs refuses a push to the default branch.
 
+   Start the branch and ignore the state directory:
+
    ```sh
    git switch -c rigger-gate-workflow
    printf '\n.rigger/\n' >> .gitignore
-   git add .gitignore rigger.config.mjs '.claude/*.md' .claude/hooks .claude/settings.json .codex/config.toml .githooks/pre-push .github/workflows/rigger-gate.yml
+   ```
+
+   Then add the files by name. Each command below names only files `rigger init` writes, so files of
+   your own beside them stay out of the commit.
+
+   Take a path out of the command where you had that file before you first ran `rigger init`, which
+   left it as it was, unless you want it committed. Take out the path of any file you have since
+   removed, because `git add` stops at a path it cannot find.
+
+   After plain `rigger init`:
+
+   ```sh
+   git add .gitignore rigger.config.mjs .claude/hooks/refuse-reserved-git-commands.mjs .claude/settings.json .codex/config.toml .githooks/pre-push .github/workflows/rigger-gate.yml .claude/agents/judge.md .claude/agents/maker.md
+   ```
+
+   After `rigger init --starter engineering`:
+
+   ```sh
+   git add .gitignore rigger.config.mjs .claude/hooks/refuse-reserved-git-commands.mjs .claude/settings.json .codex/config.toml .githooks/pre-push .github/workflows/rigger-gate.yml .claude/agents/architect.md .claude/agents/engineer.md .claude/agents/pm.md .claude/agents/reviewer.md .claude/agents/spike-engineer.md .claude/skills/acceptance/SKILL.md .claude/skills/agent-style/SKILL.md .claude/skills/code-review/SKILL.md .claude/skills/proposal/SKILL.md .claude/skills/spec-style/SKILL.md .claude/skills/tdd/SKILL.md
+   ```
+
+   If you ran both, run both commands. Then commit, and open and merge the pull request:
+
+   ```sh
    git commit -m "Add the files rigger init wrote"
    git push -u origin rigger-gate-workflow
    gh pr create --repo <owner>/<repo> --base <default-branch> --head rigger-gate-workflow --title "Add the files rigger init wrote" --body "The config, role assets, hook and gate workflow rigger init wrote, with .rigger/ ignored."
