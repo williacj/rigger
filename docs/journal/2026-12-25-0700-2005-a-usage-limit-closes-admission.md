@@ -3,9 +3,9 @@
 
 Card #2005, acceptance digest `00d5a39a12eb8d176e048d441d3577575b336f5c108d195949dc604e0913558c`, 21
 items. The pull request is #2059; its maker is Claude and its judge is Codex. Round one ruled on
-`7466728a` at 18 items, and round two on `0fa8cfbc` at 21. This entry describes the
-head offered for round three. The card's code and tests were last changed at `1c65a707`, and `main` at
-`8d9a0d54` was merged after that, at `d6910611`.
+`7466728a` at 18 items, and round two on `0fa8cfbc` at 21. This entry describes the head
+offered for round three. The card's code was last changed at `1c65a707`. `main` was merged after that,
+`8d9a0d54` at `d6910611` and `0b838085` at `b3b8642f`, and one test came last, at `c445305b`.
 
 ## What round one changed
 
@@ -108,6 +108,20 @@ An independent architect ran 994 combinations of faults through `rigger once` an
 The first fix must keep the id of a closer its notice could not read. Without it the card's next limit
 links a second closer beside the first, and one test covers that.
 
+## With an answer that ends a skip
+
+#1993, merged at `b3b8642f`, has a run with no clock trigger take a card up again once the owner answers
+its escalation. The two rules meet where a limit holds admission closed:
+
+- **A pull that ends a skip claims nothing past a closed admission.** L3 reads the answers first, then
+  admission, and takes its claims in the same turn as that read.
+- **The answer is still acted on once admission reopens.** The skip has ended by then, so a later pull
+  answers the card as any other. Where the run ended first, the next invocation reads the answer.
+
+#1993's test of an answer during a closed admission uses a closer made by hand, and no test joined its
+rule to a limit's. `test/answered-skip.test.mjs` gained one. The card's own escalation role meets the
+limit, the owner answers while the closer stands, and the run claims the card only after the closer goes.
+
 ## A closer's steps
 
 What Rigger says and does after it tries to save a closer follows from what the disk shows when it looks,
@@ -147,11 +161,14 @@ closer its notice found once the pull's other cards end, as at the merge base.
 
 Each is one `npm run mutation:receipt` run over `test/usage-limit.test.mjs`, unless its row names another
 file. Every unmutated run passed, and each killed mutant failed on assertions of the named test. The rows
-ran at three heads:
+ran at four heads:
 
+- At `c445305b`: the two over `test/answered-skip.test.mjs`.
 - At `d6910611`: every row on `settledJudge`, on a run, and on L3 but one. L3's one closer for each judge
   was first killed at `6f98ada7`, and again here with a changed anchor. The receipt for a dropped notice
-  did not apply at first, for the same reason, and ran again with the line as it now stands.
+  did not apply at first, for the same reason, and ran again with the line as it now stands. The one for a
+  saved closer taken for one not saved gave no verdict twice over the whole file, since the mutant cancels
+  a test that waits. Its verdict is from three named tests of that file.
 - At `614b82f4`: "any failed link for one made", the two on a failed read, and the closer the commands
   print. `src/scheduling/admission.mjs` has not changed since.
 - At `6f98ada7`: the rest. The lines they mutate have not changed since.
@@ -198,11 +215,24 @@ ran at three heads:
 | L3 closes again though admission cannot be read | killed | no close while admission cannot be read |
 | L3 is in doubt of a closer for any unreadable entry | killed | another entry that cannot be read |
 | L3 is in doubt only for the directory's own failure | killed | the closer not read again |
+| a no-clock run claims past a closed admission | killed, over `test/answered-skip.test.mjs` | an answer while a limit holds admission closed |
+| a no-clock run's skip outlasts the answer that ends it | killed, over `test/answered-skip.test.mjs` | the same |
 
 At `614b82f4` the mutant that hands on a closer its notice found gone survived, since a usage limit prints
 no such field. The test of a hold after two failures was added for it, and kills it.
 
-@@PROOF@@
+`npm run proof:diff -- test/usage-limit.test.mjs` ran at two heads, and every test passed at each:
+
+- At `614b82f4` against `1ae84cf1`, 25 tests prove, seven pass at both, and the other 96 reach no verdict
+  at the base, where no adapter has `usageLimit`. The seven are the rows that are out, and the Codex
+  message that is no string. They hold today's answer still, and six of the mutants above red them.
+- At `d6910611` against `8d9a0d54`, no test reaches a verdict at the base. Tests added since wait there
+  for a closer that never comes, so one is cancelled and the tool gives the whole run no verdict. The
+  mutants above are the evidence for those tests.
+
+Over `test/answered-skip.test.mjs`, `proof:diff` at `c445305b` against `0b838085` passes all 56 at the head.
+The added test fails at the base, on the admission directory that no closer has made there, which the tool
+counts as no verdict. The other 55 pass at both.
 
 The comment above each added test in `test/usage-limit.test.mjs` names the defect it catches. These
 tests read no fact the three surviving mutants changed, and no other unfixed fact: the row test, the
@@ -224,10 +254,10 @@ judge that fails twice with no limit, the adapter table and the L1 test.
 
 ## Runs
 
-The commit hooks run only the test files a change touches. At the merge `d6910611` they ran 6,666 tests:
-6,664 passed, 0 failed and 2 were marked todo. The push runs the whole deterministic tier, and lands only
+The commit hooks run only the test files a change touches. At the merge `b3b8642f` they ran 5,433 tests:
+5,431 passed, 0 failed and 2 were marked todo. The push runs the whole deterministic tier, and lands only
 where it passes. `test/usage-limit.test.mjs` passes, 145 with its rows, and so does
-`test/hold-close.test.mjs`, 21.
+`test/hold-close.test.mjs`, 21, and `test/answered-skip.test.mjs`, 56.
 
 Against the source round two judged, 51 of the 128 tests the first file then held failed, and none of
 them in the rows where the closer was never made. Against the source the attack ran on, the tests added
