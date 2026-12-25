@@ -3,15 +3,16 @@
 // names, passes only with the owner's sound marker at its head. It reads through L0 alone.
 
 // It is run with one argument, the number of the pull request to rule on, and exits 0 where the
-// pull request passes, 1 where it is refused, and 2 where it read no head to post on. It prints
-// the head SHA it read and every refusal, and never posts: its workflow posts on that SHA. The
-// event reaches it through `GITHUB_REPOSITORY` alone.
+// pull request passes, 1 where it is refused, and 2 where it read no covered pull request's head to
+// post on. It prints the head SHA it read and every refusal, and never posts: its workflow posts on
+// that SHA. The gate script's `coverageOf` says which pull requests are covered. The event reaches
+// it through `GITHUB_REPOSITORY` alone.
 
 import { realpathSync } from 'node:fs';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { defaultConfig } from '../../scripts/gate-check.mjs';
+import { coverageOf, defaultConfig } from '../../scripts/gate-check.mjs';
 import { recording } from '../../src/cli/recording.mjs';
 import { worktreeTopic } from '../../src/config/validate.mjs';
 import { cardOfBranch } from '../../src/execution/workspace.mjs';
@@ -26,7 +27,7 @@ export const CONTEXT = 'self-hosting';
 /** The file whose lists the check rules by. */
 const AGENTS = 'AGENTS.md';
 
-/** The exit status of a run that read no head to rule on, so the workflow posts nothing. */
+/** The exit status of a run that read no covered head to rule on, so the workflow posts nothing. */
 const UNREAD = 2;
 
 /** What a failed read says, prefixed with what was being read. */
@@ -220,10 +221,11 @@ export function touchedIn(diff, listed) {
 
 /**
  * The check's answer for pull request `number`, read after the run starts: `{ unread }` where it
- * read no head to post on, or `{ head, said, refusals }`, the head it read, the facts it read, and
- * why it refuses, none where it passes. The lists are read from `AGENTS.md` at the default-branch
- * commit the config was read at. A pull request touching nothing listed passes whatever its card
- * says; one touching a listed path or an authored document needs the owner's sound marker.
+ * read no head to post on or the pull request is not covered, asked again once its diff is read, or
+ * `{ head, said, refusals }`, the head it read, the facts it read, and why it refuses, none where it
+ * passes. The lists are read from `AGENTS.md` at the default-branch commit the config was read at. A
+ * pull request touching nothing listed passes whatever its card says; one touching a listed path or an
+ * authored document needs the owner's sound marker.
  */
 async function rule({ env, reads, number }) {
   let pull;
@@ -232,13 +234,11 @@ async function rule({ env, reads, number }) {
   } catch (error) {
     return { unread: failedRead(`pull request #${number}`, error) };
   }
+  const { uncovered, problem: unanswered } = await coverageOf(reads, env.GITHUB_REPOSITORY, pull);
+  if (uncovered) return { unread: uncovered };
   const said = [`base: ${pull.base}`];
   const answer = (...refusals) => ({ head: pull.head, said, refusals });
-  if (!pull.fromRepository) {
-    return answer(pull.headRepository === null
-      ? `pull request #${number}'s head repository was deleted, so its head is not ${env.GITHUB_REPOSITORY}'s`
-      : `pull request #${number} is from ${pull.headRepository}, not ${env.GITHUB_REPOSITORY}`);
-  }
+  if (unanswered) return answer(unanswered);
   const { config, at, commit, problem } = await defaultConfig(reads, env.GITHUB_REPOSITORY);
   if (problem) return answer(problem);
   said.push(`config: the default branch, ${at}`);
@@ -264,9 +264,12 @@ async function rule({ env, reads, number }) {
   } catch (error) {
     return { unread: failedRead(`pull request #${number}, after its diff`, error) };
   }
+  const still = await coverageOf(reads, env.GITHUB_REPOSITORY, again);
+  if (still.uncovered) return { unread: still.uncovered };
   if (again.head !== pull.head) {
     return { unread: `pull request #${number}'s head moved from ${pull.head} to ${again.head} while its diff was read, so nothing is posted for this event; the run for the new head rules on it` };
   }
+  if (still.problem) return answer(still.problem);
   const { touched, problem: unreadable } = touchedIn(diff, [...lists.paths, ...lists.documents]);
   if (unreadable) return answer(unreadable);
   said.push(`touches: ${touched.length === 0 ? 'nothing listed' : touched.join(', ')}`);
