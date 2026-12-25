@@ -85,9 +85,9 @@ function withoutLabel(answer) {
  * start past the last given fails as `FAILS` does. `issues` are those the forge holds more of than
  * the board does. `line` has the forge hold S's line of work, for which L2 escalates a Ready card at
  * the pull (`R-WORK-55`), and `pull` an open pull request from it, holding the comments
- * `pull(head)` answers. `answer(args, forge, world)` stands before the forge at each request.
+ * `pull(head)` answers, which `merged` has the forge hold as merged. `answer(args, forge, world)` stands before the forge at each request.
  */
-function skipWorld(t, { items = ready(L), concurrency = 1, acts = {}, issues = [], line = false, pull, seed = {}, config = {}, answer = (args, forge) => forge() } = {}) {
+function skipWorld(t, { items = ready(L), concurrency = 1, acts = {}, issues = [], line = false, pull, merged = false, seed = {}, config = {}, answer = (args, forge) => forge() } = {}) {
   const plan = {};
   const agents = [];
   const world = optionalWorld(t, 'minimal', {
@@ -105,7 +105,7 @@ function skipWorld(t, { items = ready(L), concurrency = 1, acts = {}, issues = [
   seedRepositoryAt(world.statePath, {
     ...seed,
     issues: items.map(({ number, title, body, labels }) => ({ number, title, body, labels, ...issues.find((each) => each.number === number) })),
-    ...(pull === undefined ? {} : { pullRequests: [{ number: PULL, head: world.line, sha: head, base: 'main', mergeBase: mainHead(world), diff: 'diff --git a/x b/x\n', comments: pull(head, world) }], mergeable: { [PULL]: 'MERGEABLE' } }),
+    ...(pull === undefined ? {} : { pullRequests: [{ number: PULL, head: world.line, sha: head, base: 'main', mergeBase: mainHead(world), diff: 'diff --git a/x b/x\n', comments: pull(head, world), ...(merged ? { merged } : {}) }], mergeable: { [PULL]: 'MERGEABLE' } }),
   });
   const forge = world.store.answer;
   world.store.answer = (args, context) => answer(args, () => forge(args, context), world);
@@ -598,12 +598,13 @@ test('E1 once: an answer a second pull reads once S\'s judge has run for it has 
 });
 
 // Once the pull that ended the skip has read answer 1, a person labels S and answers it again, and only the older pull
-// reads answer 2. That pull claims S to move it, the board refuses the move, and the run sets S aside on that answer.
+// reads answer 2. That pull claims S to move it to Done, its pull request having merged, the board refuses the move, and the run
+// sets S aside on that answer. L2 reads no timeline before that move, as it does before one of a card with an open pull request.
 // proves R-SCHED-65
 test('E1 later: a second answer that only the pull claiming S reads is not used again once its claim sets S aside', async (t) => {
   const [first, second, older, newer] = Array.from({ length: 4 }, () => gate(t));
   let [armed, refusing, requests, timelines, refused] = [false, false, 0, 0, 0];
-  const world = skipWorld(t, { concurrency: 2, line: true, pull: () => [], answer: async (args, forge) => {
+  const world = skipWorld(t, { concurrency: 2, pull: () => [], merged: true, answer: async (args, forge) => {
     requests += 1;
     if (refusing && args.some((arg) => arg.includes('updateProjectV2ItemFieldValue'))) { refused += 1; return failedRead('gh: HTTP 502'); }
     if (armed && readsTimeline(args)) { if ((timelines += 1) === 1) await heldBy(older)(); }
