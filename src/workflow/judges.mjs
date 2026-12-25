@@ -573,7 +573,7 @@ function markerRead(sink, card, pull, round, role, governing) {
  * revision, or where every one is sound and the forge reads the pull request as conflicting
  * (`R-CONFLICT-1`); `ignore` where every one is sound and the forge cannot yet say whether it
  * conflicts; and otherwise refused, since its work would start again from the beginning over what
- * was pushed (`R-WORK-19`). `nextAction` escalates that refusal (`R-ESCALATE-12`). Where every
+ * was pushed (`R-WORK-55`). `nextAction` escalates that refusal (`R-ESCALATE-12`). Where every
  * judge is sound under a `panel` naming no owner, the refusal holds as `advice`, which the
  * escalation says and the refusal does not, what removing its label then does.
  */

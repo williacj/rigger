@@ -261,12 +261,12 @@ test('row D2: an answered owner\'s card whose pull request conflicts is continue
   assert.match(world.makers()[0].input, /Blue, as the brand guide says\./);
 });
 
-test('row D4: an owner\'s marker ruling a fault that must not merge escalates the card as critical, though its kind names no owner judge', async (t) => {
+test('the fourth owner\'s-column row: an owner\'s marker ruling a fault that must not merge escalates the card as critical, though its kind names no owner judge', async (t) => {
   const world = ownerWorld(t, { rulings: [owners('critical')] });
 
   await world.start();
 
-  await assertEscalated(world, 'critical', [/owner \(critical\)/], 'D4');
+  await assertEscalated(world, 'critical', [/owner \(critical\)/], 'the fourth row');
   assert.notEqual(pullOn(world, 101).merged, true);
 });
 
