@@ -452,6 +452,9 @@ async function cutOffWhilePrepared(t, variant) {
   // the run has closed. The run's group ending kills at once.
   const closed = Promise.withResolvers();
   let groupEnding = false;
+  // Whether the preparation's git ran as the run's group ending first started: read on the worker
+  // that runs it, so no later delivery of the run's history decides it.
+  let runningAtEnding;
   const host = { ...realHost, signal(target, name) {
     if (name !== 'SIGKILL' || groupEnding) return realHost.signal(target, name);
     closed.promise.then(() => { try { realHost.signal(target, name); } catch { /* It has ended. */ } });
@@ -495,7 +498,8 @@ async function cutOffWhilePrepared(t, variant) {
   };
   const endGroups = async (input) => {
     groupEnding = true;
-    trace('group ending starts');
+    runningAtEnding ??= gitPid !== undefined && alive(gitPid);
+    trace('group ending starts', { gitRuns: runningAtEnding });
     try { return await here.dispatches.endGroups(input); } finally { groupEnding = false; trace('group ending settles'); }
   };
   const activities = { ...here.acts, ...here.dispatches, dispatchRole, endGroups };
@@ -508,7 +512,14 @@ async function cutOffWhilePrepared(t, variant) {
   const drive = async () => {
     const steps = stepping();
     steps[2] = { name: 'dispatchRole', input: { card: CARD }, limits: DISPATCH_LIMITS.dispatchRole, decided: { beyond: DISPATCH_LIMITS.dispatchRole.startToCloseTimeout }, ...(throughout ? { taskQueue } : {}) };
-    const { handle, event } = await started(runQueue, steps);
+    const { handle, event: history } = await started(runQueue, steps);
+    // Cut off throughout, the run's history reaches this test only once the run has closed, so the
+    // second worker's group ending has run before the test reads the dispatch's timeout.
+    const event = async (name, ...args) => {
+      const answer = await history(name, ...args);
+      if (throughout && name === 'activityTaskTimedOutEventAttributes') trace('the timeout delivered once the run closed', { serviceAt: serviceAt(await history('workflowExecutionCanceledEventAttributes')) });
+      return answer;
+    };
     await preparing.promise;
     await beats(t, handle, 'dispatchRole', 1);
     assert.ok(alive(gitPid), 'the premise: the preparation\'s git runs as the relay is cut');
@@ -518,14 +529,16 @@ async function cutOffWhilePrepared(t, variant) {
     ending(handle, 'cancel');
     trace('the run is asked to cancel');
     trace('the Service timed out dispatchRole', { serviceAt: serviceAt(await heartbeatTimedOut(event, 'dispatchRole')) });
-    assert.ok(alive(gitPid), `the premise: the preparation's git still runs as ${throughout ? 'group ending is scheduled' : 'the relay passes again'}`);
     if (!throughout) {
+      assert.ok(alive(gitPid), 'the premise: the preparation\'s git still runs as the relay passes again');
       relay.pass();
       trace('the relay passes');
     }
     const scheduledEnding = await event('activityTaskScheduledEventAttributes', (a) => a.activityType.name === 'endGroups');
     trace('the Service scheduled group ending', { serviceAt: serviceAt(scheduledEnding) });
     assert.ok(scheduledEnding, `W2 while prepared, ${variant}: group ending was scheduled`);
+    await until(() => runningAtEnding !== undefined, t);
+    assert.equal(runningAtEnding, true, `the premise, W2 while prepared, ${variant}: the preparation's git still runs as group ending starts`);
     const cancelledClose = await event('workflowExecutionCanceledEventAttributes');
     trace('the run closed cancelled', { serviceAt: serviceAt(cancelledClose) });
     assert.ok(cancelledClose, `W2 while prepared, ${variant}: the run closed cancelled`);
@@ -544,8 +557,10 @@ async function cutOffWhilePrepared(t, variant) {
     trace('after-ending', existsSync(join(path, 'after-ending')) ? { present: true, written: statSync(join(path, 'after-ending')).mtime.toISOString() } : { present: false });
     assert.equal(runningAtClose, false, `W2 while prepared, ${variant}: the preparation's git ran on after the Service closed the cancelled run`);
   };
-  // A scene that fails while the relay refuses lets it pass again, so the first worker can still shut down.
-  await (second === undefined ? w.runUntil(drive) : second.runUntil(() => w.runUntil(() => drive().finally(() => relay.pass()))));
+  // A scene that fails anywhere releases the preparation and lets the relay pass again, so the
+  // dispatch settles, the first worker can shut down and the failure reaches the runner.
+  const driven = () => drive().finally(() => { closed.resolve(); release.resolve(); relay.pass(); });
+  await (second === undefined ? w.runUntil(driven) : second.runUntil(() => w.runUntil(driven)));
   assert.equal(existsSync(join(path, 'after-ending')), false, `W2 while prepared, ${variant}: the maker wrote after the Service closed the cancelled run`);
 }
 
