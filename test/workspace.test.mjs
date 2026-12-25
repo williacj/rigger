@@ -1196,9 +1196,11 @@ test('given a live git worktree add of card 44\'s workspace path, where that pat
 
 // proves R-WORK-13
 test('given a live git worktree add of card 44\'s workspace by a git whose path holds a space, an attempt at card 44 fails and leaves the lock, whether or not the process\'s own command name can be read', async (t) => {
-  const { here, path, add } = await refusesLiveAdd(t, 'spaced');
+  const { here, path } = await refusesLiveAdd(t, 'spaced');
+  // Without names to tell them apart, the process this names may be another test file's shell that speaks of an add.
   const failure = await refusedNaming(here.make(44, { host: unnamingProcessTable() }), path);
-  assert.ok(failure.message.includes(`process ${add.pid} `), failure.message);
+  assert.match(failure.message, /is a live one/);
+  assert.ok(listedAt(here.repository, path).includes(`\nlocked ${ADDING}`), worktreeList(here.repository));
 });
 
 /** A topic holding U+1FAE9, which git takes in a branch name and `/bin/ps` on macOS 27.2.1 prints as `^AM-zM-i`. */

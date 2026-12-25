@@ -813,16 +813,19 @@ export async function heldWorktreeAdd(t, repository, args, { cwd = repository, o
   await until(() => checkout.begun() || child.exitCode !== null, t);
   assert.equal(child.exitCode, null, `git worktree add ended before it was held: ${said}`);
   checkout.settled();
+  if (git !== GIT) assert.ok(spawnSync('/bin/ps', ['-ww', '-p', String(child.pid), '-o', 'command='], { encoding: 'utf8' }).stdout.startsWith(`${git} `), 'the add does not run under the path given for its git');
   return { pid: child.pid, end };
 }
 
 /**
- * A symbolic link to git at a path in `directory` that holds a space. A process started through it
- * keeps that path at the start of its command line.
+ * A symbolic link to git at a path in `directory` that holds a space, for a process whose command line
+ * begins with that path. It reaches the git in git's own directory of programs, because
+ * `/usr/bin/git` on macOS starts that one under another path.
  */
 export function spacedGit(directory) {
+  const { gitEnvironment } = createRequire(import.meta.url)('../src/substrate/git-environment.mjs');
   mkdirSync(join(directory, 'My Tools'));
-  symlinkSync(GIT, join(directory, 'My Tools', 'git'));
+  symlinkSync(join(execFileSync(GIT, ['--exec-path'], { encoding: 'utf8', env: gitEnvironment() }).trim(), 'git'), join(directory, 'My Tools', 'git'));
   return join(directory, 'My Tools', 'git');
 }
 
@@ -848,8 +851,8 @@ export function unnamingProcessTable() {
 
 /**
  * The real host, whose read of every process's command line answers `lines`, beside this process's
- * own row, each as a row of this user's. A line is its text, or `{ line, name }`, where `name` is the
- * process's own command name: `ps -o comm=` prints it whole with a newline, and for a process that has
+ * own row, each as a row of this user's. A line is its text, or `{ line, name, uid }`, where `uid` is
+ * another user's, as `ps` prints it, and `name` is the process's own command name: `ps -o comm=` prints it whole with a newline, and for a process that has
  * gone prints nothing and exits 1, as it does here for one with no `name`. A row's form is what `/bin/ps -A -ww -o
  * pid=,ruid=,command=` printed on macOS 27.2.1 on 2026-12-24: the pid and the real uid, each
  * right-aligned in blanks, then the command line, in which U+2028 and U+2029 print as themselves.
@@ -858,8 +861,8 @@ export const listingCommandLines = (lines) => readingCommandNames((run, tool, ar
   const name = lines[Number(args[args.indexOf('-p') + 1]) - 900_000_001]?.name;
   queueMicrotask(() => (name === undefined ? done(Object.assign(new Error('exited 1'), { code: 1 }), '', '') : done(null, `${name}\n`, '')));
 }, readingProcessTable((run, tool, args, options, done) => {
-  const row = (pid, line) => `${String(pid).padStart(5)} ${String(process.getuid()).padStart(5)} ${line}\n`;
-  queueMicrotask(() => done(null, [row(process.pid, process.execPath), ...lines.map((each, index) => row(900_000_001 + index, each.line ?? each))].join(''), ''));
+  const row = (pid, line, uid = process.getuid()) => `${String(pid).padStart(5)} ${String(uid).padStart(5)} ${line}\n`;
+  queueMicrotask(() => done(null, [row(process.pid, process.execPath), ...lines.map((each, index) => row(900_000_001 + index, each.line ?? each, each.uid))].join(''), ''));
 }));
 
 /** The last name of each directory `hidingOtherAdds` was handed in this test file's process. */

@@ -867,6 +867,8 @@ test('a worktree lock git worktree add wrote is left where a listed process coul
     { line: `node /x/git worktree add ${name}`, name: 'node' },
     `git worktree remove ${name}`, `git worktree lock add ${name}`, `git commit -m worktree adds ${name}`, `gitk worktree add ${name}`,
     `/bin/sleep 5\u2028\u20296 ${name}`,
+    // Another user's. `ps` on macOS prints the uid of `nobody` as -2.
+    ...['-2', '0'].map((uid) => ({ line: `git worktree add ${name}`, uid })),
   ];
 
   // `ps` prints printable ASCII as itself, so an add that names neither directory is another's.
@@ -889,6 +891,12 @@ test('a worktree lock git worktree add wrote is left where a listed process coul
     await unlock(path, ...others('main'));
     assert.equal(locked(), false, name);
   }
+  // An add by the user Rigger runs as counts where `ps` prints that user's uid as a negative number.
+  const nobodys = detachedWorktreeAt(repository, join(directory, 'nobodys'), 'HEAD', '--lock', '--reason', ADDING);
+  const asNobody = { ...listingCommandLines([{ line: 'git worktree add nobodys', uid: '-2' }]), uid: () => 4_294_967_294 };
+  await assert.rejects(workspaces({ host: asNobody, repository, emitter: { emit: () => {} } }).unlock(nobodys), /is a live one/);
+  await unlock(nobodys);
+
   // A path that is a symbolic link is known to git by the directory it reaches, and an add may name either.
   for (const [target, link, rows] of [
     ['target', 'another-name', ['git worktree add another-name', 'git worktree add target']],
