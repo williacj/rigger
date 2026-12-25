@@ -1,11 +1,12 @@
 <!-- ABOUTME: Records how a dispatch stopped at a usage limit closes admission, the states it was tested in, the evidence for each acceptance item, and what stays unmeasured. -->
 # A provider's usage limit closes admission
 
-Card #2005, acceptance digest `00d5a39a12eb8d176e048d441d3577575b336f5c108d195949dc604e0913558c`, 21
+Card #2005, acceptance digest `c34d1998409d7339c4d2db4dc61ea021a5fcedcf0f2311c1f0e9c16cddd742df`, 21
 items. The pull request is #2059; its maker is Claude and its judge is Codex. Round one ruled on
-`7466728a` at 18 items, and round two on `0fa8cfbc` at 21. This entry describes the head
-offered for round three. The card's code was last changed at `1c65a707`. `main` was merged after that,
-`8d9a0d54` at `d6910611` and `0b838085` at `b3b8642f`, and one test came last, at `c445305b`.
+`7466728a` at 18 items, round two on `0fa8cfbc` at 21, and round three on `8a2eeb0e` at 21. This entry
+describes the head offered after round three. The card's code was last changed at `1c65a707`. `main` was
+merged after that, `8d9a0d54` at `d6910611` and `0b838085` at `b3b8642f`, and one test came last, at
+`c445305b`.
 
 ## What round one changed
 
@@ -107,6 +108,27 @@ An independent architect ran 994 combinations of faults through `rigger once` an
 
 The first fix must keep the id of a closer its notice could not read. Without it the card's next limit
 links a second closer beside the first, and one test covers that.
+
+## What round three changed
+
+- **The card states a limit of the build.** Round three found that a failed read of admission after a
+  `resume` loses a later limit under the same claim. The card now says so, and its items 5 to 10 except
+  it. No code changed for it. The comment on `stands` in `src/scheduling/loop.mjs`, and one in
+  `test/usage-limit.test.mjs`, now agree with it.
+- **One import line is as it was at the base.** "Changes to existing tests" gives that.
+
+## A later limit a claim can miss
+
+Until a claim ends, L3 remembers its card's first hold, whether a usage limit or two failures caused it.
+It takes that hold as answering a later limit under the claim in two cases where admission may not be
+closed:
+
+- The hold's closer has been removed, and admission cannot be read when the later limit is met.
+- The hold's closer was not saved, or nobody could tell whether it was.
+
+In both, Rigger links no closer for the later limit, does not report it, and does not tell the owner of
+it. Once admission can be read, it is open unless another closer stands. A later dispatch that a usage
+limit stops then closes admission, unless one of these cases holds again.
 
 ## With an answer that ends a skip
 
@@ -249,15 +271,18 @@ judge that fails twice with no limit, the adapter table and the L1 test.
   passed at the base and failed here, so `D33` rule 3.3 reaches it. The entries for the changed lines
   carry their new text, and two lines gained entries. It declares `R-SAFE-11` still, and no check in it
   changed.
+- `test/answered-skip.test.mjs` gained an import on a line of its own and one test. `8a2eeb0e` had
+  rewritten its import line instead, which the architect found in round three.
+- `git diff -U0 origin/main...HEAD -- test`, read hunk by hunk after that fix, shows no other existing
+  line changed beyond those this section and "Why `refusingSink` changed" name.
 - `test/loop-agent.mjs` and `test/in-process-fixtures.mjs` gained lines, and lost none, so a logical
   Codex session can print and exit as its test sets.
 
 ## Runs
 
 The commit hooks run only the test files a change touches. At the merge `b3b8642f` they ran 5,433 tests:
-5,431 passed, 0 failed and 2 were marked todo. The push runs the whole deterministic tier, and lands only
-where it passes. `test/usage-limit.test.mjs` passes, 145 with its rows, and so does
-`test/hold-close.test.mjs`, 21, and `test/answered-skip.test.mjs`, 56.
+5,431 passed, 0 failed and 2 were marked todo. `test/usage-limit.test.mjs` passes, 145 with its rows, and
+so do `test/hold-close.test.mjs`, 21, and `test/answered-skip.test.mjs`, 56.
 
 Against the source round two judged, 51 of the 128 tests the first file then held failed, and none of
 them in the rows where the closer was never made. Against the source the attack ran on, the tests added
@@ -267,8 +292,11 @@ mutants red them.
 `matrix:check`, `lint:spec-style`, `check:references`, `check:ids`, `check:paths`, `check:words`,
 `check:headers`, `budget:package` and `budget:instructions` each exited 0.
 
-These host files passed at `0fa8cfbc`, before round two, on another Mac, one file at a time. They run again
-at the pushed head, which this entry cannot record; #2059 gives that result.
+The push of `8a2eeb0e` ran the whole deterministic tier there: 9,023 tests, 9,021 passed, 0 failed and 2
+marked todo.
+
+These host files passed at `8a2eeb0e` on two other Macs, 80 tests and 0 failed. Under `src/`,
+only the comment on `stands` has changed since.
 
 | File | Tests passed |
 |---|---|

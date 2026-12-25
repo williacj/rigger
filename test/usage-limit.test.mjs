@@ -700,7 +700,7 @@ test('a second limit in one claim links no second closer beside one that stands,
 });
 
 // The break: a card's second limit tries a close its first showed cannot be made, or closes through a
-// record nobody can read, which already keeps every pull from claiming a card.
+// record nobody can read. Either may leave admission open, which card #2005 states as a limit.
 // proves R-FAIL-9
 test('a second limit in one claim makes no close where the first could not be saved, or where admission cannot be read', SETTLES_WITHIN, async (t) => {
   const roles = ['reviewer', 'architect'];

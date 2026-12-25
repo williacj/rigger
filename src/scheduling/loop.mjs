@@ -797,8 +797,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
 
   /**
    * Whether an earlier hold of card `number` under its claim still answers for it: its closer is
-   * listed, or its close failed, or admission cannot be read, so that no pull claims a card. A hold
-   * whose closer a `resume` has removed is forgotten, and the card's next one closes admission again.
+   * listed, or its close failed, or admission cannot be read. In the last two admission may be open,
+   * and a later usage limit under the claim is then missed. A hold whose closer a read finds gone is
+   * forgotten, and the card's next one closes admission again.
    */
   const stands = async (number) => {
     for (let hold = holds.get(number); hold !== undefined; hold = holds.get(number)) {
