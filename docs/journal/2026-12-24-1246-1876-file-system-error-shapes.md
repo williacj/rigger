@@ -95,8 +95,8 @@ guard.
 
 ## Guarded mutations
 
-Each is a `npm run mutation:receipt` report at `319ae644`, whose `test/` tree (`8e200866`) is the
-head's. A receipt runs `sh test/suite.sh <file>` unmutated, mutated and restored, in a worktree of
+Each is a `npm run mutation:receipt` report at `319ae644` (`test/` tree `8e200866`), before `main`
+was merged; "After merging `main`" gives the reruns on the merged code. A receipt runs `sh test/suite.sh <file>` unmutated, mutated and restored, in a worktree of
 its own, so each is an `npm test` run of its file. Every one reported `killed`, found its anchor
 the expected number of times, and left the source clean.
 
@@ -488,7 +488,21 @@ mutated trace writer
 
 ## `npm test`
 
-At `05935b49`, whose `test/` tree (`8e200866`) is the head's, exit 0:
+At the merge of `main`, `7370e945`, whose `test/` tree (`718bd3e1`) is the head's, exit 0. The commit
+hook ran it on that commit's tree:
+
+```
+ℹ tests 8591
+ℹ suites 0
+ℹ pass 8589
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 266011.887916
+```
+
+Before the merge, at `05935b49` (`test/` tree `8e200866`), exit 0:
 
 ```
 ℹ tests 8255
@@ -523,3 +537,25 @@ where the process-table read timed out after 5000 ms, and that file passed alone
 comments on #2034). This card changes neither that file nor code it runs. No card is filed here:
 this session could not search the open cards for one covering it, and #1514, which an earlier
 journal entry names for this timeout, is closed.
+
+## After merging `main`
+
+`7370e945` merges `main` at `a00f595e`. One hunk conflicted, in the `S20` test of
+`test/sign-refusal.test.mjs`: #1875 changed the path assertion to `namesPath`, and this card changed
+the expected message beside it. Both are kept. The card's search still returns the same eight
+non-instances, and the tests #1875 and others added to these files throw no error in place of a
+`node:fs` function.
+
+`main` changed three of the mutated sources: `src/substrate/process.mjs`, `src/execution/groups.mjs`
+and `src/scheduling/loop.mjs`. `M8` to `M11` were therefore run again on the merge's tree
+(`06ac68bd`). Each was `killed`, with one anchor, and each unmutated and restored run gave 173 pass,
+0 fail, exit 0. The tests quoted above for each failed again.
+
+| Id | Mutant pass/fail | Exit |
+|---|---|---|
+| M8 | 172/1 | 1 |
+| M9 | 172/1 | 1 |
+| M10 | 168/5 | 1 |
+| M11 | 140/33 | 1 |
+
+`main` did not change the sources of `M1` to `M7`, `R1` and `R2`, so those were not run again.
