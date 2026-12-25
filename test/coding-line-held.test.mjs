@@ -139,6 +139,7 @@ test('row C4: a Coding card with a critical ruling is escalated as critical, nam
   }
 });
 
+// proves R-ESCALATE-34, R-ESCALATE-6
 test('row C4a: an answered Coding card is continued where every critical ruling came before the answer, and escalated as critical where one came after', async (t) => {
   await t.test('before the answer', async (t) => {
     const world = lineWorld(t, { history: 'answered', rulings: [['reviewer', 'critical']] });
@@ -157,6 +158,7 @@ test('row C4a: an answered Coding card is continued where every critical ruling 
   });
 });
 
+// proves R-CONFLICT-1
 test('rows C5 to C7: a Coding card is continued for a revision ruling or a conflict and left for a later pull on unknown mergeability, escalating nothing', async (t) => {
   const rows = {
     'C5, a revision ruling': { rulings: [['reviewer', 'revision']], continues: true },
@@ -201,6 +203,7 @@ test('a hand-labelled Coding card the forge holds a line of work for is refused 
   }
 });
 
+// proves R-ESCALATE-6, R-ESCALATE-36
 test('a hand-labelled Coding card with a critical ruling is escalated as critical', async (t) => {
   const world = lineWorld(t, { hand: true, rulings: [['reviewer', 'critical']] });
 
@@ -209,6 +212,7 @@ test('a hand-labelled Coding card with a critical ruling is escalated as critica
   await assertEscalated(world, 'critical', [/Never delete the widget\./], 'C4');
 });
 
+// proves R-SCHED-48
 test('a hand-labelled Coding card with a revision ruling is refused naming the hand label, dispatching no maker', async (t) => {
   const world = lineWorld(t, { hand: true, rulings: [['reviewer', 'revision']] });
 
@@ -252,6 +256,7 @@ test('rows D1 and D3: an owner\'s card whose kind names no owner judge is merged
   }
 });
 
+// proves R-CONFLICT-1, R-ESCALATE-31
 test('row D2: an answered owner\'s card whose pull request conflicts is continued, its maker given the owner\'s answer', async (t) => {
   const world = ownerWorld(t, { history: 'answered', mergeable: 'CONFLICTING' });
 
@@ -261,6 +266,7 @@ test('row D2: an answered owner\'s card whose pull request conflicts is continue
   assert.match(world.makers()[0].input, /Blue, as the brand guide says\./);
 });
 
+// proves R-ESCALATE-6
 test('the fourth owner\'s-column row: an owner\'s marker ruling a fault that must not merge escalates the card as critical, though its kind names no owner judge', async (t) => {
   const world = ownerWorld(t, { rulings: [owners('critical')] });
 
@@ -280,6 +286,7 @@ test('row D5: an owner\'s card whose kind names the owner waits for the owner\'s
   assert.notEqual(pullOn(world, 101).merged, true);
 });
 
+// proves R-GATE-9
 test('row D6: an owner\'s marker that is edited, unreadable or names a provider leaves the card waiting, though its kind names no owner judge', async (t) => {
   const rows = {
     edited: owners('sound'),
@@ -303,6 +310,7 @@ test('row D6: an owner\'s marker that is edited, unreadable or names a provider 
   }
 });
 
+// proves R-SCHED-56
 test('row D7: an owner\'s card on unknown mergeability or a required check still running is left for a later pull, waiting on the forge', async (t) => {
   const rules = { main: [{ type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'ci' }] } }] };
   const running = (world, head) => ({
@@ -333,6 +341,7 @@ test('row D7: an owner\'s card on unknown mergeability or a required check still
   });
 });
 
+// proves R-ESCALATE-11
 test('row C3, a kind naming no owner judge: the comment says what removing the label does, and the next pull after it merges', async (t) => {
   const world = lineWorld(t, { rulings: [['reviewer', 'sound']] });
   await world.start();
