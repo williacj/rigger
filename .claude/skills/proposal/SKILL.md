@@ -10,8 +10,9 @@ has to carry.
 # Writing a proposal
 
 `AGENTS.md`, "When you write a decision or a requirement", says which deltas are proposals. The
-rows are a proposal's payload; the proposal is the argument that earns them. It travels as the
-pull request body, and the owner ratifies from it.
+rows are a proposal's payload; the proposal is the argument that earns them. The argument lives in a
+committed file, such as the card's journal entry. Judges rule on it, and the owner ratifies it,
+from that file. The pull request body points at it.
 
 `.claude/skills/spec-style/` holds the form a row is written in. This skill holds what has to be
 true before you write one.
@@ -41,8 +42,7 @@ the card, ask the owner and wait for the reply.
   ratified decision forecloses escalates as `recorded-decision` instead (`.claude/agents/pm.md`,
   "What you read, and what you never edit").
 - **The boundary.** What this need does not include. You have it when you can name three things a
-  reader would expect the proposal to cover and will not find in it. Knowing it now is what stops
-  the proposal growing while you draft.
+  reader would expect the proposal to cover and will not find in it.
 
 ## Sort what you have into three piles
 
@@ -101,7 +101,7 @@ recommending a change to it, and a specified check is that same claim in executa
   or propose the row that makes the register match it.
 
 An observation about what the binding documents currently say is the same claim, and takes the
-same run. An unrun check reads as a finding, and the owner ratifies it as one.
+same run.
 
 ## What the argument carries
 
@@ -147,10 +147,6 @@ reader meets them too late.
 
 - **An assumption** — plausible, unvalidated, and you drafted on it. Name what would falsify it.
 - **An open question** — unknown, and it needs discovery or the owner. Name who resolves it.
-
-An unmarked gap reads as a fact. The maker builds against what the row says, not against what you
-meant. An assumption you left unmarked therefore reaches them as an instruction, which is failure
-mode 1 in `.claude/agents/pm.md`.
 
 ## Before you hand it off
 

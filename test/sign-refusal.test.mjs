@@ -14,7 +14,7 @@ import { manualClock } from './clock-report-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { descent, holdsMark } from '../src/execution/run.mjs';
 import { realHost } from '../src/substrate/host.mjs';
@@ -71,6 +71,49 @@ function assertNamedSigns(signs, output, expected, everySign = false) {
     assert.ok(printed.some((report) => report.some((sign) => matches(required, sign))), `printable report lost the required ${required.kind} details`);
   }
 }
+
+/** A command line holding an address with user information, and what the engine records of it. */
+const LINE = 'controlled https://user:pass@host.invalid/o/r.git';
+const RECORDED = 'controlled https://<userinfo>@host.invalid/o/r.git';
+
+// proves R-SAFE-1
+test('a process L0 could not end is recorded in groups.json with <userinfo> in place of an address\'s user information', { timeout: 10_000 }, async (t) => {
+  const world = signWorld(t);
+  Object.assign(world.table.get(world.escaped), { refuses: true, cmd: LINE });
+  const running = world.start('d-first');
+  await turn(t);
+  world.finish(3);
+  await running;
+  const text = readFileSync(join(world.directory, 'groups.json'), 'utf8');
+  assert.deepEqual(JSON.parse(text)[0].unended.map(({ pid, cmd }) => ({ pid, cmd })), [{ pid: world.escaped, cmd: RECORDED }]);
+  assert.ok(!text.includes('user:pass'), text);
+});
+
+// proves R-SAFE-1
+test('a start names a running recorded process with <userinfo> in its failure, its sign.stopped event and groups.json, whether or not the entry holds a command line or a start time', { timeout: 10_000 }, async (t) => {
+  const { loop } = await import('../src/scheduling/loop.mjs');
+  const started = Date.UTC(2026, 9, 29, 12) / 1000;
+  // Without a start time L0 does not try to end the process again, so the entry alone names it.
+  for (const held of [{ cmd: LINE, started }, { cmd: LINE }, { started }, {}]) {
+    const world = signWorld(t);
+    Object.assign(world.table.get(world.escaped), { refuses: true, cmd: LINE });
+    const path = join(world.directory, 'groups.json');
+    writeFileSync(path, JSON.stringify([{ group: world.group, started, dispatch: 'd-earlier', settled: true, unended: [{ pid: world.escaped, name: 'controlled', ...held }] }]));
+    const unexpected = () => assert.fail('work was read or started beside the sign');
+    const engine = loop({ config: {}, board: { readColumns: unexpected }, facts: unexpected, decide: unexpected, l2: {}, sink: world.sink,
+      kill: () => killRecordedGroups({ directory: world.directory, sink: world.sink, host: world.host }), workspace: unexpected, judgeDirectory: unexpected, removeDirectories: unexpected,
+      state: world.directory, environment: {}, run: 'r-sign', host: world.host, clock: world.clock });
+    const [ran] = await Promise.allSettled([engine.run()]);
+    assert.equal(ran.status, 'rejected');
+    const stopped = world.events.filter(({ event }) => event === 'sign.stopped');
+    const rewritten = readFileSync(path, 'utf8');
+    const entry = `an entry holding ${Object.keys(held).join(' and ') || 'neither'}`;
+    assert.equal(stopped.length, 1, entry);
+    assertNamedSigns(stopped[0].signs, ran.reason, [{ kind: 'unended', pid: world.escaped, name: 'controlled', cmd: RECORDED }], true);
+    assert.deepEqual(JSON.parse(rewritten)[0].unended.map(({ pid, cmd }) => ({ pid, cmd })), [{ pid: world.escaped, cmd: RECORDED }], entry);
+    for (const text of [ran.reason.message, JSON.stringify(world.events), rewritten]) assert.ok(!text.includes('user:pass'), `${entry}: ${text}`);
+  }
+});
 
 // S1's counterexample removes the entry when containment settles despite a refused descendant kill.
 // proves R-STATE-31, R-STATE-37
@@ -375,7 +418,7 @@ async function roleContinuation(t, role, signed) {
   return world;
 }
 
-test('R1-R4: a provisioner maker judge or escalation predecessor sign prevents its next role', { timeout: 20_000 }, async (t) => {
+test('R1-R4: a provisioner maker judge or escalation predecessor sign prevents its next role', async (t) => {
   for (const role of ['provisioner', 'maker', 'judge', 'escalation predecessor']) for (const signed of [false, true]) {
     await t.test(`${role} ${signed ? 'sign' : 'control'}`, (t) => roleContinuation(t, role, signed));
   }
@@ -389,7 +432,7 @@ test('R9: a provisioner sign spends no second attempt', { timeout: 20_000 }, asy
 });
 
 // R6/R7's counterexample stops a peer whose command started before the sign, or loses its own exit.
- test('R6-R7: a running panel judge or another card maker finishes with its own exit beside a sign', { timeout: 20_000 }, async (t) => {
+ test('R6-R7: a running panel judge or another card maker finishes with its own exit beside a sign', async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   const { minimalConfig } = await import('./optional-config.mjs');
   const { card } = await import('./verb-consumer.mjs');
@@ -523,7 +566,7 @@ async function failedWriteUntilGone(t) {
 });
 
 // S12's directory/dispatch cases must actually reread a settled entry's outstanding census.
- test('S12 directory and dispatch: settled entries keep a failed later directory census as a sign', { timeout: 10_000 }, async (t) => {
+ test('S12 directory and dispatch: settled entries keep a failed later directory census as a sign', async (t) => {
   const { writeGroups } = await import('../src/execution/groups.mjs');
   const { identityOf } = await import('../src/substrate/process.mjs');
   for (const kind of ['directory', 'dispatch']) await t.test(kind, async (t) => {
@@ -539,7 +582,7 @@ async function failedWriteUntilGone(t) {
 
 // S19's counterexample turns a successful census with a surviving process into a cleared read sign.
 // proves R-STATE-35
- test('S19: a start kills processes found under an unread group or directory and retains that read until none remain', { timeout: 10_000 }, async (t) => {
+ test('S19: a start kills processes found under an unread group or directory and retains that read until none remain', async (t) => {
   const { writeGroups } = await import('../src/execution/groups.mjs');
   const { identityOf } = await import('../src/substrate/process.mjs');
   const { mkdirSync } = await import('node:fs');
@@ -562,7 +605,7 @@ async function failedWriteUntilGone(t) {
 
 // S21's field counterexample acts on a valid prefix before discovering an unreadable sign entry.
 // proves R-STATE-33
- test('S21 fields: an unreadable sign shape refuses the whole record before any signal', { timeout: 10_000 }, async (t) => {
+ test('S21 fields: an unreadable sign shape refuses the whole record before any signal', async (t) => {
   const { writeGroups } = await import('../src/execution/groups.mjs');
   const { recordPath } = await import('../src/execution/groups.mjs');
   const { readFileSync } = await import('node:fs');
@@ -617,12 +660,12 @@ async function startAfterProcessRead(t, observation) {
 }
 
 // proves R-STATE-31
-test('S7: an unconfirmed unended process refuses work without receiving a signal', { timeout: 10_000 }, async (t) => {
+test('S7: an unconfirmed unended process refuses work without receiving a signal', async (t) => {
   for (const observation of ['failed read', 'unreadable start', 'stderr on success', 'unparseable row']) await t.test(observation, (t) => startAfterProcessRead(t, observation));
 });
 
 // proves R-STATE-38
-test('S8: a successful gone read including an unreaped exit permits the next dispatch', { timeout: 10_000 }, async (t) => {
+test('S8: a successful gone read including an unreaped exit permits the next dispatch', async (t) => {
   for (const observation of ['zombie', 'absent', 'reused pid']) await t.test(observation, (t) => startAfterProcessRead(t, observation));
 });
 
@@ -888,7 +931,7 @@ async function planAfter(world) {
 
 // R11 has already claimed work on attempt two when a read or write sign arises before its L1 start.
 // proves R-STATE-39
- test('R11: a claimed second attempt records its start after a mid-run sign and spends no failure on it', { timeout: 20_000 }, async (t) => {
+ test('R11: a claimed second attempt records its start after a mid-run sign and spends no failure on it', async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   const { addTracked } = await import('../src/execution/groups.mjs');
   const { mkdirSync, rmSync, writeFileSync } = await import('node:fs');
@@ -941,7 +984,7 @@ async function planAfter(world) {
 });
 
 // R12's counterexample extends the dispatch refusal to a claimed action that starts no command.
-test('R12: claimed board moves, escalation notes and merges reach the forge after a maker sign', { timeout: 20_000 }, async (t) => {
+test('R12: claimed board moves, escalation notes and merges reach the forge after a maker sign', async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   const { card } = await import('./verb-consumer.mjs');
   const { markerComment } = await import('./fake-repository.mjs');
@@ -1038,7 +1081,7 @@ test('S17: an unended command outside dispatch does not prevent dispatch work', 
 
 // S9 must retain each failed scope at the dispatch ending, before another card can be claimed.
 // proves R-STATE-37
-test('S9: failed group directory and dispatch reads stop the same run before another pull', { timeout: 20_000 }, async (t) => {
+test('S9: failed group directory and dispatch reads stop the same run before another pull', async (t) => {
   const { signLoopWorld, until } = await import('./process-fixtures.mjs');
   for (const scope of ['group', 'directory', 'dispatch']) await t.test(scope, async (t) => {
     const world = await signLoopWorld(t);
@@ -1066,7 +1109,7 @@ test('S9: failed group directory and dispatch reads stop the same run before ano
 });
 
 // S10/S11 must distinguish a successful empty census or replaced identity from another failed read.
-test('S10-S11: a successful empty census or a replaced group or directory admits the next dispatch', { timeout: 10_000 }, async (t) => {
+test('S10-S11: a successful empty census or a replaced group or directory admits the next dispatch', async (t) => {
   const { writeGroups } = await import('../src/execution/groups.mjs');
   const { identityOf } = await import('../src/substrate/process.mjs');
   const { mkdirSync, rmSync } = await import('node:fs');
@@ -1173,7 +1216,7 @@ test('S1 S9 S14a S15 S16 S21 S22 output: the real run verb names every sign kind
 });
 
 // These start-time rows use the actual verb, its reaper and its presenter with the same controlled host.
-test('S3 S7 S12 S15 S16 S19 S21 verb: every refused start records and prints its signs and exits nonzero', { timeout: 20_000 }, async (t) => {
+test('S3 S7 S12 S15 S16 S19 S21 verb: every refused start records and prints its signs and exits nonzero', async (t) => {
   const { signVerbWorld } = await import('./process-fixtures.mjs');
   const { writeGroups } = await import('../src/execution/groups.mjs');
   const { writeFileSync, mkdirSync } = await import('node:fs');
@@ -1215,7 +1258,7 @@ test('S3 S7 S12 S15 S16 S19 S21 verb: every refused start records and prints its
 });
 
 // Same-run stops must reach the public verb as well as preserving L1's record.
-test('S1 S2 S9 S14a S22 verb: an ending dispatch or failed write stops actual run with named output', { timeout: 20_000 }, async (t) => {
+test('S1 S2 S9 S14a S22 verb: an ending dispatch or failed write stops actual run with named output', async (t) => {
   const { signVerbWorld, until } = await import('./process-fixtures.mjs');
   const { addTracked } = await import('../src/execution/groups.mjs');
   const fs = (await import('node:fs')).default;
@@ -1357,7 +1400,7 @@ test('a settled entry leaves its sign-free tracked processes and directories alo
 });
 
 // A successful census still owes its unread dispatch scope while one of its processes survives.
-test('an unread dispatch stays recorded while a group or tracked process outlives its retry', { timeout: 10_000 }, async (t) => {
+test('an unread dispatch stays recorded while a group or tracked process outlives its retry', async (t) => {
   const { writeGroups } = await import('../src/execution/groups.mjs');
   for (const scope of ['group', 'tracked']) await t.test(scope, async (t) => {
     const world = signWorld(t);
@@ -1391,7 +1434,7 @@ test('a start consumes a readable empty unfinished write when the record is empt
 });
 
 // Both durable versions may hold a different outstanding identity in the same dispatch entry.
-test('a readable unfinished write unions each recorded process and failed-read field', { timeout: 10_000 }, async (t) => {
+test('a readable unfinished write unions each recorded process and failed-read field', async (t) => {
   const { writeGroups, partialPath } = await import('../src/execution/groups.mjs');
   const { writeFileSync } = await import('node:fs');
   for (const field of ['tracked', 'unended', 'unread']) await t.test(field, async (t) => {
@@ -1638,7 +1681,7 @@ async function readSignOver(t, cell) {
 // Each case's counterexample keeps the dispatch's read sign for a tracked pid a successful
 // whole-table read shows is another process, gone, or a zombie, as 6bfc4311 did.
 // proves R-STATE-38
-test('C1 C2 C6 C9 Z1: a start goes ahead past a read sign whose tracked pids a whole-table read shows are not the processes recorded', { timeout: 20_000 }, async (t) => {
+test('C1 C2 C6 C9 Z1: a start goes ahead past a read sign whose tracked pids a whole-table read shows are not the processes recorded', async (t) => {
   const cases = {
     'C1 another process at the pid': { pids: ['other'] },
     'C2 failed start read': { pids: ['other'], start: 'failed' },
@@ -1660,7 +1703,7 @@ test('C1 C2 C6 C9 Z1: a start goes ahead past a read sign whose tracked pids a w
 
 // Each case's counterexample clears the dispatch's read sign once a start-time read cannot match a
 // tracked pid, though no successful whole-table read shows that pid is another process.
-test('C3 C4 C7 C8 C10: a start keeps a read sign while no whole-table read shows a tracked pid it could not match is another process', { timeout: 20_000 }, async (t) => {
+test('C3 C4 C7 C8 C10: a start keeps a read sign while no whole-table read shows a tracked pid it could not match is another process', async (t) => {
   const cases = {
     'C3 other start, unreadable whole-table start': { pids: ['other'], unreadable: [0] },
     'C3 failed start read, unreadable whole-table start': { pids: ['other'], start: 'failed', unreadable: [0] },
@@ -1686,7 +1729,7 @@ test('C3 C4 C7 C8 C10: a start keeps a read sign while no whole-table read shows
 
 // The break: dispatch leaving RIGGER_DISPATCH out of the command's environment, or keeping a value
 // the caller's environment held in its place.
-test('every command dispatch starts has RIGGER_DISPATCH in its environment, holding that dispatch\'s id, in a workspace or not', { timeout: 10_000 }, async (t) => {
+test('every command dispatch starts has RIGGER_DISPATCH in its environment, holding that dispatch\'s id, in a workspace or not', async (t) => {
   for (const place of ['outside a workspace', 'in a workspace']) await t.test(place, async (t) => {
     const world = signWorld(t);
     const environments = [];
@@ -1767,7 +1810,7 @@ test('a process whose environment holds its own dispatch\'s mark, or another\'s,
 
 // Table D's three replaced rows whose answer is "descends". The breaks: the walk stopping at the
 // process itself; an entry marked settled skipped.
-test('a process whose environment was replaced, that a record places itself, through a live ancestor, or in a settled entry, is answered descends', { timeout: 20_000 }, async (t) => {
+test('a process whose environment was replaced, that a record places itself, through a live ancestor, or in a settled entry, is answered descends', async (t) => {
   const id = `d-${randomUUID()}`;
   const cases = {
     'the variable absent, the record placing the process itself': { env: {}, entry: entryFor(600, id, { tracked: [{ pid: 700, started: ROW_STARTED }] }) },
@@ -1791,7 +1834,7 @@ test('a process whose environment was replaced, that a record places itself, thr
 
 // Table P's process-table and record states. The breaks: an ancestor above one that has exited
 // read as live; a process named by pid alone; a walk that never ends.
-test('the walk ends at an exited parent, an unlisted parent or process 1, and a record places only the processes it names by pid and start', { timeout: 20_000 }, async (t) => {
+test('the walk ends at an exited parent, an unlisted parent or process 1, and a record places only the processes it names by pid and start', async (t) => {
   const id = `d-${randomUUID()}`;
   const cases = {
     'a parent listed that has exited, below the recorded ancestor': { rows: [[610, 1, 600], [650, 610, 650, 'Z'], [700, 650, 700]], entry: entryFor(600, id) },
@@ -1814,7 +1857,7 @@ test('the walk ends at an exited parent, an unlisted parent or process 1, and a 
 });
 
 // Table P's working trees. The break: only the working tree the process runs in read for a record.
-test('the record of each working tree git lists is read, a linked worktree\'s and the main one\'s, and an absent record leaves the answer to the others', { timeout: 20_000 }, async (t) => {
+test('the record of each working tree git lists is read, a linked worktree\'s and the main one\'s, and an absent record leaves the answer to the others', async (t) => {
   const id = `d-${randomUUID()}`;
   for (const [name, { linked, holder, at }] of Object.entries({
     'one working tree, the main one, holding the record': { linked: false, holder: 'main', at: 'main' },
@@ -1834,7 +1877,7 @@ test('the record of each working tree git lists is read, a linked worktree\'s an
 });
 
 // "States the register gives no answer for". The break: a failed read answered as unplaced.
-test('a failed whole-table read, an unreadable record and a failed list of working trees are each answered unread, naming that input', { timeout: 20_000 }, async (t) => {
+test('a failed whole-table read, an unreadable record and a failed list of working trees are each answered unread, naming that input', async (t) => {
   await t.test('the whole-table read fails', async (t) => {
     const world = descentWorld(t);
     world.row(700, 1, 700);

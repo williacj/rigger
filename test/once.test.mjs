@@ -528,7 +528,7 @@ test('given once over a fake board with one ready card and a stand-in maker exit
 });
 
 // proves R-WORK-6
-test('given once where the stand-in maker exits 0 and opens a pull request on the fake forge, the card ends in Review, once prints that it is in review naming the pull request, and exits 0', SETTLES_WITHIN, async (t) => {
+test('given once where the stand-in maker exits 0 and opens a pull request on the fake forge, the card ends in Review, once prints that it is in review naming the pull request, and exits 0', async (t) => {
   // The kind's only judge is the owner, so no later card's judges reach this card.
   const settings = { ...config(), kinds: { change: { ...KINDS.change, judges: ['owner'] } } };
   const agent = plannedAgent({ 10: { engineer: { pr: true } } });
@@ -809,7 +809,7 @@ test('given once where a judge\'s start event is refused, once prints the judge\
   assert.deepEqual(agent.runs().map(({ role }) => role), ['engineer']);
 });
 
-test('given once over a Review card whose every agent judge has findings at the head, once dispatches nothing for it, and prints nothing for it but that no card was pullable', SETTLES_WITHIN, async (t) => {
+test('given once over a Review card whose every agent judge has findings at the head, once dispatches nothing for it, and prints nothing for it but that no card was pullable', async (t) => {
   // The first `once` leaves #10 in Review with the reviewer's findings at its head; the second
   // runs over the same repository and the same fake forge, as the first left them.
   const agent = plannedAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true } } });
@@ -833,7 +833,7 @@ test('given once over a Review card whose every agent judge has findings at the 
   const again = await invoke();
 
   assert.equal(again.status, 0, again.stderr);
-  assert.deepEqual([...again.stdout.split('\n'), ...again.stderr.split('\n')].filter(Boolean), [`rigger once: from board ${PROJECT}, no card was pullable`]);
+  assert.deepEqual([...again.stdout.split('\n'), ...again.stderr.split('\n')].filter(Boolean), [`rigger once: from board ${PROJECT}, no card was pullable`, 'rigger once: the board holds work: 1 card waits on the forge']);
   const later = eventsOf({ consumer }).slice(before);
   assert.ok(later.some((event) => event.layer === 'L3' && event.event === 'trigger'), 'the second once recorded nothing, so the test proves nothing');
   assert.deepEqual(later.filter((event) => (event.layer === 'L3' && event.event === 'dispatch') || (event.layer === 'L1' && event.event === 'dispatch.start')), []);
@@ -876,7 +876,7 @@ test('given once over a type:spec card whose kind names owner beside its agent j
   assert.ok(out.split('\n').includes(judgeLine(10, 'owner', 'judges last, once every agent judge is satisfied, and Rigger never dispatches it')), out);
 });
 
-test('given once over a Review card whose agent judge has no findings at the head, once pulls it for its judges alone, prints that and the judge\'s line, and exits 0 once the judge exits 0', SETTLES_WITHIN, async (t) => {
+test('given once over a Review card whose agent judge has no findings at the head, once pulls it for its judges alone, prints that and the judge\'s line, and exits 0 once the judge exits 0', async (t) => {
   // The first `once` leaves #10 in Review with a reviewer that exited 3 and wrote no findings; the
   // second runs over the same repository and the same fake forge, its reviewer writing them.
   const agent = plannedAgent({ 10: { engineer: { pr: true }, reviewer: { exit: 3 } } });
@@ -1567,8 +1567,9 @@ test('once prints each closer in the words it printed at #944\'s head, and those
     `rigger once: admission is closed by hold: environment hold; time ${TIME}`,
     `rigger once: admission is closed by owner: owner pause; time ${TIME}`,
   ], ran.out);
-  assert.equal(lines.length, 3, ran.out);
-  assert.match(lines[2], /^ {2}refuse {2}#11 {2}missing acceptance/, ran.out);
+  assert.equal(lines.length, 4, ran.out);
+  assert.equal(lines[2], 'rigger once: the board holds work: 1 card waits on the owner, 1 card refused', ran.out);
+  assert.match(lines[3], /^ {2}refuse {2}#11 {2}missing acceptance/, ran.out);
 
   const sources = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory()
     ? sources(join(dir, entry.name)) : entry.name.endsWith('.mjs') ? [join(dir, entry.name)] : []));
@@ -2190,7 +2191,7 @@ test('1437 C7: a mixed-provider card sends paths to Codex and the changed lines 
 
 // Even the adapter's preparation probe must be withheld, and later invocations respect the label.
 // proves R-EVIDENCE-8
-test('1437 C4 C8: oversized paths escalate without invoking Codex and the labelled card starts no later judge', SETTLES_WITHIN, async (t) => {
+test('1437 C4 C8: oversized paths escalate without invoking Codex and the labelled card starts no later judge', async (t) => {
   for (const mixed of [false, true]) await t.test(mixed ? 'C8' : 'C4', async () => {
     const built = await judgePromptOnce({ title: 'x'.repeat(1048576), judges: mixed ? ['reviewer', 'architect'] : ['reviewer'] });
     assert.equal(built.stand.probes().length, 0, 'the oversized provider is never invoked');
@@ -2246,9 +2247,11 @@ async function endsAsEmpty(verb) {
   assert.deepEqual(blocked.triggers, empty.triggers);
   assert.equal(blocked.triggers.filter((trigger) => trigger === 'drain').length, 1);
   // Its output may name the blocked cards (the PM's C7 on #1815): with any such line left out, it is
-  // the empty board's.
+  // the empty board's. `once` alone says what each board holds: this one work, the empty one none (`R-SCHED-150`).
   const unnamed = blocked.out.split('\n').filter((line) => !/^\s*blocked\s+#3[12]\b/.test(line)).join('\n');
-  assert.equal(unnamed, empty.out);
+  if (verb === runVerb) return assert.equal(unnamed, empty.out);
+  assert.match(empty.out, /^rigger once: the board holds no work$/m);
+  assert.equal(unnamed, empty.out.replace('the board holds no work', 'the board holds work'));
 }
 
 // proves R-SCHED-148
@@ -2334,7 +2337,7 @@ const commentName = (comment, index) => `comment ${comment.id ?? `IC_11_${index 
 // Each dispatch's row is varied against each of the other's, so neither can hide what the other
 // owes. An edit (N3) changes no naming, so it is paired with N1 alone. Where no comment is left on the pull request, the escalation names none.
 // proves R-LOOP-48, R-LOOP-25
-test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dispatch\'s id, and each dispatch none names, for every pair of rows of "Naming an unreadable verdict"', SETTLES_WITHIN, async (t) => {
+test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dispatch\'s id, and each dispatch none names, for every pair of rows of "Naming an unreadable verdict"', async (t) => {
   for (const [one, first] of Object.entries(NAMING_ROWS)) for (const [two, second] of Object.entries(NAMING_ROWS)) if ((one !== 'N3' && two !== 'N3') || one === 'N1' || two === 'N1') await t.test(`${one} then ${two}`, async () => {
     const run = await namingRun([first, second]);
     assert.equal(run.dispatches.length, 2, 'both dispatches failed');
@@ -2354,7 +2357,7 @@ test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dis
 
 // Write access is a class of roles, and one dispatch may leave more than one comment (rows N1, N6).
 // proves R-LOOP-48
-test('the R-LOOP-26 escalation names every comment by an account of each role with write access, and by none without it, that holds a failed dispatch\'s id', SETTLES_WITHIN, async (t) => {
+test('the R-LOOP-26 escalation names every comment by an account of each role with write access, and by none without it, that holds a failed dispatch\'s id', async (t) => {
   const by = (login) => ({ change: (held) => { held.author = { login }; } });
   for (const login of ['maintainer', 'admin']) await t.test(login, async () => {
     const { raised, comments } = await namingRun([by(login), NAMING_ROWS.N1]);

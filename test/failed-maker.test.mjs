@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeHost } from './fake-host.mjs';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { rmdirSync } from 'node:fs';
 
 import config from '../rigger.config.mjs';
@@ -62,7 +62,8 @@ function heldCommands(clock, porcelain, startFailure) {
 
 /** Public fake-board/repository contracts supply L2; the process host supplies L0's answers. */
 function world(t, { cards = [12], clock = manualClock(), afterMaker = () => {}, roles = {}, workspaceFailure, readFailure, startFailure, escalations = false } = {}) {
-  const directory = temporaryDirectory('rigger-failed-maker-', { context: t });
+  // Under directories named as this world names its own, as a caller's TMPDIR may be, so a command placed by the whole path is misplaced.
+  const directory = join(temporaryDirectory('rigger-failed-maker-', { context: t }), 'workspaces', 'escalations');
   const settings = { ...config, concurrency: 1, roles: { ...config.roles, engineer: { ...config.roles.engineer, provider: 'claude', timeout: 10_000 }, ...roles },
     escalate: escalations ? { ambiguous: 'pm' } : {},
     kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['owner'] } },
@@ -154,8 +155,11 @@ function world(t, { cards = [12], clock = manualClock(), afterMaker = () => {}, 
   return { start, loop: built, finish, workspaceCalls: () => workspaceCalls, processes, settings, clock, directory, sink, fake, repository, l2, settles, events, makerStarts };
 }
 
+/** The commands `here`'s host started in the directories its world made under `kind`: `workspaces`, a maker's, or `escalations`, an escalation role's. */
+const commandsIn = (here, kind) => [...here.processes.children.values()].filter(({ cwd }) => cwd.startsWith(join(here.directory, kind, sep)));
+
 /** The observable start has reached a live scripted command, before a test releases or times it. */
-const makerReady = (here) => positive(() => here.makerStarts().length > 0 && [...here.processes.children.values()].some((child) => child.cwd.includes('workspaces') && child.exitCode === null && child.signalCode === null));
+const makerReady = (here) => positive(() => here.makerStarts().length > 0 && commandsIn(here, 'workspaces').some((child) => child.exitCode === null && child.signalCode === null));
 
 // F4: a continuing maker already has its release exclusion and must not enter fresh-work classification.
 // proves R-WORK-58, R-LOOP-19
@@ -462,7 +466,7 @@ test('F6: failures before the maker command retry once and hold on the same envi
       assert.equal(here.workspaceCalls(), 2, 'an environment failure gets exactly two attempts');
       assert.equal(admission({ directory: here.directory, sink: here.sink }).read().state, 'closed', 'the same environment cause closes admission');
       assert.equal(here.settles.some(({ value }) => value?.action === 'set-aside'), false);
-      assert.equal([...here.processes.children.values()].filter(({ cwd }) => cwd.includes('workspaces')).length, 0, 'no maker command actually started');
+      assert.equal(commandsIn(here, 'workspaces').length, 0, 'no maker command actually started');
       if (cell === 'command') assert.equal(here.events().filter((event) => event.event === 'maker.failed' && event.class === 'environment').length, 2);
       await run.stop();
     });
@@ -478,8 +482,8 @@ test('F7: a role-handled maker escalation still waits for another invocation', a
   const run = here.start();
   await makerReady(here);
   here.finish();
-  await positive(() => [...here.processes.children.values()].some((child) => child.cwd.includes('escalations') && child.exitCode === null));
-  const role = [...here.processes.children.values()].find((child) => child.cwd.includes('escalations') && child.exitCode === null);
+  await positive(() => commandsIn(here, 'escalations').some((child) => child.exitCode === null));
+  const role = commandsIn(here, 'escalations').find((child) => child.exitCode === null);
   here.processes.finish(role.pid, 0);
   await positive(() => run.handed.length > 0 || here.makerStarts().length > 1);
   assert.equal(here.makerStarts().length, 1, 'a role-handled failure must not start the maker again');

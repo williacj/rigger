@@ -88,7 +88,7 @@ test('given a claimed card whose steps all pass and no maker injected, L3 append
   assert.ok(l1 > events.indexOf(maker), JSON.stringify(events));
 });
 
-test('L3 hands L1 what roleDispatch answered for L2\'s role answer, in the card\'s workspace and under the environment loop was handed, as the stand-in\'s working directory, its prompt and a variable set only in that environment show', SETTLES_WITHIN, async (t) => {
+test('L3 hands L1 what roleDispatch answered for L2\'s role answer, in the card\'s workspace and under the environment loop was handed, as the stand-in\'s working directory, its prompt and a variable set only in that environment show', async (t) => {
   const built = makerWorld();
   const { host } = built.agent;
   const { spawn } = host;

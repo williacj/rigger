@@ -1023,9 +1023,40 @@ function installedPackage(program) {
   return null;
 }
 
-/** The loaded job's program and timeout, compared with the target's config. */
+/** The label of the local Temporal Service's job (`D41` rule 9), whose shipped template is bound to this value in tests. */
+const SERVICE_JOB_LABEL = 'com.williacj.rigger.temporal';
+
+/**
+ * Whether the local Temporal Service's job is loaded, where the host in `temporal.address` is
+ * `127.0.0.1`. The job listens there alone, so no other host, `localhost` and `[::1]` among them,
+ * gets this check (`D41` rule 9). A config that names no `temporal` key, cannot be read or is
+ * refused has no line: the config check reports it.
+ */
+async function serviceJobCheck({ target, readLaunchdJob, emitter }) {
+  const { config, problem } = await consumerConfig(target, { emitter });
+  if (problem || config?.temporal === undefined || validate(config).length > 0) return null;
+  if (!/^127\.0\.0\.1(?::\d*)?$/.test(config.temporal.address)) return null;
+  const answer = (ok, detail) => ({ name: 'Temporal Service job', ok, detail: printable(detail) });
+  try {
+    return await readLaunchdJob(SERVICE_JOB_LABEL, { emitter }) !== null ? answer(true, `${SERVICE_JOB_LABEL} is loaded`)
+      : answer(false, `${SERVICE_JOB_LABEL} is not loaded; install it as the README's "Installing the Temporal Service job" gives`);
+  } catch (error) {
+    if (error?.code === EVENT_REFUSED) throw error;
+    return answer(null, `could not read whether ${SERVICE_JOB_LABEL} is loaded: ${wentWrong(error)}`);
+  }
+}
+
+/**
+ * The launchd checks, on macOS alone: `run`'s loaded job, and the local Temporal Service's job.
+ * `readLaunchdJob` stands in for L0's read of a loaded job in tests.
+ */
 export async function launchdCheck({ target = process.cwd(), platform = process.platform, readLaunchdJob = loadedJob, emitter } = {}) {
   if (platform !== 'darwin') return null;
+  return [await runJobCheck({ target, readLaunchdJob, emitter }), await serviceJobCheck({ target, readLaunchdJob, emitter })];
+}
+
+/** `run`'s loaded job's program and timeout, compared with the target's config. */
+async function runJobCheck({ target, readLaunchdJob, emitter }) {
   const name = 'launchd job';
   const answer = (ok, detail) => ({ name, ok, detail: printable(detail) });
   let job;
@@ -1061,7 +1092,7 @@ export async function launchdCheck({ target = process.cwd(), platform = process.
 
 /**
  * The checks `doctor` runs: the Node version and the gh version, then gh authentication, agent
- * CLI authentication and config validity, then the board checks, and then board sharing, the required gate, admission and the launchd job. The forge
+ * CLI authentication and config validity, then the board checks, and then board sharing, the required gate, admission and the launchd jobs. The forge
  * checks read only once the config earns no refusals.
  *
  * Each takes the same options and reads the ones it needs, so this list is the whole of what

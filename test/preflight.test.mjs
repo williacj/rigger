@@ -8,7 +8,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { chmodSync, closeSync, openSync, readSync, unlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { countWords } from '../scripts/instruction-budget.mjs';
@@ -875,7 +875,7 @@ function measuredCommittedPatch(f, path, minimumBytes = 2_516_423) {
 
 function patchSpoolPath(path) {
   return typeof path === 'string' && path.endsWith('evidence.blob')
-    && dirname(path).includes('rigger-preflight-');
+    && basename(dirname(path)).startsWith('rigger-preflight-');
 }
 
 function runWithPatchResources(f, options) {

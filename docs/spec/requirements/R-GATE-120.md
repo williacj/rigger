@@ -6,7 +6,7 @@ ABOUTME: Requirement R-GATE-120 of Rigger's requirement register, with any rows 
 
 ### R-GATE-120 — Advising the owner to delete an earlier App
 
-Each row is a run given no App id on a repository a user owns, except where it says otherwise. An earlier App is as `### R-GATE-119 — Creating the gate App` defines one. "This run" takes the values that heading's third table defines: asks, keeps an App, or exits without asking. A pin is an App id that a rule requiring "rigger/gate", in a ruleset or branch protection the run read, is pinned to. What the run read, it read before it asked the owner to confirm.
+Each row is a run given no App id on a repository a user owns, except where it says otherwise. An earlier App is as `### R-GATE-127 — Creating the gate App` defines one. "This run" takes the values that heading's third table defines: asks, keeps an App, or exits without asking. A pin is an App id that a rule requiring "rigger/gate", in a ruleset or branch protection the run read, is pinned to. What the run read, it read before it asked the owner to confirm.
 
 The section is three tables, read in this order:
 
@@ -20,17 +20,17 @@ These terms hold in the column "The advice":
 - **does not cover it**: the run gives that advice, and what the cell names tells the owner the App is not one they may delete;
 - **none**: the run gives no advice to delete at any point before it exits or ends.
 
-The run reads App ids alone, so whether an App is installed decides no row. The rows add to what the third table of `### R-GATE-119 — Creating the gate App` has a run tell the owner, and change none of it.
+The run reads App ids alone, so whether an App is installed decides no row. The rows add to what the third table of `### R-GATE-127 — Creating the gate App` has a run tell the owner, and change none of it.
 
 | This run | `GATE_APP_ID`, as the run read it | The advice | Governing rows | Scope |
 |---|---|---|---|---|
 | asks | absent | gives the advice. It says it read no `GATE_APP_ID`, and names each pin it read or says it read none | `R-GATE-120`, `R-GATE-121`, `R-GATE-122`, `R-GATE-124` | in |
 | asks | decimal digits | gives the advice. It names that value and each pin it read | `R-GATE-120`, `R-GATE-121`, `R-GATE-122`, `R-GATE-124` | in |
-| asks | not decimal digits, an empty value included | none. It says `GATE_APP_ID` holds no App id it can compare. Where its output names an App it created, it names it as `R-GATE-46` has it, and adds no advice. A creation interrupted before that leaves the App unnamed, as `### R-GATE-119 — Creating the gate App` has it | `R-GATE-125`, `R-GATE-46` | in |
+| asks | not decimal digits, an empty value included | none. It says `GATE_APP_ID` holds no App id it can compare. Where its output names an App it created, it names it as `R-GATE-46` has it, and adds no advice. A creation interrupted before that leaves the App unnamed, as `### R-GATE-127 — Creating the gate App` has it | `R-GATE-125`, `R-GATE-46` | in |
 | keeps an App | decimal digits, as `R-GATE-58` has it | none. It does not say that earlier Apps may exist | `R-GATE-52`, `R-GATE-60`, `R-GATE-104` | in |
 | exits without asking, as where `R-GATE-79` or `R-GATE-80` has it refuse | any | none. It does not say that earlier Apps may exist | `R-GATE-80`, `R-GATE-104` | in |
 | a run given an App id | any | none: `R-GATE-103` does not hold, so `R-GATE-101` does not reach it | `R-GATE-103` | in |
-| a run that a fault or a signal ends before it asks | any | — | — | out: it prints nothing further, as the third table of `### R-GATE-119 — Creating the gate App` has it |
+| a run that a fault or a signal ends before it asks | any | — | — | out: it prints nothing further, as the third table of `### R-GATE-127 — Creating the gate App` has it |
 | a run on a repository an organization owns | any | — | — | out: `R-GATE-105` does not hold, so `R-GATE-101` does not reach the run. Where GitHub lists an App an organization owns is unmeasured |
 
 In the second table, "other" means decimal digits other than the App's App id.
