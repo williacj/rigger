@@ -432,7 +432,7 @@ test('a moved head refuses the merge and leaves main unchanged', async () => {
 
 test('the merge API 409 head-moved answer refuses and leaves main unchanged', async () => {
   const fake = fakeWith({ mainSha: BASE, pullRequests: [pull()], mergeReplies: { 12: { status: '409', message: 'Head branch was modified. Review and try the merge again.' } } });
-  assert.deepEqual(await onFake(fake, () => writes().mergePullRequest(12, SHA)), { outcome: 'refused', reason: 'head moved' });
+  assert.deepEqual(await onFake(fake, () => writes().mergePullRequest(12, SHA)), { outcome: 'refused', reason: 'head moved', said: 'Head branch was modified. Review and try the merge again.' });
   assert.equal(held(fake).mainSha, BASE);
   assert.deepEqual(mergeSent(fake), [expectedMerge]);
 });
@@ -466,18 +466,20 @@ test('a closed pull request is refused without changing main', async () => {
   assert.deepEqual(mergeSent(fake), []);
 });
 
-test('an unknown 405 rejects quoting its status and message without changing main', async () => {
-  const fake = fakeWith({ mainSha: BASE, pullRequests: [pull()], mergeReplies: { 12: { status: '405', message: 'An answer the adapter does not know' } } });
-  await assert.rejects(onFake(fake, () => writes().mergePullRequest(12, SHA)), /HTTP 405 An answer the adapter does not know/);
+test('an unknown 405 is refused in the forge\'s words, unchanged and as a reason on one line, without changing main', async () => {
+  const fake = fakeWith({ mainSha: BASE, pullRequests: [pull()], mergeReplies: { 12: { status: '405', message: 'An answer the\n\nadapter does not know' } } });
+  assert.deepEqual(await onFake(fake, () => writes().mergePullRequest(12, SHA)), { outcome: 'refused', reason: 'An answer the adapter does not know', said: 'An answer the\n\nadapter does not know' });
   assert.equal(held(fake).mainSha, BASE);
   assert.deepEqual(mergeSent(fake), [expectedMerge]);
 });
 
-test('another unnamed merge answer rejects quoting its status and message without changing main', async () => {
-  const fake = fakeWith({ mainSha: BASE, pullRequests: [pull()], mergeReplies: { 12: { status: '422', message: 'An answer the adapter does not know' } } });
-  await assert.rejects(onFake(fake, () => writes().mergePullRequest(12, SHA)), /HTTP 422 An answer the adapter does not know/);
-  assert.equal(held(fake).mainSha, BASE);
-  assert.deepEqual(mergeSent(fake), [expectedMerge]);
+test('another unnamed merge answer is refused in the forge\'s words, or by its status where it gives none, without changing main', async () => {
+  for (const [message, said] of [['An answer the adapter does not know', 'An answer the adapter does not know'], ['', 'HTTP 422']]) {
+    const fake = fakeWith({ mainSha: BASE, pullRequests: [pull()], mergeReplies: { 12: { status: '422', message } } });
+    assert.deepEqual(await onFake(fake, () => writes().mergePullRequest(12, SHA)), { outcome: 'refused', reason: said, said });
+    assert.equal(held(fake).mainSha, BASE);
+    assert.deepEqual(mergeSent(fake), [expectedMerge]);
+  }
 });
 
 test('a nonzero gh exit rejects naming the merge call and leaves main unchanged', async () => {
