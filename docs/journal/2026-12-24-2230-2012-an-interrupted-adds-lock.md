@@ -187,11 +187,15 @@ interrupted lock in place. Another suite on this host starts such processes. I s
 
 ## Runs
 
-At commit `69037a5b`, on `main` at `c3b1be49`, on macOS 27.2.1 with git 2.54.0. Nothing after it changes a file outside this entry.
+At commit `69037a5b`, on `main` at `c3b1be49`, on macOS 27.2.1 with git 2.54.0. Then `main` was merged in, at `1616fb65`,
+with one conflict, in `test/judge-directory.test.mjs`: `main` hands the fixture's clone its agent files, and this branch adds the line above it, so both
+stay. The merge changes no line of the three source files, `test/workspace.test.mjs` or `test/worktrees.test.mjs`. It brings lines of `main`'s own into
+`test/judge-directory.test.mjs` and `test/maker-git.test.mjs`, so their receipts and `proof:diff` below are from `1616fb65`. Nothing after it
+changes a file outside this entry.
 
 - `npm run preflight -- 2012` exits 0. It includes `lands-in`, `matrix` and `added-timer`, each passed.
-- `npm run budget:package`: 13418 production lines, against a budget of 13980.
-- The full deterministic tier, in the hook that pushed `69037a5b`: 8,604 tests, 8,602 passed, 0 failed, 2 todo. It runs again in the hook that pushes this
+- `npm run budget:package`: 13626 production lines, against a budget of 13980.
+- The full deterministic tier, in the hook that pushed `69037a5b`: 8,604 tests, 8,602 passed, 0 failed, 2 todo. At the merge commit the pre-commit hook ran 8,646, with 8,644 passed, 0 failed, 2 todo. It runs again in the hook that pushes this
   entry. CI's `fast` and macOS smoke passed at `69037a5b`.
 - Preflight failed first at `ec8655b1`, on the test described under "Two faults the revision's own checks found".
 - I have no clean run of the whole tier at the base: I edited the source while that run was going in the same worktree. The base runs of
@@ -214,6 +218,8 @@ The first 14 files are `worktrees`, `escalation-directory-host`, `escalation-onc
 `process-adapter`, `host-contract`, `process-fixtures`, `in-process-fixtures-host`, `maker-dispatch`, `exit-cleanup`, `kill-recorded`,
 `dispatch-activities-host`, `read-deadline`, `stand-in-agent`, `call-events`, `run`, `dispatch` and `package`.
 
+At the merge commit, `worktrees` ran again on the machine this was made on: 68 tests, 68 passed.
+
 ### `npm run proof:diff`
 
 It runs each test file of this branch over the base's source and over the head's.
@@ -234,7 +240,7 @@ instead, and a receipt below kills each.
 
 ## Receipts
 
-`npm run mutation:receipt`, at `69037a5b`. A killed one shows the named tests catch that fault. A survived one shows its tests do not depend
+`npm run mutation:receipt`, each at the head it names. A killed one shows the named tests catch that fault. A survived one shows its tests do not depend
 on a fact none of them fixes: the wording at the end of a failure message they read. Between them the four survived receipts ran all 42 added
 tests. The tests that end in a workspace, and the six about a branch elsewhere, read no failure message of `unlock`, and I found no fact they
 read that nothing fixes.
@@ -260,7 +266,7 @@ failed (assertion): given a live git worktree add of card 44's workspace path, w
 L0 looks only for the name Rigger was given.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -        adding = await queued(() => addAtWork([path, held.at], host));
@@ -276,7 +282,7 @@ failed (assertion): a worktree lock git worktree add wrote is left where a liste
 An add with U+2028 before `worktree` is not recognised.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -export const WORKTREE_ADD = /^(?:[^ ]*\/)?git(?: -.*)? worktree add(?: |$)/is;
@@ -292,7 +298,7 @@ failed (assertion): a worktree lock git worktree add wrote is left where a liste
 A row holding U+2028 is one L0 cannot read.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/process.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/process.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -    const row = /^\s*(\d+)\s+(-?\d+) (.*)$/s.exec(line);
@@ -348,7 +354,7 @@ failed (assertion): given a live git worktree add of a merged card's escalation 
 The same.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/judge-directory.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/judge-directory.test.mjs
 name pattern live git worktree add
 anchor found 1, expected 1
 -      if (adding !== undefined) throw new Error(`${path} is locked by \`git worktree add\`, and process ${adding} is a live one that may be making it, so L0 leaves the lock in place`);
@@ -366,7 +372,7 @@ failed (assertion): given a live git worktree add of the main of the directory f
 The same.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -      if (adding !== undefined) throw new Error(`${path} is locked by \`git worktree add\`, and process ${adding} is a live one that may be making it, so L0 leaves the lock in place`);
@@ -399,7 +405,7 @@ failed (assertion): given a live git worktree add of card 44's workspace whose c
 A row whose uid is negative is one L0 cannot read.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/process.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/process.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -    const row = /^\s*(\d+)\s+(-?\d+) (.*)$/s.exec(line);
@@ -407,7 +413,7 @@ anchor found 1, expected 1
 tests: unmutated 1 run, 0 failed; mutant 1 run, 1 failed; restored 1 run, 0 failed
 source hash before 533f7554a1ffd900, restored 533f7554a1ffd900, git status ''
 failed (not an assertion): a worktree lock git worktree add wrote is left where a listed process could be that add, and taken away where none is
-    <tmp>/rigger-suite.tNhT09/rigger-worktree-lock-ovsI9I/rigger-44 is locked by `git worktree add`, and L0 could not read whether one is still at work, so it leaves the lock in place: the process table held a row L0 cannot read
+    <tmp>/rigger-suite.ma228F/rigger-worktree-lock-ABv4z5/rigger-44 is locked by `git worktree add`, and L0 could not read whether one is still at work, so it leaves the lock in place: the process table held a row L0 cannot read
 ```
 
 ### unsigned-uid: killed
@@ -415,7 +421,7 @@ failed (not an assertion): a worktree lock git worktree add wrote is left where 
 A negative uid is not the one Node gives for the same user.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/process.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/process.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -    return { pid: Number(row[1]), uid: Number(row[2]) >>> 0, line: row[3] };
@@ -431,7 +437,7 @@ failed (assertion): a worktree lock git worktree add wrote is left where a liste
 Another user's add counts.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/process.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/process.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -  return rows.filter(({ uid }) => uid === host.uid());
@@ -439,7 +445,7 @@ anchor found 1, expected 1
 tests: unmutated 1 run, 0 failed; mutant 1 run, 1 failed; restored 1 run, 0 failed
 source hash before 533f7554a1ffd900, restored 533f7554a1ffd900, git status ''
 failed (not an assertion): a worktree lock git worktree add wrote is left where a listed process could be that add, and taken away where none is
-    <tmp>/rigger-suite.6itu3m/rigger-worktree-lock-y6dGHW/rigger-44 is locked by `git worktree add`, and process <pid> is a live one that may be making it, so L0 leaves the lock in place
+    <tmp>/rigger-suite.3AhNLc/rigger-worktree-lock-jQVLXT/rigger-44 is locked by `git worktree add`, and process <pid> is a live one that may be making it, so L0 leaves the lock in place
 ```
 
 ### path-mentioned: killed
@@ -463,7 +469,7 @@ failed (not an assertion): given card 44's own workspace locked with the reason 
 The same.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -export const WORKTREE_ADD = /^(?:[^ ]*\/)?git(?: -.*)? worktree add(?: |$)/is;
@@ -471,7 +477,7 @@ anchor found 1, expected 1
 tests: unmutated 1 run, 0 failed; mutant 1 run, 1 failed; restored 1 run, 0 failed
 source hash before 28fb61bd17fab91e, restored 28fb61bd17fab91e, git status ''
 failed (not an assertion): a worktree lock git worktree add wrote is left where a listed process could be that add, and taken away where none is
-    <tmp>/rigger-suite.fJH8hW/rigger-worktree-lock-mii2bW/rigger-44 is locked by `git worktree add`, and process <pid> is a live one that may be making it, so L0 leaves the lock in place
+    <tmp>/rigger-suite.Lo2ri9/rigger-worktree-lock-lmpodW/rigger-44 is locked by `git worktree add`, and process <pid> is a live one that may be making it, so L0 leaves the lock in place
 ```
 
 ### name-unasked: killed
@@ -527,7 +533,7 @@ failed (assertion): given a live git worktree add of card 44's workspace by a gi
 A process with no command name counts as another program.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -    if (name === '' || /git[^/]*$/i.test(name)) return pid;
@@ -583,7 +589,7 @@ failed (assertion): an engine making a card's workspace under a topic ps prints 
 One printable name is enough to compare by.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -  const named = (line) => names.some((name) => !PLAIN.test(name) || line.toLowerCase().includes(name.toLowerCase()));
@@ -599,7 +605,7 @@ failed (assertion): a worktree lock git worktree add wrote is left where a liste
 A name is folded before it is checked, so U+212A passes for `k`.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -  const names = paths.map((path) => basename(path));
@@ -643,7 +649,7 @@ failed (assertion): given a merged card's escalation role's main, its directory 
 The same.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/judge-directory.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/judge-directory.test.mjs
 name pattern read of the processes that fails
 anchor found 1, expected 1
 -  for (const { pid, line } of await commandLines(host)) {
@@ -851,7 +857,7 @@ source hash before 28fb61bd17fab91e, restored 28fb61bd17fab91e, git status ''
 The same.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/judge-directory.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/judge-directory.test.mjs
 name pattern live git worktree add|read of the processes that fails
 anchor found 1, expected 1
 -      if (adding !== undefined) throw new Error(`${path} is locked by \`git worktree add\`, and process ${adding} is a live one that may be making it, so L0 leaves the lock in place`);
@@ -865,7 +871,7 @@ source hash before 28fb61bd17fab91e, restored 28fb61bd17fab91e, git status ''
 The same.
 
 ```text
-head 69037a5b6cdd836ae120cbf129ca01904806cf1b  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
+head 1616fb65c5aa5309b9ad0aec60ca149e88241803  source src/substrate/worktrees.mjs  test test/maker-git.test.mjs
 name pattern worktree lock git
 anchor found 1, expected 1
 -      if (adding !== undefined) throw new Error(`${path} is locked by \`git worktree add\`, and process ${adding} is a live one that may be making it, so L0 leaves the lock in place`);
