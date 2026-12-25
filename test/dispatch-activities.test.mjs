@@ -365,6 +365,8 @@ test('a dispatch whose reads have not reached the Service for its heartbeat time
   await advance(t, clock, READ.timeout + 2 * READ.interval);
   assert.ok(asked !== undefined, 'L1 was asked to end the group');
   assert.ok(asked - lastContact > READ.timeout && asked - lastContact <= READ.timeout + READ.interval, `once the timeout passed with no contact, within an interval: ${asked - lastContact} ms after the last`);
+  // The card's group ending may run while L1 settles the lost dispatch; the dispatch still waits for the SDK.
+  assert.deepEqual(await context().env.run(here.dispatches.endGroups, { card: CARD }), { outcome: 'ended' });
   held.release();
   await advance(t, clock, 3 * READ.interval);
   assert.equal(settled, undefined, 'it waits for the SDK to deliver its end');

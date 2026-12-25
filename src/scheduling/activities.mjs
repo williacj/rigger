@@ -777,7 +777,8 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
    * the end before it throws ("When a worker loses the Service"). A dispatch stopped before `run`
    * would start, by a cancel delivered before the activity ran, starts nothing. The group ending of
    * card `card` stops it as a cancel does, wherever the SDK has yet to deliver one: it then throws
-   * once L1 has settled, as the Service has already closed the dispatch's activity. `run` records
+   * once L1 has settled, as the Service has already closed the dispatch's activity, unless its
+   * heartbeat timeout has passed, where it still waits for the SDK's end first. `run` records
    * through `sink`, which notes each record the sink refuses: where any was refused and nothing
    * cancelled the dispatch, it fails as unrecorded, whatever L1 answered and however it wrapped the
    * refusal (`R-RECORD-9`). Otherwise it answers L1's outcome as `Promise.allSettled` records it.
@@ -828,7 +829,8 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
       fences.delete(fence);
       if (fences.size === 0) running.delete(card);
     }
-    if (lost && !cancelled.aborted && !fenced) await new Promise((resolve) => { cancelled.addEventListener('abort', resolve, { once: true }); });
+    // Once the heartbeat timeout has passed unread, the dispatch waits for the SDK's end, the card's group ending or not.
+    if (lost && !cancelled.aborted) await new Promise((resolve) => { cancelled.addEventListener('abort', resolve, { once: true }); });
     const reported = outcome.status === 'rejected' && [EVENT_REFUSED, SIGN_STOPPED].includes(outcome.reason?.code);
     // The cancellation leaves the activity holding nothing of what L1 could not record, which `reporting` wrote to the host's log as the sink refused it.
     if (cancelled.aborted) throw new CancelledFailure(`the dispatch was ended, and L1 has ended its group: ${cancelled.reason?.message ?? cancelled.reason}`);
