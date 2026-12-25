@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { LANDED, VERBS, help } from '../src/cli/verbs.mjs';
 import { seed } from './admission-world.mjs';
 import { installFakeGh } from './fake-gh.mjs';
+import { repositoryIn } from './git-repository.mjs';
 import { consumerRepository } from './once-consumer.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -354,4 +355,57 @@ test('each verb that takes no words, given one or more, names the first, exits n
     assert.equal(ran.stdout, '', what);
     assert.deepEqual(world.state(), before, what);
   }
+});
+
+/** An empty repository, what is in it, and the command run there. */
+function emptyRepository() {
+  const dir = repositoryIn('rigger-cli-init-');
+  return {
+    state: () => treeOf(dir),
+    run: (...args) => {
+      const ran = spawnSync(process.execPath, [entryPoint(), ...args], { cwd: dir, encoding: 'utf8' });
+      assert.equal(ran.error, undefined);
+      return { out: ran.stdout, err: ran.stderr, code: ran.status };
+    },
+  };
+}
+
+test('rigger init --help and rigger init -h each print what rigger --help prints, exit 0 and write nothing', () => {
+  // The defect this catches is files written into the repository of someone who asked what init does.
+  const shown = rigger('--help').out;
+  for (const words of [['--help'], ['-h'], ['--help', '--verbose']]) {
+    const empty = emptyRepository();
+    const before = empty.state();
+
+    assert.deepEqual(empty.run('init', ...words), { out: shown, err: '', code: 0 }, words.join(' '));
+    assert.deepEqual(empty.state(), before, words.join(' '));
+  }
+});
+
+test('beside --help, a starter argument decides: init writes what the starter alone writes, and refuses one naming none', () => {
+  // The defect this catches is the help printed, and nothing written or refused, for a command that
+  // names a starter.
+  const alone = emptyRepository();
+  assert.equal(alone.run('init', '--starter', 'engineering').code, 0);
+  const added = (world) => Object.keys(world.state()).filter((path) => !path.startsWith('.git/')).sort();
+  assert.ok(added(alone).some((path) => path.endsWith('engineer.md')), added(alone).join('\n'));
+  for (const help of ['--help', '-h']) {
+    const given = emptyRepository();
+    const wrote = given.run('init', help, '--starter', 'engineering');
+    assert.equal(wrote.code, 0, wrote.err);
+    assert.deepEqual(added(given), added(alone), help);
+
+    const none = emptyRepository();
+    const before = none.state();
+    const refused = none.run('init', help, '--starter');
+    assert.notEqual(refused.code, 0, refused.out);
+    assert.match(refused.err, /a starter argument naming no starter.*--starter/);
+    assert.deepEqual(none.state(), before, help);
+  }
+});
+
+test('rigger --help\'s line for init names --starter engineering', () => {
+  // The defect this catches is a starter nobody learns of from the command.
+  const line = rigger('--help').out.split('\n').find((each) => each.startsWith('  init '));
+  assert.ok(line.includes('--starter engineering'), line);
 });
