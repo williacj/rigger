@@ -229,7 +229,8 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
 
 ## Mutations
 
-Each is one `npm run mutation:receipt` at `26476599`. Each anchor occurred once, the replacement was
+Each is one `npm run mutation:receipt` at `26476599`. #1993 changed `loop.mjs`, `transitions.mjs` and
+`once.mjs`, so K13 to K20 and K25 to K29 were taken again at `7be1f688`, with the same results. Each anchor occurred once, the replacement was
 read back, the mutant ran as many tests as the unmutated file, and the restored source was clean and
 green. All 55 were killed by what the row describes. That is
 an assertion of the test, except K51, a failed git call, and K54, a refused make.  "W" is `src/execution/workspace.mjs`,
@@ -315,7 +316,8 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 ### Changes that keep every behaviour
 
 Each added or retitled test stays green under one of these, so it does not fix that fact. All 18 receipts were
-taken at `26476599`, whose test files are the head's.
+taken at `26476599`, whose copies of these test files are the head's. SE's, `once`'s and JL's were taken
+again at `7be1f688`.
 
 | Fact changed | Tests, all green |
 |---|---|
@@ -343,10 +345,14 @@ its claim. At the head all of them pass.
   61, `judge-dispatch-host` 6, `once-host` 8, `escalation-once-host` 4, `escalation-directory-host` 15,
   `escalation-loop-host` 35, `maker-dispatch` 12, `restart-kill` 23, `dispatch-activities-host` 10,
   `loop-host` 7, `hold-close-verbs` 44, `printable-closer-verbs` 18, `run` 27, `provider-codex-host` 3.
+- **After `main` with #1993 was merged in, at `7be1f688`**, the hook ran 5,336 tests, none failed. These host
+  files were green again: `judge-leftovers` 61, `once-host` 8, `loop-host` 7, `run` 27, `restart-kill` 23,
+  `escalation-once-host` 4, `escalation-loop-host` 35, `maker-dispatch` 12 and `dispatch-activities-host`
+  10. `npm run preflight -- 2007` exited 0 there.
 - **`workspace.test.mjs` failed once on the way**, on the git calls it counts ("6 !== 5"), and passed
   once its two counts said six.
 - **Static checks** report nothing: the matrix, the reviewed git and network sites, and the budget, at
-  13,940 production lines of 14,740. The change to `ARCHITECTURE.md` is the card's text word for word.
+  14,004 production lines of 14,740 at `7be1f688`. The change to `ARCHITECTURE.md` is the card's text word for word.
 - **At `dd44d932`, before the findings**, 11 host files were green on a second Mac: `judge-leftovers` 61,
   `worktrees` 68, `once-host` 8, `escalation-once-host` 4, `escalation-loop-host` 35, `maker-dispatch` 12,
   `restart-kill` 23, `provider-codex-host` 3, `run` 27, `exit-cleanup` 116 and
