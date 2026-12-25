@@ -3434,10 +3434,11 @@ in a directory of its own, `judges/<topic>/<role>` under the worktree root, whic
 before L3 dispatches that judge. The role an escalation goes to runs in an escalation directory
 of its own, `escalations/<topic>/<role>` under the worktree root. L1 makes it fresh before L3
 dispatches that role, under `R-WORK-32`'s replace rule. Each role's dispatch also has a scratch
-directory of its own, `scratch/<topic>/<role>-<dispatch id>` under the worktree root and outside
-every worktree. L1 makes it new for that dispatch, and removes it once the dispatch ends ("A
-dispatch's scratch directory"). Its provider adapter keeps there what its CLI writes that
-belongs in no worktree. After L0 kills a dispatch's group, it also kills every process of Rigger's
+directory of its own, `scratch/<topic>/<digits>` under the worktree root and outside every worktree.
+The digits are the first eight hex digits of the dispatch's id, after its `d-`. L1 makes it new for
+that dispatch, and removes it once the dispatch ends ("A dispatch's scratch directory"). Its
+provider adapter keeps there what its CLI writes that belongs in no worktree.
+After L0 kills a dispatch's group, it also kills every process of Rigger's
 own user whose working directory is the dispatch's directory, or its scratch directory where it has
 one, or lies under either. L0 records each as it records a survivor. Where such a process is one L0
 may not signal, or outlives that kill for the longer bound above, L0 records it by name and command
@@ -3809,14 +3810,27 @@ record still covers that agent's commands while they run in a recorded group or 
 This section places where each scratch directory lies, what removes it once its dispatch ends
 (`R-WORK-78`), and what tries again (`R-WORK-46`). L1's part lives in `src/execution/workspace.mjs`.
 
-**The path.** L1 makes each dispatch of a role a scratch directory at
-`scratch/<topic>/<role>-<dispatch id>`. No two dispatches share an id, so the directory holds nothing
-an earlier dispatch left, and nothing an earlier one left is at its path to refuse it (`R-WORK-45`).
-At a path that dispatches shared, a checkout `R-WORK-78` retains would be at the next dispatch's
-path, and `R-WORK-26` would refuse that dispatch.
+**The path.** L1 makes each dispatch of a role a scratch directory at `scratch/<topic>/<digits>`. The
+digits are the first eight hex digits of the dispatch's id, after its `d-`.
 
-The id in the name joins the directory to the dispatch's entry in L1's record of process groups, and
-to its events in the event record. The path therefore adds nothing to what `.rigger/` holds.
+L1 makes the directory in one step that fails where anything is at the path, so no two dispatches
+hold one path at the same time. Where something is there, L1 takes one more digit of the id, and
+another, passing over each hyphen, until nothing is. So the directory holds nothing an earlier
+dispatch left, and nothing an earlier one left is at its path to refuse it (`R-WORK-45`). At a path
+that dispatches shared, a checkout `R-WORK-78` retains would be at the next dispatch's path, and
+`R-WORK-26` would refuse that dispatch.
+
+A later dispatch can take a path only once the directory an earlier one had there is gone. The event
+of the make carries the path, the role and the whole dispatch id. So the newest make at a path names
+the dispatch whose directory is there now, where the device and inode it carries match. That id
+leads to the dispatch's entry in L1's record of process groups, and to its events. The entry holds
+the directory's path too. The path therefore adds nothing to what `.rigger/` holds.
+
+The name is short because the Codex adapter puts `TMPDIR` in the directory, as `tmp`, and an
+operating system limits the length of a Unix socket's path. Measured on macOS on 2026-12-25, Python
+bound a socket at 103 bytes and was refused at 104. The path to `tmp` is 22 bytes longer than the
+worktree root's real path and the topic together, whatever the role is called. The name leaves the
+role out for the same reason, and L1 reads the role from the event of the make.
 
 The name is flat because of what may lie at `scratch/<topic>/<role>`, a path that names no dispatch.
 A directory there is a leftover from before `R-WORK-78` was met. L1 makes no dispatch's directory at
@@ -3824,15 +3838,16 @@ that path or under it, and leaves what is there for a person, except where `R-WO
 `R-WORK-56` removes the card's directories. Where it is a git checkout, a directory under it would
 lie in a checkout, and `R-WORK-26` would refuse the dispatch. A sibling of it is not refused.
 
-What would reverse the flat name: an agent CLI that fails because the longer path passes a limit on
-path length. No session has measured that.
+What would reverse the short name: a provider adapter that no longer puts `TMPDIR` under the scratch
+directory, or a dispatch's directory that a person could not trace to its role from the event record.
 
 **The removal.** L1 removes a dispatch's scratch directory, and L3 invokes that at one point, for
 every role and never for a step. That point is after the role's dispatch has settled, resolved or
 rejected, and L0's containment with it, and before L3 hands L2 the outcome. L3 has L1 keep the
 dispatch's output at the same point. One call there covers a command that ran, and one that never
-started after its scratch directory was made. Where Rigger exits or is killed before the removal,
-nothing is removed then, and the first retry removes the directory.
+started after its scratch directory was made. L1 hands L3 the directory's path whether or not the
+dispatch then starts, since the name alone does not give it. Where Rigger exits or is killed before
+the removal, nothing is removed then, and the first retry removes the directory.
 
 **A sign.** Where a standing sign names the directory, its dispatch, or that dispatch's process or
 group, L1 retains the directory. The first retry after no such sign stands removes it.
@@ -3854,7 +3869,7 @@ label by then, that a person needed.
 **A checkout under the directory.** L1 takes a git checkout as the dispatch's, whoever put it there,
 and removes it with the directory, only where all of these hold (`R-WORK-78`):
 
-- the directory's name carries the dispatch's id, and L1 made the directory new for that dispatch;
+- the event of the directory's make names the dispatch, and L1 made the directory new for it;
 - it is still that directory, by real path, device and inode;
 - the dispatch's containment settled, and no sign names the directory;
 - the checkout's git directory lies inside the scratch directory, or the checkout is a worktree of
@@ -3882,7 +3897,7 @@ removed this way that a person needed.
 L1 stores no reason for a retained leftover. At each retry it sorts the card's scratch directories
 in this order:
 
-1. One whose name carries no dispatch id is left for a person.
+1. One whose name is not eight or more hex digits is left for a person.
 2. One that an unsettled entry or a sign in L1's record of process groups names is skipped. Its
    dispatch still runs, or its processes are not shown gone.
 3. L1 reads every other one again by the rules of the removal. One holding a checkout those rules do
