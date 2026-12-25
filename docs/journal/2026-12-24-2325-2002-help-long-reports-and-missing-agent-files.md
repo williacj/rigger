@@ -28,16 +28,15 @@ At the merge base's source, with the tests of this change:
 ## Runs
 
 On macOS 27.2.1 with Node 26.15.1. Each host file ran alone, as `npm run test:host -- <file>`, at
-`5101946e`, except the last line of the table:
+`5101946e`, except the last three lines of the table:
 
 ```
-run                        tests 27  pass 27   once-host                 tests 8   pass 8
 maker-dispatch             tests 12  pass 12   judge-dispatch-host       tests 6   pass 6
 escalation-once-host       tests 4   pass 4    escalation-loop-host      tests 35  pass 35
 escalation-directory-host  tests 15  pass 15   hold-close-verbs          tests 44  pass 44
 loop-host                  tests 7   pass 7    loop-pull-host            tests 7   pass 7
 judge-leftovers            tests 59  pass 59   restart-kill              tests 23  pass 23
-step-restart-kill          tests 1   pass 1    restart-concurrency       tests 7   pass 7
+once-host                  tests 8   pass 8    restart-concurrency       tests 7   pass 7
 verb-forge-kill            tests 21  pass 21   printable-closer-verbs    tests 18  pass 18
 config-pin-readers         tests 21  pass 21   dispatch-activities-host  tests 10  pass 10
 activities-host            tests 4   pass 4    guard-probe-kill          tests 20  pass 20
@@ -46,7 +45,9 @@ stand-in-agent             tests 23  pass 23   package                   tests 2
 demo                       tests 8   pass 8    workflow-files            tests 93  pass 93
 init                       tests 136 pass 136  call-events               tests 26  pass 26
 dispatch                   tests 51  pass 51   provider-claude-live      tests 21  pass 3, 18 skipped
-loop-world-host            tests 7   pass 7    (with the fixture change this entry's commit holds)
+loop-world-host            tests 7   pass 7    at dd1a61c8
+run                        tests 27  pass 27   at 8baed14d
+step-restart-kill          tests 1   pass 1    at 8baed14d
 ```
 
 At `5101946e` `test/loop-world-host.test.mjs` failed one test, which waited its whole 406 seconds.
@@ -54,7 +55,7 @@ Its workspace fixture removed a directory that had been empty and now holds the 
 
 CI's `fast` job failed at `5101946e` in one step, the added-timer check: a test this change had
 added to `test/environment-retry.test.mjs` armed real timers. That test is gone, because the tests
-named below catch its defect.
+named below catch its defect. The job, which runs the whole deterministic tier, passed at `dd1a61c8`.
 
 ## Existing tests that changed
 
@@ -70,12 +71,17 @@ named below catch its defect.
   `test/loop.test.mjs` and `test/loop-world-host.test.mjs`, the fixture of "a no-clock maker whose
   adapter wraps a refused probe kill …" removes the directory with what it now holds.
 
-Without its agent file, each of those fixtures had its Claude Code role refused before it started.
+Each changed fixture needs its files. In a scratch copy of `dd1a61c8` whose `agentFiles` answered no
+file, tests over the fixtures that call it failed, with two exceptions: the consumer in
+`test/step-restart-kill.test.mjs` and the pushing one in `test/run.test.mjs`. `8baed14d` puts both
+back as they were. That copy did not run `test/loop.test.mjs`, `test/role-dispatch.test.mjs`,
+`test/verdict-check.test.mjs` or `test/escalation-route.test.mjs`. Those failed in this branch's own
+suite runs, for the absent file, before their fixtures changed.
 
 ## What each added test catches
 
-`npm run mutation:receipt` at `5101946e`. The five test files are the same at this commit. Each
-receipt found its anchor once, ran the same number of tests unmutated, mutated and restored, and put
+`npm run mutation:receipt`, at `8baed14d` for `test/run.test.mjs` and at `5101946e` for the other four
+test files, which have not changed since. Each receipt found its anchor once, ran the same number of tests unmutated, mutated and restored, and put
 the source back byte for byte. Each failure is an assertion of the test named.
 
 | Mutation | Receipt | The test that failed |
