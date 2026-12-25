@@ -95,7 +95,9 @@ const GATE_ROWS = [
 
 // proves R-GATE-134
 test('owner stop, gate rule: a kind naming no owner is refused by the owner\'s governing verdict that is not sound, row by row', () => {
-  for (const [row, rulings, expected] of GATE_ROWS) assert.deepEqual(gate(rulings), expected, `${row}: ${JSON.stringify(rulings)}`);
+  // Which refusal comes first is no behaviour, so each answer's refusals are compared by judge.
+  const byJudge = (answer) => (answer.refusals === undefined ? answer : { ...answer, refusals: answer.refusals.toSorted((one, other) => one.judge.localeCompare(other.judge)) });
+  for (const [row, rulings, expected] of GATE_ROWS) assert.deepEqual(byJudge(gate(rulings)), byJudge(expected), `${row}: ${JSON.stringify(rulings)}`);
 });
 
 // The engine's pull.
