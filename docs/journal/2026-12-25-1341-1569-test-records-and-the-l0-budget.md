@@ -1,109 +1,98 @@
-<!-- ABOUTME: Journal for card #1569, the round after the rulings at d707b2f3: each added test's defect and proof record, the receipts, and the L0 budget finding the card cannot answer. -->
+<!-- ABOUTME: Journal for card #1569, the round after the rulings at d707b2f3: L0 against its raised budget, and each added test's defect, robustness record and receipts. -->
 
 # #1569: the added tests' records, and the L0 budget
 
-## The L0 budget finding stands
+Both judges ruled at `d707b2f3` that all 17 items were met, and asked for two things: L0 within its
+budget, and a defect and proof record for each added test. This entry answers both. Where it and
+`2026-12-25-1125-1569-rule-from-the-changed-files.md` both give a receipt, this one is the later.
 
-Measured with `countProductionLines` from `scripts/package-budget.mjs` over `src/substrate/`, at each
-ref, on 2026-12-25:
+## L0 is within its budget
 
-| Ref | L0 lines | Package lines |
-|---|---|---|
-| `6aec84cd`, this branch's merge base | 3,932 | 13,571 |
-| `d707b2f3`, this branch before this round | 3,984 | 13,623 |
-| `origin/main` at `1ae84cf1` | 3,981 | 13,626 |
+#2072 raised L0's row in `ARCHITECTURE.md`, "Budgets", to 4,130 and the package's to 14,740. Measured
+at `486656a1`, which merges `main` at `8d9a0d54` into this branch, with `check` from
+`scripts/package-budget.mjs`: L0 holds 4,037 production lines, and the package 13,764. No later
+commit on this branch changes a file that counts.
 
-L0's row in `ARCHITECTURE.md`, "Budgets", is 3,960. `main` is 21 lines past it without this card,
-and this card adds 52. A judgment, on the premise that the two changes add up: the merged tree
-would be 73 past the row. No change inside this card's "Lands in" can bring the merged tree within
-it, and `ARCHITECTURE.md` is outside "Lands in". The budget change is the owner's.
+## The real run after the merge
 
-`npm test` on this round's tree, run by hand with the loosened assertions: 8,698 tests, 8,696 pass,
-0 fail, 0 cancelled, 2 todo.
+The command of the earlier entry, against #2062 (open, 335 changed files), on the tree
+committed as `0ed588c9`. The run's own event lines are left out.
+
+```
+# self-hosting on pull request #2062
+
+head: 69b5093e96af2861979699ff3c948fdbe059ee52
+base: main
+config: the default branch, main at 8d9a0d547aa5b0e20b06625508527e06aaa4c41c
+self-hosting paths: .github/workflows/, .github/workflows/self-hosting.yml, rigger.config.mjs
+authored documents: README.md, docs/spec/requirements/, ARCHITECTURE.md, docs/spec/decisions/, docs/spec/decisions.md, docs/spec/requirements.md, docs/v0-build-plan.md, docs/spec/requirements-retired.md, docs/spec/decisions-retired.md, AGENTS.md
+touches: nothing listed
+passed
+exit 0
+```
 
 ## Assertions loosened
 
-Writing the records showed assertions that a rewording or reordering would have turned red while
-keeping all the card names:
+Writing the records showed assertions that a change keeping all the card names would have turned
+red. No assertion of a test that existed at the merge base changed here.
 
-- The refusals naming both counts now ask for both numbers, in any words and order.
-- The refusals naming the count now ask for the word `count`.
+- A refusal that must name the read of the changed files, the count, or both counts is asked for
+  those words or numbers, in any wording and order. The number of `refused:` lines is not asked for.
+- A `touches:` line must hold the listed entry, whatever stands around it.
+- A refusal for want of a marker must name the marker, not the gate's exact text.
+- The four-page tests ask that the fourth page was read, and allow a read past the last.
 - The moved-head tests ask for both commits, in any words.
-- The forge-read test of every name compares the names sorted.
+- The forge-read test of every name compares the names sorted, and the `DIFF_TOO_LARGE` test allows
+  another failure any other code.
 
 ## Robustness receipts
 
-Each is `npm run mutation:receipt` at head `df0f207d` against base `6aec84cd`. Every test file is the
-same at the head as at `df0f207d`. Each reported status `survived`, its anchor found 1 of 1, the
-same test count in the unmutated, mutant and restored runs, every exit 0, and the original back.
-These are the receipts' verdict fields; their event streams and file read-backs are left out.
+Each is `npm run mutation:receipt` at `0ed588c9`, where every test file is the head's, and each
+reported `survived`. The output is under "Receipt output".
 
-| Id | Source, and what the replacement changed | Name pattern | Tests | Fact the tests read that nothing fixes |
-|---|---|---|---|---|
-| R1 | check: ` (list of changed files)` appended to the refusal of a refused list read | `^row S([3-689]\|1[034]),` | 52 | the whole text of the `refused:` line |
-| R2 | check: ` (the diff)` appended to the refusal of the diff read | `^row S11,\|^given the diff read fails,` | 4 | the whole text of the `refused:` line |
-| R3 | check: `while its diff was read` → `during the read of its changes` | `^given a diff too large and a head that moves` | 5 | the wording of the moved-head message |
-| R4 | `read.mjs`: `.reverse()` on the answered paths | `^the changed-files read answers every` | 1 | the order of the answered paths |
-| R5 | `read.mjs`: the count-mismatch message reworded, both numbers kept | `own count differ, rejects naming both` | 1 | the wording of the rejection |
-| R6 | `read.mjs`: the value of `DIFF_TOO_LARGE` → `'DIFF_OVER_THE_LIMIT'` | `^the diff read carries DIFF_TOO_LARGE` | 1 | the code's value |
-| R7 | `test/fake-repository.mjs`: the file segment of `contents_url` → `file` | `changed files over REST` (in `test/gh-contract.test.mjs`) | 1 | the path inside `contents_url` |
+| Id | What the replacement changed | Tests | Fact the tests read that nothing fixes |
+|---|---|---|---|
+| R1 | check: the refused list read is named in other words | 52 | the wording of the `refused:` line |
+| R2 | check: words put before the diff read's own error | 4 | the text after "diff failed:" |
+| R3 | check: the moved-head message reworded | 5 | the wording of that message |
+| R4 | `read.mjs`: the answered paths reversed | 1 | the order of the answered paths |
+| R5 | `read.mjs`: the count mismatch reworded, both numbers kept and swapped | 1 | the wording of the rejection |
+| R6 | `read.mjs`: an ordinary refusal carries the code `DIFF_REFUSED` | 1 | the code of a failure that is not too large |
+| R7 | `test/fake-repository.mjs`: the file segment of `contents_url` | 1 | the path inside `contents_url` |
+| R8 | check: the `touches:` line written another way, its entries kept | 21 | the format of the `touches:` line |
+| R9 | `src/workflow/gate.mjs`: the missing-marker reason reworded | 6 | the wording of that reason |
+| R10 | `read.mjs`: pages are read until an empty one | 2 | whether a page past the last is asked for |
 
-Those are 65 of the 90 added tests. The other 25 are marked "none" below: each reads only exit
-status, the `head:`, `passed` and `touches:` lines, the gate's `owner: no marker` reason from
-`src/workflow/gate.mjs`, or which pages were asked for. The card or code the change does not touch
-fixes each, so the test reads no unfixed fact.
+R1 to R8 cover 86 of the 90 added tests, each once. R9 and R10 run again some of those R8 covers.
+
+The other four read no unfixed fact. They are the three "none listed, the check passes" tests (301
+files, 3,000 files and a type change), which read the exit status, the `head:` line, `passed` and
+the absence of a refusal, and "row S1: given a served diff, the check asks for no list of files",
+which reads the same but `passed`, and that no list was asked for. The card fixes each of those.
 
 The contract case also runs in `test/gh-contract-host.test.mjs` against GitHub. The answers it reads
 there are outside the files the head holds, so no receipt is taken for that run.
 
+R10's first anchor was in five loops of `read.mjs`, so that run mutated nothing. The receipt is of the
+second, whose anchor spans two lines.
+
+## Verification on this host
+
+At `0ed588c9`, on macOS, each file run by itself: `npm test --` passed 141 of 141 in
+`test/self-hosting-check.test.mjs` and 108 of 108 in `test/forge-read.test.mjs`. With
+`RIGGER_LIVE_GH=1`, `npm run test:host --` passed 65 of 65 in `test/gh-contract-host.test.mjs`, 76 of
+76 in `test/forge-runners.test.mjs`, 22 of 22 in `test/forge-spawn.test.mjs` and 22 of 22 in
+`test/in-process-fixtures-host.test.mjs`. Other hosts are left to CI.
+
 ## Diagnostic receipts
 
-Same head and base. Each reported status `killed`, its anchor found 1 of 1, the unmutated and
-restored runs exit 0, the mutant run exit 1 with the same test count, and the original back. Each
-failing test reported the run's printed output as its assertion's message, under the heading
-`# self-hosting on pull request #12`.
+Each ran at `0ed588c9` and reported `killed`. The mutant's effect is what the failing tests printed:
 
-```
-status killed; mutated true; head df0f207dbf76a0dc57271e0046fddd2b4750499d; base 6aec84cd51c3023602923bba6a69b2f17b8619ce
-test test/self-hosting-check.test.mjs; --test-name-pattern=none listed, the check passes
-anchor found 1 of 1; restoration status "", hashes equal true
-unmutated exit 0, timedOut false, 3 tests; mutant exit 1, timedOut false, 3 tests; restored exit 0, timedOut false, 3 tests
--    if (error.code !== DIFF_TOO_LARGE) return answer(failedRead(`pull request #${number}'s diff`, error));
-+    if (true) return answer(failedRead(`pull request #${number}'s diff`, error));
-failed: given a diff too large and a whole list of 301 files, none listed, the check passes
-failed: given a diff too large and a whole list of exactly 3,000 files (S7), none listed, the check passes
-failed: given a diff too large and a whole list of a type change (S12), none listed, the check passes
+- **D1, the read of the diff alone.** The three pull requests are refused for the diff read.
+- **D2, no comparison of the two counts.** S4, S6 and S8 are passed.
+- **D3, no comparison of an entry's commit with the head.** All five S13 states are passed.
 
-status killed; mutated true; head df0f207dbf76a0dc57271e0046fddd2b4750499d; base 6aec84cd51c3023602923bba6a69b2f17b8619ce
-test test/self-hosting-check.test.mjs; --test-name-pattern=row S(4|6|8),
-anchor found 1 of 1; restoration status "", hashes equal true
-unmutated exit 0, timedOut false, 6 tests; mutant exit 1, timedOut false, 6 tests; restored exit 0, timedOut false, 6 tests
--  if (statuses.size !== before) refuse(`the list named ${statuses.size} different files and the pull request's own count is ${before}`);
-+  if (false) refuse(`the list named ${statuses.size} different files and the pull request's own count is ${before}`);
-failed: row S4, fewer names than the count, under 3,000, one entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S4, fewer names than the count, under 3,000, no entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S6, more names than the count, one entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S6, more names than the count, no entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S8, 3,000 entries and a count of 3,001, one entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S8, 3,000 entries and a count of 3,001, no entry answered is a listed path, the owner's marker sound: the check is refused
-
-status killed; mutated true; head df0f207dbf76a0dc57271e0046fddd2b4750499d; base 6aec84cd51c3023602923bba6a69b2f17b8619ce
-test test/self-hosting-check.test.mjs; --test-name-pattern=row S13,
-anchor found 1 of 1; restoration status "", hashes equal true
-unmutated exit 0, timedOut false, 10 tests; mutant exit 1, timedOut false, 10 tests; restored exit 0, timedOut false, 10 tests
--    if (status !== 'removed' && commit !== head) refuse(`gh answered ${filename} at ${commit ?? 'no commit'}, not at the head ${head}`);
-+    if (false) refuse(`gh answered ${filename} at ${commit ?? 'no commit'}, not at the head ${head}`);
-failed: row S13, a modified entry names another commit, one entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S13, an added entry names another commit, one entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S13, a renamed entry names another commit, one entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S13, an entry has a contents_url with no ref, one entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S13, an entry has no contents_url, one entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S13, a modified entry names another commit, no entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S13, an added entry names another commit, no entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S13, a renamed entry names another commit, no entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S13, an entry has a contents_url with no ref, no entry answered is a listed path, the owner's marker sound: the check is refused
-failed: row S13, an entry has no contents_url, no entry answered is a listed path, the owner's marker sound: the check is refused
-```
+"Receipt output" names each failing test, the assertion that failed and its line, and the values.
 
 ## Each added test's defect
 
@@ -122,36 +111,36 @@ failed: row S13, an entry has no contents_url, no entry answered is a listed pat
 
 | Test (words of its title) | Defect it catches | Proof |
 |---|---|---|
-| whole list of 301 files | a last page holding one entry is dropped | none |
-| whole list of exactly 3,000 files (S7) | a list of exactly 3,000 is refused as possibly cut short | none |
-| whole list of a type change (S12) | the twice-listed exception applies only to a listed path | none |
-| holding a listed file, no owner marker | a large pull request touching a listed file passes without a marker | none |
-| holding a file under a listed directory | listed directories are not matched against the list. Also caught by the rename-from test; item 2 | none |
-| holding an authored document | the list is matched against the marker paths and not the documents | none |
-| holding a listed file that changed type | a removed and an added entry of one listed name cancel out | none |
-| owner's sound marker at its head | a large pull request with a sound marker is still refused | none |
-| rename from a listed path | `previous_filename` is not counted | none |
-| rename to a listed path | a rename is counted under its old name alone | none |
-| one listed path is the first entry | only the last page's entries are ruled on | none |
-| one listed path is the last entry of the last page | the last entry answered is left out | none |
-| row S1, served diff | the list is read where the diff was served | none |
+| whole list of 301 files | a last page holding one entry is dropped | no such fact |
+| whole list of exactly 3,000 files (S7) | a list of exactly 3,000 is refused as possibly cut short | no such fact |
+| whole list of a type change (S12) | the twice-listed exception applies only to a listed path | no such fact |
+| holding a listed file, no owner marker | a large pull request touching a listed file passes without a marker | R8, R9 |
+| holding a file under a listed directory | listed directories are not matched against the list. Also caught by the rename-from test; item 2 | R8, R9 |
+| holding an authored document | the list is matched against the marker paths and not the documents | R8, R9 |
+| holding a listed file that changed type | a removed and an added entry of one listed name cancel out | R8, R9 |
+| owner's sound marker at its head | a large pull request with a sound marker is still refused | R8 |
+| rename from a listed path | `previous_filename` is not counted | R8, R9 |
+| rename to a listed path | a rename is counted under its old name alone | R8, R9 |
+| one listed path is the first entry | only the last page's entries are ruled on | R8, R10 |
+| one listed path is the last entry of the last page | the last entry answered is left out | R8, R10 |
+| row S1, served diff | the list is read where the diff was served | no such fact |
 
 The twelve "`touches:` line … is the one a served diff gives" tests, by the change in the title:
 
 | Change | Defect on the list side that it catches | Proof |
 |---|---|---|
-| added | added entries are skipped. Also caught by the binary test; item 5 | none |
-| modified | modified entries are skipped. Also caught by the no-marker tests; item 5 | none |
-| deleted | removed entries are skipped | none |
-| mode alone | an entry of status `changed` is skipped | none |
-| binary | the list and the diff treat a binary file differently. No defect of its own on the list side; item 5 | none |
-| other letter case | listed names are matched case-sensitively on the list side alone | none |
-| starts like a listed one | listed names are matched by prefix on the list side | none |
-| space | a listed name is split or trimmed at a space | none |
-| non-ASCII | a listed name is decoded a second time and mangled | none |
-| quote | a listed name is unquoted as a diff's quoted name is | none |
-| backslash | a backslash in a listed name is read as an escape or a separator | none |
-| directory's own path | the list side matches a listed directory only with its slash | none |
+| added | added entries are skipped. Also caught by the binary test; item 5 | R8 |
+| modified | modified entries are skipped. Also caught by the no-marker tests; item 5 | R8 |
+| deleted | removed entries are skipped | R8 |
+| mode alone | an entry of status `changed` is skipped | R8 |
+| binary | the list and the diff treat a binary file differently. On the list side it has no defect of its own: only item 5 keeps it | R8 |
+| other letter case | listed names are matched case-sensitively on the list side alone | R8 |
+| starts like a listed one | listed names are matched by prefix on the list side | R8 |
+| space | a listed name is split or trimmed at a space | R8 |
+| non-ASCII | a listed name is decoded a second time and mangled | R8 |
+| quote | a listed name is unquoted as a diff's quoted name is | R8 |
+| backslash | a backslash in a listed name is read as an escape or a separator | R8 |
+| directory's own path | the list side matches a listed directory only with its slash | R8 |
 
 ### `test/self-hosting-check.test.mjs`, refused
 
@@ -199,3 +188,1317 @@ nothing listed. All 52 are under R1.
 | head moves between two pages | the head is read again after the first page alone | R3 |
 | head moves, the list then refused | a refused list is answered before the head is read again | R3 |
 | head moves after the last page | the head is read again before the list is finished | R3 |
+
+## Receipt output
+
+Each block is one receipt's report. Left out, because they hold process ids and paths of the
+machine or repeat a committed file: the read-back source, the event streams, the raw standard
+output, and each error's stack. `assertion` and `calledFrom` are read from that stack, and
+`printed` is the check's `refused:`, `touches:` and `passed` lines in the assertion's message.
+
+### D1
+
+```json
+{
+ "status": "killed",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=none listed, the check passes",
+  "test/self-hosting-check.test.mjs"
+ ],
+ "anchor": {
+  "text": "error.code !== DIFF_TOO_LARGE",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/.github/scripts/self-hosting-check.mjs",
+  "+++ b/.github/scripts/self-hosting-check.mjs",
+  "@@ -263,7 +263,7 @@ async function rule({ env, reads, number }) {",
+  "-    if (error.code !== DIFF_TOO_LARGE) return answer(failedRead(`pull request #${number}'s diff`, error));",
+  "+    if (true) return answer(failedRead(`pull request #${number}'s diff`, error));"
+ ],
+ "restoration": {
+  "preimageHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "beforeRunHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "afterRunHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 3,
+  "passed": 3,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 1,
+  "timedOut": false,
+  "count": 3,
+  "passed": 0,
+  "failed": 3,
+  "fileVerdicts": [],
+  "native": {
+   "code": 1,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 3,
+  "passed": 3,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "failures": [
+  {
+   "name": "given a diff too large and a whole list of 301 files, none listed, the check passes",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:390 assert.equal(ran.status, 0, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:856",
+   "actual": "1",
+   "expected": "0",
+   "printed": [
+    "refused: the read of pull request #12's diff failed: readDiff on board none failed: reading pull request #12's diff in williacj/rigger, gh: Sorry, the diff exceeded the maximum number of files (300) (HTTP 406)"
+   ]
+  },
+  {
+   "name": "given a diff too large and a whole list of exactly 3,000 files (S7), none listed, the check passes",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:390 assert.equal(ran.status, 0, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:856",
+   "actual": "1",
+   "expected": "0",
+   "printed": [
+    "refused: the read of pull request #12's diff failed: readDiff on board none failed: reading pull request #12's diff in williacj/rigger, gh: Sorry, the diff exceeded the maximum number of files (300) (HTTP 406)"
+   ]
+  },
+  {
+   "name": "given a diff too large and a whole list of a type change (S12), none listed, the check passes",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:390 assert.equal(ran.status, 0, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:856",
+   "actual": "1",
+   "expected": "0",
+   "printed": [
+    "refused: the read of pull request #12's diff failed: readDiff on board none failed: reading pull request #12's diff in williacj/rigger, gh: Sorry, the diff exceeded the maximum number of files (300) (HTTP 406)"
+   ]
+  }
+ ]
+}
+```
+
+### D2
+
+```json
+{
+ "status": "killed",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=row S(4|6|8),",
+  "test/self-hosting-check.test.mjs"
+ ],
+ "anchor": {
+  "text": "if (statuses.size !== before) refuse",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/src/substrate/forge/read.mjs",
+  "+++ b/src/substrate/forge/read.mjs",
+  "@@ -395,7 +395,7 @@ async function changedPaths(board, via, number, head, addressed) {",
+  "-  if (statuses.size !== before) refuse(`the list named ${statuses.size} different files and the pull request's own count is ${before}`);",
+  "+  if (false) refuse(`the list named ${statuses.size} different files and the pull request's own count is ${before}`);"
+ ],
+ "restoration": {
+  "preimageHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "beforeRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "afterRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 6,
+  "passed": 6,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 1,
+  "timedOut": false,
+  "count": 6,
+  "passed": 0,
+  "failed": 6,
+  "fileVerdicts": [],
+  "native": {
+   "code": 1,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 6,
+  "passed": 6,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "failures": [
+  {
+   "name": "row S4, fewer names than the count, under 3,000, one entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: rigger.config.mjs",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S4, fewer names than the count, under 3,000, no entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: nothing listed",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S6, more names than the count, one entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: rigger.config.mjs",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S6, more names than the count, no entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: nothing listed",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S8, 3,000 entries and a count of 3,001, one entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: rigger.config.mjs",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S8, 3,000 entries and a count of 3,001, no entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: nothing listed",
+    "passed"
+   ]
+  }
+ ]
+}
+```
+
+### D3
+
+```json
+{
+ "status": "killed",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=row S13,",
+  "test/self-hosting-check.test.mjs"
+ ],
+ "anchor": {
+  "text": "if (status !== 'removed' && commit !== head) refuse",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/src/substrate/forge/read.mjs",
+  "+++ b/src/substrate/forge/read.mjs",
+  "@@ -388,7 +388,7 @@ async function changedPaths(board, via, number, head, addressed) {",
+  "-    if (status !== 'removed' && commit !== head) refuse(`gh answered ${filename} at ${commit ?? 'no commit'}, not at the head ${head}`);",
+  "+    if (false) refuse(`gh answered ${filename} at ${commit ?? 'no commit'}, not at the head ${head}`);"
+ ],
+ "restoration": {
+  "preimageHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "beforeRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "afterRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 10,
+  "passed": 10,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 1,
+  "timedOut": false,
+  "count": 10,
+  "passed": 0,
+  "failed": 10,
+  "fileVerdicts": [],
+  "native": {
+   "code": 1,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 10,
+  "passed": 10,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "failures": [
+  {
+   "name": "row S13, a modified entry names another commit, one entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: rigger.config.mjs",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S13, an added entry names another commit, one entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: rigger.config.mjs",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S13, a renamed entry names another commit, one entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: rigger.config.mjs",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S13, an entry has a contents_url with no ref, one entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: rigger.config.mjs",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S13, an entry has no contents_url, one entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: rigger.config.mjs",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S13, a modified entry names another commit, no entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: nothing listed",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S13, an added entry names another commit, no entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: nothing listed",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S13, a renamed entry names another commit, no entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: nothing listed",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S13, an entry has a contents_url with no ref, no entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: nothing listed",
+    "passed"
+   ]
+  },
+  {
+   "name": "row S13, an entry has no contents_url, no entry answered is a listed path, the owner's marker sound: the check is refused",
+   "kind": "assertion",
+   "assertion": "test/self-hosting-check.test.mjs:376 assert.equal(ran.status, 1, ran.stdout + ran.stderr);",
+   "calledFrom": "test/self-hosting-check.test.mjs:1021",
+   "actual": "0",
+   "expected": "1",
+   "printed": [
+    "touches: nothing listed",
+    "passed"
+   ]
+  }
+ ]
+}
+```
+
+### R1
+
+```json
+{
+ "status": "survived",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=^row S([3-689]|1[034]),",
+  "test/self-hosting-check.test.mjs"
+ ],
+ "anchor": {
+  "text": "`pull request #${number}'s changed files`",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/.github/scripts/self-hosting-check.mjs",
+  "+++ b/.github/scripts/self-hosting-check.mjs",
+  "@@ -267,7 +267,7 @@ async function rule({ env, reads, number }) {",
+  "-      refused = failedRead(`pull request #${number}'s changed files`, failure);",
+  "+      refused = failedRead(`the paged list of changed files of pull request #${number}`, failure);"
+ ],
+ "restoration": {
+  "preimageHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "beforeRunHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "afterRunHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 52,
+  "passed": 52,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 52,
+  "passed": 52,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 52,
+  "passed": 52,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "tests": [
+  "row S3, the first page fails, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S3, a later page fails, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S3, the first page fails, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S3, a later page fails, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S4, fewer names than the count, under 3,000, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S4, fewer names than the count, under 3,000, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S5, one name in two entries, with as many entries as the count, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S5, one name in two entries, with one more entry than the count, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S5, one name in two entries, with as many entries as the count, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S5, one name in two entries, with one more entry than the count, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S6, more names than the count, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S6, more names than the count, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S8, 3,000 entries and a count of 3,001, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S8, 3,000 entries and a count of 3,001, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S9, an answer that is no list, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S9, an entry with no filename, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S9, an entry with no status, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S9, a renamed entry with no previous_filename, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S9, a copied entry with no previous_filename, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S9, an answer that is no list, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S9, an entry with no filename, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S9, an entry with no status, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S9, a renamed entry with no previous_filename, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S9, a copied entry with no previous_filename, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count is absent, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count is no whole number, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count is a text, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count could not be read before the first page, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count could not be read after the last page, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count is absent after the last page, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count is no whole number after the last page, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count is absent, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count is no whole number, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count is a text, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count could not be read before the first page, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count could not be read after the last page, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count is absent after the last page, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S10, the count is no whole number after the last page, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S13, a modified entry names another commit, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S13, an added entry names another commit, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S13, a renamed entry names another commit, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S13, an entry has a contents_url with no ref, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S13, an entry has no contents_url, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S13, a modified entry names another commit, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S13, an added entry names another commit, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S13, a renamed entry names another commit, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S13, an entry has a contents_url with no ref, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S13, an entry has no contents_url, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S14, the count differs between the reads, the names matching the first, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S14, the count differs between the reads, the names matching the second, one entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S14, the count differs between the reads, the names matching the first, no entry answered is a listed path, the owner's marker sound: the check is refused",
+  "row S14, the count differs between the reads, the names matching the second, no entry answered is a listed path, the owner's marker sound: the check is refused"
+ ]
+}
+```
+
+### R2
+
+```json
+{
+ "status": "survived",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=^row S11,|^given the diff read fails,",
+  "test/self-hosting-check.test.mjs"
+ ],
+ "anchor": {
+  "text": "`pull request #${number}'s diff`, error)",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/.github/scripts/self-hosting-check.mjs",
+  "+++ b/.github/scripts/self-hosting-check.mjs",
+  "@@ -263,7 +263,7 @@ async function rule({ env, reads, number }) {",
+  "-    if (error.code !== DIFF_TOO_LARGE) return answer(failedRead(`pull request #${number}'s diff`, error));",
+  "+    if (error.code !== DIFF_TOO_LARGE) return answer(failedRead(`pull request #${number}'s diff`, new Error(`gh gave up: ${error.message}`)));"
+ ],
+ "restoration": {
+  "preimageHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "beforeRunHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "afterRunHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 4,
+  "passed": 4,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 4,
+  "passed": 4,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 4,
+  "passed": 4,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "tests": [
+  "given the diff read fails, the check fails the pull request on the head it read, naming the diff read",
+  "row S11, an HTTP 406 whose errors hold another code: the check is refused naming the diff read, and asks for no list of files",
+  "row S11, an HTTP 406 with no errors: the check is refused naming the diff read, and asks for no list of files",
+  "row S11, an HTTP 502: the check is refused naming the diff read, and asks for no list of files"
+ ]
+}
+```
+
+### R3
+
+```json
+{
+ "status": "survived",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=^given a diff too large and a head that moves",
+  "test/self-hosting-check.test.mjs"
+ ],
+ "anchor": {
+  "text": "while its diff was read",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/.github/scripts/self-hosting-check.mjs",
+  "+++ b/.github/scripts/self-hosting-check.mjs",
+  "@@ -279,7 +279,7 @@ async function rule({ env, reads, number }) {",
+  "-    return { unread: `pull request #${number}'s head moved from ${pull.head} to ${again.head} while its diff was read, so nothing is posted for this event; the run for the new head rules on it` };",
+  "+    return { unread: `pull request #${number}'s head moved from ${pull.head} to ${again.head} during the read of its changes, so nothing is posted for this event; the run for the new head rules on it` };"
+ ],
+ "restoration": {
+  "preimageHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "beforeRunHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "afterRunHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 5,
+  "passed": 5,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 5,
+  "passed": 5,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 5,
+  "passed": 5,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "tests": [
+  "given a diff too large and a head that moves after the first read of the pull request and before the diff, the check exits 2 and prints no head",
+  "given a diff too large and a head that moves between the diff and the list, the check exits 2 and prints no head",
+  "given a diff too large and a head that moves between two pages, the check exits 2 and prints no head",
+  "given a diff too large and a head that moves between two pages, the read of the list then refused, the check exits 2 and prints no head",
+  "given a diff too large and a head that moves after the last page and before the pull request is read again, the check exits 2 and prints no head"
+ ]
+}
+```
+
+### R4
+
+```json
+{
+ "status": "survived",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=^the changed-files read answers every",
+  "test/forge-read.test.mjs"
+ ],
+ "anchor": {
+  "text": "(typeof previous === 'string' ? [filename, previous] : [filename])))];",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/src/substrate/forge/read.mjs",
+  "+++ b/src/substrate/forge/read.mjs",
+  "@@ -396,7 +396,7 @@ async function changedPaths(board, via, number, head, addressed) {",
+  "-  return [...new Set(entries.flatMap(({ filename, previous_filename: previous }) => (typeof previous === 'string' ? [filename, previous] : [filename])))];",
+  "+  return [...new Set(entries.flatMap(({ filename, previous_filename: previous }) => (typeof previous === 'string' ? [filename, previous] : [filename])))].reverse();"
+ ],
+ "restoration": {
+  "preimageHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "beforeRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "afterRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "tests": [
+  "the changed-files read answers every filename and previous_filename once"
+ ]
+}
+```
+
+### R5
+
+```json
+{
+ "status": "survived",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=own count differ, rejects naming both",
+  "test/forge-read.test.mjs"
+ ],
+ "anchor": {
+  "text": "refuse(`the list named ${statuses.size} different files and the pull request's own count is ${before}`)",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/src/substrate/forge/read.mjs",
+  "+++ b/src/substrate/forge/read.mjs",
+  "@@ -395,7 +395,7 @@ async function changedPaths(board, via, number, head, addressed) {",
+  "-  if (statuses.size !== before) refuse(`the list named ${statuses.size} different files and the pull request's own count is ${before}`);",
+  "+  if (statuses.size !== before) refuse(`the forge counts ${before} files where its list names ${statuses.size}`);"
+ ],
+ "restoration": {
+  "preimageHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "beforeRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "afterRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "tests": [
+  "the changed-files read, where the names it read and the pull request's own count differ, rejects naming both"
+ ]
+}
+```
+
+### R6
+
+```json
+{
+ "status": "survived",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=^the diff read carries DIFF_TOO_LARGE",
+  "test/forge-read.test.mjs"
+ ],
+ "anchor": {
+  "text": "error?.code === 'too_large') ? DIFF_TOO_LARGE : undefined;",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/src/substrate/forge/read.mjs",
+  "+++ b/src/substrate/forge/read.mjs",
+  "@@ -343,7 +343,7 @@ function tooLarge(said) {",
+  "-  return printed?.status === '406' && Array.isArray(printed.errors) && printed.errors.some((error) => error?.code === 'too_large') ? DIFF_TOO_LARGE : undefined;",
+  "+  return printed?.status === '406' && Array.isArray(printed.errors) && printed.errors.some((error) => error?.code === 'too_large') ? DIFF_TOO_LARGE : 'DIFF_REFUSED';"
+ ],
+ "restoration": {
+  "preimageHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "beforeRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "afterRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "tests": [
+  "the diff read carries DIFF_TOO_LARGE only where the forge answers HTTP 406 with a too_large code"
+ ]
+}
+```
+
+### R7
+
+```json
+{
+ "status": "survived",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=changed files over REST",
+  "test/gh-contract.test.mjs"
+ ],
+ "anchor": {
+  "text": "/contents/${encodeURIComponent(entry.filename)}?ref=",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/test/fake-repository.mjs",
+  "+++ b/test/fake-repository.mjs",
+  "@@ -150,7 +150,7 @@ const REMOVED_AT = '0'.repeat(40);",
+  "-  contents_url: `https://api.github.com/repos/${repo}/contents/${encodeURIComponent(entry.filename)}?ref=${entry.status === 'removed' ? REMOVED_AT : pull.sha}`,",
+  "+  contents_url: `https://api.github.com/repos/${repo}/contents/file?ref=${entry.status === 'removed' ? REMOVED_AT : pull.sha}`,"
+ ],
+ "restoration": {
+  "preimageHash": "32e6cceea0bfda95e9526e13f66891f9e1f7cfe8f906d5a60503eb2e96d5ac86",
+  "beforeRunHash": "32e6cceea0bfda95e9526e13f66891f9e1f7cfe8f906d5a60503eb2e96d5ac86",
+  "afterRunHash": "32e6cceea0bfda95e9526e13f66891f9e1f7cfe8f906d5a60503eb2e96d5ac86",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 1,
+  "passed": 1,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "tests": [
+  "gh contract against the fake gh: a pull request's changed files over REST, its count of them, and the page past the last"
+ ]
+}
+```
+
+### R8
+
+```json
+{
+ "status": "survived",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=naming the entry touched|sound marker at its head$|counts under both names|is the one a served diff gives|the touches: line names it",
+  "test/self-hosting-check.test.mjs"
+ ],
+ "anchor": {
+  "text": "${touched.length === 0 ? 'nothing listed' : touched.join(', ')}",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/.github/scripts/self-hosting-check.mjs",
+  "+++ b/.github/scripts/self-hosting-check.mjs",
+  "@@ -286,7 +286,7 @@ async function rule({ env, reads, number }) {",
+  "-  said.push(`touches: ${touched.length === 0 ? 'nothing listed' : touched.join(', ')}`);",
+  "+  said.push(`touches: ${touched.length === 0 ? 'no entry' : `${touched.length} of the entries: ${touched.join(' , ')}`}`);"
+ ],
+ "restoration": {
+  "preimageHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "beforeRunHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "afterRunHash": "495b128283945ac341a99aa94120d6c5420e3ff2b67c1a319efcf179ef219a3e",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 21,
+  "passed": 21,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 21,
+  "passed": 21,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 21,
+  "passed": 21,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "tests": [
+  "given a diff too large and a list holding a listed file, the check fails a pull request with no owner marker, naming the entry touched",
+  "given a diff too large and a list holding a file under a listed directory, the check fails a pull request with no owner marker, naming the entry touched",
+  "given a diff too large and a list holding an authored document, the check fails a pull request with no owner marker, naming the entry touched",
+  "given a diff too large and a list holding a listed file that changed type (S12), the check fails a pull request with no owner marker, naming the entry touched",
+  "given a diff too large and a list touching a listed path, the check passes a pull request with the owner's sound marker at its head",
+  "a rename from a listed path to one that is not counts under both names, naming the listed entry",
+  "a rename to a listed path from one that is not counts under both names, naming the listed entry",
+  "given a diff too large, the touches: line for a file added is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a file modified is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a file deleted is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a file changed in mode alone is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a binary file is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a path in other letter case is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a name that only starts like a listed one is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a path holding a space is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a path holding a non-ASCII character is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a path holding a quote is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a path holding a backslash is the one a served diff gives for the same change",
+  "given a diff too large, the touches: line for a file at a listed directory's own path is the one a served diff gives for the same change",
+  "given a list of four pages whose one listed path is the first entry, the touches: line names it",
+  "given a list of four pages whose one listed path is the last entry of the last page, the touches: line names it"
+ ]
+}
+```
+
+### R9
+
+```json
+{
+ "status": "survived",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=^given a diff too large and a list holding|counts under both names",
+  "test/self-hosting-check.test.mjs"
+ ],
+ "anchor": {
+  "text": ": 'no marker' };",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/src/workflow/gate.mjs",
+  "+++ b/src/workflow/gate.mjs",
+  "@@ -62,7 +62,7 @@ export function judgeRead(governing, markers, { role: judge, provider }, { head,",
+  "-    return { reason: older ? `stale head: ${older.head}; current head: ${head}` : 'no marker' };",
+  "+    return { reason: older ? `stale head: ${older.head}; current head: ${head}` : 'the owner has set no marker here' };"
+ ],
+ "restoration": {
+  "preimageHash": "b119f892e402a1afb2b4bb7969dd2eecc15f7395beacdece4b8587b04981db09",
+  "beforeRunHash": "b119f892e402a1afb2b4bb7969dd2eecc15f7395beacdece4b8587b04981db09",
+  "afterRunHash": "b119f892e402a1afb2b4bb7969dd2eecc15f7395beacdece4b8587b04981db09",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 6,
+  "passed": 6,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 6,
+  "passed": 6,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 6,
+  "passed": 6,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "tests": [
+  "given a diff too large and a list holding a listed file, the check fails a pull request with no owner marker, naming the entry touched",
+  "given a diff too large and a list holding a file under a listed directory, the check fails a pull request with no owner marker, naming the entry touched",
+  "given a diff too large and a list holding an authored document, the check fails a pull request with no owner marker, naming the entry touched",
+  "given a diff too large and a list holding a listed file that changed type (S12), the check fails a pull request with no owner marker, naming the entry touched",
+  "a rename from a listed path to one that is not counts under both names, naming the listed entry",
+  "a rename to a listed path from one that is not counts under both names, naming the listed entry"
+ ]
+}
+```
+
+### R10
+
+```json
+{
+ "status": "survived",
+ "mutated": true,
+ "head": "0ed588c98973937bf78f9ea64fec5be27ef4f2c6",
+ "base": "8d9a0d547aa5b0e20b06625508527e06aaa4c41c",
+ "dependencyChanges": [],
+ "command": [
+  "sh",
+  "test/suite.sh",
+  "--import=<root>/scripts/mutation-receipt.mjs",
+  "--test-reporter=<root>/scripts/mutation-receipt.mjs",
+  "--test-name-pattern=^given a list of four pages",
+  "test/self-hosting-check.test.mjs"
+ ],
+ "anchor": {
+  "text": "listed = []; page === 1 || listed.length === PAGE; page += 1) {\n    listed = JSON.parse(await restRead('readChangedPaths'",
+  "expected": 1,
+  "found": 1
+ },
+ "diff": [
+  "--- a/src/substrate/forge/read.mjs",
+  "+++ b/src/substrate/forge/read.mjs",
+  "@@ -375,7 +375,7 @@ async function changedPaths(board, via, number, head, addressed) {",
+  "-  for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {",
+  "+  for (let page = 1, listed = []; page === 1 || listed.length > 0; page += 1) {"
+ ],
+ "restoration": {
+  "preimageHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "beforeRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "afterRunHash": "99b8488912a61e54e4736511387c323b49033996759bed5c9ad3a5cc1930f4b6",
+  "status": ""
+ },
+ "unmutated": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 2,
+  "passed": 2,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "mutant": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 2,
+  "passed": 2,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "restored": {
+  "exit": 0,
+  "timedOut": false,
+  "count": 2,
+  "passed": 2,
+  "failed": 0,
+  "fileVerdicts": [],
+  "native": {
+   "code": 0,
+   "signal": null
+  }
+ },
+ "tests": [
+  "given a list of four pages whose one listed path is the first entry, the touches: line names it",
+  "given a list of four pages whose one listed path is the last entry of the last page, the touches: line names it"
+ ]
+}
+```
