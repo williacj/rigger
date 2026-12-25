@@ -1,14 +1,21 @@
 // ABOUTME: Tests the CLI surface against the README's "Install and usage" block, which is the
 // CLI spec: which verbs `--help` lists, in what order, and that every one of them has landed.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { lstatSync, readFileSync, readdirSync, readlinkSync } from 'node:fs';
+import { delimiter, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { LANDED, VERBS, help } from '../src/cli/verbs.mjs';
+import { seed } from './admission-world.mjs';
+import { installFakeGh } from './fake-gh.mjs';
+import { consumerRepository } from './once-consumer.mjs';
+import { standInAgent } from './stub-claude.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
+import { COLUMNS, FIELDS, PROJECT, REPO, card } from './verb-consumer.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
@@ -140,6 +147,17 @@ test("--help describes doctor in the words of the README's comment beside doctor
   assert.equal(helpSummary(shown.out, 'doctor'), usageComment(read('README.md'), manifest.name, 'doctor'));
 });
 
+test("--help describes setup-gate in the words of the README's comment beside setup-gate, the wait for the installation among them", () => {
+  // The defect this catches is one of the two gaining what `setup-gate` does while the other keeps the
+  // old line, as where only the README says the run waits for the owner to install the App.
+  const shown = rigger('--help');
+
+  assert.equal(shown.code, 0, `\`rigger --help\` failed: ${shown.err}`);
+  const beside = helpSummary(shown.out, 'setup-gate');
+  assert.equal(beside, usageComment(read('README.md'), manifest.name, 'setup-gate'));
+  assert.match(beside, /wait for you to install it on the configured repository and check that it is installed there; and last, write the ruleset$/);
+});
+
 test('README presents the required forge check as the merge boundary', () => {
   const readme = read('README.md');
   const gateRow = readme.split('\n').find((line) => line.startsWith('| **The gate is mechanical**'));
@@ -258,4 +276,82 @@ test('changing a verb help text moves neither side of the check', () => {
 
   const summaries = VERBS.map(([verb]) => [verb, rewritten(verb)]);
   assert.deepEqual(helpVerbs(help(summaries)), usageVerbs(read('README.md'), manifest.name));
+});
+
+/** Every entry under `directory` by its path: a link as its target, a directory as `dir`, and a file as its bytes. */
+function treeOf(directory) {
+  return Object.fromEntries(readdirSync(directory, { recursive: true }).sort().map((name) => {
+    const path = join(directory, name);
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) return [name, `link:${readlinkSync(path)}`];
+    return [name, stat.isDirectory() ? 'dir' : readFileSync(path, 'base64')];
+  }));
+}
+
+/**
+ * A consumer each verb would act in: a Ready card with its roles' agent files committed, a board
+ * lacking every label its config declares, and admission open, or closed by the owner's pause where
+ * `paused`. Its `gh` is the fake, and its `claude` the stand-in agent.
+ */
+function actingWorld({ paused = false } = {}) {
+  const consumer = consumerRepository();
+  if (paused) seed(join(consumer, '.rigger'), 'owner-a1.json');
+  const fake = installFakeGh(temporaryDirectory('rigger-cli-gh-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] } });
+  const agent = standInAgent();
+  const board = join(dirname(fake.gh), 'board.json');
+  // The directory above the repository holds its origin too, and is where the default root puts workspaces.
+  const state = () => ({ files: treeOf(dirname(consumer)), board: JSON.parse(readFileSync(board, 'utf8')), agents: agent.runs() });
+  const env = { ...process.env, PATH: agent.first([dirname(fake.gh), process.env.PATH].join(delimiter)) };
+  return {
+    state,
+    run: (...args) => spawnSync(process.execPath, [entryPoint(), ...args], { cwd: consumer, env, encoding: 'utf8', input: '' }),
+  };
+}
+
+/** The verbs that take no words, and every verb but `init`, as #2002's "Terms" names them. */
+const WORDLESS = ['doctor', 'setup-board', 'plan', 'once', 'run', 'pause', 'resume', 'report'];
+const EACH = [...WORDLESS, 'setup-gate', 'verdict'];
+
+test('the verbs that write, given no word, each act in the world the tests below hold still', () => {
+  // The defect this catches is those tests passing over a world where no verb would have acted.
+  for (const verb of ['once', 'run', 'setup-board', 'pause', 'resume']) {
+    const world = actingWorld({ paused: verb === 'resume' });
+    const { files, board: { writes }, agents } = world.state();
+    world.run(verb);
+    const after = world.state();
+    assert.notDeepEqual({ files: after.files, writes: after.board.writes, agents: after.agents }, { files, writes, agents }, verb);
+    if (['once', 'run'].includes(verb)) assert.equal(after.agents.length > 0, true, verb);
+    if (verb === 'setup-board') assert.notDeepEqual(after.board.writes, writes);
+  }
+});
+
+for (const flag of ['--help', '-h']) {
+  test(`every verb but init, given ${flag}, prints what --help prints, exits 0 and acts on nothing`, () => {
+    // The defect this catches is a verb run for someone who asked what it does: a card claimed, a
+    // board written, or admission closed or reopened. Its request to the fake shows as a change too.
+    const shown = rigger('--help').out;
+    for (const verb of EACH) {
+      const world = actingWorld({ paused: verb === 'resume' });
+      const before = world.state();
+      const ran = world.run(verb, flag);
+      assert.deepEqual({ out: ran.stdout, err: ran.stderr, code: ran.status }, { out: shown, err: '', code: 0 }, verb);
+      assert.deepEqual(world.state(), before, verb);
+    }
+  });
+}
+
+test('each verb that takes no words, given one or more, names the first, exits non-zero and acts on nothing', () => {
+  // The defect this catches is a word dropped in silence: `once --dry-run` claimed a card. A
+  // `--help` after another word is no request for help, because the first word is refused.
+  const cases = [...WORDLESS.map((verb) => [verb, 'stray']), ...WORDLESS.map((verb) => [verb, '--dry-run', '--help']), ['once', '--dry-run']];
+  for (const [verb, ...words] of cases) {
+    const what = [verb, ...words].join(' ');
+    const world = actingWorld({ paused: verb === 'resume' });
+    const before = world.state();
+    const ran = world.run(verb, ...words);
+    assert.notEqual(ran.status, 0, what);
+    assert.ok(ran.stderr.split('\n').some((line) => line.includes(verb) && line.includes(words[0])), `${what}: ${ran.stderr}`);
+    assert.equal(ran.stdout, '', what);
+    assert.deepEqual(world.state(), before, what);
+  }
 });

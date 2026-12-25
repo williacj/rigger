@@ -132,7 +132,7 @@ function holdingWorld(holding) {
 }
 
 // Host reason: wiring; the Service's cancellation of a run meets the activity it waits for.
-// Ordinary decision counterpart: test/activities.test.mjs :: each activity is scheduled under its class's limits: one attempt, no heartbeat timeout, and a cancellation that waits for it to end.
+// Ordinary decision counterpart: test/activities.test.mjs :: each activity but the merge is scheduled under its class's limits: one attempt, no heartbeat timeout, and a cancellation that waits for it to end.
 test('a run cancelled while its column change holds a forge write closes only once that write has ended, and none starts after', SETTLES_WITHIN, async () => {
   const { here, acts, gate } = holdingWorld(({ side }) => side !== 'read');
   await working('cancelled', acts, async () => {
@@ -184,7 +184,7 @@ test('a column change held at a read makes no forge write once its run has close
 });
 
 // Host reason: a real deadline; the Service's own start-to-close timer ends the activity of a process SIGKILL ended.
-// Ordinary decision counterpart: test/activities.test.mjs :: each activity is scheduled under its class's limits: one attempt, no heartbeat timeout, and a cancellation that waits for it to end.
+// Ordinary decision counterpart: test/activities.test.mjs :: each activity but the merge is scheduled under its class's limits: one attempt, no heartbeat timeout, and a cancellation that waits for it to end.
 test('the Service ends a killed worker\'s activity within its start-to-close timeout of the kill', SETTLES_WITHIN, async () => {
   for (const [name, steps, holdAt] of [
     ['decide', [step('decide', { startToCloseTimeout: SHORT })], 1],
@@ -221,7 +221,7 @@ test('a polling worker\'s identity on its task queue is Rigger\'s version and th
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   await working('identity', activitiesWorld().acts, async (worker) => {
     const { handle } = await started('identity', [step('decide')]);
-    assert.deepEqual(await handle.result(), { action: 'dispatch', code: 'work-owed' });
+    assert.deepEqual(await handle.result(), { action: 'dispatch', code: 'work-owed', round: 1, prepare: true });
     const described = JSON.parse(temporalCli(temporal.address, namespace, 'task-queue', 'describe', '--task-queue', 'identity', '--output', 'json'));
     const polling = described.pollers.filter(({ taskQueueType }) => taskQueueType === 'workflow');
     // The code the SDK's worker holds is what it runs, whatever the adapter hashed.

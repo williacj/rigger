@@ -33,6 +33,8 @@ export function proofRepository(t, { base = source(1), head = base, body = "test
   for (const path of ['test/suite.sh', 'test/suite-reaper', 'test/suite-reaper-probe.mjs', 'test/suite-guard.cjs', 'test/suite-path.cjs', 'test/temporary-directory.mjs', 'test/process-fixtures.mjs', 'test/loop-clock.mjs', 'test/on-path.mjs']) {
     files[path] = readFileSync(join(ROOT, path));
   }
+  // The guard temporary-directory.mjs loads, which does nothing under the fixture's suite.
+  files['test/gh-guard.mjs'] = readFileSync(join(ROOT, 'test/gh-guard.mjs'));
   // The host tier names a global setup module; a proof fixture's tests need no Temporal dev server.
   files['test/temporal-dev-server.mjs'] = '// ABOUTME: Stands in for the Temporal dev-server global setup in a proof fixture.\nexport async function globalSetup() {}\n';
   repositoryAt(root, files);

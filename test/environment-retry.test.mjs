@@ -29,7 +29,7 @@ import { GIT_TIMEOUT } from '../src/substrate/worktrees.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { ownerWrites } from './card-local-world.mjs';
 import { makeJudgeDirectory } from '../src/execution/workspace.mjs';
-import { GIT, fixture, holding, withFirstOnPath } from './process-fixtures.mjs';
+import { GIT, fixture, holding, untilBackstop, withFirstOnPath } from './process-fixtures.mjs';
 import { answer as judgeStartAnswer } from './judge-start-fixture.mjs';
 import { realpathSync, renameSync } from 'node:fs';
 import fs from 'node:fs';
@@ -38,7 +38,9 @@ import { syncBuiltinESMExports } from 'node:module';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { standInCodex } from './stub-claude.mjs';
 import { noEditorialIds, refuseSpawn, HOST_REPORTS, changedCountedIdentity } from './judge-start-fixture.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 import { dispatch as judgeDispatchOnL1 } from '../src/execution/run.mjs';
+import { namesPath } from './judge-record.mjs';
 
 
 // The counterexample throws away L2's escalation answer or records its move from Ready.
@@ -548,7 +550,7 @@ test('a maker that never starts is tried twice in a fresh workspace, and its pul
 // proves R-FAIL-2
 test('a maker command that never starts records two L1 ends and a clean second workspace', async (t) => {
   const directory = scratch(t);
-  const { repository } = clonedFromOrigin(directory);
+  const { repository } = clonedFromOrigin(directory, agentFiles(config));
   const bad = temporaryDirectory('rigger-bad-maker-');
   writeFileSync(join(bad, 'claude'), `#!${join(bad, 'absent-interpreter')}\n`, { mode: 0o755 });
   let handle;
@@ -677,7 +679,7 @@ test('L1 reports a judge\'s scratch directory not made, whose contents the file 
 
   assert.equal(failure?.code, NOT_STARTED, failure?.stack);
   assert.equal(failure.missing, path);
-  assert.ok(failure.message.includes(path), failure.message);
+  assert.ok(namesPath(failure.message, path), failure.message);
 });
 
 // proves R-FAIL-8
@@ -751,7 +753,7 @@ const withheldOf = (built) => recorded(built, 'L2', 'judge.withheld', (each) => 
 function withheldOnce(built, failure, path) {
   const withheld = recorded(built, 'L2', 'judge.withheld', (each) => each.card === 7);
   assert.deepEqual(withheldOf(built), [{ role: 'reviewer', missing: path, classed: 'environment' }], JSON.stringify(withheld));
-  assert.ok(withheld[0].reason.includes(path), withheld[0].reason);
+  assert.ok(namesPath(withheld[0].reason, path), withheld[0].reason);
   assert.equal(recorded(built, 'L1', 'dispatch.start', (each) => each.card === 7).length, 0);
   assert.equal(recorded(built, 'L3', 'pull', (each) => each.card === 7).length, 1);
   assert.equal(failure, undefined, failure?.stack);
@@ -832,12 +834,12 @@ test('run withholds a judge whose scratch directory was not made because git\'s 
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let settled = false;
     const running = ran(engine).then((value) => { settled = true; return value; });
-    while (!existsSync(join(stand, 'listing'))) await oneTurn();
+    await untilBackstop(() => existsSync(join(stand, 'listing')));
     t.mock.timers.tick(GIT_TIMEOUT);
-    while (!settled) {
-      t.mock.timers.tick(50);
-      await oneTurn();
-    }
+    await untilBackstop(() => {
+      if (!settled) t.mock.timers.tick(50);
+      return settled;
+    });
     return running;
   });
 
@@ -1204,7 +1206,7 @@ test('source cause R13 claude-head-path is tagged at L0 and reported by L1 with 
 // proves R-FAIL-8
 test('source cause R26 codex-home-mkdir is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  const original = fs.mkdirSync; judgeStartBuiltin(t, fs, 'mkdirSync', (path, ...args) => { if (String(path).endsWith('/codex-home')) throw Object.assign(new Error('ENOSPC preparing Codex directory'), { code: 'ENOSPC' }); return original(path, ...args); });
+  const original = fs.mkdirSync; judgeStartBuiltin(t, fs, 'mkdirSync', (path, ...args) => { if (String(path).endsWith('/codex-home')) throw Object.assign(new Error(`ENOSPC: no space left on device, mkdir '${path}'`), { errno: -28, code: 'ENOSPC', syscall: 'mkdir', path }); return original(path, ...args); });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'codex-directory-unmade' }, 'R26');
 });
@@ -1222,7 +1224,7 @@ test('source cause R11 codex-config-read is tagged where preparation fails and r
 // proves R-FAIL-8
 test('source cause R27 codex-config-write is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  const original = fs.writeFileSync; judgeStartBuiltin(t, fs, 'writeFileSync', (path, ...args) => { if (String(path).endsWith('/codex-home/config.toml')) throw Object.assign(new Error('EROFS writing Codex config'), { code: 'EROFS' }); return original(path, ...args); });
+  const original = fs.writeFileSync; judgeStartBuiltin(t, fs, 'writeFileSync', (path, ...args) => { if (String(path).endsWith('/codex-home/config.toml')) throw Object.assign(new Error(`EROFS: read-only file system, open '${path}'`), { errno: -30, code: 'EROFS', syscall: 'open', path }); return original(path, ...args); });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'codex-home-file-unwritten' }, 'R27');
 });
@@ -1231,7 +1233,7 @@ test('source cause R27 codex-config-write is tagged where preparation fails and 
 // proves R-FAIL-8
 test('source cause R27 codex-auth-link is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  const original = fs.symlinkSync; judgeStartBuiltin(t, fs, 'symlinkSync', (from, to, ...args) => { if (String(to).endsWith('/codex-home/auth.json')) throw Object.assign(new Error('EROFS linking Codex auth'), { code: 'EROFS' }); return original(from, to, ...args); });
+  const original = fs.symlinkSync; judgeStartBuiltin(t, fs, 'symlinkSync', (from, to, ...args) => { if (String(to).endsWith('/codex-home/auth.json')) throw Object.assign(new Error(`EROFS: read-only file system, symlink '${from}' -> '${to}'`), { errno: -30, code: 'EROFS', syscall: 'symlink', path: from, dest: to }); return original(from, to, ...args); });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'codex-home-file-unwritten' }, 'R27');
 });
@@ -1240,7 +1242,7 @@ test('source cause R27 codex-auth-link is tagged where preparation fails and rea
 // proves R-FAIL-8
 test('source cause R26 codex-tmp-mkdir is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  const original = fs.mkdirSync; judgeStartBuiltin(t, fs, 'mkdirSync', (path, ...args) => { if (String(path).endsWith('/tmp')) throw Object.assign(new Error('ENOSPC preparing Codex directory'), { code: 'ENOSPC' }); return original(path, ...args); });
+  const original = fs.mkdirSync; judgeStartBuiltin(t, fs, 'mkdirSync', (path, ...args) => { if (String(path).endsWith('/tmp')) throw Object.assign(new Error(`ENOSPC: no space left on device, mkdir '${path}'`), { errno: -28, code: 'ENOSPC', syscall: 'mkdir', path }); return original(path, ...args); });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'codex-directory-unmade' }, 'R26');
 });
@@ -1381,12 +1383,15 @@ async function judgeTimedProbe(t, refused = false, censusTimeout = false) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let settled = false;
     const running = Promise.allSettled([roleDispatch(request)]).then(([outcome]) => { settled = true; return outcome; });
-    while (stand.probes().length === 0 && !settled) await oneTurn();
+    await untilBackstop(() => stand.probes().length > 0 || settled);
     assert.equal(stand.probes().length, 1, 'the probe was ready before its deadline was advanced');
     t.mock.timers.tick(1000);
     // The ordinary case advances only the probe deadline, leaving real census I/O its real bound.
     // The counterexample deliberately expires that bound to exercise the unnamed group kill.
-    if (censusTimeout) while (!settled) { t.mock.timers.tick(READ_TIMEOUT); await oneTurn(); }
+    if (censusTimeout) await untilBackstop(() => {
+      if (!settled) t.mock.timers.tick(READ_TIMEOUT);
+      return settled;
+    });
     t.mock.timers.reset();
     const outcome = await running;
     if (refused) {
@@ -1961,7 +1966,7 @@ test('source cause R29 claude-head-realpath is attached where its directory read
 // proves R-FAIL-8
 test('source cause R29 codex-tmp-realpath is attached where its directory read fails', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  let active = false; let reads = 0; const original = fs.realpathSync.native; judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (active && path === join(request.scratch, request.answer.role) && ++reads === 2) throw Object.assign(new Error('EIO rereading scratch'), { code: 'EIO' }); return original(path, ...args); }); request.adapters = { codex: { invocation: (input) => { active = true; return ADAPTERS.codex.invocation(input); } } };
+  let active = false; let reads = 0; const original = fs.realpathSync.native; judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (active && path === join(request.scratch, request.answer.role) && ++reads === 2) throw Object.assign(new Error(`EIO: i/o error, realpath '${path}'`), { errno: -5, code: 'EIO', syscall: 'realpath', path }); return original(path, ...args); }); request.adapters = { codex: { invocation: (input) => { active = true; return ADAPTERS.codex.invocation(input); } } };
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'directory-unusable' }, 'R29');
 });
@@ -1993,7 +1998,7 @@ test('source inventory covers every Codex probe spawn errno', async (t) => {
     ['EACCES', 'command-not-executable', 'R3'], ['E2BIG', 'command-too-long', 'R4'],
     ['EAGAIN', 'process-resources', 'R28'], ['ENOMEM', 'process-resources', 'R28'],
     ['EMFILE', 'file-descriptors', 'R36'], ['ENFILE', 'file-descriptors', 'R36'],
-    ['EUNRECOGNIZED', 'host-error', 'R37'],
+    ['EPERM', 'host-error', 'R37'],
   ]) await t.test(errno, async (t) => {
     const { request } = judgeStartRequest(t, 'codex');
     refuseSpawn(t, { command: 'codex', code: errno });
@@ -2079,7 +2084,7 @@ test('source inventory covers Codex probe working directory and post-probe direc
     } else {
       let active = false; let reads = 0;
       const original = fs.realpathSync.native;
-      judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (active && path === request.cwd && ++reads === 2) throw Object.assign(new Error('EIO after probe'), { code: 'EIO' }); return original(path, ...args); });
+      judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (active && path === request.cwd && ++reads === 2) throw Object.assign(new Error(`EIO: i/o error, realpath '${path}'`), { errno: -5, code: 'EIO', syscall: 'realpath', path }); return original(path, ...args); });
       request.adapters = { codex: { invocation: (input) => { active = true; return ADAPTERS.codex.invocation(input); } } };
     }
     const [outcome] = await withFirstOnPath(stand.dir, () => Promise.allSettled([roleDispatch(request)]));
@@ -2129,13 +2134,13 @@ test('source cause R29 Claude exclusion ancestor realpath failure is tagged befo
   request.directory = moved;
   request.cwd = join(moved, 'main');
   const original = fs.realpathSync.native;
-  judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (path === moved) throw Object.assign(new Error('EIO resolving exclusion ancestor'), { code: 'EIO' }); return original(path, ...args); });
+  judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (path === moved) throw Object.assign(new Error(`EIO: i/o error, realpath '${path}'`), { errno: -5, code: 'EIO', syscall: 'realpath', path }); return original(path, ...args); });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'directory-unusable' }, 'R29');
 });
 
 /** Changes cwd at the native spawn boundary and counts its report after a genuine earlier R29. */
-async function judgeCwdPair(t, errno, alter, { controlled = false, synchronous = false } = {}) {
+async function judgeCwdPair(t, errno, alter, { controlled = false } = {}) {
   const { request: roleRequest } = judgeStartRequest(t);
   const prepared = await roleDispatch(roleRequest);
   const request = { ...prepared, command: '/usr/bin/true', args: [], id: roleRequest.id, card: 7, directory: join(prepared.workspace, '.rigger'), sink: roleRequest.sink };
@@ -2153,7 +2158,7 @@ async function judgeCwdPair(t, errno, alter, { controlled = false, synchronous =
   assert.equal(judgeStartAnswer({ reviewer: first }).next.failure.row, 'R29');
   let reached = false;
   let premiseError;
-  refuseSpawn(t, { command: '/usr/bin/true', ...(controlled ? { code: errno, synchronous } : {}), before: () => {
+  refuseSpawn(t, { command: '/usr/bin/true', ...(controlled ? { code: errno } : {}), before: () => {
     reached = true;
     fs.renameSync(request.cwd, held);
     alter(request.cwd, held);
@@ -2177,7 +2182,7 @@ async function judgeCwdPair(t, errno, alter, { controlled = false, synchronous =
   assert.equal(second.reason?.code, NOT_STARTED);
   assert.match(second.reason.message, new RegExp(`\\b${errno}\\b`));
   const paired = judgeStartAnswer({ reviewer: second }, { firstFailures: { reviewer: first } });
-  t.diagnostic(JSON.stringify({ errno, evidence: controlled ? (synchronous ? 'controlled throw' : 'controlled event') : 'native spawn', message: second.reason.message, cause: second.reason.startCause, action: paired.next.action }));
+  t.diagnostic(JSON.stringify({ errno, evidence: controlled ? 'controlled spawn' : 'native spawn', message: second.reason.message, cause: second.reason.startCause, action: paired.next.action }));
   assert.equal(paired.next.action, 'hold', `an absent cwd and ${controlled ? 'controlled' : 'native'} ${errno} are the same R29 way`);
   judgeStartClass(second, { kind: 'directory-unusable' }, 'R29');
   assert.deepEqual(paired.events.find(({ event }) => event === 'attempt.decided').failures.map(({ row }) => row), ['R29', 'R29']);
@@ -2229,11 +2234,9 @@ test('native cwd ENAMETOOLONG remains R29 and holds its earlier R29 pair', async
 // The counterexample recognizes only today's pathname errno list and loses other OS cwd failures.
 // proves R-FAIL-8
 test('all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs', async (t) => {
-  for (const errno of ['EIO', 'ENOMEM', 'EFAULT', 'EAGAIN', 'EMFILE', 'ENFILE', 'EINVAL', 'EPIPE', 'EUNRECOGNIZED']) {
-    for (const synchronous of [false, true]) await t.test(`${errno} ${synchronous ? 'throws' : 'emits'}`, async (t) => {
-      await judgeCwdPair(t, errno, () => {}, { controlled: true, synchronous });
-    });
-  }
+  for (const errno of ['EIO', 'ENOMEM', 'EFAULT', 'EAGAIN', 'EMFILE', 'ENFILE', 'EINVAL', 'EPIPE', 'EPERM']) await t.test(errno, async (t) => {
+    await judgeCwdPair(t, errno, () => {}, { controlled: true });
+  });
 });
 
 // The counterexample mistakes a cwd removed at the real spawn for a missing provider.

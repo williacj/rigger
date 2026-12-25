@@ -6,7 +6,8 @@ import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { gitEnvironment } from './git-environment.mjs';
-import { EVENT_REFUSED, NOT_STARTED, runUntilStopped } from './process.mjs';
+import { commandLines, commandName, EVENT_REFUSED, NOT_STARTED, runUntilStopped } from './process.mjs';
+import { withoutUserinfo } from './userinfo.mjs';
 
 /**
  * How long L0 lets one git call run before it kills the call's group, where the caller passes no
@@ -58,6 +59,43 @@ const RACED = /cannot lock ref '(refs\/remotes\/[^']+)': is at \S+ but expected 
  * person's, and the attempt fails naming it rather than unlocking it.
  */
 export const ADDING = 'initializing';
+
+/**
+ * A command line that is surely git's own `git worktree add`: it begins with git, spelled by its name
+ * or by a path that holds no space, then any options of git's own, then `worktree add`. `ps` joins
+ * arguments by spaces, so where an option's value ends is not known, and another git command given an
+ * option can match too. Such a match only leaves a lock in place.
+ */
+export const WORKTREE_ADD = /^(?:[^ ]*\/)?git(?: -.*)? worktree add(?: |$)/is;
+
+/** The same, where text holding a space comes before `/git`: git at such a path, or another program whose arguments speak of one. */
+const PERHAPS_WORKTREE_ADD = /^.*\/git(?: -.*)? worktree add(?: |$)/is;
+
+/** A name of printable ASCII alone, which is all `ps` is relied on to print as it is. */
+const PLAIN = /^[ -~]+$/;
+
+/**
+ * The pid of a live process of the user's that could be the `git worktree add` making the worktree
+ * that each of `paths` names, or nothing. It is one that runs git's own `git worktree add` and holds
+ * the last name of one of them, in any case, since a volume may fold it. The whole path is not
+ * compared, because the add may name it through a symbolic link, or by where it runs. `ps` may print
+ * a name that is not `PLAIN` another way, so where either is not, any `git worktree add` could be the one.
+ *
+ * Where the command line does not settle whether the process is git, its own command name does, and
+ * one that cannot be read counts as git.
+ */
+async function addAtWork(paths, host) {
+  const names = paths.map((path) => basename(path));
+  const named = (line) => names.some((name) => !PLAIN.test(name) || line.toLowerCase().includes(name.toLowerCase()));
+  for (const { pid, line } of await commandLines(host)) {
+    if (!named(line)) continue;
+    if (WORKTREE_ADD.test(line)) return pid;
+    if (!PERHAPS_WORKTREE_ADD.test(line)) continue;
+    const name = await commandName(pid, host).catch(() => '');
+    if (name === '' || /git[^/]*$/i.test(name)) return pid;
+  }
+  return undefined;
+}
 
 /** The remote whose default branch is the main line. */
 const ORIGIN = 'origin';
@@ -193,7 +231,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     const printed = await answer(['ls-remote', '--symref', ORIGIN, 'HEAD']);
     const named = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(printed);
     const held = /^([0-9a-f]+)\tHEAD$/m.exec(printed);
-    if (!named || !held) throw new Error(`\`${git} ls-remote --symref ${ORIGIN} HEAD\` named no branch for ${ORIGIN}'s HEAD, so there is no main line: ${JSON.stringify(printed)}`);
+    if (!named || !held) throw new Error(`\`${git} ls-remote --symref ${ORIGIN} HEAD\` named no branch for ${ORIGIN}'s HEAD, so there is no main line: ${JSON.stringify(withoutUserinfo(printed))}`);
     const branch = named[1];
     await fetched(branch);
     return { branch, commit: held[1] };
@@ -206,7 +244,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     if (result.exit === 2 && !result.timedOut) throw Object.assign(new Error(`${ORIGIN}'s ${ref} was deleted`), { code: LINE_DELETED });
     if (result.exit !== 0 || result.timedOut) throw Object.assign(failed(git, result, timeout), { code: FETCH_FAILED });
     const line = result.stdout.split('\n').find((each) => each.endsWith(`\t${ref}`));
-    if (line === undefined) throw Object.assign(new Error(`${ORIGIN} named no head for ${ref}: ${JSON.stringify(result.stdout)}`), { code: FETCH_FAILED });
+    if (line === undefined) throw Object.assign(new Error(`${ORIGIN} named no head for ${ref}: ${JSON.stringify(withoutUserinfo(result.stdout))}`), { code: FETCH_FAILED });
     return line.split('\t')[0];
   };
 
@@ -219,6 +257,13 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
   const addAt = async (path, branch, commit) => {
     await answer(['worktree', 'prune']);
     await answer(['worktree', 'add', '--quiet', '--no-track', '-B', branch, path, commit]);
+  };
+
+  /** The record `listed` gives of the worktree at `path`, by its path as git holds it or by real path, or nothing. */
+  const recordAt = async (path) => {
+    const records = await listed();
+    const wanted = realOrLeft(path);
+    return records.find(({ at }) => at === path) ?? records.find(({ at }) => realOrLeft(at) === wanted);
   };
 
   return {
@@ -416,8 +461,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * directory is gone keeps, so both are compared by the real path of what is left of them.
      */
     async registration(path) {
-      const wanted = realOrLeft(path);
-      const held = (await listed()).find(({ at }) => realOrLeft(at) === wanted);
+      const held = await recordAt(path);
       return held === undefined ? undefined : { branch: held.branch, detached: held.detached, locked: held.locked };
     },
 
@@ -443,9 +487,41 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       await answer(['worktree', 'prune']);
     },
 
-    /** Takes away the lock on the worktree registered at `path`, whether or not its directory is there. */
+    /**
+     * Takes away the lock an interrupted `git worktree add` left on the worktree registered at
+     * `path`, whether or not its directory is there. This is the only place Rigger removes a lock,
+     * and it does so only once the add that took it cannot be at work, since an add outlives the
+     * engine that started it, and a lock removed under it costs the workspace.
+     *
+     * In order: the lock's reason must be `ADDING`, as any other is a person's; no live process of
+     * the user's may be a `git worktree add` that could be making this directory, by the last name
+     * of `path` or of the path git lists, which differ where `path` is a symbolic link; and the
+     * lock must then still be there with that reason. A lock gone by then, or gone as git is asked to remove
+     * it, went with the add that took it, so there is nothing to remove. A process table that
+     * cannot be read rejects, and leaves the lock.
+     *
+     * The reads wait in the one git queue, so no `git worktree add` of this module's own is live
+     * while they run, and one for another card is never taken for the add that left the lock.
+     */
     async unlock(path) {
-      await answer(['worktree', 'unlock', path]);
+      const lockAt = async () => {
+        const held = await recordAt(path);
+        if (held?.locked === undefined) return undefined;
+        if (held.locked !== ADDING) throw new Error(`${path} is locked with the reason ${JSON.stringify(held.locked)}, so L0 leaves its lock in place`);
+        return held;
+      };
+      const held = await lockAt();
+      if (held === undefined) return;
+      let adding;
+      try {
+        adding = await queued(() => addAtWork([path, held.at], host));
+      } catch (cause) {
+        throw new Error(`${path} is locked by \`git worktree add\`, and L0 could not read whether one is still at work, so it leaves the lock in place: ${cause.message}`, { cause });
+      }
+      if (adding !== undefined) throw new Error(`${path} is locked by \`git worktree add\`, and process ${adding} is a live one that may be making it, so L0 leaves the lock in place`);
+      if (await lockAt() === undefined) return;
+      const result = await call(['worktree', 'unlock', held.at]);
+      if (result.exit !== 0 && await lockAt() !== undefined) throw failed(git, result, timeout);
     },
 
     /**
@@ -507,12 +583,16 @@ function realOrLeft(path) {
   return realOrNothing(path) ?? (realOrNothing(dirname(path)) === undefined ? path : join(realOrNothing(dirname(path)), basename(path)));
 }
 
-/** The failure for a git call that exited non-zero or that its timeout ended. */
-function failed(git, { args, exit, timedOut, stderr }, timeout) {
+/**
+ * The failure for a git call that exited non-zero or that its timeout ended, its message and its
+ * `stderr` in git's words with no address's user information.
+ */
+function failed(git, { args, exit, timedOut, stderr: printed }, timeout) {
+  const stderr = withoutUserinfo(printed);
   const command = `\`${[git, ...args].join(' ')}\``;
   if (timedOut) return Object.assign(new Error(`${command} ran past its timeout of ${timeout} ms, and L0 ended it`), { exit, stderr });
   return Object.assign(new Error(`${command} exited ${exit}: ${firstLine(stderr)}`), { exit, stderr });
 }
 
-/** The first line of `text` holding anything but blanks. */
-const firstLine = (text) => text.split('\n').find((line) => line.trim() !== '') ?? '';
+/** The first line of `text`, git's words, holding anything but blanks, with no address's user information. */
+const firstLine = (text) => withoutUserinfo(text).split('\n').find((line) => line.trim() !== '') ?? '';

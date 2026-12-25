@@ -9,7 +9,7 @@ import { realHost } from '../src/substrate/host.mjs';
 import { roleDispatch } from '../src/execution/role.mjs';
 import { dispatch } from '../src/execution/run.mjs';
 import { openSink } from '../src/observation/sink.mjs';
-import { scratch } from './process-fixtures.mjs';
+import { scratch, untilBackstop } from './process-fixtures.mjs';
 import { standInCodex } from './stub-claude.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { manualClock } from './clock-report-world.mjs';
@@ -193,7 +193,7 @@ export function controlledLayout(t) {
     if (hanging) {
       let settled = false;
       result.then(() => { settled = true; }, () => { settled = true; });
-      while (!settled && observed.probes().length === before) await new Promise((done) => setImmediate(done));
+      await untilBackstop(() => settled || observed.probes().length !== before);
       if (!settled) await clock.advance(clock.now() + (request.probeTimeout ?? codex.PROBE_TIMEOUT) + 1);
     }
     return result;

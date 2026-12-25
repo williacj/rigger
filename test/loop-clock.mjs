@@ -2,6 +2,16 @@
 
 export const START = Date.parse('2026-10-29T12:00:00.000Z');
 
+function scheduledPause(schedule) {
+  return delay => delay <= 0 ? Promise.resolve() : new Promise(resolve => schedule(resolve, delay));
+}
+
+// A tracker normally advances time on every pause. Hold that same clock's
+// pauses until its caller advances it, including for existing references.
+export function holdPauses(clock) {
+  clock.pause = scheduledPause((call, delay) => clock.schedule(call, delay));
+}
+
 export function manualClock(start = START, { onPause } = {}) {
   let now = start;
   let nextId = 0;
@@ -14,7 +24,7 @@ export function manualClock(start = START, { onPause } = {}) {
   return {
     now: () => now,
     schedule,
-    pause: onPause ?? (delay => delay <= 0 ? Promise.resolve() : new Promise(resolve => schedule(resolve, delay))),
+    pause: onPause ?? scheduledPause(schedule),
     cancel: ({ id }) => pending.delete(id),
     pending: () => pending.size,
     advance: async (at) => {

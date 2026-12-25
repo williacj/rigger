@@ -134,12 +134,20 @@ test('the gate keeps its fixture ruling on stdout and flushes held forge call en
   ].join('\n'));
   const events = ran.stderr.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
   assert.ok(events.length > 0, 'gate recorded no call.end');
-  for (const event of events) {
+  // The fake gh keeps each request in the order it was sent, and with one comment author the gate
+  // sends one at a time, so the two lists pair. The fixture's main holds no `rigger.pin.json`, and gh
+  // exits 1 on a path a commit holds nothing at (the real-gh case "a file at a commit, and a path the
+  // commit holds nothing at" in test/gh-contract-cases.mjs), so the call reading it ends `failed`
+  // (ARCHITECTURE.md, the `call.end` table). Every other ends `ok`.
+  const pinReads = fake.sent().map((args) => args.join(' ').includes('rigger.pin.json'));
+  assert.equal(events.length, pinReads.length, 'the gate recorded another number of calls than gh was sent');
+  assert.ok(pinReads.includes(true), 'the gate did not read the pin');
+  events.forEach((event, index) => {
     assert.equal(event.event, 'call.end');
     assert.equal(event.system, 'forge');
     assert.equal(event.side, 'read');
-    assert.equal(event.outcome, 'ok');
-  }
+    assert.equal(event.outcome, pinReads[index] ? 'failed' : 'ok', `call.end ${index}`);
+  });
 });
 
 test('exit cleanup omits an ending call but records failed after sink end when a listener continues', { timeout: 30_000 }, async (t) => {

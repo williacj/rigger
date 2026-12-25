@@ -618,7 +618,7 @@ function holdingStep(world, number, release) {
   const spawn = realHost.spawn;
   let first = true;
   Object.defineProperty(realHost, 'spawn', { configurable: true, value: (command, args, options) => {
-    if (!first || command !== '/bin/sh' || !String(options.cwd).includes(world.topic(number))) return spawn(command, args, options);
+    if (!first || command !== '/bin/sh' || options.cwd !== join(world.workspaceRoot, world.topic(number))) return spawn(command, args, options);
     first = false;
     const held = Object.assign(new EventEmitter(), { pid: 899999999, exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(), stdin: new EventEmitter() });
     release().then(() => {

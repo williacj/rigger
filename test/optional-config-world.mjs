@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { after } from 'node:test';
 import { realHost } from '../src/substrate/host.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
@@ -22,9 +23,18 @@ import { COLUMNS, FIELDS, PROJECT, REPO, card } from './verb-consumer.mjs';
 import { absentConfig, minimalConfig } from './optional-config.mjs';
 import { immediateClock } from './loop-clock.mjs';
 
-/** A condition wait uses event-loop turns, never elapsed time or a positive timer. */
+/**
+ * A condition wait uses event-loop turns, never elapsed time or a positive timer. It rejects once
+ * the test that called it has ended, so a condition that never holds does not keep its file open,
+ * whatever clock that test has put in `performance`.
+ */
 export async function optionalUntil(condition) {
-  while (!condition()) await new Promise((done) => setImmediate(done));
+  let ended = false;
+  after(() => { ended = true; });
+  while (!condition()) {
+    if (ended) throw new Error(`the test ended before the condition ${condition} held`);
+    await new Promise((done) => setImmediate(done));
+  }
 }
 
 const gone = () => { throw Object.assign(new Error('controlled group is absent'), { code: 'ESRCH' }); };

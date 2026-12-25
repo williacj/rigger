@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { watch } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { loopAgent } from './loop-agent.mjs';
 import { manualClock } from './loop-clock.mjs';
@@ -23,10 +23,12 @@ import { createFakeRepository } from './fake-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { mkdirSync, realpathSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { installStandInAgent, standInAgent } from './stub-claude.mjs';
 import { sweep } from './process-fixtures.mjs';
-import { BACKSTOP } from './process-fixtures.mjs';
+import { BACKSTOP, realNow, untilBackstop } from './process-fixtures.mjs';
 import { after } from 'node:test';
+import { agentFiles } from './verb-consumer.mjs';
 import { spawnSync } from 'node:child_process';
 
 /** One kind, selected by one label, in the shape a config's `kinds` takes. */
@@ -75,7 +77,7 @@ export function steppedClock(t, owner = performance, at = 1_000_000) {
  */
 export async function lookedAgain(clock, settled) {
   const from = clock.reads();
-  while (clock.reads() < from + 2 && !settled()) await oneTurn();
+  await untilBackstop(() => clock.reads() >= from + 2 || settled());
 }
 
 /**
@@ -120,7 +122,7 @@ export async function teardownOverHeldStart(t, clock, build, steps) {
   try {
     // A setup that failed after the world's teardown had something to wait on leaves the subtest
     // unsettled, so its failure, and not the subtest, ends this wait.
-    while (!bodyEnded && !settled && setup === undefined) await oneTurn();
+    await untilBackstop(() => bodyEnded || settled || setup !== undefined);
     if (setup !== undefined || !bodyEnded) throw new Error(`the world's setup failed: ${setup?.message}`, { cause: setup });
     // Once the teardown has read its wait's first clock reading and looked again.
     await lookedAgain(clock, () => settled);
@@ -141,14 +143,20 @@ export const WAIT_WITHIN = 5_000;
  * rejects naming the condition and its bound once `within` milliseconds have passed without it.
  * The clock bounds the wait and is never what it waits on, and it sleeps for no time. Given no
  * bound, a wait on the host's clock has the backstop, which ends a hang and asks no speed of the
- * host, and a wait on a clock `now` its caller supplies has `WAIT_WITHIN`.
+ * host, and a wait on a clock `now` its caller supplies has `WAIT_WITHIN`. Whatever bound and clock
+ * it was given, it also rejects once the backstop has passed on `performance.now`, as the running
+ * test has it, or on the real clock, so no wait goes on for ever.
  */
 export async function waitFor(condition, within, now) {
   const bound = within ?? (now === undefined ? BACKSTOP : WAIT_WITHIN);
-  const clock = now ?? (() => performance.now());
-  const began = clock();
+  const began = performance.now();
+  const beganReal = realNow();
+  const beganGiven = now === undefined ? began : now();
   while (!condition()) {
-    if (clock() - began >= bound) throw new Error(`the condition ${condition} did not hold within ${bound} ms`);
+    // One reading of the host's clock a turn, which a test that steps it counts.
+    const host = performance.now();
+    if ((now === undefined ? host : now()) - beganGiven >= bound) throw new Error(`the condition ${condition} did not hold within ${bound} ms`);
+    if (host - began >= BACKSTOP || realNow() - beganReal >= BACKSTOP) throw new Error(`the condition ${condition} did not hold within ${BACKSTOP} ms`);
     await oneTurn();
   }
 }
@@ -468,6 +476,7 @@ export function world({ controlled,
     } catch (cause) {
       throw failedWorkspace(path, cause);
     }
+    holdAgentFiles(path);
     const repository = join(under, 'workspaces', 'repository');
     if (!existsSync(repository)) repositoryAt(repository);
     return { path, branch: topicFor(worktreeTopic(settings), card), scratch: join(under, 'workspaces', 'scratch', `rigger-${card}`), repository };
@@ -728,8 +737,16 @@ const OPEN_HEAD = '0'.repeat(40);
  */
 export const oneOpenFromEveryLine = async () => ({ open: [{ number: 1, head: OPEN_HEAD, base: 'main' }], merged: [], closed: [] });
 
+/** Writes into `directory` the agent file each role of this repository's config names, as the main line it stands for holds them. */
+export function holdAgentFiles(directory) {
+  for (const [agent, content] of Object.entries(agentFiles(config))) {
+    mkdirSync(dirname(join(directory, agent)), { recursive: true });
+    writeFileSync(join(directory, agent), content);
+  }
+}
+
 /**
- * A workspace stand-in that makes the directory it answers, `rigger-<card>` under `under`, and
+ * A workspace stand-in that makes the directory it answers, holding the roles' agent files, `rigger-<card>` under `under`, and
  * answers it as L1's workspace handle does, with the card's scratch base `scratch/rigger-<card>`
  * under `under` as `scratch`, which it does not make, and as `repository` an empty git repository,
  * `repository/` under `under`, which it makes once, recording in its `made` each card and path it
@@ -743,6 +760,7 @@ export function makingWorkspaces(under) {
     await mkdir(path, { recursive: true }).catch((cause) => {
       throw failedWorkspace(path, cause);
     });
+    holdAgentFiles(path);
     if (!existsSync(repository)) repositoryAt(repository);
     made.push({ card, path });
     return { path, scratch: join(under, 'scratch', `rigger-${card}`), repository };
@@ -752,7 +770,7 @@ export function makingWorkspaces(under) {
 
 /**
  * A stand-in for L1's make of a judge's directory, `judgeDirectory(card, role, head)`, that makes
- * `judges/rigger-<card>/<role>` under `under` and `main` and `head` in it as plain directories, and
+ * `judges/rigger-<card>/<role>` under `under` and `main`, holding the roles' agent files, and `head` in it as plain directories, and
  * answers them as L1's make does: the judge's directory as `path`, `main` and `head`, the card's
  * scratch base `scratch/rigger-<card>` under `under` as `scratch`, which it does not make, and as
  * `repository` an empty git repository, `repository/` under `under`, which it makes once. It records
@@ -765,6 +783,7 @@ export function makingJudgeDirectories(under) {
   const handle = async (card, role, head) => {
     const path = join(under, 'judges', `rigger-${card}`, role);
     await mkdir(join(path, 'main'), { recursive: true });
+    holdAgentFiles(join(path, 'main'));
     await mkdir(join(path, 'head'), { recursive: true });
     if (!existsSync(repository)) repositoryAt(repository);
     made.push({ card, role, head, path });

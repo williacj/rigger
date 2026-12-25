@@ -21,7 +21,7 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { parse } from 'acorn';
 import { gitIn } from './git-repository.mjs';
 import { seed } from './admission-world.mjs';
-import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, PROJECT, REPO, agentFiles, card, consumerConfig } from './verb-consumer.mjs';
 
 /** Run the callable verb with real Git, the shared process host and the scripted agent. */
 async function claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, verb = onceVerb, env = {} } = {}) {
@@ -35,7 +35,7 @@ async function claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, 
   host.spawn = (command, args, options) => {
     const child = spawnChild(command, args, options);
     if (command === 'git') {
-      if (agent.refuseAfterJudgeMake && args.some(arg => arg.includes('/widgets-worktrees/judges/'))) {
+      if (agent.refuseAfterJudgeMake && args.some(arg => arg.startsWith(join(dirname(consumer), 'widgets-worktrees', 'judges', '/')))) {
         child.once('exit', () => {
           if (existsSync(stream) && lstatSync(stream).isDirectory()) return;
           rmSync(stream, { force: true });
@@ -191,11 +191,12 @@ const movesOf = async (ran) => (await ran.model()).writes().filter(({ operation 
 
 /**
  * A consumer's repository holding `settings`, its main line on `main`, with a local bare `origin`
- * beside it, in a directory of its own; `files` are committed with the config.
+ * beside it, in a directory of its own; `files` are committed with the config, as are
+ * the agent files of the roles `agents` names, every role unless given.
  */
-function consumerHolding(settings, files = {}) {
+function consumerHolding(settings, files = {}, agents = undefined) {
   const directory = temporaryDirectory('rigger-once-maker-');
-  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...files });
+  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings, agents), ...files });
   gitIn(repository, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   return { consumer: withOrigin(repository, origin), origin };
@@ -205,8 +206,8 @@ function plannedAgent(plan = {}) {
   return { actions: plan, plan(card, role, action) { plan[card][role] = action; } };
 }
 
-function claimWithAgent(agent, board, { verb = onceVerb, settings = consumerConfig(3), files = {}, env = {}, refuse, prepare = () => {} } = {}) {
-  const { consumer, origin } = consumerHolding(settings, files);
+function claimWithAgent(agent, board, { verb = onceVerb, settings = consumerConfig(3), files = {}, agents, env = {}, refuse, prepare = () => {} } = {}) {
+  const { consumer, origin } = consumerHolding(settings, files, agents);
   const dir = temporaryDirectory('rigger-once-maker-gh-');
   const fake = forgeAt(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, ...board }, origin });
   fake.store = forgeStore(fake.statePath);

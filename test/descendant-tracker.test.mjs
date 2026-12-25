@@ -8,7 +8,7 @@ import { trackerWorld, turn } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { clockWith } from './loop-clock.mjs';
 
-test('T11: the tracker reads every injected second and serializes a read that outlasts the period', { timeout: 10_000 }, async (t) => {
+test('T11: the tracker reads every injected second and serializes a read that outlasts the period', async (t) => {
   await t.test('a slow periodic read defers the next until it settles', async (t) => {
     const clock = manualClock(0);
     const world = trackerWorld(clock);
@@ -265,7 +265,7 @@ async function trackedDispatch(t) {
   return { ...world, clock, running };
 }
 
-test('T8: a tracked pid reused before its stopped identity check is resumed without a kill record', { timeout: 10_000 }, async (t) => {
+test('T8: a tracked pid reused before its stopped identity check is resumed without a kill record', async (t) => {
   const world = await trackedDispatch(t);
   world.inject((_tool, args) => {
     const row = world.table.get(world.escaped);

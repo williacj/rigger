@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import * as claude from '../src/substrate/providers/claude.mjs';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { namesPath } from './judge-record.mjs';
 import { readFileSync } from 'node:fs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -79,7 +80,7 @@ test('M8-29: a dispatch real path outside PLAIN is refused as a start failure na
     await assert.rejects(invoked({ directory, agent: join(directory, 'agent.md') }), (failure) => {
       assert.equal(failure.startCause?.kind, 'claude-dispatch-path', 'an unsafe absolute grant must fail before start');
       assert.equal(failure.startCause?.path, directory);
-      assert.ok(failure.message.includes(directory), 'the refusal must name the real path');
+      assert.ok(namesPath(failure.message, directory), `the refusal must name the real path: ${failure.message}`);
       return true;
     });
     assert.deepEqual(readFileSync(file), original, 'refusal must leave the declaration untouched');
@@ -238,7 +239,7 @@ test('a directory under a path holding a glob character is refused, naming the p
     mkdirSync(directory, { recursive: true });
     await assert.rejects(
       claude.invocation({ agent: join(directory, 'a.md'), tier: 'standard', prompt: 'p', directory }),
-      (failure) => failure.message.includes(directory),
+      (failure) => namesPath(failure.message, directory),
     );
   }
 });
@@ -377,7 +378,7 @@ async function refusedAsReach(t, names) {
   for (const name of names) {
     const reached = join(base, name);
     mkdirSync(reached);
-    await assert.rejects(invoked(repo, { reach: [reached] }), (failure) => failure.message.includes(reached), name);
+    await assert.rejects(invoked(repo, { reach: [reached] }), (failure) => { assert.ok(namesPath(failure.message, reached), `${name}: ${failure.message}`); return true; });
   }
 }
 
@@ -405,7 +406,7 @@ test('given reach naming a directory that does not exist, the invocation is refu
   // measured to match (#519's report, "What #520 must not assume").
   const repo = consumer(t);
   const absent = join(scratch(), 'absent');
-  await assert.rejects(invoked(repo, { reach: [absent] }), (failure) => failure.message.includes(absent));
+  await assert.rejects(invoked(repo, { reach: [absent] }), (failure) => namesPath(failure.message, absent));
 });
 
 test('the invocation hands the session the permission rules the directory\'s own settings declare, and no other permission setting from them', async (t) => {
@@ -431,7 +432,7 @@ test('a settings file that is no JSON object is refused, naming the file, since 
   const repo = consumer(t);
   mkdirSync(join(repo.directory, '.claude'), { recursive: true });
   writeFileSync(join(repo.directory, '.claude', 'settings.json'), '{ "permissions": ');
-  await assert.rejects(invoked(repo), (failure) => failure.message.includes(join(repo.directory, '.claude', 'settings.json')));
+  await assert.rejects(invoked(repo), (failure) => namesPath(failure.message, join(repo.directory, '.claude', 'settings.json')));
 });
 
 /**
@@ -463,6 +464,20 @@ test('a tool acting through the owner\'s account that the directory\'s own setti
   const withheld = after((await invoked(repo)).args, '--disallowedTools').split(',');
   assert.equal(withheld.includes('SendMessage'), false);
   for (const tool of OWNERS.filter((each) => each !== 'SendMessage')) assert.ok(withheld.includes(tool), tool);
+});
+
+// The defect this catches is a dispatch offered a tool that saves to, or publishes from, the owner's
+// account. Claude Code's own definition of `SavePlugin` says it saves to the person's account (#2002).
+// proves R-SAFE-9
+test('the invocation withholds SavePlugin and PublishPlugin, each unless the directory\'s own settings allow it', async (t) => {
+  const repo = consumer(t);
+  const plugins = ['PublishPlugin', 'SavePlugin'];
+  const withheld = async () => after((await invoked(repo)).args, '--disallowedTools').split(',').filter((tool) => plugins.includes(tool)).sort();
+  assert.deepEqual(await withheld(), plugins);
+  put(repo.directory, '.claude/settings.json', { permissions: { allow: ['SavePlugin'] } });
+  assert.deepEqual(await withheld(), ['PublishPlugin']);
+  put(repo.directory, '.claude/settings.json', { permissions: { allow: ['PublishPlugin'] } });
+  assert.deepEqual(await withheld(), ['SavePlugin']);
 });
 
 // proves R-SAFE-7
@@ -604,12 +619,27 @@ test('the Claude Code folder uses CLAUDE_CONFIG_DIR when set and HOME only when 
   assert.equal(claude.cliFolder(directory, { HOME: 'relative' }).home, 'relative/.claude');
 });
 
-test('the agent file the invocation hands the CLI is the one given, under the directory, and is not read', async (t) => {
-  // The adapter does not check that the file exists: the CLI reports a missing one.
+test('the agent file the invocation hands the CLI is the one given, under the directory, as its path and not its text', async (t) => {
+  // The defect this catches is a session handed another role's file, or the file's text in place of its path.
   const repo = consumer(t);
-  const absent = join(repo.directory, '.claude', 'agents', 'absent.md');
-  const { args } = await invoked(repo, { agent: absent });
-  assert.equal(after(args, '--append-system-prompt-file'), absent);
+  const other = join(repo.directory, '.claude', 'agents', 'other.md');
+  writeFileSync(other, '# Another role\n');
+  const { args } = await invoked(repo, { agent: other });
+  assert.equal(after(args, '--append-system-prompt-file'), other);
+  assert.deepEqual(args.filter((arg) => arg.includes('Another role')), []);
+});
+
+// The defect this catches is a CLI started on a role with no prompt, which exits 1 and says why only in its own output.
+// proves R-FAIL-8
+test('an agent file that is absent, or that is a directory, is refused before the CLI starts, as unreadable and naming the file', async (t) => {
+  const repo = consumer(t);
+  mkdirSync(join(repo.directory, '.claude', 'agents', 'directory.md'));
+  for (const agent of ['.claude/agents/absent.md', '.claude/agents/directory.md']) {
+    await assert.rejects(invoked(repo, { agent }), (failure) => {
+      assert.deepEqual(failure.startCause, { kind: 'agent-unreadable', file: agent });
+      return true;
+    });
+  }
 });
 
 // proves R-SAFE-6
@@ -619,14 +649,14 @@ test('an agent file whose real path lies outside the directory, inside Rigger\'s
   // its path or by a link inside the consumer's repository that resolves to it.
   const repo = consumer(t);
   const template = join(root, 'templates', 'claude', 'agents', 'engineer.md');
-  await assert.rejects(invoked(repo, { agent: template }), (failure) => failure.message.includes(template));
+  await assert.rejects(invoked(repo, { agent: template }), (failure) => namesPath(failure.message, template));
 
   const link = join(repo.directory, '.claude', 'agents', 'linked.md');
   symlinkSync(template, link);
-  await assert.rejects(invoked(repo, { agent: link }), (failure) => failure.message.includes(link));
+  await assert.rejects(invoked(repo, { agent: link }), (failure) => namesPath(failure.message, link));
 
   const escaping = join(repo.directory, '..', '..', 'elsewhere.md');
-  await assert.rejects(invoked(repo, { agent: escaping }), (failure) => failure.message.includes(escaping));
+  await assert.rejects(invoked(repo, { agent: escaping }), (failure) => namesPath(failure.message, escaping));
 });
 
 test('the Claude reader classifies only a boolean loggedIn field', () => {

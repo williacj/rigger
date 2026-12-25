@@ -11,7 +11,7 @@ import { gitIn, repositoryAt, withOrigin, worktreeList } from './git-repository.
 import { withFirstOnPath } from './process-fixtures.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig, agentFiles } from './verb-consumer.mjs';
 import { onClock } from './clock-report-verb-world.mjs';
 import { immediateClock } from './loop-clock.mjs';
 
@@ -35,7 +35,7 @@ export async function acceptanceFirst(t, verb, row, manual) {
   const root = realpathSync.native(temporaryDirectory('rigger-acceptance-', { context: t }));
   const settings = consumerConfig(1);
   settings.worktrees = { ...settings.worktrees, root: join(root, 'worktrees') };
-  const consumer = repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n` });
+  const consumer = repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) });
   gitIn(consumer, 'branch', '-M', 'main');
   withOrigin(consumer, join(root, 'origin.git'));
   const fake = installFakeGh(temporaryDirectory('rigger-acceptance-gh-', { context: t }), {

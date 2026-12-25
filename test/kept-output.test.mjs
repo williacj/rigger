@@ -32,9 +32,12 @@ const ERR = Buffer.from([69, 82, 82, 254, 0, 10]);
 
 /** Real L2/forge contracts and a ChildProcess stand-in, as documented by Node and process-host.test.mjs. */
 function outputWorld(t, { stdout = OUT, stderr = ERR, exit = 0, fault, route = 'maker', provider = 'claude', timeout = false, step = false } = {}) {
-  const base = temporaryDirectory('rigger-kept-output-', { context: t });
+  // Under another card's judge's path, as a caller's TMPDIR may be, so a role read from the whole path is wrong.
+  const base = join(temporaryDirectory('rigger-kept-output-', { context: t }), 'rigger-1965', 'reviewer');
   const repository = repositoryAt(join(base, 'consumer'), { 'agent.md': '# Fixture role\n' });
   const workspace = worktreeAt(repository, join(base, 'rigger-42'), 'rigger-42');
+  // The role each directory an agent starts in was made for.
+  const roles = new Map([[workspace, 'engineer']]);
   const state = join(repository, '.rigger');
   const clock = manualClock();
   const settings = consumerConfig(1);
@@ -116,7 +119,8 @@ function outputWorld(t, { stdout = OUT, stderr = ERR, exit = 0, fault, route = '
       if (command === '/bin/sh') return childFor(OUT, ERR, 0);
       assert.equal(command, provider);
       if (fault === 'start') throw Object.assign(new Error('the fixture executable is missing'), { code: 'ENOENT' });
-      const role = options.cwd === workspace ? 'engineer' : options.cwd.includes('/reviewer/') ? 'reviewer' : 'pm';
+      const role = roles.get(options.cwd);
+      if (role === undefined) throw new Error(`no role's directory was made at ${options.cwd}`);
       const session = { role, command, args, input: '' };
       sessions.push(session);
       const child = childFor(stdout, stderr, role === target ? exit : 0, () => {
@@ -145,6 +149,7 @@ function outputWorld(t, { stdout = OUT, stderr = ERR, exit = 0, fault, route = '
     const path = join(base, 'roles', role);
     const main = join(path, 'main');
     const head = join(path, 'head');
+    roles.set(main, role);
     mkdirSync(main, { recursive: true });
     mkdirSync(head);
     writeFileSync(join(main, 'agent.md'), '# Fixture role\n');
@@ -201,7 +206,7 @@ test('O5: the Codex adapter and a stand-in CLI use the same kept byte streams', 
 
 // Filtering timed-out results loses the bytes emitted before L0's injected deadline ends the CLI.
 // proves R-RECORD-19
-test('O3: each role keeps the bytes read before its dispatch timeout', { timeout: 10000 }, async (t) => {
+test('O3: each role keeps the bytes read before its dispatch timeout', async (t) => {
   for (const route of ['maker', 'judge', 'pm']) {
     await t.test(route, async (t) => {
       const here = outputWorld(t, { route, timeout: true });

@@ -270,6 +270,8 @@ test('for every form of role name the config admits, the check its judge is give
   const directory = temporaryDirectory('rigger-verdict-role-');
   const file = join(directory, '.rigger-verdict.md');
   const sink = openSink({ directory: join(directory, 'state'), run: 'r-test', now: () => 0 });
+  mkdirSync(join(directory, '.claude', 'agents'), { recursive: true });
+  writeFileSync(join(directory, template.roles.reviewer.agent), '# The reviewer.\n');
   for (const role of ADMITTED) {
     const shown = JSON.stringify(role);
     const config = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 }, roles: { ...template.roles, [role]: template.roles.reviewer }, kinds: { change: { ...template.kinds.change, judges: [role] } } };

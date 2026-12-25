@@ -17,7 +17,7 @@ import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { COLUMNS, FIELDS, PROJECT, REFUSED, REPO, card, consumerConfig } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, PROJECT, REFUSED, REPO, card, consumerConfig, agentFiles } from './verb-consumer.mjs';
 
 // A bound on a test that waits on the real bin and its maker, so one that never settles fails here.
 const { 60_000: SETTLES_WITHIN } = BOUNDS;
@@ -72,10 +72,11 @@ for (const [verb, rows] of [['once', REASONS], ['run', REASONS.slice(0, 2)]]) {
 
       assert.equal(ran.code, 0, ran.err);
       const lines = linesOf(ran.out);
-      assert.equal(lines.length, 2, ran.out);
+      assert.equal(lines.length, verb === 'once' ? 3 : 2, ran.out);
+      if (verb === 'once') assert.equal(lines[1], 'rigger once: the board holds work: 1 card refused', ran.out);
       assert.equal(lines[0], `rigger ${verb}: admission is closed by owner: ${printed}; time ${TIME}`, ran.out);
       assert.equal(lines[0], `rigger ${verb}: ${closerLine({ kind: 'owner', reason, time: TIME })}`, ran.out);
-      assert.match(lines[1], /#11.*missing acceptance/, ran.out);
+      assert.match(lines.at(-1), /#11.*missing acceptance/, ran.out);
       assert.deepEqual(ran.runs(), []);
     });
   }
@@ -130,7 +131,7 @@ test('once still exits non-zero under an unreadable admission, claiming nothing'
  */
 async function judgedRun(t, verb, prepare) {
   const directory = temporaryDirectory(`rigger-printable-judged-${verb}-`);
-  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config())};\n` });
+  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config())};\n`, ...agentFiles(config()) });
   gitIn(repository, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   const consumer = withOrigin(repository, origin);

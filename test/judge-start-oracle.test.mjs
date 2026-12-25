@@ -1,5 +1,6 @@
 // ABOUTME: Tests the judge-start oracle's distinction between fixture data and editorial labels.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

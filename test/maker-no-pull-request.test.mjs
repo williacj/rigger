@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { createFakeBoard } from './fake-board.mjs';
@@ -16,6 +17,7 @@ import { postedNote } from './escalation-world.mjs';
 import { REASON } from './escalation-world.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { gitIn } from './git-repository.mjs';
+import { fromHome } from './home-path-cases.mjs';
 import { ADMITTED, card } from './verb-consumer.mjs';
 import { streamPath } from '../src/observation/sink.mjs';
 import { parseEscalationComment } from '../src/workflow/escalation.mjs';
@@ -40,6 +42,9 @@ function makerWorld(t, { engineer = {}, beforeMaker = () => {}, column = 'Ready'
 
 /** The workspace of card 10's line of work. */
 const workspaceOf = (world) => join(world.workspaceRoot, world.topic(CARD));
+
+/** The same workspace as Rigger's escalation names it, from `~` where the home directory holds it. */
+const shownWorkspace = (world) => fromHome(workspaceOf(world), homedir());
 
 /** The tip of card 10's line of work in its workspace, as git reads it there. */
 const tipIn = (path) => gitIn(path, 'rev-parse', `refs/heads/${LINE}`).trim();
@@ -112,14 +117,14 @@ test('N1: a fresh maker that commits, pushes nothing and exits 0 escalates ambig
 
   await world.start();
 
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
   assert.equal(makersRan(world), 1);
 
   await world.start();
 
   assert.equal(makersRan(world), 1, 'no later invocation dispatched a maker');
   assert.equal(tipIn(workspaceOf(world)), left, 'the workspace still holds the commit the maker left');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -130,13 +135,13 @@ test('N2: a fresh maker that commits and pushes its branch, opens no pull reques
 
   const left = gitIn(world.origin, 'rev-parse', `refs/heads/${LINE}`).trim();
   assert.equal(tipIn(workspaceOf(world)), left, 'the forge holds the branch the maker pushed');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 
   await world.start();
 
   assert.equal(makersRan(world), 1, 'no later invocation dispatched a maker');
   assert.equal(tipIn(workspaceOf(world)), left, 'the workspace still holds the commit the maker left');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -151,7 +156,7 @@ test('N3: a fresh maker that exits 0 where the forge holds only a closed pull re
   await world.start();
 
   assert.equal(makersRan(world), 1);
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -166,7 +171,7 @@ test('N4: a fresh maker that exits 0 where the forge holds a merged pull request
   await world.start();
 
   assert.equal(makersRan(world), 1);
-  await escalatedWith(world, deliveredNothing(`${NO_OPEN}, and it holds merged pull request #120 from it`, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(`${NO_OPEN}, and it holds merged pull request #120 from it`, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -192,7 +197,7 @@ test('N5: a pull request the maker opened that L2\'s one read after the exit doe
 
   assert.deepEqual(reads, ['before the escalation'], 'one read of the line of work between the exit and the escalation, and none after it');
   assert.equal(makersRan(world), 1);
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -207,7 +212,7 @@ test('N6: where L1 cannot read the workspace\'s tip and L2 reads no open pull re
   assert.equal(comments.length, 1, 'the card\'s issue holds one escalation comment');
   const [body] = comments;
   const last = body.trimEnd().split('\n').at(-1);
-  assert.match(last, new RegExp(`^Workspace: ${workspaceOf(world)}, its tip not read: card #${CARD}'s line of work has no readable tip in workspace ${workspaceOf(world)}: `));
+  assert.match(last, new RegExp(`^Workspace: ${shownWorkspace(world)}, its tip not read: card #${CARD}'s line of work has no readable tip in workspace ${shownWorkspace(world)}: `));
   await escalatedWith(world, deliveredNothing(NO_OPEN, last));
 });
 
@@ -232,7 +237,7 @@ test('N7: where L2\'s read of the card\'s pull requests fails after the exit, th
   const reason = body.split('\n\n')[1];
   assert.match(reason, new RegExp(`^card #${CARD}'s maker started its work from the beginning and exited 0, and the forge's open pull requests from its line of work ${LINE} could not be read: .*HTTP 502: the forge is unavailable`));
   assert.doesNotMatch(reason, /holds no open pull request/);
-  assert.equal(body, `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\nLine of work: ${LINE}\nWorkspace: ${workspaceOf(world)}, its line of work at ${left}\n`);
+  assert.equal(body, `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\nLine of work: ${LINE}\nWorkspace: ${shownWorkspace(world)}, its line of work at ${left}\n`);
   await escalatedWith(world, body);
 });
 
@@ -428,6 +433,9 @@ const noteComment = (n, body, extra = {}) => ({ id: `IC_kwDOnote${9 - n}`, creat
 /** The role each author of a comment on card 10 holds on the repository, as fake-gh.mjs answers `repository.permissions`. `rigger-fake` writes each comment given no author. */
 const ROLES = { 'rigger-fake': 'write', 'maker-account': 'write', maintainer: 'maintain', reader: 'read', triager: 'triage' };
 
+/** `note` under two lines of text, one more than the parser allows before a block, so Rigger cannot read it. */
+const unreadable = (note) => `The maker stopped.\nIts note follows.\n${note}`;
+
 /** A dispatch id no maker in these worlds holds. */
 const OTHER_DISPATCH = 'd-99999999-8888-7777-6666-555555555555';
 
@@ -441,23 +449,23 @@ const NOTE_CASES = [
   ['E1: the block under a quote prefix', (id) => [noteComment(1, readableNote(id).replace(/^/gm, '> '))], { raiser: 'loop' }],
   ['E1: the dispatch named outside the block\'s fence', (id) => [noteComment(1, `${readableNote(OTHER_DISPATCH)}\ndispatch: ${id}`)], { raiser: 'loop' }],
   ['E2: a note Rigger reads', (id) => [noteComment(1, readableNote(id, 'critical'))], { raiser: 'maker' }],
-  ['E3: text after the closing fence', (id) => [noteComment(1, `${readableNote(id)}\n\n| Item | State |\n|---|---|\n| 1 | unmet |`)], { raiser: 'loop', unread: [1] }],
-  ['E3: the block repeated by another writer, with text after it', (id) => [noteComment(1, `${readableNote(id)}\n\nAs the maker said.`, { author: { login: 'maintainer' } })], { raiser: 'loop', unread: [1] }],
+  ['E3: text after the closing fence', (id) => [noteComment(1, `${readableNote(id, 'critical')}\n\n| Item | State |\n|---|---|\n| 1 | unmet |`)], { raiser: 'maker' }],
+  ['E3: the block repeated by another writer, with text after it', (id) => [noteComment(1, `${readableNote(id, 'critical')}\n\nAs the maker said.`, { author: { login: 'maintainer' } })], { raiser: 'maker' }],
   ['E4: an item past the acceptance\'s count', (id) => [noteComment(1, readableNote(id).replace('item: 1', 'item: 2'))], { raiser: 'loop', unread: [1] }],
   ['E5: a category Rigger does not have', (id) => [noteComment(1, readableNote(id, 'blocked'))], { raiser: 'loop', unread: [1] }],
   ['E6: an edited note', (id) => [noteComment(1, readableNote(id), { lastEditedAt: '2026-12-16T12:05:00Z', includesCreatedEdit: true })], { raiser: 'loop', unread: [1] }],
   ['E7: a block naming another dispatch', () => [noteComment(1, `${readableNote(OTHER_DISPATCH)}\n\nMore.`)], { raiser: 'loop' }],
   ['E8: a block by a reader', (id) => [noteComment(1, readableNote(id), { author: { login: 'reader' } })], { raiser: 'loop' }],
   ['E8: a block by a triager', (id) => [noteComment(1, `${readableNote(id)}\n\nMore.`, { author: { login: 'triager' } })], { raiser: 'loop' }],
-  ['E9: a note Rigger reads, then one it cannot', (id) => [noteComment(1, readableNote(id, 'critical')), noteComment(2, `${readableNote(id)}\n\nMore.`)], { raiser: 'maker' }],
-  ['E9: a note Rigger cannot read, then one it can', (id) => [noteComment(1, `${readableNote(id)}\n\nMore.`), noteComment(2, readableNote(id, 'critical'))], { raiser: 'maker' }],
+  ['E9: a note Rigger reads, then one it cannot', (id) => [noteComment(1, readableNote(id, 'critical')), noteComment(2, unreadable(readableNote(id)))], { raiser: 'maker' }],
+  ['E9: a note Rigger cannot read, then one it can', (id) => [noteComment(1, unreadable(readableNote(id))), noteComment(2, readableNote(id, 'critical'))], { raiser: 'maker' }],
   ['E10: two lines before the block', (id) => [noteComment(1, `The maker stopped.\nIts note follows.\n${readableNote(id)}`)], { raiser: 'loop', unread: [1] }],
   ['E11: a reason on two lines', (id) => [noteComment(1, readableNote(id).replace('\ndispatch:', '\nand a second line.\ndispatch:'))], { raiser: 'loop', unread: [1] }],
   ['E11: no category line', (id) => [noteComment(1, readableNote(id).replace('category: ambiguous\n', ''))], { raiser: 'loop', unread: [1] }],
   ['E11: item 0', (id) => [noteComment(1, readableNote(id).replace('item: 1', 'item: 0'))], { raiser: 'loop', unread: [1] }],
   ['several notes Rigger cannot read, among comments that name no dispatch of this maker', (id) => [
-    noteComment(1, `${readableNote(id)}\n\nMore.`),
-    noteComment(2, `${readableNote(OTHER_DISPATCH)}\n\nMore.`),
+    noteComment(1, unreadable(readableNote(id))),
+    noteComment(2, unreadable(readableNote(OTHER_DISPATCH))),
     noteComment(3, readableNote(id, 'blocked'), { author: { login: 'maintainer' } }),
     noteComment(4, readableNote(id), { author: { login: 'reader' } }),
     noteComment(5, readableNote(id).replace('item: 1', 'item: 0')),
@@ -491,7 +499,7 @@ async function exitedWith(t, maker, comments) {
 function workLines(maker, { world, left }, item) {
   const pull = maker === 'fresh' ? [] : ['Pull request: #77', `Head: ${left}`];
   if (item !== undefined) return [`Acceptance item: ${item}`, ...pull, `Line of work: ${LINE}`];
-  return maker === 'fresh' ? [`Line of work: ${LINE}`, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`] : pull;
+  return maker === 'fresh' ? [`Line of work: ${LINE}`, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`] : pull;
 }
 
 /** The loop's whole escalation comment where no comment names the maker's dispatch, as at card #1657's merge base. */
@@ -502,13 +510,16 @@ function loopEscalation(maker, ran) {
   return `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\n${workLines(maker, ran).join('\n')}\n`;
 }
 
-/** A statement that something could not be read, in any of the ways English commonly says it. */
-const NOT_READ = /\bRigger (?:could not|couldn't|cannot|can't|(?:was|is) unable to|failed to) read\b/i;
+/** The ways of saying something cannot be done that `NOT_READ` takes in either voice. */
+const CANNOT = "(?:could not|couldn't|cannot|can't)";
+
+/** A statement that Rigger could not read something, in the active voice or the passive. */
+const NOT_READ = new RegExp(`\\bRigger (?:${CANNOT}|(?:was|is) unable to|failed to) read\\b|\\b${CANNOT} be read by Rigger\\b`, 'i');
 
 /**
  * What `reason` says of each of `notes`: the sentences from the one naming its node id up to the one
- * naming the next note's, each run of whitespace made one space however they are wrapped, with the
- * note's id, author and time taken out, so an author's login is never read as the explanation.
+ * naming the next note's, with the note's id, author and time taken out, so an author's login is
+ * never read as the explanation.
  */
 function explanations(reason, notes) {
   const sentences = reason.split(/(?<=[.!?])\s+/);
@@ -517,8 +528,16 @@ function explanations(reason, notes) {
     const start = naming(id);
     const next = notes.map((other) => naming(other.id)).filter((at) => at > start);
     return sentences.slice(start, next.length === 0 ? sentences.length : Math.min(...next)).join(' ')
-      .replace(/\s+/g, ' ').replaceAll(id, '').replaceAll(author.login, '').replaceAll(createdAt, '');
+      .replaceAll(id, '').replaceAll(author.login, '').replaceAll(createdAt, '');
   });
+}
+
+/** Asserts `explanation`, what Rigger says of comment `id` however it is wrapped, is that it could not read it as the maker's escalation note. */
+function assertSaysUnread(explanation, id = 'the comment') {
+  const said = explanation.replace(/\s+/g, ' ');
+  assert.match(said, NOT_READ, `what Rigger says of ${id} is that it could not read it: ${said}`);
+  assert.match(said, /\bescalation note\b/i, `what Rigger says of ${id} names an escalation note: ${said}`);
+  assert.match(said, /\bmaker\b/i, `what Rigger says of ${id} gives the note to the maker: ${said}`);
 }
 
 /** Asserts `text` holds each of `notes`' references, its node id, author and time, in their order. */
@@ -562,12 +581,7 @@ async function noteCases(t, maker) {
     assert.equal(read.category, 'ambiguous');
     assert.doesNotMatch(read.reason, /^(?:Pull request|Head|Line of work|Workspace):/m);
     namesNotes(read.reason, named, 'the reason read back');
-    for (const [n, said] of explanations(read.reason, named).entries()) {
-      const { id } = named[n];
-      assert.match(said, NOT_READ, `what Rigger says of ${id} is that it could not read it: ${said}`);
-      assert.match(said, /\bescalation\s+note\b/i, `what Rigger says of ${id} names an escalation note: ${said}`);
-      assert.match(said, /\bmaker\b/i, `what Rigger says of ${id} gives the note to the maker: ${said}`);
-    }
+    for (const [n, said] of explanations(read.reason, named).entries()) assertSaysUnread(said, named[n].id);
   });
 }
 
@@ -580,6 +594,39 @@ test('a fresh maker that delivers nothing escalates with its own note where Rigg
 test('a continuing maker that answers nothing escalates with its own note where Rigger reads one, and otherwise with each note of its dispatch Rigger could not read named', async (t) => {
   await noteCases(t, 'continuing');
 });
+
+/** Rigger's message of a comment it could not read, the comment's id, author and time taken out as `explanations` takes them out. */
+const UNREAD_MESSAGE = "Rigger could not read comment , by  at , as the maker's escalation note.";
+
+/** Card #1842's explanations that say Rigger could not read the comment as the maker's escalation note, by the test that asserts them. */
+const ACCEPTED = [
+  ["W1 and W2: Rigger's message, and with a line break in place of each space", UNREAD_MESSAGE, UNREAD_MESSAGE.replaceAll(' ', '\n')],
+  ['W3: the passive', "The comment, by  at , could not be read by Rigger as the maker's escalation note."],
+  ['W4: was unable to', "Rigger was unable to read the comment as the maker's escalation note."],
+  ['W5: is unable to', "Rigger is unable to read it as the maker's escalation note."],
+  ['W6: the maker named after the note', 'Rigger failed to read the comment as an escalation note from the maker.'],
+  ["W7: couldn't", "Rigger couldn't read it as the maker's escalation note."],
+];
+
+/** Card #1842's explanations that do not say it, by the test that asserts them. */
+const REJECTED = [
+  ['R1: a different reader', UNREAD_MESSAGE.replace('Rigger', 'the maker')],
+  ['R2: a wrong note role', UNREAD_MESSAGE.replace("the maker's", "the reviewer's")],
+  ['R4 and R3: the explanation dropped, and no escalation note', 'Rigger could not read comment , by  at .', UNREAD_MESSAGE.replace('escalation note', 'comment')],
+  ['R5: no failure', "Rigger read the comment as the maker's escalation note."],
+];
+
+for (const [name, ...cases] of ACCEPTED) {
+  test(`the unread-note check accepts ${name}`, () => {
+    for (const explanation of cases) assertSaysUnread(explanation);
+  });
+}
+
+for (const [name, ...cases] of REJECTED) {
+  test(`the unread-note check rejects ${name}`, () => {
+    for (const explanation of cases) assert.throws(() => assertSaysUnread(explanation), assert.AssertionError, `the check rejects: ${explanation}`);
+  });
+}
 
 // proves R-LOOP-21, R-LOOP-32
 test('where the read of the card\'s issue comments fails after a maker exits 0, Rigger posts no escalation, and the failure names the read', async (t) => {
@@ -600,4 +647,106 @@ test('where the read of the card\'s issue comments fails after a maker exits 0, 
     assert.deepEqual((await cardOf(world)).comments, []);
     assert.equal(world.events().some(({ event }) => event === 'review.escalate'), false);
   });
+});
+
+/** `block` as a comment that goes on after it, as #1872's maker posted it: paragraphs and a list. */
+const followedByState = (block) => `${block}\n\nState of the work:\n\nThe tests are written.\n\n- The source is unchanged.\n- Nothing is pushed.`;
+
+/** Card #1953's rows Rigger reads: the comment holding `block`, a note's block, in each. */
+const READ_ROWS = [
+  ['T1: paragraphs and a list after the block', followedByState],
+  ['T2: a table after the block', (block) => `${block}\n\n| Item | State |\n|---|---|\n| 1 | unmet |`],
+  ['T3: text on the very next line', (block) => `${block}\nThe tests are written.`],
+  ['T4: a line of text before the block, and text after it', (block) => `I cannot meet item 1.\n${block}\nThe tests are written.`],
+  ['T5: a fenced block of another info string', (block) => `${block}\n\n\`\`\`sh\nnpm test\n\`\`\``],
+  ['T6: T1 with CRLF line endings', (block) => followedByState(block).replaceAll('\n', '\r\n')],
+  ['T7: the block alone', (block) => block],
+  ['T8: a whole note block quoted in a longer fence', (block) => `${block}\n\n\`\`\`\`markdown\n${block}\n\`\`\`\``],
+];
+
+/** Runs each of `READ_ROWS` for `maker` and asserts the card escalated with the note's own category, item and reason. */
+async function readRows(t, maker) {
+  for (const [name, commentOf] of READ_ROWS) await t.test(name, async (t) => {
+    let block;
+    const ran = await exitedWith(t, maker, (id) => {
+      block = readableNote(id, 'critical');
+      return [noteComment(1, commentOf(block))];
+    });
+    const escalations = ran.world.events().filter(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
+    assert.deepEqual(escalations.map(({ raiser, category, item, reason }) => ({ raiser, category, item, reason })),
+      [{ raiser: 'maker', category: 'critical', item: 1, reason: REASON }]);
+    const held = await cardOf(ran.world);
+    const [body, ...others] = held.comments.slice(ran.posted.length);
+    assert.deepEqual(others, [], 'Rigger posted one comment');
+    assert.ok(body.includes(REASON), `the comment holds the note's reason: ${body}`);
+    assert.doesNotMatch(body, NOT_READ);
+    // A line the block holds too, as where the block is quoted below itself, is the note's and not the following text's alone.
+    const inBlock = block.split('\n');
+    const after = ran.posted[0].body.replaceAll('\r', '').split(`${block}\n`)[1] ?? '';
+    for (const line of after.split('\n').filter((each) => each !== '' && !inBlock.includes(each))) assert.ok(!body.includes(line), `the comment holds no line of the text after the block, ${line}: ${body}`);
+  });
+}
+
+// proves R-LOOP-2
+test('a fresh maker that exits 0 escalates with its own note whatever text follows the block', async (t) => {
+  await readRows(t, 'fresh');
+});
+
+// proves R-LOOP-2
+test('a continuing maker that exits 0 at the head it was given escalates with its own note whatever text follows the block', async (t) => {
+  await readRows(t, 'continuing');
+});
+
+// proves R-LOOP-2
+test('a fresh maker that exits non-zero escalates with its own note where text follows the block', async (t) => {
+  const world = makerWorld(t, { engineer: { exit: 3 }, beforeMaker: ({ world: here }) => {
+    const { dispatch } = here.events().findLast(({ layer, event, role }) => layer === 'L3' && event === 'dispatch' && role === 'engineer');
+    const state = here.state();
+    state.repository.permissions = ROLES;
+    state.repository.issues.find(({ number }) => number === CARD).comments = [noteComment(1, followedByState(readableNote(dispatch, 'critical')))];
+    writeFileSync(here.statePath, JSON.stringify(state));
+  } });
+
+  await world.start();
+
+  assert.equal(makersRan(world), 1);
+  const escalations = world.events().filter(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
+  assert.deepEqual(escalations.map(({ raiser, category, item, reason }) => ({ raiser, category, item, reason })),
+    [{ raiser: 'maker', category: 'critical', item: 1, reason: REASON }]);
+});
+
+/**
+ * Card #1953's rows Rigger does not read, each a comment under the maker's dispatch id, and whether
+ * Rigger's reason names it as one it could not read, as it does at the card's merge base.
+ */
+const UNREAD_ROWS = [
+  ['U1: a second block naming the same dispatch', (id) => noteComment(1, `${readableNote(id)}\n\n${readableNote(id, 'critical')}`), true],
+  ['U1: a second block naming another dispatch', (id) => noteComment(1, `${readableNote(id)}\n\n${readableNote(OTHER_DISPATCH)}`), true],
+  ['U1: a second block of a category Rigger does not have', (id) => noteComment(1, `${readableNote(id)}\nMore.\n${readableNote(id, 'blocked')}`), true],
+  ['U2: T1, edited after posting', (id) => noteComment(1, followedByState(readableNote(id)), { lastEditedAt: '2026-12-16T12:05:00Z', includesCreatedEdit: true }), true],
+  ['U3: T1 with an item past the acceptance\'s count', (id) => noteComment(1, followedByState(readableNote(id).replace('item: 1', 'item: 2'))), true],
+  ['U4: two lines of text before the block', (id) => noteComment(1, unreadable(readableNote(id))), true],
+  ['U5: T1 by an account without write access', (id) => noteComment(1, followedByState(readableNote(id)), { author: { login: 'reader' } }), false],
+];
+
+// proves R-LOOP-21, R-ESCALATE-7
+test('a fresh maker whose comment Rigger does not read as its note escalates as the loop, naming a writer\'s comment', async (t) => {
+  for (const [name, commentOf, named] of UNREAD_ROWS) await t.test(name, async (t) => {
+    const { world, posted: [comment] } = await exitedWith(t, 'fresh', (id) => [commentOf(id)]);
+    const alone = `card #${CARD}'s maker started its work from the beginning and exited 0, and ${NO_OPEN}`;
+    const reason = named
+      ? `${alone}.\nRigger could not read comment ${comment.id}, by ${comment.author.login} at ${comment.createdAt}, as the maker's escalation note.`
+      : alone;
+    const escalations = world.events().filter(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
+    assert.deepEqual(escalations.map((each) => ({ raiser: each.raiser, category: each.category, reason: each.reason })),
+      [{ raiser: 'loop', category: 'ambiguous', reason }]);
+  });
+});
+
+// A note quoted under a fence of its own, with that fence's close below it, is quotation, not a note.
+// proves R-LOOP-21
+test('a comment whose first line opens a fence that quotes a note block is not read as the maker\'s note', async (t) => {
+  const { world } = await exitedWith(t, 'fresh', (id) => [noteComment(1, `\`\`\`\`markdown\n${readableNote(id, 'critical')}\n\`\`\`\``)]);
+  const escalations = world.events().filter(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
+  assert.deepEqual(escalations.map(({ raiser }) => raiser), ['loop']);
 });

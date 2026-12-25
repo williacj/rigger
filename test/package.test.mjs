@@ -25,8 +25,10 @@ import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { installFromTarball as installRigger } from './installed-rigger.mjs';
 import { gitCalls, gitRecording, holding } from './process-fixtures.mjs';
 import { stubGh } from './stub-gh.mjs';
+import { ROUND, verdictSaying } from './home-path-cases.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { installStandInAgent } from './stub-claude.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
@@ -305,7 +307,7 @@ test('the installed rigger once, run against a fixture repository and a fake boa
     board: { ...template.board, project: 3 },
     kinds: Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }])),
   };
-  const fixture = withOrigin(repositoryAt(join(directory, 'fixture'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` }), join(directory, 'origin.git'));
+  const fixture = withOrigin(repositoryAt(join(directory, 'fixture'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   mkdirSync(join(directory, 'fake'));
   // The stand-in agent the maker runs as, beside the fake `gh`, so the narrow PATH finds it.
   const agent = installStandInAgent(join(directory, 'fake'));
@@ -560,4 +562,27 @@ test('installed under a plain path or one holding what a shell reads, the check 
       }
     }
   }
+});
+
+// Only a process of its own shows that the check reads the home directory its environment names.
+// Host reason: wiring.
+// Ordinary decision counterpart: test/home-path.test.mjs :: the check refuses an otherwise readable verdict exactly where its text names the home directory, whatever its line endings
+// proves R-LOOP-49
+test('the installed check, run as a process with HOME naming a directory, refuses a verdict holding that path and reads it once ~ replaces it', () => {
+  const script = join(installFromTarball().consumer, 'node_modules', '@williacj', 'rigger', 'scripts', 'verdict-check.mjs');
+  const file = join(temporaryDirectory('rigger-check-verdict-'), 'verdict.md');
+  const { count, ...round } = ROUND;
+  const args = Object.entries({ ...round, items: count }).flatMap(([name, value]) => [`--${name}`, String(value)]);
+
+  const home = temporaryDirectory('rigger-check-home-');
+  const check = (text) => {
+    writeFileSync(file, verdictSaying(text));
+    return spawnSync(process.execPath, [script, file, ...args], { encoding: 'utf8', env: { ...gitEnvironment(), HOME: home } });
+  };
+
+  const refused = check(`kept ${home}/run.log`);
+  assert.deepEqual([refused.status, refused.stdout.split('\n')[0]], [1, 'refused'], refused.stderr);
+  assert.match(refused.stdout, /\bline 16\b.*write ~/);
+  const readable = check('kept ~/run.log');
+  assert.deepEqual([readable.status, readable.stdout], [0, 'readable\n'], readable.stderr);
 });

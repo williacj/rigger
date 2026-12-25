@@ -1,5 +1,6 @@
 // ABOUTME: Tests clock declarations and adjacent schedule occurrences against card 1077's tables.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';

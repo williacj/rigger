@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import { closeSync, constants as files, existsSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { statSync } from 'node:fs';
+import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,6 +20,9 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { createRequire } from 'node:module';
 import { clockWith } from './loop-clock.mjs';
+import { rmSync } from 'node:fs';
+import { basename, dirname } from 'node:path';
+import { mock } from 'node:test';
 
 /** Observe the raw synchronous command result before a fixture caller interprets it. */
 const spawnSync = (...input) => {
@@ -230,11 +234,12 @@ export function fixture(directory, name, body) {
  * 3 ms after. Beside whole suites, at a load average of about 33, 1 of 150 first execs took 1,058 ms,
  * while 150 second execs took at most 20 ms. So a fixture that must be ready within `OUTLIVED` of
  * its spawn is warmed first, and the assessment is paid outside that window.
- * The run is given `args`, for a stand-in that tells the warming run apart by its arguments.
+ * The run is given `args`, for a stand-in that tells the warming run apart by its arguments, and
+ * `env` beside the warming mark, for a test that owes every process it starts an environment.
  */
-export function warmed(path, args = []) {
+export function warmed(path, args = [], env = {}) {
   if (process.env.RIGGER_779_TRACE === '1') process.stderr.write(`${JSON.stringify({ at: Date.now(), event: 'fixture.warm.start', path })}\n`);
-  const run = spawnSync(path, args, { env: { RIGGER_FIXTURE_WARMING: '1' }, encoding: 'utf8' });
+  const run = spawnSync(path, args, { env: { ...env, RIGGER_FIXTURE_WARMING: '1' }, encoding: 'utf8' });
   if (process.env.RIGGER_779_TRACE === '1') process.stderr.write(`${JSON.stringify({ at: Date.now(), event: 'fixture.warm.returned', path, status: run.status })}\n`);
   assert.equal(run.status, 0, `warming ${path} failed: ${run.error?.message ?? run.stderr}`);
   return path;
@@ -315,6 +320,21 @@ export function firstChildIn(directory) {
  * and a wait that would never end still reaches a verdict.
  */
 export const BACKSTOP = 406_000;
+
+/** The real clock, taken as this module loads, so no test that replaces `performance.now` reaches it. */
+export const realNow = performance.now.bind(performance);
+
+/**
+ * Turns the event loop until `condition` holds, and rejects naming it once `BACKSTOP` ms have
+ * passed on the real clock without it, whatever clock the running test has put in `performance`.
+ */
+export async function untilBackstop(condition) {
+  const began = realNow();
+  while (!condition()) {
+    if (realNow() - began >= BACKSTOP) throw new Error(`the condition ${condition} did not hold within ${BACKSTOP} ms`);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
 
 /** Whether `pid` has gone within `within` ms, looked at once per turn of the event loop. */
 export async function gone(pid, within = BACKSTOP) {
@@ -742,6 +762,144 @@ export function ended(child) {
 }
 
 /**
+ * Has the next checkout in the repository at `repository` held partway through, by a smudge filter
+ * over `README`, set in that repository's own configuration, which follows a file nothing writes to.
+ * `begun` answers whether a checkout is held. `settled` takes the filter out of the configuration
+ * again, so no later checkout meets it, and answers the filter's pid. `release` ends the filter,
+ * after which git writes the file and goes on.
+ */
+export function holdingCheckout(t, repository) {
+  const { gitEnvironment } = createRequire(import.meta.url)('../src/substrate/git-environment.mjs');
+  const directory = holding(t);
+  const smudge = fixture(directory, 'smudge', ['echo $$ > "$here/filter.tmp"', '/bin/mv "$here/filter.tmp" "$here/filter.pid"', `exec ${TAIL}`].join('\n'));
+  const git = (...args) => execFileSync(GIT, ['-C', repository, ...args], { encoding: 'utf8', env: gitEnvironment() }).trim();
+  const attributes = git('rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+  mkdirSync(dirname(attributes), { recursive: true });
+  writeFileSync(attributes, 'README filter=held\n');
+  git('config', 'filter.held.smudge', shellQuote(smudge));
+  const begun = () => existsSync(join(directory, 'filter.pid'));
+  return {
+    begun,
+    settled() {
+      rmSync(attributes);
+      git('config', '--remove-section', 'filter.held');
+      return Number(read(directory, 'filter.pid'));
+    },
+    release() {
+      if (begun() && alive(Number(read(directory, 'filter.pid')))) process.kill(Number(read(directory, 'filter.pid')), 'SIGKILL');
+    },
+  };
+}
+
+/**
+ * A real `git worktree add` held partway through its checkout, as one an engine's death orphaned can
+ * be: git has registered the worktree, written `HEAD` and locked it with its own reason, and has
+ * files still to write. It runs in `cwd`, on the repository at `repository`, given `args` after
+ * `git worktree add`, and `options` between `git` and `worktree`, by the git at `git`. Settles once it
+ * is held on its pid and `end`, which ends it with SIGKILL and settles once every process of it has
+ * exited, as its closed standard error shows. The teardown calls `end` too.
+ */
+export async function heldWorktreeAdd(t, repository, args, { cwd = repository, options = [], git = GIT } = {}) {
+  const { gitEnvironment } = createRequire(import.meta.url)('../src/substrate/git-environment.mjs');
+  const checkout = holdingCheckout(t, repository);
+  const child = spawn(git, [...options, 'worktree', 'add', '--quiet', ...args], { cwd, env: gitEnvironment(), stdio: ['ignore', 'ignore', 'pipe'] });
+  let said = '';
+  child.stderr.on('data', (chunk) => { said += chunk; });
+  const closed = once(child, 'close');
+  const end = async () => {
+    child.kill('SIGKILL');
+    checkout.release();
+    await closed;
+  };
+  t.after(end);
+  await until(() => checkout.begun() || child.exitCode !== null, t);
+  assert.equal(child.exitCode, null, `git worktree add ended before it was held: ${said}`);
+  checkout.settled();
+  if (git !== GIT) assert.ok(spawnSync('/bin/ps', ['-ww', '-p', String(child.pid), '-o', 'command='], { encoding: 'utf8' }).stdout.startsWith(`${git} `), 'the add does not run under the path given for its git');
+  return { pid: child.pid, end };
+}
+
+/**
+ * A symbolic link to git at a path in `directory` that holds a space, for a process whose command line
+ * begins with that path. It reaches the git in git's own directory of programs, because
+ * `/usr/bin/git` on macOS starts that one under another path.
+ */
+export function spacedGit(directory) {
+  const { gitEnvironment } = createRequire(import.meta.url)('../src/substrate/git-environment.mjs');
+  mkdirSync(join(directory, 'My Tools'));
+  symlinkSync(join(execFileSync(GIT, ['--exec-path'], { encoding: 'utf8', env: gitEnvironment() }).trim(), 'git'), join(directory, 'My Tools', 'git'));
+  return join(directory, 'My Tools', 'git');
+}
+
+/** Whether `args` ask `ps` for the owner and command line of every process, as L0 does before it removes a lock. */
+const commandLinesAsked = (args) => args.includes('pid=,ruid=,command=');
+
+/** The real host, with each read of every process's command line made by `read`, given the real one and its arguments. */
+function readingProcessTable(read) {
+  const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
+  return { ...realHost, execFile: (tool, args, ...rest) => (commandLinesAsked(args) ? read(realHost.execFile, tool, args, ...rest) : realHost.execFile(tool, args, ...rest)) };
+}
+
+/** `host`, with each read of one process's own command name made by `read`, given the host's own and its arguments. */
+function readingCommandNames(read, host) {
+  return { ...host, execFile: (tool, args, ...rest) => (args.at(-1) === 'comm=' ? read(host.execFile, tool, args, ...rest) : host.execFile(tool, args, ...rest)) };
+}
+
+/** The real host, whose `ps` is handed a column it does not know at each read of one process's own command name, so it fails in its own words. */
+export function unnamingProcessTable() {
+  const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
+  return readingCommandNames((run, tool, args, ...rest) => run(tool, ['-A', '-o', 'nonsense'], ...rest), realHost);
+}
+
+/**
+ * The real host, whose read of every process's command line answers `lines`, beside this process's
+ * own row, each as a row of this user's. A line is its text, or `{ line, name, uid }`, where `uid` is
+ * another user's, as `ps` prints it, and `name` is the process's own command name: `ps -o comm=` prints it whole with a newline, and for a process that has
+ * gone prints nothing and exits 1, as it does here for one with no `name`. A row's form is what `/bin/ps -A -ww -o
+ * pid=,ruid=,command=` printed on macOS 27.2.1 on 2026-12-24: the pid and the real uid, each
+ * right-aligned in blanks, then the command line, in which U+2028 and U+2029 print as themselves.
+ */
+export const listingCommandLines = (lines) => readingCommandNames((run, tool, args, options, done) => {
+  const name = lines[Number(args[args.indexOf('-p') + 1]) - 900_000_001]?.name;
+  queueMicrotask(() => (name === undefined ? done(Object.assign(new Error('exited 1'), { code: 1 }), '', '') : done(null, `${name}\n`, '')));
+}, readingProcessTable((run, tool, args, options, done) => {
+  const row = (pid, line, uid = process.getuid()) => `${String(pid).padStart(5)} ${String(uid).padStart(5)} ${line}\n`;
+  queueMicrotask(() => done(null, [row(process.pid, process.execPath), ...lines.map((each, index) => row(900_000_001 + index, each.line ?? each, each.uid))].join(''), ''));
+}));
+
+/** The last name of each directory `hidingOtherAdds` was handed in this test file's process. */
+const shown = [];
+
+/**
+ * Hides the `git worktree add`s of other test files from this file's tests: from now on, a read of
+ * every process's command line through the real host leaves out a `git worktree add` that does not
+ * name `directory`, or another directory handed here, by its last name, which is unique. Every other
+ * row stays as `ps` printed it. Without this, L0's check before it removes a lock takes another
+ * file's live add of a `main` or a `head`, running beside this one in the suite, for the add that
+ * may be making the test's own, and the test fails for no fault.
+ */
+export function hidingOtherAdds(directory) {
+  if (shown.push(basename(directory)) > 1) return;
+  const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
+  const real = { ...realHost };
+  // L0's own pattern for a process that is surely an add, so this hides no row L0 would not count: a
+  // process whose arguments only speak of an add, and one L0 would ask more about, are both shown.
+  const adds = (row) => createRequire(import.meta.url)('../src/substrate/worktrees.mjs').WORKTREE_ADD.test(row.replace(/^ *\d+ +\d+ /, ''));
+  const kept = (row) => !adds(row) || shown.some((name) => row.includes(name));
+  mock.getter(realHost, 'execFile', () => (tool, args, options, done) => real.execFile(tool, args, options, !commandLinesAsked(args) ? done
+    : (error, stdout, stderr) => done(error, stdout.split('\n').filter(kept).join('\n'), stderr)));
+}
+
+/** The real host, whose `ps` is handed a column it does not know at each read of every process's command line, so it fails in its own words. */
+export const unreadableProcessTable = () => readingProcessTable((run, tool, args, ...rest) => run(tool, ['-A', '-o', 'nonsense'], ...rest));
+
+/** The real host, which runs `step` once each read of every process's command line has ended, before its caller is answered. */
+export const afterProcessTable = (step) => readingProcessTable((run, tool, args, options, done) => run(tool, args, options, (...answer) => {
+  step();
+  done(...answer);
+}));
+
+/**
  * A `git` stand-in in `directory` that fails the first `times` fetches it is sent as git fails one
  * another process's fetch beat to `refs/remotes/origin/main`, counting them in `raced` beside
  * itself, and hands every other call, and every later fetch, on to the real git. The words are
@@ -895,6 +1053,18 @@ export function controlGitHost(host, clock) {
   return originals;
 }
 
+/**
+ * Runs L0's git calls of the test `t` with no real timer, as `controlGitHost` has it, until `t` ends:
+ * every bound on them is kept by a manual clock nothing here advances past one. The git and the `ps`
+ * they run stay real, and the runner's own bound ends a test in which one hangs.
+ */
+export function untimedGit(t) {
+  const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
+  const { manualClock } = createRequire(import.meta.url)('./loop-clock.mjs');
+  const originals = controlGitHost(realHost, manualClock());
+  t.after(() => { for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor); });
+}
+
 /** A real L2/L3 loop over the shared forge and process-table doubles, with no executable agent. */
 export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, settings, observe = () => {}, accepted = () => {}, beforeWorkspace } = {}) {
   const { minimalConfig } = await import('./optional-config.mjs');
@@ -985,9 +1155,16 @@ export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, se
   let failure;
   const start = () => { completed = false; failure = undefined; running = engine.run(); running.then(() => { completed = true; }, (error) => { completed = true; failure = error; }); return running; };
   t.after(async () => {
-    while (running && !completed) { for (const model of models) model.finish(3); await new Promise((done) => setImmediate(done)); }
-    for (const row of table.values()) row.state = 'Z';
-    for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor);
+    try {
+      await untilBackstop(() => {
+        if (!running || completed) return true;
+        for (const model of models) model.finish(3);
+        return false;
+      });
+    } finally {
+      for (const row of table.values()) row.state = 'Z';
+      for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor);
+    }
   });
   return { root, state, consumer: main, config, clock, table, host, routed, models, signals, events, sink, repository, fake, l2, engine, start, tip,
     decisions, completed: () => completed, failure: () => failure, inject: base.inject, refuse: (event) => { refusal = event; },
@@ -1032,6 +1209,13 @@ export async function signVerbWorld(t, options = {}) {
     }).finally(() => { ended = true; for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor); });
     return running.then((result) => ({ ...result, text: [...text, result.text].join('\n') }));
   };
-  t.after(async () => { controller.abort(); while (running && !ended) { for (const model of world.models) model.finish(3); await new Promise((done) => setImmediate(done)); } });
+  t.after(async () => {
+    controller.abort();
+    await untilBackstop(() => {
+      if (!running || ended) return true;
+      for (const model of world.models) model.finish(3);
+      return false;
+    });
+  });
   return { ...world, startVerb, verbEnded: () => ended };
 }

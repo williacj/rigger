@@ -12,6 +12,7 @@ import { dispatch } from '../src/execution/run.mjs';
 import { stepDispatch } from '../src/execution/step.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { alive, leave, read, scratch } from './process-fixtures.mjs';
+import { namesPath } from './judge-record.mjs';
 
 
 /** The state directory, the card's workspace and a sink, all in a scratch directory for test `t`. */
@@ -126,7 +127,7 @@ test('a step\'s dispatch.start event names the card\'s workspace, including for 
   assert.deepEqual(startsOf(here, 'd-below').map((each) => each.workspace), [here.workspace]);
 });
 
-/** The five variables by which an inherited environment redirects git, each spelled out here rather than read from the code under test. */
+/** Five of the variables by which an inherited environment redirects git, each spelled out here rather than read from the code under test. */
 const REDIRECTING = ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY'];
 
 /** Each of the five, set to a path under `directory`. */
@@ -164,7 +165,7 @@ test('given a step with cwd: \'sub\' where sub is a symbolic link to a directory
   const [outcome] = await Promise.allSettled([runStep(here, { run: `: > "${outside}/ran"`, cwd: 'sub' })]);
   assert.equal(outcome.status, 'rejected');
   assert.equal(outcome.reason.code, NOT_STARTED, outcome.reason.message);
-  assert.ok(outcome.reason.message.includes(join(here.workspace, 'sub')), `the failure does not name the cwd: ${outcome.reason.message}`);
+  assert.ok(namesPath(outcome.reason.message, join(here.workspace, 'sub')), `the failure does not name the cwd: ${outcome.reason.message}`);
   assert.equal(existsSync(join(outside, 'ran')), false, 'the step\'s process ran');
   assert.deepEqual(here.events().filter((each) => each.layer === 'L0'), [], 'L0 recorded a process for a step that should never have started');
 });

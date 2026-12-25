@@ -11,6 +11,8 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { fileURLToPath } from 'node:url';
 
 import template from '../templates/rigger.config.mjs';
+import config from '../rigger.config.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { dispatch } from '../src/execution/run.mjs';
@@ -543,7 +545,7 @@ test('L3 hands L2 a judge\'s outcome only after L1 recorded the dispatch\'s end 
   });
   // The judge's directory holds a real `main`, a worktree of a real repository, so git can answer
   // L1's sweep; `head` stays a plain directory, as the harness makes both.
-  const repository = repositoryAt(join(built.scratch, 'real-repository'), { README: 'one\n' });
+  const repository = repositoryAt(join(built.scratch, 'real-repository'), { README: 'one\n', ...agentFiles(config) });
   const judgeDirectory = async (card, role) => {
     const path = join(built.scratch, 'real-judges', `rigger-${card}`, role);
     mkdirSync(join(path, 'head'), { recursive: true });
@@ -651,7 +653,7 @@ function consumer(t, script, seed, git) {
   }
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: seed === undefined ? [] : ['seed'] }]));
   const config = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 }, kinds, provisioning: { seed: { run: seed ?? 'true', required: true } } };
-  const target = withOrigin(repositoryAt(join(directory, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` }), join(directory, 'origin.git'));
+  const target = withOrigin(repositoryAt(join(directory, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   const main = gitIn(target, 'rev-parse', 'HEAD').trim();
   const trunk = gitIn(target, 'symbolic-ref', '--short', 'HEAD').trim();
   gitIn(target, 'switch', '-q', '-c', 'rigger-40');
@@ -980,12 +982,13 @@ test('rigger once, run after rigger run was ended by SIGTERM while a judge that 
   writeFileSync(preload, [
     "import fs from 'node:fs';",
     "import { syncBuiltinESMExports } from 'node:module';",
+    "import { join } from 'node:path';",
     'const mode = process.env.RIGGER_TEST_DISAPPEAR;',
     "if (process.argv[2] === 'run' && (mode === 'listing' || mode === 'exit')) {",
-    "  const judge = '/judges/rigger-40/reviewer';",
+    "  const judge = join(process.cwd(), '../widgets-worktrees/judges/rigger-40/reviewer');",
     '  const real = { exists: fs.existsSync, rename: fs.renameSync };',
     '  let fired = false;',
-    "  const directoryOf = (at) => { const path = String(at); const index = path.indexOf(judge); return index === -1 ? undefined : path.slice(0, index + judge.length); };",
+    "  const directoryOf = (at) => { const path = String(at); return path === judge || path.startsWith(`${judge}/`) ? judge : undefined; };",
     "  const move = (directory) => { fired = true; real.rename(`${directory}/disappearing-leftover`, `${directory}/../moved-leftover`); };",
     "  const reading = (at) => { const directory = directoryOf(at); if (mode === 'exit' && !fired && directory !== undefined && String(at) !== directory && real.exists(`${directory}/disappearing-leftover`)) move(directory); };",
     "  for (const name of ['lstatSync', 'statSync', 'readFileSync', 'existsSync', 'accessSync', 'opendirSync']) {",

@@ -88,8 +88,8 @@ process.stdout.write(JSON.stringify({ pid: process.pid, emptyInput, answer }) + 
 
 const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-/** The scripts the manifest's `files` ships (card #1342, Table P rows P4 to P6); no other script is package code. */
-const SHIPPED_SCRIPTS = ['scripts/doc-reference-check.mjs', 'scripts/gate-check.mjs', 'scripts/record-commit.mjs', 'scripts/lib/pack-result.mjs'];
+/** The scripts the manifest's `files` ships (card #1342, Table P rows P4 to P6, and card #1800's verdict check); no other script is package code. */
+const SHIPPED_SCRIPTS = ['scripts/doc-reference-check.mjs', 'scripts/gate-check.mjs', 'scripts/verdict-check.mjs', 'scripts/record-commit.mjs', 'scripts/lib/pack-result.mjs'];
 
 /** Exact package code scopes; npm remains the authority on what the archive carries. */
 function packageCode(root) {
@@ -235,7 +235,7 @@ test('installed plan serializes unreadable admission to stderr', async (t) => {
   const result = await entryChild(t, world.installed.rigger, ['plan'], world.consumer, world.environment);
   assert.equal(result.code, 1);
   assert.equal(result.stdout, '');
-  assert.equal(result.stderr, `rigger plan: from board 3, nothing would be pulled\nrigger plan: admission cannot be read: ${path} (no closer form)\n`);
+  assert.equal(result.stderr, `rigger plan: from board 3, nothing would be pulled; the board holds work: 1 card waits on the owner\nrigger plan: admission cannot be read: ${path} (no closer form)\n  next    #31  the owner: admission cannot be read\n`);
 });
 
 // Host reason: wiring.

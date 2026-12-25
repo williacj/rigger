@@ -23,10 +23,12 @@ host_tests='
 test/activities-host.test.mjs
 test/build-test-matrix-host.test.mjs
 test/call-events.test.mjs
+test/card-workflow-host.test.mjs
 test/check-host-declarations-host.test.mjs
 test/claude-folder-live.test.mjs
 test/codex-judge-shell.test.mjs
 test/command-gate-hook.test.mjs
+test/config-pin-readers.test.mjs
 test/coordinator-launchers.test.mjs
 test/coordinator-suite-slot.test.mjs
 test/coordinator-sweep.test.mjs
@@ -60,6 +62,7 @@ test/loop-host.test.mjs
 test/loop-pull-host.test.mjs
 test/loop-world-host.test.mjs
 test/maker-dispatch.test.mjs
+test/merge-activity-host.test.mjs
 test/mutation-receipt.test.mjs
 test/never-stop.test.mjs
 test/once-host.test.mjs

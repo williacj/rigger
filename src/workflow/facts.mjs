@@ -130,7 +130,7 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
   const topic = worktreeTopic(config);
   const stages = new Map(['ready', 'coding', 'review', 'owner'].map((stage) => [columns[stage], stage]));
   const blocking = blockerReads();
-  return async (cards, { judge } = {}) => {
+  return async (cards, { judge, record = answers?.record } = {}) => {
     const reads = cards.length === 1 && cardReads !== undefined ? cardReads(cards[0].number) : every;
     // A dispatched judge is settled against its original pull, whatever the board now holds.
     if (judge !== undefined) {
@@ -148,23 +148,37 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       const blockers = readsBlockers && stage === 'ready' ? await blocking.read(card.number, reads) : {};
       held.set(card.number, { stage, branch: branches[line] === true, ...facts, ...blockers });
     }
+    // A Review card's events are read for its review answer, which escalates again one the board shows unfinished.
+    const reviewing = offered.filter((card) => held.get(card.number).stage === 'review' && held.get(card.number).open.length === 1);
+    const events = record === undefined || reviewing.length === 0 ? undefined : recordFor(reviewing, record);
     /** `card` with, as `hand`, each hand label it carries, in any letter case (`R-SCHED-50`), where the config declares any. */
     const handed = (card) => {
       const hand = (config.handLabels ?? []).length === 0 ? [] : card.labels.filter((label) => config.handLabels.some((each) => sameHandLabel(each, label)));
       return hand.length === 0 ? card : { ...card, hand };
     };
     const answered = new Map();
-    for (const card of answers === undefined ? [] : offered) {
+    /** Reads the owner's answers to `card`'s escalations, where L2's next action for it, as its facts now stand, calls for them. */
+    const readAnswer = async (card) => {
       // A Ready card carrying a hand label is refused or ignored before L2 selects anything for
       // it, so L2 reads none of the owner's answers to it (`R-SCHED-44`).
-      if (held.get(card.number).stage === 'ready' && handed(card).hand !== undefined) continue;
+      if (held.get(card.number).stage === 'ready' && handed(card).hand !== undefined) return;
       const reading = answerReading({ ...card, forge: held.get(card.number) }, config);
-      if (reading === undefined) continue;
+      if (reading === undefined) return;
       const facts = await answerOf({ ...card, forge: held.get(card.number) }, { sink: UNRECORDED, ...answers, reads }, reading);
       if (facts !== undefined) answered.set(card.number, facts);
-    }
+    };
+    for (const card of answers === undefined ? [] : offered) await readAnswer(card);
     /** `card` with what L2 read of the owner's answers to it beside it, where it read any, and its hand labels, as `handed` says. */
     const answering = (card) => ({ ...handed(card), ...(answered.has(card.number) ? { answered: answered.get(card.number) } : {}) });
+    // A card whose acceptance a judge returned has its issue's comments read, so L2 says the
+    // return there once, whatever its pull request holds (`R-LOOP-45`).
+    for (const card of offered) {
+      const facts = held.get(card.number);
+      if (facts.comments === undefined || !RETURNS.includes(codeOf({ ...answering(card), forge: facts }, config))) continue;
+      [facts.issueComments] = await Promise.allSettled([(async () => reads.readIssueComments(card.number))()]);
+      // A return its issue holds can leave a judge to dispatch, which the owner's answers come before (`R-ESCALATE-6`).
+      if (answers !== undefined && !answered.has(card.number)) await readAnswer(card);
+    }
     const pulled = new Set();
     /** The facts of card `number`, which its first decision, the pull's, settles for every later one. */
     const factsAt = (number) => {
@@ -173,8 +187,25 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       pulled.add(number);
       return held.get(number);
     };
-    return Object.assign((card, ...rest) => decide(held.has(card.number) ? { ...answering(card), forge: factsAt(card.number) } : card, ...rest), { answering });
+    /** What the pull hands L2 of `card`: its answers and hand labels, its forge facts and, for a Review card, its events in the record as `history`. */
+    const handedAt = (card) => ({ ...answering(card), forge: factsAt(card.number),
+      ...(events !== undefined && reviewing.includes(card) ? { history: events.filter((event) => event.card === card.number) } : {}) });
+    return Object.assign((card, ...rest) => decide(held.has(card.number) ? handedAt(card) : card, ...rest), { answering });
   };
+}
+
+/**
+ * The event record's events, read once through `record` for the Review cards `cards`. A record
+ * that cannot be read rejects naming each card and the stream `record.stream`, so L2 neither
+ * dispatches their judges nor escalates them.
+ */
+function recordFor(cards, record) {
+  try {
+    return record();
+  } catch (failure) {
+    const named = cards.map(({ number }) => `#${number}`).join(', ');
+    throw new Error(`L2 could not read the event record ${record.stream ?? ''} for card ${named}, so it dispatches no judge for it and escalates nothing: ${failure.message}`, { cause: failure });
+  }
 }
 
 /** The sink a facts call records through where its caller hands none, which records nothing. */
@@ -202,6 +233,21 @@ function answerReading(card, config) {
   if (action.action === 'judge') return 'judge';
   const refused = action.action === 'refuse' && String(action.reason).includes(LINE_HELD(card.forge.line));
   return makerAction(action) || action.action === 'escalate' || refused ? 'other' : undefined;
+}
+
+/** The codes of L2's answers for a card whose acceptance a judge returned, said or not. */
+const RETURNS = ['coverage-insufficient', 'coverage-returned'];
+
+/**
+ * The code of L2's own next action for `card`, a card with its forge facts, under `config`,
+ * recording nothing, or nothing where it throws, as for a read that failed.
+ */
+function codeOf(card, config) {
+  try {
+    return nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, sink: UNRECORDED }).code;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The message of `outcome`, a read's failure as `Promise.allSettled` records it. */
