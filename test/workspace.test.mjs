@@ -1967,8 +1967,8 @@ test('a second removal pass changes nothing and records no removal event', async
   await remove();
 
   const added = here.events().slice(afterFirst.events.length);
-  // Registration, unlockedIfAdding's registration, two family listings, and prune are git calls.
-  assert.equal(added.length, 5);
+  // Registration, unlockedIfAdding's registration, two family listings, and prune with the listing it reads first are git calls.
+  assert.equal(added.length, 6);
   const expected = added.map(({ ms }) => {
     assert.ok(typeof ms === 'number' && ms >= 0 && ms <= performance.now() - began);
     return { ts: '1970-01-01T00:00:00.000Z', run: 'r-test', layer: 'L0', card: 42, event: 'call.end', system: 'git', operation: 'worktree', outcome: 'ok', ms };
@@ -1985,7 +1985,7 @@ test('a card with no directories can be removed without an event or a failure', 
 
   assert.equal(existsSync(here.root), false);
   const events = here.events();
-  assert.equal(events.length, 5);
+  assert.equal(events.length, 6);
   assert.deepEqual(events, events.map(({ ms }) => {
     assert.ok(typeof ms === 'number' && ms >= 0 && ms <= performance.now() - began);
     return { ts: '1970-01-01T00:00:00.000Z', run: 'r-test', layer: 'L0', card: 42, event: 'call.end', system: 'git', operation: 'worktree', outcome: 'ok', ms };

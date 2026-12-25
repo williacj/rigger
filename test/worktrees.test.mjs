@@ -35,6 +35,7 @@ import { spawn } from 'node:child_process';
 import * as L1 from '../src/execution/workspace.mjs';
 import { openSink } from '../src/observation/sink.mjs';
 import { ended, holdingCheckout } from './process-fixtures.mjs';
+import { hidingOtherAdds } from './process-fixtures.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, in a scratch directory torn down with
@@ -43,6 +44,7 @@ import { ended, holdingCheckout } from './process-fixtures.mjs';
  */
 function world(t) {
   const directory = scratch(t);
+  hidingOtherAdds(directory);
   const { source, origin, repository } = clonedFromOrigin(directory);
   const push = (message, branch = 'main') => {
     gitIn(source, 'commit', '-q', '--allow-empty', '-m', message);

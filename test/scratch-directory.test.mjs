@@ -3,15 +3,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 import rigger from '../rigger.config.mjs';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { makeScratch, removeCardDirectories, removeScratch } from '../src/execution/workspace.mjs';
 import { writeGroups, recordPath } from '../src/execution/groups.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
-import { bareCloneInto, cloneInto, gitIn, lockWorktreeAt, repositoryAt, worktreeAt, worktreeList } from './git-repository.mjs';
+import { bareCloneInto, cloneInto, committedAt, detachedWorktreeAt, gitIn, lockWorktreeAt, repositoryAt, worktreeAt, worktreeList } from './git-repository.mjs';
 import { loopAgent } from './loop-agent.mjs';
 import { manualClock } from './loop-clock.mjs';
 import { controlledLayout, keeping } from './provider-codex-fixtures.mjs';
@@ -102,7 +102,7 @@ test('given a worktree an earlier dispatch left where the file system will not r
   assert.deepEqual(readdirSync(await here.make(TWIN)), []);
 });
 
-// proves R-WORK-45
+// proves R-WORK-45, R-WORK-78
 test('a git checkout at scratch/<topic>/<role> refuses no dispatch of that role, and is unchanged', async (t) => {
   const here = world(t);
   mkdirSync(here.base, { recursive: true });
@@ -264,7 +264,6 @@ test('a checkout whose git directory lies outside the scratch directory, and is 
       mkdirSync(join(at, 'copy'));
       writeFileSync(join(at, 'copy', '.git'), readFileSync(join(here.directory, 'elsewhere', '.git')));
     },
-    'a .git naming no directory there is': (at) => { mkdirSync(join(at, 'tree')); writeFileSync(join(at, 'tree', '.git'), 'gitdir: /nowhere/at/all\n'); },
   };
   for (const [what, put] of Object.entries(kinds)) {
     const here = world(t);
@@ -281,25 +280,103 @@ test('a checkout whose git directory lies outside the scratch directory, and is 
   }
 });
 
-/** Each way L1 cannot show that the directory at a dispatch's path is the one it made for it. */
+/** Puts a checkout at `tree` whose `.git` holds `text`, or, given a link's target, is that link. */
+const pointing = (tree, { text, link }) => {
+  mkdirSync(tree, { recursive: true });
+  if (link === undefined) writeFileSync(join(tree, '.git'), text);
+  else symlinkSync(link, join(tree, '.git'));
+  writeFileSync(join(tree, 'work'), 'work\n');
+};
+
+/**
+ * Each way a checkout at `tree`, under the scratch directory `at`, names its git directory, and
+ * whether git finds all of it inside `at`, or nothing where git does not answer that it is the top of
+ * a repository. `mine` is a repository in `at` and `theirs` one outside.
+ */
+const POINTERS = {
+  'a relative gitdir leading inside': [true, ({ tree }) => pointing(tree, { text: 'gitdir: ../mine/.git\n' })],
+  'a relative gitdir leading outside': [false, ({ tree, theirs }) => pointing(tree, { text: `gitdir: ${relative(tree, theirs)}/.git\n` })],
+  // Git reads a relative gitdir from the checkout, not from the file its .git links to.
+  'a linked .git file whose gitdir leads outside from the checkout and inside from the file': [false, ({ at, tree, here }) => {
+    repositoryAt(join(here.base, 'other'), { a: 'a\n' });
+    repositoryAt(join(at, 'other'), { a: 'a\n' });
+    mkdirSync(join(at, 'a', 'b'), { recursive: true });
+    writeFileSync(join(at, 'a', 'b', 'pointer'), 'gitdir: ../../other/.git\n');
+    pointing(tree, { link: join('..', 'a', 'b', 'pointer') });
+  }],
+  'a linked .git file whose gitdir leads inside from the checkout and outside from the file': [true, ({ here, tree }) => {
+    repositoryAt(join(here.directory, 'mine'), { a: 'a\n' });
+    mkdirSync(join(here.directory, 'apart'));
+    writeFileSync(join(here.directory, 'apart', 'pointer'), 'gitdir: ../mine/.git\n');
+    pointing(tree, { link: join(here.directory, 'apart', 'pointer') });
+  }],
+  'a chain of links ending inside': [true, ({ at, tree }) => { symlinkSync(join('mine', '.git'), join(at, 'first')); symlinkSync('first', join(at, 'second')); pointing(tree, { link: join('..', 'second') }); }],
+  'a chain of links ending outside': [false, ({ at, tree, theirs }) => { symlinkSync(join(theirs, '.git'), join(at, 'first')); symlinkSync('first', join(at, 'second')); pointing(tree, { link: join('..', 'second') }); }],
+  'a gitdir naming a link to a git directory inside': [true, ({ at, tree }) => { symlinkSync(join('mine', '.git'), join(at, 'linked')); pointing(tree, { text: `gitdir: ${join(at, 'linked')}\n` }); }],
+  'a gitdir naming a link to a git directory outside': [false, ({ at, tree, theirs }) => { symlinkSync(join(theirs, '.git'), join(at, 'linked')); pointing(tree, { text: `gitdir: ${join(at, 'linked')}\n` }); }],
+  'a git directory inside whose commondir leads inside': [true, ({ at, tree }) => { repositoryAt(tree, { a: 'a\n' }); writeFileSync(join(tree, '.git', 'commondir'), `${join(at, 'mine', '.git')}\n`); }],
+  'a git directory inside whose commondir leads outside': [false, ({ tree, theirs }) => { repositoryAt(tree, { a: 'a\n' }); writeFileSync(join(tree, '.git', 'commondir'), `${join(theirs, '.git')}\n`); }],
+  'a gitdir outside, with GIT_DIR naming one inside': [false, ({ tree, theirs }) => pointing(tree, { text: `gitdir: ${join(theirs, '.git')}\n` }), ({ mine }) => ({ GIT_DIR: join(mine, '.git') })],
+  'a repository inside, with GIT_DIR and GIT_COMMON_DIR naming one outside': [true, ({ tree }) => repositoryAt(tree, { a: 'a\n' }), ({ theirs }) => ({ GIT_DIR: join(theirs, '.git'), GIT_COMMON_DIR: join(theirs, '.git') })],
+  'a .git naming no directory there is': [undefined, ({ tree }) => pointing(tree, { text: 'gitdir: /nowhere/at/all\n' })],
+  'an empty .git, of which git finds no repository': [undefined, ({ tree }) => mkdirSync(join(tree, '.git'), { recursive: true })],
+  'an empty .git in a repository inside, for which git answers of that repository': [undefined, ({ mine, at }) => { mkdirSync(join(mine, 'deep', '.git'), { recursive: true }); symlinkSync(join('mine', 'deep'), join(at, 'tree')); }],
+  'a .git file git cannot read': [undefined, ({ tree }) => pointing(tree, { text: 'no gitdir\n' })],
+};
+
+// The expected answer is git's own, asked in the checkout, so L1's reading is compared with git's.
+// proves R-WORK-78
+test('L1 deletes a checkout in the scratch directory only where git, asked in it, answers with a git directory and a common directory inside, however its .git names them', async (t) => {
+  for (const [what, [inside, put, environment = () => ({})]] of Object.entries(POINTERS)) {
+    const here = world(t);
+    const at = await here.make();
+    const arranged = { here, at, tree: join(at, 'tree'), mine: repositoryAt(join(at, 'mine'), { a: 'a\n' }), theirs: repositoryAt(join(here.directory, 'theirs'), { a: 'a\n' }) };
+    put(arranged);
+    let answered;
+    try {
+      const [own, common, prefix] = gitIn(arranged.tree, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-prefix').split('\n');
+      if (prefix === '') answered = [own, common].map((directory) => realpathSync.native(directory));
+    } catch { /* Git finds no repository there. */ }
+    assert.equal(answered?.every((directory) => directory.startsWith(`${at}/`)), inside, `${what}: git answers ${answered}`);
+    const [before, theirs] = [contents(at), contents(arranged.theirs)];
+    const set = environment(arranged);
+    Object.assign(process.env, set);
+    let answer;
+    try {
+      answer = await here.remove(at);
+    } finally {
+      for (const name of Object.keys(set)) delete process.env[name];
+    }
+    if (inside) {
+      assert.deepEqual(answer.left, [], what);
+      assert.equal(existsSync(at), false, what);
+    } else {
+      retainedAs(here, answer, at, inside === undefined ? 'failed' : 'elsewhere', what);
+      assert.deepEqual(contents(at), before, what);
+    }
+    assert.deepEqual(contents(arranged.theirs), theirs, what);
+  }
+});
+
+/** Each way the event record cannot show that the directory at a dispatch's path is the one L1 made for it, and whether what L1 remembers of its own makes still does. */
 const UNSHOWN = {
-  'a make event that was refused': async (t) => {
+  'a make event that was refused': [true, async (t) => {
     const here = world(t, { refuses: (event) => event === 'workspace.made' });
     const path = await here.make().catch((failure) => failure.scratch);
     return { here, path };
-  },
-  'a record that cannot be read': async (t) => {
+  }],
+  'a record that cannot be read': [true, async (t) => {
     const here = world(t);
     return { here, path: await here.make(), over: { record: () => { throw new Error('the record is damaged'); } } };
-  },
-  'a newer make at the path naming another dispatch': async (t) => {
+  }],
+  'a newer make at the path naming another dispatch': [false, async (t) => {
     const here = world(t);
     const path = await here.make();
     const { dev, ino } = lstatSync(path, { bigint: true });
     here.sink.emitter({ layer: 'L1', card: 12, dispatch: TWIN }).emit('workspace.made', { role: 'reviewer', path, device: String(dev), inode: String(ino) });
     return { here, path };
-  },
-  'another directory put at the path': async (t) => {
+  }],
+  'another directory put at the path': [false, async (t) => {
     const here = world(t);
     const path = await here.make();
     // Both exist at once, so their inodes differ.
@@ -307,18 +384,34 @@ const UNSHOWN = {
     renameSync(path, join(here.directory, 'ours'));
     renameSync(join(here.directory, 'theirs'), path);
     return { here, path };
-  },
+  }],
+  'another dispatch\'s make at the path, once the first directory was gone': [false, async (t) => {
+    const here = world(t);
+    const path = await here.make();
+    rmSync(path, { recursive: true });
+    assert.equal(await here.make(TWIN, 'architect'), path);
+    return { here, path };
+  }],
+  'another dispatch\'s make at the path, whose event was refused': [false, async (t) => {
+    let refusing = false;
+    const here = world(t, { refuses: (event) => refusing && event === 'workspace.made' });
+    const path = await here.make();
+    rmSync(path, { recursive: true });
+    refusing = true;
+    assert.equal(await here.make(TWIN, 'architect').catch((failure) => failure.scratch), path);
+    return { here, path };
+  }],
 };
 
 // proves R-WORK-78
-test('a git checkout in a directory L1 cannot show it made for the dispatch is retained unchanged and named, and a directory holding none is removed', async (t) => {
+test('a git checkout in a directory L1 cannot show it made for the dispatch is retained unchanged and named, and a directory holding none is removed only where the make of this process shows it is the dispatch\'s', async (t) => {
   const checkouts = {
     'a repository': (at) => repositoryAt(join(at, 'own'), { a: 'a\n' }),
     'a bare repository': (at, here) => bareCloneInto(here.repository, join(at, 'bare')),
     'a worktree of the repository': (at, here) => worktreeAt(here.repository, join(at, 'tree'), 'made-there'),
     'a worktree of the repository whose .git is gone': (at, here) => { worktreeAt(here.repository, join(at, 'tree'), 'made-there'); rmSync(join(at, 'tree', '.git')); },
   };
-  for (const [why, unshown] of Object.entries(UNSHOWN)) {
+  for (const [why, [own, unshown]] of Object.entries(UNSHOWN)) {
     for (const [what, put] of Object.entries(checkouts)) {
       const { here, path, over } = await unshown(t);
       put(path, here);
@@ -330,29 +423,39 @@ test('a git checkout in a directory L1 cannot show it made for the dispatch is r
     }
     const { here, path, over } = await unshown(t);
     writeFileSync(join(path, 'file'), 'file\n');
-    assert.deepEqual((await here.remove(path, over)).left, [], why);
-    assert.equal(existsSync(path), false, why);
+    const answer = await here.remove(path, over);
+    if (own) assert.deepEqual(answer.left, [], why);
+    else retainedAs(here, answer, path, 'failed', why);
+    assert.equal(existsSync(join(path, 'file')) ? readFileSync(join(path, 'file'), 'utf8') : undefined, own ? undefined : 'file\n', why);
   }
 });
 
 // proves R-WORK-78
-test('a link or a file put at the scratch path is removed as itself, and a link put at its parent keeps everything it leads to', async (t) => {
+test('a link or a file put at the scratch path is no directory L1 made, so it stays with everything it leads to, and so does a link put at its parent', async (t) => {
   const here = world(t);
   const target = repositoryAt(join(here.directory, 'theirs'), { a: 'a\n' });
   const before = contents(target);
   const path = await here.make();
   rmSync(path, { recursive: true });
   symlinkSync(target, path);
-  assert.deepEqual((await here.remove(path)).left, []);
-  assert.equal(lstatSync(path, { throwIfNoEntry: false }), undefined);
+  retainedAs(here, await here.remove(path), path, 'failed', 'a link');
+  assert.equal(readlinkSync(path), target);
   assert.deepEqual(contents(target), before);
+
+  const filed = world(t);
+  const file = await filed.make();
+  rmSync(file, { recursive: true });
+  writeFileSync(file, 'theirs\n');
+  retainedAs(filed, await filed.remove(file), file, 'failed', 'a file');
+  assert.equal(readFileSync(file, 'utf8'), 'theirs\n');
 
   const moved = world(t);
   const made = await moved.make();
+  writeFileSync(join(made, 'witness'), 'witness\n');
   renameSync(moved.base, join(moved.directory, 'moved'));
   symlinkSync(join(moved.directory, 'moved'), moved.base);
   retainedAs(moved, await moved.remove(made), made, 'failed', 'a linked scratch base');
-  assert.ok(existsSync(join(moved.directory, 'moved', '0a1b2c3d')));
+  assert.equal(readFileSync(join(moved.directory, 'moved', '0a1b2c3d', 'witness'), 'utf8'), 'witness\n');
 });
 
 // proves R-WORK-78
@@ -379,9 +482,10 @@ test('L1 retains a dispatch\'s scratch directory while its record of process gro
   }
   const damaged = world(t);
   const path = await damaged.make();
+  writeFileSync(join(path, 'witness'), 'witness\n');
   writeFileSync(recordPath(damaged.state), '{');
   retainedAs(damaged, await damaged.remove(path), path, 'sign', 'an unreadable record');
-  assert.ok(existsSync(path));
+  assert.equal(readFileSync(join(path, 'witness'), 'utf8'), 'witness\n');
 
   const other = world(t);
   const made = await other.make();
@@ -395,6 +499,7 @@ test('a process a failed write left out of the record keeps the directory of its
   const here = world(t);
   const path = await here.make();
   const twin = await here.make(TWIN);
+  writeFileSync(join(path, 'witness'), 'witness\n');
   mkdirSync(join(here.state, 'groups.json.partial'));
   assert.throws(() => writeGroups(here.state, [{ group: 4242, started: 1, dispatch: ID, card: 12 }], { host: here.host }));
   rmSync(join(here.state, 'groups.json.partial'), { recursive: true });
@@ -403,7 +508,7 @@ test('a process a failed write left out of the record keeps the directory of its
   assert.deepEqual((await here.remove(twin, { dispatch: TWIN })).left, []);
   const [left] = (await here.remove(path)).left;
   assert.equal(left?.row.startsWith(ROWS.sign), true, `retained as ${JSON.stringify(left)}`);
-  assert.ok(existsSync(path));
+  assert.equal(readFileSync(join(path, 'witness'), 'utf8'), 'witness\n');
   here.host.spawnSync = spawnSync;
   // A process table that answers, and lists another process alone, shows the one left out gone.
   here.table.push({ pid: 5151, group: 5151, ppid: 1, state: 'S', name: 'other', command: 'other', started: 'Thu Oct 29 12:00:00 2026' });
@@ -440,14 +545,17 @@ test('a check the file system or git gives no answer to retains the directory wh
   const shut = world(t);
   const path = await shut.make();
   mkdirSync(join(path, 'shut'));
+  for (const at of [path, join(path, 'shut')]) writeFileSync(join(at, 'witness'), 'witness\n');
   chmodSync(join(path, 'shut'), 0);
   retainedAs(shut, await shut.remove(path), path, 'failed', 'an unreadable directory');
-  assert.ok(existsSync(join(path, 'shut')));
+  chmodSync(join(path, 'shut'), 0o700);
+  for (const at of [path, join(path, 'shut')]) assert.equal(readFileSync(join(at, 'witness'), 'utf8'), 'witness\n');
 
   const broken = world(t);
   const made = await broken.make();
+  writeFileSync(join(made, 'witness'), 'witness\n');
   retainedAs(broken, await broken.remove(made, { repository: join(broken.directory, 'no-repository') }), made, 'failed', 'a git that answers nothing');
-  assert.ok(existsSync(made));
+  assert.equal(readFileSync(join(made, 'witness'), 'utf8'), 'witness\n');
 });
 
 // proves R-WORK-78
@@ -465,6 +573,30 @@ test('an event of the removal the sink refuses, L0\'s or L1\'s, is answered as u
     assert.equal(existsSync(path), false, refused);
     assert.ok(!worktreeList(here.repository).includes(path), refused);
   }
+});
+
+// proves R-WORK-45
+test('L0 forgets no registration while git lists a worktree it cannot read, so that worktree keeps its detached commit, and forgets one whose directory is gone once it can', async (t) => {
+  const here = world(t);
+  const adapter = workspaces({ host: here.host, repository: here.repository, emitter: here.sink.emitter({ layer: 'L0' }) });
+  const head = gitIn(here.repository, 'rev-parse', 'HEAD').trim();
+  const gone = detachedWorktreeAt(here.repository, join(here.directory, 'gone'), head);
+  rmSync(gone, { recursive: true });
+  const shut = join(here.directory, 'shut');
+  const tree = detachedWorktreeAt(here.repository, join(shut, 'tree'), head);
+  const commit = committedAt(tree);
+  const registered = worktreeList(here.repository);
+  chmodSync(shut, 0);
+  await adapter.prune();
+  await adapter.makeDetached(join(here.directory, 'next'), head);
+  const beside = worktreeList(here.repository);
+  chmodSync(shut, 0o700);
+  assert.ok(beside.includes(`worktree ${tree}\n`) && beside.includes(`worktree ${gone}\n`), beside);
+  assert.ok(registered.includes(`HEAD ${commit}`) && beside.includes(`HEAD ${commit}`), beside);
+  assert.equal(gitIn(tree, 'rev-parse', 'HEAD').trim(), commit);
+  await adapter.prune();
+  assert.equal(worktreeList(here.repository).includes(gone), false);
+  assert.ok(worktreeList(here.repository).includes(tree));
 });
 
 // proves R-WORK-78

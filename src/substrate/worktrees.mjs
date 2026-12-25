@@ -249,13 +249,31 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
   };
 
   /**
+   * Has git forget each registration whose directory is gone. Git's prune also forgets an unlocked
+   * worktree it cannot read, whose detached commits nothing then reaches (measured with git
+   * 2.54.0), so L0 skips the prune while git lists one. Until that one is gone, a registration
+   * whose directory was deleted by hand stays, and git refuses an add at its path or on its branch.
+   */
+  const pruned = async () => {
+    for (const { at, locked } of await listed()) {
+      if (locked !== undefined) continue;
+      try {
+        lstatSync(at);
+      } catch (error) {
+        if (!['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return;
+      }
+    }
+    await answer(['worktree', 'prune']);
+  };
+
+  /**
    * Adds a worktree on `branch` at `commit`, resetting a local branch left by an attempt. A
    * registration whose directory was deleted must be pruned first. `-B` resets the branch where
    * it exists, and `--no-track` leaves the repository's shared config untouched. An add that
    * fails may already have moved the branch, and is not retried (#426, M3-S1).
    */
   const addAt = async (path, branch, commit) => {
-    await answer(['worktree', 'prune']);
+    await pruned();
     await answer(['worktree', 'add', '--quiet', '--no-track', '-B', branch, path, commit]);
   };
 
@@ -286,6 +304,18 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
         return [...directories, logs];
       }
       return [...directories, realpathSync.native(logs)];
+    },
+
+    /**
+     * What git answers, asked in the directory `path`: its git directory as `own`, the common
+     * directory as `common`, and `path`'s place below the top of the repository as `prefix`, empty
+     * where `path` is the top. Rejects where git finds no repository, or a path holds a newline.
+     */
+    async gitPlaces(path) {
+      const lines = (await answer(['-C', path, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-prefix'])).split('\n');
+      if (lines.length !== 4) throw new Error(`git's answer in ${path} is not three lines: ${JSON.stringify(lines)}`);
+      const [own, common, prefix] = lines;
+      return { own, common, prefix };
     },
 
     /** Reads the checked-out `branch`'s commit at the tip of its own linked workspace `path`. */
@@ -349,7 +379,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * missing but locked worktree`.
      */
     async makeDetached(path, commit) {
-      await answer(['worktree', 'prune']);
+      await pruned();
       await answer(['worktree', 'add', '--quiet', '--detach', path, commit]);
     },
 
@@ -482,9 +512,9 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       return (await listed()).map(({ at }) => at);
     },
 
-    /** Forgets registrations whose directories are gone, leaving person-locked registrations intact. */
+    /** Forgets registrations whose directories are gone, as `pruned` says, leaving person-locked registrations intact. */
     async prune() {
-      await answer(['worktree', 'prune']);
+      await pruned();
     },
 
     /**

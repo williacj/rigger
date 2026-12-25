@@ -1759,10 +1759,14 @@ test('once keeps a Review peer verdict beside a real scratch refusal and escalat
   settings.kinds = { change: { ...KINDS.change, judges: ['reviewer', 'architect'] } };
   const agent = plannedAgent({ 984: { architect: { findings: true } } });
   let checkout;
+  let refused;
   // The reviewer alone is refused: a checkout stands above its scratch base from its start until its refusal is recorded.
   const refuse = ({ event, role }) => {
     if (event === 'dispatch' && role === 'reviewer') { mkdirSync(dirname(checkout), { recursive: true }); writeFileSync(checkout, 'a checkout\n'); }
-    if (event === 'workspace.failed' && role === 'reviewer') rmSync(checkout);
+    if (event === 'workspace.failed' && role === 'reviewer') {
+      refused = readFileSync(checkout, 'utf8');
+      rmSync(checkout);
+    }
   };
   const { consumer, fake, ran } = onceWithAgent(agent, { items: [card(984, 'Review')] }, { settings, refuse, prepare: ({ consumer, fake }) => {
     gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-984');
@@ -1771,6 +1775,7 @@ test('once keeps a Review peer verdict beside a real scratch refusal and escalat
     checkout = join(dirname(consumer), 'widgets-worktrees', 'scratch', 'rigger-984', '.git');
   } });
   const result = await ran;
+  assert.equal(refused, 'a checkout\n', 'the refused checkout changed before the fixture took it away');
   const state = JSON.parse(readFileSync(fake.statePath, 'utf8'));
   const issue = state.repository.issues[0];
   assert.equal(issue.comments.length, 1, result.out + result.err);
@@ -1787,6 +1792,7 @@ test('once keeps a Review peer verdict beside a real scratch refusal and escalat
 
 import { basename } from 'node:path';
 import { rmSync } from 'node:fs';
+import { repositoryAt } from './git-repository.mjs';
 
 /** Card 984 in Review under judges `reviewer` and `architect`, each run through the verb doing `sessions[role]` in its dispatch's scratch directory first. */
 function reviewedLeaving(sessions, { refuse } = {}) {
@@ -1810,9 +1816,9 @@ function reviewedLeaving(sessions, { refuse } = {}) {
 
 // proves R-WORK-78
 test('once prints what a dispatch left under its scratch directory with its card, role and why Rigger keeps it, and a removal the record refused, each on a line', async () => {
-  const outside = temporaryDirectory('rigger-once-outside-');
+  const outside = repositoryAt(join(temporaryDirectory('rigger-once-outside-'), 'repository'), { a: 'a\n' });
   const { consumer, made, ran } = reviewedLeaving({
-    reviewer: (path) => { mkdirSync(join(path, 'tree')); writeFileSync(join(path, 'tree', '.git'), `gitdir: ${outside}\n`); },
+    reviewer: (path) => { mkdirSync(join(path, 'tree')); writeFileSync(join(path, 'tree', '.git'), `gitdir: ${outside}/.git\n`); },
   }, { refuse: refusingAppend((event) => event.event === 'workspace.removed' && event.role === 'architect', 'a removal') });
   const result = await ran;
   const said = `${result.out}${result.err}`.split('\n');
@@ -1820,7 +1826,7 @@ test('once prints what a dispatch left under its scratch directory with its card
   const lines = said.filter((line) => line.includes(`left ${at('reviewer')} `));
   assert.equal(lines.length, 1, said.join('\n'));
   assert.ok(lines[0].startsWith(`rigger once: card #984's role \`reviewer\` left ${at('reviewer')} in its scratch directory, and Rigger keeps it as a worktree of another repository, or any other git checkout whose git directory lies outside`), lines[0]);
-  assert.ok(existsSync(join(at('reviewer'), 'tree', '.git')));
+  assert.equal(readFileSync(join(at('reviewer'), 'tree', '.git'), 'utf8'), `gitdir: ${outside}/.git\n`);
   const left = eventsOf({ consumer }).filter((event) => event.event === 'workspace.left');
   assert.deepEqual(left.map(({ layer, card: number, role, path }) => ({ layer, number, role, path })), [{ layer: 'L1', number: 984, role: 'reviewer', path: at('reviewer') }]);
   assert.match(left[0].row, /^a worktree of another repository/);

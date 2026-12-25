@@ -220,6 +220,14 @@ export function worktreeAt(repository, path, branch, ...flags) {
   return path;
 }
 
+/** Commits `sentinel`, a file holding `kept`, in the checkout at `path`, on whatever its `HEAD` is, and answers the commit. */
+export function committedAt(path) {
+  writeFileSync(join(path, 'sentinel'), 'kept\n');
+  gitIn(path, 'add', 'sentinel');
+  gitIn(path, '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=fixture', 'commit', '-q', '-m', 'kept');
+  return gitIn(path, 'rev-parse', 'HEAD').trim();
+}
+
 /** Removes a fixture worktree, permitting dirty bytes to be discarded only with explicit force. */
 export function removeWorktreeAt(repository, path, force = false) {
   gitIn(repository, 'worktree', 'remove', ...(force ? ['--force'] : []), path);

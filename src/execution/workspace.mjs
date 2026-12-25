@@ -119,7 +119,7 @@ export async function makeWorkspace({ host, root, topic, card, head, repository,
     if (!isAbsolute(root)) throw Object.assign(new Error(`the root ${root} is not an absolute path, and L1 is handed the root the verb resolved`), { code: ROOT_NOT_ABSOLUTE });
     const { accepted, why } = await adapter.acceptsBranch(branch);
     if (!accepted) throw Object.assign(new Error(`card #${card}'s topic \`${topic}\` derives ${branch}, which git refuses as a branch name: ${why}`), { code: BRANCH_REFUSED });
-    return cleared({ adapter, card, branch, path, repository }, async () => {
+    return cleared({ adapter, card, branch, path, repository, scratch: join(root, 'scratch') }, async () => {
       if (head !== undefined) await adapter.fetchLineAt(branch, head);
       const elsewhere = (await adapter.listing()).find((each) => each.branch === branch && !prunable(each) && nearestReal(each.at, () => {}) !== nearestReal(path));
       if (elsewhere !== undefined) throw Object.assign(new Error(`${branch} is checked out at ${elsewhere.at}, not ${path}, and L1 replaces no other worktree`), { code: BRANCH_ELSEWHERE });
@@ -183,7 +183,7 @@ async function makeDetachedDirectory({ host, root, topic, card, role, head, repo
     if (failure.code === NOT_STARTED) failure.missing = path;
     return failure;
   });
-  const found = await step(() => judgeChecked({ adapter, path, repository, only: family === 'escalations' ? undefined : JUDGE_TREES, record }));
+  const found = await step(() => judgeChecked({ adapter, path, repository, only: family === 'escalations' ? undefined : JUDGE_TREES, record, scratch: join(root, 'scratch') }));
   const main = await step(async () => {
     const { commit } = await adapter.fetchMainLine();
     if (trees.head !== undefined) {
@@ -224,6 +224,12 @@ async function makeDetachedDirectory({ host, root, topic, card, role, head, repo
   return { path, ...trees, scratch: scratchBase(root, topic, card), repository };
 }
 
+/**
+ * The newest make of a scratch directory in this process at each real path: its dispatch, and the
+ * directory's device and inode. It holds what a refused event does not, until the removal.
+ */
+const newestMakes = new Map();
+
 /** How many hex digits of a dispatch's id name its scratch directory where nothing is at that path. */
 const DIGITS = 8;
 
@@ -256,9 +262,10 @@ export async function makeScratch({ host, base, role, card, dispatch, repository
   await step(async () => {
     noCheckoutAbove(base, path);
     scratchAbove(base);
-    await unregistered({ path, at: base, there: false, repository, adapter: workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }), stopping }) });
+    await unregistered({ path, at: base, there: false, scratch: dirname(base), repository, adapter: workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }), stopping }) });
   });
-  const { real, device, inode } = await step(async () => {
+  // No await here: no other make in this process sees a directory nothing yet names.
+  const refusal = await step(async () => {
     mkdirSync(base, { recursive: true });
     for (let length = DIGITS; made.scratch === undefined; length += 1) {
       path = join(base, digits.slice(0, length));
@@ -269,13 +276,15 @@ export async function makeScratch({ host, base, role, card, dispatch, repository
         if (error.code !== 'EEXIST' || length >= digits.length) throw error;
       }
     }
-    return folderIdentity(path);
+    const { real, device, inode } = folderIdentity(path);
+    newestMakes.set(real, { dispatch, device, inode });
+    try {
+      recorded(events, card, 'workspace.made', { role, path: real, device, inode });
+    } catch (refused) {
+      return refused;
+    }
   });
-  try {
-    recorded(events, card, 'workspace.made', { role, path: real, device, inode });
-  } catch (refusal) {
-    throw Object.assign(refusal, made);
-  }
+  if (refusal !== undefined) throw Object.assign(refusal, made);
   return path;
 }
 
@@ -300,7 +309,8 @@ const retains = (row, reason) => Object.assign(new Error(reason), { row });
  *
  * It retains the whole directory, changing nothing, where the dispatch is not shown ended, where the
  * card is escalated, where it holds a git checkout L1 does not take as the dispatch's
- * (`checkoutsTaken`), and where a check gives no answer. Otherwise it removes everything there,
+ * (`checkoutsTaken`), where what is there is not shown to be the directory the dispatch's own make
+ * made (`ownMake`), and where a check gives no answer. Otherwise it removes everything there,
  * following no symbolic link, then has git forget each worktree of the repository it removed, whose
  * branch stays. A path that will not go is retained, and the removal goes on past it.
  *
@@ -339,17 +349,18 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
     // A registration whose directory is gone is git's to forget, except under a person's lock.
     const registered = (await adapter.listing()).filter(({ at, locked }) => underOrAt(nearestReal(at, () => {}), real)
       && (locked === undefined || locked === ADDING || present(at)));
+    if (lstatOrAbsent(path)?.isDirectory()) await checkoutsTaken({ path, real, base, dispatch, registered, adapter, record });
+    // No await from here to the end of the deletion, so no make in this process comes between.
     const there = lstatOrAbsent(path);
-    if (there?.isDirectory()) {
-      const identity = folderIdentity(path);
-      await checkoutsTaken({ path, real, base, dispatch, registered, adapter, record });
-      if (!sameFolder(folderIdentity(path), identity)) throw new Error(`${path} was replaced while L1 read it`);
+    if (there !== undefined) {
+      ownMake({ path, real, dispatch, record });
       // What stays unwritable is named by the removal, path by path.
       try { writable(path); } catch { /* The removal below reads each path again. */ }
     }
     const remaining = [];
     removeAdded(path, '', new Set(), true, remaining);
     for (const each of remaining) retained(each.path, each.reason);
+    if (!present(path) && newestMakes.get(real)?.dispatch === dispatch) newestMakes.delete(real);
     for (const { at, locked } of registered) {
       if (present(at)) continue;
       try {
@@ -375,15 +386,15 @@ export const scratchRemovalHandle = (held) => (ended) => removeScratch({ ...held
  * directory. `registered` is what git lists under it.
  *
  * L1 takes none unless the newest event of a make at that real path names the dispatch, with the
- * device and inode there now. An event it cannot read shows nothing, so a bare repository counts as
- * a checkout there too. Of a directory so shown, it takes a checkout whose git directory lies inside
- * it, and one that is a worktree of the repository, as git both lists it and answers in it. A `.git`
- * that leads nowhere L1 can read is not shown to lie inside.
+ * device and inode there now. An event it cannot read shows nothing. Of a directory so shown, it
+ * takes a worktree of the repository, as git both lists it and answers in it, and a checkout whose
+ * git directory and common directory both lie inside, as git answers, asked there. It never works
+ * out for itself where a `.git` leads (`D16` rule 1).
  */
 async function checkoutsTaken({ path, real, base, dispatch, registered, adapter, record }) {
   const checkouts = checkoutsIn(path);
   if (madeAt(path, record)?.dispatch !== dispatch) {
-    const found = checkouts[0]?.tree ?? registered.find(({ at }) => present(at))?.at;
+    const found = checkouts[0] ?? registered.find(({ at }) => present(at))?.at;
     if (found !== undefined) throw retains('untaken', `${path} is not shown to be the directory L1 made for dispatch ${dispatch}, and ${found} is a git checkout there`);
     try {
       noCheckoutAbove(base, path);
@@ -392,13 +403,33 @@ async function checkoutsTaken({ path, real, base, dispatch, registered, adapter,
     }
     return;
   }
-  for (const { tree, git } of checkouts) {
-    if (git !== undefined && underOrAt(git, real)) continue;
+  for (const tree of checkouts) {
     const at = realpathSync.native(tree);
     if (registered.some((each) => nearestReal(each.at, () => {}) === at) && await adapter.isWorktree(tree)) continue;
-    throw retains('elsewhere', `${tree} is a git checkout whose git directory ${git === undefined ? 'L1 cannot find' : `is ${git}`}, and no worktree of the repository Rigger works`);
+    const { own, common, prefix } = await adapter.gitPlaces(tree);
+    if (prefix !== '') throw new Error(`${tree} holds a .git, and git answers there for the repository at ${own}`);
+    const outside = [own, common].find((directory) => !underOrAt(realpathSync.native(directory), real));
+    if (outside !== undefined) throw retains('elsewhere', `${tree} is a git checkout whose git directory is ${outside}, and no worktree of the repository Rigger works`);
   }
 }
+
+/**
+ * Fails unless what is at the scratch path `path`, whose real path is `real`, is the directory
+ * `dispatch`'s own make in this process made: the newest make there names it, with the device and
+ * inode there now, and no newer event of a make there names another dispatch.
+ */
+function ownMake({ path, real, dispatch, record }) {
+  const made = newestMakes.get(real);
+  const held = lstatSync(path, { bigint: true });
+  let named = dispatch;
+  try { named = newestEvent(real, record)?.dispatch ?? dispatch; } catch { /* The make in this process still names it. */ }
+  if (made?.dispatch !== dispatch || named !== dispatch || !held.isDirectory() || made.device !== String(held.dev) || made.inode !== String(held.ino)) {
+    throw retains('failed', `${path} is not shown to be the directory L1 made for dispatch ${dispatch}`);
+  }
+}
+
+/** The newest event of a make of a scratch directory at the real path `real` in the event record `record` reads. */
+const newestEvent = (real, record) => record().findLast((each) => each.layer === 'L1' && each.event === 'workspace.made' && each.path === real && each.device !== undefined);
 
 /**
  * The event of the make of the scratch directory at `path`: the newest at its real path in the event
@@ -408,7 +439,7 @@ async function checkoutsTaken({ path, real, base, dispatch, registered, adapter,
 function madeAt(path, record) {
   try {
     const identity = folderIdentity(path);
-    const made = record().findLast((each) => each.layer === 'L1' && each.event === 'workspace.made' && each.path === identity.real && each.device !== undefined);
+    const made = newestEvent(identity.real, record);
     return made !== undefined && sameFolder(identity, { ...made, real: made.path }) ? made : undefined;
   } catch {
     return undefined;
@@ -416,39 +447,20 @@ function madeAt(path, record) {
 }
 
 /**
- * Every git checkout under the directory `path`, at any depth, following no symbolic link: each as
- * its `tree`, the directory holding a `.git`, and `git`, the real path of its git directory, where
- * L1 can find it. A bare repository is its own tree. A directory that cannot be read throws, as in
+ * Every directory under the directory `path`, itself among them, that may be a git checkout, at any
+ * depth, following no symbolic link: each where the file system finds a `.git`, and each shaped as a
+ * git directory, as a bare repository is. A directory that cannot be read throws, as in
  * `checkoutIn`, and so does one on another device than `device`, by default that of the directory
  * `path` lies in: a volume is mounted there, and a removal would take the volume's files.
  */
 function checkoutsIn(path, device = lstatSync(dirname(path)).dev) {
   if (lstatSync(path).dev !== device) throw new Error(`${path} is on another file system, mounted there`);
   const entries = readOr(`${path} cannot be read, so L1 cannot tell which git checkouts it holds`, () => readdirSync(path, { withFileTypes: true }));
-  const bare = ['HEAD', 'objects', 'refs'].every((name) => entries.some((entry) => entry.name === name));
+  const holds = (...names) => names.every((name) => entries.some((entry) => entry.name === name));
   return [
-    ...(bare ? [{ tree: path, git: realpathSync.native(path) }] : []),
-    ...entries.flatMap((entry) => {
-      const at = join(path, entry.name);
-      // A volume that folds case has git open any spelling of it.
-      const own = entry.name.toLowerCase() === '.git' ? [{ tree: path, git: gitDirectoryAt(at) }] : [];
-      return entry.isDirectory() ? [...own, ...checkoutsIn(at, device)] : own;
-    }),
+    ...(present(join(path, '.git')) || holds('HEAD', 'objects', 'refs') || holds('HEAD', 'commondir') ? [path] : []),
+    ...entries.flatMap((entry) => (entry.isDirectory() ? checkoutsIn(join(path, entry.name), device) : [])),
   ];
-}
-
-/** The real path of the git directory the `.git` at `at` is or names, or nothing where it leads nowhere or is neither. */
-function gitDirectoryAt(at) {
-  try {
-    const real = realpathSync.native(at);
-    const held = statSync(real);
-    if (held.isDirectory()) return real;
-    const named = held.isFile() ? /^gitdir: (.+)/.exec(readFileSync(real, 'utf8'))?.[1] : undefined;
-    return named === undefined ? undefined : realpathSync.native(isAbsolute(named) ? named : `${dirname(real)}/${named}`);
-  } catch (error) {
-    if (LEADS_NOWHERE.includes(error.code)) return undefined;
-    throw error;
-  }
 }
 
 /** The complete scratch replace rule, by which L1 removes a merged card's scratch directories. */
@@ -541,16 +553,15 @@ function scratchAbove(base) {
  * L1 makes and removes nothing in a worktree, and removes none. Registration is git's fact (`D16`
  * rule 1), so a worktree whose `.git` was moved aside is still found. A registration whose
  * directory is gone lies nowhere; one L1 cannot resolve for any other reason fails, since L1 cannot
- * tell where it lies. `at`, where given, is asked about in place of `path`: the scratch base, before
- * a dispatch's directory is made under it, which holds what earlier dispatches left. One of those L1
- * cannot resolve stands under the base, so the base does not lie in it, and it refuses nothing
- * (`R-WORK-45`).
+ * tell where it lies, except one `hiddenLeftover` names under `scratch`, where that is given. `at`,
+ * where given, is asked about in place of `path`: the scratch base, before a dispatch's directory is
+ * made under it.
  *
  * Where it can be wrong (`D16` rule 3): this git lists only this repository's worktrees, and
  * `checkoutIn`, the second check, finds another repository's only by its `.git`. So a worktree of
  * another repository whose `.git` was moved aside is found by neither, and is removed.
  */
-async function unregistered({ path, at = path, there, repository, adapter }) {
+async function unregistered({ path, at = path, there, scratch, repository, adapter }) {
   const real = nearestReal(at);
   for (const listed of await adapter.registered()) {
     let tree;
@@ -558,7 +569,7 @@ async function unregistered({ path, at = path, there, repository, adapter }) {
       tree = realpathSync.native(listed);
     } catch (error) {
       if (LEADS_NOWHERE.includes(error.code)) continue;
-      if (at !== path && underOrAt(nearestReal(listed, () => {}), real)) continue;
+      if (hiddenLeftover(listed, scratch)) continue;
       throw new Error(`${path} may lie in or hold the worktree git lists at ${listed}, which L1 could not resolve, so L1 leaves it as it is: ${error.message}`, { cause: error });
     }
     if (underOrAt(real, tree)) throw replacementRefused(`${path} lies in ${listed}, a worktree git registers for the repository at ${repository}, so L1 makes and removes nothing there`, 'R-WORK-29');
@@ -572,6 +583,18 @@ async function unregistered({ path, at = path, there, repository, adapter }) {
  * #1727).
  */
 const LEADS_NOWHERE = ['ENOENT', 'ELOOP', 'ENOTDIR'];
+
+/**
+ * Whether the worktree git lists at `listed` is one an earlier dispatch left under `scratch`, the
+ * worktree root's directory of every card's scratch directories, where L1 cannot resolve it. It
+ * refuses no make (`R-WORK-45`). Never where `scratch` is not given, as for a merged card's removal.
+ */
+function hiddenLeftover(listed, scratch) {
+  if (scratch === undefined) return false;
+  let unread;
+  const at = nearestReal(listed, (error) => { unread ??= error; });
+  return unread !== undefined && !LEADS_NOWHERE.includes(unread.code) && underOrAt(at, nearestReal(scratch));
+}
 
 /**
  * The real path of `path`, or, where nothing is there, its nearest existing parent's joined to
@@ -1119,13 +1142,13 @@ function checkoutIn(path) {
  * that leads nowhere, as `LEADS_NOWHERE` says, is another worktree where it stands inside the
  * directory, and otherwise lies nowhere. Any other, where nothing else answers, has its failed read
  * thrown, and where a person locked it, `blocksDone` is set on any refusal, since L1 cannot tell
- * where it lies.
+ * where it lies. One `hiddenLeftover` names under `scratch` is passed over.
  *
  * Every path is compared by the file system's own real path, `realpath(3)`, on both sides, since
  * git keeps the spelling a worktree was added through and a volume that folds case answers to
  * either.
  */
-export async function judgeChecked({ adapter, path, repository, only, record: readRecord }) {
+export async function judgeChecked({ adapter, path, repository, only, record: readRecord, scratch }) {
   const personLocked = (record) => record.locked !== undefined && record.locked !== ADDING;
   const unplaced = (record) => record.unread !== undefined && !LEADS_NOWHERE.includes(record.unread.code);
   let listed = [];
@@ -1136,7 +1159,7 @@ export async function judgeChecked({ adapter, path, repository, only, record: re
   const names = there === undefined ? [] : readOr(`${path} cannot be read`, () => readdirSync(own)).sort();
   const inside = (at) => at !== own && underOrAt(at, own);
   const handed = realpathSync.native(await adapter.topLevel());
-  listed = (await adapter.listing()).map((record) => {
+  listed = (await adapter.listing()).filter(({ at }) => !hiddenLeftover(at, scratch)).map((record) => {
     let unread;
     return { ...record, real: nearestReal(record.at, (error) => { unread ??= error; }), unread };
   });
@@ -1241,9 +1264,9 @@ async function judgeCleared(adapter, { real, present: there, trees, unlocking })
  *
  * Every path is compared by the file system's own real path, `realpath(3)`, as L0's checks compare
  * them, since the root reaches L1 in whatever case its caller spelled it and git prints paths in
- * the case the disk holds.
+ * the case the disk holds. A worktree `hiddenLeftover` names under `scratch` lies outside the workspace.
  */
-async function cleared({ adapter, card, branch, path, repository }, beforeRemove = async () => {}) {
+async function cleared({ adapter, card, branch, path, repository, scratch }, beforeRemove = async () => {}) {
   if (!present(path)) {
     await beforeRemove();
     await unlockedIfAdding(adapter, path, branch);
@@ -1261,7 +1284,7 @@ async function cleared({ adapter, card, branch, path, repository }, beforeRemove
     const holding = held?.detached ? 'a detached HEAD' : `the branch ${held?.branch}`;
     throw replacementRefused(`${path} is a worktree of the repository holding ${holding}, not card #${card}'s branch ${branch}, so L1 leaves it as it is`, 'R-WORK-15');
   }
-  const nested = (await adapter.registered()).find((listed) => within(path, real, listed));
+  const nested = (await adapter.registered()).find((listed) => !hiddenLeftover(listed, scratch) && within(path, real, listed));
   if (nested !== undefined) {
     throw replacementRefused(`${path} holds another worktree of the repository, at ${nested}, so L1 leaves it as it is`, 'R-WORK-17');
   }

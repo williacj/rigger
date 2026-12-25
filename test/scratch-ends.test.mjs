@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
-import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
@@ -58,7 +58,7 @@ async function activityEnds(t, way, { judge, atEnd = async () => false, refuses 
     pid = agent.table.at(-1).pid;
     began.push([scratch, readdirSync(scratch).sort()]);
     writeFileSync(join(scratch, 'verdict.md'), 'sound\n');
-    mkdirSync(join(scratch, 'own', '.git'), { recursive: true });
+    repositoryAt(join(scratch, 'own'), { work: 'work\n' });
     if (way.survivor) agent.table.push({ ...agent.table.at(-1), pid: SURVIVOR, ppid: 1 });
     running.resolve();
     return way.exit ?? new Promise(() => {});
@@ -91,7 +91,9 @@ async function activityEnds(t, way, { judge, atEnd = async () => false, refuses 
     dispatching: {
       host, contact: async () => true, after: (delay, done) => { const timer = clock.schedule(AsyncResource.bind(done), delay); return () => clock.cancel(timer); },
       workspace: async () => ({ ...made, path: place.workspace, branch: 'rigger-12' }), judgeDirectory: async () => ({ ...made, path: root, main: place.main, head: place.head }),
-      role: (options) => roleDispatch({ ...options, host, adapters }),
+      // Without `judge`, L1 leaves the judge's own directory unswept. That sweep runs git on the real
+      // host, whose groups this tier lets nothing signal; `test/judge-leftovers.test.mjs` has it.
+      role: async (options) => ({ ...await roleDispatch({ ...options, host, adapters }), judge: undefined }),
       l2: { carriesEscalation: async (card, dispatch) => atEnd({ card, dispatch, state, table: agent.table, path: () => join(made.scratch, readdirSync(made.scratch)[0]) }) },
       // Git runs in the removal under a clock of its own, which stands still.
       removeScratch: (ended) => removeScratch({ host: { ...host, clock: manualClock() }, state, repository: made.repository, sink: here.sink, record: here.events, ...ended }),
@@ -151,7 +153,7 @@ const WAYS = {
   'a sign naming another dispatch keeps its command from starting': [{ sign: true }, { reason: 'ApplicationFailure' }],
 };
 
-const checkout = (path) => mkdirSync(join(path, 'found', '.git'), { recursive: true });
+const checkout = (path) => repositoryAt(join(path, 'found'), { theirs: 'theirs\n' });
 
 /** Every reason to keep the directory, as it stands once the dispatch has settled, and how its row opens. */
 const REASONS = {
@@ -167,13 +169,16 @@ const REASONS = {
     checkout(at);
     return false;
   }, 'a git checkout'],
-  'it holds a checkout whose git directory is elsewhere': [async ({ path }) => { mkdirSync(join(path(), 'tree')); writeFileSync(join(path(), 'tree', '.git'), 'gitdir: /\n'); return false; }, 'a worktree of another repository'],
+  'it holds a checkout whose git directory is elsewhere': [async ({ path }) => {
+    mkdirSync(join(path(), 'tree'));
+    writeFileSync(join(path(), 'tree', '.git'), `gitdir: ${repositoryAt(join(path(), '..', '..', '..', 'elsewhere'), { a: 'a\n' })}/.git\n`);
+    return false;
+  }, 'a worktree of another repository'],
   'it cannot be removed': [async ({ path }) => { chmodSync(join(path(), '..'), 0o500); return false; }, 'a removal that fails'],
 };
 
 // proves R-WORK-78
 test('L3\'s activity has a role\'s scratch directory removed whichever way its dispatch ends, for a maker and for a judge, and settles as it would', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's git after a judge arms the host's clock, which stays logical here.
   for (const judge of [undefined, 'reviewer']) {
     for (const [what, [way, outcome]] of Object.entries(WAYS)) {
       const ended = await activityEnds(t, way, { judge });
@@ -188,9 +193,17 @@ test('L3\'s activity keeps the scratch directory for each reason to, whichever w
   for (const [what, [way, outcome]] of Object.entries(WAYS)) {
     for (const [why, [atEnd, row]] of Object.entries(REASONS)) {
       const said = `${what}, and ${why}`;
-      const ended = await activityEnds(t, way, { atEnd });
+      // Written once the row's reason stands, so it is in whichever directory is at the path then.
+      const ended = await activityEnds(t, way, { atEnd: async (held) => {
+        const kept = await atEnd(held);
+        writeFileSync(join(held.path(), 'witness'), 'witness\n');
+        return kept;
+      } });
       if (existsSync(ended.base)) chmodSync(ended.base, 0o700);
       assert.equal(ended.remaining.length, 1, said);
+      // Every other reason stops the removal before it deletes anything. A base that takes no removal is met as the directory itself goes, last.
+      const witness = join(ended.base, ended.remaining[0], 'witness');
+      assert.equal(existsSync(witness) ? readFileSync(witness, 'utf8') : undefined, why === 'it cannot be removed' ? undefined : 'witness\n', said);
       assert.equal(ended.left.length, 1, `${said}: ${JSON.stringify(ended.left)}`);
       const [left] = ended.left;
       // Where the make's event was refused, a checkout is untaken wherever its git directory lies.
@@ -226,7 +239,6 @@ test('a process the session leaves running in its group is ended before the scra
 
 // proves R-WORK-45
 test('given a judge\'s session that made a git repository in its scratch directory, removed or kept, the next dispatch of that role for that card runs in an empty one of its own', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's git after a judge arms the host's clock, which stays logical here.
   for (const kept of [false, true]) {
     const ended = await activityEnds(t, { exit: 0 }, { judge: 'reviewer', atEnd: async () => kept, again: true });
     assert.equal(ended.began.length, 2, ended.log.join('\n'));
@@ -310,11 +322,20 @@ test('L3\'s loop keeps the scratch directory where its read of the labels shows 
   const unread = new Error('the forge gave no answer');
   // The preparation fails twice, so the claim holds two dispatches of the maker, each read once.
   const roles = { ...config.roles, engineer: { ...config.roles.engineer, agent: '../../outside.md' } };
+  /** What the pull came to and each event but the removal's own and its git calls', without what differs from one world to another. */
+  const cameTo = async (built) => {
+    const { value, reason } = await outcomeOf(built);
+    const events = built.events().filter(({ layer, event }) => layer !== 'L0' && !['labels.unread', 'workspace.left', 'workspace.removed'].includes(event)).map(({ layer, event, from, to, card }) => ({ layer, event, from, to, card }));
+    const said = JSON.stringify({ value, reasons: [reason, ...(reason?.errors ?? [])].map((each) => each && [each.name, each.code, each.message]), events });
+    return said.replaceAll(built.directory, '<world>').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?<=hold-)[0-9a-f]{32}/g, '<id>').replace(/(scratch\/rigger-1\/)[0-9a-f]+/g, '$1<id>');
+  };
+  const control = await cameTo(loopEnds({ roles, reads: [false] }));
   for (const [reads, kept, failed] of [[[true], 2, 0], [[true, unread], 2, 1], [[unread, unread], 0, 2], [[unread, true], 1, 1], [[true, false], 1, 0]]) {
     const built = loopEnds({ roles, reads });
-    const { reason } = await outcomeOf(built);
+    const outcome = await cameTo(built);
     const said = JSON.stringify(reads.map(String));
-    assert.equal(built.removals.length, 2, `${said}: ${reason}`);
+    assert.equal(outcome, control, `${said} changed what the pull came to`);
+    assert.equal(built.removals.length, 2, said);
     assert.equal(built.remaining().length, kept, said);
     const events = built.events().filter(({ event }) => event === 'labels.unread');
     assert.deepEqual(events.map(({ layer, card, reason: why }) => [layer, card, why]), Array(failed).fill(['L3', 1, 'the forge gave no answer']), said);

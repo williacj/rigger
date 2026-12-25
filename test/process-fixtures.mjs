@@ -871,7 +871,7 @@ const shown = [];
 
 /**
  * Hides the `git worktree add`s of other test files from this file's tests: from now on, a read of
- * every process's command line through the real host leaves out a `git worktree add` that does not
+ * every process's command line through the real host leaves out a row speaking of `git worktree add` that does not
  * name `directory`, or another directory handed here, by its last name, which is unique. Every other
  * row stays as `ps` printed it. Without this, L0's check before it removes a lock takes another
  * file's live add of a `main` or a `head`, running beside this one in the suite, for the add that
@@ -881,9 +881,9 @@ export function hidingOtherAdds(directory) {
   if (shown.push(basename(directory)) > 1) return;
   const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
   const real = { ...realHost };
-  // L0's own pattern for a process that is surely an add, so this hides no row L0 would not count: a
-  // process whose arguments only speak of an add, and one L0 would ask more about, are both shown.
-  const adds = (row) => createRequire(import.meta.url)('../src/substrate/worktrees.mjs').WORKTREE_ADD.test(row.replace(/^ *\d+ +\d+ /, ''));
+  // L0 counts a process whose arguments only speak of an add where it cannot read that process's own
+  // name, as when it ends between the two reads, so every row that speaks of one is another file's.
+  const adds = (row) => / worktree add(?: |$)/i.test(row);
   const kept = (row) => !adds(row) || shown.some((name) => row.includes(name));
   mock.getter(realHost, 'execFile', () => (tool, args, options, done) => real.execFile(tool, args, options, !commandLinesAsked(args) ? done
     : (error, stdout, stderr) => done(error, stdout.split('\n').filter(kept).join('\n'), stderr)));
