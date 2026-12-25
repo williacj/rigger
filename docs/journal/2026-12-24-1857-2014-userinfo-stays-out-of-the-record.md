@@ -43,10 +43,9 @@ test/process-adapter.test.mjs   tests 107  pass 107   fail 0     cancelled 0 ski
 
 `npm test -- test/process-census.test.mjs`: `tests 63`, `pass 63`, `fail 0`.
 
-The commit hook ran the whole deterministic suite at `186d1d07`: `tests 6781`, `pass 6779`,
-`fail 0`, `cancelled 0`, `todo 2`. Both are declared in `test/loop-world.mjs`, which this change
-leaves alone.
-`e262948b` changes two test files after it, and the hook ran those: `tests 46`, `pass 46`.
+The push hook ran the whole deterministic suite, `npm test`, at `51c95d13`, which adds this entry
+alone to `e262948b`: `tests 8476`, `pass 8474`, `fail 0`, `cancelled 0`, `todo 2`. Both are declared
+in `test/loop-world.mjs`, which this change leaves alone.
 
 ## What each test catches
 
