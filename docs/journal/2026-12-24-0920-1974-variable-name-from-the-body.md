@@ -29,3 +29,22 @@ The round-2 probe, replacing the constant with `'GATE_APP_KEY'`, run as a mutati
 to the order rule 2 test: `survived` at 73b15a87, before this change, and `killed` at this card's
 test commit. The #1954 probes in `src/cli/setup-gate.mjs` were re-run at the same commit; the PR
 body lists each with its status.
+
+## Addendum: round 1, the installation wait's list
+
+The round-1 reviewer found a second checker of a creating run's unsure list. `listsWhatItSent`, used by
+the test of a read of the installation GitHub refuses or leaves unanswered (C7's wait), matched each
+write by its method and path against `LISTED`. `LISTED` gave the variable's line as a regex naming
+`GATE_APP_ID`, so the round-2 probe survived there (receipt at `4de85e68`, narrowed to that test).
+
+`LISTED`'s variable entry now compares `settingNamed` of the line, less its answer, with
+`settingWritten` of the request the stand-in received. That reuses the decoder above rather than
+adding another one. The count, the order and the `confirmed` check are unchanged.
+
+A sweep of the whole file for the variable named by a literal (`grep -n "variable GATE_APP_ID in\|variable GATE_APP_ID holding\|GATE_APP_ID in gate"`)
+and for unsure-list checkers left these hits outside the class:
+
+- the given-App-id test, which the coordinator ruled out;
+- a no-workflow run, which sends nothing;
+- a refusal run given an App id;
+- the creating run's refused-credential stop, which is a refused stop and not an unsure list.

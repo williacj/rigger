@@ -3249,12 +3249,16 @@ test('the real host\'s elapsed time is in whole milliseconds, and setting its cl
   assert.equal(REAL_CLOCK.elapsed(), 2234);
 });
 
-/** A setting write as the unsure list names it: its setting, and for a policy, a ruleset or an event policy whether it adds, removes, creates or changes one. */
+/**
+ * A setting write as the unsure list names it: its setting, and for a policy, a ruleset or an event policy
+ * whether it adds, removes, creates or changes one. The variable's line is read against the write sent, by
+ * the name and value in its body (`settingWritten`), not against a name this oracle gives.
+ */
 const LISTED = [
   [/^PUT environments\/gate$/, /^the environment gate\b/],
   [/^POST environments\/gate\/deployment-branch-policies$/, /^the deployment-branch policy admitting main in gate\b/],
   [/^DELETE environments\/gate\/deployment-branch-policies\/6$/, /^the removal of the deployment-branch policy for the tag main from gate\b/],
-  [/^POST environments\/gate\/variables$/, /^the variable GATE_APP_ID in gate\b/],
+  [/^POST environments\/gate\/variables$/, (line, request) => settingNamed(line.slice(0, answerShown(line)?.at ?? line.length)) === settingWritten(request)],
   [/^secret set GATE_APP_PRIVATE_KEY$/, /^the secret GATE_APP_PRIVATE_KEY in gate\b/],
   [/^POST actions\/policies$/, /^the Actions event policy "rigger gate events":/],
   [/^PUT actions\/policies\/41$/, /^the Actions event policy "policy 41" \(41\):/],
@@ -3265,7 +3269,11 @@ const LISTED = [
 /** Asserts the unsure list of `c` is its request to create the App and each setting write the stand-in received, each once, in the order sent and confirmed, and nothing else (R-GATE-84). */
 function listsWhatItSent(c) {
   const listed = c.report.split('\n').filter((line) => /^ {4}\S/.test(line)).map((line) => line.trim());
-  const naming = writesOf(c.seen.requests).map((write) => LISTED.find(([spelledAs]) => spelledAs.test(write))?.[1] ?? assert.fail(`no name for ${write}`));
+  const naming = c.seen.requests.filter((request) => writesOf([request]).length > 0).map((request) => {
+    const write = spelled(request);
+    const named = LISTED.find(([spelledAs]) => spelledAs.test(write))?.[1] ?? assert.fail(`no name for ${write}`);
+    return typeof named === 'function' ? { test: (line) => named(line, request), toString: () => settingWritten(request) } : named;
+  });
   const expected = [/^the request to create the gate App:/, ...naming];
   assert.equal(listed.length, expected.length, c.report);
   for (const [k, line] of listed.entries()) assert.ok(expected[k].test(line) && line.endsWith(': confirmed'), `${line}\n${expected[k]}`);
