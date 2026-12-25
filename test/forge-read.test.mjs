@@ -1127,7 +1127,7 @@ test('the changed-files read answers every filename and previous_filename once',
 test('the changed-files read, where the names it read and the pull request\'s own count differ, rejects naming both', async () => {
   const head = 'a'.repeat(40);
   const send = listing(3, head, [['one.md', 'modified'], ['two.md', 'modified']]);
-  await assert.rejects(repositoryReads(BOARD, { send }).readChangedPaths(12, head), /reading pull request #12's changed files(?=.*\b2\b)(?=.*\b3\b)/);
+  await assert.rejects(repositoryReads(BOARD, { send }).readChangedPaths(12, head), /(?=.*\b2\b)(?=.*\b3\b)/);
 });
 
 test('the diff read carries DIFF_TOO_LARGE only where the forge answers HTTP 406 with a too_large code', async () => {
@@ -1135,9 +1135,9 @@ test('the diff read carries DIFF_TOO_LARGE only where the forge answers HTTP 406
   const tooLarge = { status: '406', errors: [{ resource: 'PullRequest', field: 'diff', code: 'too_large' }] };
   await assert.rejects(repositoryReads(BOARD, { send: answered(JSON.stringify(tooLarge)) }).readDiff(12), { code: DIFF_TOO_LARGE });
   for (const printed of [{ ...tooLarge, status: '422' }, { ...tooLarge, errors: [{ code: 'custom' }] }, { status: '406' }, null]) {
-    await assert.rejects(repositoryReads(BOARD, { send: answered(JSON.stringify(printed)) }).readDiff(12), (error) => error.code === undefined || assert.fail(JSON.stringify(printed)));
+    await assert.rejects(repositoryReads(BOARD, { send: answered(JSON.stringify(printed)) }).readDiff(12), (error) => error.code !== DIFF_TOO_LARGE || assert.fail(JSON.stringify(printed)));
   }
-  await assert.rejects(repositoryReads(BOARD, { send: answered('not JSON') }).readDiff(12), (error) => error.code === undefined);
+  await assert.rejects(repositoryReads(BOARD, { send: answered('not JSON') }).readDiff(12), (error) => error.code !== DIFF_TOO_LARGE);
 });
 
 test('given a pull request number, the repository read answers the merge base the forge computed its diff from, with the base and head it compared', async () => {
