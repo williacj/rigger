@@ -16,6 +16,7 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { dispatch } from '../src/execution/run.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
+import { namesPath } from './judge-record.mjs';
 
 /** A sink that holds what it is given, and counts its ends. */
 function heldSink() {
@@ -282,7 +283,7 @@ test('a later start ends a recorded tracked process it confirms, leaves one it c
     await t.test(`R8: a record whose tracked process has ${what} is refused, naming the record, and ends nothing`, async (t) => {
       const world = trackerWorld(manualClock(0));
       const ran = await restartedOver(t, world, { tracked });
-      assert.ok(ran.failure?.message.includes(join(ran.state, 'groups.json')), `the start did not name the record: ${ran.failure?.message}`);
+      assert.ok(namesPath(ran.failure?.message, join(ran.state, 'groups.json')), `the start did not name the record: ${ran.failure?.message}`);
       assert.deepEqual(world.signals, [], 'the start signalled a process');
     });
   }

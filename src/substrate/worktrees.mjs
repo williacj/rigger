@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { gitEnvironment } from './git-environment.mjs';
 import { EVENT_REFUSED, NOT_STARTED, runUntilStopped } from './process.mjs';
+import { withoutUserinfo } from './userinfo.mjs';
 
 /**
  * How long L0 lets one git call run before it kills the call's group, where the caller passes no
@@ -193,7 +194,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     const printed = await answer(['ls-remote', '--symref', ORIGIN, 'HEAD']);
     const named = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(printed);
     const held = /^([0-9a-f]+)\tHEAD$/m.exec(printed);
-    if (!named || !held) throw new Error(`\`${git} ls-remote --symref ${ORIGIN} HEAD\` named no branch for ${ORIGIN}'s HEAD, so there is no main line: ${JSON.stringify(printed)}`);
+    if (!named || !held) throw new Error(`\`${git} ls-remote --symref ${ORIGIN} HEAD\` named no branch for ${ORIGIN}'s HEAD, so there is no main line: ${JSON.stringify(withoutUserinfo(printed))}`);
     const branch = named[1];
     await fetched(branch);
     return { branch, commit: held[1] };
@@ -206,7 +207,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     if (result.exit === 2 && !result.timedOut) throw Object.assign(new Error(`${ORIGIN}'s ${ref} was deleted`), { code: LINE_DELETED });
     if (result.exit !== 0 || result.timedOut) throw Object.assign(failed(git, result, timeout), { code: FETCH_FAILED });
     const line = result.stdout.split('\n').find((each) => each.endsWith(`\t${ref}`));
-    if (line === undefined) throw Object.assign(new Error(`${ORIGIN} named no head for ${ref}: ${JSON.stringify(result.stdout)}`), { code: FETCH_FAILED });
+    if (line === undefined) throw Object.assign(new Error(`${ORIGIN} named no head for ${ref}: ${JSON.stringify(withoutUserinfo(result.stdout))}`), { code: FETCH_FAILED });
     return line.split('\t')[0];
   };
 
@@ -507,12 +508,16 @@ function realOrLeft(path) {
   return realOrNothing(path) ?? (realOrNothing(dirname(path)) === undefined ? path : join(realOrNothing(dirname(path)), basename(path)));
 }
 
-/** The failure for a git call that exited non-zero or that its timeout ended. */
-function failed(git, { args, exit, timedOut, stderr }, timeout) {
+/**
+ * The failure for a git call that exited non-zero or that its timeout ended, its message and its
+ * `stderr` in git's words with no address's user information.
+ */
+function failed(git, { args, exit, timedOut, stderr: printed }, timeout) {
+  const stderr = withoutUserinfo(printed);
   const command = `\`${[git, ...args].join(' ')}\``;
   if (timedOut) return Object.assign(new Error(`${command} ran past its timeout of ${timeout} ms, and L0 ended it`), { exit, stderr });
   return Object.assign(new Error(`${command} exited ${exit}: ${firstLine(stderr)}`), { exit, stderr });
 }
 
-/** The first line of `text` holding anything but blanks. */
-const firstLine = (text) => text.split('\n').find((line) => line.trim() !== '') ?? '';
+/** The first line of `text`, git's words, holding anything but blanks, with no address's user information. */
+const firstLine = (text) => withoutUserinfo(text).split('\n').find((line) => line.trim() !== '') ?? '';

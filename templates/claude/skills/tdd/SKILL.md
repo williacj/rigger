@@ -70,15 +70,15 @@ tool catches a changed authority.
 
 A test a change adds is a top-level test whose file and title the head holds more times than
 the merge base of the head with `main` does, overall or in the host tier. Before handoff, check
-each one against these classes, and record in the pull request body the defect each one catches.
-A test in any class is unhealthy.
+each one against these classes, and record in the card's committed journal entry the defect each
+one catches. A test in any class is unhealthy.
 
 1. **Implementation.** An assertion's result can change under a change that keeps every
    behaviour the card, a requirement or the test's title names. That change may be to the code,
    to its layout or line positions, or to state the head does not fix, such as another ref.
-2. **Redundancy.** The pull request records no defect for it, or each defect it records is
-   also caught by another test the change adds, or by another test in its file. A test the
-   change adds may be removed before merge.
+2. **Redundancy.** The card's committed journal entry records no defect for it, or each defect it
+   records is also caught by another test the change adds, or by another test in its file. A test
+   the change adds may be removed before merge.
 3. **A fake not shared.** It adds a double for a boundary that a module under `test/`, usable
    from the test's tier at the head, already doubles, instead of extending that module.
 4. **A fake without its source.** An answer the change adds to or changes in a double records
@@ -111,10 +111,8 @@ defect.
 ## A mutation claim
 
 Deleting a line, flipping a condition or breaking a value and watching a test red is how you
-learn whether that test discriminates. Acceptance items in this repository have already been
-settled on such a claim, which makes the claim evidence — and **a mutation is evidence only once
-it is shown to have applied.** An unguarded mutation reports either answer regardless of the
-truth, and neither way it lies is visible in the output.
+learn whether that test discriminates. **A mutation is evidence only once it is
+shown to have applied.**
 
 - **A mutation that did not apply** runs the unmodified code and reports green. Read as a result
   it says the test does not discriminate, which is the opposite of the truth, invented.
@@ -122,9 +120,7 @@ truth, and neither way it lies is visible in the output.
   throws, a loop that never ends — is booked by `node --test` as one failing test named after the
   file. Read as a result it says the test discriminates, when nothing was tested at all.
 
-A green suite after a mutation that never landed looks exactly like a green suite after one that
-landed uncaught, and a run that never reached a verdict looks exactly like a test failing for the
-reason you wanted. So show all of these, for each mutation, before saying what it proved:
+Show all of these, for each mutation, before saying what it proved:
 
 1. **The anchor was there.** The pattern you replaced occurred the number of times you expected.
    Zero occurrences is a write that changed nothing and a run that reports green. An anchor from

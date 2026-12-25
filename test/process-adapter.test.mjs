@@ -292,6 +292,24 @@ test('a child left alive when its command exits is recorded under L0 as killed, 
   }]);
 });
 
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/userinfo.test.mjs :: each L0 event that names a process by its command line holds <userinfo> in place of an address's user information
+// proves R-SAFE-1
+test('a real process whose argument is an address is recorded with <userinfo> in place of the address\'s user information', async (t) => {
+  const directory = holding(t);
+  // `tail` says it cannot open the address as a file, and goes on following the file it can.
+  const command = fixture(directory, 'command', leave(`${TAIL} https://user:pass@host.invalid/o/r.git`, 'survivor'));
+
+  const { events } = await recorded(directory, { command });
+
+  assert.deepEqual(events.map(({ event, pid, cmd }) => ({ event, pid, cmd })), [{
+    event: 'survivor.killed',
+    pid: Number(read(directory, 'survivor.pid')),
+    cmd: `/usr/bin/tail -f ${directory}/hold https://<userinfo>@host.invalid/o/r.git`,
+  }]);
+  assert.ok(!readFileSync(streamPath(join(directory, 'state')), 'utf8').includes('user:pass'));
+});
+
 // Host reason: wiring.
 // Ordinary decision counterpart: test/process-deadlines.test.mjs :: a named survivor omitted from later rounds keeps its identity until the kill
 // proves R-STATE-12

@@ -9,6 +9,7 @@ import { PLACEHOLDER } from '../config/validate.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { assets as forgeAssets } from '../substrate/forge/assets.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
+import { withoutUserinfo } from '../substrate/userinfo.mjs';
 import { PACKAGE, gitAnswer, real, repoRoot, sameTree, sourceTreeRefusal } from './doctor.mjs';
 import { recording } from './recording.mjs';
 
@@ -85,9 +86,6 @@ const HOST = /^(?:[a-z][a-z0-9+.-]*:\/\/[^/]*|[^/]*:)/i;
 
 /** The owner and name at the end of a remote's path. */
 const SLUG = /(?:^|\/)([^/]+)\/([^/]+?)(?:\.git)?\/?$/;
-
-/** Git can echo a remote URL in an error; the report keeps the cause without its userinfo. */
-const printableGitReason = (why) => why.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi, '$1<userinfo>@');
 
 /**
  * The `owner/name` git says this repository's `origin` remote points at, as `{ repo }`, or
@@ -370,7 +368,7 @@ async function forking({ sink, name }, {
       // Pinned to no commit, the workflow would run whatever Rigger is newest, so it is not forked.
       ...forgeForks(templates).filter(() => pinned.commit === undefined)
         .map((path) => `did not fork \`${path}\`, because the Rigger package records no commit to pin it to: ${pinned.why}.`),
-      ...(repo ? [] : [`\`${CONFIG}\` names \`${PLACEHOLDER.repo}\`, because git named no \`origin\` remote to read it from: ${printableGitReason(why)}.`]),
+      ...(repo ? [] : [`\`${CONFIG}\` names \`${PLACEHOLDER.repo}\`, because git named no \`origin\` remote to read it from: ${withoutUserinfo(why)}.`]),
       // Said only where the config was written, because a run that skipped it would be claiming
       // something about a file that is the consumer's by then and that `init` never read.
       ...(wrote.includes(CONFIG)

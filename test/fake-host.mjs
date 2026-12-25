@@ -217,7 +217,7 @@ export function fakeHost({
     uid: () => uid,
     pid: () => pid,
     ending: new EventEmitter(),
-    clock: { now, pause, schedule, cancel },
+    clock: { now, elapsed: now, pause, schedule, cancel },
   };
   return { host, advance, exit, close, killedReads, pending, signals, children, scriptedChild };
 }

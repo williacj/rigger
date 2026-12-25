@@ -19,9 +19,12 @@ const REQUIREMENTS = `${REGISTER}/requirements`;
 const REQUIREMENT_PREAMBLE = `${REGISTER}/requirements.md`;
 const REQUIREMENT_FORM = `each file in ${REQUIREMENTS}/ is named R-GROUP-#.md for its first row's id, and holds a table headed \`id\``;
 
-/** The cells of one markdown table row, trimmed, with the empty edges the pipes make dropped. */
+// One cell of a delimiter row: a run of dashes, with an optional colon at either end.
+const DELIMITER_CELL = /^:?-+:?$/;
+
+/** The cells of one markdown table row, trimmed. The opening pipe and any closing one bound no cell. */
 function cells(line) {
-  return line.trim().slice(1, -1).split('|').map((cell) => cell.trim());
+  return line.trim().slice(1).replace(/\|$/, '').split('|').map((cell) => cell.trim());
 }
 
 /**
@@ -41,7 +44,7 @@ export function idRows(text) {
     }
     const row = cells(line);
     if (row[0] === 'id') allocating = true;
-    else if (allocating && !/^-+$/.test(row[0])) found.push(row[0]);
+    else if (allocating && !DELIMITER_CELL.test(row[0])) found.push(row[0]);
   }
   return found;
 }
@@ -84,8 +87,8 @@ function decisionFiles(root) {
 
 /**
  * Whether a document holds a Markdown table headed `id`: a header row whose first cell is `id`,
- * directly followed by a delimiter row of as many cells, each a run of dashes with an optional
- * colon at either end. Anything else renders as lines of text rather than a table.
+ * directly followed by a delimiter row of as many cells, each a delimiter cell. Anything else
+ * renders as lines of text rather than a table.
  */
 function hasRowTable(text) {
   const lines = text.split('\n').map((line) => line.trim());
@@ -93,7 +96,7 @@ function hasRowTable(text) {
     const delimiter = lines[at + 1] ?? '';
     if (!line.startsWith('|') || cells(line)[0] !== 'id' || !delimiter.startsWith('|')) return false;
     const widths = [cells(line).length, cells(delimiter).length];
-    return widths[0] === widths[1] && cells(delimiter).every((cell) => /^:?-+:?$/.test(cell));
+    return widths[0] === widths[1] && cells(delimiter).every((cell) => DELIMITER_CELL.test(cell));
   });
 }
 

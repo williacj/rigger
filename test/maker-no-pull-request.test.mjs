@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { createFakeBoard } from './fake-board.mjs';
@@ -16,6 +17,7 @@ import { postedNote } from './escalation-world.mjs';
 import { REASON } from './escalation-world.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { gitIn } from './git-repository.mjs';
+import { fromHome } from './home-path-cases.mjs';
 import { ADMITTED, card } from './verb-consumer.mjs';
 import { streamPath } from '../src/observation/sink.mjs';
 import { parseEscalationComment } from '../src/workflow/escalation.mjs';
@@ -40,6 +42,9 @@ function makerWorld(t, { engineer = {}, beforeMaker = () => {}, column = 'Ready'
 
 /** The workspace of card 10's line of work. */
 const workspaceOf = (world) => join(world.workspaceRoot, world.topic(CARD));
+
+/** The same workspace as Rigger's escalation names it, from `~` where the home directory holds it. */
+const shownWorkspace = (world) => fromHome(workspaceOf(world), homedir());
 
 /** The tip of card 10's line of work in its workspace, as git reads it there. */
 const tipIn = (path) => gitIn(path, 'rev-parse', `refs/heads/${LINE}`).trim();
@@ -112,14 +117,14 @@ test('N1: a fresh maker that commits, pushes nothing and exits 0 escalates ambig
 
   await world.start();
 
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
   assert.equal(makersRan(world), 1);
 
   await world.start();
 
   assert.equal(makersRan(world), 1, 'no later invocation dispatched a maker');
   assert.equal(tipIn(workspaceOf(world)), left, 'the workspace still holds the commit the maker left');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -130,13 +135,13 @@ test('N2: a fresh maker that commits and pushes its branch, opens no pull reques
 
   const left = gitIn(world.origin, 'rev-parse', `refs/heads/${LINE}`).trim();
   assert.equal(tipIn(workspaceOf(world)), left, 'the forge holds the branch the maker pushed');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 
   await world.start();
 
   assert.equal(makersRan(world), 1, 'no later invocation dispatched a maker');
   assert.equal(tipIn(workspaceOf(world)), left, 'the workspace still holds the commit the maker left');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -151,7 +156,7 @@ test('N3: a fresh maker that exits 0 where the forge holds only a closed pull re
   await world.start();
 
   assert.equal(makersRan(world), 1);
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -166,7 +171,7 @@ test('N4: a fresh maker that exits 0 where the forge holds a merged pull request
   await world.start();
 
   assert.equal(makersRan(world), 1);
-  await escalatedWith(world, deliveredNothing(`${NO_OPEN}, and it holds merged pull request #120 from it`, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(`${NO_OPEN}, and it holds merged pull request #120 from it`, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -192,7 +197,7 @@ test('N5: a pull request the maker opened that L2\'s one read after the exit doe
 
   assert.deepEqual(reads, ['before the escalation'], 'one read of the line of work between the exit and the escalation, and none after it');
   assert.equal(makersRan(world), 1);
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
 });
 
 // proves R-LOOP-21
@@ -207,7 +212,7 @@ test('N6: where L1 cannot read the workspace\'s tip and L2 reads no open pull re
   assert.equal(comments.length, 1, 'the card\'s issue holds one escalation comment');
   const [body] = comments;
   const last = body.trimEnd().split('\n').at(-1);
-  assert.match(last, new RegExp(`^Workspace: ${workspaceOf(world)}, its tip not read: card #${CARD}'s line of work has no readable tip in workspace ${workspaceOf(world)}: `));
+  assert.match(last, new RegExp(`^Workspace: ${shownWorkspace(world)}, its tip not read: card #${CARD}'s line of work has no readable tip in workspace ${shownWorkspace(world)}: `));
   await escalatedWith(world, deliveredNothing(NO_OPEN, last));
 });
 
@@ -232,7 +237,7 @@ test('N7: where L2\'s read of the card\'s pull requests fails after the exit, th
   const reason = body.split('\n\n')[1];
   assert.match(reason, new RegExp(`^card #${CARD}'s maker started its work from the beginning and exited 0, and the forge's open pull requests from its line of work ${LINE} could not be read: .*HTTP 502: the forge is unavailable`));
   assert.doesNotMatch(reason, /holds no open pull request/);
-  assert.equal(body, `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\nLine of work: ${LINE}\nWorkspace: ${workspaceOf(world)}, its line of work at ${left}\n`);
+  assert.equal(body, `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\nLine of work: ${LINE}\nWorkspace: ${shownWorkspace(world)}, its line of work at ${left}\n`);
   await escalatedWith(world, body);
 });
 
@@ -494,7 +499,7 @@ async function exitedWith(t, maker, comments) {
 function workLines(maker, { world, left }, item) {
   const pull = maker === 'fresh' ? [] : ['Pull request: #77', `Head: ${left}`];
   if (item !== undefined) return [`Acceptance item: ${item}`, ...pull, `Line of work: ${LINE}`];
-  return maker === 'fresh' ? [`Line of work: ${LINE}`, `Workspace: ${workspaceOf(world)}, its line of work at ${left}`] : pull;
+  return maker === 'fresh' ? [`Line of work: ${LINE}`, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`] : pull;
 }
 
 /** The loop's whole escalation comment where no comment names the maker's dispatch, as at card #1657's merge base. */
@@ -505,13 +510,16 @@ function loopEscalation(maker, ran) {
   return `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\n${workLines(maker, ran).join('\n')}\n`;
 }
 
-/** A statement that something could not be read, in any of the ways English commonly says it. */
-const NOT_READ = /\bRigger (?:could not|couldn't|cannot|can't|(?:was|is) unable to|failed to) read\b/i;
+/** The ways of saying something cannot be done that `NOT_READ` takes in either voice. */
+const CANNOT = "(?:could not|couldn't|cannot|can't)";
+
+/** A statement that Rigger could not read something, in the active voice or the passive. */
+const NOT_READ = new RegExp(`\\bRigger (?:${CANNOT}|(?:was|is) unable to|failed to) read\\b|\\b${CANNOT} be read by Rigger\\b`, 'i');
 
 /**
  * What `reason` says of each of `notes`: the sentences from the one naming its node id up to the one
- * naming the next note's, each run of whitespace made one space however they are wrapped, with the
- * note's id, author and time taken out, so an author's login is never read as the explanation.
+ * naming the next note's, with the note's id, author and time taken out, so an author's login is
+ * never read as the explanation.
  */
 function explanations(reason, notes) {
   const sentences = reason.split(/(?<=[.!?])\s+/);
@@ -520,8 +528,16 @@ function explanations(reason, notes) {
     const start = naming(id);
     const next = notes.map((other) => naming(other.id)).filter((at) => at > start);
     return sentences.slice(start, next.length === 0 ? sentences.length : Math.min(...next)).join(' ')
-      .replace(/\s+/g, ' ').replaceAll(id, '').replaceAll(author.login, '').replaceAll(createdAt, '');
+      .replaceAll(id, '').replaceAll(author.login, '').replaceAll(createdAt, '');
   });
+}
+
+/** Asserts `explanation`, what Rigger says of comment `id` however it is wrapped, is that it could not read it as the maker's escalation note. */
+function assertSaysUnread(explanation, id = 'the comment') {
+  const said = explanation.replace(/\s+/g, ' ');
+  assert.match(said, NOT_READ, `what Rigger says of ${id} is that it could not read it: ${said}`);
+  assert.match(said, /\bescalation note\b/i, `what Rigger says of ${id} names an escalation note: ${said}`);
+  assert.match(said, /\bmaker\b/i, `what Rigger says of ${id} gives the note to the maker: ${said}`);
 }
 
 /** Asserts `text` holds each of `notes`' references, its node id, author and time, in their order. */
@@ -565,12 +581,7 @@ async function noteCases(t, maker) {
     assert.equal(read.category, 'ambiguous');
     assert.doesNotMatch(read.reason, /^(?:Pull request|Head|Line of work|Workspace):/m);
     namesNotes(read.reason, named, 'the reason read back');
-    for (const [n, said] of explanations(read.reason, named).entries()) {
-      const { id } = named[n];
-      assert.match(said, NOT_READ, `what Rigger says of ${id} is that it could not read it: ${said}`);
-      assert.match(said, /\bescalation\s+note\b/i, `what Rigger says of ${id} names an escalation note: ${said}`);
-      assert.match(said, /\bmaker\b/i, `what Rigger says of ${id} gives the note to the maker: ${said}`);
-    }
+    for (const [n, said] of explanations(read.reason, named).entries()) assertSaysUnread(said, named[n].id);
   });
 }
 
@@ -583,6 +594,39 @@ test('a fresh maker that delivers nothing escalates with its own note where Rigg
 test('a continuing maker that answers nothing escalates with its own note where Rigger reads one, and otherwise with each note of its dispatch Rigger could not read named', async (t) => {
   await noteCases(t, 'continuing');
 });
+
+/** Rigger's message of a comment it could not read, the comment's id, author and time taken out as `explanations` takes them out. */
+const UNREAD_MESSAGE = "Rigger could not read comment , by  at , as the maker's escalation note.";
+
+/** Card #1842's explanations that say Rigger could not read the comment as the maker's escalation note, by the test that asserts them. */
+const ACCEPTED = [
+  ["W1 and W2: Rigger's message, and with a line break in place of each space", UNREAD_MESSAGE, UNREAD_MESSAGE.replaceAll(' ', '\n')],
+  ['W3: the passive', "The comment, by  at , could not be read by Rigger as the maker's escalation note."],
+  ['W4: was unable to', "Rigger was unable to read the comment as the maker's escalation note."],
+  ['W5: is unable to', "Rigger is unable to read it as the maker's escalation note."],
+  ['W6: the maker named after the note', 'Rigger failed to read the comment as an escalation note from the maker.'],
+  ["W7: couldn't", "Rigger couldn't read it as the maker's escalation note."],
+];
+
+/** Card #1842's explanations that do not say it, by the test that asserts them. */
+const REJECTED = [
+  ['R1: a different reader', UNREAD_MESSAGE.replace('Rigger', 'the maker')],
+  ['R2: a wrong note role', UNREAD_MESSAGE.replace("the maker's", "the reviewer's")],
+  ['R4 and R3: the explanation dropped, and no escalation note', 'Rigger could not read comment , by  at .', UNREAD_MESSAGE.replace('escalation note', 'comment')],
+  ['R5: no failure', "Rigger read the comment as the maker's escalation note."],
+];
+
+for (const [name, ...cases] of ACCEPTED) {
+  test(`the unread-note check accepts ${name}`, () => {
+    for (const explanation of cases) assertSaysUnread(explanation);
+  });
+}
+
+for (const [name, ...cases] of REJECTED) {
+  test(`the unread-note check rejects ${name}`, () => {
+    for (const explanation of cases) assert.throws(() => assertSaysUnread(explanation), assert.AssertionError, `the check rejects: ${explanation}`);
+  });
+}
 
 // proves R-LOOP-21, R-LOOP-32
 test('where the read of the card\'s issue comments fails after a maker exits 0, Rigger posts no escalation, and the failure names the read', async (t) => {

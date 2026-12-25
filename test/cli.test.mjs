@@ -140,6 +140,17 @@ test("--help describes doctor in the words of the README's comment beside doctor
   assert.equal(helpSummary(shown.out, 'doctor'), usageComment(read('README.md'), manifest.name, 'doctor'));
 });
 
+test("--help describes setup-gate in the words of the README's comment beside setup-gate, the wait for the installation among them", () => {
+  // The defect this catches is one of the two gaining what `setup-gate` does while the other keeps the
+  // old line, as where only the README says the run waits for the owner to install the App.
+  const shown = rigger('--help');
+
+  assert.equal(shown.code, 0, `\`rigger --help\` failed: ${shown.err}`);
+  const beside = helpSummary(shown.out, 'setup-gate');
+  assert.equal(beside, usageComment(read('README.md'), manifest.name, 'setup-gate'));
+  assert.match(beside, /wait for you to install it on the configured repository and check that it is installed there; and last, write the ruleset$/);
+});
+
 test('README presents the required forge check as the merge boundary', () => {
   const readme = read('README.md');
   const gateRow = readme.split('\n').find((line) => line.startsWith('| **The gate is mechanical**'));

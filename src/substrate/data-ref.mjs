@@ -3,6 +3,7 @@
 
 import { gitEnvironment } from './git-environment.mjs';
 import { EVENT_REFUSED, runCommand } from './process.mjs';
+import { withoutUserinfo } from './userinfo.mjs';
 
 /** Every push's time limit, in milliseconds, over the whole push (`R-RECORD-17`). */
 export const PUSH_TIMEOUT = 30_000;
@@ -26,7 +27,7 @@ const MESSAGE = 'rigger: the event stream';
  * Pushes `stream`, the stream's bytes as L5 read them, to the data ref on `origin` of the
  * repository at `repository`, by origin's one push URL, and answers how the push went: `{ outcome,
  * bytes, parent, commit, reason }`, each field present where "The outcome" says a `push.end` line
- * holds it.
+ * holds it. A `reason` holds no address's user information; git is handed the address whole.
  *
  * Every `git` call goes through `spawn`, which has `runCommand`'s contract and is `runCommand`
  * unless the caller hands another, with `emitter` for the process adapter's kill events and the
@@ -103,11 +104,11 @@ export async function pushStream({ repository, stream, emitter, limit = PUSH_TIM
   try {
     return await steps();
   } catch (failure) {
-    if (failure instanceof Ended) return { outcome: failure.outcome, ...known, reason: failure.reason };
+    if (failure instanceof Ended) return { outcome: failure.outcome, ...known, reason: withoutUserinfo(failure.reason) };
     // A refused event here is one of the process adapter's kill events, which goes to L3's halt
     // and never into an outcome ("Failure model").
     if (failure?.code === EVENT_REFUSED) throw failure;
-    return { outcome: 'failed', ...known, reason: failure.message };
+    return { outcome: 'failed', ...known, reason: withoutUserinfo(failure.message) };
   }
 }
 

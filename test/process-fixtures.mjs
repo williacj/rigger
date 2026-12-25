@@ -315,6 +315,21 @@ export function firstChildIn(directory) {
  */
 export const BACKSTOP = 406_000;
 
+/** The real clock, taken as this module loads, so no test that replaces `performance.now` reaches it. */
+export const realNow = performance.now.bind(performance);
+
+/**
+ * Turns the event loop until `condition` holds, and rejects naming it once `BACKSTOP` ms have
+ * passed on the real clock without it, whatever clock the running test has put in `performance`.
+ */
+export async function untilBackstop(condition) {
+  const began = realNow();
+  while (!condition()) {
+    if (realNow() - began >= BACKSTOP) throw new Error(`the condition ${condition} did not hold within ${BACKSTOP} ms`);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 /** Whether `pid` has gone within `within` ms, looked at once per turn of the event loop. */
 export async function gone(pid, within = BACKSTOP, {
   now = Date.now, signal = process.kill, turn = () => new Promise(resolve => setImmediate(resolve)),
@@ -994,9 +1009,16 @@ export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, se
   let failure;
   const start = () => { completed = false; failure = undefined; running = engine.run(); running.then(() => { completed = true; }, (error) => { completed = true; failure = error; }); return running; };
   t.after(async () => {
-    while (running && !completed) { for (const model of models) model.finish(3); await new Promise((done) => setImmediate(done)); }
-    for (const row of table.values()) row.state = 'Z';
-    for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor);
+    try {
+      await untilBackstop(() => {
+        if (!running || completed) return true;
+        for (const model of models) model.finish(3);
+        return false;
+      });
+    } finally {
+      for (const row of table.values()) row.state = 'Z';
+      for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor);
+    }
   });
   return { root, state, consumer: main, config, clock, table, host, routed, models, signals, events, sink, repository, fake, l2, engine, start, tip,
     decisions, completed: () => completed, failure: () => failure, inject: base.inject, refuse: (event) => { refusal = event; },
@@ -1041,6 +1063,13 @@ export async function signVerbWorld(t, options = {}) {
     }).finally(() => { ended = true; for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor); });
     return running.then((result) => ({ ...result, text: [...text, result.text].join('\n') }));
   };
-  t.after(async () => { controller.abort(); while (running && !ended) { for (const model of world.models) model.finish(3); await new Promise((done) => setImmediate(done)); } });
+  t.after(async () => {
+    controller.abort();
+    await untilBackstop(() => {
+      if (!running || ended) return true;
+      for (const model of world.models) model.finish(3);
+      return false;
+    });
+  });
   return { ...world, startVerb, verbEnded: () => ended };
 }

@@ -25,7 +25,7 @@ import { repositoryAt } from './git-repository.mjs';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { installStandInAgent, standInAgent } from './stub-claude.mjs';
 import { sweep } from './process-fixtures.mjs';
-import { BACKSTOP } from './process-fixtures.mjs';
+import { BACKSTOP, realNow, untilBackstop } from './process-fixtures.mjs';
 import { after } from 'node:test';
 import { spawnSync } from 'node:child_process';
 
@@ -75,7 +75,7 @@ export function steppedClock(t, owner = performance, at = 1_000_000) {
  */
 export async function lookedAgain(clock, settled) {
   const from = clock.reads();
-  while (clock.reads() < from + 2 && !settled()) await oneTurn();
+  await untilBackstop(() => clock.reads() >= from + 2 || settled());
 }
 
 /**
@@ -120,7 +120,7 @@ export async function teardownOverHeldStart(t, clock, build, steps) {
   try {
     // A setup that failed after the world's teardown had something to wait on leaves the subtest
     // unsettled, so its failure, and not the subtest, ends this wait.
-    while (!bodyEnded && !settled && setup === undefined) await oneTurn();
+    await untilBackstop(() => bodyEnded || settled || setup !== undefined);
     if (setup !== undefined || !bodyEnded) throw new Error(`the world's setup failed: ${setup?.message}`, { cause: setup });
     // Once the teardown has read its wait's first clock reading and looked again.
     await lookedAgain(clock, () => settled);
@@ -141,14 +141,20 @@ export const WAIT_WITHIN = 5_000;
  * rejects naming the condition and its bound once `within` milliseconds have passed without it.
  * The clock bounds the wait and is never what it waits on, and it sleeps for no time. Given no
  * bound, a wait on the host's clock has the backstop, which ends a hang and asks no speed of the
- * host, and a wait on a clock `now` its caller supplies has `WAIT_WITHIN`.
+ * host, and a wait on a clock `now` its caller supplies has `WAIT_WITHIN`. Whatever bound and clock
+ * it was given, it also rejects once the backstop has passed on `performance.now`, as the running
+ * test has it, or on the real clock, so no wait goes on for ever.
  */
 export async function waitFor(condition, within, now) {
   const bound = within ?? (now === undefined ? BACKSTOP : WAIT_WITHIN);
-  const clock = now ?? (() => performance.now());
-  const began = clock();
+  const began = performance.now();
+  const beganReal = realNow();
+  const beganGiven = now === undefined ? began : now();
   while (!condition()) {
-    if (clock() - began >= bound) throw new Error(`the condition ${condition} did not hold within ${bound} ms`);
+    // One reading of the host's clock a turn, which a test that steps it counts.
+    const host = performance.now();
+    if ((now === undefined ? host : now()) - beganGiven >= bound) throw new Error(`the condition ${condition} did not hold within ${bound} ms`);
+    if (host - began >= BACKSTOP || realNow() - beganReal >= BACKSTOP) throw new Error(`the condition ${condition} did not hold within ${BACKSTOP} ms`);
     await oneTurn();
   }
 }
