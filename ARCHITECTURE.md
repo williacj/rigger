@@ -1568,15 +1568,20 @@ holds the memory. What would reverse it: a second reader of the memory, such as 
 showing which cards are skipped.
 
 **What a poll costs.** One idle poll is one `take`. With admission open, it makes about 3 + *a* +
-6*r* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of those, *r*
-counts the ones in Coding, Review or Owner holding exactly one open pull request. This figure is a judgment,
+6*r* + *o* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of those, *r*
+counts the ones in Coding, Review or Owner holding exactly one open pull request. Of those, *o*
+counts the ones in Owner that show no escalation label. This figure is a judgment,
 not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 
 - `readColumns` and `readPriority`, once each, with one more page of `readPriority` per 100 items;
 - `readBranches`, once, where any card is in one of those four columns;
 - one read of each such card's pull requests;
 - for each card *r* counts, `readMergeBase`, `readDiff`, `readComments`, `readMergeable` and
-  `readEffectiveRules`, then `readCheckStates`.
+  `readEffectiveRules`, then `readCheckStates`;
+- for each card *o* counts, `readIssueTimeline` ("An escalation whose label never landed").
+
+Apart from those pages of `readPriority`, the figure counts each read as one call, however many
+requests it sends. A further page, and the read of a comment author's permission, are such requests.
 
 The figure leaves out admission's reads, which read the state directory and not the forge. It also
 leaves out the read of a card's body-edit history, which L2 makes at a column change, and which
