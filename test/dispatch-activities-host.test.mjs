@@ -8,12 +8,13 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { Client } from '@temporalio/client';
+import { Context } from '@temporalio/activity';
 import { MockActivityEnvironment } from '@temporalio/testing';
 
 import rigger from '../rigger.config.mjs';
@@ -422,6 +423,9 @@ test('W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off u
  * cancelled; the preparation then returns, and the dispatch starts no command.
  */
 async function cutOffWhilePrepared(t) {
+  // Each step of the scene, by the host's clock, to standard error, so a failing run shows the order.
+  const trace = (what, fields = {}) => process.stderr.write(`# w2-prepared ${JSON.stringify({ at: new Date().toISOString(), what, ...fields })}\n`);
+  const serviceAt = (found) => (found === undefined ? undefined : new Date(found.at).toISOString());
   const relay = await temporalRelay(server.address);
   t.after(() => relay.close());
   const worker = await workerConnection({ address: relay.address, tls: false }, {});
@@ -456,12 +460,16 @@ async function cutOffWhilePrepared(t) {
     dispatching: {
       state, now: Date.now, host, workspace: async () => ({ path }), contact: (limit) => serviceContact(worker, { limit }),
       role: async ({ stopping, sink }) => {
+        const { cancellationSignal } = Context.current();
+        stopping.signal.addEventListener('abort', () => trace('the dispatch\'s stop aborted'), { once: true });
+        cancellationSignal.addEventListener('abort', () => trace('the SDK delivered the cancel'), { once: true });
         const read = workspaces({ repository: path, git, stopping, emitter: sink.emitter({ layer: 'L0' }) }).registered().catch(() => {});
         await until(() => existsSync(join(path, 'git.pid')) && Number(readFileSync(join(path, 'git.pid'), 'utf8')) > 1, t);
         gitPid = Number(readFileSync(join(path, 'git.pid'), 'utf8'));
         preparing.resolve();
         await read;
         await release.promise;
+        trace('the preparation returns', { stopped: stopping.signal.aborted, cancelDelivered: cancellationSignal.aborted });
         return { command: '/bin/sh', args: ['-c', ': > after-ending'], cwd: path, workspace: path, env: {}, timeout: 30_000 };
       },
     },
@@ -469,11 +477,19 @@ async function cutOffWhilePrepared(t) {
   const taskQueue = 'w2-prepared';
   const roleSettled = Promise.withResolvers();
   const dispatchRole = async (input) => {
-    try { return await here.dispatches.dispatchRole(input); } finally { roleSettled.resolve(); }
+    try {
+      const settled = await here.dispatches.dispatchRole(input);
+      trace('dispatchRole settled', { settled });
+      return settled;
+    } catch (failure) {
+      trace('dispatchRole failed', { failure: failure.message });
+      throw failure;
+    } finally { roleSettled.resolve(); }
   };
   const endGroups = async (input) => {
     groupEnding = true;
-    try { return await here.dispatches.endGroups(input); } finally { groupEnding = false; }
+    trace('group ending starts');
+    try { return await here.dispatches.endGroups(input); } finally { groupEnding = false; trace('group ending settles'); }
   };
   const w = await temporalWorker(worker, { namespace, taskQueue, bundle, activities: { ...here.acts, ...here.dispatches, dispatchRole, endGroups } });
   await w.runUntil(async () => {
@@ -484,17 +500,28 @@ async function cutOffWhilePrepared(t) {
     await beats(t, handle, 'dispatchRole', 1);
     assert.ok(alive(gitPid), 'the premise: the preparation\'s git runs as the relay is cut');
     relay.refuse();
+    trace('the relay refuses');
     await until(() => relay.state.refused > 0, t);
     ending(handle, 'cancel');
-    await heartbeatTimedOut(event, 'dispatchRole');
+    trace('the run is asked to cancel');
+    trace('the Service timed out dispatchRole', { serviceAt: serviceAt(await heartbeatTimedOut(event, 'dispatchRole')) });
     assert.ok(alive(gitPid), 'the premise: the preparation\'s git still runs as the relay passes again');
     relay.pass();
-    assert.ok(await event('activityTaskScheduledEventAttributes', (a) => a.activityType.name === 'endGroups'), 'W2 while prepared: group ending was scheduled');
-    assert.ok(await event('workflowExecutionCanceledEventAttributes'), 'W2 while prepared: the run closed cancelled');
+    trace('the relay passes');
+    const scheduledEnding = await event('activityTaskScheduledEventAttributes', (a) => a.activityType.name === 'endGroups');
+    trace('the Service scheduled group ending', { serviceAt: serviceAt(scheduledEnding) });
+    assert.ok(scheduledEnding, 'W2 while prepared: group ending was scheduled');
+    const cancelledClose = await event('workflowExecutionCanceledEventAttributes');
+    trace('the run closed cancelled', { serviceAt: serviceAt(cancelledClose) });
+    assert.ok(cancelledClose, 'W2 while prepared: the run closed cancelled');
     const runningAtClose = alive(gitPid);
     closed.resolve();
+    trace('the preparation is released');
     release.resolve();
     await roleSettled.promise;
+    for (const { ts, layer, event: name, dispatch } of here.events()) trace('recorded', { ts, layer, event: name, dispatch });
+    // The maker's command, where it started, wrote `after-ending`: the file's change time is its start.
+    trace('after-ending', existsSync(join(path, 'after-ending')) ? { present: true, written: statSync(join(path, 'after-ending')).mtime.toISOString() } : { present: false });
     assert.equal(runningAtClose, false, 'W2 while prepared: the preparation\'s git ran on after the Service closed the cancelled run');
   });
   assert.equal(existsSync(join(path, 'after-ending')), false, 'W2 while prepared: the maker wrote after the Service closed the cancelled run');
