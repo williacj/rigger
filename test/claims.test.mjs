@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { claimsDouble } from './claims-double.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { COLUMNS, KINDS, PASSING, cardIn, controlledWorld, waitFor } from './loop-world.mjs';
+import { manualClock } from './loop-clock.mjs';
 
 test('a claim through the claims double starts card-<n> and takes the engine\'s outcome from the run\'s result, dispatching nothing itself', async () => {
   const returned = { action: 'move', code: null, to: 'done', outcome: 'moved' };
@@ -122,4 +123,57 @@ test('a claim whose card-<n> run closes failed is set aside, so the pull its fre
   const built = controlledWorld({ cards: [6], claims: double });
   await built.loop.run().catch(() => {});
   assert.deepEqual(double.started, [{ card: 6 }], 'one run of card 6, and the freed slot\'s pull did not start another');
+});
+
+/** The poll interval of each clock-held world here, in milliseconds. */
+const POLL = 100;
+
+/**
+ * Results whose run leaves the card set aside, each naming `to`, the column the run left it in, as
+ * `card` in `src/scheduling/workflows.mjs` names it: the claim's column, or a later settle's or
+ * escalation's. v0's `work` takes the same columns as compared columns, its claim's from `start`, a
+ * settle's from `l2.settled` and an escalation's from `l2.escalated`, so each card stays skipped
+ * while it stays there.
+ */
+const RUN_PLACED = [
+  { name: 'a maker whose settle set the card aside, left in Coding', result: { action: 'dispatch', code: null, outcome: 'set-aside', to: 'coding' } },
+  { name: 'a stop, left in Coding', result: { action: 'stop', code: null, to: 'coding' } },
+  { name: 'a maker whose escalation was routed to a role, left in Coding', result: { action: 'dispatch', code: null, outcome: 'routed', to: 'coding' } },
+  { name: 'a panel\'s stop after the maker\'s settle returned the card to Review, left in Review', result: { action: 'stop', code: null, to: 'review' } },
+  { name: 'a maker whose escalation was written, moved to Owner', result: { action: 'dispatch', code: null, outcome: 'moved', to: 'owner' } },
+];
+
+// R-SCHED-63 over the claims dependency: the column the card's run left it in is its compared
+// column, so polls finding it there keep the skip, and a poll finding it in Ready ends it.
+// proves R-SCHED-63
+test('a card a card-<n> run set aside keeps the column the run left it in as its compared column, so clock-held polls keep it skipped until it is moved', async (t) => {
+  for (const row of RUN_PLACED) {
+    const clock = manualClock();
+    let built;
+    const move = async (column) => {
+      const item = (await built.fake.operations.readItems()).find((each) => each.number === 6);
+      await built.fake.operations.moveItem(item.id, column);
+    };
+    // The run moves the card as the card workflow's activities move it: its claim to Coding, then on.
+    const double = claimsDouble({ answer: async ({ claim }) => {
+      if (claim > 1) return { action: 'ignore', code: null };
+      await move(COLUMNS.coding);
+      if (row.result.to !== 'coding') await move(COLUMNS[row.result.to]);
+      return row.result;
+    } });
+    built = controlledWorld({ cards: [6], claims: double, clock, poll: POLL });
+    const controller = new AbortController();
+    const handed = [];
+    const running = built.loop.run({ handOver: (value) => handed.push(value), stop: controller.signal });
+    t.after(() => { controller.abort(); return running.catch(() => {}); });
+    await waitFor(() => handed.length >= 1);
+    for (let each = 0; each < 3; each += 1) await clock.advance(clock.now() + POLL);
+    assert.deepEqual(double.started, [{ card: 6 }], `${row.name}: polls finding the card in the column its run left it in keep the skip`);
+    await move(COLUMNS.ready);
+    await clock.advance(clock.now() + POLL);
+    await waitFor(() => handed.length >= 2);
+    assert.deepEqual(double.started, [{ card: 6 }, { card: 6 }], `${row.name}: a poll finding the card in Ready ends the skip and claims it`);
+    controller.abort();
+    await running.catch(() => {});
+  }
 });

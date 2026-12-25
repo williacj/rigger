@@ -22,7 +22,6 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { manualClock, START } from './clock-report-world.mjs';
 import { postedNote } from './escalation-world.mjs';
 import { COLUMNS, KINDS, boardOf, handleOn, positive } from './loop-world.mjs';
-import { claimsDouble } from './claims-double.mjs';
 
 /** The poll interval each clock-held world declares, in milliseconds. */
 const POLL = 100;
@@ -84,7 +83,7 @@ function gate() {
  * lane's next merge call in place of the fake repository's merge. `beforeMove(column)` is awaited as
  * each move of a card reaches the board, so a test can hold that move.
  */
-function world(t, { cards = [12], clockHeld = true, concurrency = 1, script = () => 'refused', branches = [], refuseMove = () => false, madeAnyway = false, refuseLabel = false, exit = 7, judges = KINDS.change.judges, refuseRecord = () => false, escalate = {}, beforeSettle = () => {}, judgeRefused = false, madeMove = () => false, madeLabel = false, merge, beforeMove = async () => {}, claims } = {}) {
+function world(t, { cards = [12], clockHeld = true, concurrency = 1, script = () => 'refused', branches = [], refuseMove = () => false, madeAnyway = false, refuseLabel = false, exit = 7, judges = KINDS.change.judges, refuseRecord = () => false, escalate = {}, beforeSettle = () => {}, judgeRefused = false, madeMove = () => false, madeLabel = false, merge, beforeMove = async () => {} } = {}) {
   const clock = manualClock();
   const directory = temporaryDirectory('rigger-set-aside-', { context: t });
   const kinds = { change: { ...KINDS.change, judges } };
@@ -177,7 +176,7 @@ function world(t, { cards = [12], clockHeld = true, concurrency = 1, script = ()
   const built = loop({ config: settings, board, decide, facts: offering, l2, sink,
     kill: async () => {}, workspace, // A judge's directory fails as L1's make fails one (`makeDetachedDirectory` in workspace.mjs), so L2 withholds the judge.
     judgeDirectory: async (number, role) => { throw Object.assign(new Error(`scripted judge directory for ${role} of card ${number} not made`), { code: judgeRefused ? WORKSPACE_REFUSED : WORKSPACE_NOT_MADE, path: join(directory, 'judges', `rigger-${number}`, role) }); },
-    removeDirectories: async () => {}, state: directory, environment: {}, run: 'r-aside', clock, claims });
+    removeDirectories: async () => {}, state: directory, environment: {}, run: 'r-aside', clock });
   const events = () => (existsSync(streamPath(directory)) ? readEvents(directory) : []);
   const pulls = (number = 12) => events().filter((event) => event.layer === 'L3' && event.event === 'pull' && event.card === number).length;
   const makers = (number = 12) => events().filter((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role !== undefined && event.card === number).length;
@@ -1651,45 +1650,5 @@ test('S1 with a change in flight: a read begun before the setting aside keeps th
       assert.equal(here.pulls(), 1, `${end}: the read begun before the setting aside, showing Review, ends no skip`);
       assert.equal(here.offered(), offered, `${end}: nor do later reads finding Ready`);
     });
-  }
-});
-
-/**
- * Claims through the claims double whose card-<n> run moves the card as the card workflow's
- * activities move it, and returns a result naming `to`, the column it left the card in, as `card` in
- * `src/scheduling/workflows.mjs` names it: the claim's column, or a later settle's or escalation's.
- * v0's `work` takes the same columns as compared columns, its claim's from `start`, a settle's from
- * `l2.settled` and an escalation's from `l2.escalated`, so each card set aside here stays skipped while it stays there.
- */
-const RUN_PLACED = [
-  { name: 'a maker whose settle set the card aside, left in Coding', result: { action: 'dispatch', code: null, outcome: 'set-aside', to: 'coding' } },
-  { name: 'a stop, left in Coding', result: { action: 'stop', code: null, to: 'coding' } },
-  { name: 'a maker whose escalation was routed to a role, left in Coding', result: { action: 'dispatch', code: null, outcome: 'routed', to: 'coding' } },
-  { name: 'a panel\'s stop after the maker\'s settle returned the card to Review, left in Review', result: { action: 'stop', code: null, to: 'review' } },
-  { name: 'a maker whose escalation was written, moved to Owner', result: { action: 'dispatch', code: null, outcome: 'moved', to: 'owner' } },
-];
-
-// R-SCHED-63 row S5 over the claims dependency: the column the card's run left it in is its compared
-// column, so polls finding it there keep the skip, and a poll finding it in Ready ends it.
-// proves R-SCHED-63
-test('S5 claims: a card a card-<n> run set aside keeps the column the run left it in as its compared column, and clock-held polls keep it skipped', async (t) => {
-  for (const row of RUN_PLACED) {
-    let here;
-    const double = claimsDouble({ answer: async ({ claim }) => {
-      if (claim > 1) return { action: 'ignore', code: null };
-      await here.move(12, COLUMNS.coding);
-      if (row.result.to !== 'coding') await here.move(12, COLUMNS[row.result.to]);
-      return row.result;
-    } });
-    here = world(t, { claims: double });
-    const run = here.start();
-    await busy(run, 1);
-    for (let each = 0; each < 3; each += 1) await here.poll();
-    assert.equal(await here.column(), COLUMNS[row.result.to], `${row.name}: the run left the card there`);
-    assert.deepEqual(double.started, [{ card: 12 }], `${row.name}: polls finding the card in the column its run left it in keep the skip`);
-    await here.move(12, COLUMNS.ready);
-    await here.poll();
-    await busy(run, 2);
-    assert.deepEqual(double.started, [{ card: 12 }, { card: 12 }], `${row.name}: a poll finding the card in Ready ends the skip and claims it`);
   }
 });

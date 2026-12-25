@@ -399,6 +399,8 @@ export function readingLater(fake) {
  *
  * `claims`, where given, is the claims dependency L3 is handed, such as the double
  * `claimsDouble` in `test/claims-double.mjs` makes, and where none is given L3 takes v0's inline path.
+ * `poll`, where given, declares a clock trigger that never comes due, so a run is held up and reads
+ * the board each `poll` ms of `clock`, which must then be given.
  *
  * `appended` is handed each append the sink accepted, as `attempts` records it, as the sink
  * accepts it and before the layer that made it goes on.
@@ -428,7 +430,7 @@ export function world({ controlled,
   cards = [1, 2, 3, 4], columns = COLUMNS, priority, fake = boardOf(cards, columns), concurrency, fresh = true, answer = () => ({ exit: 0, output: '' }), run = 'r-test',
   items = fake.operations, board = handleOn(fake, { columns, priority }), directory = temporaryDirectory('rigger-loop-'),
   kill = async () => {}, kinds = KINDS, provisioning = {}, forge = {}, scratch,
-  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {}, claims,
+  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {}, claims, poll,
 } = {}) {
   const phaseTrace = [{ phase: 'warm.start', at: performance.now() }];
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
@@ -488,6 +490,8 @@ export function world({ controlled,
   const settings = { ...config, board: { ...config.board, columns } };
   delete settings.concurrency;
   if (concurrency !== undefined) settings.concurrency = concurrency;
+  // A trigger that never comes due within a test holds the run up, so its polls alone read the board.
+  if (poll !== undefined) settings.clock = { poll, triggers: { later: { interval: 3_600_000, anchor: new Date(clock.now()).toISOString(), catchUp: 'skip', job: 'report' } } };
   const sequence = [];
   // No stream is a stream holding no event: the sink writes the file at its first accepted append.
   const recorded = () => (existsSync(streamPath(directory)) ? readEvents(directory) : []);

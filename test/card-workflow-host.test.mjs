@@ -764,7 +764,7 @@ const PLACED = [
 ];
 
 // Host reason: wiring; the card workflow's own code shapes the result each run returns through the Service, which is what the engine takes the compared column from.
-// Ordinary decision counterpart: test/set-aside-memory.test.mjs :: S5 claims: a card a card-<n> run set aside keeps the column the run left it in as its compared column, and clock-held polls keep it skipped
+// Ordinary decision counterpart: test/claims.test.mjs :: a card a card-<n> run set aside keeps the column the run left it in as its compared column, so clock-held polls keep it skipped until it is moved
 test('a card-<n> run\'s result names the column it left the card in: its claim\'s column, or the column a later settle or escalation moved it to', SETTLES_WITHIN, async (t) => {
   const cards = new Map(PLACED.map((row, at) => [9501 + at, { ...row, decided: 0 }]));
   const answer = (name, fallback) => async ({ card }) => cards.get(card).answers[name] ?? fallback;
