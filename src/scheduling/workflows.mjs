@@ -8,7 +8,7 @@ import { ActivityFailure, ApplicationFailure, CancellationScope, CancelledFailur
 import { FAILURE_TYPES, WORKFLOW_CODE } from './failures.mjs';
 
 /** The activities the card workflow schedules, by type name: the closed set `RiggerStep` names. */
-export const STEPS = Object.freeze(['decide', 'changeColumn', 'statusNotice', 'holdNotice', 'escalate', 'settleMaker', 'settleMerge', 'merge', 'prepareWorkspace', 'removeWorkspace', 'dispatchStep', 'dispatchRole', 'endGroups']);
+export const STEPS = Object.freeze(['decide', 'changeColumn', 'statusNotice', 'holdNotice', 'escalate', 'settleMaker', 'settleMerge', 'settleRole', 'settleJudge', 'merge', 'prepareWorkspace', 'removeWorkspace', 'dispatchStep', 'dispatchRole', 'endGroups']);
 
 /** The Dispatch activities that run a role or a step, whose `RiggerStep` names the role and the round as well. */
 const DISPATCHES = Object.freeze(['dispatchStep', 'dispatchRole']);
@@ -75,8 +75,10 @@ const REDO = Object.freeze({ outcome: 'redo' });
  * under the heartbeat timeout it read, and a start-to-close past the longest time L1 may run it by
  * the dispatch's own limit in `limits`. Where the Service ends it by a timeout in a cancelled run,
  * the dispatch's groups are ended outside the cancellation, and the run then fails as cancelled.
- * Otherwise the timeout type decides ("Redo on Temporal"): a heartbeat timeout of a maker's dispatch
- * is redone, answering `REDO`, and any other fails the run with a typed failure.
+ * Otherwise the timeout type decides ("Redo on Temporal"): a judge's dispatch is settled first,
+ * answering `settled`, or `again` where it never started and L2 has it tried once more, with the
+ * timeout type as `ended`; a heartbeat timeout of a maker's dispatch is
+ * redone, answering `REDO`; and any other fails the run with a typed failure.
  */
 async function dispatched(card, name, input, limits, decision, step) {
   const scheduled = { ...limits[name], heartbeatTimeout: decision.heartbeatTimeout, startToCloseTimeout: decision.timeout + limits[name].startToCloseTimeout };
@@ -89,36 +91,73 @@ async function dispatched(card, name, input, limits, decision, step) {
       await CancellationScope.nonCancellable(() => act('endGroups', { card }, limits.endGroups));
       throw new CancelledFailure(`${runOf()} was cancelled, and its timed-out dispatch's groups have ended`);
     }
-    if (type === 'HEARTBEAT' && input.judge === undefined) return REDO;
-    throw ApplicationFailure.create({ type: FAILURE_TYPES.ended, message: `activity ${name} of ${runOf()} was ended by its ${type === 'HEARTBEAT' ? 'heartbeat' : 'start-to-close'} timeout`, nonRetryable: true });
+    if (name === 'dispatchRole' && input.judge !== undefined) {
+      const settled = await act('settleJudge', { card, judge: input.judge }, limits.settleJudge);
+      return { outcome: settled.outcome === 'again' ? 'again' : 'settled', ended: type };
+    }
+    if (type === 'HEARTBEAT' && input.judge === undefined && input.escalation === undefined) return REDO;
+    throw endedBy(name, type);
   }
 }
 
+/** The typed failure of a run whose activity `name` the Service ended by its timeout of type `type`. */
+const endedBy = (name, type) => ApplicationFailure.create({ type: FAILURE_TYPES.ended, message: `activity ${name} of ${runOf()} was ended by its ${type === 'HEARTBEAT' ? 'heartbeat' : 'start-to-close'} timeout`, nonRetryable: true });
+
 /**
- * One judge `judge` of the panel `decision` answered: its directory, each of its steps in turn until
- * L2 withholds it, and its dispatch, which L2 may answer with an escalation and start nothing.
+ * One judge `judge` of the panel `decision` answered: its directory, which L2 may withhold it for,
+ * each of its steps in turn until L2 withholds it, and its dispatch, which L2 may answer with an
+ * escalation and start nothing, or, where it never started, with one more try from its directory.
+ * Answers what its dispatch answered, or nothing for a judge withheld before it.
  */
 async function judging(card, limits, decision, { role, steps }) {
   const step = { role, round: decision.round };
-  await act('prepareWorkspace', { card, judge: role }, limits.prepareWorkspace);
-  for (const name of steps) {
-    if ((await dispatched(card, 'dispatchStep', { judge: role, step: name }, limits, decision, step)).outcome === 'withheld') return;
+  for (;;) {
+    if ((await act('prepareWorkspace', { card, judge: role }, limits.prepareWorkspace)).outcome !== 'made') return undefined;
+    for (const name of steps) {
+      if ((await dispatched(card, 'dispatchStep', { judge: role, step: name }, limits, decision, step)).outcome === 'withheld') return undefined;
+    }
+    const ran = await dispatched(card, 'dispatchRole', { judge: role }, limits, decision, step);
+    if (ran.outcome !== 'again') return ran;
   }
-  await dispatched(card, 'dispatchRole', { judge: role }, limits, decision, step);
 }
 
 /**
  * The panel `decision` answered, its judges at once, each settled before the run goes on. Then
  * `decide` answers L2's panel decision, and the run ends on it, writing it first where it is an
- * escalation (the architect's ruling M6 on #1600).
+ * escalation (the architect's ruling M6 on #1600) or a hold's notice. Where the Service ended a
+ * judge's dispatch by its start-to-close timeout, the run then fails with a typed failure, that
+ * dispatch settled first ("Redo on Temporal").
  */
 async function panel(card, limits, decision) {
   const ran = await Promise.allSettled(decision.judges.map((judge) => judging(card, limits, decision, judge)));
   const failed = ran.find(({ status }) => status === 'rejected');
   if (failed !== undefined) throw CancellationScope.current().consideredCancelled ? new CancelledFailure(`${runOf()} was cancelled, and each of its judges' dispatches has settled`) : failed.reason;
   const decided = await act('decide', { card }, limits.decide);
-  if (decided.action !== 'escalate') return decided;
-  return { ...decided, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+  let answered = decided;
+  if (decided.action === 'escalate') answered = await escalated(card, limits, decided);
+  else if (decided.action === 'hold') answered = { ...decided, outcome: (await act('holdNotice', { card }, limits.holdNotice)).outcome };
+  if (ran.some(({ value }) => value?.ended === 'START_TO_CLOSE')) throw endedBy('dispatchRole', 'START_TO_CLOSE');
+  return answered;
+}
+
+/**
+ * Writes the escalation `decision` answered. One routed to a role has that role dispatched under the
+ * same claim (the architect's ruling under `D18` rule 2 on #1602): its directory, its dispatch where
+ * the directory was made, and its settle, which may try it once more or escalate it to the owner.
+ */
+async function escalated(card, limits, decision) {
+  const written = await act('escalate', { card }, limits.escalate);
+  if (written.outcome !== 'routed') return { ...decision, outcome: written.outcome };
+  const step = { role: written.role, round: written.round };
+  for (;;) {
+    if ((await act('prepareWorkspace', { card, escalation: true }, limits.prepareWorkspace)).outcome === 'made') {
+      await dispatched(card, 'dispatchRole', { escalation: true }, limits, written, step);
+    }
+    const settled = await act('settleRole', { card }, limits.settleRole);
+    if (settled.outcome === 'again') continue;
+    if (settled.outcome !== 'escalate') return { ...decision, ...settled };
+    return { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+  }
 }
 
 /** A dispatching claim of `card`: `decide`, then what its answer names, until it answers something not acted on, which the run returns. */
@@ -137,6 +176,7 @@ async function dispatching({ card, limits }) {
     }
     if (action === 'dispatch' || action === 'continue') {
       if (decision.prepare) {
+        // A workspace L1 could not make is handed to L2 at the next `decide`, as v0's loop hands it.
         await act('prepareWorkspace', { card }, limits.prepareWorkspace);
         continue;
       }
@@ -146,13 +186,14 @@ async function dispatching({ card, limits }) {
     } else if (action === 'again') continue;
     if (action === 'dispatch' || action === 'continue' || action === 'settled') {
       const { outcome } = await act('settleMaker', { card }, limits.settleMaker);
-      if (outcome === 'review') continue;
+      // A maker that never started is handed to L2 at the next `decide`, as v0's loop hands it.
+      if (outcome === 'review' || outcome === 'unstarted') continue;
       if (outcome !== 'escalate') return { ...decision, outcome };
-      return { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+      return escalated(card, limits, decision);
     }
     if (action === 'judge') return panel(card, limits, decision);
     if (action === 'hold') return { ...decision, outcome: (await act('holdNotice', { card }, limits.holdNotice)).outcome };
-    if (action === 'escalate') return { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+    if (action === 'escalate') return escalated(card, limits, decision);
     if (action === 'move') {
       if (decision.to === 'done') await act('removeWorkspace', { card }, limits.removeWorkspace);
       return { ...decision, outcome: (await act('changeColumn', { card }, limits.changeColumn)).outcome };
