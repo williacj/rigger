@@ -169,6 +169,16 @@ function fallenQuiet(requests) {
   return () => { quiet = requests() === seen ? quiet + 1 : 0; seen = requests(); return quiet > 50; };
 }
 
+/** Opens `gate`, whose agent's end fires a pull of `world`, and waits until that pull has met `met`, or has asked the forge all it will, `requests()` counting. */
+async function pullAfter(world, gate, requests, met) {
+  const before = world.triggers().length;
+  gate.open();
+  await optionalUntil(() => world.triggers().length > before);
+  const quiet = fallenQuiet(requests);
+  await optionalUntil(() => met() || quiet());
+  assert.ok(met(), `the run claimed ${world.pulled().join(', ')}, and the pull never did ${met}`);
+}
+
 /** Asserts the last run claimed `first` first and in that order, and with one slot one card at each of its first pulls. */
 function claimsFirst(world, first) {
   assert.deepEqual(world.pulled().slice(0, first.length), first, `the run claimed ${world.pulled().join(', ')}`);
@@ -588,9 +598,9 @@ test('E1 once: an answer a second pull reads once S\'s judge has run for it has 
 // proves R-SCHED-65
 test('E1 later: a second answer that only the pull claiming S reads is not used again once its claim sets S aside', async (t) => {
   const [first, second, older, newer] = Array.from({ length: 4 }, () => gate(t));
-  let [armed, timelines, refused] = [false, 0, 0];
-  let refusing = false;
+  let [armed, refusing, requests, timelines, refused] = [false, false, 0, 0, 0];
   const world = skipWorld(t, { concurrency: 2, line: true, pull: () => [], answer: async (args, forge) => {
+    requests += 1;
     if (refusing && args.some((arg) => arg.includes('updateProjectV2ItemFieldValue'))) { refused += 1; return failedRead('gh: HTTP 502'); }
     if (armed && readsTimeline(args)) { if ((timelines += 1) === 1) await heldBy(older)(); }
     // The newer pull has ended the skip, and reads S's line of work for what S is owed.
@@ -601,10 +611,8 @@ test('E1 later: a second answer that only the pull claiming S reads is not used 
   await optionalUntil(() => first.reached && second.reached);
   await world.unlabel(S);
   armed = true;
-  first.open();
-  await optionalUntil(() => older.reached);
-  second.open();
-  await optionalUntil(() => newer.reached);
+  await pullAfter(world, first, () => requests, () => older.reached);
+  await pullAfter(world, second, () => requests, () => newer.reached);
   await world.gh('api', `repos/${REPO}/issues/${S}/labels`, '-X', 'POST', '-f', `labels[]=${ESCALATED}`);
   await world.unlabel(S);
   assert.deepEqual(world.pulled(), [S, M, L]);
@@ -632,9 +640,8 @@ test('E15 at work: a pull whose board read ends once another pull has claimed S 
   await optionalUntil(() => first.reached && second.reached);
   await world.unlabel(S);
   armed = true;
-  first.open();
-  await optionalUntil(() => board.reached);
-  second.open();
+  await pullAfter(world, first, () => requests, () => board.reached);
+  await pullAfter(world, second, () => requests, () => world.pulled().includes(S, 3));
   await optionalUntil(() => later.reached);
   failing = true;
   board.open();
