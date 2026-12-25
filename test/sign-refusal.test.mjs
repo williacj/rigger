@@ -677,7 +677,7 @@ test('S8: a successful gone read including an unreaped exit permits the next dis
   const world = signWorld(t);
   writeGroups(world.directory, [{ group: world.group, started: Date.UTC(2026, 9, 29, 12) / 1000, dispatch: 'd-unread', settled: true,
     workspace: world.directory, ...identityOf(world.directory), unread: [{ kind: 'directory', directory: world.directory, reason: 'earlier census failed' }] }]);
-  world.host.stat = () => { throw Object.assign(new Error('identity read refused'), { code: 'EACCES' }); };
+  world.host.stat = (path) => { throw Object.assign(new Error(`EACCES: permission denied, stat '${path}'`), { errno: -13, code: 'EACCES', syscall: 'stat', path }); };
   const [ran] = await Promise.allSettled([killRecordedGroups({ directory: world.directory, sink: world.sink, host: world.host })]);
   assert.equal(ran.status, 'rejected', 'an unreadable identity cleared its directory sign');
   assert.ok(ran.reason.signs.some(({ kind, directory }) => kind === 'read' && directory === world.directory));
@@ -805,8 +805,9 @@ test('S14b: a gone read before take permits a later dispatch after a failed writ
   await turn(t);
   const partial = join(world.directory, 'groups.json.partial');
   const write = fs.writeFileSync;
+  const full = `ENOSPC: no space left on device, open '${partial}'`;
   t.mock.method(fs, 'writeFileSync', (path, ...args) => {
-    if (path === partial) throw Object.assign(new Error('controlled record storage full'), { code: 'ENOSPC' });
+    if (path === partial) throw Object.assign(new Error(full), { errno: -28, code: 'ENOSPC', syscall: 'open', path });
     return write(path, ...args);
   });
   let stderr = '';
@@ -824,9 +825,9 @@ test('S14b: a gone read before take permits a later dispatch after a failed writ
   await turn(t);
   exitCleanup();
   assert.ok(namesPath(stderr, join(world.directory, 'groups.json')), `exit did not name the failed record write: ${stderr}`);
-  assert.ok(stderr.includes('controlled record storage full'), 'exit lost why the write failed');
+  assert.ok(stderr.includes(full), 'exit lost why the write failed');
   assertNamedSigns(undefined, stderr,
-    [{ kind: 'write', path: join(world.directory, 'groups.json'), reason: 'controlled record storage full' }], true);
+    [{ kind: 'write', path: join(world.directory, 'groups.json'), reason: full }], true);
   assert.equal(fs.existsSync(partial), false, 'an unfinished write survived, so this is not S20');
   assert.equal(world.table.get(world.escaped).state, 'S', 'the process did not outlive exit cleanup');
   world.finish();
@@ -1182,7 +1183,7 @@ test('S1 S9 S14a S15 S16 S21 S22 output: the real run verb names every sign kind
     if (kind === 'refused stop') {
       const append = fs.appendFileSync;
       t.mock.method(fs, 'appendFileSync', (path, text, ...rest) => {
-        if (String(text).includes('"event":"sign.stopped"')) throw new Error('controlled sign.stopped append refused');
+        if (String(text).includes('"event":"sign.stopped"')) throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { errno: -13, code: 'EACCES', syscall: 'open', path });
         return append(path, text, ...rest);
       });
       syncBuiltinESMExports();
@@ -1194,7 +1195,7 @@ test('S1 S9 S14a S15 S16 S21 S22 output: the real run verb names every sign kind
     const stopped = world.events().filter(({ event }) => event === 'sign.stopped');
     if (kind === 'refused stop') {
       assert.equal(stopped.length, 0);
-      assert.match(result.text, /controlled sign\.stopped append refused/);
+      assert.ok(result.text.includes(`EACCES: permission denied, open '${join(world.consumer, '.rigger', 'events.jsonl')}'`), result.text);
     } else {
       assert.equal(stopped.length, 1);
       const expected = kind === 'unfinished write' || kind === 'write' ? 'write' : kind === 'unread unfinished write' ? 'record' : kind;
@@ -1271,7 +1272,7 @@ test('S1 S2 S9 S14a S22 verb: an ending dispatch or failed write stops actual ru
       const append = fs.appendFileSync;
       const event = row === 'S2' ? 'survivor.unended' : 'sign.stopped';
       t.mock.method(fs, 'appendFileSync', (path, text, ...rest) => {
-        if (String(text).includes(`"event":"${event}"`)) throw new Error(`controlled ${event} append refused`);
+        if (String(text).includes(`"event":"${event}"`)) throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { errno: -13, code: 'EACCES', syscall: 'open', path });
         return append(path, text, ...rest);
       });
       syncBuiltinESMExports();
@@ -1306,7 +1307,7 @@ test('S1 S2 S9 S14a S22 verb: an ending dispatch or failed write stops actual ru
     const stops = world.events().filter(({ event }) => event === 'sign.stopped');
     if (row === 'S22') {
       assert.equal(stops.length, 0);
-      assert.match(result.text, /controlled sign\.stopped append refused/);
+      assert.ok(result.text.includes(`EACCES: permission denied, open '${join(world.state, 'events.jsonl')}'`), result.text);
       assert.ok(result.text.includes(String(first.escaped)));
       assertNamedSigns(undefined, result.text, [{ kind: 'unended', pid: first.escaped, name: 'controlled', cmd: `controlled ${first.escaped}` }]);
     } else {

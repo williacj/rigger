@@ -83,6 +83,15 @@ function run(where, args, env = {}) {
   return { pid: ran.pid, status: ran.status, stdout: ran.stdout, stderr: ran.stderr, lines: ran.stdout.split('\n') };
 }
 
+/** Each way a pull request from the card's branch is not covered: its facts, and what names the condition that fails. */
+const NOT_COVERED = [
+  [{ closed: true }, /^pull request #12 is closed, not open$/m],
+  [{ merged: true }, /^pull request #12 is merged, not open$/m],
+  [{ from: 'someone/rigger' }, /^pull request #12 is from someone\/rigger, not williacj\/rigger$/m],
+  [{ headRepositoryDeleted: true }, /^pull request #12's head repository was deleted, so its head is not williacj\/rigger's$/m],
+  [{ base: 'release' }, /^pull request #12's base is release, not the default branch, main$/m],
+];
+
 /** The pull request's gate answer: the `rule` mode run for `pull`. */
 const ruled = (where, pull = PULL, env = {}) => run(where, ['rule', String(pull)], env);
 
@@ -100,6 +109,15 @@ function refusedUnread(where, pattern, pull = PULL, head = HEAD) {
   assert.ok(reasons(ran).some((reason) => pattern.test(reason)), `${pattern} names no reason of:\n${ran.stdout}`);
   assert.equal(readMarkers(where), false, 'a marker was read');
   return ran;
+}
+
+/** Asserts the rule run on a pull request that is not covered prints no head, exits 2, reads no marker and names `condition`. */
+function uncoveredUnread(where, condition) {
+  const ran = ruled(where);
+  assert.equal(ran.status, 2, ran.stdout + ran.stderr);
+  assert.ok(!ran.lines.some((line) => line.startsWith('head: ')), ran.stdout);
+  assert.match(ran.stderr, condition);
+  assert.equal(readMarkers(where), false, 'a marker was read');
 }
 
 test('the script admits a pull request whose every judge holds a sound marker at its head, exits 0, and prints the head SHA it read', () => {
@@ -168,13 +186,14 @@ test('on an issue event for a card with one open pull request, the mapping run p
   assert.equal(ran.stdout, `${PULL}\n`);
 });
 
-test('on an issue event for a card with two open pull requests, the mapping run prints each, one per line, and leaves out a merged one and another branch\'s', () => {
-  const where = forge({ pullRequests: [pullFrom(), pullFrom({ number: 13, sha: 'd'.repeat(40), base: 'release' }), pullFrom({ number: 14, merged: true }), pullFrom({ number: 15, head: 'rigger-8' })] });
+test('on an issue event for a card with two open pull requests, the mapping run prints the covered one, and leaves out the one into another base, a merged one, a fork\'s from a branch of the same name and another branch\'s', () => {
+  const where = forge({ pullRequests: [pullFrom(), pullFrom({ number: 13, sha: 'd'.repeat(40), base: 'release' }), pullFrom({ number: 14, merged: true }), pullFrom({ number: 15, head: 'rigger-8' }), pullFrom({ number: 16, from: 'someone/rigger' })] });
 
   const ran = run(where, ['map'], { NUMBER: String(CARD), IS_PULL: 'false' });
 
   assert.equal(ran.status, 0, ran.stderr);
-  assert.equal(ran.stdout, `${PULL}\n13\n`);
+  assert.equal(ran.stdout, `${PULL}\n`);
+  assert.match(ran.stderr, /^pull request #13's base is release, not the default branch, main$/m);
 });
 
 test('on an issue event for a card with no open pull request, or an issue no kind selects with none, the mapping run prints nothing, exits 0, and its log says why', () => {
@@ -196,6 +215,20 @@ test('on a comment on an issue that is no pull request, the mapping run maps the
   const pulled = run(where, ['map'], { NUMBER: String(PULL), IS_PULL: 'true' });
   assert.equal(pulled.status, 0);
   assert.equal(pulled.stdout, `${PULL}\n`);
+});
+
+test('on a pull request\'s event, the mapping run prints a covered pull request, and for one closed, merged, from a fork, whose head repository was deleted or into another base it prints none, exits 0 and names the condition that fails', () => {
+  const event = { NUMBER: String(PULL), IS_PULL: 'true' };
+  const covered = run(forge({ pullRequests: [pullFrom()] }), ['map'], event);
+  assert.equal(covered.status, 0, covered.stderr);
+  assert.equal(covered.stdout, `${PULL}\n`);
+
+  for (const [facts, condition] of NOT_COVERED) {
+    const ran = run(forge({ pullRequests: [pullFrom(facts)] }), ['map'], event);
+    assert.equal(ran.status, 0, JSON.stringify(facts) + ran.stderr);
+    assert.equal(ran.stdout, '', JSON.stringify(facts));
+    assert.match(ran.stderr, condition);
+  }
 });
 
 /**
@@ -227,6 +260,18 @@ test('where the read of the card\'s pull requests fails, the mapping run exits n
   assert.match(ran.stderr, new RegExp(`the read of the pull requests from ${BRANCH} failed: .*HTTP 502`));
 });
 
+test('where the read of the pull request or of the default branch fails on a pull request\'s event, the mapping run exits non-zero naming the read, and prints no pull request', () => {
+  for (const [request, read] of [['pullRequest(number', `pull request #${PULL}`], ['defaultBranchRef', 'the default branch']]) {
+    const where = failing(forge({ pullRequests: [pullFrom()] }), request);
+
+    const ran = run(where, ['map'], { NUMBER: String(PULL), IS_PULL: 'true' });
+
+    assert.notEqual(ran.status, 0, read);
+    assert.equal(ran.stdout, '', read);
+    assert.match(ran.stderr, new RegExp(`the read of ${read} failed: .*HTTP 502`));
+  }
+});
+
 test('where the read of the pull request itself fails, the rule run exits non-zero naming the read, and prints no head SHA', () => {
   const where = failing(forge({ pullRequests: [pullFrom()] }), 'pullRequest(number');
 
@@ -237,6 +282,11 @@ test('where the read of the pull request itself fails, the rule run exits non-ze
   assert.match(ran.stderr, new RegExp(`the read of pull request #${PULL} failed: .*HTTP 502`));
 });
 
+test('where the read of the default branch fails, the rule run refuses an open pull request from the repository on its head, naming the read', () => {
+  const ran = refusedUnread(failing(forge({ pullRequests: [pullFrom()] }), 'defaultBranchRef'), /^the read of the default branch failed: .*HTTP 502/);
+  assert.equal(reasons(ran).length, 1, ran.stdout);
+});
+
 test('a comment on a pull request resolves its card from the branch readPullRequestByNumber answers, and a pull request matching no card from its own number', () => {
   const where = forge({ pullRequests: [pullFrom(), pullFrom({ number: 13, head: 'feature-x' })] });
 
@@ -245,6 +295,18 @@ test('a comment on a pull request resolves its card from the branch readPullRequ
   assert.equal(run(where, ['card'], { NUMBER: String(CARD), IS_PULL: 'false' }).stdout, `card=${CARD}\n`);
   // The pull request's number is read through L0, never taken from the event's head ref.
   assert.ok(where.fake.sent().some((args) => args.join(' ').includes(`pullRequest(number: ${PULL})`) && args.join(' ').includes('headRefName')));
+});
+
+test('the card run prints a covered pull request\'s card, and the own number of one closed, merged, from a fork, whose head repository was deleted or into another base, each from a card\'s branch', () => {
+  const event = { NUMBER: String(PULL), IS_PULL: 'true' };
+  assert.equal(run(forge({ pullRequests: [pullFrom()] }), ['card'], event).stdout, `card=${CARD}\n`);
+
+  for (const [facts, condition] of NOT_COVERED) {
+    const ran = run(forge({ pullRequests: [pullFrom(facts)] }), ['card'], event);
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.equal(ran.stdout, `card=${PULL}\n`, JSON.stringify(facts));
+    assert.match(ran.stderr, condition);
+  }
 });
 
 test('under a topic with a literal digit beside repeated placeholders, a pull request\'s event and its card\'s issue event resolve to one card, so they share one concurrency group', () => {
@@ -277,9 +339,13 @@ test('the script refuses a pull request whose branch names no issue the forge ho
   refusedUnread(pointing, /branch rigger-12 names #12, which is no issue/, 30);
 });
 
-test('the script refuses a pull request from a fork, and one whose head repository was deleted, naming the head repository or its absence, and reads no marker', () => {
-  refusedUnread(forge({ pullRequests: [pullFrom({ from: 'someone/rigger' })] }), /pull request #12 is from someone\/rigger, not williacj\/rigger/);
-  refusedUnread(forge({ pullRequests: [pullFrom({ headRepositoryDeleted: true })] }), /pull request #12's head repository was deleted/);
+test('the script refuses a pull request from a fork, and one whose head repository was deleted, naming the head repository or its absence, prints no head and reads no marker', () => {
+  uncoveredUnread(forge({ pullRequests: [pullFrom({ from: 'someone/rigger' })] }), /^pull request #12 is from someone\/rigger, not williacj\/rigger$/m);
+  uncoveredUnread(forge({ pullRequests: [pullFrom({ headRepositoryDeleted: true })] }), /^pull request #12's head repository was deleted/m);
+});
+
+test('the script rules on no pull request into another base than the default branch: it names both branches, prints no head and reads no marker', () => {
+  uncoveredUnread(forge({ pullRequests: [pullFrom({ base: 'release', comments: [marker(), marker({ role: 'architect' })] })] }), /^pull request #12's base is release, not the default branch, main$/m);
 });
 
 test('the script refuses a pull request whose card no kind selects, or that carries the epic label, naming why', () => {
@@ -373,19 +439,17 @@ test('an agent judge\'s marker naming no provider is refused, and the summary pr
   assert.ok(ran.lines.includes('## The marker reviewer must post, on provider codex'), ran.stdout);
 });
 
-test('the script loads the config from the default branch, never from the base or the head: where each of those names fewer judges, it refuses on the default branch\'s judges', () => {
+test('the script loads the config from the default branch, never from the head: where the head names fewer judges, it refuses on the default branch\'s judges', () => {
   const fewer = moduleOf(configWith({ judges: [{ role: 'reviewer', provider: 'codex' }] }));
   const more = moduleOf(configWith({ judges: [{ role: 'reviewer', provider: 'codex' }, 'owner'] }));
-  const where = forge({ main: more, branches: { release: fewer, [BRANCH]: fewer } });
+  const where = forge({ main: more, branches: { [BRANCH]: fewer } });
   const head = gitIn(where.origin, 'rev-parse', BRANCH).trim();
-  seedRepository(where.fake, { repo: REPO, issues: [{ number: CARD, title: 'Card seven', body: BODY, labels: ['type:change'] }], pullRequests: [pullFrom({ sha: head, base: 'release', comments: [marker({ head })] })] });
+  seedRepository(where.fake, { repo: REPO, issues: [{ number: CARD, title: 'Card seven', body: BODY, labels: ['type:change'] }], pullRequests: [pullFrom({ sha: head, comments: [marker({ head })] })] });
 
   const ran = ruled(where);
 
   assert.equal(ran.status, 1, ran.stdout);
   assert.ok(ran.lines.includes(`head: ${head}`), ran.stdout);
-  // The base it read is the pull request's, and that base selects no config: the default branch's does.
-  assert.ok(ran.lines.includes('base: release'), ran.stdout);
   assert.ok(ran.lines.includes(`config: \`rigger.config.mjs\` on the default branch, main at ${gitIn(where.origin, 'rev-parse', 'main').trim()}`), ran.stdout);
   assert.deepEqual(reasons(ran), ['owner: no marker']);
 });
@@ -455,8 +519,9 @@ test('the script hands the rule no required checks: a context the base branch re
   assert.ok(!where.fake.sent().some((args) => /rules\/branches|check-runs|statuses|protection/.test(args.join(' '))), JSON.stringify(where.fake.sent()));
 });
 
-test('the script refuses a pull request that is no longer open, naming its state', () => {
-  refusedUnread(forge({ pullRequests: [pullFrom({ merged: true })] }), /pull request #12 is merged, not open/);
+test('the script refuses a pull request that is no longer open, merged or closed, naming its state, prints no head and reads no marker', () => {
+  uncoveredUnread(forge({ pullRequests: [pullFrom({ merged: true })] }), /^pull request #12 is merged, not open$/m);
+  uncoveredUnread(forge({ pullRequests: [pullFrom({ closed: true })] }), /^pull request #12 is closed, not open$/m);
 });
 
 test('every read the script sends goes through the read runner: the fake gh is sent only reads of the repository', () => {

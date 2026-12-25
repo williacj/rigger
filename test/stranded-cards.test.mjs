@@ -14,6 +14,7 @@ import { closerText, seed } from './admission-world.mjs';
 import { BLOCKER_READ_FAILURES, entriesOf, issueRequest } from './blockers-world.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { markerComment } from './fake-repository.mjs';
+import { UNREADABLE } from './in-process-entry.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { optionalRun, optionalUntil, optionalWorld } from './optional-config-world.mjs';
 import { ADMITTED, card } from './verb-consumer.mjs';
@@ -1085,4 +1086,85 @@ test('given one card\'s blockers and a returned card\'s issue comments both cann
   assert.equal(ran.code, 0, ran.text);
   assert.ok(ran.text.split('\n').includes('rigger once: the board holds work: 1 card waits on its author'), ran.text);
   assert.deepEqual(world.state().model.items.map(({ column }) => column), ['Review', 'Ready'], 'neither run moved a card');
+});
+
+/**
+ * The three reads of a card that the card's section "A read that fails while admission is shut"
+ * names, each with the row of `ROWS` whose card and pull request reach it, the request that asks
+ * for it, and the words naming it as failed.
+ */
+const FAILED_READS = [
+  { read: 'a returned card\'s issue comments', from: 'T1', asks: /issue\(number: 1\)\s*\{\s*comments\(/,
+    named: /card #1's read of its issue's comments failed\b.*HTTP 503/ },
+  { read: 'a Review card\'s pull request comments', from: 'T3', asks: /pullRequest\(number: 103\)\s*\{\s*comments\(/,
+    named: /card #3's read of the pull request's comments failed\b.*HTTP 503/ },
+  { read: 'a Review card\'s mergeability', from: 'T3', asks: /pullRequest\(number: 103\)\s*\{\s*mergeable\b/,
+    named: /card #3's read of the pull request's mergeability failed\b.*HTTP 503/ },
+];
+
+/**
+ * `plan` over the card `failed` reads, beside a Ready card the next run would pull were nothing
+ * wrong, with that read refused and `shut` seeding admission. It answers what `plan` said, the
+ * admission directory, and what the board and the forge held before and after. A `plan` that
+ * rejects instead of answering is read as saying its error and answering no status.
+ */
+async function planFailing(t, failed, shut = () => {}) {
+  const row = ROWS.find((each) => each.row === failed.from);
+  const world = strandedWorld(t, [row.card, card(30, 'Ready')], [row]);
+  const state = join(world.consumer, '.rigger');
+  shut(state);
+  const forge = world.store.answer;
+  world.store.answer = async (args, context) => (failed.asks.test(args.join(' ')) ? UNAVAILABLE : forge(args, context));
+  const holds = () => {
+    const { model, repository, writes } = world.state();
+    return { model, repository, writes };
+  };
+  const before = holds();
+  const ran = await world.plan().catch((threw) => ({ text: threw.message }));
+  return { ran, admission: join(state, 'admission'), before, after: holds() };
+}
+
+/** Admission closed by the owner and by a hold, with each closer's line as `plan` words it, written out by hand. */
+const CLOSED = {
+  state: 'closed',
+  shut: (state) => {
+    seed(state, 'owner-a1.json', closerText({ reason: 'owner pause' }));
+    seed(state, 'hold-b2.json', closerText({ reason: 'environment hold' }));
+  },
+  says: () => ['rigger plan: admission is closed by owner: owner pause; time 1760000000123',
+    'rigger plan: admission is closed by hold: environment hold; time 1760000000123'],
+};
+/** Admission that cannot be read for each of `UNREADABLE`'s entries, with the path and cause `plan` names for each. */
+const UNREAD = {
+  state: 'cannot be read',
+  shut: (state) => UNREADABLE.forEach(({ make }) => make(state)),
+  says: (directory) => UNREADABLE.map(({ name, cause }) => `${join(directory, name)} (${cause})`),
+};
+
+// proves R-SCHED-18
+test('for each row of the table "A read that fails while admission is shut", plan names the failed read and why admission is shut, shows no pull, exits non-zero and writes nothing', async (t) => {
+  const [issue, comments, mergeability] = FAILED_READS;
+  for (const [row, failed, admission] of [['A1', issue, CLOSED], ['A2', issue, UNREAD], ['A3', comments, CLOSED], ['A4', comments, UNREAD], ['A5', mergeability, CLOSED]]) {
+    await t.test(`${row}: ${failed.read}, admission ${admission.state}`, async (t) => {
+      const { ran, admission: directory, before, after } = await planFailing(t, failed, admission.shut);
+
+      assert.match(ran.text, failed.named, ran.text);
+      for (const said of admission.says(directory)) assert.ok(ran.text.includes(said), `${said} is not in: ${ran.text}`);
+      assert.doesNotMatch(ran.text, /^\s*pull\b|would pull/m, ran.text);
+      assert.equal(ran.code, 1, ran.text);
+      assert.deepEqual(after, before);
+    });
+  }
+});
+
+test('with admission open, plan names each failed read of the table "A read that fails while admission is shut", says nothing of admission and exits non-zero', async (t) => {
+  for (const failed of FAILED_READS) {
+    await t.test(failed.read, async (t) => {
+      const { ran } = await planFailing(t, failed);
+
+      assert.match(ran.text, failed.named, ran.text);
+      assert.doesNotMatch(ran.text, /admission/i, ran.text);
+      assert.equal(ran.code, 1, ran.text);
+    });
+  }
 });

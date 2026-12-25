@@ -9,11 +9,13 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { Client } from '@temporalio/client';
+import { Context } from '@temporalio/activity';
 import { MockActivityEnvironment } from '@temporalio/testing';
 
 import rigger from '../rigger.config.mjs';
@@ -391,6 +393,7 @@ test('E9: a worker process sent SIGTERM leaves no process of its dispatch\'s gro
 // Host reason: a real deadline; groups slower to end than the heartbeat timeout, under the Service's own cancellation.
 // Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a cancelled dispatch has L1 end its group at once, heartbeats on while L1 ends it, keeps the output L1 settled with, and leaves as the cancellation only once L1 has settled
 // Deterministic counterpart, for W2 while prepared: test/dispatch-stop.test.mjs :: a command a dispatch's preparation started, still running as the card's group ending runs, is ended by it, its kill recorded
+// Deterministic counterpart, for W2 while prepared, the dispatch the card's group ending stops: test/dispatch-activities.test.mjs :: a maker's dispatch whose card's group ending has ended the git its role's preparation started starts no command once the preparation returns, and settles without completing as ran
 // proves R-STATE-50
 test('W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off until the Service timed it out, closes only after the last process of its groups has ended', SETTLES_WITHIN, async (t) => {
   for (const row of ['W1', 'W2']) {
@@ -412,16 +415,24 @@ test('W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off u
     process.stderr.write(`# ${JSON.stringify({ row, took })}\n`);
     assert.ok(await event('workflowExecutionCanceledEventAttributes'), `${row}: the run closed cancelled`);
   }
-  await cutOffWhilePrepared(t);
+  for (const variant of ['the relay passing before group ending', 'cut off throughout']) await cutOffWhilePrepared(t, variant);
 });
 
 /**
  * W2's run, cut off and timed out while the maker's role is still prepared, its git read running,
  * before L1 has started its command: the Service ends the dispatch, and the run's group ending ends
  * the preparation's git, which L1 recorded as the dispatch's group, before the run closes
- * cancelled; the preparation then returns, and the dispatch starts no command.
+ * cancelled; the preparation then returns, and the dispatch starts no command. In `variant` 'the
+ * relay passing before group ending', the relay passes again before the run's group ending runs on
+ * the dispatch's own worker. In 'cut off throughout', the dispatch's worker stays cut off until the
+ * dispatch settles, and the run, its group ending included, runs on a second worker in this process
+ * over the same dispatch activities, which reaches the Service directly.
  */
-async function cutOffWhilePrepared(t) {
+async function cutOffWhilePrepared(t, variant) {
+  const throughout = variant === 'cut off throughout';
+  // Each step of the scene, by the host's clock, to standard error, so a failing run shows the order.
+  const trace = (what, fields = {}) => process.stderr.write(`# w2-prepared ${JSON.stringify({ at: new Date().toISOString(), variant, what, ...fields })}\n`);
+  const serviceAt = (found) => (found === undefined ? undefined : new Date(found.at).toISOString());
   const relay = await temporalRelay(server.address);
   t.after(() => relay.close());
   const worker = await workerConnection({ address: relay.address, tls: false }, {});
@@ -441,6 +452,9 @@ async function cutOffWhilePrepared(t) {
   // the run has closed. The run's group ending kills at once.
   const closed = Promise.withResolvers();
   let groupEnding = false;
+  // Whether the preparation's git ran as the run's group ending first started: read on the worker
+  // that runs it, so no later delivery of the run's history decides it.
+  let runningAtEnding;
   const host = { ...realHost, signal(target, name) {
     if (name !== 'SIGKILL' || groupEnding) return realHost.signal(target, name);
     closed.promise.then(() => { try { realHost.signal(target, name); } catch { /* It has ended. */ } });
@@ -456,48 +470,98 @@ async function cutOffWhilePrepared(t) {
     dispatching: {
       state, now: Date.now, host, workspace: async () => ({ path }), contact: (limit) => serviceContact(worker, { limit }),
       role: async ({ stopping, sink }) => {
+        const { cancellationSignal } = Context.current();
+        stopping.signal.addEventListener('abort', () => trace('the dispatch\'s stop aborted'), { once: true });
+        cancellationSignal.addEventListener('abort', () => trace('the SDK delivered the cancel'), { once: true });
         const read = workspaces({ repository: path, git, stopping, emitter: sink.emitter({ layer: 'L0' }) }).registered().catch(() => {});
         await until(() => existsSync(join(path, 'git.pid')) && Number(readFileSync(join(path, 'git.pid'), 'utf8')) > 1, t);
         gitPid = Number(readFileSync(join(path, 'git.pid'), 'utf8'));
         preparing.resolve();
         await read;
         await release.promise;
+        trace('the preparation returns', { stopped: stopping.signal.aborted, cancelDelivered: cancellationSignal.aborted });
         return { command: '/bin/sh', args: ['-c', ': > after-ending'], cwd: path, workspace: path, env: {}, timeout: 30_000 };
       },
     },
   });
-  const taskQueue = 'w2-prepared';
+  const taskQueue = throughout ? 'w2-prepared-cut' : 'w2-prepared';
   const roleSettled = Promise.withResolvers();
   const dispatchRole = async (input) => {
-    try { return await here.dispatches.dispatchRole(input); } finally { roleSettled.resolve(); }
+    try {
+      const settled = await here.dispatches.dispatchRole(input);
+      trace('dispatchRole settled', { settled });
+      return settled;
+    } catch (failure) {
+      trace('dispatchRole failed', { failure: failure.message });
+      throw failure;
+    } finally { roleSettled.resolve(); }
   };
   const endGroups = async (input) => {
     groupEnding = true;
-    try { return await here.dispatches.endGroups(input); } finally { groupEnding = false; }
+    runningAtEnding ??= gitPid !== undefined && alive(gitPid);
+    trace('group ending starts', { gitRuns: runningAtEnding });
+    try { return await here.dispatches.endGroups(input); } finally { groupEnding = false; trace('group ending settles'); }
   };
-  const w = await temporalWorker(worker, { namespace, taskQueue, bundle, activities: { ...here.acts, ...here.dispatches, dispatchRole, endGroups } });
-  await w.runUntil(async () => {
+  const activities = { ...here.acts, ...here.dispatches, dispatchRole, endGroups };
+  const w = await temporalWorker(worker, { namespace, taskQueue, bundle, activities });
+  // Cut off throughout, the run is on a second worker's task queue, and only the dispatch on the first's.
+  const runQueue = throughout ? 'w2-prepared-direct' : taskQueue;
+  const direct = throughout ? await workerConnection({ address: server.address, tls: false }, {}) : undefined;
+  if (direct !== undefined) t.after(() => direct.close());
+  const second = throughout ? await temporalWorker(direct, { namespace, taskQueue: runQueue, bundle, activities }) : undefined;
+  const drive = async () => {
     const steps = stepping();
-    steps[2] = { name: 'dispatchRole', input: { card: CARD }, limits: DISPATCH_LIMITS.dispatchRole, decided: { beyond: DISPATCH_LIMITS.dispatchRole.startToCloseTimeout } };
-    const { handle, event } = await started(taskQueue, steps);
+    steps[2] = { name: 'dispatchRole', input: { card: CARD }, limits: DISPATCH_LIMITS.dispatchRole, decided: { beyond: DISPATCH_LIMITS.dispatchRole.startToCloseTimeout }, ...(throughout ? { taskQueue } : {}) };
+    const { handle, event: history } = await started(runQueue, steps);
+    // Cut off throughout, the run's history reaches this test only once the run has closed, so the
+    // second worker's group ending has run before the test reads the dispatch's timeout.
+    const event = async (name, ...args) => {
+      const answer = await history(name, ...args);
+      if (throughout && name === 'activityTaskTimedOutEventAttributes') trace('the timeout delivered once the run closed', { serviceAt: serviceAt(await history('workflowExecutionCanceledEventAttributes')) });
+      return answer;
+    };
     await preparing.promise;
     await beats(t, handle, 'dispatchRole', 1);
     assert.ok(alive(gitPid), 'the premise: the preparation\'s git runs as the relay is cut');
     relay.refuse();
+    trace('the relay refuses');
     await until(() => relay.state.refused > 0, t);
     ending(handle, 'cancel');
-    await heartbeatTimedOut(event, 'dispatchRole');
-    assert.ok(alive(gitPid), 'the premise: the preparation\'s git still runs as the relay passes again');
-    relay.pass();
-    assert.ok(await event('activityTaskScheduledEventAttributes', (a) => a.activityType.name === 'endGroups'), 'W2 while prepared: group ending was scheduled');
-    assert.ok(await event('workflowExecutionCanceledEventAttributes'), 'W2 while prepared: the run closed cancelled');
+    trace('the run is asked to cancel');
+    trace('the Service timed out dispatchRole', { serviceAt: serviceAt(await heartbeatTimedOut(event, 'dispatchRole')) });
+    if (!throughout) {
+      assert.ok(alive(gitPid), 'the premise: the preparation\'s git still runs as the relay passes again');
+      relay.pass();
+      trace('the relay passes');
+    }
+    const scheduledEnding = await event('activityTaskScheduledEventAttributes', (a) => a.activityType.name === 'endGroups');
+    trace('the Service scheduled group ending', { serviceAt: serviceAt(scheduledEnding) });
+    assert.ok(scheduledEnding, `W2 while prepared, ${variant}: group ending was scheduled`);
+    await until(() => runningAtEnding !== undefined, t);
+    assert.equal(runningAtEnding, true, `the premise, W2 while prepared, ${variant}: the preparation's git still runs as group ending starts`);
+    const cancelledClose = await event('workflowExecutionCanceledEventAttributes');
+    trace('the run closed cancelled', { serviceAt: serviceAt(cancelledClose) });
+    assert.ok(cancelledClose, `W2 while prepared, ${variant}: the run closed cancelled`);
     const runningAtClose = alive(gitPid);
     closed.resolve();
+    trace('the preparation is released');
     release.resolve();
     await roleSettled.promise;
-    assert.equal(runningAtClose, false, 'W2 while prepared: the preparation\'s git ran on after the Service closed the cancelled run');
-  });
-  assert.equal(existsSync(join(path, 'after-ending')), false, 'W2 while prepared: the maker wrote after the Service closed the cancelled run');
+    if (throughout) {
+      // Passing again only once the dispatch has settled, so the first worker can shut down.
+      relay.pass();
+      trace('the relay passes');
+    }
+    for (const { ts, layer, event: name, dispatch } of here.events()) trace('recorded', { ts, layer, event: name, dispatch });
+    // The maker's command, where it started, wrote `after-ending`: the file's change time is its start.
+    trace('after-ending', existsSync(join(path, 'after-ending')) ? { present: true, written: statSync(join(path, 'after-ending')).mtime.toISOString() } : { present: false });
+    assert.equal(runningAtClose, false, `W2 while prepared, ${variant}: the preparation's git ran on after the Service closed the cancelled run`);
+  };
+  // A scene that fails anywhere releases the preparation and lets the relay pass again, so the
+  // dispatch settles, the first worker can shut down and the failure reaches the runner.
+  const driven = () => drive().finally(() => { closed.resolve(); release.resolve(); relay.pass(); });
+  await (second === undefined ? w.runUntil(driven) : second.runUntil(() => w.runUntil(driven)));
+  assert.equal(existsSync(join(path, 'after-ending')), false, `W2 while prepared, ${variant}: the maker wrote after the Service closed the cancelled run`);
 }
 
 // Host reason: wiring; the Service's cancellation of a run meets a workspace change no heartbeat carries.
