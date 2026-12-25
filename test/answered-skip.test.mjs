@@ -134,6 +134,9 @@ function skipWorld(t, { items = ready(L), concurrency = 1, acts = {}, issues = [
     /** Each start in the last run of card S's agent in `role`: the commit its directory held, its input, and how many pulls had begun. */
     started: (role = 'engineer') => agents.filter((each) => each.number === S && each.role === role),
     concurrency,
+    /** Each answer to card S's escalations L2 recorded in the last run, and each move of it out of Owner, in order. */
+    acted: () => world.events().slice(from).filter(({ card }) => card === S)
+      .flatMap((event) => (event.event === 'escalation.answers' ? [event.answers] : event.event === 'transition' && event.from === 'owner' ? [event.to] : [])),
     /** How many times the last run has released card S. */
     released: () => since().filter(({ event, card }) => event === 'slot.release' && card === S).length,
     /** The cards the last run claimed, in the order it claimed them. */
@@ -475,8 +478,8 @@ const readsHistory = (args) => args.some((arg) => arg.includes(`/issues/${S}/eve
  * or it `runs` on, claiming S to move it and
  * then for its judge, which leaves no marker, before the other pull goes on. `waiting` are the cards in Ready beside S.
  * `pull` is S's open pull request, as `skipWorld` takes it. Answers the claims and S's maker
- * starts once the other pull has decided, the claims of the whole run, S's maker and judge starts in it, and each
- * line refusing S for the failed read.
+ * starts once the other pull has decided, the claims of the whole run, S's maker and judge starts in it, each
+ * line refusing S for the failed read, and what `acted` says of S.
  */
 async function beside(t, { last = 1, holds = 'timeline', outcome = 'fails', peer = 'held', waiting = [N], pull }) {
   const [first, second, older, other, next, later] = Array.from({ length: 6 }, () => gate(t));
@@ -530,13 +533,14 @@ async function beside(t, { last = 1, holds = 'timeline', outcome = 'fails', peer
   await optionalUntil(fallenQuiet(() => requests));
   const claimed = world.pulled();
   const starts = world.started().length;
-  assert.equal(world.triggers().length, pulls, 'no later pull has begun');
+  // Where the other pull claims S only to move it, S's release fires a later one.
+  if (pull === undefined || outcome !== 'answer') assert.equal(world.triggers().length, pulls, 'no later pull has begun');
   next.open();
   if (peer === 'held' && claimed.length === 4) await reaches('the peer has claimed S', () => world.pulled().length > claimed.length, every);
   later.open();
   const { text } = await running;
   const refusals = text.split('\n').filter((line) => /^ {2}refuse {2}#10 /.test(line) && line.includes('HTTP 502'));
-  return { claimed, starts, all: world.pulled(), started: world.started().length, judged: world.started('reviewer').length, refusals };
+  return { claimed, starts, acted: world.acted(), all: world.pulled(), started: world.started().length, judged: world.started('reviewer').length, refusals };
 }
 
 /** Asserts `refusals` are one line, naming S's timeline read. */
@@ -651,6 +655,44 @@ test('E15 at work: a pull whose board read ends once another pull has claimed S 
   const { text } = await running;
   assert.equal(failed, 0);
   assert.doesNotMatch(text, /refuse {2}#10 .*this run skips it/);
+});
+
+// L2 reads an Owner card's timeline again before it moves a card holding an open pull request.
+// proves R-ESCALATE-33, R-SCHED-65
+test('E15 pull request: S is moved out of Owner by a pull that read its answer twice, once the answer is recorded, and never by one whose read failed', async (t) => {
+  for (const [order, given, claims] of [
+    ['the older pull\'s read fails, and the newer ends the skip and moves S', {}, [S, M, L, N, S]],
+    ['the newer pull ends the skip and its second read fails, and the older, having read the answer, moves S', { outcome: 'answer', peer: 'fails' }, [S, M, L, N, S]],
+  ]) {
+    await t.test(order, async (t) => {
+      const { claimed, all, acted, refusals } = await beside(t, { ...given, pull: () => [] });
+      assert.deepEqual(claimed.slice(0, 4), claims.slice(0, 4), 'a pull whose read of S failed claims N, not S');
+      assert.deepEqual(all.slice(0, 5), claims);
+      assert.deepEqual(acted, [[1], 'review']);
+      refusedOnce(refusals);
+    });
+  }
+});
+
+// proves R-SCHED-65
+test('E4 pull request: an answer L2 read as it moved S out of Owner is the one the run knows, though the read before S\'s judge fails', async (t) => {
+  let [failing, moved] = [false, false];
+  const world = skipWorld(t, { items: judgedItems, pull: () => [], issues: [issueWith(ANSWERED)], answer: async (args, forge, world) => {
+    if (failing && readsTimeline(args)) {
+      if (moved) return failedRead('gh: HTTP 502');
+      moved = true;
+    }
+    const answered = await forge();
+    if (args.includes(`labels[]=${ESCALATED}`)) { failing = false; await world.unlabel(S); }
+    return answered;
+  } });
+  await world.drive(once);
+  await world.move(S, 'Owner');
+  failing = true;
+  await world.drive();
+  assert.ok(moved);
+  assert.deepEqual(world.labelled().slice(-2), ['labeled', 'unlabeled']);
+  claimsFirst(world, [S, S, S]);
 });
 
 // proves R-LOOP-19

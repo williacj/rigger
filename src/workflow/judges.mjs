@@ -13,7 +13,7 @@ import { GATE_CONTEXT, gateAnswer } from './gate.mjs';
 import { acceptanceDigest, evidenceDigest, markerCheck, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
 import { coded, failed, failedAttempt, kindOf, LINE_HELD, panelOf, recoded, recordingHalt, selectedSteps, stepAnswer, tierOf, waiting } from './next-action.mjs';
 import { dispatched } from './marker.mjs';
-import { holdsDispatch, reasonNaming, ruledAfterAnswer, ruledAfterExit, unreadNotes } from './escalation.mjs';
+import { holdsDispatch, reasonNaming, ruledAfterAnswer, ruledAfterExit, standingEscalation, unreadNotes } from './escalation.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 
 /** Why judges of `roles` are dispatched, all but those of `withheld`. */
@@ -133,6 +133,24 @@ export function unfinishedEscalation(card, events) {
   const { category, raiser, reason } = escalation;
   return coded('judge-failed-twice', { action: 'escalate', ...(escalation.class === undefined ? {} : { class: escalation.class }), category, raiser, pull: escalation.pull, head: escalation.head, reason },
     `card #${card.number}'s escalation in category ${category} was recorded, and the board shows it unfinished, so it is escalated again: ${reason}`);
+}
+
+/**
+ * L2's answer for an Owner card its issue's timeline, the settled outcome `card.forge.timeline`,
+ * keeps from any other: an escalation whose label never landed is escalated again (`R-ESCALATE-9`), one
+ * whose label the board does not show yet is ignored (`R-ESCALATE-10`), and a failed read is refused,
+ * naming the card and the read. Any other card is answered undefined.
+ */
+function standingAnswer(card) {
+  const { timeline, line, open: [pull] } = card.forge;
+  if (timeline.status === 'rejected') {
+    return coded('answer-unread', { action: 'refuse', card: card.number,
+      reason: `the read of issue #${card.number}'s timeline failed, so card #${card.number} is not merged, moved or worked until a later pull reads whether an escalation of it still waits for the owner: ${timeline.reason?.message ?? timeline.reason}` });
+  }
+  const standing = standingEscalation(timeline.value);
+  if (standing === undefined) return undefined;
+  if (standing.labelled) return coded('escalated', { action: 'ignore', escalated: true }, `issue #${card.number} carries the escalation label, which the board does not show yet`);
+  return coded('escalated', { action: 'escalate', raiser: 'loop', ...standing, pull: pull.number, head: pull.head, line });
 }
 
 /** L2 records a started judge's failure after L3 obtains the settle read under its claim. */
@@ -444,11 +462,13 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  * is never read.
  *
  * At the pull, a Review card whose recorded judge-failure escalation the board shows unfinished is
- * escalated again before anything else, as `unfinishedEscalation` says (`R-ESCALATE-9`).
+ * escalated again before anything else, as `unfinishedEscalation` says (`R-ESCALATE-9`). An Owner card
+ * whose issue's timeline the facts call read is first answered as `standingAnswer` says.
  *
  * First, in every column, a card whose labels select two providers for its maker or one of its
  * judges is refused, naming the role and each label, as the panel function answers it (`R-LOOP-16`).
- * A Coding card is answered as `codingAnswer` says, and an Owner card whose agent judges are all
+ * A Coding card with no governing critical marker is answered as `codingAnswer` says, one with such a
+ * marker by rule 1, and an Owner card whose agent judges are all
  * sound, or whose owner's marker rules a fault that must not merge, as `ownerAnswer` says.
  * Otherwise L2 takes the first rule that applies (architect review B's R3 on #642):
  * 1. a governing critical marker escalates the card as `critical`, spending no round (`R-ESCALATE-6`):
@@ -486,6 +506,8 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   // At the pull, the facts call hands a Review card's events in the record as `history`.
   const unfinished = card.forge.stage === 'review' && card.history !== undefined ? unfinishedEscalation(card, card.history) : undefined;
   if (unfinished !== undefined) return unfinished;
+  const standing = card.forge.stage === 'owner' && card.forge.timeline !== undefined ? standingAnswer(card) : undefined;
+  if (standing !== undefined) return standing;
   if (panelDecisions(options.outcomes) !== undefined) return judgeAnswer(card, kinds, epicLabel, options);
   const { kind, answer } = kindOf(card, kinds, epicLabel);
   if (answer !== undefined) return answer;
@@ -512,8 +534,8 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   const before = (role, state) => card.answered !== undefined && state === 'critical' && !ruledAfterAnswer(card.answered, governing.get(role).marker.dispatch);
   const older = agents.filter((role, at) => before(role, states[at]));
   agents.forEach((role, at) => { if (older.includes(role)) states[at] = 'revision'; });
-  // An answered card's fault that must not merge ruled after the answer escalates in every column (`R-ESCALATE-6`).
-  if (card.forge.stage === 'coding' && !(card.answered !== undefined && states.includes('critical'))) return codingAnswer(card, pull, states, agents.map((role) => governing.get(role)), items);
+  // A fault that must not merge, unless ruled before the owner's answer, escalates in every column (`R-ESCALATE-6`).
+  if (card.forge.stage === 'coding' && !states.includes('critical')) return codingAnswer(card, panel, pull, states, agents.map((role) => governing.get(role)), items);
   if (states.includes('critical')) return coded('critical', {
     action: 'escalate', category: 'critical', raiser: 'loop', pull: pull.number, head: pull.head,
     reason: agents.filter((role, at) => states[at] === 'critical')
@@ -571,10 +593,12 @@ function markerRead(sink, card, pull, round, role, governing) {
  * judges' states, and `governing`, their governing markers: a continuing attempt where one needs
  * revision, or where every one is sound and the forge reads the pull request as conflicting
  * (`R-CONFLICT-1`); `ignore` where every one is sound and the forge cannot yet say whether it
- * conflicts; and otherwise refused as at the base, since its work would start again from the
- * beginning over what was pushed (`R-WORK-19`).
+ * conflicts; and otherwise refused, since its work would start again from the beginning over what
+ * was pushed (`R-WORK-55`). `nextAction` escalates that refusal (`R-ESCALATE-12`). Where every
+ * judge is sound under a `panel` naming no owner, the refusal holds as `advice`, which the
+ * escalation says and the refusal does not, what removing its label then does.
  */
-function codingAnswer(card, pull, states, governing, items) {
+function codingAnswer(card, panel, pull, states, governing, items) {
   const revising = governing.filter((held, at) => states[at] === 'revision');
   if (revising.length > 0) return continued(pull, revising, items);
   if (states.every((state) => state === 'sound')) {
@@ -582,13 +606,19 @@ function codingAnswer(card, pull, states, governing, items) {
     if (mergeable === 'conflicting') return continued(pull, [], items, governing.map(({ comment }) => comment));
     if (mergeable === 'unknown') return unmergeable(pull, mergeable, coded('mergeability-unknown', { action: 'ignore', reason: `the forge reads pull request #${pull.number}'s mergeability as unknown` }));
   }
-  return coded('line-held', { action: 'refuse', card: card.number, reason: LINE_HELD(card.forge.line) });
+  const refusal = coded('line-held', { action: 'refuse', card: card.number, reason: LINE_HELD(card.forge.line) });
+  if (namesOwner(panel) || !states.every((state) => state === 'sound')) return refusal;
+  return Object.defineProperty(refusal, 'advice', { value: `Every agent judge is sound at head ${pull.head}. Removing the escalation label lets Rigger merge pull request #${pull.number}, unless an owner's verdict at that head rules otherwise. \`rigger verdict ${pull.number} needs-revision --to-sound <what would make it sound>\` sends it back to its maker.` });
 }
+
+/** Whether `panel`, the panel function's entries, names the owner as a judge. */
+const namesOwner = (panel) => panel.some(({ role }) => role === OWNER);
 
 /**
  * L2's answer for `card` in the Owner column, every agent judge sound or the owner's marker ruling a
  * fault that must not merge, from `owner`, the owner's
- * governing marker at the head and digest: with none, the card stays in Owner and nothing is
+ * governing marker at the head and digest: with none, a card whose `panel` names no owner goes to
+ * the merge decision, and one whose `panel` names the owner stays in Owner and nothing is
  * dispatched, since the owner is never dispatched (`R-LOOP-11`); an unreadable or edited one, or
  * one naming a provider, which the owner's never does (`D24` rule 2), is named and left for the
  * owner; otherwise the marker is answered as an agent judge's would be, with no bound on rounds,
@@ -596,6 +626,7 @@ function codingAnswer(card, pull, states, governing, items) {
  */
 function ownerAnswer(card, panel, pull, comments, round, owner, items) {
   const at = `at head ${pull.head}, acceptance digest ${round.digest}`;
+  if (owner === undefined && !namesOwner(panel)) return mergeAnswer(card, panel, pull, comments, round);
   if (owner === undefined) return ownerOwed(pull, 'the owner\'s marker is absent', coded('owner-owed', { action: 'ignore', reason: `every agent judge is sound, and the owner has written no marker ${at}` }));
   if (namesProvider(owner)) {
     return ownerOwed(pull, `the owner's marker names a provider, ${owner.marker.provider}`, coded('owner-owed', { action: 'ignore', reason: `the owner's marker ${at} names a provider, ${owner.marker.provider}, and the owner's names none` }));

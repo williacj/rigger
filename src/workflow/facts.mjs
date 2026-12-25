@@ -109,7 +109,10 @@ function blockerReads() {
  * there, read once for every such card, and the open, merged and closed pull requests from it, read for
  * each card in turn (the architect's ruling 2, P1, on #467). For a card in the `coding`, `review`
  * or `owner` column holding exactly one open pull request from it, it also reads what `reviewed`
- * reads of that pull request, the facts L2's review loop reads. A read of the branches or the pull requests that
+ * reads of that pull request, the facts L2's review loop reads. For such a card in the `owner` column
+ * carrying no escalation label, it reads its issue's timeline once, as the settled outcome `timeline`,
+ * which shows whether an escalation of it still waits for the owner (`R-ESCALATE-9`), and, where
+ * `answers` is handed, records each answer it first shows. A read of the branches or the pull requests that
  * fails rejects naming each card it was reading for and the read, and answers no facts at all.
  * Where `readsBlockers` holds, it reads each `ready` card's blockers too, a hand-labelled card's
  * included, as `blockersOf` answers them beside its other facts. A run makes every pull through one
@@ -166,12 +169,17 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
     const lines = new Map(offered.map((card) => [card.number, topicFor(topic, card.number)]));
     const branches = offered.length === 0 ? {} : await forCards([...lines.keys()], () => reads.readBranches([...lines.values()]));
     const held = new Map();
+    const ordinals = new Map();
     for (const card of offered) {
       const line = lines.get(card.number);
       const stage = stages.get(card.column);
       const facts = await pullRequestsFrom(card.number, line, reads, stage !== 'ready');
       const blockers = readsBlockers && stage === 'ready' ? await blocking.read(card.number, reads) : {};
-      held.set(card.number, { stage, branch: branches[line] === true, ...facts, ...blockers });
+      const [timeline] = stage === 'owner' && facts.open.length === 1 && escalationStatus(card) === undefined
+        ? await Promise.allSettled([(async () => reads.readIssueTimeline(card.number))()]) : [];
+      // Recorded whatever the card's next action, so a judge dispatched after a later read fails still rules after the answer.
+      if (answers !== undefined && timeline?.status === 'fulfilled') ordinals.set(card.number, latestOrdinal(readAnswers(timeline.value, card.number, answers.record, answers.sink ?? UNRECORDED)));
+      held.set(card.number, { stage, branch: branches[line] === true, ...facts, ...blockers, ...(timeline === undefined ? {} : { timeline }) });
     }
     // A Review card's events are read for its review answer, which escalates again one the board shows unfinished.
     const reviewing = offered.filter((card) => held.get(card.number).stage === 'review' && held.get(card.number).open.length === 1);
@@ -182,7 +190,6 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       return hand.length === 0 ? card : { ...card, hand };
     };
     const answered = new Map();
-    const ordinals = new Map();
     /** Reads the owner's answers to `card`'s escalations, where L2's next action for it, as its facts now stand, calls for them. */
     const readAnswer = async (card) => {
       // A Ready card carrying a hand label is refused or ignored before L2 selects anything for
@@ -240,9 +247,9 @@ const UNRECORDED = { emitter: () => ({ emit: () => {} }) };
 /**
  * Whether L2 reads the owner's answers for `card`, a card with its forge facts, and why: `judge`
  * where its next action would be a dispatch of its judges, `other` where it would be a maker's
- * dispatch, a refusal for what the forge holds of its line of work, which a Coding card's review
- * answers as a refusal and any other card's as a loop-raised escalation, or a loop-raised
- * escalation for spent rounds or a fault that must not merge; and nothing for any other action, or
+ * dispatch, a refusal naming its held line of work, as beside a label conflict or unread blockers,
+ * or a loop-raised escalation, for what the forge holds of its line of work, for spent rounds or
+ * for a fault that must not merge; and nothing for any other action, or
  * for a card carrying the escalation label
  * (`ARCHITECTURE.md`, "An answered escalation"). The action is L2's own next action for the card
  * with no answer read, which records nothing.
@@ -313,7 +320,7 @@ async function answerOf(card, { reads, record, sink }, reading, ordinals) {
   const waits = (why) => ({ failed: `${unreadAnswer(card)}, so no maker is dispatched for it until a later pull reads it: ${why}` });
   let timeline;
   try {
-    timeline = await timelineOf(reads, card.number);
+    timeline = await timelineOf(reads, card.number, card.forge.timeline);
   } catch (failure) {
     return reading === 'judge' ? undefined : waits(failure.message);
   }

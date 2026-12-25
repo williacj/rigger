@@ -528,8 +528,10 @@ const held = new Map();
  * once per file, or per pinned commit, and process: each later call answers a fresh copy of the
  * first answer (boundary rule 4). Git is asked through L0 with `emitter` and `timeout`, and `ask`
  * stands in for L0 in tests. A pinned config the validator refuses is a `problem`, except where
- * `judge` is false: the live settings' re-read alone passes that, because it judges the live settings
- * it finds beside the settings the start read (`ARCHITECTURE.md`, "Live settings").
+ * `judge` is false. Two callers pass that, each ruling on the config itself: the live settings'
+ * re-read, because it judges the live settings it finds beside the settings the start read
+ * (`ARCHITECTURE.md`, "Live settings"), and `init` given a starter, because a config refused for
+ * nothing but placeholders is no failure there (`R-INIT-20`).
  */
 export async function consumerConfig(target, options = {}) {
   const path = join(target, CONFIG);
