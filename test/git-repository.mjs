@@ -235,9 +235,9 @@ export function detachedWorktreeAt(repository, path, commit, ...flags) {
   return path;
 }
 
-/** Locks a fixture worktree with `reason`, as a person or interrupted add could. */
+/** Locks a fixture worktree with `reason`, as a person or interrupted add could, or with none where none is given. */
 export function lockWorktreeAt(repository, path, reason) {
-  gitIn(repository, 'worktree', 'lock', '--reason', reason, path);
+  gitIn(repository, 'worktree', 'lock', ...(reason === undefined ? [] : ['--reason', reason]), path);
 }
 
 /** Unlocks a fixture worktree through the shared git runner. */

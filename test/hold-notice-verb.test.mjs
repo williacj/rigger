@@ -1,6 +1,7 @@
 // ABOUTME: Tests the line the claiming verbs print for a hold's notice that did not finish: a step the
 // forge made whose events went unrecorded, and a step that failed, for `once` and `run`.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

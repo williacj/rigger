@@ -11,6 +11,7 @@ import { loop } from '../src/scheduling/loop.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
+import { refusingWrites } from './notice-forge.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { COLUMNS, KINDS, factsOverNothing, handleOn, makingWorkspaces, readyCard } from './loop-world.mjs';
 import { until } from './process-fixtures.mjs';
@@ -197,7 +198,7 @@ function psWorld({ steps = [], provisioning = {}, ...handed } = {}) {
   const kinds = { change: { ...KINDS.change, provisioning: steps } };
   const decide = (card, outcomes, attempt) => nextAction(card, kinds, undefined, { columns: COLUMNS, roles: settings.roles, provisioning, outcomes, sink, ...attempt });
   const built = loop({
-    config: settings, board: handleOn(fake), decide, facts: factsOverNothing(settings, decide), l2: columnChanges({ config: settings, sink, items: fake.operations, reads: readsServing(oneOpenFromEveryLine) }), sink, kill: async () => {}, workspace: makingWorkspaces(join(directory, 'workspaces')), judgeDirectory: makingJudgeDirectories(temporaryDirectory('rigger-judge-directories-')), removeDirectories: async () => {}, state: directory, environment: { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: agent.first() }, run: 'r-ps', ...handed,
+    config: settings, board: handleOn(fake), decide, facts: factsOverNothing(settings, decide), l2: columnChanges({ config: settings, sink, items: fake.operations, reads: readsServing(oneOpenFromEveryLine), repositoryWrites: refusingWrites(), board: fake.operations }), sink, kill: async () => {}, workspace: makingWorkspaces(join(directory, 'workspaces')), judgeDirectory: makingJudgeDirectories(temporaryDirectory('rigger-judge-directories-')), removeDirectories: async () => {}, state: directory, environment: { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: agent.first() }, run: 'r-ps', ...handed,
   });
   return { loop: built, agent };
 }

@@ -16,13 +16,15 @@ import { loopAgent } from './loop-agent.mjs';
 import { manualClock } from './loop-clock.mjs';
 import { controlledLayout, keeping } from './provider-codex-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { ADDING, workspaces } from '../src/substrate/worktrees.mjs';
+import { listingCommandLines } from './process-fixtures.mjs';
 
 /** Two dispatch ids of the form L3 gives, whose first eight hex digits are the same. */
 const ID = 'd-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 const TWIN = 'd-0a1b2c3d-5e5f-4a6b-8c7d-9e0f1a2b3c4d';
 
 /** A worktree root, a repository beside it, the state directory with a sink on it, and card 12's scratch base. */
-function world(t, { refuses = () => false } = {}) {
+function world(t, { refuses = () => false, adds = [] } = {}) {
   const directory = realpathSync.native(temporaryDirectory('rigger-scratch-', { context: t }));
   const root = join(directory, 'worktrees');
   mkdirSync(root);
@@ -40,6 +42,8 @@ function world(t, { refuses = () => false } = {}) {
   const events = () => (existsSync(streamPath(state)) ? readEvents(state) : []);
   // Git is real, under L0's deadlines on a clock that never advances.
   const { host, table } = loopAgent(manualClock());
+  // L0 reads every process before it removes a lock, and is answered this one and those `adds` names.
+  Object.assign(host, { execFile: listingCommandLines(adds).execFile, pid: () => process.pid, uid: () => process.getuid() });
   const make = (dispatch = ID, role = 'reviewer') => makeScratch({ host, base, role, card: 12, dispatch, repository, sink });
   const remove = (path, over = {}) => removeScratch({ host, state, path, card: 12, role: 'reviewer', dispatch: ID, escalated: false, repository, sink, record: events, ...over });
   /** The events of L1's removals, without the envelope, in order. */
@@ -168,6 +172,13 @@ function retainedAs(here, answer, path, row, message) {
 
 const branches = (repository) => gitIn(repository, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').trim().split('\n');
 
+/** Each way a worktree can be locked: as an interrupted `git worktree add` leaves it, with another reason, and with none. */
+const LOCKS = {
+  'as an interrupted add leaves it': (repository, tree) => lockWorktreeAt(repository, tree, ADDING),
+  'with another reason': (repository, tree) => lockWorktreeAt(repository, tree, 'mine'),
+  'with no reason': (repository, tree) => lockWorktreeAt(repository, tree),
+};
+
 // proves R-WORK-78
 test('a removal takes each leftover the table removes: files, a verdict, links and never their targets, repositories, and worktrees with their registration and not their branch', async (t) => {
   const kinds = {
@@ -180,7 +191,8 @@ test('a removal takes each leftover the table removes: files, a verdict, links a
     'a repository with a remote': (at, here) => cloneInto(here.repository, join(at, 'cloned')),
     'a worktree of a repository inside': (at) => worktreeAt(repositoryAt(join(at, 'own'), { a: 'a\n' }), join(at, 'own-tree'), 'inner'),
     'a worktree of the repository': (at, here) => worktreeAt(here.repository, join(at, 'deep', 'tree'), 'made-by-session'),
-    'a locked worktree of the repository': (at, here) => { worktreeAt(here.repository, join(at, 'tree'), 'made-by-session'); lockWorktreeAt(here.repository, join(at, 'tree'), 'mine'); },
+    ...Object.fromEntries(Object.entries(LOCKS).map(([kind, lock]) => [`a worktree of the repository locked ${kind}`,
+      (at, here) => { worktreeAt(here.repository, join(at, 'tree'), 'made-by-session'); lock(here.repository, join(at, 'tree')); }])),
     'a worktree of the repository whose .git is gone': (at, here) => { worktreeAt(here.repository, join(at, 'tree'), 'made-by-session'); rmSync(join(at, 'tree', '.git')); },
     'a worktree of the repository already deleted': (at, here) => { worktreeAt(here.repository, join(at, 'tree'), 'made-by-session'); rmSync(join(at, 'tree'), { recursive: true }); },
   };
@@ -203,6 +215,41 @@ test('a removal takes each leftover the table removes: files, a verdict, links a
     assert.equal(worktreeList(here.repository), registered, what);
     assert.deepEqual(branches(here.repository), held, what);
     assert.deepEqual(here.removals(), [{ event: 'workspace.removed', card: 12, dispatch: ID, role: 'reviewer', path }], what);
+  }
+});
+
+// proves R-WORK-78
+test('a locked worktree in the scratch directory that a live git worktree add may be making keeps its registration and its lock, and is named', async (t) => {
+  for (const [kind, lock] of Object.entries(LOCKS)) {
+    const here = world(t, { adds: ['git worktree add --lock tree'] });
+    const path = await here.make();
+    const tree = worktreeAt(here.repository, join(path, 'tree'), 'made-by-session');
+    lock(here.repository, tree);
+    const registered = worktreeList(here.repository);
+
+    const { left } = await here.remove(path);
+
+    assert.deepEqual(left.map((each) => [each.path, each.card, each.role]), [[tree, 12, 'reviewer']], `${kind}: ${JSON.stringify(left)}`);
+    // git adds a `prunable` line for no locked worktree, so the listing is the same bytes.
+    assert.equal(worktreeList(here.repository), registered, kind);
+  }
+});
+
+// proves R-WORK-78
+test('L0 removes a lock of another reason, or of none, only where its caller took the worktree and nothing is at its path', async (t) => {
+  for (const kind of ['with another reason', 'with no reason']) {
+    const here = world(t);
+    const adapter = workspaces({ host: here.host, repository: here.repository, emitter: here.sink.emitter({ layer: 'L0' }) });
+    const tree = worktreeAt(here.repository, join(here.directory, 'theirs'), 'theirs');
+    LOCKS[kind](here.repository, tree);
+    const locked = () => /^locked/m.test(worktreeList(here.repository));
+
+    await assert.rejects(adapter.unlock(tree, { taken: true }), /leaves its lock in place/, `${kind}: it stands`);
+    rmSync(tree, { recursive: true });
+    await assert.rejects(adapter.unlock(tree), /leaves its lock in place/, `${kind}: nobody took it`);
+    assert.equal(locked(), true, kind);
+    await adapter.unlock(tree, { taken: true });
+    assert.equal(locked(), false, kind);
   }
 });
 

@@ -1,6 +1,7 @@
 // ABOUTME: Checks the reporter that says how a failed test file's process ended and which traced
 // test it was running, over supplied runner events, with no process started.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fileEndReport from './file-end-report.mjs';

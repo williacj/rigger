@@ -43,6 +43,7 @@ test('warm runner resolves its module path when the checkout path contains a spa
   for (const name of ['process-fixtures.mjs', 'temporary-directory.mjs', 'on-path.mjs']) {
     copyFileSync(new URL(`./${name}`, import.meta.url), join(directory, name));
   }
+  copyFileSync(new URL('./gh-guard.mjs', import.meta.url), join(directory, 'gh-guard.mjs'));
   const fixtures = await import(pathToFileURL(join(directory, 'process-fixtures.mjs')).href);
   fixtures.beginFixtureWarmBatch(directory);
   fixtures.fixture(directory, 'warm-control', 'exit 0');
