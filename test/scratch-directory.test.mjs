@@ -355,7 +355,7 @@ test('a process a failed write left out of the record keeps the directory of its
   here.host.spawnSync = () => ({ status: 1, stdout: '', stderr: 'no answer' });
   assert.deepEqual((await here.remove(twin, { dispatch: TWIN })).left, []);
   const [left] = (await here.remove(path)).left;
-  assert.ok(left.row.startsWith(ROWS.sign), left.row);
+  assert.equal(left?.row.startsWith(ROWS.sign), true, JSON.stringify(left));
   assert.ok(existsSync(path));
   here.host.spawnSync = spawnSync;
   // A process table that answers, and lists another process alone, shows the one left out gone.

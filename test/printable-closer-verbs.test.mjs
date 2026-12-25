@@ -13,6 +13,7 @@ import { closerLine, unreadableAdmission } from '../src/cli/doctor.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { admissionOf, closerText, moduleOver, seed, TIME } from './admission-world.mjs';
 import { installFakeGh } from './fake-gh.mjs';
+import { seedRepository } from './fake-gh.mjs';
 import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
@@ -127,16 +128,22 @@ test('once still exits non-zero under an unreadable admission, claiming nothing'
  * card #10 ready on a fake `gh` over that origin and a stand-in agent whose maker opens a pull
  * request, both first on PATH. `prepare` is handed the worktree root the default config names
  * beside the consumer, before the bin starts. Settles on the bin's status, what it printed and the
- * events it recorded; the bin is ended at the test's teardown if it is still running.
+ * events it recorded; the bin is ended at the test's teardown if it is still running. `reviewing`
+ * has the card in Review with its pull request open instead, so its judge alone is dispatched.
  */
-async function judgedRun(t, verb, prepare) {
+async function judgedRun(t, verb, prepare, { reviewing = false } = {}) {
   const directory = temporaryDirectory(`rigger-printable-judged-${verb}-`);
   const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config())};\n` });
   gitIn(repository, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   const consumer = withOrigin(repository, origin);
   const gh = temporaryDirectory('rigger-printable-judged-gh-');
-  installFakeGh(gh, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] }, origin });
+  const fake = installFakeGh(gh, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, reviewing ? 'Review' : 'Ready')] }, origin });
+  if (reviewing) {
+    gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-10');
+    const head = gitIn(consumer, 'rev-parse', 'HEAD').trim();
+    seedRepository(fake, { branches: ['rigger-10'], pullRequests: [{ number: 77, head: 'rigger-10', sha: head, mergeBase: head, diff: '' }] });
+  }
   prepare(join(dirname(realpathSync.native(consumer)), 'widgets-worktrees'));
   const agent = standInAgent({ 10: { engineer: { pr: true } } });
   const child = spawn(process.execPath, [bin, verb], { cwd: consumer, env: { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: [agent.dir, gh, process.env.PATH].join(delimiter) }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -172,7 +179,7 @@ const fileForJudges = (worktrees) => {
 
 for (const verb of ['once', 'run']) {
   test(`${verb} names a judge withheld because its scratch directory was not made with the scratch directory's lead-in and L1's reason`, SETTLES_WITHIN, async (t) => {
-    const ran = await judgedRun(t, verb, unlistedScratch(t));
+    const ran = await judgedRun(t, verb, unlistedScratch(t), { reviewing: true });
 
     assert.notEqual(ran.code, 0, ran.out);
     const reason = withheldReason(ran, 'reviewer');
