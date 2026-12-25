@@ -599,7 +599,8 @@ its own starter config declares. Only the `engineering` starter forks Claude Cod
 adapter also covers which model each tier selects, and how an agent file, a prompt and a directory become the CLI's
 command line, standard input and environment. The adapter also declares its CLI's prompt limit
 in UTF-8 bytes, or none. A variable the adapter sets holds a path under the
-dispatch's directory or its scratch directory, and is never one that L1 removes. L1 runs that
+dispatch's directory or its scratch directory. L1 never removes that path before the dispatch has
+settled. L1 runs that
 command line as it runs a step's. The adapter also names, from the directory a dispatch runs in and
 the environment it runs under, the one folder its CLI keeps for that directory outside the
 dispatch's directories, or none. This document uses folder for that directory alone. The Codex
@@ -3291,8 +3292,8 @@ Where a maker that started a card's work from the beginning exits 0 and L2 reads
 L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`.
 
 Once L2 reads a card's pull request as merged, whoever merged it, L3 has L1 remove the card's
-directories: its workspace, and each of its roles' judge, escalation and scratch directories
-(`R-WORK-35`). L2 moves the card to Done once no removal failed. A directory the replace rule
+directories: its workspace, each of its roles' judge and escalation directories, and each of its
+scratch directories (`R-WORK-35`). L2 moves the card to Done once no removal failed. A directory the replace rule
 refuses is left and named, and does not hold the move back. Where a removal failed, the card stays
 where it is, and the next pull that reads it removes again.
 
@@ -3433,8 +3434,9 @@ in a directory of its own, `judges/<topic>/<role>` under the worktree root, whic
 before L3 dispatches that judge. The role an escalation goes to runs in an escalation directory
 of its own, `escalations/<topic>/<role>` under the worktree root. L1 makes it fresh before L3
 dispatches that role, under `R-WORK-32`'s replace rule. Each role's dispatch also has a scratch
-directory, `scratch/<topic>/<role>` under the worktree root and outside every worktree, which L1
-makes fresh before L3 dispatches the role. Its provider adapter keeps there what its CLI writes that
+directory of its own, `scratch/<topic>/<role>-<dispatch id>` under the worktree root and outside
+every worktree. L1 makes it new for that dispatch, and removes it once the dispatch ends ("A
+dispatch's scratch directory"). Its provider adapter keeps there what its CLI writes that
 belongs in no worktree. After L0 kills a dispatch's group, it also kills every process of Rigger's
 own user whose working directory is the dispatch's directory, or its scratch directory where it has
 one, or lies under either. L0 records each as it records a survivor. Where such a process is one L0
@@ -3801,6 +3803,97 @@ record still covers that agent's commands while they run in a recorded group or 
 - **The variable and the record as the answer to descent:** a run of `setup-gate` by a descendant
   of a dispatch, in a case `### R-GATE-76 — The dispatch descendants setup-gate refuses` marks in
   scope, that the verb did not refuse.
+
+### A dispatch's scratch directory
+
+This section places where each scratch directory lies, what removes it once its dispatch ends
+(`R-WORK-78`), and what tries again (`R-WORK-46`). L1's part lives in `src/execution/workspace.mjs`.
+
+**The path.** L1 makes each dispatch of a role a scratch directory at
+`scratch/<topic>/<role>-<dispatch id>`. No two dispatches share an id, so the directory holds nothing
+an earlier dispatch left, and nothing an earlier one left is at its path to refuse it (`R-WORK-45`).
+At a path that dispatches shared, a checkout `R-WORK-78` retains would be at the next dispatch's
+path, and `R-WORK-26` would refuse that dispatch.
+
+The id in the name joins the directory to the dispatch's entry in L1's record of process groups, and
+to its events in the event record. The path therefore adds nothing to what `.rigger/` holds.
+
+The name is flat because of what may lie at `scratch/<topic>/<role>`, a path that names no dispatch.
+A directory there is a leftover from before `R-WORK-78` was met. L1 makes no dispatch's directory at
+that path or under it, and leaves what is there for a person, except where `R-WORK-35` or
+`R-WORK-56` removes the card's directories. Where it is a git checkout, a directory under it would
+lie in a checkout, and `R-WORK-26` would refuse the dispatch. A sibling of it is not refused.
+
+What would reverse the flat name: an agent CLI that fails because the longer path passes a limit on
+path length. No session has measured that.
+
+**The removal.** L1 removes a dispatch's scratch directory, and L3 invokes that at one point, for
+every role and never for a step. That point is after the role's dispatch has settled, resolved or
+rejected, and L0's containment with it, and before L3 hands L2 the outcome. L3 has L1 keep the
+dispatch's output at the same point. One call there covers a command that ran, and one that never
+started after its scratch directory was made. Where Rigger exits or is killed before the removal,
+nothing is removed then, and the first retry removes the directory.
+
+**A sign.** Where a standing sign names the directory, its dispatch, or that dispatch's process or
+group, L1 retains the directory. The first retry after no such sign stands removes it.
+
+**The escalation label.** L2 answers whether the card carries the label, and L1 reads no label.
+
+Once a role's dispatch has settled, and before L1 removes its scratch directory, L3 has L2 read the
+card's labels again under the claim. Where that read shows the escalation label, L1 retains the
+directory (`R-WORK-78`). Where the read fails, the latest read of the card's labels that succeeded
+stands, whether L2 made it at the card's pull or since then under the claim. L1 retains the directory
+where that read showed the label, and removes it where it did not. The pull's read showed no such
+label, since `R-ESCALATE-10` dispatches nothing for a card carrying one. L3 holds what the latest
+read showed for the claim alone, and hands it to L2 unread. A failed read is recorded, and changes
+nothing else about the outcome.
+
+What would reverse it: a scratch directory removed after a failed read, from a card that carried the
+label by then, that a person needed.
+
+**A checkout under the directory.** L1 takes a git checkout as the dispatch's, whoever put it there,
+and removes it with the directory, only where all of these hold (`R-WORK-78`):
+
+- the directory's name carries the dispatch's id, and L1 made the directory new for that dispatch;
+- it is still that directory, by real path, device and inode;
+- the dispatch's containment settled, and no sign names the directory;
+- the checkout's git directory lies inside the scratch directory, or the checkout is a worktree of
+  the repository Rigger works.
+
+L1 records the directory's real path, device and inode in the event of its make, under the dispatch's
+id. A removal reads the identity from that event, whether it comes as the dispatch ends, at a retry,
+or after a restart, when the dispatch's entry in the record of process groups may be gone. Where L1
+cannot read that event, it does not take the checkout as the dispatch's.
+
+Where only a sign stops it, "A sign" above says what follows. L1 changes nothing in any other
+checkout, retains the scratch directory holding it, and leaves both for a person.
+
+These conditions do not show who made a checkout. Rigger gives the path to that dispatch and to
+nothing else, so the directory is treated as the dispatch's alone. What would reverse it: a checkout
+removed this way that a person needed.
+
+**The retries.** L1 tries again to remove each retained leftover of a card, at these points:
+
+- L3 invokes it under the card's claim, before it dispatches each maker, each escalation role and
+  each panel. L3 never invokes it between two judges of one panel.
+- L1's directory-removal operation runs it first, before it removes anything for `R-WORK-35` or
+  `R-WORK-56`.
+
+L1 stores no reason for a retained leftover. At each retry it sorts the card's scratch directories
+in this order:
+
+1. One whose name carries no dispatch id is left for a person.
+2. One that an unsettled entry or a sign in L1's record of process groups names is skipped. Its
+   dispatch still runs, or its processes are not shown gone.
+3. L1 reads every other one again by the rules of the removal. One holding a checkout those rules do
+   not take as the dispatch's is left for a person, and L1 removes the rest.
+
+The rules of the removal include the label read, except where `R-WORK-35` removes the card's
+directories, as `R-WORK-78`'s table has it.
+
+**What `doctor` names.** `rigger doctor` names the retained directories (`R-WORK-49`) from the code
+of two layers. L1 lists the directories. L2 answers which row of `R-WORK-48` retains one, because
+only L2 has the facts for that, such as the card's column.
 
 ### Redo on Temporal
 
