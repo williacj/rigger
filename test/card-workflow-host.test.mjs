@@ -34,7 +34,7 @@ import { markerComment } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
 import { alive, fixture, until } from './process-fixtures.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
-import { fileNamespace, runDevServer } from './temporal-dev-server.mjs';
+import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The card workflow's source and its failure converter's, as a worker and the replay load them. */
@@ -944,8 +944,8 @@ let identityRuns;
 /**
  * The runs the identity tests read, made once: one cancelled and one terminated through the client
  * Rigger constructs, each started through it on \`IDENTITY_QUEUE\` and taken by a worker loading
- * \`bundle\` up to its first activity, which nothing runs. Each is \`{ what, events }\`, its full
- * history once it has closed.
+ * \`bundle\` up to its first activity, which nothing runs. Each is \`{ what, workflowId, runId }\`,
+ * and has closed.
  */
 const callRuns = (t) => identityRuns ??= (async () => {
   const worked = await workerConnection({ address: server.address, tls: false }, {});
@@ -961,7 +961,7 @@ const callRuns = (t) => identityRuns ??= (async () => {
         while (!(await scheduled())) assert.ok(!t.signal.aborted, `the ${what} run's first activity was scheduled before the test ended`);
         await end(run);
         await run.result().catch(() => {});
-        runs.push({ what, events: (await run.fetchHistory()).events });
+        runs.push({ what, workflowId: started.workflowId, runId: started.firstExecutionRunId });
       }
       return runs;
     });
@@ -969,6 +969,13 @@ const callRuns = (t) => identityRuns ??= (async () => {
     await worked.close();
   }
 })();
+
+/**
+ * The full history of the run \`runId\` of \`workflowId\` as the \`temporal\` CLI reads it, a client
+ * of its own in a process of its own: its events, each keyed by its attributes' name as the
+ * Service's API names them.
+ */
+const cliHistory = ({ workflowId, runId }) => JSON.parse(temporalCli(server.address, namespace, 'workflow', 'show', '--workflow-id', workflowId, '--run-id', runId, '--output', 'json')).events;
 
 /** The identity at each event of \`events\` that carries a non-empty one, with the event's type. */
 const identitiesIn = (events) => events.flatMap((each) => Object.entries(each).filter(([key, value]) => key.endsWith('EventAttributes') && value?.identity).map(([key, value]) => ({ event: key, identity: value.identity })));
@@ -988,6 +995,7 @@ function onlyRiggerIdentities(events, expected, what) {
 test('a start, a cancel request and a termination through the client Rigger constructs each write their event carrying the identity rigger-<version>-<code hash> of the bundle the worker loads', SETTLES_WITHIN, async (t) => {
   const runs = await callRuns(t);
   const expected = riggerIdentity();
+  const held = Object.fromEntries(runs.map((run) => [run.what, cliHistory(run)]));
   const rows = [
     ['cancelled', 'workflowExecutionStartedEventAttributes'],
     ['cancelled', 'workflowExecutionCancelRequestedEventAttributes'],
@@ -995,9 +1003,9 @@ test('a start, a cancel request and a termination through the client Rigger cons
     ['terminated', 'workflowExecutionTerminatedEventAttributes'],
   ];
   for (const [what, attributes] of rows) {
-    const { events } = runs.find((each) => each.what === what);
+    const events = held[what];
     const event = first(events, attributes);
-    assert.ok(event, `the ${what} run's history holds ${attributes}:\n${trace(events)}`);
+    assert.ok(event, `the ${what} run's history holds ${attributes}: ${events.map(({ eventType }) => eventType).join(', ')}`);
     assert.equal(event.identity, expected, `the ${what} run's ${attributes} carries Rigger's identity`);
   }
 });
@@ -1008,7 +1016,9 @@ test('a start, a cancel request and a termination through the client Rigger cons
 test('every identity in the full history of a run cancelled and of one terminated through the client Rigger constructs, the worker\'s included, is rigger-<version>-<code hash> and names no host', SETTLES_WITHIN, async (t) => {
   const runs = await callRuns(t);
   const expected = riggerIdentity();
-  for (const { what, events } of runs) {
+  for (const run of runs) {
+    const { what } = run;
+    const events = cliHistory(run);
     assert.ok(identitiesIn(events).some(({ event }) => event === 'workflowTaskStartedEventAttributes'), `the ${what} run's history holds an identity the worker wrote`);
     onlyRiggerIdentities(events, expected, `the ${what} run`);
   }
@@ -1020,7 +1030,7 @@ test('a run started through a client the SDK constructs with no identity holds t
   const bare = new Client({ connection, namespace });
   const started = await bare.workflow.start('card', { taskQueue: `${IDENTITY_QUEUE}-default`, workflowId: `card-${CARD}-default`, args: [{ card: CARD, limits: ALL_LIMITS }] });
   t.after(() => client.workflow.getHandle(started.workflowId, started.firstExecutionRunId).terminate('the identity test ends its run').catch(() => {}));
-  const { events } = await client.workflow.getHandle(started.workflowId, started.firstExecutionRunId).fetchHistory();
+  const events = cliHistory({ workflowId: started.workflowId, runId: started.firstExecutionRunId });
   const start = first(events, 'workflowExecutionStartedEventAttributes');
   assert.ok(start.identity.includes(hostname()), 'the start\'s identity names the host');
   assert.throws(() => onlyRiggerIdentities(events, riggerIdentity(), 'the default client\'s run'), assert.AssertionError);
