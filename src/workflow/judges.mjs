@@ -13,7 +13,7 @@ import { GATE_CONTEXT, gateAnswer } from './gate.mjs';
 import { acceptanceDigest, evidenceDigest, markerCheck, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
 import { coded, failed, failedAttempt, kindOf, LINE_HELD, panelOf, recoded, recordingHalt, selectedSteps, stepAnswer, tierOf, waiting } from './next-action.mjs';
 import { dispatched } from './marker.mjs';
-import { holdsDispatch, reasonNaming, ruledAfterAnswer, ruledAfterExit, unreadNotes } from './escalation.mjs';
+import { holdsDispatch, reasonNaming, ruledAfterAnswer, ruledAfterExit, standingEscalation, unreadNotes } from './escalation.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 
 /** Why judges of `roles` are dispatched, all but those of `withheld`. */
@@ -133,6 +133,24 @@ export function unfinishedEscalation(card, events) {
   const { category, raiser, reason } = escalation;
   return coded('judge-failed-twice', { action: 'escalate', ...(escalation.class === undefined ? {} : { class: escalation.class }), category, raiser, pull: escalation.pull, head: escalation.head, reason },
     `card #${card.number}'s escalation in category ${category} was recorded, and the board shows it unfinished, so it is escalated again: ${reason}`);
+}
+
+/**
+ * L2's answer for an Owner card its issue's timeline, the settled outcome `card.forge.timeline`,
+ * keeps from any other: an escalation whose label never landed is escalated again (`R-ESCALATE-9`), one
+ * whose label the board does not show yet is ignored (`R-ESCALATE-10`), and a failed read is refused,
+ * naming the card and the read. Any other card is answered undefined.
+ */
+function standingAnswer(card) {
+  const { timeline, line, open: [pull] } = card.forge;
+  if (timeline.status === 'rejected') {
+    return coded('answer-unread', { action: 'refuse', card: card.number,
+      reason: `the read of issue #${card.number}'s timeline failed, so card #${card.number} is not merged, moved or worked until a later pull reads whether an escalation of it still waits for the owner: ${timeline.reason?.message ?? timeline.reason}` });
+  }
+  const standing = standingEscalation(timeline.value);
+  if (standing === undefined) return undefined;
+  if (standing.labelled) return coded('escalated', { action: 'ignore', escalated: true }, `issue #${card.number} carries the escalation label, which the board does not show yet`);
+  return coded('escalated', { action: 'escalate', raiser: 'loop', ...standing, pull: pull.number, head: pull.head, line });
 }
 
 /** L2 records a started judge's failure after L3 obtains the settle read under its claim. */
@@ -444,7 +462,8 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  * is never read.
  *
  * At the pull, a Review card whose recorded judge-failure escalation the board shows unfinished is
- * escalated again before anything else, as `unfinishedEscalation` says (`R-ESCALATE-9`).
+ * escalated again before anything else, as `unfinishedEscalation` says (`R-ESCALATE-9`). An Owner card
+ * whose issue's timeline the facts call read is first answered as `standingAnswer` says.
  *
  * First, in every column, a card whose labels select two providers for its maker or one of its
  * judges is refused, naming the role and each label, as the panel function answers it (`R-LOOP-16`).
@@ -487,6 +506,8 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   // At the pull, the facts call hands a Review card's events in the record as `history`.
   const unfinished = card.forge.stage === 'review' && card.history !== undefined ? unfinishedEscalation(card, card.history) : undefined;
   if (unfinished !== undefined) return unfinished;
+  const standing = card.forge.stage === 'owner' && card.forge.timeline !== undefined ? standingAnswer(card) : undefined;
+  if (standing !== undefined) return standing;
   if (panelDecisions(options.outcomes) !== undefined) return judgeAnswer(card, kinds, epicLabel, options);
   const { kind, answer } = kindOf(card, kinds, epicLabel);
   if (answer !== undefined) return answer;

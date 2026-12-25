@@ -5080,7 +5080,7 @@ test('L16: one idle poll with admission open makes the forge calls the journal m
     const calls = [];
     const handle = handleOn(fake);
     const board = Object.fromEntries(Object.entries(handle).map(([read, call]) => [read, (...args) => { calls.push(read); return call(...args); }]));
-    const built = reportWorld(clock, { fake, board, triggers: HOUR_AWAY, forge: { pullRequests } });
+    const built = reportWorld(clock, { fake, board, triggers: HOUR_AWAY, forge: { pullRequests, issues: cards.map(({ number }) => ({ number })) } });
     for (const [read, call] of Object.entries(built.repository.operations)) {
       built.repository.operations[read] = (...args) => { calls.push(read); return call(...args); };
     }
@@ -5102,8 +5102,9 @@ test('L16: one idle poll with admission open makes the forge calls the journal m
   }
   // Derived from "What a poll costs"'s premise list, not from the code: readColumns and readPriority
   // once each; readBranches once where any card is in Ready, Coding, Review or Owner; one pull
-  // request read per such card; and six reads for each card holding one open pull request.
-  assert.deepEqual(counted.map(({ calls }) => calls), [2, 2 + 1 + 2 + 2 * 6]);
+  // request read per such card; six reads for each card holding one open pull request; and, from "An escalation
+  // whose label never landed", one read of the issue's timeline for each such card in Owner.
+  assert.deepEqual(counted.map(({ calls }) => calls), [2, 2 + 1 + 2 + 2 * 6 + 2]);
 });
 
 // proves R-SCHED-28

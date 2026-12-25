@@ -465,7 +465,7 @@ const atDigest = (written, digest, createdAt = written.createdAt) => ({ body: wr
 
 /** L2's answer for `card`, through its facts call over a forge holding `pullRequests`, under `kinds`. */
 async function answeredFromTheForge(card, pullRequests, kinds) {
-  const repository = createFakeRepository({ pullRequests });
+  const repository = createFakeRepository({ pullRequests, issues: [{ number: card.number }] });
   const decide = (each) => nextAction(each, kinds, undefined, { roles: config.roles, sink: quiet });
   return (await factsCall({ config, reads: repository.operations, decide })([card]))(card);
 }

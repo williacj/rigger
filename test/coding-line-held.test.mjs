@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
-  ANSWERED, ESCALATED, answeredWorld, answering, cardOf, dispatchId, failedRead, issueOf, mainHead, permitAgain, pushLine,
-  recordBefore,
+  ANSWERED, ESCALATED, answeredWorld, answering, by, cardOf, dispatchId, escalationText, failedRead, issueOf, mainHead, moving,
+  permitAgain, pushLine, recordBefore,
 } from './answered-escalation-world.mjs';
 import { createFakeRepository, markerComment } from './fake-repository.mjs';
 import { minimalConfig } from './optional-config.mjs';
@@ -53,19 +53,20 @@ const pullOf = (world, number, head, fields = {}) => ({ number, head: world.line
 /**
  * A world over card #10 in `column`, under a kind judged by `judges`, its line of work pushed and,
  * by default, one open pull request from it holding a marker for each `[role, state, fields]` of
- * `rulings`, the forge reading it as `mergeable`. `forge` answers the repository's facts in place of
+ * `rulings`, the forge reading it as `mergeable`. Its issue is `issue`, by default the one `history`
+ * leaves. `forge` answers the repository's facts in place of
  * that pull request, handed the world and the line's head.
  */
-function lineWorld(t, { column = 'Coding', judges = ['reviewer'], rulings = [], history = 'never', hand = false, mergeable = 'MERGEABLE', events = [], forge, plan = { engineer: { push: true }, reviewer: { findings: true } } } = {}) {
+function lineWorld(t, { column = 'Coding', judges = ['reviewer'], rulings = [], history = 'never', issue = HISTORIES[history](), hand = false, mergeable = 'MERGEABLE', events = [], forge, plan = { engineer: { push: true }, reviewer: { findings: true } } } = {}) {
   const labels = ['type:change', ...(hand ? [HAND] : [])];
-  const world = answeredWorld(t, { column, plan, settings: settingsFor(judges), issue: { ...HISTORIES[history](), labels }, labels });
+  const world = answeredWorld(t, { column, plan, settings: settingsFor(judges), issue: { ...issue, labels: [...new Set([...issue.labels, ...labels])] }, labels });
   const head = pushLine(world);
   const comments = rulings.map(([role, state, fields = {}]) => markerComment({ card: world.number, pull: 101, head, body: ADMITTED, role, items: ['met'], ...RULED[state], ...fields }));
   world.seed(forge === undefined
     ? { pullRequests: [pullOf(world, 101, head, { comments })], mergeable: { 101: mergeable } }
     : forge(world, head));
   recordBefore(world, events);
-  const before = HISTORIES[history]().comments.length;
+  const before = issue.comments.length;
   return Object.assign(world, { head, before });
 }
 
@@ -360,7 +361,7 @@ test('row D7: an owner\'s card on unknown mergeability or a required check still
   }
   await t.test('waits on the forge', async () => {
     const head = 'a'.repeat(40);
-    const repository = createFakeRepository({ pullRequests: [{ number: 101, head: 'rigger-10', sha: head, mergeable: 'unknown', comments: [markerComment({ card: 10, pull: 101, head, body: ADMITTED, items: ['met'] })] }] });
+    const repository = createFakeRepository({ issues: [issueOf(10, [])], pullRequests: [{ number: 101, head: 'rigger-10', sha: head, mergeable: 'unknown', comments: [markerComment({ card: 10, pull: 101, head, body: ADMITTED, items: ['met'] })] }] });
     const settings = settingsFor(['reviewer']);
     const card = boardCard(10, 'Owner', { labels: ['type:change'] });
     const decide = (each) => nextAction(each, settings.kinds, undefined, { roles: settings.roles, sink: { emitter: () => ({ emit: () => {} }) } });
@@ -427,4 +428,229 @@ test('a card left in Coding by a failed read after its continuing maker pushed i
   const judges = world.requests.filter(({ role }) => role === 'judge');
   assert.equal(judges.length, 1, 'the second pull dispatches the owed judge');
   assert.ok(judges[0].input.includes(pullOn(world, 101).sha), judges[0].input);
+});
+
+/** Which of an escalation's three writes `args`, a `gh` request, makes on card #10, or none. */
+const writeOf = (args) => (moving(args) ? 'move' : args.includes(`labels[]=${ESCALATED}`) ? 'label'
+  : args.some((arg) => arg.endsWith('/issues/10/comments')) && args.includes('POST') ? 'comment' : undefined);
+
+/**
+ * Has `world`'s forge answer the first `times` of an escalation's writes named `write` with a
+ * failure, having made each where `taken`, answering how many it failed and what each comment
+ * asked of it said.
+ */
+function failing(world, write, taken, times = 1) {
+  const seen = { failed: 0, bodies: [] };
+  answering(world, async (args, forge) => {
+    const each = writeOf(args);
+    if (each === 'comment') seen.bodies.push(args.find((arg) => arg.startsWith('body=')).slice('body='.length));
+    if (each !== write || seen.failed === times) return forge();
+    seen.failed += 1;
+    if (taken) await forge();
+    return failedRead('gh: HTTP 502 on the write');
+  });
+  return seen;
+}
+
+/** What escalation comment `body` says before the paragraph naming the work, and the acceptance item that paragraph names. */
+const saidOf = (body) => ({ said: body.trim().split('\n\n').slice(0, -1).join('\n\n'), item: /^Acceptance item: .*$/m.exec(body)?.[0] });
+
+/** Runs `world`'s next invocation, its fake forge holding its permissions again. */
+async function nextRun(world) {
+  permitAgain(world);
+  return world.start();
+}
+
+/** Asserts `world`'s card stands escalated with `count` comments, the last saying what `first` did, unmerged, and nobody dispatched. */
+async function assertStanding(world, count, first, what) {
+  const held = await cardOf(world);
+  assert.equal(held.comments.length, count, `${what}: ${held.comments.join('\n---\n')}`);
+  assert.deepEqual(saidOf(held.comments.at(-1)), saidOf(first), `${what}: the same category, reason and acceptance item`);
+  assert.ok(held.labels.includes(ESCALATED), `${what}: the escalation label`);
+  assert.equal(held.column, 'Owner', what);
+  assert.notEqual(pullOn(world, 101).merged, true, `${what}: not merged`);
+  assert.deepEqual(world.requests, [], `${what}: nobody dispatched`);
+}
+
+/** The Coding cards rows P1 to P6 name, each as `lineWorld` takes it. */
+const ESCALATING = {
+  C1: { rulings: HELD_ROWS['C1, a judge owed'] },
+  C2: { rulings: HELD_ROWS['C2, coverage insufficient'] },
+  C3: { rulings: [['reviewer', 'sound']] },
+  'C3, the owner a judge': { rulings: [['reviewer', 'sound']], judges: ['reviewer', 'owner'] },
+  C4: { rulings: [['reviewer', 'critical']] },
+};
+
+/**
+ * Rows P1 to P6: the write that failed and whether the forge made it, then what that leaves, the
+ * comments added, the column and whether the label is on, and the comments added once a second
+ * invocation has run.
+ */
+const PARTLY = {
+  P1: { write: 'comment', taken: false, left: [0, 'Coding', false], then: 1 },
+  P2: { write: 'comment', taken: true, left: [1, 'Coding', false], then: 2 },
+  P3: { write: 'move', taken: false, left: [1, 'Coding', false], then: 2 },
+  P4: { write: 'move', taken: true, left: [1, 'Owner', false], then: 2 },
+  P5: { write: 'label', taken: false, left: [1, 'Owner', false], then: 2 },
+  P6: { write: 'label', taken: true, left: [1, 'Owner', true], then: 1 },
+};
+
+/** Runs row `row` of `PARTLY` over the card `given`, asserting what the failed write left and then what the next invocation does. */
+async function partly(t, row, given) {
+  const { write, taken, left, then } = PARTLY[row];
+  const world = lineWorld(t, given);
+  const seen = failing(world, write, taken);
+
+  await world.start();
+
+  assert.equal(seen.failed, 1, `${row}: the ${write} failed`);
+  const held = await cardOf(world);
+  assert.deepEqual([held.comments.length - world.before, held.column, held.labels.includes(ESCALATED)], left, `${row}: what the forge holds between the two`);
+
+  await nextRun(world);
+
+  await assertStanding(world, world.before + then, seen.bodies[0], row);
+}
+
+// proves R-ESCALATE-9
+test('rows P1 to P6: a Coding card whose escalation the forge took only in part is escalated again by the next invocation, saying the same, and left alone where the label landed', async (t) => {
+  for (const row of Object.keys(PARTLY)) {
+    for (const [card, given] of Object.entries(ESCALATING)) await t.test(`${row}, ${card}`, (t) => partly(t, row, given));
+  }
+  const answered = { ...ESCALATING, C4: { rulings: [['reviewer', 'critical', { dispatch: dispatchId(9) }]], events: AFTER_ANSWER } };
+  for (const [card, given] of Object.entries(answered)) await t.test(`P5, ${card}, answered before`, (t) => partly(t, 'P5', { ...given, history: 'answered' }));
+});
+
+// proves R-ESCALATE-9
+test('a card whose escalation label the forge refuses twice is escalated once for each invocation until the label lands', async (t) => {
+  const world = lineWorld(t, ESCALATING.C3);
+  const seen = failing(world, 'label', false, 2);
+
+  await world.start();
+  await nextRun(world);
+
+  assert.equal(seen.failed, 2);
+  assert.ok(!(await cardOf(world)).labels.includes(ESCALATED));
+
+  await nextRun(world);
+
+  await assertStanding(world, 3, seen.bodies[0], 'the third invocation');
+});
+
+/** Rigger's comment for an escalation a maker raised, over two paragraphs and on an acceptance item, written out by hand in the form Rigger posts it. */
+const RAISED = 'Rigger escalates card #10 to the owner (recorded-decision).\n\nThe widget must be blue.\n\nThe recorded decision says green.\n\nAcceptance item: 1\nPull request: #101\nHead: 0123456789012345678901234567890123456789\nLine of work: rigger-10\n';
+
+/** Card #10's issue holding that comment, and no change of the escalation label. */
+const raisedOn = () => ({ ...issueOf(10, []), comments: [by('rigger-bot', RAISED)] });
+
+/** The agent rulings and the mergeability an owner's card is met with, each as `lineWorld` takes it. */
+const MET = {
+  'sound and mergeable': { rulings: [['reviewer', 'sound']] },
+  'sound and conflicting': { rulings: [['reviewer', 'sound']], mergeable: 'CONFLICTING' },
+  'a judge owed': { rulings: [] },
+  'a revision ruling': { rulings: [['reviewer', 'revision']] },
+  'coverage insufficient': { rulings: [['reviewer', 'insufficient']] },
+};
+
+// proves R-ESCALATE-9
+test('row P7: an owner\'s card whose maker\'s escalation never got its label is escalated again with its category, reason and acceptance item, whatever its judges rule', async (t) => {
+  for (const [cell, given] of Object.entries(MET)) {
+    await t.test(cell, async (t) => {
+      const world = lineWorld(t, { ...given, column: 'Owner', issue: raisedOn() });
+
+      await world.start();
+
+      await assertStanding(world, 2, RAISED, cell);
+    });
+  }
+});
+
+// proves R-ESCALATE-9
+test('a card escalated again for a label that never landed gets its ordinary answer once the owner removes the label', async (t) => {
+  const world = lineWorld(t, { ...MET['sound and mergeable'], column: 'Owner', issue: raisedOn() });
+  await world.start();
+  await unlabel(world);
+
+  await nextRun(world);
+
+  assert.equal(pullOn(world, 101).merged, true);
+});
+
+/** What `world`'s card, its pull request and its agents show: its column, whether the pull request merged, how many makers ran, and the comments on each. */
+async function shown(world) {
+  const { column, comments } = await cardOf(world);
+  const pull = pullOn(world, 101);
+  return { column, merged: pull.merged === true, makers: world.makers().length, comments: comments.length - world.before, pullComments: pull.comments.length };
+}
+
+// proves R-ESCALATE-9
+test('row P8: an owner\'s card whose issue\'s timeline cannot be read is refused naming the card and the read, and gets its ordinary answer at the next pull that reads it', async (t) => {
+  const merged = { merged: true, column: 'Done' };
+  const cells = {
+    'D1': [{ ...MET['sound and mergeable'], history: 'answered' }, merged],
+    'D2': [{ ...MET['sound and conflicting'], history: 'answered' }, { makers: 1 }],
+    'D3, mergeable': [MET['sound and mergeable'], merged],
+    'D3, conflicting': [MET['sound and conflicting'], { makers: 1 }],
+    'D1, a judge owed': [{ ...MET['a judge owed'], history: 'answered' }, { column: 'Review' }],
+    'D1, a revision ruling': [{ ...MET['a revision ruling'], history: 'answered' }, { column: 'Review' }],
+    'D1, coverage insufficient': [{ ...MET['coverage insufficient'], history: 'answered' }, { comments: 1, pullComments: 2 }],
+  };
+  for (const [cell, [given, ordinary]] of Object.entries(cells)) {
+    await t.test(cell, async (t) => {
+      const world = lineWorld(t, { ...given, column: 'Owner' });
+      const before = await shown(world);
+      let unread = true;
+      answering(world, (args, forge) => (unread && args.some((arg) => arg.includes('timelineItems(')) ? failedRead('gh: HTTP 502 on the timeline') : forge()));
+
+      const answer = await world.start();
+
+      assert.match(answer.text, /refuse\s+#10 .*issue #10's timeline.*HTTP 502 on the timeline/, cell);
+      assert.deepEqual(world.requests, [], cell);
+      assert.deepEqual(await shown(world), before, cell);
+
+      unread = false;
+      await nextRun(world);
+
+      const after = await shown(world);
+      for (const [fact, value] of Object.entries(ordinary)) assert.equal(after[fact], value, `${cell}: ${fact}: ${JSON.stringify(after)}`);
+    });
+  }
+});
+
+/** Has `world`'s board show its items without the escalation label, as a board behind its issues does. */
+function boardBehind(world) {
+  answering(world, async (args, forge) => {
+    const answer = await forge();
+    if (!args.some((arg) => arg.includes('fieldValues('))) return answer;
+    const label = JSON.stringify({ name: ESCALATED });
+    return { ...answer, stdout: answer.stdout.replaceAll(`,${label}`, '') };
+  });
+}
+
+// proves R-ESCALATE-9
+test('row P9: an owner\'s card whose issue carries the escalation label the board does not show yet is left alone', async (t) => {
+  const issue = { ...issueOf(10, []), comments: [by('rigger-bot', escalationText(10, ANSWERED.category, ANSWERED.reason))], opened: ['type:change'], labels: ['type:change', ESCALATED], events: [{ kind: 'labeled', label: ESCALATED, after: 1 }] };
+  const world = lineWorld(t, { ...MET['sound and mergeable'], column: 'Owner', issue });
+  boardBehind(world);
+  const before = await shown(world);
+
+  const answer = await world.start();
+
+  assert.deepEqual(await shown(world), before);
+  assert.deepEqual(world.requests, []);
+  assert.doesNotMatch(answer.text, /(refuse|escalate)\S*\s+#10 /);
+});
+
+// proves R-ESCALATE-9, R-ESCALATE-11
+test('row P10: an owner\'s card a person labelled before Rigger\'s comment and unlabelled after it is merged', async (t) => {
+  const issue = {
+    ...issueOf(10, []), comments: [by('rigger-bot', escalationText(10, ANSWERED.category, ANSWERED.reason))],
+    events: [{ kind: 'labeled', label: ESCALATED, actor: 'williacj', after: 0 }, { kind: 'unlabeled', label: ESCALATED, actor: 'williacj', after: 1 }],
+  };
+  const world = lineWorld(t, { ...MET['sound and mergeable'], column: 'Owner', issue });
+
+  await world.start();
+
+  assert.equal(pullOn(world, 101).merged, true);
+  assert.deepEqual(world.requests, []);
 });

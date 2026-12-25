@@ -107,7 +107,9 @@ function blockerReads() {
  * there, read once for every such card, and the open, merged and closed pull requests from it, read for
  * each card in turn (the architect's ruling 2, P1, on #467). For a card in the `coding`, `review`
  * or `owner` column holding exactly one open pull request from it, it also reads what `reviewed`
- * reads of that pull request, the facts L2's review loop reads. A read of the branches or the pull requests that
+ * reads of that pull request, the facts L2's review loop reads. For such a card in the `owner` column
+ * carrying no escalation label, it reads its issue's timeline once, as the settled outcome `timeline`,
+ * which shows whether an escalation of it still waits for the owner (`R-ESCALATE-9`). A read of the branches or the pull requests that
  * fails rejects naming each card it was reading for and the read, and answers no facts at all.
  * Where `readsBlockers` holds, it reads each `ready` card's blockers too, a hand-labelled card's
  * included, as `blockersOf` answers them beside its other facts. A run makes every pull through one
@@ -146,7 +148,9 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       const stage = stages.get(card.column);
       const facts = await pullRequestsFrom(card.number, line, reads, stage !== 'ready');
       const blockers = readsBlockers && stage === 'ready' ? await blocking.read(card.number, reads) : {};
-      held.set(card.number, { stage, branch: branches[line] === true, ...facts, ...blockers });
+      const [timeline] = stage === 'owner' && facts.open.length === 1 && escalationStatus(card) === undefined
+        ? await Promise.allSettled([(async () => reads.readIssueTimeline(card.number))()]) : [];
+      held.set(card.number, { stage, branch: branches[line] === true, ...facts, ...blockers, ...(timeline === undefined ? {} : { timeline }) });
     }
     // A Review card's events are read for its review answer, which escalates again one the board shows unfinished.
     const reviewing = offered.filter((card) => held.get(card.number).stage === 'review' && held.get(card.number).open.length === 1);
@@ -277,7 +281,7 @@ async function answerOf(card, { reads, record, sink }, reading) {
   const waits = (why) => ({ failed: `the read of the owner's answer to card #${card.number}'s escalations failed, so no maker is dispatched for it until a later pull reads it: ${why}` });
   let timeline;
   try {
-    timeline = await timelineOf(reads, card.number);
+    timeline = await timelineOf(reads, card.number, card.forge.timeline);
   } catch (failure) {
     return reading === 'judge' ? undefined : waits(failure.message);
   }
