@@ -1116,16 +1116,21 @@ test('given a Coding card with every agent judge sound and the forge reading its
   assert.deepEqual(loopAnswer(codingCard(allSound(), { mergeable: 'conflicting' })), { action: 'continue', pull: 70, head: HEAD, markers: [], comments: ['IC_1', 'IC_2', 'IC_3'] });
 });
 
-// proves R-WORK-55
-test('given a Coding card with one open pull request and no marker, every agent sound with the pull request mergeable, coverage ruled insufficient, or a critical marker, L2 refuses it as at the base, naming its line of work, a row each', () => {
-  const rows = { none: [], m1: allSound(), m8: markersFor(['m1', 'm8', 'm1']), m10: markersFor(['m1', 'm10', 'm1']) };
+// proves R-WORK-55, R-ESCALATE-12, R-ESCALATE-6
+test('given a Coding card with one open pull request and no marker, every agent sound with the pull request mergeable, or coverage ruled insufficient, L2 escalates it as ambiguous naming its line of work, and as critical for a critical marker, a row each', () => {
+  const rows = { none: [], m1: allSound(), m8: markersFor(['m1', 'm8', 'm1']) };
   for (const [state, comments] of Object.entries(rows)) {
     const next = loopAnswer(codingCard(comments));
 
-    assert.equal(next.action, 'refuse', `${state}: ${JSON.stringify(next)}`);
-    assert.equal(next.card, 7);
+    assert.equal(next.action, 'escalate', `${state}: ${JSON.stringify(next)}`);
+    assert.equal(next.category, 'ambiguous', state);
+    assert.equal(next.line, 'rigger-7', state);
     assert.match(next.reason, /\brigger-7\b/, state);
   }
+  const critical = loopAnswer(codingCard(markersFor(['m1', 'm10', 'm1'])));
+  assert.equal(critical.action, 'escalate', JSON.stringify(critical));
+  assert.equal(critical.category, 'critical');
+  assert.match(critical.reason, /\(critical\): Never delete the user's files\./);
 });
 
 test('given a Coding card with every agent judge sound and the forge reading its mergeability as unknown, L2 answers ignore naming it, since the forge cannot yet say whether it conflicts', () => {
@@ -1507,12 +1512,13 @@ test('given an Owner card with one agent marker on the wrong provider, L2 answer
 });
 
 // proves R-WORK-55, R-GATE-9
-test('a Coding card whose agent marker is on the wrong provider is refused as at the base, where on the right provider it continues', () => {
+test('a Coding card whose agent marker is on the wrong provider is escalated for its line of work, where on the right provider it continues', () => {
   assert.equal(panelAnswer(labelled([], { stage: 'coding', comments: panelSound('codex'), mergeable: 'conflicting' })).action, 'continue');
   const { next, events } = answeredUnchanged(labelled([], { stage: 'coding', comments: panelSound('claude'), mergeable: 'conflicting' }));
-  assert.equal(next.action, 'refuse', JSON.stringify(next));
+  assert.equal(next.action, 'escalate', JSON.stringify(next));
+  assert.equal(next.category, 'ambiguous');
   assert.match(next.reason, /rigger-7/);
-  // As at the base, L2 records the two markers it read, and nothing else: no judge, return or continue.
+  // L2 records the two markers it read, and nothing else: no judge, return or continue.
   assert.deepEqual(events, ['marker.read', 'marker.read']);
 });
 

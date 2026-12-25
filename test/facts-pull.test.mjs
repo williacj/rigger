@@ -402,10 +402,10 @@ test('run leaves out a continuing maker that exits without returning its card to
 /**
  * Pulls once over a board holding `card` alone, under `kinds`, with the forge seeded with `forge`,
  * and checks L2's answer through the facts call over that forge. An Owner card escalates with
- * a comment naming `names`; the Coding card's ordinary refusal leaves everything unchanged.
- * Neither is given a workspace or changes its line of work.
+ * a comment naming `names`, as does a Coding card's, which escalates in `category`, naming its line
+ * of work where that is `ambiguous`. Neither is given a workspace or changes its line of work.
  */
-async function refusedOnTheBoard(card, forge, names, kinds = KINDS) {
+async function refusedOnTheBoard(card, forge, names, kinds = KINDS, category = 'ambiguous') {
   const workspace = recordingWorkspaces();
   const built = world({ cards: [card], concurrency: 1, forge, kinds, workspace });
   const before = built.repository.held();
@@ -414,22 +414,19 @@ async function refusedOnTheBoard(card, forge, names, kinds = KINDS) {
   const decide = (each) => nextAction(each, kinds, undefined, { sink: quiet });
   const next = (await factsCall({ config: { ...config, board: { ...config.board, columns: COLUMNS } }, reads: built.repository.operations, decide })([card]))(card);
 
-  const escalates = card.column === COLUMNS.owner;
-  assert.equal(next.action, escalates ? 'escalate' : 'refuse', JSON.stringify(next));
-  assert.equal(escalates ? next.line : next.card, escalates ? `rigger-${card.number}` : card.number);
+  assert.equal(next.action, 'escalate', JSON.stringify(next));
+  assert.equal(next.category, category);
+  if (category === 'ambiguous') assert.equal(next.line, `rigger-${card.number}`);
   assert.match(next.reason, names);
-  for (const { action } of built.decisions) assert.equal(action.action, escalates ? 'escalate' : 'refuse', JSON.stringify(built.decisions));
-  assert.deepEqual(built.fake.writes(), escalates ? [{ operation: 'moveItem', args: [card.id ?? 'item-1', COLUMNS.owner] }] : []);
-  assert.deepEqual(pulledIn(built), escalates ? [card.number] : []);
+  for (const { action } of built.decisions) assert.equal(action.action, 'escalate', JSON.stringify(built.decisions));
+  assert.deepEqual(built.fake.writes(), [{ operation: 'moveItem', args: [card.id ?? 'item-1', COLUMNS.owner] }]);
+  assert.deepEqual(pulledIn(built), [card.number]);
   assert.deepEqual(workspace.asked, []);
-  if (!escalates) assert.deepEqual(built.repository.held(), before);
-  else {
-    const after = built.repository.held();
-    assert.deepEqual(after.pullRequests, before.pullRequests);
-    assert.deepEqual(after.branches, before.branches);
-    assert.equal(after.issues[0].comments.length, 1);
-    assert.match(after.issues[0].comments[0].body, names);
-  }
+  const after = built.repository.held();
+  assert.deepEqual(after.pullRequests, before.pullRequests);
+  assert.deepEqual(after.branches, before.branches);
+  assert.equal(after.issues[0].comments.length, 1);
+  assert.match(after.issues[0].comments[0].body, names);
 }
 
 // proves R-WORK-55
@@ -439,17 +436,18 @@ test('given an Owner card the forge holds no pull request for, more than one ope
   await refusedOnTheBoard(cardIn(53, COLUMNS.owner), { branches: ['rigger-53'] }, /\brigger-53\b/);
 });
 
-// proves R-WORK-55
-test('given a Coding card with one open pull request and no marker, its reviewer sound with the pull request mergeable, coverage ruled insufficient, or a critical marker, L2 refuses it as at the base, and nothing moves, is claimed, is given a workspace or changes on the forge, a row each', async () => {
+// proves R-WORK-55, R-ESCALATE-12, R-ESCALATE-6
+test('given a Coding card with one open pull request and no marker, its reviewer sound with the pull request mergeable, coverage ruled insufficient, or a critical marker, L2 escalates it, moving it to Owner with one comment, and gives it no workspace and changes no line of work, a row each', async () => {
   const sha = pullFrom(54, 541).sha;
+  const line = [/\brigger-54\b/, 'ambiguous'];
   const rows = {
-    none: [],
-    m1: [reviewerMarker(54, 541, sha)],
-    m8: [reviewerMarker(54, 541, sha, { coverage: 'insufficient', coverageReason: 'The card asked for two verbs.' })],
-    m10: [reviewerMarker(54, 541, sha, { verdict: 'critical', toSound: 'Never delete the user\'s files.' })],
+    none: [[], ...line],
+    m1: [[reviewerMarker(54, 541, sha)], ...line],
+    m8: [[reviewerMarker(54, 541, sha, { coverage: 'insufficient', coverageReason: 'The card asked for two verbs.' })], ...line],
+    m10: [[reviewerMarker(54, 541, sha, { verdict: 'critical', toSound: 'Never delete the user\'s files.' })], /Never delete the user's files\./, 'critical'],
   };
-  for (const [state, comments] of Object.entries(rows)) {
-    await refusedOnTheBoard(cardIn(54, COLUMNS.coding), { pullRequests: [{ ...pullFrom(54, 541), mergeable: 'mergeable', comments }] }, /\brigger-54\b/, REVIEWED).catch((failure) => {
+  for (const [state, [comments, names, category]] of Object.entries(rows)) {
+    await refusedOnTheBoard(cardIn(54, COLUMNS.coding), { pullRequests: [{ ...pullFrom(54, 541), mergeable: 'mergeable', comments }] }, names, REVIEWED, category).catch((failure) => {
       failure.message = `${state}: ${failure.message}`;
       throw failure;
     });
@@ -467,7 +465,7 @@ const atDigest = (written, digest, createdAt = written.createdAt) => ({ body: wr
 
 /** L2's answer for `card`, through its facts call over a forge holding `pullRequests`, under `kinds`. */
 async function answeredFromTheForge(card, pullRequests, kinds) {
-  const repository = createFakeRepository({ pullRequests });
+  const repository = createFakeRepository({ pullRequests, issues: [{ number: card.number }] });
   const decide = (each) => nextAction(each, kinds, undefined, { roles: config.roles, sink: quiet });
   return (await factsCall({ config, reads: repository.operations, decide })([card]))(card);
 }
@@ -515,7 +513,8 @@ test('run dispatches the owed reviewer on the pull fired by an Owner to Review m
   assert.equal(reads, 3);
 });
 
-test('through L2\'s facts call, a Coding card\'s markers are read at the card\'s acceptance digest: needs revision at that digest continues, and at an older digest only it is refused', async () => {
+// proves R-ESCALATE-12
+test('through L2\'s facts call, a Coding card\'s markers are read at the card\'s acceptance digest: needs revision at that digest continues, and at an older digest only it is escalated', async () => {
   const sha = pullFrom(62, 621).sha;
   const revising = reviewerMarker(62, 621, sha, { verdict: 'needs revision', toSound: 'Print the help on stderr.' });
   const opened = (comments) => [{ ...pullFrom(62, 621), mergeable: 'mergeable', comments }];
@@ -525,7 +524,7 @@ test('through L2\'s facts call, a Coding card\'s markers are read at the card\'s
   assert.equal(current.action, 'continue', JSON.stringify(current));
   assert.equal(current.head, sha);
   const older = await answeredFromTheForge(card, opened([atDigest(revising, OLD_DIGEST)]), REVIEWED);
-  assert.equal(older.action, 'refuse', JSON.stringify(older));
+  assert.equal(older.action, 'escalate', JSON.stringify(older));
 });
 
 
