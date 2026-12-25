@@ -1,5 +1,6 @@
 // ABOUTME: Controlled diagnostics for the forge tests' registered callbacks and their fixture premises.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

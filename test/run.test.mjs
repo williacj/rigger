@@ -25,6 +25,11 @@ import { fixture, shellQuote } from './process-fixtures.mjs';
 import { transitionsIn, assertSinglePull, assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
 import { columnsOf, movesOf, eventsOf, consumerHolding } from './claim-world.mjs';
 import { consumerRepository as freshConsumer } from './once-consumer.mjs';
+import { closeSync, openSync } from 'node:fs';
+import { openSink } from '../src/observation/sink.mjs';
+import { UNDRAINED_BOUND } from '../src/substrate/standard-error.mjs';
+import { repositoryIn } from './git-repository.mjs';
+import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
@@ -659,3 +664,111 @@ test('P5: over an unverified 403, run fails naming the rules read under every ad
 // Host reason: wiring.
 // Ordinary decision counterpart: test/run-decisions.test.mjs :: run and plan honor effective rules and admission across Review and Owner cards
 test('P9a: plan over the refusal shows the non-merge answer and no merge, where served rules would show the merge', async () => policy.plan());
+
+const { 60_000: PIPE_SETTLES_WITHIN } = BOUNDS;
+
+/** The size a text here passes: several times what any host's pipe holds, so no pipe takes it in one write. */
+const LONG = 200_000;
+
+/** A consumer whose event stream makes `rigger report` print one line for each of many markers no dispatch wrote. */
+function longReport() {
+  const consumer = repositoryIn('rigger-long-report-', { 'rigger.config.mjs': `export default ${JSON.stringify(consumerConfig(1))};\n` });
+  const sink = openSink({ directory: join(consumer, '.rigger'), run: 'r-long', now: () => 0 });
+  for (let at = 0; at < 100; at += 1) {
+    sink.emitter({ layer: 'L2', card: 7, dispatch: `d-${at}` }).emit('marker.read', {
+      role: 'reviewer', pull: 12, head: 'head-a', digest: 'acceptance-a', evidence: 'evidence-a', verdict: null, edited: false, reason: `${at}:${'x'.repeat(3_000)}`,
+    });
+  }
+  sink.end();
+  return consumer;
+}
+
+/**
+ * Runs `rigger` with `args` in `cwd`, its standard output, or its standard error where `stream` is 2,
+ * a pipe(2) the shell makes to `reader`, a shell command. Answers what the reader took, the
+ * command's own exit status, and what reached its standard error where that was not the pipe.
+ */
+function piped(args, reader, { cwd = root, stream = 1 } = {}) {
+  const directory = temporaryDirectory('rigger-piped-');
+  const at = (name) => join(directory, name);
+  const command = [process.execPath, bin, ...args].map(shellQuote).join(' ');
+  const wired = stream === 1 ? `2> ${shellQuote(at('other'))}` : `2>&1 > ${shellQuote(at('other'))}`;
+  const ran = spawnSync('/bin/sh', ['-c', `{ ${command} ${wired}; echo $? > ${shellQuote(at('status'))}; } | ${reader} > ${shellQuote(at('taken'))}`], { cwd, encoding: 'utf8', timeout: 30_000 });
+  assert.equal(ran.error, undefined);
+  assert.equal(ran.stderr, '');
+  const held = (name) => readFileSync(at(name), 'utf8');
+  return { taken: held('taken'), other: held('other'), code: Number(held('status')) };
+}
+
+/** What `rigger` with `args` writes on `stream`, 1 or 2, to a file, which takes every write whole. */
+function toFile(args, { cwd = root, stream = 1 } = {}) {
+  const path = join(temporaryDirectory('rigger-whole-file-'), 'text');
+  const file = openSync(path, 'w');
+  const ran = spawnSync(process.execPath, [bin, ...args], { cwd, stdio: ['ignore', ...(stream === 1 ? [file, 'ignore'] : ['ignore', file])] });
+  closeSync(file);
+  assert.equal(ran.status, stream === 1 ? 0 : 1);
+  const text = readFileSync(path, 'utf8');
+  assert.ok(Buffer.byteLength(text) > LONG, `the text holds ${Buffer.byteLength(text)} bytes`);
+  return text;
+}
+
+// The defect this catches is an exit that drops what a pipe had not yet taken.
+// Host reason: OS behaviour.
+// Rigger decision: none; the kernel's pipe decides how much of a write it takes.
+test('a report over 200,000 bytes reaches a pipe another process reads whole, and the command exits 0', PIPE_SETTLES_WITHIN, () => {
+  const cwd = longReport();
+  const whole = toFile(['report'], { cwd });
+
+  const { taken, other, code } = piped(['report'], '/bin/cat', { cwd });
+
+  assert.equal(Buffer.byteLength(taken), Buffer.byteLength(whole));
+  assert.equal(taken, whole);
+  assert.deepEqual({ other, code }, { other: '', code: 0 });
+});
+
+// The defect this catches is a write that gives up on a reader after a bound, as L0's exit writes do.
+// The reader waits with select(2), which reports bytes in the pipe and takes none, so its real
+// deadline runs from when the command began writing.
+// Host reason: a real deadline.
+// Rigger decision: none; the write waits for as long as the reader does.
+test('a report over 200,000 bytes reaches whole a reader that takes nothing until the bound on an exit write has passed', PIPE_SETTLES_WITHIN, () => {
+  const cwd = longReport();
+  const whole = toFile(['report'], { cwd });
+  const waiting = `my $bits = ''; vec($bits, 0, 1) = 1; select($bits, undef, undef, undef); select(undef, undef, undef, ${(UNDRAINED_BOUND + 500) / 1_000}); exec '/bin/cat';`;
+
+  const { taken, other, code } = piped(['report'], `/usr/bin/perl -e ${shellQuote(waiting)}`, { cwd });
+
+  assert.equal(Buffer.byteLength(taken), Buffer.byteLength(whole));
+  assert.equal(taken, whole);
+  assert.deepEqual({ other, code }, { other: '', code: 0 });
+});
+
+// The defect this catches is the same loss on the stream a refusal is written to, or a status lost in waiting for it.
+// Host reason: OS behaviour.
+// Rigger decision: none; the kernel's pipe decides how much of a write it takes.
+test('a refusal over 200,000 bytes reaches a piped standard error whole, and the command keeps its non-zero status', PIPE_SETTLES_WITHIN, () => {
+  // The refusal quotes the word as JSON, six bytes for each control character, which keeps the word
+  // under the 131,072 bytes Linux takes for one argument.
+  const word = '\u0001'.repeat(40_000);
+  const whole = toFile(['verdict', word], { stream: 2 });
+
+  const { taken, other, code } = piped(['verdict', word], '/bin/cat', { stream: 2 });
+
+  assert.equal(Buffer.byteLength(taken), Buffer.byteLength(whole));
+  assert.equal(taken, whole);
+  assert.deepEqual({ other, code }, { other: '', code: 1 });
+});
+
+// The defect this catches is an unhandled EPIPE, which Node prints with its stack, or a command
+// that waits for ever on a pipe nobody holds.
+// Host reason: OS behaviour.
+// Rigger decision: none; the kernel refuses the write once the pipe has no reader.
+test('a reader that closes the pipe after a report\'s first bytes ends the command, with nothing on standard error', PIPE_SETTLES_WITHIN, () => {
+  const cwd = longReport();
+  const whole = toFile(['report'], { cwd });
+
+  const { taken, other } = piped(['report'], '/usr/bin/head -c 10', { cwd });
+
+  assert.equal(taken, whole.slice(0, 10));
+  assert.equal(other, '');
+});

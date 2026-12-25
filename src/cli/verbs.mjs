@@ -63,6 +63,13 @@ export const LANDED = { init, doctor, 'setup-board': setupBoard, 'setup-gate': s
 /** The verbs that dispatch work, and the only ones handed L5's push (`R-RECORD-20`). */
 const PUSHING = new Set(['once', 'run']);
 
+/**
+ * The verbs that read the words after them. Any other verb refuses a word, so that one it does not
+ * read, such as a flag it never had, never runs it. `init` reads none and is still run whatever
+ * follows it, because it writes the core wherever no starter argument is given (`R-INIT-22`).
+ */
+const TAKES_WORDS = new Set(['init', 'setup-gate', 'verdict']);
+
 /** What `--help` prints: one line per verb, the verb first. */
 export function help(verbs = VERBS) {
   const width = Math.max(...verbs.map(([verb]) => verb.length));
@@ -83,14 +90,18 @@ export function help(verbs = VERBS) {
  * waiting is awaited here too and costs nothing.
  */
 export async function run(argv) {
-  const [first] = argv;
+  const [first, ...args] = argv;
   if (first === '--help') return { text: help(), code: 0 };
   if (!VERBS.some(([verb]) => verb === first)) {
     const said = first === undefined ? 'rigger: a verb is required' : `rigger ${first}: no such verb`;
     return { text: `${said}\n\n${help()}`, code: 1 };
   }
-  // A verb is handed the words after it; those that take none read nothing from them. Only `run`
-  // and `once` are handed L5's push, which each hands `recording`: no other verb copies the record
-  // (`R-RECORD-20`; `ARCHITECTURE.md`, "When L5 pushes").
-  if (Object.hasOwn(LANDED, first)) return LANDED[first]({ args: argv.slice(1), ...(PUSHING.has(first) ? { push: pushAtReturn() } : {}) });
+  if (first !== 'init' && ['--help', '-h'].includes(args[0])) return { text: help(), code: 0 };
+  if (args.length > 0 && !TAKES_WORDS.has(first)) {
+    return { text: `rigger ${first}: it takes no words, and was given ${JSON.stringify(args[0])}, so it did nothing`, code: 1 };
+  }
+  // A verb is handed the words after it. Only `run` and `once` are handed L5's push, which each
+  // hands `recording`: no other verb copies the record (`R-RECORD-20`; `ARCHITECTURE.md`, "When L5
+  // pushes").
+  if (Object.hasOwn(LANDED, first)) return LANDED[first]({ args, ...(PUSHING.has(first) ? { push: pushAtReturn() } : {}) });
 }

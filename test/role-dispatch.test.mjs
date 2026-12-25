@@ -29,6 +29,7 @@ import { evidenceDigest } from '../src/workflow/marker.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { OUTLIVED, TAIL, alive, fixture, leaveWorking, read, scratch, until } from './process-fixtures.mjs';
+import { holdAgentFiles } from './loop-world.mjs';
 import { preparationStop } from '../src/execution/run.mjs';
 import { namesPath } from './judge-record.mjs';
 
@@ -156,6 +157,7 @@ test('roleDispatch asks the module the role answer\'s provider names in the adap
 
 test('roleDispatch reads the adapter map L0 holds where its caller gives none, so a role answer naming `claude` is answered by the Claude Code adapter', async (t) => {
   const { directory, cwd, sink } = layout(t);
+  holdAgentFiles(cwd);
 
   const handed = await roleDispatch({ answer: answerOf({ provider: 'claude' }), cwd, directory, scratch: scratchOf(directory), repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 1412 });
 
@@ -165,6 +167,7 @@ test('roleDispatch reads the adapter map L0 holds where its caller gives none, s
 // proves R-WORK-31
 test('roleDispatch hands L1 the Claude folder for its working directory under the session configuration home', async (t) => {
   const { root, directory, cwd, sink } = layout(t);
+  holdAgentFiles(cwd);
   const home = join(root, 'claude-home');
   mkdirSync(home);
   const handed = await roleDispatch({ answer: answerOf({ provider: 'claude' }), cwd, directory, scratch: scratchOf(directory), repository: repositoryOf(directory), reach: [], env: { HOME: root, CLAUDE_CONFIG_DIR: home }, sink, id: 'd-role', card: 1412 });

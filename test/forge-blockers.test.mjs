@@ -1,6 +1,7 @@
 // ABOUTME: Tests L0's read of one card's blockers: what GitHub's "blocked by" relationship names,
 // read a page at a time, and each way that read refuses or fails.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
