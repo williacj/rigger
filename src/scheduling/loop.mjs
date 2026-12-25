@@ -1480,6 +1480,12 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       if (claim.scope !== undefined && claim.next !== undefined && makerAction(claim.next) && makerAction(result) && result.outcome !== undefined) {
         claim.scope.memory.actions.add(`${card.number}:${actionIdentity(claim.next)}`);
       }
+      // A judge the run's panel dispatched ran, so a no-clock run leaves it out of later pulls, as inline judging does; a withheld one did not.
+      if (claim.scope !== undefined && claim.next?.action === 'judge' && result?.action !== 'escalate') {
+        for (const judge of claim.next.judges ?? []) {
+          if (!(result?.withheld ?? []).includes(judge.role)) claim.scope.memory.actions.add(`${card.number}:${judgeIdentity(judge)}`);
+        }
+      }
     } catch (thrown) {
       failure = thrown;
       // The run's failure names the last column it moved the card to, as a thrown change carries its `column`.

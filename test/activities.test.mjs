@@ -16,6 +16,7 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import { DefaultLogger } from '@temporalio/worker';
 
 import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activities.mjs';
+import { tookMove } from '../src/scheduling/activities.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { activityAwaited, workerIdentity } from '../src/substrate/temporal.mjs';
 import { judgeAnswer } from '../src/workflow/judges.mjs';
@@ -795,4 +796,19 @@ test('an activity is awaited while its run is open and lists it, is not once the
   await assert.rejects(asked(refused(7)), { code: 7 }, 'a refusal the Service gave is a failure');
   for (const request of requests) assert.deepEqual(request, { namespace: 'n', execution: { workflowId: 'w', runId: 'r' } }, 'the Service is asked of this run');
   assert.deepEqual([...new Set(deadlines)], [1_005_000], 'each read ends 5 seconds on by the clock it was handed');
+});
+
+test('an activity that failed after the board took its move names that column\'s key in its failure, and one whose move was refused names none', async () => {
+  const columns = { ready: 'Ready', coding: 'Coding' };
+  for (const [what, thrown, to] of [
+    ['a move the board took, its record refused', Object.assign(new Error(MARKER), { code: 'EVENT_REFUSED', column: 'Coding' }), 'coding'],
+    ['a move the board refused', new Error(MARKER), undefined],
+    ['a column outside the board\'s', Object.assign(new Error(MARKER), { column: MARKER }), undefined],
+  ]) {
+    const { env } = context();
+    const { thrown: failure, stored } = await left(env, bounded('changeColumn', async () => { throw thrown; }, columns));
+    assert.equal(tookMove(failure.message), to, `${what}: ${failure.message}`);
+    assert.equal(stored.cause ?? undefined, undefined, `${what}: no cause`);
+    assert.ok(!JSON.stringify(stored).includes('planted-marker'), `${what}: ${JSON.stringify(stored)}`);
+  }
 });

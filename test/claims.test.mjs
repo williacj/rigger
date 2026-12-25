@@ -166,6 +166,30 @@ const TWO_KINDS = { ...KINDS, docs: { select: { labels: ['type:docs'] }, maker: 
 
 // The no-clock run's memory of the maker actions it started ("Failure model"): v0's `attempt`
 // remembers the action its maker ran, and `eligible` leaves the same action out of later pulls.
+/** Card 8's pull request at its head with no marker on it, so its reviewer is owed. */
+const OWED = { ...MERGEABLE, comments: [], mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' };
+
+// The no-clock run's memory of the judges it started ("Failure model"): v0's `judgeWork` remembers
+// each judge it dispatched, and `eligible` leaves the same judge out of later pulls.
+test('a no-clock run leaves out of later pulls the judges a card-<n> run started, and claims the card again for judges newly owed', async () => {
+  const ended = { action: 'ignore', code: 'panel-ended' };
+  // The reviewer ended with no verdict, so L2 owes the same reviewer at the pull its freed slot fires.
+  const same = claimsDouble({ answer: ({ claim }) => (claim === 1 ? ended : { action: 'ignore', code: null }) });
+  const unchanged = controlledWorld({ cards: [cardIn(8, COLUMNS.review)], kinds: REVIEWED, forge: { pullRequests: [OWED] }, claims: same });
+  await unchanged.loop.run();
+  assert.deepEqual(same.started, [{ card: 8 }], 'v0: eligible leaves out the judge the run started');
+  let pushed;
+  // A push while the panel ran moves the head, so L2 owes the reviewer at another head.
+  const other = claimsDouble({ answer: ({ claim }) => {
+    if (claim > 1) return { action: 'ignore', code: null };
+    pushed.repository.update(81, { sha: '9'.repeat(40) });
+    return ended;
+  } });
+  pushed = controlledWorld({ cards: [cardIn(8, COLUMNS.review)], kinds: REVIEWED, forge: { pullRequests: [OWED] }, claims: other });
+  await pushed.loop.run();
+  assert.deepEqual(other.started, [{ card: 8 }, { card: 8 }], 'a judge owed at another head goes ahead');
+});
+
 test('a no-clock run leaves out of later pulls the maker action a card-<n> run started, and claims the card again for another maker action', async () => {
   // Card 6 stays in Ready, so L2 answers the same dispatch at the pull its freed slot fires.
   const same = claimsDouble({ answer: ({ claim }) => (claim === 1 ? { action: 'dispatch', code: 'work-owed', outcome: 'left' } : { action: 'ignore', code: null }) });
@@ -199,6 +223,7 @@ const RUN_PLACED = [
   { name: 'a panel\'s stop after the maker\'s settle returned the card to Review, left in Review', result: { action: 'stop', code: null, to: 'review' } },
   { name: 'a maker whose escalation was written, moved to Owner', result: { action: 'dispatch', code: null, outcome: 'moved', to: 'owner' } },
   { name: 'a run that closed failed after its claim moved the card to Coding', failed: Object.assign(new Error('scripted failure of card-6\'s run after its claim'), { to: 'coding' }), result: { to: 'coding' } },
+  { name: 'a run that closed failed when the board refused its claim\'s move, left in Ready', refused: true, failed: new Error('scripted failure of card-6\'s run at its claim'), result: { to: 'ready' }, later: 'coding' },
 ];
 
 // R-SCHED-63 over the claims dependency: the column the card's run left it in is its compared
@@ -210,8 +235,8 @@ test('a card a card-<n> run set aside keeps the column the run left it in as its
     // The run moves the card as the card workflow's activities move it: its claim to Coding, then on.
     const double = claimsDouble({ answer: async ({ claim }) => {
       if (claim > 1) return { action: 'ignore', code: null };
-      await run.move(6, COLUMNS.coding);
-      if (row.result.to !== 'coding') await run.move(6, COLUMNS[row.result.to]);
+      if (!row.refused) await run.move(6, COLUMNS.coding);
+      if (!row.refused && row.result.to !== 'coding') await run.move(6, COLUMNS[row.result.to]);
       if (row.failed !== undefined) throw row.failed;
       return row.result;
     } });
@@ -219,10 +244,10 @@ test('a card a card-<n> run set aside keeps the column the run left it in as its
     await run.busy(1);
     for (let each = 0; each < 3; each += 1) await run.poll();
     assert.deepEqual(double.started, [{ card: 6 }], `${row.name}: polls finding the card in the column its run left it in keep the skip`);
-    await run.move(6, COLUMNS.ready);
+    await run.move(6, COLUMNS[row.later ?? 'ready']);
     await run.poll();
     await run.busy(2);
-    assert.deepEqual(double.started, [{ card: 6 }, { card: 6 }], `${row.name}: a poll finding the card in Ready ends the skip and claims it`);
+    assert.deepEqual(double.started, [{ card: 6 }, { card: 6 }], `${row.name}: a poll finding the card moved on ends the skip and claims it`);
     await run.stop();
   }
 });

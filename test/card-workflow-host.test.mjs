@@ -35,6 +35,7 @@ import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 import { Connection } from '@temporalio/client';
 import { cardClaims } from '../src/scheduling/claims.mjs';
+import { bounded } from '../src/scheduling/activities.mjs';
 import { world } from './loop-world.mjs';
 
 /** The card workflow's source and its failure converter's, as a worker and the replay load them. */
@@ -805,19 +806,29 @@ test('a card-<n> run\'s result names the column it left the card in: its claim\'
 // Ordinary decision counterpart: test/claims.test.mjs :: a card a card-<n> run set aside keeps the column the run left it in as its compared column, so clock-held polls keep it skipped until it is moved
 test('a card-<n> run that closes failed after its claim moved the card rejects, through the production claims, naming the column it last moved the card to', SETTLES_WITHIN, async (t) => {
   const failing = async () => { throw ApplicationFailure.create({ type: 'scripted', message: 'a scripted settle that fails', nonRetryable: true }); };
+  // The claim's move as `change` in transitions.mjs fails it: the board took it and its record was refused, or the board refused it.
+  const taken = bounded('changeColumn', async () => { throw Object.assign(new Error('the record was refused'), { code: 'EVENT_REFUSED', column: rigger.board.columns.coding }); }, rigger.board.columns);
+  const refused = bounded('changeColumn', async () => { throw new Error('the board refused the move'); }, rigger.board.columns);
+  const rows = new Map([
+    [9601, { name: 'a settle that failed after the claim moved the card', changeColumn: async () => ({ outcome: 'moved', to: 'coding' }), settleMaker: failing, to: 'coding' }],
+    [9602, { name: 'a claim\'s move the board took, its record refused', changeColumn: taken, to: 'coding' }],
+    [9603, { name: 'a claim\'s move the board refused', changeColumn: refused, to: undefined }],
+  ]);
+  const scripted = (name) => async (input) => rows.get(input.card)[name](input);
   await scriptedWorker(t, 'failing', {
     decide: async () => MAKER,
-    changeColumn: async () => ({ outcome: 'moved', to: 'coding' }),
+    changeColumn: scripted('changeColumn'),
     prepareWorkspace: async () => ({ outcome: 'made' }),
     dispatchRole: async () => ({ outcome: 'ran' }),
-    settleMaker: failing,
+    settleMaker: scripted('settleMaker'),
   });
   const { claims } = await recordedClaims(t);
-  const card = 9601;
-  await client.workflow.start('card', { taskQueue: 'failing', workflowId: `card-${card}`, args: [{ card, limits: ALL_LIMITS }] });
-  const failure = await claims.result(card).then(() => assert.fail('the run returned'), (error) => error);
-  assert.equal(failure.to, 'coding', `the failure names the claim's column: ${failure.message}`);
-  // The Service holds the run failed, as a client of its own reads it.
-  const described = JSON.parse(temporalCli(server.address, namespace, 'workflow', 'describe', '--workflow-id', `card-${card}`, '--output', 'json'));
-  assert.match(JSON.stringify(described), /FAILED/, 'the run closed failed');
+  for (const [card, row] of rows) {
+    await client.workflow.start('card', { taskQueue: 'failing', workflowId: `card-${card}`, args: [{ card, limits: ALL_LIMITS }] });
+    const failure = await claims.result(card).then(() => assert.fail(`${row.name}: the run returned`), (error) => error);
+    assert.equal(failure.to, row.to, `${row.name}: ${failure.cause?.message ?? failure.message}`);
+    // The Service holds the run failed, as a client of its own reads it.
+    const described = JSON.parse(temporalCli(server.address, namespace, 'workflow', 'describe', '--workflow-id', `card-${card}`, '--output', 'json'));
+    assert.match(JSON.stringify(described), /FAILED/, `${row.name}: the run closed failed`);
+  }
 });

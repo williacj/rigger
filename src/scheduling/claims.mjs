@@ -1,7 +1,7 @@
 // ABOUTME: L3's claims over the Temporal Service, the production binding of the engine's claims
 // dependency: a claim of card `n` starts `card-<n>`, finds a claim by describing it, and awaits its result.
 
-import { DISPATCH_LIMITS, LIMITS } from './activities.mjs';
+import { DISPATCH_LIMITS, LIMITS, tookMove } from './activities.mjs';
 import { runActivities, runResult, runStanding, runStarted, temporalClient, workerIdentity } from '../substrate/temporal.mjs';
 
 /** Every activity's limits, by name, as the card workflow is handed them. */
@@ -35,7 +35,8 @@ function lastPlaced(completed) {
  *   activity's limits and `target`, a merge claim's pull request and head; a start the Service
  *   refuses because a run is open starts nothing, and that run stands as the claim;
  * - `result(card)` awaits what the latest run of `card-<n>` returns; where the run closed failed, it
- *   rejects with the run's failure, naming as `to` the column the run last moved the card to.
+ *   rejects with the run's failure, naming as `to` the column the run last moved the card to, the
+ *   failing activity's included where the board took its move before it failed.
  */
 export function cardClaims(connection, { namespace, bundle, failureConverterPath }) {
   const client = temporalClient(connection, { namespace, failureConverterPath, identity: workerIdentity(bundle) });
@@ -46,7 +47,8 @@ export function cardClaims(connection, { namespace, bundle, failureConverterPath
       try {
         return await runResult(client, workflowOf(card));
       } catch (failure) {
-        const to = lastPlaced(await runActivities(client, workflowOf(card)).catch(() => []));
+        // The activity the run failed with is its last, and its failure names a move the board took before it failed.
+        const to = tookMove(failure?.cause?.message) ?? lastPlaced(await runActivities(client, workflowOf(card)).catch(() => []));
         throw to === undefined ? failure : Object.assign(failure, { to });
       }
     },
