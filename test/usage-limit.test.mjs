@@ -400,11 +400,12 @@ test('however the closer of a usage limit fails to be saved, the card is still s
 
 // The break: a run a clock trigger keeps up takes the refused event for a closer it could not save, and ends.
 // proves R-RECORD-9
-test('a run a clock trigger keeps up polls on where a usage limit\'s closer is saved and its event refused, and pulls again once admission reopens', SETTLES_WITHIN, async () => {
+test('a run a clock trigger keeps up polls on where a usage limit\'s closer is saved and its event refused, and pulls again once admission reopens', SETTLES_WITHIN, async (t) => {
   const quiet = { later: { interval: 3_600_000, anchor: '2099-01-01T00:00Z', catchUp: 'skip', job: 'report' } };
   const world = limitWorld({ clockTriggers: quiet, refuseEvent: ({ event }) => event === 'admission.close' });
   world.agent.plan(7, 'reviewer', { print: REFUSED, exit: 1 });
   const { running, stop } = keptUp({ loop: world.loop() });
+  t.after(() => stop().catch(() => {}));
   let ended = false;
   running.catch(() => {}).then(() => { ended = true; });
 
@@ -417,7 +418,6 @@ test('a run a clock trigger keeps up polls on where a usage limit\'s closer is s
     return ended || world.dispatched('reviewer').length === 2;
   });
   assert.equal(ended, false, 'the run polls again');
-  await Promise.allSettled([stop()]);
 });
 
 /** Card 7's judge run to the end of the pull with `act`, `early` printed as it starts, on a clock that passes its time once `late`. */

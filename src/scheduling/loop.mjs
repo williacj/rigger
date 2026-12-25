@@ -885,7 +885,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * Closes admission for L2's `hold` answer `answer` for `card`'s judge `role`, as `holding` says,
    * and answers the failure the card ends held with: it names the card, the judge, that it was held
    * and both of L2's failures, carrying them, the decision and the closer as fields, or as
-   * `unsaved` the close's failure where it rejected.
+   * `unsaved` the close's failure where the closer was not saved.
    */
   const heldJudge = async (card, role, answer) => {
     const { closer, failure: unsavedBy, unrecorded = [] } = await holding({ ...answer, role });
@@ -931,7 +931,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * next attempt has L3 make it; one holding or stopping the card fails, naming the card and each
    * attempt's failure, in order, both in the message and as fields `card` and `attemptFailures`.
    * A hold first closes admission, and its failure carries the closer as `closer`, or, where the
-   * close rejected, fails as an AggregateError holding it beside the close's failure.
+   * closer was not saved, fails as an AggregateError holding it beside the close's failure.
    * A held or stopped card is absent from `reached`. Any other answer stops the attempts, naming the card
    * and what L2 answered. `remember` marks a card whose judges L2 withheld, or whose failed maker
    * L2 answered `set-aside`, for this run. A set-aside settle answers `reached` without asking judges.
