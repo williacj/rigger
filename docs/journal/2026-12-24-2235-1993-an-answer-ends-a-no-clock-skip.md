@@ -4,7 +4,7 @@ and the host run.
 # An answer ends a no-clock run's skip
 
 Built against acceptance digest `9419c464157cbd3452d9bad6a17c0cfe80b883c33a88a435e614f600e49fb122`, 18 items. Each receipt and comparison
-below was made at `3e7660f4`, whose merge base is `1ae84cf1`, and the host run at `4681d673`, one commit before it. `3e7660f4` changes only
+below was made at `29cdb969`, whose merge base is `db9bc818`, and the host run at `d88a497d`, one commit before it. `29cdb969` changes only
 `test/answered-skip.test.mjs`. The commit after them changes this entry alone.
 
 ## The three mutations the card asks for
@@ -55,7 +55,8 @@ Only that pull's own read of a new answer lifts a hold, and nothing lifts one pu
 A simpler rule, that the pull ending a skip makes every other pull pass S over, was tried and not kept: a second pull that read the answer
 too would leave S for lower-ranked work, against `R-SCHED-65`.
 
-Every case leaves the pull under test a slot for S. "At `ba065d0c`" is this file's tests on that head's `loop.mjs`.
+Every case leaves the pull under test a slot for S. "At `ba065d0c`" is this file's tests on that head's `loop.mjs`, run before `main` was
+merged at `db9bc818`. "E1 later", "E15 at work" and the two "pull request" tests came after that head and are described below.
 
 | Test | Order | At `ba065d0c` |
 |---|---|---|
@@ -67,8 +68,6 @@ Every case leaves the pull under test a slot for S. "At `ba065d0c`" is this file
 | E1 orders | both read the answer, and the one that ended the skip is still deciding, for each of the two | passes |
 | E1 orders | both read the answer, and the next read of S by the one that ended the skip fails | passes |
 | E1 once | a pull reads the answer after S's judge has already run for it | passes |
-| E1 later | a second answer, read only by the pull that claims S | S is claimed on it twice |
-| E15 at work | the older's board read ends once the newer has claimed S, and a read of S's timeline would then fail | passes: `b4f3994b` brought that fault in |
 | E11 orders | the four orders of an older pull whose read began before S's latest escalation | passes |
 
 The rows that pass there are guards. "E1 orders" catches the rule that is too strict, and "E1 once" a second pull that forgets the
@@ -76,15 +75,39 @@ actions begun since the answer.
 
 **A second answer read by one pull alone.** A pull that claims S also carries the ordinal it read into the one the run knows. It matters
 where a person labels and answers S again between two pulls' reads, and the run then sets S aside in that claim. Without it, the next pull
-takes the same answer for a new one. "E1 later" shows that with a move the board refuses, and an earlier version of this entry wrongly had
+takes the same answer for a new one. "E1 later" shows that with a move to Done the board refuses, and an earlier version of this entry wrongly had
 no test for it.
 
 **A card at work is not called skipped.** A pull whose board read ended after another pull had claimed S still held S, so it read S's
 timeline and, where that failed, printed that the run skips S while S's maker was at work. It now leaves out a card already claimed. The
 line can still print where the claim comes later: the pull starts its timeline read, another pull claims S, and that read then fails.
 
+## Merged with #1925
+
+`main` at `db9bc818` holds #1925. L2 now reads the timeline of an Owner card that shows no escalation label and has one open pull request, before
+it answers the card. It records each answer that read first shows, and refuses the card where the read fails. The conflict was in one
+paragraph of `ARCHITECTURE.md`, which now holds #1925's opening clause and the card's text. The matrix was regenerated.
+
+**Both rules hold together.** The pull that ends a skip reads S's timeline to end it, and L2 then reads it again before it answers S. Both
+reads record what they first show, so S leaves Owner only once its answer is recorded. A pull whose first read failed holds S. A pull
+whose second read failed refuses S. "E15 pull request" shows each beside another pull that did read the answer.
+
+**The merge changed one behaviour of this card's own code.** L3 takes at a claim the ordinal L2 read at that pull. #1925's read showed one that
+nothing handed to L3, so a card claimed only to be moved out of Owner left the run knowing no ordinal. If the read before S's judge then
+failed, an answer to S's next escalation waited for the next invocation. `facts.mjs` now hands that ordinal on as it does the others.
+"E4 pull request" failed first without it: the run claimed 10, 10, 11, 12.
+
+**One test had stopped proving its line.** "E1 later" moved S out of Owner with an open pull request. L2 now reads the timeline there, so the
+mutation that drops the ordinal the claiming pull carried survived at `d88a497d`. S's pull request is now merged in that test. L2 moves
+such a card to Done with no such read, so only the carried ordinal tells the run of the second answer, and the mutation is killed again.
+
+## The independent attack
+
 **An independent attack** at `b4f3994b` found no order of pulls, in a run with no clock trigger, that breaks the rule. Its harness of
-random overlaps is not in this change. It reports that head clean over 4,000 seeds, and both earlier versions caught. It found the two points above, and the two gaps under "Known limits" that name it.
+random overlaps is not in this change. It reports that head clean over 4,000 seeds, and both earlier versions caught. It ran before the
+merge with #1925, and has not been run since. It found "E1 later" and "E15 at work", and the two gaps under "Known limits" that name it.
+
+## What else the class touches
 
 **Two pulls that both began after the setting aside, where the run knows no ordinal.** The first ordinal read lifts no hold, so if the read
 that shows the answer is answered first, the answer waits for the next invocation. That is the card's first accepted limit.
@@ -117,7 +140,7 @@ card leaves such runs out, so it is not changed here.
 
 ## The other receipts
 
-Each is a mutation of `src/scheduling/loop.mjs`, killed on an assertion, and passed as committed and reverted.
+Each is a mutation of `src/scheduling/loop.mjs` unless its row names another file, killed on an assertion, and passed as committed and reverted.
 
 | Rows | Mutation | What the mutant does |
 |---|---|---|
@@ -129,6 +152,8 @@ Each is a mutation of `src/scheduling/loop.mjs`, killed on an assertion, and pas
 | E1 once | every pull that reads the answer forgets the begun actions | S's judge runs twice, not once |
 | E1 later | a claim leaves out the ordinal its own pull read | S is claimed a third time, not twice in all |
 | E15 at work | the pull asks for the answer to a card already claimed | it makes one failed read, not none |
+| E15 pull request | a new answer lifts every pull's hold | the pull whose read failed claims S too, so a fifth pull begins, not four |
+| E4 pull request | in `src/workflow/facts.mjs`, the ordinal #1925's read showed is not handed on | the third claim is 11, not 10 |
 | E13 | an answered card is claimed past N | the claims' pulls are 1, 2, 3, 3, not 1, 2, 3, 4 |
 | E10 | an ordinal above 1 ends no skip | the sixth claim is 14, not 10 |
 | E9, E16 | `claimed` takes 0, not the ordinal L2 read, as known | E16's S is claimed again, and E9's S gets a second maker where its issue holds an older answer |
@@ -143,18 +168,18 @@ judges bounded that mutation to once a card, and E6 then failed on one.
 
 ## A change that keeps every behaviour
 
-One receipt replaced `const run = randomUUID();` in `src/cli/recording.mjs` with a run id that opens `run-`. It is `survived`: all 51
+One receipt replaced `const run = randomUUID();` in `src/cli/recording.mjs` with a run id that opens `run-`. It is `survived`: all 55
 tests pass in each of its three runs. Every test in the file reads the events that carry the run id, and nothing fixes the id's form.
 For the test added to `test/set-aside-memory.test.mjs`, `const lineStops = new Map();` became `new Map([])` in `loop.mjs`: also `survived`.
 
 ## Base and head
 
-`npm run proof:diff -- test/answered-skip.test.mjs --timeout 600` ran 51 tests on each side: 0 fail at the head.
+`npm run proof:diff -- test/answered-skip.test.mjs --timeout 600` ran 55 tests on each side: 0 fail at the head.
 The same command on `test/set-aside-memory.test.mjs` ran 182, and 0 fail at the head. At the base only the added test fails.
 
 | At the base | Tests |
 |---|---|
-| fail on an assertion | E1, E2, E3, E4, E10, E11 with the label removed, each order of E1 orders, E11 orders and E15 orders, E1 once, E1 later, E12, E13, E15, E15 at work, E18, E19 in each of its three columns, A1, A2, A3, A4 |
+| fail on an assertion | E1, E2, E3, E4, E10, E11 with the label removed, each order of E1 orders, E11 orders and E15 orders, E1 once, E1 later, E12, E13, E15, E15 at work, both orders of E15 pull request, E4 pull request, E18, E19 in each of its three columns, A1, A2, A3, A4 |
 | pass | E5, E6, E16, E7, E8, E9, E11 with the label left on, E14, E17 |
 
 The second row holds what a run must go on doing, so those tests guard it and prove nothing new. The card says so of E17.
@@ -168,7 +193,7 @@ each replaced text exactly once, and compared the result with the head, each run
 base + edits (a) to (e) == head, white space aside: True
 ```
 
-`git diff --numstat 1ae84cf1 -- test/` counts no removed line: one file is new, and the other gains one test at its end.
+`git diff --numstat db9bc818 -- test/` counts no removed line: one file is new, and the other gains one test at its end.
 
 ## A pinned line of source
 
@@ -178,12 +203,12 @@ as it was and the test needed no edit.
 
 ## Host-tier run
 
-`npm run test:host` ran at `4681d673` through the suite slot, and exited 0. It took 32 files: 24 that start `run`,
+`npm run test:host` ran at `d88a497d` through the suite slot, and exited 0. It took 32 files: 24 that start `run`,
 `once` or the loop, `test/escalation-loop-host.test.mjs` among them, and 8 more that import a changed module or the CLI.
 
 ```text
-ℹ tests 1487
-ℹ pass 1456
+ℹ tests 1485
+ℹ pass 1454
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 31
