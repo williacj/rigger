@@ -9,7 +9,8 @@ import { join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
 
-import { addGroup, partialPath, readGroups } from '../src/execution/groups.mjs';
+import { addGroup, partialPath } from '../src/execution/groups.mjs';
+import { readGroups } from '../src/execution/groups.mjs';
 import { roleDispatch } from '../src/execution/role.mjs';
 import { dispatch as dispatchOnL1 } from '../src/execution/run.mjs';
 import { DISPATCH_LIMITS, dispatchLimits } from '../src/scheduling/activities.mjs';
