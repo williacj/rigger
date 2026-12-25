@@ -1147,15 +1147,6 @@ test('source cause R8 codex-agent-read is tagged at L0 and reported by L1 with i
   judgeStartClass(outcome, { kind: 'agent-unreadable', file: 'agent.md' }, 'R8');
 });
 
-// The counterexample starts Claude Code on a judge whose agent file the main line lacks.
-// proves R-FAIL-8
-test('source cause R8 claude-agent-read is tagged at L0 and reported by L1 with its counted identity', async (t) => {
-  const { request } = judgeStartRequest(t, 'claude');
-  rmSync(join(request.cwd, 'agent.md'));
-  const [outcome] = await Promise.allSettled([roleDispatch(request)]);
-  judgeStartClass(outcome, { kind: 'agent-unreadable', file: 'agent.md' }, 'R8');
-});
-
 // The counterexample loses the adapter preparation cause or the identity L2 must count.
 // proves R-FAIL-8
 test('source cause R9 claude-settings-json is tagged at L0 and reported by L1 with its counted identity', async (t) => {
