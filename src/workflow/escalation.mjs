@@ -165,14 +165,22 @@ const ESCALATION_OPENING = /^Rigger escalates card #\d+ to the owner \(([a-z-]+)
 /** The lines Rigger's escalation comment holds below the reason, naming the work. */
 const WORK_LINE = /^(?:Acceptance item|Pull request|Head|Line of work|Workspace): /;
 
-/** The category and reason of Rigger's escalation comment `body`, as `escalationComment` writes it, or null where it is none. */
-export function parseEscalationComment(body) {
+/** The category and reason of Rigger's escalation comment `body`, as `escalationComment` writes it, and as `naming` each line below them naming the work, or null where it is none. */
+function escalationParts(body) {
   const [first, ...rest] = String(body).replace(/\r\n/g, '\n').split('\n');
   const opened = ESCALATION_OPENING.exec(first);
   if (opened === null || !CATEGORIES.includes(opened[1])) return null;
   const paragraphs = rest.join('\n').trim().split('\n\n');
-  if (paragraphs.length > 1 && paragraphs.at(-1).split('\n').every((line) => WORK_LINE.test(line))) paragraphs.pop();
-  return { category: opened[1], reason: paragraphs.join('\n\n') };
+  const last = paragraphs.at(-1).split('\n');
+  const naming = paragraphs.length > 1 && last.every((line) => WORK_LINE.test(line)) ? last : [];
+  if (naming.length > 0) paragraphs.pop();
+  return { category: opened[1], reason: paragraphs.join('\n\n'), naming };
+}
+
+/** The category and reason of Rigger's escalation comment `body`, or null where it is none. */
+export function parseEscalationComment(body) {
+  const parts = escalationParts(body);
+  return parts === null ? null : { category: parts.category, reason: parts.reason };
 }
 
 /**
@@ -217,6 +225,31 @@ export function answeredEscalations(timeline) {
     }
   }
   return answered;
+}
+
+/**
+ * What `timeline`, the issue's timeline of a card the board shows without the escalation label,
+ * shows of the card's newest escalation (`ARCHITECTURE.md`, "An escalation whose label never landed"):
+ * `{ labelled: true }` where the issue carries the label; the category, reason and acceptance item
+ * of Rigger's newest escalation comment, by an account with write access, where no change of the
+ * label follows it, so its label never landed (`R-ESCALATE-9`); and otherwise nothing, for a card
+ * the owner has answered and for one Rigger never escalated.
+ */
+export function standingEscalation(timeline) {
+  let labelled = false;
+  let unfinished;
+  for (const entry of timeline) {
+    if (entry.kind === 'comment' && WRITERS.includes(entry.permission)) {
+      const parts = escalationParts(entry.body);
+      if (parts === null) continue;
+      const item = parts.naming.map((line) => /^Acceptance item: (\d+)$/.exec(line)).find((named) => named !== null);
+      unfinished = { category: parts.category, reason: parts.reason, ...(item === undefined ? {} : { item: Number(item[1]) }) };
+    } else if (['labeled', 'unlabeled'].includes(entry.kind) && sameLabel(entry.label, FIXED_LABELS.escalated)) {
+      labelled = entry.kind === 'labeled';
+      unfinished = undefined;
+    }
+  }
+  return labelled ? { labelled } : unfinished;
 }
 
 /** Whether `changes`, an issue's label changes as the read side answers them, ever added or removed the escalation label. */
@@ -270,11 +303,12 @@ export const answeredInstruction = (maker, escalations) => ({ ...maker, instruct
 /**
  * Card `number`'s issue timeline, read through `reads`, the read side's. Where that read fails, it
  * reads the issue's label changes: where they show the escalation label never added or removed, the
- * card never held it, and it answers null. Otherwise it rejects, naming each read that failed.
+ * card never held it, and it answers null. Otherwise it rejects, naming each read that failed. `read`
+ * is the timeline read's settled outcome where the caller has made it already, and it is made once.
  */
-export async function timelineOf(reads, number) {
+export async function timelineOf(reads, number, read) {
   const why = (outcome) => outcome.reason?.message ?? String(outcome.reason);
-  const [timeline] = await Promise.allSettled([reads.readIssueTimeline(number)]);
+  const [timeline] = read === undefined ? await Promise.allSettled([reads.readIssueTimeline(number)]) : [read];
   if (timeline.status === 'fulfilled') return timeline.value;
   const [changes] = await Promise.allSettled([reads.readIssueLabelChanges(number)]);
   if (changes.status === 'fulfilled' && !everLabelled(changes.value)) return null;

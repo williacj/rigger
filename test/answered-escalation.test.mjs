@@ -764,6 +764,41 @@ test('an answered card\'s fault that must not merge from a judge started after t
   });
 });
 
+// proves R-ESCALATE-6, R-ESCALATE-34
+test('a critical ruling escalates a card whose answer the pull that moved it out of the owner\'s column read, whether or not the read before that judge\'s dispatch fails', async (t) => {
+  for (const fails of [false, true]) {
+    await t.test(fails ? 'the read before the dispatch fails' : 'every read succeeds', async (t) => {
+      const settings = minimalConfig();
+      settings.kinds.change.judges = ['reviewer'];
+      const world = answeredWorld(t, { column: 'Owner', settings, plan: { engineer: { push: true } }, beforeAgent: rulingAs('critical') });
+      const head = pushLine(world);
+      world.seed({ pullRequests: [pullOf(world, 101, head)] });
+      failingAnswerReads(world, { labels: false });
+      world.readable = true;
+
+      const moved = await world.start();
+
+      assert.equal((await cardOf(world)).column, 'Review', `the owed judge moves it to Review: ${moved.text}`);
+
+      world.readable = !fails;
+      permitAgain(world);
+      const judged = await world.start();
+
+      assert.equal(world.requests.filter(judging).length, 1, `the judge ruled: ${judged.text}`);
+
+      world.readable = true;
+      permitAgain(world);
+      const answer = await world.start();
+
+      assert.equal(world.makers().length, 0, `no maker after the critical ruling: ${answer.text}`);
+      const card = await cardOf(world);
+      assert.ok(card.labels.includes(ESCALATED), `the critical ruling escalated the card: ${answer.text}`);
+      assert.match(card.comments.at(-1), /^Rigger escalates card #10 to the owner \(critical\)\./);
+      assert.deepEqual(firstReadings(world).map(({ answers }) => answers), [[1]], 'the answer is recorded once');
+    });
+  }
+});
+
 test('an answered Review card whose judges are all sound at its head is answered as a sound card at the merge base', async (t) => {
   for (const [what, issue] of [['answered', issueOf(10, [ANSWERED])], ['never escalated', issueOf(10, [])]]) {
     await t.test(what, async (t) => {
@@ -848,15 +883,15 @@ test('a never-escalated Ready card the forge holds nothing for is dispatched whe
   });
 });
 
-// proves R-WORK-55
-test('an answered card in coding with one open pull request that codingAnswer refuses reads the owner\'s answer before that refusal', async (t) => {
+// proves R-WORK-55, R-ESCALATE-12
+test('an answered card in coding with one open pull request that codingAnswer refuses reads the owner\'s answer before that refusal is escalated', async (t) => {
   const world = reviewWorld(t, { column: 'Coding', current: { verdict: 'sound', dispatch: dispatchId(3) }, events: STARTED, mergeable: 'MERGEABLE' });
 
   const answer = await world.start();
 
   assert.equal(world.makers().length, 0, answer.text);
-  assert.ok(answer.text.includes(`the forge holds its line of work, ${world.line}`), `the refusal names the held line: ${answer.text}`);
-  assert.deepEqual(firstReadings(world).map(({ answers }) => answers), [[1]], 'the record shows the answer read before the refusal');
+  await escalatedNaming(world, [world.line], 'the refusal');
+  assert.deepEqual(firstReadings(world).map(({ answers }) => answers), [[1]], 'the record shows the answer read before the escalation');
 });
 
 // proves R-WORK-58, R-WORK-66

@@ -1568,15 +1568,20 @@ holds the memory. What would reverse it: a second reader of the memory, such as 
 showing which cards are skipped.
 
 **What a poll costs.** One idle poll is one `take`. With admission open, it makes about 3 + *a* +
-6*r* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of those, *r*
-counts the ones in Coding, Review or Owner holding exactly one open pull request. This figure is a judgment,
+6*r* + *o* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of those, *r*
+counts the ones in Coding, Review or Owner holding exactly one open pull request. Of those, *o*
+counts the ones in Owner that show no escalation label. This figure is a judgment,
 not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 
 - `readColumns` and `readPriority`, once each, with one more page of `readPriority` per 100 items;
 - `readBranches`, once, where any card is in one of those four columns;
 - one read of each such card's pull requests;
 - for each card *r* counts, `readMergeBase`, `readDiff`, `readComments`, `readMergeable` and
-  `readEffectiveRules`, then `readCheckStates`.
+  `readEffectiveRules`, then `readCheckStates`;
+- for each card *o* counts, `readIssueTimeline` ("An escalation whose label never landed").
+
+Apart from those pages of `readPriority`, the figure counts each read as one call, however many
+requests it sends. A further page, and the read of a comment author's permission, are such requests.
 
 The figure leaves out admission's reads, which read the state directory and not the forge. It also
 leaves out the read of a card's body-edit history, which L2 makes at a column change, and which
@@ -2794,10 +2799,31 @@ would otherwise be one of these:
 - a loop-raised escalation for a verdict that the work has a fault that must not merge;
 - a dispatch of the card's judges.
 
-L2 makes it for no other action, so a card's moves and its merge cost no read. Where the read
+But for the Owner card below, L2 makes it for no other action, so a card's moves and its merge
+cost no read. Where the read
 before a dispatch of the judges fails, L2 dispatches them anyway. Their rulings come before any
 answer no `escalation.answers` yet records. An answer already recorded keeps its place, so a judge
 started after it rules after it.
+
+**An escalation whose label never landed.** An Owner card that shows no escalation label and has one
+open pull request can go to a merge, a maker or Review. The board does not show whether an
+escalation of it still waits for the owner. So at every pull that offers L2 such a card, L2 first
+reads its issue's timeline, before any answer that merges, moves, returns or works the card. An
+escalation's comment always comes before its move, so a card that an escalation moved to Owner has
+that comment.
+
+| What the timeline shows | L2's answer |
+|---|---|
+| the escalation label on the issue | no action, because the board does not show the label yet (`R-ESCALATE-10`) |
+| no change of the label after Rigger's newest escalation comment | the escalation again, with that comment's category, reason and acceptance item (`R-ESCALATE-9`) |
+| the label off the issue, and a change of it after that comment | the ordinary answer, because the owner has answered (`R-ESCALATE-11`) |
+| no escalation comment of Rigger's | the ordinary answer, because Rigger never escalated the card |
+| nothing, because the read failed | a refusal naming the card and the read, with no merge, move or dispatch, and another read at a later pull |
+
+That refusal has no fallback to the label's changes, because they show no comment. A person who
+deletes or edits Rigger's comment can hide an escalation whose label never landed. What would reverse
+this: these reads costing the host its rate limit, which would move the label's history into the read
+of the board.
 
 L2 names each answer by its ordinal among the removals of the escalation label from the issue, in
 the order the timeline read answers them. That order is the forge's, and no time sets it, so two
