@@ -1105,7 +1105,8 @@ const FAILED_READS = [
 /**
  * `plan` over the card `failed` reads, beside a Ready card the next run would pull were nothing
  * wrong, with that read refused and `shut` seeding admission. It answers what `plan` said, the
- * admission directory, and what the board and the forge held before and after.
+ * admission directory, and what the board and the forge held before and after. A `plan` that
+ * rejects instead of answering is read as saying its error and answering no status.
  */
 async function planFailing(t, failed, shut = () => {}) {
   const row = ROWS.find((each) => each.row === failed.from);
@@ -1119,7 +1120,7 @@ async function planFailing(t, failed, shut = () => {}) {
     return { model, repository, writes };
   };
   const before = holds();
-  const ran = await world.plan();
+  const ran = await world.plan().catch((threw) => ({ text: threw.message }));
   return { ran, admission: join(state, 'admission'), before, after: holds() };
 }
 
