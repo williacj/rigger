@@ -109,7 +109,8 @@ function blockerReads() {
  * or `owner` column holding exactly one open pull request from it, it also reads what `reviewed`
  * reads of that pull request, the facts L2's review loop reads. For such a card in the `owner` column
  * carrying no escalation label, it reads its issue's timeline once, as the settled outcome `timeline`,
- * which shows whether an escalation of it still waits for the owner (`R-ESCALATE-9`). A read of the branches or the pull requests that
+ * which shows whether an escalation of it still waits for the owner (`R-ESCALATE-9`), and, where
+ * `answers` is handed, records each answer it first shows. A read of the branches or the pull requests that
  * fails rejects naming each card it was reading for and the read, and answers no facts at all.
  * Where `readsBlockers` holds, it reads each `ready` card's blockers too, a hand-labelled card's
  * included, as `blockersOf` answers them beside its other facts. A run makes every pull through one
@@ -150,6 +151,8 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       const blockers = readsBlockers && stage === 'ready' ? await blocking.read(card.number, reads) : {};
       const [timeline] = stage === 'owner' && facts.open.length === 1 && escalationStatus(card) === undefined
         ? await Promise.allSettled([(async () => reads.readIssueTimeline(card.number))()]) : [];
+      // Recorded whatever the card's next action, so a judge dispatched after a later read fails still rules after the answer.
+      if (answers !== undefined && timeline?.status === 'fulfilled') readAnswers(timeline.value, card.number, answers.record, answers.sink ?? UNRECORDED);
       held.set(card.number, { stage, branch: branches[line] === true, ...facts, ...blockers, ...(timeline === undefined ? {} : { timeline }) });
     }
     // A Review card's events are read for its review answer, which escalates again one the board shows unfinished.

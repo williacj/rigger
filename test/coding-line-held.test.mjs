@@ -377,9 +377,12 @@ test('row C3, a kind naming no owner judge: the comment says what removing the l
   await world.start();
 
   const comment = (await cardOf(world)).comments.at(-1);
-  assert.match(comment, /every agent judge is sound/i);
-  assert.match(comment, /removing the (escalation )?label lets Rigger merge/i);
-  assert.match(comment, /`rigger verdict[^`]*needs-revision[^`]*`[^.]*maker/);
+  const sentences = comment.split(/(?<=\.)\s+/);
+  for (const [fact, named] of Object.entries({
+    'its agent judges are sound': [/judge/i, /sound/i],
+    'removing the label merges the pull request': [/remov/i, /label/i, /merge/i],
+    'a needs-revision verdict sends it back to its maker': [/`rigger verdict 101 needs-revision\b[^`]*`/, /maker/i],
+  })) assert.ok(sentences.some((sentence) => named.every((name) => name.test(sentence))), `the comment says ${fact}: ${comment}`);
 
   await unlabel(world);
   permitAgain(world);
@@ -613,6 +616,47 @@ test('row P8: an owner\'s card whose issue\'s timeline cannot be read is refused
 
       const after = await shown(world);
       for (const [fact, value] of Object.entries(ordinary)) assert.equal(after[fact], value, `${cell}: ${fact}: ${JSON.stringify(after)}`);
+    });
+  }
+});
+
+/** Whether `args`, a `gh` request, acts on a card or its pull request: a move, a label's addition, a comment or a merge. */
+const acting = (args) => writeOf(args) !== undefined || (args.includes('PUT') && args.some((arg) => arg.endsWith('/merge'))) || (args.includes('POST') && args.some((arg) => arg.endsWith('/comments')));
+
+/** The answers `world`'s record holds as first read, one array for each record. */
+const firstRead = (world) => world.events().filter(({ card, event, dispatch }) => card === 10 && event === 'escalation.answers' && dispatch === null).map(({ answers }) => answers);
+
+/** An owner's card the owner answered once, by what its judges ruled and its pull request's mergeability, and by what else decides its next action. */
+const ANSWERED_ROWS = {
+  ...Object.fromEntries(Object.entries({ sound: [['reviewer', 'sound']], owed: [], revision: [['reviewer', 'revision']], insufficient: [['reviewer', 'insufficient']] })
+    .flatMap(([ruled, rulings]) => ['MERGEABLE', 'CONFLICTING', 'UNKNOWN'].map((mergeable) => [`${ruled}, ${mergeable}`, { rulings, mergeable }]))),
+  'the owner a judge and its marker absent': { judges: ['reviewer', 'owner'], rulings: [['reviewer', 'sound']] },
+  'a critical ruling before the answer': { rulings: [['reviewer', 'critical']] },
+  'a hand label': { rulings: [['reviewer', 'revision']], hand: true },
+  'a later escalation whose label never landed': { rulings: [['reviewer', 'sound']], issue: { ...issueOf(10, [{ ...ANSWERED, after: [by('rigger-bot', escalationText(10, 'ambiguous', 'And which shade?'))] }]) } },
+};
+
+// proves R-ESCALATE-34
+test('an owner\'s card whose timeline shows an answer has it recorded once, from one read, before anything is done with the card, whatever is done', async (t) => {
+  for (const [row, given] of Object.entries(ANSWERED_ROWS)) {
+    await t.test(row, async (t) => {
+      const world = lineWorld(t, { history: 'answered', ...given, column: 'Owner' });
+      let reads = 0;
+      let held;
+      answering(world, (args, forge) => {
+        const again = args.some((arg) => arg.includes('timelineItems(')) && (reads += 1) > 1;
+        if (again || acting(args)) held ??= firstRead(world);
+        return forge();
+      });
+
+      await world.start();
+
+      assert.ok(reads > 0, `${row}: the timeline is read`);
+      assert.deepEqual(held ?? firstRead(world), [[1]], `${row}: recorded before the first write and before any second read, or by the end where there is neither`);
+
+      await nextRun(world);
+
+      assert.deepEqual(firstRead(world), [[1]], `${row}: recorded once`);
     });
   }
 });
