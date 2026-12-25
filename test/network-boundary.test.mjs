@@ -689,7 +689,7 @@ import { parseExpressionAt } from 'acorn';
 import { consumerConfig } from '../src/cli/doctor.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { TEMPORAL_SDK } from './layer-boundaries.mjs';
-import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY } from './layer-boundaries.mjs';
+import { TEMPORAL_ACTIVITIES, TEMPORAL_FAILURES, TEMPORAL_L3, TEMPORAL_WORKFLOW, UNREVIEWED_ACTIVITY } from './layer-boundaries.mjs';
 import { existsSync } from 'node:fs';
 import { dirname, relative, sep } from 'node:path';
 import { productionFiles } from '../scripts/package-budget.mjs';
@@ -970,14 +970,16 @@ const REVIEWED_SITES = [
   { file: 'scripts/gate-check.mjs', text: 'export async function card({ env, reads, out, log }) {', mentions: 1, reason: 'Receive the event environment for the card check.', line: 83 },
   { file: 'scripts/gate-check.mjs', text: '  const number = eventNumber(env);', mentions: 1, reason: 'Resolve the card-check event number from that environment.', line: 84 },
   { file: 'scripts/gate-check.mjs', text: '  if (env.IS_PULL !== \'true\') {', mentions: 1, reason: 'Distinguish an issue event from a pull-request event.', line: 85 },
+  { file: 'scripts/gate-check.mjs', text: '  const { uncovered, problem: unread } = await coverageOf(reads, env.GITHUB_REPOSITORY, pull);', mentions: 1, reason: 'Ask whether the gate covers the card check\'s pull request in the event repository.', line: 144 },
   { file: 'scripts/gate-check.mjs', text: '  const { config, problem } = await defaultConfig(reads, env.GITHUB_REPOSITORY);', mentions: 1, reason: 'Load the card check\'s repository configuration from its event repository.', line: 96 },
   { file: 'scripts/gate-check.mjs', text: 'export async function map({ env, reads, out, log }) {', mentions: 1, reason: 'Receive the event environment for the pull-to-card mapping check.', line: 109 },
   { file: 'scripts/gate-check.mjs', text: '  const number = eventNumber(env);', mentions: 1, reason: 'Resolve the mapping event number from that environment.', line: 110 },
   { file: 'scripts/gate-check.mjs', text: '  if (env.IS_PULL === \'true\') {', mentions: 1, reason: 'Distinguish a pull-request mapping event from an issue event.', line: 111 },
+  { file: 'scripts/gate-check.mjs', text: '    const { uncovered, problem } = await coverageOf(reads, env.GITHUB_REPOSITORY, pull);', mentions: 1, reason: 'Ask whether the gate covers a mapping event\'s pull request in the event repository.', line: 173 },
   { file: 'scripts/gate-check.mjs', text: '  const { config, problem } = await defaultConfig(reads, env.GITHUB_REPOSITORY);', mentions: 1, reason: 'Load the mapping check\'s repository configuration from its event repository.', line: 115 },
+  { file: 'scripts/gate-check.mjs', text: '    const { uncovered, problem: unread } = await coverageOf(reads, env.GITHUB_REPOSITORY, { ...pull, state: \'open\', fromRepository: true });', mentions: 1, reason: 'Ask whether the gate covers each open pull request from a card\'s branch in the event repository.', line: 199 },
   { file: 'scripts/gate-check.mjs', text: 'async function rule({ env, reads, number, out, log }) {', mentions: 1, reason: 'Receive the repository environment for a pull\'s branch rule.', line: 138 },
-  { file: 'scripts/gate-check.mjs', text: '      ? `pull request #${number}\'s head repository was deleted, so its head is not ${env.GITHUB_REPOSITORY}\'s`', mentions: 1, reason: 'Describe a deleted head repository relative to the event repository.', line: 156 },
-  { file: 'scripts/gate-check.mjs', text: '      : `pull request #${number} is from ${pull.headRepository}, not ${env.GITHUB_REPOSITORY}`);', mentions: 1, reason: 'Describe a head repository differing from the event repository.', line: 157 },
+  { file: 'scripts/gate-check.mjs', text: '  const { uncovered, problem: unread } = await coverageOf(reads, env.GITHUB_REPOSITORY, pull);', mentions: 1, reason: 'Ask whether the gate covers the pull request in the event repository before ruling on it.', line: 227 },
   { file: 'scripts/gate-check.mjs', text: '  const { config, at, problem } = await defaultConfig(reads, env.GITHUB_REPOSITORY);', mentions: 1, reason: 'Load the branch rule\'s repository configuration from the event repository.', line: 160 },
   { file: 'scripts/gate-check.mjs', text: '  if (issue === null) return refuse(`pull request #${number}\'s branch ${pull.branch} names #${cardNumber}, which is no issue in ${env.GITHUB_REPOSITORY}`);', mentions: 1, reason: 'Report a branch naming no issue in the event repository.', line: 173 },
   { file: 'scripts/gate-check.mjs', text: '  const { kind, answer } = kindOf(held, config.kinds, config.epicLabel);', mentions: 1, reason: 'Inspect kind selection\'s answer before checking the pull request\'s gate.', line: 175 },
@@ -2130,14 +2132,16 @@ const WHOLE_TEXT_PINS = [
 const { adapter: TEMPORAL_ADAPTER } = TEMPORAL_SDK;
 
 /** The Temporal SDK packages a module may name only as the adapter's reviewed imports name them. */
-const TEMPORAL_PACKAGES = new Set([...TEMPORAL_SDK.packages, TEMPORAL_ACTIVITIES.specifier]);
+const TEMPORAL_PACKAGES = new Set([...TEMPORAL_SDK.packages, ...TEMPORAL_L3.map(({ specifier }) => specifier)]);
 
 /** The adapter's reviewed import declarations, each admitted by its exact source line. */
 const TEMPORAL_IMPORTS = [
-  { file: TEMPORAL_ADAPTER, text: "import { Connection } from '@temporalio/client';", reason: 'The client connection to the configured Temporal Service.' },
+  { file: TEMPORAL_ADAPTER, text: "import { Client, Connection } from '@temporalio/client';", reason: 'The client connection to the configured Temporal Service, and the client over it.' },
   { file: TEMPORAL_ADAPTER, text: "import { NativeConnection } from '@temporalio/worker';", reason: 'The worker connection to the configured Temporal Service.' },
   { file: TEMPORAL_ADAPTER, text: "import { bundleWorkflowCode, Runtime, Worker } from '@temporalio/worker';", reason: 'The worker on that connection, the runtime both run under, and the bundle of workflow code it loads.' },
   { file: TEMPORAL_ACTIVITIES.file, text: TEMPORAL_ACTIVITIES.text, reason: 'What an activity reads of its own run and leaves it with; it reaches no Service.' },
+  { file: TEMPORAL_WORKFLOW.file, text: TEMPORAL_WORKFLOW.text, reason: 'What workflow code schedules and reads of its own run, inside the worker\'s sandbox; it reaches no Service.' },
+  { file: TEMPORAL_FAILURES.file, text: TEMPORAL_FAILURES.text, reason: 'The failure types and default converter the failure converter builds on; it reaches no Service.' },
 ];
 
 /**
@@ -2251,7 +2255,7 @@ test('the Temporal SDK\'s client and NativeConnection are refused in any product
     assert.deepEqual(report.map((line) => line.split(' ')[0]), [`${unreached}:1`], `${text} in a module no entry point reaches is refused, naming it: ${report.join('\n')}`);
   }
   for (const { file, text, reason } of TEMPORAL_IMPORTS) {
-    assert.ok(file === TEMPORAL_ADAPTER || (file === TEMPORAL_ACTIVITIES.file && text === TEMPORAL_ACTIVITIES.text), 'every reviewed Temporal import is the adapter\'s, but the activity boundary\'s of the activity package');
+    assert.ok(file === TEMPORAL_ADAPTER || TEMPORAL_L3.some((reviewed) => file === reviewed.file && text === reviewed.text), 'every reviewed Temporal import is the adapter\'s, but an L3 module\'s one reviewed import');
     assert.ok(reason.trim() && !reason.includes('\n'), `${text} has a one-line reason`);
   }
 });

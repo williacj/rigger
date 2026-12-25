@@ -149,14 +149,15 @@ async function planning(opened, { target = process.cwd(), packageRoot = PACKAGE,
     if (answer.action === 'move' && answer.to === 'review') reviewed.set(card.number, reviewThen(card, next));
     return answer;
   };
-  let decided;
+  // L2 names a card's failed read only as it decides that card, so the pull order is under the
+  // catch too: admission is said whichever read fails (`R-SCHED-18`).
+  let order;
   try {
     const reads = repositoryReads(forge, { send, emitter: sink.emitter({ layer: 'L0' }) });
-    decided = await factsCall({ config, reads, decide, answers: { record: () => recordIn(named) }, readsBlockers: true })(read.items);
+    order = pullOrder(read, await factsCall({ config, reads, decide, answers: { record: () => recordIn(named) }, readsBlockers: true })(read.items));
   } catch (threw) {
     return failed(`rigger plan: ${threw.message}`);
   }
-  const order = pullOrder(read, decided);
   // A closed or unreadable admission changes only what the next run would pull, each card it
   // would claim waiting on the owner instead: the refusals and the escalated cards are reported in
   // every state, so the owner sees in one run all to fix.
