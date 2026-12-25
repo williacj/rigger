@@ -1450,9 +1450,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * with the merge target where L2 answered `merge`, or, for a claim the read found open, that run
    * alone; then the run's result, which is what the card answers, `{ card, ...result }`. The card is
    * set aside as `setAsideBy` says, and against the column the result names where it names one.
-   * Settles on `{ reached, failure }` as `work` does. A dispatching claim, and one the read found
-   * open, releases its slot however it ends, and then `freed` runs, unless its pull event was
-   * refused. A merge claim holds no slot and frees none, and is set aside however it ends, as
+   * A run that closes failed sets the card aside. Settles on `{ reached, failure }` as `work` does.
+   * A dispatching claim, and one the read found open, releases its slot however it ends, and then
+   * `freed` runs, unless its start was not made: its pull event refused, or its `card-<n>` start
+   * rejected, which waits for the next trigger as `work` says. A merge claim holds no slot and frees none, and is set aside however it ends, as
    * `merged` says.
    */
   const carried = async (claim, freed, setAsides) => {
@@ -1465,8 +1466,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       if (!adopted) {
         // The run makes the claim's column change, so `start` records the pull and is handed no answer to move the card by.
         await start({ ...claim, next: {} });
-        begun = true;
         await runs.start(card.number, merge ? { pull: claim.next.pull, head: claim.next.head } : {});
+        begun = true;
       }
       const result = await runs.result(card.number);
       reached = { card: card.number, ...result };
@@ -1474,6 +1475,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       if (setAsideBy(result)) setAsides?.add(card.number);
     } catch (thrown) {
       failure = thrown;
+      // A run that closed failed is set aside, so the slot it frees cannot claim it again at once,
+      // as v0 sets aside a failed continue, move, return or escalation; a start not made sets
+      // nothing aside and frees no slot, as v0's does not.
+      if (begun) setAsides?.add(card.number);
     }
     if (merge) {
       setAsides?.add(card.number);

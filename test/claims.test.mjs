@@ -96,3 +96,30 @@ test('a run of card-<n> open at the pull is a claim: the engine starts none for 
   assert.deepEqual(double.started, [{ card: 2 }], 'card 2 claimed once card 1\'s run returned, and card 1 not started again');
   assert.deepEqual(reached.map(({ card }) => card).sort(), [1, 2], 'card 1\'s outcome is its open run\'s result');
 });
+
+test('a claim whose card-<n> start the binding rejects fires no pull for its freed slot, so the card is claimed once per trigger, as v0\'s work does for a start not made', async () => {
+  const double = claimsDouble();
+  let tried = 0;
+  // Past its third try the binding starts the run, an ignore, so a run that keeps pulling still ends.
+  const rejecting = { ...double, start: async (card, target) => {
+    tried += 1;
+    if (tried > 3) return double.start(card, target);
+    throw new Error('scripted start of card-6 refused');
+  } };
+  const built = controlledWorld({ cards: [6], claims: rejecting });
+  // v0: `work` fires `freed` only once its start was made, by the owner's ruling on #228.
+  await built.loop.run().catch(() => {});
+  assert.equal(tried, 1, 'one start tried by the run\'s one trigger, and none by a freed slot');
+  await built.loop.pull().catch(() => {});
+  assert.equal(tried, 2, 'the next trigger claims the card once more');
+});
+
+test('a claim whose card-<n> run closes failed is set aside, so the pull its freed slot fires does not claim it again', async () => {
+  const double = claimsDouble({ answer: ({ claim }) => {
+    if (claim === 1) throw new Error('scripted failure of card-6\'s run');
+    return { action: 'ignore', code: null };
+  } });
+  const built = controlledWorld({ cards: [6], claims: double });
+  await built.loop.run().catch(() => {});
+  assert.deepEqual(double.started, [{ card: 6 }], 'one run of card 6, and the freed slot\'s pull did not start another');
+});
