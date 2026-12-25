@@ -30,6 +30,7 @@ import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { OUTLIVED, TAIL, alive, fixture, leaveWorking, read, scratch, until } from './process-fixtures.mjs';
 import { preparationStop } from '../src/execution/run.mjs';
+import { namesPath } from './judge-record.mjs';
 
 
 /** `answer` with the digest of its evidence L2's evidence digest answers, which L2 hands beside it, unless it carries one. */
@@ -699,7 +700,7 @@ async function assertScratchRefused({ root, directory, cwd, state, sink }, base,
   await throughL1({ answer: answerOf(), cwd, directory, scratch: base, reach: [], env: {}, sink, state, adapters: { 'stand-in': adapter } })
     .then(() => assert.fail('L1 settled'), (thrown) => { failure = thrown; });
   assert.equal(failure.code, code, failure.stack);
-  assert.ok(failure.message.includes(path), `the failure does not name ${path}: ${failure.message}`);
+  assert.ok(namesPath(failure.message, path), `the failure does not name ${path}: ${failure.message}`);
   if (code === 'SCRATCH_REFUSED') {
     assert.match(failure.message, /R-WORK-26/);
     assert.match(failure.message, /R-WORK-2[7-9]/);
@@ -741,7 +742,7 @@ test('the maker scratch refusal is reported apart from a dispatch that never sta
   await assert.rejects(roleDispatch({ answer: answerOf(), cwd: placed.cwd, directory: placed.directory,
     scratch: placed.scratch, repository: placed.repository, reach: [], env: {}, sink: placed.sink,
     id: 'maker', card: 1412, adapters: { 'stand-in': adapter } }), (error) =>
-    error.code === 'SCRATCH_REFUSED' && error.message.includes(path)
+    error.code === 'SCRATCH_REFUSED' && namesPath(error.message, path)
     && error.message.includes('R-WORK-26') && error.message.includes('R-WORK-27'));
   assert.equal(readFileSync(path, 'utf8'), 'kept\n');
 });
@@ -1046,7 +1047,7 @@ test('given a worktree of the repository whose .git entry has been moved out of 
 
     const failure = await assertScratchRefused(placed, placed.scratch, path, 'SCRATCH_REFUSED');
 
-    assert.ok(failure.message.includes(tree), `the failure does not name the worktree ${tree}: ${failure.message}`);
+    assert.ok(namesPath(failure.message, tree), `the failure does not name the worktree ${tree}: ${failure.message}`);
     assert.deepEqual({ files: contents(tree), list: worktreeList(placed.repository) }, before, `${tree}: something changed`);
     assert.equal(gitIn(placed.repository, 'rev-parse', 'refs/heads/held'), branch);
   }
@@ -1066,7 +1067,7 @@ test('given a worktree of the repository registered at a path whose real path ca
 
   const failure = await assertScratchRefused(placed, placed.scratch, path);
 
-  assert.ok(failure.message.includes(tree), `the failure does not name the worktree ${tree}: ${failure.message}`);
+  assert.ok(namesPath(failure.message, tree), `the failure does not name the worktree ${tree}: ${failure.message}`);
   assert.deepEqual(contents(path), before);
 });
 
@@ -1110,7 +1111,7 @@ test('given a worktree of another repository, which the repository\'s git does n
 async function assertInsideRefused(placed, base, tree) {
   const before = contents(tree);
   const failure = await assertScratchRefused(placed, base, join(base, 'engineer'), 'SCRATCH_REFUSED');
-  assert.ok(failure.message.includes(tree), `the failure does not name the worktree ${tree}: ${failure.message}`);
+  assert.ok(namesPath(failure.message, tree),`the failure does not name the worktree ${tree}: ${failure.message}`);
   assert.deepEqual(contents(tree), before, `${tree}: something changed`);
   assert.equal(existsSync(join(base, 'engineer')), false, 'L1 made the scratch directory inside the worktree');
 }
@@ -1123,7 +1124,7 @@ test('given a scratch base that is a registered worktree of the repository, hold
   writeFileSync(join(tree, 'engineer', 'staged.txt'), 'staged\n');
   gitIn(tree, 'add', 'engineer/staged.txt');
 
-  await assertScratchRefused(placed, tree, join(tree, 'engineer'), 'SCRATCH_REFUSED').then((failure) => assert.ok(failure.message.includes(tree), failure.message));
+  await assertScratchRefused(placed, tree, join(tree, 'engineer'), 'SCRATCH_REFUSED').then((failure) => assert.ok(namesPath(failure.message, tree), failure.message));
 
   assert.equal(readFileSync(join(tree, 'engineer', 'staged.txt'), 'utf8'), 'staged\n');
   assert.match(gitIn(tree, 'status', '--porcelain'), /^A {2}engineer\/staged\.txt$/m);
@@ -1164,7 +1165,7 @@ test('given a scratch base spelled through a symbolic link into a registered wor
 async function assertAncestorRefused(placed, base, named, kept) {
   const before = modes(kept);
   const failure = await assertScratchRefused(placed, base, join(base, 'engineer'), 'SCRATCH_REFUSED');
-  assert.ok(failure.message.includes(named), `the failure does not name ${named}: ${failure.message}`);
+  assert.ok(namesPath(failure.message, named), `the failure does not name ${named}: ${failure.message}`);
   assert.deepEqual(modes(kept), before, `${kept}: something changed`);
   return failure;
 }
@@ -1215,7 +1216,7 @@ test('given an ancestor of <scratch>/<role> up to the worktree root that L1 cann
 
   const failure = await assertScratchRefused(placed, base, join(base, 'engineer'));
 
-  assert.ok(failure.message.includes(join(base, '.git')), `the failure does not name ${join(base, '.git')}: ${failure.message}`);
+  assert.ok(namesPath(failure.message, join(base, '.git')), `the failure does not name ${join(base, '.git')}: ${failure.message}`);
   assert.equal(lstatSync(root).mode & 0o7777, 0o000, 'the worktree root\'s mode changed');
   chmodSync(root, 0o700);
   assert.deepEqual(readdirSync(join(base, 'engineer')), []);
@@ -1245,7 +1246,7 @@ test('given a scratch base deeper inside the repository\'s main working tree tha
 
   const failure = await assertScratchRefused(placed, base, join(base, 'engineer'), 'SCRATCH_REFUSED');
 
-  assert.ok(failure.message.includes(placed.repository), `the failure does not name the main working tree: ${failure.message}`);
+  assert.ok(namesPath(failure.message, placed.repository), `the failure does not name the main working tree: ${failure.message}`);
   assert.deepEqual(modes(placed.repository), before, 'something changed in the main working tree');
   assert.equal(existsSync(join(placed.repository, 'x')), false, 'L1 made a directory inside the main working tree');
 });

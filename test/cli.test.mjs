@@ -148,7 +148,7 @@ test("--help describes setup-gate in the words of the README's comment beside se
   assert.equal(shown.code, 0, `\`rigger --help\` failed: ${shown.err}`);
   const beside = helpSummary(shown.out, 'setup-gate');
   assert.equal(beside, usageComment(read('README.md'), manifest.name, 'setup-gate'));
-  assert.match(beside, /wait for you to install it on the configured repository and check that it is installed there$/);
+  assert.match(beside, /wait for you to install it on the configured repository and check that it is installed there; and last, write the ruleset$/);
 });
 
 test('README presents the required forge check as the merge boundary', () => {
