@@ -91,3 +91,15 @@ source's status clean.
 - The fact changed that both tests read and nothing fixes: the words between `rigger plan:` and
   the read's own error.
 - Status `survived`: all ten tests passed under it.
+
+## Runs
+
+- Baseline, before any change, at `4753f868`: `npm test`, 8566 tests, 8564 pass, 0 fail, 2 todo.
+- At `40e6ee65`: `npm test`, 8576 tests, 8574 pass, 0 fail, 2 todo.
+- At `40e6ee65`, on `macos-27.2.1-arm64-node26`: `npm run test:host` over
+  `test/config-pin-readers.test.mjs`, `test/guard-probe-kill.test.mjs`,
+  `test/in-process-fixtures-host.test.mjs` and `test/verb-forge-kill.test.mjs`, the host files that
+  run `plan`: 84 tests, 84 pass. The rest of the host tier is left to CI.
+- `npm run preflight -- 1943` at `40e6ee65`: every check passed but `clean`, which named a file
+  under the untracked `.claude-tmp/`. That is the dispatched session's own temporary directory, in
+  use while the session ran, and no part of this change.
