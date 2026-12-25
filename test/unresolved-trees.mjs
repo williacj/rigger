@@ -3,7 +3,7 @@
 // judge's directory.
 
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { makeScratch, removeScratch } from '../src/execution/workspace.mjs';
 import { committedAt, detachedWorktreeAt, gitIn, lockWorktreeAt, removeWorktreeAt, worktreeList } from './git-repository.mjs';
@@ -132,16 +132,16 @@ export const UNRESOLVED_LOCKED = [
 /**
  * What a judge's dispatch for card `card` leaves in `here`, a world with `root`, `repository`, `sink`,
  * `events` and `state`, where it made a worktree in its scratch directory under a directory L1 cannot
- * search: L1's own make and removal, the removal failing. Answers `tree`, the worktree's path, the
+ * search, or, where `itself`, one that is such a directory: L1's own make and removal, the removal failing. Answers `tree`, the worktree's path, the
  * path retained as `left`, and `held`, which reads, with the directory opened to read it, git's
  * registration of the worktree, the commit at its detached `HEAD` and the bytes of its sentinel.
  */
-export async function unreadableLeftover(here, card) {
+export async function unreadableLeftover(here, card, itself = false) {
   const dispatch = 'd-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
   const { root, repository, sink, events, state } = here;
   const path = await makeScratch({ base: join(root, 'scratch', `rigger-${card}`), role: 'reviewer', card, dispatch, repository, sink });
-  const shut = join(path, 'shut');
-  const tree = added(repository, join(shut, 'tree'));
+  const tree = added(repository, join(path, 'shut', 'tree'));
+  const shut = itself ? tree : dirname(tree);
   committedAt(tree);
   chmodSync(shut, 0);
   const { left } = await removeScratch({ state, path, card, role: 'reviewer', dispatch, escalated: false, repository, sink, record: events });

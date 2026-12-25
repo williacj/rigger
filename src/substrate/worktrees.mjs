@@ -135,9 +135,10 @@ function hookDirectoryOff(env) {
  * as `git`, for at most `timeout` milliseconds, with its kills recorded through `emitter`, and
  * under a dispatch's preparation stop `stopping` where it is given (`runUntilStopped`).
  * Removal sets `rejectFailedChecks`: a check that gives no answer then rejects, while a missing
- * .git entry or administrative directory still reads as no linked worktree.
+ * .git entry or administrative directory still reads as no linked worktree. `spared` answers
+ * whether no prune may run while git lists an unlocked worktree at a path (`pruned`).
  */
-export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, stopping }) {
+export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, stopping, spared = () => false }) {
   /** Runs git one call at a time, records its end, and hands back its result or recording refusal. */
   const call = (args) => queued(async () => {
     const began = performance.now();
@@ -150,7 +151,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       result = error.result;
     }
     const { exit, timedOut, stdout, stderr } = result ?? {};
-    const operation = args[0] === '-C' ? args[2] : args[0];
+    const operation = args.find((each, index) => !each.startsWith('-') && args[index - 1] !== '-C');
     const fields = { system: 'git', operation, ms: performance.now() - began, outcome: timedOut ? 'timed-out' : exit === 0 ? 'ok' : 'failed' };
     try {
       emitter.emit('call.end', fields);
@@ -261,18 +262,12 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
   /**
    * Has git forget each registration whose directory is gone. Git's prune also forgets an unlocked
    * worktree it cannot read, whose detached commits nothing then reaches (measured with git
-   * 2.54.0), so L0 skips the prune while git lists one. Until that one is gone, a registration
-   * whose directory was deleted by hand stays, and git refuses an add at its path or on its branch.
+   * 2.54.0), so L0 skips the prune while git lists one the caller has `spared`. Until that one is
+   * gone, a registration whose directory was deleted, or whose add was interrupted before it made
+   * one, stays, and git refuses an add at its path or on its branch.
    */
   const pruned = async () => {
-    for (const { at, locked } of await listed()) {
-      if (locked !== undefined) continue;
-      try {
-        lstatSync(at);
-      } catch (error) {
-        if (!['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return;
-      }
-    }
+    if ((await listed()).some(({ at, locked }) => locked === undefined && spared(at))) return;
     await answer(['worktree', 'prune']);
   };
 
@@ -317,12 +312,13 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     },
 
     /**
-     * What git answers, asked in the directory `path`: its git directory as `own`, the common
-     * directory as `common`, and `path`'s place below the top of the repository as `prefix`, empty
-     * where `path` is the top. Rejects where git finds no repository, or a path holds a newline.
+     * What git answers of the checkout at `path`, told its git directory is the `.git` there, or
+     * `path` itself where it holds none, so git never looks above: that git directory as `own`, the
+     * common directory as `common`, and `path`'s place below the top of its working tree as
+     * `prefix`. Rejects where git finds no repository there, or a path holds a newline.
      */
     async gitPlaces(path) {
-      const lines = (await answer(['-C', path, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-prefix'])).split('\n');
+      const lines = (await answer(['-C', path, `--git-dir=${lstatSync(join(path, '.git'), { throwIfNoEntry: false }) ? '.git' : '.'}`, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-prefix'])).split('\n');
       if (lines.length !== 4) throw new Error(`git's answer in ${path} is not three lines: ${JSON.stringify(lines)}`);
       const [own, common, prefix] = lines;
       return { own, common, prefix };

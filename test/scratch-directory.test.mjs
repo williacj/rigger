@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 import rigger from '../rigger.config.mjs';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
@@ -34,7 +34,7 @@ function world(t, { refuses = () => false, adds = [] } = {}) {
   const sink = { ...recording, emitter: (context) => {
     const emitter = recording.emitter(context);
     return { ...emitter, emit: (event, fields) => {
-      if (refuses(event)) throw new Error(`ENOSPC: no space left for ${event}`);
+      if (refuses(event, fields)) throw new Error(`ENOSPC: no space left for ${event}`);
       return emitter.emit(event, fields);
     } };
   } };
@@ -319,12 +319,22 @@ const POINTERS = {
   'a gitdir outside, with GIT_DIR naming one inside': [false, ({ tree, theirs }) => pointing(tree, { text: `gitdir: ${join(theirs, '.git')}\n` }), ({ mine }) => ({ GIT_DIR: join(mine, '.git') })],
   'a repository inside, with GIT_DIR and GIT_COMMON_DIR naming one outside': [true, ({ tree }) => repositoryAt(tree, { a: 'a\n' }), ({ theirs }) => ({ GIT_DIR: join(theirs, '.git'), GIT_COMMON_DIR: join(theirs, '.git') })],
   'a .git naming no directory there is': [undefined, ({ tree }) => pointing(tree, { text: 'gitdir: /nowhere/at/all\n' })],
+  // Where git cannot follow the .git, it looks for a repository above. A bare one, or one whose tree is elsewhere, answers with no prefix.
+  ...Object.fromEntries(Object.entries({ 'a repository': [], 'a bare repository': ['core.bare', 'true'], 'a repository whose tree is elsewhere': ['core.worktree', '../away'] }).map(([above, set]) => [
+    `a .git linked to a directory that is away, in ${above} inside`, [undefined, ({ mine, at }) => {
+      mkdirSync(join(mine, 'away'));
+      pointing(join(mine, 'deep'), { link: '/nowhere/at/all/.git' });
+      symlinkSync(join('mine', 'deep'), join(at, 'tree'));
+      if (set.length > 0) gitIn(mine, 'config', ...set);
+    }]])),
+  'a repository inside whose tree is the directory above': [undefined, ({ tree }) => { repositoryAt(tree, { a: 'a\n' }); gitIn(tree, 'config', 'core.worktree', '../..'); }],
   'an empty .git, of which git finds no repository': [undefined, ({ tree }) => mkdirSync(join(tree, '.git'), { recursive: true })],
   'an empty .git in a repository inside, for which git answers of that repository': [undefined, ({ mine, at }) => { mkdirSync(join(mine, 'deep', '.git'), { recursive: true }); symlinkSync(join('mine', 'deep'), join(at, 'tree')); }],
   'a .git file git cannot read': [undefined, ({ tree }) => pointing(tree, { text: 'no gitdir\n' })],
 };
 
-// The expected answer is git's own, asked in the checkout, so L1's reading is compared with git's.
+// The expected answer is git's own, asked in the checkout under a ceiling that stops it looking above,
+// which L1 does not use, so the two are asked in different ways.
 // proves R-WORK-78
 test('L1 deletes a checkout in the scratch directory only where git, asked in it, answers with a git directory and a common directory inside, however its .git names them', async (t) => {
   for (const [what, [inside, put, environment = () => ({})]] of Object.entries(POINTERS)) {
@@ -333,10 +343,11 @@ test('L1 deletes a checkout in the scratch directory only where git, asked in it
     const arranged = { here, at, tree: join(at, 'tree'), mine: repositoryAt(join(at, 'mine'), { a: 'a\n' }), theirs: repositoryAt(join(here.directory, 'theirs'), { a: 'a\n' }) };
     put(arranged);
     let answered;
+    process.env.GIT_CEILING_DIRECTORIES = dirname(realpathSync.native(arranged.tree));
     try {
       const [own, common, prefix] = gitIn(arranged.tree, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-prefix').split('\n');
       if (prefix === '') answered = [own, common].map((directory) => realpathSync.native(directory));
-    } catch { /* Git finds no repository there. */ }
+    } catch { /* Git finds no repository there. */ } finally { delete process.env.GIT_CEILING_DIRECTORIES; }
     assert.equal(answered?.every((directory) => directory.startsWith(`${at}/`)), inside, `${what}: git answers ${answered}`);
     const [before, theirs] = [contents(at), contents(arranged.theirs)];
     const set = environment(arranged);
@@ -355,6 +366,34 @@ test('L1 deletes a checkout in the scratch directory only where git, asked in it
       assert.deepEqual(contents(at), before, what);
     }
     assert.deepEqual(contents(arranged.theirs), theirs, what);
+  }
+});
+
+/** Each thing another process can put in a scratch directory once git has answered of the repository `own` there, whose git directory is `own-git`, given another repository, `theirs`. */
+const LATE = {
+  'a worktree of another repository': (at, theirs) => worktreeAt(theirs, join(at, 'late'), 'late'),
+  'a .git naming another repository, in place of the one git was asked about': (at, theirs) => { rmSync(join(at, 'own', '.git')); writeFileSync(join(at, 'own', '.git'), `gitdir: ${join(theirs, '.git')}\n`); },
+  'another repository, written over what the .git git was asked about named': (at, theirs) => writeFileSync(join(at, 'own', '.git'), `gitdir: ${join(theirs, '.git')}\n`),
+  'another repository, written over what the commondir git was asked about named': (at, theirs) => writeFileSync(join(at, 'own-git', 'commondir'), `${join(theirs, '.git')}\n`),
+};
+
+// proves R-WORK-78
+test('a checkout that comes, or changes, in the scratch directory while git is asked about those there keeps the directory whole', async (t) => {
+  for (const [what, put] of Object.entries(LATE)) {
+    let asked = 0;
+    let come = () => {};
+    // L0 records the end of each call as git answers: the second is of `own-git`, and the last.
+    const here = world(t, { refuses: (event, fields) => { if (event === 'call.end' && fields.operation === 'rev-parse' && (asked += 1) === 2) come(); return false; } });
+    const path = await here.make();
+    renameSync(join(repositoryAt(join(path, 'own'), { own: 'own\n' }), '.git'), join(path, 'own-git'));
+    writeFileSync(join(path, 'own', '.git'), 'gitdir: ../own-git\n');
+    writeFileSync(join(path, 'own-git', 'commondir'), '.\n');
+    const theirs = repositoryAt(join(here.directory, 'theirs'), { a: 'a\n' });
+    let before;
+    come = () => { put(path, theirs); before = contents(path); };
+    retainedAs(here, await here.remove(path), path, 'failed', what);
+    assert.equal(asked, 2, `${what}: git was asked ${asked} times`);
+    assert.deepEqual(contents(path), before, what);
   }
 });
 
@@ -576,9 +615,9 @@ test('an event of the removal the sink refuses, L0\'s or L1\'s, is answered as u
 });
 
 // proves R-WORK-45
-test('L0 forgets no registration while git lists a worktree it cannot read, so that worktree keeps its detached commit, and forgets one whose directory is gone once it can', async (t) => {
+test('L0 forgets no registration while git lists a worktree it cannot read that its caller spares, so that worktree keeps its detached commit, and forgets one whose directory is gone once it can', async (t) => {
   const here = world(t);
-  const adapter = workspaces({ host: here.host, repository: here.repository, emitter: here.sink.emitter({ layer: 'L0' }) });
+  const adapter = workspaces({ host: here.host, repository: here.repository, emitter: here.sink.emitter({ layer: 'L0' }), spared: (at) => at === join(here.directory, 'shut', 'tree') && !existsSync(at) });
   const head = gitIn(here.repository, 'rev-parse', 'HEAD').trim();
   const gone = detachedWorktreeAt(here.repository, join(here.directory, 'gone'), head);
   rmSync(gone, { recursive: true });
@@ -610,6 +649,20 @@ test('removing one judge\'s scratch directory changes nothing in another\'s of t
   assert.deepEqual((await here.remove(path)).left, []);
   assert.deepEqual(contents(other), before);
   assert.ok(worktreeList(here.repository).includes(join(other, 'tree')));
+});
+
+// proves R-WORK-45
+test('the removal of a merged card\'s directories leaves git listing a worktree another card\'s dispatch left where L1 cannot read it', async (t) => {
+  const here = world(t);
+  const path = await here.make();
+  const shut = join(path, 'shut');
+  mkdirSync(shut);
+  const tree = detachedWorktreeAt(here.repository, join(shut, 'tree'), gitIn(here.repository, 'rev-parse', 'HEAD').trim());
+  chmodSync(shut, 0);
+  retainedAs(here, await here.remove(path), path, 'failed', 'the leftover');
+  await removeCardDirectories({ host: here.host, root: here.root, topic: 'rigger-{number}', card: 13, repository: here.repository, sink: here.sink, record: here.events });
+  chmodSync(shut, 0o700);
+  assert.ok(worktreeList(here.repository).includes(`worktree ${tree}\n`));
 });
 
 test('removing a card\'s directories names the role of each scratch directory from the event of its make, an old one\'s from its name, and none where neither gives it', async (t) => {

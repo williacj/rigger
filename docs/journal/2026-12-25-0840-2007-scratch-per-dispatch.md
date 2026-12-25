@@ -113,10 +113,10 @@ was revised at digest `953fb180`.
 
 | Finding, and its class | What holds now | Test |
 |---|---|---|
-| A checkout whose git directory lies outside was deleted. **Working out by hand what git answers** | Git, asked in the checkout, must name its git directory and its common directory inside, and find the checkout the top of its own tree | SD, "L1 deletes a checkout in the scratch directory only where git", 16 ways, each compared with git's answer |
+| A checkout whose git directory lies outside was deleted. **Working out by hand what git answers** | Git, asked in the checkout, must name its git directory and its common directory inside, and find the checkout the top of its own tree | SD, "L1 deletes a checkout in the scratch directory only where git", 20 ways, each compared with git's answer |
 | Another dispatch's directory at the same path was deleted. **Deleting by path, not by whose directory it is** | L1 remembers its newest make at each path, and deletes only where that names the dispatch, the device and inode match, and no newer event names another. No `await` lies between that check and the deletion | SD, "a git checkout in a directory L1 cannot show", 6 cases, with a checkout and without |
 | An unreadable leftover stopped the next judge and other cards. **Refusing over a registration that cannot be in the way** | A make passes over a worktree git lists under `scratch/` that L1 cannot resolve. One elsewhere still refuses, as #1727 ruled | `test/judge-directory.test.mjs`, "given a worktree an earlier dispatch of the card, or of another card, left" |
-| Found while fixing it: a make's prune dropped that leftover's registration | L0 prunes nothing while git lists an unlocked worktree it cannot read | SD, "L0 forgets no registration while git lists a worktree it cannot read" |
+| Found while fixing it: a make's prune dropped that leftover's registration | L0 prunes nothing while git lists an unlocked worktree that L1 tells it to spare: one under `scratch/` whose `.git` L1 cannot resolve | SD, "L0 forgets no registration while git lists a worktree it cannot read that its caller spares" and "the removal of a merged card's directories leaves git listing" |
 | A fixture's empty `.git` stood for a repository. **A premise git does not recognise** | SE's session and its "another directory" case make real repositories | SE, "given a judge's session that made a git repository" |
 | A fixture removed a refused file unread. **A refusal not shown to change nothing** | `test/once.test.mjs` reads the file's bytes before it takes it away | "once keeps a Review peer verdict beside a real scratch refusal" |
 | Retained directories were checked only for being there | Each case that retains reads a witness file afterwards | SD and SE |
@@ -125,6 +125,19 @@ was revised at digest `953fb180`.
 
 **One case loses its witness, as the card has it.** Where only the directory itself will not go, its
 contents are already gone by then. That is the row's "partway", and what remains is named.
+
+### An independent attack before the push
+
+A session that did not write this change attacked it at `5642541a`, with the probes it wrote. It
+found three things to change. The fourth row was found while the third was corrected. Each test failed
+on the source of `5642541a`, or of the step before it, and passes now.
+
+| What went wrong | What holds now | Test |
+|---|---|---|
+| A checkout, or a volume, that came while git was being asked about another was deleted unchecked | L1 reads the whole directory again after git's last answer, with no `await` before the deletion. It keeps the directory if any directory, `.git` or `commondir` there came, went or changed, or lies on another device | SD, "a checkout that comes, or changes", 4 ways; JL, "a volume mounted inside", a third case |
+| Where git could not follow a checkout's `.git`, it looked above. A bare repository there, or one with `core.worktree`, answered as if the checkout were its top, and the checkout was deleted | L0 names the git directory to git, so git never looks above | SD, the 20 ways. The expected answer is git's under `GIT_CEILING_DIRECTORIES`, which L1 does not use |
+| An unreadable worktree outside `scratch/` stopped every prune, so a maker whose workspace was deleted was refused. The merge base does not refuse it | Only one under `scratch/` stops a prune. L1 says which, and L0 names no path | `test/judge-directory.test.mjs`, "given a worktree outside every scratch directory that L1 cannot read" |
+| A leftover worktree whose own directory cannot be searched still resolves, so nothing spared it. Git's prune asks after its `.git`, and forgot it | L1 asks after the same `.git` | `test/judge-directory.test.mjs`, "given a worktree an earlier dispatch", now with both kinds of leftover |
 
 ### The searches
 
@@ -139,6 +152,11 @@ contents are already gone by then. That is the row's "partway", and what remains
   replaced, and the scratch make. All three pass over a leftover under `scratch/`. A merged card's
   removal uses the same checks, is handed no exemption, and refuses as before.
 - **Every prune.** `'worktree', 'prune'` gives three calls in `src/substrate/worktrees.mjs`, now one.
+  `workspaces(` in `src/execution/workspace.mjs` gives the three adapters whose makes or removals reach
+  it: a workspace's, a detached directory's and a merged card's. Each says what to spare.
+- **What is read before an `await` and trusted after it.** In `removeScratch`, three things: the record
+  of process groups, the escalation label and git's listing. The dispatch has settled by the first two.
+  A worktree added after the listing is a change the second reading finds.
 - **A `.git` made by hand in a fixture.** `mkdirSync(…'.git')` and `writeFileSync(…'.git')` over the
   tests this change adds: two empty ones stood for repositories, both in SE, and are real now. The others are
   the subject of their case, or stand above a scratch base, where any `.git` refuses.
@@ -160,9 +178,12 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
 
 ## Limits
 
-- **While a leftover L1 cannot read stands, no stale registration is cleared.** A worktree directory
-  somebody deleted by hand stays registered, and a make that needs its path or branch fails, naming it,
-  until a person clears the leftover. Nothing is lost.
+- **While a leftover L1 cannot read stands under `scratch/`, no stale registration is cleared.** A
+  worktree whose directory somebody deleted, or whose `git worktree add` was interrupted, stays
+  registered. A judge's or a maker's make that needs its path or branch then fails, naming it, until a
+  person clears the leftover. Nothing is lost.
+- **A kept worktree that has the card's own branch checked out stops the maker's next attempt.** Git
+  holds a branch in one worktree at a time. The refusal names the worktree, and nothing is lost.
 - **After a restart L1 remembers no make, so it keeps the directory.** #2041 removes it then.
 
 - **Four checkouts are kept that a stricter reading might remove.** A plain copy of a worktree, and a
@@ -171,8 +192,8 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
   goes for a repository inside that holds a submodule whose checkout was deleted: git, asked in that
   submodule's git directory, exits 128.
 - **A registration a person locked, whose directory was already gone, stays registered.**
-- **L1 checks the directory's identity just before it removes it.** Another program that swaps the
-  directory in the instant between is not caught. Another dispatch of the same engine cannot.
+- **L1 checks the directory, and all it holds, just before it removes it.** Another program that swaps
+  the directory, or adds to it, in the instant between is not caught. Another dispatch of the same engine cannot.
 - **No live check ran, so no real Codex or Claude session has used the shorter path.** The 22-byte
   test measures the path the adapter hands it.
 

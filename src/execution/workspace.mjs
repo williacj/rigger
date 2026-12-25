@@ -113,13 +113,14 @@ export async function makeWorkspace({ host, root, topic, card, head, repository,
   const events = sink.emitter({ layer: 'L1', card });
   const branch = topicFor(topic, card);
   const path = join(root, branch);
-  const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true });
+  const scratch = join(root, 'scratch');
+  const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true, spared: (at) => hiddenLeftover(at, scratch) });
   const step = steps((cause) => notMade(events, `card #${card}'s workspace`, { path }, cause, workspaceReport(cause)));
   const removed = await step(async () => {
     if (!isAbsolute(root)) throw Object.assign(new Error(`the root ${root} is not an absolute path, and L1 is handed the root the verb resolved`), { code: ROOT_NOT_ABSOLUTE });
     const { accepted, why } = await adapter.acceptsBranch(branch);
     if (!accepted) throw Object.assign(new Error(`card #${card}'s topic \`${topic}\` derives ${branch}, which git refuses as a branch name: ${why}`), { code: BRANCH_REFUSED });
-    return cleared({ adapter, card, branch, path, repository, scratch: join(root, 'scratch') }, async () => {
+    return cleared({ adapter, card, branch, path, repository, scratch }, async () => {
       if (head !== undefined) await adapter.fetchLineAt(branch, head);
       const elsewhere = (await adapter.listing()).find((each) => each.branch === branch && !prunable(each) && nearestReal(each.at, () => {}) !== nearestReal(path));
       if (elsewhere !== undefined) throw Object.assign(new Error(`${branch} is checked out at ${elsewhere.at}, not ${path}, and L1 replaces no other worktree`), { code: BRANCH_ELSEWHERE });
@@ -171,7 +172,8 @@ export const makeEscalationDirectory = (options) => makeDetachedDirectory({ ...o
 async function makeDetachedDirectory({ host, root, topic, card, role, head, repository, sink, family, record, worktrees = workspaces }) {
   const events = sink.emitter({ layer: 'L1', card });
   const path = join(root, family, topicFor(topic, card), role);
-  const adapter = worktrees({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), rejectFailedChecks: family === 'escalations' });
+  const scratch = join(root, 'scratch');
+  const adapter = worktrees({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), rejectFailedChecks: family === 'escalations', spared: (at) => hiddenLeftover(at, scratch) });
   const trees = { main: join(path, 'main'), ...(head === undefined && family === 'escalations' ? {} : { head: join(path, 'head') }) };
   /** Reports a refused replace rule separately from an unanswered check or make. */
   const step = steps((cause) => {
@@ -183,7 +185,7 @@ async function makeDetachedDirectory({ host, root, topic, card, role, head, repo
     if (failure.code === NOT_STARTED) failure.missing = path;
     return failure;
   });
-  const found = await step(() => judgeChecked({ adapter, path, repository, only: family === 'escalations' ? undefined : JUDGE_TREES, record, scratch: join(root, 'scratch') }));
+  const found = await step(() => judgeChecked({ adapter, path, repository, only: family === 'escalations' ? undefined : JUDGE_TREES, record, scratch }));
   const main = await step(async () => {
     const { commit } = await adapter.fetchMainLine();
     if (trees.head !== undefined) {
@@ -310,7 +312,7 @@ const retains = (row, reason) => Object.assign(new Error(reason), { row });
  * It retains the whole directory, changing nothing, where the dispatch is not shown ended, where the
  * card is escalated, where it holds a git checkout L1 does not take as the dispatch's
  * (`checkoutsTaken`), where what is there is not shown to be the directory the dispatch's own make
- * made (`ownMake`), and where a check gives no answer. Otherwise it removes everything there,
+ * made (`ownMake`), where what it holds changed while git was asked, and where a check gives no answer. Otherwise it removes everything there,
  * following no symbolic link, then has git forget each worktree of the repository it removed, whose
  * branch stays. A path that will not go is retained, and the removal goes on past it.
  *
@@ -349,11 +351,15 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
     // A registration whose directory is gone is git's to forget, except under a person's lock.
     const registered = (await adapter.listing()).filter(({ at, locked }) => underOrAt(nearestReal(at, () => {}), real)
       && (locked === undefined || locked === ADDING || present(at)));
-    if (lstatOrAbsent(path)?.isDirectory()) await checkoutsTaken({ path, real, base, dispatch, registered, adapter, record });
+    const seen = [];
+    if (lstatOrAbsent(path)?.isDirectory()) await checkoutsTaken({ path, real, base, dispatch, registered, adapter, record, seen });
     // No await from here to the end of the deletion, so no make in this process comes between.
     const there = lstatOrAbsent(path);
     if (there !== undefined) {
       ownMake({ path, real, dispatch, record });
+      const now = [];
+      checkoutsIn(path, now);
+      if (now.join() !== seen.join()) throw new Error(`what ${path} holds changed while L1 asked git about the checkouts there`);
       // What stays unwritable is named by the removal, path by path.
       try { writable(path); } catch { /* The removal below reads each path again. */ }
     }
@@ -389,10 +395,10 @@ export const scratchRemovalHandle = (held) => (ended) => removeScratch({ ...held
  * device and inode there now. An event it cannot read shows nothing. Of a directory so shown, it
  * takes a worktree of the repository, as git both lists it and answers in it, and a checkout whose
  * git directory and common directory both lie inside, as git answers, asked there. It never works
- * out for itself where a `.git` leads (`D16` rule 1).
+ * out for itself where a `.git` leads (`D16` rule 1). `seen` is given what `checkoutsIn` saw first.
  */
-async function checkoutsTaken({ path, real, base, dispatch, registered, adapter, record }) {
-  const checkouts = checkoutsIn(path);
+async function checkoutsTaken({ path, real, base, dispatch, registered, adapter, record, seen }) {
+  const checkouts = checkoutsIn(path, seen);
   if (madeAt(path, record)?.dispatch !== dispatch) {
     const found = checkouts[0] ?? registered.find(({ at }) => present(at))?.at;
     if (found !== undefined) throw retains('untaken', `${path} is not shown to be the directory L1 made for dispatch ${dispatch}, and ${found} is a git checkout there`);
@@ -452,14 +458,21 @@ function madeAt(path, record) {
  * git directory, as a bare repository is. A directory that cannot be read throws, as in
  * `checkoutIn`, and so does one on another device than `device`, by default that of the directory
  * `path` lies in: a volume is mounted there, and a removal would take the volume's files.
+ *
+ * `seen` is given what identifies each directory, and each `.git` and `commondir` in one, and when
+ * it last changed. A directory changes as an entry in it is made, removed, renamed or replaced.
  */
-function checkoutsIn(path, device = lstatSync(dirname(path)).dev) {
+function checkoutsIn(path, seen, device = lstatSync(dirname(path)).dev) {
   if (lstatSync(path).dev !== device) throw new Error(`${path} is on another file system, mounted there`);
   const entries = readOr(`${path} cannot be read, so L1 cannot tell which git checkouts it holds`, () => readdirSync(path, { withFileTypes: true }));
+  for (const each of [path, join(path, '.git'), join(path, 'commondir')]) {
+    const { dev, ino, ctimeNs } = lstatOrAbsent(each, { bigint: true }) ?? {};
+    seen.push(each, dev, ino, ctimeNs);
+  }
   const holds = (...names) => names.every((name) => entries.some((entry) => entry.name === name));
   return [
     ...(present(join(path, '.git')) || holds('HEAD', 'objects', 'refs') || holds('HEAD', 'commondir') ? [path] : []),
-    ...entries.flatMap((entry) => (entry.isDirectory() ? checkoutsIn(join(path, entry.name), device) : [])),
+    ...entries.flatMap((entry) => (entry.isDirectory() ? checkoutsIn(join(path, entry.name), seen, device) : [])),
   ];
 }
 
@@ -586,13 +599,13 @@ const LEADS_NOWHERE = ['ENOENT', 'ELOOP', 'ENOTDIR'];
 
 /**
  * Whether the worktree git lists at `listed` is one an earlier dispatch left under `scratch`, the
- * worktree root's directory of every card's scratch directories, where L1 cannot resolve it. It
- * refuses no make (`R-WORK-45`). Never where `scratch` is not given, as for a merged card's removal.
+ * worktree root's directory of every card's scratch directories, where L1 cannot resolve its
+ * `.git`, the path git's prune asks after. It refuses no make (`R-WORK-45`). Never where `scratch` is not given, as for a merged card's removal.
  */
 function hiddenLeftover(listed, scratch) {
   if (scratch === undefined) return false;
   let unread;
-  const at = nearestReal(listed, (error) => { unread ??= error; });
+  const at = nearestReal(join(listed, '.git'), (error) => { unread ??= error; });
   return unread !== undefined && !LEADS_NOWHERE.includes(unread.code) && underOrAt(at, nearestReal(scratch));
 }
 
@@ -1352,7 +1365,7 @@ export async function removeCardDirectories({ host, root, topic, card, repositor
   if (!isAbsolute(root)) throw new Error(`the root ${root} is not an absolute path`);
   const name = topicFor(topic, card);
   const events = sink.emitter({ layer: 'L1', card });
-  const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true });
+  const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true, spared: (at) => hiddenLeftover(at, join(root, 'scratch')) });
   const failures = [];
   const left = (path, reason, role) => recorded(events, card, 'workspace.left', { path, reason, ...(role === undefined ? {} : { role }) });
   const removed = (path, role) => recorded(events, card, 'workspace.removed', { path, ...(role === undefined ? {} : { role }) });

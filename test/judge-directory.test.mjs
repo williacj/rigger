@@ -706,10 +706,10 @@ test('given a worktree an earlier dispatch of the card, or of another card, left
       await makeScratch({ base, role: 'architect', card: 42, dispatch: 'd-9f8e7d6c-4e5f-4a6b-8c7d-9e0f1a2b3c4d', repository: here.repository, sink: here.sink });
     },
   };
-  for (const [route, starts] of Object.entries(routes)) for (const card of [42, 43]) {
-    await t.test(`${route}, beside a leftover of card ${card}`, async (each) => {
+  for (const [route, starts] of Object.entries(routes)) for (const card of [42, 43]) for (const itself of [false, true]) {
+    await t.test(`${route}, beside a leftover of card ${card} ${itself ? 'that is' : 'in'} a directory nobody can search`, async (each) => {
       const here = world(each);
-      const leftover = await unreadableLeftover(here, card);
+      const leftover = await unreadableLeftover(here, card, itself);
       assert.deepEqual(leftover.left, [leftover.path]);
       const before = leftover.held();
       assert.ok(before.registered, 'git lists the worktree before the next dispatch');
@@ -717,6 +717,18 @@ test('given a worktree an earlier dispatch of the card, or of another card, left
       assert.deepEqual(leftover.held(), before);
     });
   }
+});
+
+// proves R-WORK-13
+test('given a worktree outside every scratch directory that L1 cannot read, and a maker\'s workspace somebody deleted, the maker\'s next attempt makes it again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  const make = () => makeWorkspace({ root: here.root, topic: 'rigger-{number}', card: 44, repository: here.repository, sink: here.sink });
+  const { path } = await make();
+  unsearchableElsewhere(here.repository, asideIn(here));
+  rmSync(path, { recursive: true });
+  assert.equal((await make()).path, path);
+  assert.ok(existsSync(join(path, '.git')));
 });
 
 // proves R-WORK-20

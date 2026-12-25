@@ -1297,11 +1297,13 @@ test('a git repository and a worktree of the repository a judge\'s dispatch make
 // Ordinary decision counterpart: test/scratch-directory.test.mjs :: a check the file system or git gives no answer to retains the directory whole and names it
 // proves R-WORK-78
 test('a volume mounted inside a dispatch\'s scratch directory, or at its path, keeps the directory whole, and every file on the volume', { skip: process.platform === 'darwin' ? false : 'hdiutil makes and mounts the volume on macOS alone' }, async (t) => {
-  for (const [name, within] of [['inside', ['volume']], ['at the path', []]]) {
+  for (const [name, within, late] of [['inside', ['volume']], ['at the path', []], ['inside, once git was asked about a repository there', ['volume'], true]]) {
     const directory = realpathSync.native(temporaryDirectory('rigger-mounted-', { context: t }));
     const repository = repositoryAt(join(directory, 'repository'), { README: 'fixture\n' });
     const state = join(directory, '.rigger');
-    const sink = openSink({ directory: state, run: 'r-mounted', now: () => 0 });
+    const recording = openSink({ directory: state, run: 'r-mounted', now: () => 0 });
+    let answered = () => {};
+    const sink = { ...recording, emitter: (context) => ({ emit: (event, fields) => { recording.emitter(context).emit(event, fields); if (fields.operation === 'rev-parse') answered(); } }) };
     const held = { host: realHost, card: 12, role: 'reviewer', dispatch: 'd-0a1b2c3d-4e5f', repository, sink };
     const path = await makeScratch({ ...held, base: join(directory, 'worktrees', 'scratch', 'rigger-12') });
     const beside = join(path, 'beside.txt');
@@ -1310,15 +1312,21 @@ test('a volume mounted inside a dispatch\'s scratch directory, or at its path, k
     mkdirSync(volume, { recursive: true });
     const image = join(directory, 'image.dmg');
     execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '2m', '-fs', 'HFS+', '-volname', 'fixture', image]);
-    execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-mountpoint', volume, image]);
-    let mounted = true;
+    let mounted = false;
+    const mount = () => {
+      answered = () => {};
+      execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-mountpoint', volume, image]);
+      mounted = true;
+      assert.notEqual(lstatSync(volume).dev, lstatSync(directory).dev, `${name}: nothing was mounted`);
+      writeFileSync(join(volume, 'kept.txt'), 'on the volume\n');
+    };
     const detach = () => { if (mounted) execFileSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', volume]); mounted = false; };
     t.after(detach);
-    assert.notEqual(lstatSync(volume).dev, lstatSync(directory).dev, `${name}: nothing was mounted`);
-    writeFileSync(join(volume, 'kept.txt'), 'on the volume\n');
+    if (late) { repositoryAt(join(path, 'own'), { a: 'a\n' }); answered = mount; } else mount();
 
     const { left } = await removeScratch({ ...held, state, path, escalated: false, record: () => readEvents(state) });
 
+    assert.equal(mounted, true, `${name}: the volume was never mounted`);
     assert.equal(existsSync(join(volume, 'kept.txt')), true, `${name}: the file on the volume is gone`);
     assert.deepEqual(left.map((each) => [each.path, each.card, each.role]), [[path, 12, 'reviewer']], `${name}: ${JSON.stringify(left)}`);
     assert.ok(left[0].reason.includes(volume), `${name}: ${left[0].reason}`);
