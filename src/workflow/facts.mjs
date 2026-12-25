@@ -214,9 +214,9 @@ const UNRECORDED = { emitter: () => ({ emit: () => {} }) };
 /**
  * Whether L2 reads the owner's answers for `card`, a card with its forge facts, and why: `judge`
  * where its next action would be a dispatch of its judges, `other` where it would be a maker's
- * dispatch, a refusal for what the forge holds of its line of work, which a Coding card's review
- * answers as a refusal and any other card's as a loop-raised escalation, or a loop-raised
- * escalation for spent rounds or a fault that must not merge; and nothing for any other action, or
+ * dispatch, a refusal naming its held line of work, as beside a label conflict or unread blockers,
+ * or a loop-raised escalation, for what the forge holds of its line of work, for spent rounds or
+ * for a fault that must not merge; and nothing for any other action, or
  * for a card carrying the escalation label
  * (`ARCHITECTURE.md`, "An answered escalation"). The action is L2's own next action for the card
  * with no answer read, which records nothing.

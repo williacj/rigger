@@ -848,15 +848,15 @@ test('a never-escalated Ready card the forge holds nothing for is dispatched whe
   });
 });
 
-// proves R-WORK-55
-test('an answered card in coding with one open pull request that codingAnswer refuses reads the owner\'s answer before that refusal', async (t) => {
+// proves R-WORK-55, R-ESCALATE-12
+test('an answered card in coding with one open pull request that codingAnswer refuses reads the owner\'s answer before that refusal is escalated', async (t) => {
   const world = reviewWorld(t, { column: 'Coding', current: { verdict: 'sound', dispatch: dispatchId(3) }, events: STARTED, mergeable: 'MERGEABLE' });
 
   const answer = await world.start();
 
   assert.equal(world.makers().length, 0, answer.text);
-  assert.ok(answer.text.includes(`the forge holds its line of work, ${world.line}`), `the refusal names the held line: ${answer.text}`);
-  assert.deepEqual(firstReadings(world).map(({ answers }) => answers), [[1]], 'the record shows the answer read before the refusal');
+  await escalatedNaming(world, [`the forge holds its line of work, ${world.line}`], 'the refusal');
+  assert.deepEqual(firstReadings(world).map(({ answers }) => answers), [[1]], 'the record shows the answer read before the escalation');
 });
 
 // proves R-WORK-58, R-WORK-66
