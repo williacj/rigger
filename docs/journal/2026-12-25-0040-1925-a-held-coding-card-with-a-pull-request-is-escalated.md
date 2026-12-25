@@ -130,8 +130,8 @@ passed: 52, 158, 26 and 124 tests.
 The reviewer found four new product tests with no `// proves` line. Fault class: a test this change
 adds, or retitles, that proves a product requirement and declares none. Searches:
 
-- `grep -n -B1 "^test(" test/coding-line-held.test.mjs`: 18 tests. At the ruled head those at lines
-  142, 160, 204, 212, 242, 255, 264, 283, 306, 336 and 353 had no declaration.
+- `git show 825c4df6:test/coding-line-held.test.mjs | grep -c '^test('`: 17 tests. Those at lines 142,
+  160, 204, 212, 242, 255, 264, 283, 306, 336 and 353 had no declaration.
 - `git diff origin/main...HEAD -- <the five other test files> | grep -cE "^\+test\("`: 5 retitled
   tests. Four were declared. `facts-pull`, "at an older digest only it is escalated", was not.
 
@@ -297,3 +297,80 @@ Suites:
   `loop` was rerun after the last edit to it and passes.
 - Host: the thirteen files above and the three for activities and the card workflow, 268 pass, 0
   fail. The whole host tier stays unproved here.
+
+## An answer the Owner read shows is recorded first (round five, ruled at `4bdd4bdb`)
+
+Both judges found one fault. The timeline read of an Owner card saw the owner's removal of the label,
+but `answerOf` recorded it only where the next action was a maker, a judge or an escalation. After a
+move, a merge, a return or a wait the answer went unrecorded. Where the next read then failed, the
+answer's first record came after the judge's `dispatch.start`, so a new critical ruling counted as
+older than the answer and a maker ran.
+
+`factsCall` now records each unrecorded answer as soon as that read succeeds, before L2 decides the
+card. The decision uses the same outcome. `readAnswers` skips an ordinal the record already names, so
+`answerOf` records none twice. A failed read still refuses the card (row P8). `ARCHITECTURE.md`, "An
+answered escalation", already asks for the record "whatever its next action", so no text changed.
+
+Fault class: a successful timeline read that shows an answer and lets the card be acted on before the
+answer is recorded. Search: `grep -rnE "readIssueTimeline|timelineOf|readAnswers" src`. Beside the
+definitions, comments and imports, it finds these reads:
+
+| Read | What comes first |
+|---|---|
+| `facts.mjs`, `factsCall`, an unlabelled Owner card with one open pull request | the record, on the next statement. This was the fault |
+| `facts.mjs`, `answerOf`, any other card whose next action needs the answer | the record: `readAnswers` follows the read, and `decide` runs after the facts call |
+| `transitions.mjs`, the settle after a maker, before its judges | the record: `readAnswers` follows the read, and the judges are dispatched after the settle |
+| `transitions.mjs`, `composed`, before a maker's dispatch | the record: `readAnswers` follows the read, and the maker starts after it |
+| `status-issue.mjs`, the notice's issue | not an instance: it reads a hold's notice, never a card's answer |
+
+The lane's reread before a merge, the activity's reread and `once` all go through the one facts call
+`once.mjs` builds. `plan` hands no sink and records nothing.
+
+| Test added | Defect it catches |
+|---|---|
+| `answered-escalation`, "a critical ruling escalates a card whose answer the pull that moved it out…" | the judges' sequence: the move, the failed read, the critical ruling, then a maker |
+| `coding-line-held`, "an owner's card whose timeline shows an answer has it recorded once…" | an action that leaves the answer unrecorded, or records it late or twice |
+| `coding-line-held`, "a facts call handed no sink…" | `plan` fails on an answered Owner card |
+
+The second runs sixteen rows: a sound judge (D1, D2 and D7), a judge owed, a revision ruling and
+insufficient coverage, each mergeable, conflicting and unknown; then an absent owner's marker, a
+critical ruling before the answer, a hand label, and a later escalation whose label never landed. It
+reads the record when the first write or second timeline read is asked. Before the change, 13 rows
+failed. A sound conflicting card, the older critical ruling and the later escalation passed, because
+their next actions already recorded it. In the first test the case with the failed read failed, with
+one maker where none may run.
+
+The C3 advice test no longer pins one phrasing. It checks that one sentence names each fact: the sound
+judges, the label's removal and the merge, and the `needs-revision` command and the maker.
+
+`mutation:receipt` at `cd779b4f`, base `1ae84cf1`, `--count 1`:
+
+| Replacement | Test | Result |
+|---|---|---|
+| `factsCall`: the record's condition by `false` | sixteen rows | `killed`: the same 13 rows |
+| the same | the critical ruling | `killed`: the case whose read fails |
+| `readAnswers`: every ordinal recorded each time | sixteen rows | `killed`: all sixteen |
+| `factsCall`: `answers.sink` with no fallback | no sink | `killed` |
+| C3's advice: the sentence on the label's removal left out | C3's advice | `killed` |
+| C3's advice: "All agent judges are sound…", "Once the owner removes the escalation label, Rigger merges…" | C3's advice | `survived` |
+
+No rewording receipt exists for the three added tests. They read the event's name and ordinals, the
+card's column, label, category line and makers, and the action's name and pull request, all fixed by
+`ARCHITECTURE.md` or the requirements.
+
+`proof:diff` at the same head and base, `--timeout 300`:
+
+| File | Proves | Pass at the base | No verdict at the base |
+|---|---|---|---|
+| `coding-line-held` | 91 | 34 | 11 |
+| `answered-escalation` | 2 | 124 | 1 |
+
+The base there is `main`, which has no timeline read of an Owner card. At `main` the first test's case
+with every read succeeding passes.
+
+Suites:
+
+- The commit hook at `bb036fef`: 5,175 pass, 0 fail, 2 todo. With `main` merged at `1ae84cf1`,
+  `b660bab2`: 7,583 pass, 0 fail, 2 todo.
+- Host at `cd779b4f`: the sixteen files above, 268 pass, 0 fail. The whole host tier stays unproved here.
+- `npm run budget:package`: 13,676 production lines of 13,980.
