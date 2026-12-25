@@ -18,6 +18,7 @@ import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substr
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { CODES } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD, unrecordedNamed } from '../workflow/transitions.mjs';
+import { mergeWaits } from './merge-wait.mjs';
 
 /**
  * What every class shares: one attempt (`D40` rule 2), and a cancelled run that closes only once its
@@ -41,7 +42,11 @@ const WRITES = Object.freeze({ ...SETTLES, startToCloseTimeout: 900_000 });
  * The merge's limits. Its last read of mergeability may start a minute after its first
  * (`R-SCHED-26`), and that read reads each commenter's permission in turn, a minute at most each:
  * Codex r29 F1's trace on #1605 reaches its merge call about an hour in. Its start-to-close timeout is
- * twice that, a judgment. It heartbeats, so the Service ends a dead worker's merge a heartbeat timeout
+ * twice that, a judgment. The gate's waits (`R-SCHED-171`) are outside that sizing: on a slow enough
+ * forge the timeout can end a merge the gate still holds, which a later pull asks for again
+ * (`ARCHITECTURE.md`, "Activities", rule 1).
+ *
+ * It heartbeats, so the Service ends a dead worker's merge a heartbeat timeout
  * after its last beat rather than hours on. Its write must end before that (`guarded`), so the
  * heartbeat timeout holds a forge call's whole timeout, the write fence's margin, the time between
  * two heartbeats, the worker's second before sending one, and a read of the Service: 107 seconds,
@@ -241,7 +246,7 @@ function storable(fields, columns) {
   const numbered = (value) => Number.isSafeInteger(value) && value > 0;
   const admits = {
     action: among(ACTIONS), following: among(ACTIONS), code: among(CODES), to: among(Object.keys(columns)),
-    category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered, unknown: (value) => value === true,
+    category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered, unknown: (value) => value === true, gateBehind: (value) => value === true,
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
     heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
   };
@@ -534,15 +539,16 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
 
     /**
      * Has L2 settle the merge of pull request `pull`, which ended `outcome`, `unknown` where the
-     * forge could not say whether it conflicts. As v0's lane does, it settles the card the merge was
+     * forge could not say whether it conflicts and `gateBehind` where it refused the merge for the
+     * gate's own check, both as `merge` answered. As v0's lane does, it settles the card the merge was
      * answered for, not a later read of it: GitHub or a person may have moved the card since, and
      * the move to Done is the record of the merge. A settle that moved the card is made once a run.
      */
-    settleMerge: async ({ card, pull, outcome, unknown = false }) => {
+    settleMerge: async ({ card, pull, outcome, unknown = false, gateBehind = false }) => {
       const held = kept(card);
       if (held.answer.action !== 'merge') throw new Error(`card #${card} was answered ${held.answer.action}, so there is no merge to settle`);
       if (held.merged) return { outcome: 'kept' };
-      const column = await guarded().mergeEnded(held.item, { pull }, { outcome, unknownMergeability: unknown });
+      const column = await guarded().mergeEnded(held.item, { pull }, { outcome, unknownMergeability: unknown, gateBehind });
       held.merged = column !== undefined;
       return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
     },
@@ -553,8 +559,10 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * card fresh and has L2 run its rule again. While L2 answers that the mergeability is unknown,
      * it reads again 5 seconds on, until a read made a minute or more after the first
      * (`R-SCHED-26`). It has L2 make the merge call only where L2 answers a merge of the target, and
-     * a call refused as unknown counts as such a read. It records `merge.end`, and answers its
-     * outcome, with `unknown` where the forge refused the merge because the mergeability was unknown.
+     * a call refused as unknown counts as such a read. A call refused for the gate's own check has it
+     * wait and start again from the read (`R-SCHED-171`), both waits as `mergeWaits` gives. It records
+     * `merge.end`, and answers its outcome, with `unknown` where the forge refused the merge because
+     * the mergeability was unknown, and `gateBehind` where its last refusal was for the gate's check.
      * A merge that failed, or was made with its record refused, fails once `merge.end` is recorded.
      * It heartbeats on its own timer throughout.
      */
@@ -582,7 +590,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
         throw refused(`card #${card}'s merge of pull request #${pull} ended ${ended.outcome}${failure === null ? '' : ` (${failure.message})`}, and the event sink refused to record its end`, refusal);
       }
       if (failure !== null) throw failure;
-      return { outcome: ended.outcome, unknown: answer?.unknownMergeability };
+      return { outcome: ended.outcome, unknown: answer?.unknownMergeability, gateBehind: answer?.gateBehind };
     },
   };
 
@@ -613,6 +621,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
   const merging = async (card, target, beat) => {
     const l2 = guarded(undefined, { confirmed: beat });
     const began = now();
+    const waits = mergeWaits(now);
     let answer;
     let ended;
     let failure;
@@ -624,8 +633,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       ({ item, again, ended, failure } = await reread(card, target));
       reads += 1;
       lastRead = now();
-      if (again?.unknownMergeability && now() - began < 60_000) {
-        await pause(5_000);
+      let delay = waits(again);
+      if (delay !== null) {
+        await pause(delay);
         continue;
       }
       if (ended !== undefined) break;
@@ -637,8 +647,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
           reads += 1;
           lastRead = now();
         }
-        if (called.unknownMergeability && now() - began < 60_000) {
-          await pause(5_000);
+        delay = waits(called);
+        if (delay !== null) {
+          await pause(delay);
           continue;
         }
         answer = called;

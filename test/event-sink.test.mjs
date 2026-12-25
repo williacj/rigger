@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, readFileSync, readSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { productionFiles } from '../scripts/package-budget.mjs';
@@ -203,7 +203,7 @@ test('no layer reaches for the sink: a verb under src/cli/ opens it, and every l
     'the walk found no sink, so it would find no caller either',
   );
   const callers = files
-    .filter((file) => !file.includes(join('src', 'observation')) && !file.includes(join('src', 'cli')))
+    .filter((file) => !['observation', 'cli'].includes(relative(join(root, 'src'), file).split(sep)[0]))
     .filter((file) => readFileSync(file, 'utf8').includes('observation/sink'));
   assert.deepEqual(callers, []);
 });

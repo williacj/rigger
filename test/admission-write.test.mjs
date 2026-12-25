@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import {
   admissionOf, asRoot, closerText, fsWith, moduleOver, namesIn, picture, seed, stateOf,
@@ -482,7 +482,8 @@ test('an opening by an owner closer\'s name rejects naming it and leaves that cl
 });
 
 test('no closer\'s content changes after it first appears, across every write the module makes', async () => {
-  const state = stateOf();
+  // Parents named as closers are, so a fault read from the whole path meets every closer.
+  const state = join(dirname(stateOf()), 'hold-parent', 'owner-parent', '.rigger');
   const seen = {};
   const changed = [];
   /**
@@ -530,7 +531,12 @@ test('no closer\'s content changes after it first appears, across every write th
     ['opening of a hold', () => admissions.open(namesIn(state).find((name) => name.startsWith('hold-')))],
     ['opening already gone', () => admissions.open('hold-zz.json')],
     ['opening of an owner', () => admissions.open(namesIn(state).find((name) => name.startsWith('owner-'))).catch(() => {})],
-    ['resume failing partway', () => over({ fs: fsWith({ unlinkSync: (path) => { if (path.endsWith('.json') && path.includes('hold-')) throw failure('EIO', 'unlink'); return fsWith({}).unlinkSync(path); } }) }).resume().catch(() => {})],
+    ['resume failing partway', async () => {
+      const closers = () => namesIn(state).filter((name) => !name.startsWith('.'));
+      const before = closers();
+      await over({ fs: fsWith({ unlinkSync: (path) => { if (path.endsWith('.json') && basename(path).startsWith('owner-')) throw failure('EIO', 'unlink'); return fsWith({}).unlinkSync(path); } }) }).resume().catch(() => {});
+      assert.deepEqual(before.map((name) => [name.split('-')[0], closers().includes(name)]), [['hold', false], ['owner', true], ['owner', true]]);
+    }],
     ['resume', () => admissions.resume()],
   ];
   seed(state, '.tmp-dead2', 'left');

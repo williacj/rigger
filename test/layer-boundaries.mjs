@@ -154,6 +154,9 @@ const LOADERS = ['createRequire', 'getBuiltinModule', 'require', 'mainModule'];
 /** The built-in whose exports reach `require` by routes no name or string shows. */
 const LOADER_MODULES = ['node:module', 'module'];
 
+/** The one file that imports two of `node:module`'s names by name: the config pin's guard against a pinned config's imports. */
+const IMPORT_GUARD = { file: 'src/config/pin.mjs', names: ['isBuiltin', 'registerHooks'] };
+
 /**
  * What runs code a module builds from a string, refused wherever a module names one, as a name or
  * as a string. Code built at run time escapes rules 7, 8 and 9: they read what a module imports and
@@ -1556,7 +1559,7 @@ export function boundaryReport(tree) {
     }
     const loaded = [...module.imports, ...[...module.exported.values()].filter((held) => held.from !== undefined), ...module.stars];
     for (const entry of loaded) {
-      if (LOADER_MODULES.includes(entry.from)) report(file, entry.line, 'the dynamic-import rule', `it imports \`${entry.from}\`, whose loaders bind modules this test cannot follow`);
+      if (LOADER_MODULES.includes(entry.from) && !(file === IMPORT_GUARD.file && module.imports.includes(entry) && IMPORT_GUARD.names.includes(entry.imported))) report(file, entry.line, 'the dynamic-import rule', `it imports \`${entry.from}\`, whose loaders bind modules this test cannot follow`);
     }
 
     // Code built at run time or run in a worker imports and names what it likes, out of rules 7, 8

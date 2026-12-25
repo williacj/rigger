@@ -28,6 +28,7 @@ import { ghVersion, versionLine } from '../src/cli/doctor.mjs';
 import { GH_MINIMUM } from '../src/substrate/forge/read.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { seedRepository } from './fake-gh.mjs';
+import { fixture } from './process-fixtures.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -637,10 +638,17 @@ test('doctor prints its report when consumerConfig refuses a getter in the confi
     ["export default { get repo() { throw new Error('repo getter failed'); } };", 'holds an accessor at `default.repo`'],
   ];
 
+  // `doctor`'s launchd read, answered here as `NO_LAUNCHD` answers it in process: the child takes
+  // no injected reader, so a `launchctl` first on its path exits 113, which `loadedJob` in
+  // `src/substrate/launchd.mjs` reads as no loaded job.
+  const launchd = temporaryDirectory('rigger-doctor-launchctl-');
+  fixture(launchd, 'launchctl', 'exit 113');
+
   for (const [source, reason] of cases) {
     const gh = stubGh(RECORDED.ghIn);
+    const path = stubClaude(RECORDED.agentIn).first(stubCodex(CODEX.signedIn).first(gh.first()));
     const ran = spawnSync(process.execPath, [join(root, bin), 'doctor'], {
-      cwd: checked(source), encoding: 'utf8', env: { ...process.env, PATH: stubClaude(RECORDED.agentIn).first(stubCodex(CODEX.signedIn).first(gh.first())) },
+      cwd: checked(source), encoding: 'utf8', env: { ...process.env, PATH: `${launchd}${delimiter}${path}` },
     });
     const printed = ran.stdout + ran.stderr;
 

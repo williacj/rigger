@@ -65,7 +65,7 @@ async function resuming(opened, {
   if (removed.length === 0) return { text: lines.join('\n'), code: 0 };
   /** The answer where nothing after the removal reached L2: the removals made, and why no issue was closed. */
   const unclosed = (why) => ({ text: [...lines, `rigger resume: no status issue was closed, because ${outsideText(why)}`].join('\n'), code: 1 });
-  const { config, problem } = await consumerConfig(named);
+  const { config, problem } = await consumerConfig(named, { ask, emitter: opened.sink.emitter({ layer: 'L0' }) });
   if (problem !== undefined) return unclosed(problem);
   const invalid = validate(config);
   if (invalid.length > 0) return unclosed(`\`${CONFIG}\`: ${invalid.join('; ')}`);

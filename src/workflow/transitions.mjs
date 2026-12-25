@@ -13,6 +13,7 @@ import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { escalationDestination, makerEscalation, makerNote, reasonNaming, routingComment, escalationRoleInstruction, unreadNotes } from './escalation.mjs';
 import { answeredInstruction, readAnswers, recordAnswers, timelineOf } from './escalation.mjs';
 import { acceptanceItems } from './form-check.mjs';
+import { GATE_CONTEXT } from './gate.mjs';
 import { acceptanceDigest } from './marker.mjs';
 import { pullRequestsFrom } from './facts.mjs';
 import { statusNotice } from './status-issue.mjs';
@@ -329,19 +330,25 @@ export function columnChanges({
      * L3's lane hands over `next`, L2's `merge` answer for `card` from its rule run again at the
      * lane: L2 records its digest and governing verdicts before merging the pull request it names
      * at the head it names through the repository-write
-     * side, and marks an unknown-mergeability refusal for L3's full re-read. Other answers pass
-     * through unread, and a failed call rejects as it did.
+     * side. It marks for L3's full re-read a refusal for unknown mergeability, and one naming the
+     * gate's own check as failing, pending or with no record, since the gate may not yet have ruled
+     * on the newest verdicts (`R-SCHED-171`). Other answers pass through unread, and a failed call
+     * rejects as it did.
      */
     merge: async (card, next) => {
       note(card, 'merge.decided', { pull: next.pull, head: next.head, digest: next.digest, judges: next.verdicts });
       const answer = await repositoryFor(card).mergePullRequest(next.pull, next.head);
-      return answer.outcome === 'refused' && answer.reason === 'unknown' ? { ...answer, unknownMergeability: true } : answer;
+      if (answer.outcome !== 'refused') return answer;
+      if (answer.reason === 'unknown') return { ...answer, unknownMergeability: true };
+      return answer.context === GATE_CONTEXT && ['failing', 'pending', 'no record'].includes(answer.reason) ? { ...answer, gateBehind: true } : answer;
     },
 
     /**
      * L3's lane hands over `answer`, what L2's `merge` answered for `card` on `next`, once it has
      * recorded the merge's end. A merge the forge made, or had made already, moves the card to Done
-     * from its column, as `moved` moves it. A refused merge has L2 read the pull request's
+     * from its column, as `moved` moves it. One refused for unknown mergeability, or for the gate's
+     * own check (`R-SCHED-171`), leaves the card where it is, with no read of the pull request, for a
+     * later invocation to read. Any other refused merge has L2 read the pull request's
      * mergeability, and only that read decides a conflict, never the refusal's reason (the
      * architect's r3 ruling 5): read as conflicting, the card moves to coding, its transition's cause
      * naming the conflict, where its maker continues on the pull request (`R-CONFLICT-1`). Any other
@@ -350,7 +357,7 @@ export function columnChanges({
      */
     mergeEnded: async (card, next, answer) => {
       if (['merged', 'already merged'].includes(answer.outcome)) return moved(card, { to: 'done' });
-      if (answer.outcome !== 'refused' || answer.unknownMergeability) return undefined;
+      if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;
       let mergeable;
       try {
         mergeable = await cardReads(card.number).readMergeable(next.pull);
@@ -360,14 +367,24 @@ export function columnChanges({
       return mergeable === 'conflicting' ? change(card, card.column === columns.owner ? 'conflictedFromOwner' : 'conflicted') : undefined;
     },
 
-    /** Posts L2's return comment on its pull request, without changing the card's column. */
+    /**
+     * Posts L2's return comment on its pull request, where the answer holds one, and then its
+     * comment on the card's issue, where it holds one, without changing the card's column (`R-LOOP-45`). The pull
+     * request's comes first, so a later pull that finds it there and not the issue's posts the
+     * issue's alone.
+     */
     returned: async (card, next) => {
-      try {
-        await repositoryFor(card).postComment(next.pull, next.comment);
-      } catch (refusal) {
-        if (refusal.made) throw madeUnrecorded(`card #${card.number}'s return comment on pull request #${next.pull} was posted`, refusal);
-        throw new Error(`card #${card.number}'s return comment on pull request #${next.pull} was refused: ${refusal.message}`, { cause: refusal });
-      }
+      const posted = async (where, post) => {
+        try {
+          await post();
+        } catch (refusal) {
+          if (refusal.made) throw madeUnrecorded(`card #${card.number}'s return comment on ${where} was posted`, refusal);
+          throw new Error(`card #${card.number}'s return comment on ${where} was refused: ${refusal.message}`, { cause: refusal });
+        }
+      };
+      const writes = repositoryFor(card);
+      if (next.comment !== undefined) await posted(`pull request #${next.pull}`, () => writes.postComment(next.pull, next.comment));
+      if (next.issue !== undefined) await posted(`its issue, for pull request #${next.pull}`, () => writes.postIssueComment(card.number, next.issue));
     },
 
     /** Posts the route before L3 makes any directory or dispatches the role. */

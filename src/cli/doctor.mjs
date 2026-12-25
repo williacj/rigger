@@ -1,7 +1,8 @@
 // ABOUTME: The `doctor` verb: what it asks the tool that owns each fact, what it reports one line
 // at a time, and the source tree it refuses to run against.
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, dirname, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { types } from 'node:util';
@@ -11,6 +12,7 @@ import { GH_MINIMUM, boardOf, readGhVersion, readSide } from '../substrate/forge
 import { COLUMNS, FORGE_TIMEOUT, readRunner } from '../substrate/forge/runners.mjs';
 import { EVENT_REFUSED, NOT_STARTED, runCommand } from '../substrate/process.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
+import { PIN, parsePin, pinnedText, refusingImports } from '../config/pin.mjs';
 import { launchdExitTimeout, validate } from '../config/validate.mjs';
 import { CONFIG } from './init.mjs';
 import { STATE, recording } from './recording.mjs';
@@ -337,9 +339,9 @@ const folded = (verdicts) => {
  * provider and map values (`D24` rule 1). A consumer that uses no Codex sees no Codex line it
  * cannot act on (`R-OPTION-1`).
  */
-async function adaptersAsked(target) {
+async function adaptersAsked(target, options) {
   if (target === undefined) return ADAPTERS;
-  const { config } = await consumerConfig(target);
+  const { config } = await consumerConfig(target, options);
   const refusals = config === undefined ? undefined : validate(config);
   if (refusals === undefined || refusals.length > 0) return ADAPTERS;
   const rules = Object.values(config.kinds).flatMap((kind) => kind.judges.flatMap((entry) => {
@@ -370,7 +372,7 @@ export async function agentAuth({ ask = asked, adapters, target, emitter, timeou
   const name = 'agent CLI authentication';
   const verdicts = [];
   const lines = [];
-  for (const adapter of Object.values(adapters ?? await adaptersAsked(target))) {
+  for (const adapter of Object.values(adapters ?? await adaptersAsked(target, { ask, emitter, timeout }))) {
     const [command, ...args] = adapter.auth;
     const spelled = `\`${[command, ...args].join(' ')}\``;
     let said;
@@ -421,8 +423,8 @@ const UNLISTED = ['PERMISSION_DENIED', 'UNIMPLEMENTED'];
  * import it: `scripts/gate-check.mjs` imports this module, and the self-hosting workflow runs that
  * script from a tree with no dependency installed, where the adapter's Temporal SDK is absent.
  */
-export async function temporalChecks({ target = process.cwd(), temporalAdapter, connectTemporal } = {}) {
-  const { config, problem } = await consumerConfig(target);
+export async function temporalChecks({ target = process.cwd(), ask, emitter, temporalAdapter, connectTemporal } = {}) {
+  const { config, problem } = await consumerConfig(target, { ask, emitter });
   if (problem || config?.temporal === undefined || validate(config).length > 0) return null;
   const { temporal } = config;
   const line = (name, ok, detail) => ({ name, ok, detail: printable(detail) });
@@ -498,17 +500,18 @@ export async function temporalChecks({ target = process.cwd(), temporalAdapter, 
  * stack of Node's own frames tells a consumer nothing about the file they have to fix, and the
  * card asks for a line per check without one.
  */
-export async function configValidity({ target = process.cwd() } = {}) {
+export async function configValidity({ target = process.cwd(), ask, emitter } = {}) {
   const name = 'config validity';
-  const { config, problem } = await consumerConfig(target);
+  const { config, problem, commit } = await consumerConfig(target, { ask, emitter });
   if (problem) return { name, ok: false, detail: problem };
   const refusals = validate(config);
+  const validated = commit === undefined ? 'the live config' : `the config at ${commit}, which \`${PIN}\` names`;
   return {
     name,
     ok: refusals.length === 0,
     detail: refusals.length === 0
-      ? `\`${CONFIG}\` earns no refusals`
-      : `\`${CONFIG}\`: ${refusals.map(oneLine).join('; ')}`,
+      ? `\`${CONFIG}\` earns no refusals: validated ${validated}`
+      : `\`${CONFIG}\` is refused, validating ${validated}: ${refusals.map(oneLine).join('; ')}`,
   };
 }
 
@@ -516,15 +519,23 @@ export async function configValidity({ target = process.cwd() } = {}) {
 const held = new Map();
 
 /**
- * The config the consumer holds in `target`, as `{ config }`, or `{ problem }` saying in one line
- * why there is none to read: the file is not there, importing it threw, or its default export is
- * not plain data. Every verb that reads the config reads it here, so the one dynamic import of the
- * consumer's code is this one, and it runs once per file and process: each later call answers a
- * fresh copy of the first answer (boundary rule 4).
+ * The config in force in `target`, as `{ config }`, or `{ problem }` saying in one line why there is
+ * none to read: the pin is refused, the file is not there, importing it threw, or its default export
+ * is not plain data. Where `target` holds a config pin, the config is `rigger.config.mjs` at the
+ * commit the pin names, read from `target`'s own repository, and the answer carries that `commit`
+ * (`D38` rules 1 and 2). Where it holds none, the config is the live file. Every verb that reads the
+ * config reads it here, so the one dynamic import of the consumer's code is this one, and it runs
+ * once per file, or per pinned commit, and process: each later call answers a fresh copy of the
+ * first answer (boundary rule 4). Git is asked through L0 with `emitter` and `timeout`, and `ask`
+ * stands in for L0 in tests. A pinned config the validator refuses is a `problem`, except where
+ * `judge` is false: the live settings' re-read alone passes that, because it judges the live settings
+ * it finds beside the settings the start read (`ARCHITECTURE.md`, "Live settings").
  */
-export async function consumerConfig(target) {
+export async function consumerConfig(target, options = {}) {
   const path = join(target, CONFIG);
   const file = join(real(target), CONFIG);
+  const pin = join(real(target), PIN);
+  if (existsSync(pin)) return pinnedConfig(target, pin, options);
   if (!held.has(file)) {
     let read;
     try {
@@ -537,6 +548,46 @@ export async function consumerConfig(target) {
   }
   const { config, problem } = held.get(file);
   return problem ? { problem } : copied(config);
+}
+
+/**
+ * The config the pin at `pin` names, as `consumerConfig` answers it, with the `commit` it names. The
+ * commit's text is written alone into a directory of its own and imported there as a live config is,
+ * with every import it makes of a module not built in refused, so no file of the working tree is
+ * loaded. The validator rules on it here, because the refusal must name the commit, unless `judge` is false.
+ */
+async function pinnedConfig(target, pin, { judge = true, ...options }) {
+  let parsed;
+  try {
+    parsed = parsePin(readFileSync(pin, 'utf8'));
+  } catch (threw) {
+    return { problem: `\`${PIN}\` could not be read: ${wentWrong(threw)}` };
+  }
+  if (parsed.problem) return { problem: parsed.problem };
+  const { commit } = parsed;
+  const kept = `${pin}@${commit}`;
+  if (!held.has(kept)) {
+    const read = await pinnedText(commit, CONFIG, (args) => gitAnswer(['-C', target, ...args], options));
+    if (read.problem) return { problem: read.problem };
+    const directory = mkdtempSync(join(tmpdir(), 'rigger-pinned-config-'));
+    try {
+      writeFileSync(join(directory, CONFIG), read.text);
+      let loaded;
+      try {
+        loaded = await refusingImports(pathToFileURL(join(real(directory), CONFIG)).href, () => consumerConfig(directory));
+      } catch (threw) {
+        loaded = { problem: `\`${CONFIG}\` could not be read: ${wentWrong(threw)}` };
+      }
+      held.set(kept, loaded);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+  const { config, problem } = held.get(kept);
+  if (problem) return { problem: `\`${CONFIG}\` at ${commit}, which \`${PIN}\` names: ${problem}` };
+  const refusals = judge ? validate(config) : [];
+  if (refusals.length > 0) return { problem: `\`${CONFIG}\` at ${commit}, which \`${PIN}\` names, is refused: ${refusals.join('; ')}` };
+  return { ...copied(config), commit };
 }
 
 /** How deep a config may nest: far past any extension point, and short of where a stack runs out. */
@@ -637,7 +688,7 @@ const readsOf = (config, via, board = config.board) => readSide({ repo: config.r
  */
 export async function boardSharing({ target = process.cwd(), ask, emitter } = {}) {
   const name = 'board sharing';
-  const { config, problem } = await consumerConfig(target);
+  const { config, problem } = await consumerConfig(target, { ask, emitter });
   if (problem) return null;
   if (validate(config).length > 0) return null;
   let held;
@@ -735,7 +786,7 @@ async function priority(config, via) {
  * saying the board was not checked, and nothing is sent.
  */
 export async function boardChecks({ target = process.cwd(), ask, emitter } = {}) {
-  const { config, problem } = await consumerConfig(target);
+  const { config, problem } = await consumerConfig(target, { ask, emitter });
   let why = problem ? 'the config could not be read' : null;
   if (!why && validate(config).length > 0) why = 'the config was refused';
   if (why) return { name: 'board checks', ok: null, detail: `the board was not checked, because ${why}` };
@@ -859,9 +910,9 @@ async function eventPolicyAxis(repo, obtain, faults) {
  */
 export async function gateCheck({ target = process.cwd(), ask, emitter } = {}) {
   const name = 'gate check required';
-  const valid = await configValidity({ target });
+  const valid = await configValidity({ target, ask, emitter });
   if (valid.ok !== true) return { name, ok: null, detail: `the gate was not checked, because ${valid.detail}` };
-  const { config } = await consumerConfig(target);
+  const { config } = await consumerConfig(target, { ask, emitter });
   const reads = repositoryReads({ repo: config.repo, ...config.board }, { send: ask, emitter });
   const faults = [];
   const obtain = async (read, ...args) => {
@@ -982,7 +1033,7 @@ const SERVICE_JOB_LABEL = 'com.williacj.rigger.temporal';
  * refused has no line: the config check reports it.
  */
 async function serviceJobCheck({ target, readLaunchdJob, emitter }) {
-  const { config, problem } = await consumerConfig(target);
+  const { config, problem } = await consumerConfig(target, { emitter });
   if (problem || config?.temporal === undefined || validate(config).length > 0) return null;
   if (!/^127\.0\.0\.1(?::\d*)?$/.test(config.temporal.address)) return null;
   const answer = (ok, detail) => ({ name: 'Temporal Service job', ok, detail: printable(detail) });
@@ -1029,10 +1080,10 @@ async function runJobCheck({ target, readLaunchdJob, emitter }) {
   } catch (error) {
     faults.push(wentWrong(error));
   }
-  const valid = await configValidity({ target });
+  const valid = await configValidity({ target, emitter });
   if (valid.ok !== true) return answer(faults.length ? false : null,
     `${job.program}; ${[...faults, `the bound could not be computed: ${valid.detail}`].join('; ')}`);
-  const { config } = await consumerConfig(target);
+  const { config } = await consumerConfig(target, { emitter });
   const bound = launchdExitTimeout(config) / 1_000;
   if (job.exitTimeout < bound) faults.push('exit timeout is below the bound');
   return answer(faults.length === 0,

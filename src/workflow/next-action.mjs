@@ -41,6 +41,15 @@ export const coded = (code, answer, why = answer.reason) => Object.definePropert
 /** `answer` carrying the code and the why of `of`, the answer it is made from. */
 export const recoded = (of, answer) => coded(of.code, answer, of.why);
 
+/**
+ * `answer`, an ignore that leaves a card out of every pull, carrying as `waits` who acts next on
+ * the card and what `rigger plan` names of it, each `{ on, names }`, `on` one of `author`,
+ * `owner`, `forge`, `rigger` and `none`, as the table "Cards nothing would pull" gives them
+ * (`R-SCHED-149`). Like the code, it is not enumerable, so the answer compared, written as JSON or
+ * kept as an action's identity is the same answer whatever it holds.
+ */
+export const waiting = (answer, waits) => Object.defineProperty(answer, 'waits', { value: waits });
+
 /** The escalation status of an already-read board item, without reading its workflow facts. */
 export const escalationStatus = (card) => carries(card, FIXED_LABELS.escalated) ? { escalated: true } : undefined;
 
@@ -84,7 +93,8 @@ function gated(card, answer) {
     if (answer.action === 'escalate') return recoded(answer, { action: 'refuse', card: card.number, reason: answer.reason, blockersUnread: unread });
     return coded('blockers-unread', { action: 'blocked', card: card.number, blockersUnread: unread }, `card #${card.number}'s blockers could not be read, so it is not pulled at this pull: ${unread}`);
   }
-  if (alone) return answer;
+  // The copy leaves out who acts next, so `plan` says nothing of an epic or a card no kind selects that a blocker holds (`R-SCHED-157`).
+  if (alone) return recoded(answer, { ...answer });
   const holding = blockers.filter(holds);
   if (answer.action === 'refuse' || answer.action === 'escalate') return recoded(answer, { ...answer, blockedBy: holding });
   return coded('blocked', { action: 'blocked', card: card.number, blockedBy: holding }, `card #${card.number} is held by ${holding.map((blocker) => `${blocker.repository}#${blocker.number}`).join(', ')}, so it is not pulled`);
@@ -257,6 +267,8 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
 function handRefusal(card, answer, settled) {
   const ready = (settled ? 'review' : card.forge?.stage) ?? 'ready';
   // An ignore, or the escalated status a fixed label carries, governs before any hand label (`R-SCHED-44`).
+  // A card no kind selects names no one who acts next where it carries a hand label (`R-SCHED-44`, `R-SCHED-155`).
+  if (answer.code === 'no-kind' && !answer.escalated) return unselected(card, undefined, answer.why);
   if (answer.action === 'ignore' || answer.escalated || (ready !== 'ready' && !makerAction(answer))) return answer;
   return handRefused(card);
 }
@@ -286,8 +298,14 @@ function everyReason(card, refusal, own, kinds, roles) {
   return recoded(refusal, { ...refusal, reason: reasons.filter((reason) => reason !== undefined).join('; and ') });
 }
 
-/** L2's answer for `card`, which no kind selects. */
-const unselected = (card, epicLabel) => coded('no-kind', { action: 'ignore' }, carries(card, epicLabel) ? 'the card is an epic' : 'no kind selects the card');
+/**
+ * L2's answer for `card`, which no kind selects, `why` saying whether it is an epic under
+ * `epicLabel`. It names no one who acts next where the card carries a hand label (`R-SCHED-155`).
+ */
+const unselected = (card, epicLabel, why = carries(card, epicLabel) ? 'the card is an epic' : 'no kind selects the card') => {
+  const answer = coded('no-kind', { action: 'ignore' }, why);
+  return card.hand?.length > 0 ? answer : waiting(answer, [{ on: 'none', names: `card #${card.number}: ${why}` }]);
+};
 
 /**
  * The kind that selects `card` under `kinds` and `epicLabel`, as `{ kind }`, its name, or as
