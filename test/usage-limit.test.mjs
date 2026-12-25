@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import nodeFs, { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import nodeFs, { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -312,6 +312,75 @@ test('two judges of one card both stopped at a usage limit link one closer', SET
   assert.deepEqual(world.failures(), []);
 });
 
+/** A judge world whose card owes a verdict to each of `judges`, and to the owner; `options` are `limitWorld`'s. */
+const panelWorld = (judges, options = {}) => limitWorld({ ...options, kinds: { change: { ...ONE_JUDGE.change, judges: [...judges, 'owner'] } } });
+
+/** Waits for the notice of card 7's hold to be made, then removes its closer as the owner's `rigger resume` does. */
+async function resumed(world) {
+  await waitFor(() => (world.admission().closers ?? []).some(({ issue }) => issue !== undefined));
+  await moduleOver(world.directory).resume();
+  assert.equal(world.admission().state, 'open');
+}
+
+// The break: a hold the owner's `resume` has lifted still counts as the card's, so a limit met after
+// it in the same claim closes nothing and the next pull dispatches into it.
+// proves R-FAIL-9
+test('a usage limit met after a resume in the same claim closes admission again', SETTLES_WITHIN, async (t) => {
+  await t.test('judges of one panel, two of them stopped after the resume, which link one closer', async () => {
+    const roles = ['reviewer', 'architect', 'pm'];
+    const world = panelWorld(roles);
+    for (const role of roles) world.agent.plan(7, role, { print: REFUSED, exit: 1, hold: true });
+    const pulling = world.pull();
+    await waitFor(() => roles.every((role) => world.agent.held(7, role)));
+    world.agent.release(7, 'reviewer');
+    await resumed(world);
+    for (const role of ['architect', 'pm']) world.agent.release(7, role);
+    await pulling;
+    assert.equal(world.admission().state, 'closed');
+    assert.equal(namesIn(world.directory).length, 1);
+    assert.deepEqual(world.failures(), []);
+  });
+  await t.test('a maker, and then the role its escalation goes to', async () => {
+    const world = limitWorld({ column: 'ready' });
+    world.agent.plan(7, 'engineer', { print: REFUSED, exit: 1, hold: true });
+    world.agent.plan(7, 'pm', { print: REFUSED, exit: 1, hold: true });
+    const pulling = world.pull();
+    await waitFor(() => world.agent.held(7, 'engineer'));
+    world.repository.postIssueComment(7, noteFrom(world.dispatched('engineer')[0].dispatch));
+    world.agent.release(7, 'engineer');
+    await waitFor(() => world.agent.held(7, 'pm'));
+    await resumed(world);
+    world.agent.release(7, 'pm');
+    await pulling;
+    closedAtLimit(world, { role: 'pm', resets: RESETS });
+  });
+  await t.test('a judge, and then another whose dispatch fails twice in its environment', async () => {
+    // The architect's agent file on the main line is a link to itself, so it never starts, on either dispatch.
+    const roles = { ...ON_CLAUDE, architect: { ...ON_CLAUDE.architect, provider: 'codex' } };
+    const gate = Promise.withResolvers();
+    let file;
+    const making = makingJudgeDirectories(temporaryDirectory('rigger-usage-limit-panel-'));
+    const world = panelWorld(['reviewer', 'architect'], { roles, codexSession: { exit: 0 }, judgeDirectory: async (...asked) => {
+      if (!asked.includes('architect')) return making(...asked);
+      // The second dispatch's directory is made at the first's path, whose link would refuse it.
+      if (file !== undefined) rmSync(file);
+      const made = await making(...asked);
+      file = join(made.main, roles.architect.agent);
+      rmSync(file);
+      symlinkSync(file, file);
+      await gate.promise;
+      return made;
+    } });
+    world.agent.plan(7, 'reviewer', { print: REFUSED, exit: 1 });
+    const pulling = world.pull();
+    await resumed(world);
+    gate.resolve();
+    const ending = await pulling;
+    assert.equal(world.admission().state, 'closed', `the pull ${ending.status}`);
+    assert.doesNotMatch(world.reasons()[0], /usage limit/);
+  });
+});
+
 const isHold = (name) => name.startsWith('hold-');
 
 /** Has `node:fs`'s `name` act as `act(real, ...args)` until the test ends. */
@@ -443,9 +512,10 @@ const CALLS = ['openSync', 'writeFileSync', 'closeSync', 'linkSync', 'fstatSync'
  * the temporary file on, as `call on what`: the temporary file, the closer, the directory or the
  * event. `faults` maps a step to how it fails: `once`, `always`, or `made`, which takes effect and
  * still fails. `resume` names the step before which every closer is removed, as the owner's
- * `rigger resume` does. Answers the steps taken, in order.
+ * `rigger resume` does; `stray` is then made there, an entry that is no closer. Answers the steps
+ * taken, in order.
  */
-function closeSteps(t, { faults = {}, resume, at }) {
+function closeSteps(t, { faults = {}, resume, stray, at }) {
   const taken = [];
   const paths = new Map();
   const failed = new Set();
@@ -467,7 +537,10 @@ function closeSteps(t, { faults = {}, resume, at }) {
     const what = on(name, path, rest);
     const step = `${name} ${what}`;
     if (what === undefined || (taken.length === 0 && step !== 'openSync temporary')) return act();
-    if (step === resume && !taken.includes(step)) real.readdirSync(at).filter(isHold).forEach((each) => real.unlinkSync(join(at, each)));
+    if (step === resume && !taken.includes(step)) {
+      real.readdirSync(at).filter(isHold).forEach((each) => real.unlinkSync(join(at, each)));
+      if (stray !== undefined) real.closeSync(real.openSync(join(at, stray), 'w'));
+    }
     taken.push(step);
     const how = faults[step];
     if (how === undefined || (how !== 'always' && failed.has(step))) return act();
@@ -604,6 +677,84 @@ test('a closer that could not be read after its link failed is found by the next
   assert.match(said, CLOSED_NOW);
   assert.doesNotMatch(said, /claimed/);
   assert.equal(issues, 1);
+});
+
+// The break: a closer its notice could not read is forgotten, so the card's next limit links a second.
+// proves R-FAIL-9
+test('a second limit in one claim links no second closer beside one that stands, though the first notice could not read it', SETTLES_WITHIN, async (t) => {
+  const roles = ['reviewer', 'architect'];
+  const world = panelWorld(roles);
+  for (const role of roles) world.agent.plan(7, role, { print: REFUSED, exit: 1, hold: true });
+  let unread = 0;
+  faulted(t, 'readdirSync', (list, path, ...rest) => {
+    if (String(path).endsWith('/admission') && list(path).some(isHold) && unread++ === 0) throw broken();
+    return list(path, ...rest);
+  });
+  const pulling = world.pull();
+  await waitFor(() => roles.every((role) => world.agent.held(7, role)));
+  world.agent.release(7, 'reviewer');
+  await waitFor(() => unread > 0);
+  world.agent.release(7, 'architect');
+  await pulling;
+  assert.equal(namesIn(world.directory).length, 1);
+});
+
+// The break: a card's second limit tries a close its first showed cannot be made, or closes through a
+// record nobody can read, which already keeps every pull from claiming a card.
+// proves R-FAIL-9
+test('a second limit in one claim makes no close where the first could not be saved, or where admission cannot be read', SETTLES_WITHIN, async (t) => {
+  const roles = ['reviewer', 'architect'];
+  const limitedInTurn = async (between) => {
+    const world = panelWorld(roles);
+    for (const role of roles) world.agent.plan(7, role, { print: REFUSED, exit: 1, hold: true });
+    const pulling = world.pull();
+    await waitFor(() => roles.every((role) => world.agent.held(7, role)));
+    world.agent.release(7, 'reviewer');
+    await between(world);
+    world.agent.release(7, 'architect');
+    return { world, ending: await pulling };
+  };
+  await t.test('the first close failed', async (t) => {
+    let links = 0;
+    faulted(t, 'linkSync', () => { links += 1; throw broken(); });
+    const { ending } = await limitedInTurn(() => waitFor(() => links > 0));
+    assert.equal(links, 1);
+    assert.equal(ending.reason.errors.filter(({ message }) => UNSAVED.test(message)).length, 1);
+  });
+  await t.test('admission cannot be read', async () => {
+    const { world } = await limitedInTurn(async (world) => {
+      await resumed(world);
+      seed(world.directory, 'stray', '');
+    });
+    assert.deepEqual(namesIn(world.directory), ['stray']);
+  });
+});
+
+// The break: a second closer's failed notice replaces the first's in what the pull reports.
+// proves R-FAIL-9
+test('where a limit closes admission again in one claim, the pull reports what failed of each closer', SETTLES_WITHIN, async () => {
+  const roles = ['reviewer', 'architect'];
+  const world = panelWorld(roles, { refuseEvent: ({ event }) => { if (event === 'admission.close') throw broken(); return false; } });
+  for (const role of roles) world.agent.plan(7, role, { print: REFUSED, exit: 1, hold: true });
+  const pulling = world.pull();
+  await waitFor(() => roles.every((role) => world.agent.held(7, role)));
+  world.agent.release(7, 'reviewer');
+  await resumed(world);
+  world.agent.release(7, 'architect');
+  const ending = await pulling;
+  assert.equal(ending.status, 'rejected');
+  const said = ending.reason.errors.flatMap((each) => each.errors ?? [each]).map(({ message }) => message);
+  assert.equal(said.filter((each) => /admission\.close/.test(each)).length, 2, said.join('\n'));
+});
+
+// The break: an entry that is not this closer's puts a closer shown to be gone in doubt.
+// proves R-RECORD-9
+test('a closer removed before its notice is not said to be in doubt because another entry cannot be read', SETTLES_WITHIN, async (t) => {
+  for (const [name, verb] of [['once', onceVerb], ['run', runVerb]]) await t.test(`rigger ${name}`, async (t) => {
+    const ran = await commanded(t, verb, { resume: 'lstatSync directory', stray: 'stray' });
+    assert.deepEqual(ran.holds, []);
+    for (const said of [UNSAVED, /whether hold \w+ still closes/, /the notice for hold/, CLOSED_NOW]) assert.doesNotMatch(ran.said, said);
+  });
 });
 
 /** Card 7's judge run to the end of the pull with `act`, `early` printed as it starts, on a clock that passes its time once `late`. */
