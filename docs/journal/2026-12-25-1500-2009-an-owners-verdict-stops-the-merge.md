@@ -1,0 +1,82 @@
+ABOUTME: Card #2009's record: an owner's verdict against a pull request now stops its merge where the
+card's kind names no owner judge. Holds the route, the tests added and their evidence.
+
+# An owner's verdict stops a merge no kind asked it to
+
+The gate rule (`src/workflow/gate.mjs`) and the review loop (`src/workflow/judges.mjs`) now read the
+owner's governing marker for such a kind. Both proposals under the card's "The rows", and its
+`ARCHITECTURE.md` text, are in the pull request for the owner's marker.
+
+**Branch and route.** Branch `rigger-2009`. Kind `change`, with no `maker:codex` label, so
+`rigger.config.mjs` routes the maker `engineer` on `claude` and the judges `reviewer` and `architect`
+on `codex`.
+
+## Choices the card did not make
+
+- **The gate check's test is in `test/gate-check.test.mjs`,** not `test/owner-stop.test.mjs` as the
+  card's "Claims" line has it. The deterministic tier starts only `git` and `tar`, so a new file there
+  cannot run the check. The older file already may, and holds the fake forge for it.
+- **An owner's critical marker posted after an answered escalation continues the card** rather than
+  escalating it. The owner's marker carries no dispatch id, and `ARCHITECTURE.md`, "An answered
+  escalation", orders such a ruling before the answer. The owner's column already did this. It still
+  merges nothing.
+
+## The tests added, and the defect each catches
+
+`G` is `test/gate-check.test.mjs`; every other test is in `test/owner-stop.test.mjs`, named by the
+words after "owner stop". "Base" is its `proof:diff` outcome at merge base `8d9a0d54`; each passes at
+the head.
+
+| Test | Defect only it catches, of the added tests and its file's | Base | Receipt |
+|---|---|---|---|
+| gate rule | the rule admits, or names the wrong reason, on some marker state of a row, S2's and S9's included | fails | M1 |
+| `G` gate check | the check hands the rule only the panel's markers, so it posts `admitted` | fails | M3, K6 |
+| rows S1, S2 and S9 | Review hears an owner's marker from an earlier head or acceptance | passes | M1, M2, K5 |
+| rows S1 and S2, agent revising | a sound owner marker is handed to the maker as a ruling | passes | M1, M2, K4 |
+| row S3 | a critical owner verdict waits for an owed judge | fails | M1, M2 |
+| rows S3a, S4, S4a | spent rounds, or an answered critical, keep the owner's verdict from its maker | fails | M1, M2 |
+| row S5 | the maker is not given the owner's verdict beside the agent's | fails | M1, M2 |
+| row S5a | an owner's revision lifts the agent judges' round bound | passes | M1, M2, K1 |
+| rows S5b, S7 | an owner's insufficient coverage is not returned to the author | fails | M1, M2 |
+| row S6 | an owner's revision continues the card ahead of an owed judge | passes | M1, M2, K2 |
+| row S8 | the waiting card does not name why the marker cannot be read | fails | M1, M2 |
+| merge turn | the read at a merge's turn misses a newer owner verdict | fails | M1, M2 |
+| owner-judged kind | Review hears the owner's marker for a kind that names the owner | passes | M1, M2, K3 |
+
+**Facts the survivors change.** M1 changes the order of the gate's refusals, and M2 the order of the
+rulings in a maker's prompt. No behaviour of the card fixes either. M1 reaches the gate rule test and M2
+the S5 and agent-revising prompts. The other engine tests read neither fact, and no other fact they
+read is free of a behaviour the card, a requirement or their titles name. M3 reads none either: the
+gate check test sees one refusal, so no order.
+
+## Receipts
+
+`npm run mutation:receipt`, each at head `128e5518`, where both test files equal the pull request's.
+Each ran green unmutated and restored its source. `J` is `src/workflow/judges.mjs`. Every `killed` was
+an `AssertionError` in the named test.
+
+| Id | Source: anchor (count 1) → replacement | Test run | Tests run | Status |
+|---|---|---|---|---|
+| M1 | `gate.mjs`: `[...judges, ...unasked]` → `[...unasked, ...judges]` | `owner-stop`, whole file | 12 | survived |
+| M2 | `J`: `[...revising, ...(ownerState === 'revision' ? [OWNER] : [])]` → the two spreads swapped | `owner-stop`, whole file | 12 | survived |
+| M3 | as M1 | `G`, pattern `owner stop` | 1 | survived |
+| K1 | `J`: `revising.length > 0 && spent >= bound` → the same `&& ownerState !== 'revision'` | pattern `row S5a` | 1 | killed |
+| K2 | `J`: `states.includes('owed') && (returning` → `ownerState !== 'revision' && ` before it | pattern `row S6` | 1 | killed |
+| K3 | `J`: `card.forge.stage === 'review' && !namesOwner(panel)` → `card.forge.stage === 'review'` | pattern `owner-judged kind` | 1 | killed |
+| K4 | `J`: `ownerState === 'revision' ? [OWNER] : []` → `ownerState !== undefined ? [OWNER] : []` | pattern `agent needing revision` | 1 | killed |
+| K5 | `J`: `governing.get(OWNER) : undefined` → the first owner marker `readMarkers` lists at any head | pattern `rows S1, S2 and S9` | 1 | killed |
+| K6 | `scripts/gate-check.mjs`: `gateAnswer({ comments, ...round` → comments filtered to the panel's roles | `G`, pattern `owner stop` | 1 | killed |
+
+`proof:diff` ran on `test/owner-stop.test.mjs` at `128e5518`, and on `test/gate-check.test.mjs` at
+`f2c01527`, whose copy of that file is the same. The "Base" column is from those two reports.
+
+## Runs
+
+- `npm run test:host` over `config-pin-readers`, `escalation-loop-host`, `escalation-once-host`,
+  `loop-host`, `loop-pull-host`, `once-host`, `judge-dispatch-host`, `merge-activity-host`,
+  `card-workflow-host`, `dispatch-activities-host`, `activities-host` and `workflow-files`: 228 passed,
+  0 failed, 0 skipped. The rest of the host tier is left to CI.
+- The pre-commit hook ran the deterministic tier on each commit that landed.
+- No baseline run preceded the work, though `AGENTS.md`, "Before you start", asks for one.
+- The maker's untracked scratch files are left in `.claude-tmp/`: removing them needed an approval an
+  unattended session cannot get.
