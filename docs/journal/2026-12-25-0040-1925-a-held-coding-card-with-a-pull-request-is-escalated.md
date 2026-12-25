@@ -246,8 +246,8 @@ The retry records no `class`. The comment does not hold the class of the escalat
 naming one would be a guess for a critical ruling or a maker's own escalation.
 
 Fault class: an answer for an unlabelled Owner card with one open pull request that is given before
-the timeline is asked. Search: `grep -n "reviewAnswer(" src/workflow/*.mjs`. Its one caller for a
-card's forge facts is `answerFor`, and `standingAnswer` comes first there for such a card.
+the timeline is asked. Search: `grep -n "reviewAnswer(" src/workflow/*.mjs`. It has two
+callers, `answerFor` and `heldWhateverAnswered`, and it asks `standingAnswer` before it answers either.
 
 Existing tests changed (`D33` rule 3.3), each on the card's list:
 
