@@ -1,5 +1,6 @@
 // ABOUTME: Pins the Claude project settings that keep a maker's Bash command in the foreground.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

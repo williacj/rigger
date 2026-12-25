@@ -1,4 +1,5 @@
 // ABOUTME: Refuses non-string makers that convert to declared role names, preserving other maker answers.
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';

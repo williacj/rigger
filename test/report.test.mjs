@@ -16,6 +16,7 @@ import { readEvents, streamPath } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
+import { refusingWrites } from './notice-forge.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { repositoryIn } from './git-repository.mjs';
 import { waitFor } from './loop-world.mjs';
@@ -70,7 +71,7 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
   const sink = openSink({ directory, run, now: () => START + minute * 60_000 });
   const fake = createFakeBoard({ columns: Object.values(config.board.columns), items: cards.map(readyCard) });
   const settings = { ...config, concurrency };
-  const l2 = columnChanges({ config: settings, sink, items: fake.operations, reads: readsWith(oneOpenFromEveryLine) });
+  const l2 = columnChanges({ config: settings, sink, items: fake.operations, reads: readsWith(oneOpenFromEveryLine), repositoryWrites: refusingWrites(), board: fake.operations });
   const board = {
     readColumns: readColumns ?? (async () => {
       await fake.operations.readColumns();

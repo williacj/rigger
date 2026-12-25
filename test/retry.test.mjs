@@ -14,6 +14,7 @@ import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
+import { refusingWrites } from './notice-forge.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { clonedFromOrigin } from './git-repository.mjs';
 import { COLUMNS, KINDS, columnsOf, handleOn, readyCard } from './loop-world.mjs';
@@ -70,7 +71,7 @@ async function retryWorld(t, { card = 1, steps = [], provisioning = {}, maker, r
   const events = () => (existsSync(streamPath(state)) ? readEvents(state) : []);
   const fake = createFakeBoard({ columns: Object.values(COLUMNS), items: [readyCard(card)] });
   const settings = { ...config, concurrency: 1 };
-  const changes = columnChanges({ config: settings, sink, items: fake.operations, reads: readsServing(oneOpenFromEveryLine) });
+  const changes = columnChanges({ config: settings, sink, items: fake.operations, reads: readsServing(oneOpenFromEveryLine), repositoryWrites: refusingWrites(), board: fake.operations });
   const settled = [];
   const l2 = {
     claimed: changes.claimed,

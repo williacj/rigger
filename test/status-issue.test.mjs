@@ -1,6 +1,7 @@
 // ABOUTME: Tests L2's status-issue module: the title, body and comment a hold's notice writes, and the
 // hold's id parsed back from them, and none from text that names no hold's id.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
