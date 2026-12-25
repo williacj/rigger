@@ -35,6 +35,9 @@ import { stepDispatch } from '../src/execution/step.mjs';
 import { dirname } from 'node:path';
 import { readdirSync } from 'node:fs';
 import { manualClock } from './clock-report-world.mjs';
+import { ADDING } from '../src/substrate/worktrees.mjs';
+import { detachedWorktreeAt, worktreeList } from './git-repository.mjs';
+import { listingCommandLines } from './process-fixtures.mjs';
 
 /** Real git exits naturally; the documented ps contract answers that its group is then absent. */
 function processTable(t) {
@@ -833,4 +836,80 @@ test('a step L3 runs in a judge head starts as at the merge base', async (t) => 
 // Invariant guard M4 for a shipped-shaped consumer: declared rules and servers are as the merge base carried them.
 test('a Claude maker with declared rules and servers equals the merge base whole, prompt included', async (t) => {
   assert.deepEqual(await dispatched(t, 'maker', 'claude', { declared: true }), claudeDispatch(WORKTREE, WORKTREE, 'engineer', DECLARED_SETTINGS, ['--mcp-config', `${WORKTREE}/.mcp.json`]));
+});
+
+// proves R-WORK-13
+test('a worktree lock git worktree add wrote is left where a listed process could be that add, and taken away where none is', async (t) => {
+  processTable(t);
+  const directory = temporaryDirectory('rigger-worktree-lock-');
+  const repository = repositoryAt(join(directory, 'repository'), { README: 'one\n' });
+  const unlock = (path, ...lines) => workspaces({ host: listingCommandLines(lines), repository, emitter: { emit: () => {} } }).unlock(path);
+  const locked = () => /\nlocked/.test(worktreeList(repository));
+  const shell = { line: '/bin/zsh', name: '/bin/zsh' };
+  // Each row is git's own add of `name`, however git is spelled and whatever options it has.
+  const adds = (name) => [
+    `git worktree add --quiet --detach ${name}`,
+    `/usr/bin/git worktree add /a/${name}`,
+    `GIT worktree add ${name}`,
+    `git -C  -c core.bare=false worktree add ../${name} HEAD`,
+    `git -c user.name=a\u2028b worktree add ../${name}`,
+    { line: `/Applications/My Tools/git worktree add ${name}`, name: '/Applications/My Tools/git' },
+    { line: `/Applications/My Tools/git -c a=/b/git worktree add ${name}`, name: '/Applications/My Tools/git' },
+    { line: `/My Tools/git worktree add ${name}`, name: 'git-2.54' },
+    { line: `/Applications/My Tools/git worktree add ${name}` }, // Its own name cannot be read.
+  ];
+  // No row here is git's own add, though each speaks of one of `name`.
+  const others = (name) => [
+    shell,
+    ...['git', '/usr/bin/git', '/My Tools/git -c a=b'].map((git) => ({ line: `/bin/sh -c read line; : ${git} worktree add ${name}`, name: '/bin/sh' })),
+    { line: `/srv/git repos/sh -c /usr/bin/git worktree add ${name}`, name: '/srv/git repos/sh' },
+    { line: `-zsh -c x/git worktree add ${name}`, name: '-zsh' },
+    { line: `node /x/git worktree add ${name}`, name: 'node' },
+    `git worktree remove ${name}`, `git worktree lock add ${name}`, `git commit -m worktree adds ${name}`, `gitk worktree add ${name}`,
+    `/bin/sleep 5\u2028\u20296 ${name}`,
+    // Another user's. `ps` on macOS prints the uid of `nobody` as -2.
+    ...['-2', '0'].map((uid) => ({ line: `git worktree add ${name}`, uid })),
+  ];
+
+  // `ps` prints printable ASCII as itself, so an add that names neither directory is another's.
+  for (const name of ['rigger-44', 'two words', '!#$%&\'()*+,-.;<=>?@[\\]^_`{|}~', 'a\\012b']) {
+    const path = detachedWorktreeAt(repository, join(directory, name), 'HEAD', '--lock', '--reason', ADDING);
+    for (const row of [...adds(name), ...adds(name.toUpperCase())]) {
+      await assert.rejects(unlock(path, shell, row), /is a live one/, JSON.stringify(row));
+      assert.equal(locked(), true, JSON.stringify(row));
+    }
+    await unlock(path, ...others(name), 'git worktree add ../rigger-5', 'git worktree add main');
+    assert.equal(locked(), false, name);
+  }
+  // It may print any other character another way, so any add at all may be the one. The first is what it printed for U+1FAE9.
+  for (const name of ['rigger-\u{1FAE9}-44', 'd\u00e9p\u00f4t', 'cafe\u0301', 'rigger-\u212a44', '\u65e5\u672c', 'a\u200bb', 'a\u2028b', 'a\tb', 'a\u007fb', 'a\u00a0b']) {
+    const path = detachedWorktreeAt(repository, join(directory, name), 'HEAD', '--lock', '--reason', ADDING);
+    for (const row of [...adds('rigger-^AM-zM-i-44'), ...adds('main')]) {
+      await assert.rejects(unlock(path, shell, row), /is a live one/, JSON.stringify([name, row]));
+      assert.equal(locked(), true, JSON.stringify([name, row]));
+    }
+    await unlock(path, ...others('main'));
+    assert.equal(locked(), false, name);
+  }
+  // An add by the user Rigger runs as counts where `ps` prints that user's uid as a negative number.
+  const nobodys = detachedWorktreeAt(repository, join(directory, 'nobodys'), 'HEAD', '--lock', '--reason', ADDING);
+  const asNobody = { ...listingCommandLines([{ line: 'git worktree add nobodys', uid: '-2' }]), uid: () => 4_294_967_294 };
+  await assert.rejects(workspaces({ host: asNobody, repository, emitter: { emit: () => {} } }).unlock(nobodys), /is a live one/);
+  await unlock(nobodys);
+
+  // A path that is a symbolic link is known to git by the directory it reaches, and an add may name either.
+  for (const [target, link, rows] of [
+    ['target', 'another-name', ['git worktree add another-name', 'git worktree add target']],
+    ['plain', 'l\u00efnk', ['git worktree add main']],
+    ['t\u00e4rget', 'plain-link', ['git worktree add main']],
+  ]) {
+    const alias = join(directory, link);
+    symlinkSync(detachedWorktreeAt(repository, join(directory, target), 'HEAD', '--lock', '--reason', ADDING), alias);
+    for (const row of rows) {
+      await assert.rejects(unlock(alias, row), /is a live one/, row);
+      assert.equal(locked(), true, row);
+    }
+    await unlock(alias, ...others(target), ...others(link));
+    assert.equal(locked(), false, target);
+  }
 });
