@@ -125,8 +125,8 @@ host's is one the core or a starter forks" catches the fault behind them, a temp
 nowhere to go. The second also checked that each known provider's file lands in its directory, which
 "every provider template lands where that provider reads it" checks.
 
-The import of `copyFileSync` in `test/init.test.mjs` and `test/launchd-template.test.mjs` is now
-unused. The acceptance keeps existing lines outside those tests as they are, so it stays.
+The import of `copyFileSync` in `test/init.test.mjs` and `test/launchd-template.test.mjs` is removed:
+only the tests changed here used it, and the card's author reads the acceptance as allowing that. Both files ran again and passed.
 
 ## Runs
 
