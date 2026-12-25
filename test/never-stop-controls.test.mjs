@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { fakeHost } from './fake-host.mjs';
-import { PS } from '../src/substrate/process.mjs';
+import { containNow, PS } from '../src/substrate/process.mjs';
 import { manualClock } from './loop-clock.mjs';
 import { BACKSTOP, gone } from './process-fixtures.mjs';
 import { prepareSighting } from './census-sightings.mjs';
@@ -38,21 +38,35 @@ import {
   nestedEvidenceStatus,
 } from './never-stop-fixtures.mjs';
 
+function rawRead(tool, args, raw) {
+  return fakeHost({ reads: [{ raw }] }).host.spawnSync(tool, args);
+}
+
+function emptyState(order, gone) {
+  const table = [{ pid: 401, state: 'S' }];
+  const { host } = fakeHost({ table, reads: [{ status: 1 }] });
+  return {
+    signal(pid) {
+      order.push('signal');
+      host.signal(pid, 0);
+    },
+    states(pid) {
+      order.push('read');
+      if (gone) table.length = 0;
+      return host.spawnSync(host.ps, ['-p', String(pid), '-o', 'pid=,stat=']);
+    },
+  };
+}
+
 test('exit cleanup ended oracle requires later ESRCH after a clean empty state answer', () => {
   const order = [];
-  assertExitTargetsEnded([401], {
-    signal: () => { order.push('signal'); if (order.length === 3) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' }); },
-    states: () => { order.push('read'); return { status: 1, signal: null, stdout: '', stderr: '' }; },
-  });
+  assertExitTargetsEnded([401], emptyState(order, true));
   assert.deepEqual(order, ['signal', 'read', 'signal']);
 });
 
 test('exit cleanup ended oracle rejects a clean empty read while signal zero still reaches the PID', () => {
   const order = [];
-  assert.throws(() => assertExitTargetsEnded([401], {
-    signal: () => { order.push('signal'); },
-    states: () => { order.push('read'); return { status: 1, signal: null, stdout: '', stderr: '' }; },
-  }), /PID 401.*unconfirmed.*signal zero still reaches/);
+  assert.throws(() => assertExitTargetsEnded([401], emptyState(order, false)), /PID 401.*unconfirmed.*signal zero still reaches/);
   assert.deepEqual(order, ['signal', 'read', 'signal']);
 });
 
@@ -92,16 +106,24 @@ test('exit cleanup ended oracle rejects unconfirmed state reads', () => {
     ['missing result', null],
   ];
   for (const [name, answer] of cases) {
-    assert.throws(() => assertExitTargetsEnded([401], { signal: () => {}, states: () => answer }), /PID 401.*unconfirmed/, name);
+    const { host } = fakeHost({ table: [{ pid: 401, state: 'S' }], reads: [{ raw: answer }] });
+    assert.throws(() => assertExitTargetsEnded([401], {
+      signal: pid => host.signal(pid, 0),
+      states: pid => host.spawnSync(host.ps, ['-p', String(pid), '-o', 'pid=,stat=']),
+    }), /PID 401.*unconfirmed/, name);
   }
 });
 
 test('exit cleanup ended oracle preserves non-ESRCH signal errors without reading states', () => {
-  const refused = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+  const { host } = fakeHost({ table: [{ pid: 401, denied: true }] });
+  let refused;
   assert.throws(() => assertExitTargetsEnded([401], {
-    signal: () => { throw refused; },
+    signal(pid) {
+      try { host.signal(pid, 0); }
+      catch (error) { refused = error; throw error; }
+    },
     states: () => assert.fail('a refused signal must not be called absence'),
-  }), (error) => error === refused);
+  }), (error) => error === refused && error.code === 'EPERM');
 });
 
 test('C615 fixture-root-empty-explicit denies before preparation starts', SETTLES_WITHIN, async (t) => {
@@ -221,11 +243,11 @@ test('C615 prepared name failure outcomes retain originals without admitting a c
       reads++;
       if (reads === 6) {
         assert.deepEqual(argv, ['-p', '42001', '-o', 'ucomm=']);
-        return { status: variant.status, stdout: variant.stdout, stderr: variant.stderr, error: variant.readerError };
+        return rawRead(tool, argv, { status: variant.status, stdout: variant.stdout, stderr: variant.stderr, error: variant.readerError });
       }
-      return { status: 0, stdout: argv.at(-1) === 'lstart=' ? 'Mon Oct 11 10:00:00 2026\n'
+      return rawRead(tool, argv, { status: 0, stdout: argv.at(-1) === 'lstart=' ? 'Mon Oct 11 10:00:00 2026\n'
         : argv.at(-1) === 'pid=,stat=' ? '42001 S\n42002 S\n42003 S\n'
-          : '42001 sh\n42002 sh\n42003 sh\n', stderr: '' };
+          : '42001 sh\n42002 sh\n42003 sh\n', stderr: '' });
     };
     assert.throws(() => prepareSighting(directory, { reader, clock: () => 0n }), variant.error);
     assert.equal(reads, 6, `${variant.label}: the name return was not reached`);
@@ -248,7 +270,7 @@ test('C615 fixture-preparation-refusal denies a missing fixture state row', SETT
     calls.push({ tool, argv });
     const stdout = argv.at(-1) === 'lstart=' ? 'Mon Oct 11 10:00:00 2026\n'
       : argv.at(-1) === 'pid=,stat=' ? '42001 S\n42002 S\n' : '';
-    return { status: 0, signal: null, error: undefined, stdout, stderr: '' };
+    return rawRead(tool, argv, { status: 0, signal: null, error: undefined, stdout, stderr: '' });
   };
   assert.throws(() => prepareSighting(directory, { reader }),
     /controlled group snapshot differed from its three fixture PIDs/);
@@ -300,7 +322,7 @@ test('C615 fixture-preparation-refusal denies invalid rows and start text', SETT
     const reader = (tool, args) => {
       assert.equal(tool, PS, `${variant.name}: unexpected tool`);
       assert.deepEqual(args, argv[calls], `${variant.name}: unexpected read ${calls + 1}`);
-      return { status: 0, signal: null, error: undefined, stdout: expected[calls++], stderr: '' };
+      return rawRead(tool, args, { status: 0, signal: null, error: undefined, stdout: expected[calls++], stderr: '' });
     };
     assert.throws(() => prepareSighting(directory, { reader }), variant.error,
       `${variant.name}: invalid preparation was accepted`);
@@ -340,8 +362,8 @@ test('C615 fixture-read-refusal retains synthetic failed and incomplete returns'
       assert.equal(tool, PS);
       assert.deepEqual(args, ['-p', '42001', '-o', 'lstart=']);
       calls++;
-      if (variant.thrown) throw variant.thrown;
-      return variant.result;
+      if (variant.thrown) return fakeHost({ reads: [{ thrown: variant.thrown }] }).host.spawnSync(tool, args);
+      return rawRead(tool, args, variant.result);
     };
     assert.throws(() => prepareSighting(directory, { reader }), variant.error,
       `${variant.name}: rejected read was admitted`);
@@ -380,8 +402,8 @@ test('C615 fixture-read-refusal denies a synthetic deadline overrun after return
     assert.equal(tool, PS);
     assert.deepEqual(argv, ['-p', '42001', '-o', 'lstart=']);
     calls++;
-    return { status: 0, signal: null, error: undefined,
-      stdout: 'Mon Oct 11 10:00:00 2026\n', stderr: '' };
+    return rawRead(tool, argv, { status: 0, signal: null, error: undefined,
+      stdout: 'Mon Oct 11 10:00:00 2026\n', stderr: '' });
   };
   assert.throws(() => prepareSighting(directory, { reader, clock }), new RegExp(`exceeded its ${2 * BACKSTOP} ms total bound`));
   assert.equal(calls, 1, 'the synthetic clock did not cut the first returned read');
@@ -509,14 +531,28 @@ test('C615 rejects a second read with a broken log even if its missing END is su
   completePreparedSightingReads(directory, trace);
 });
 
+function observedEnds() {
+  const table = [101, 202].map(pid => ({ pid, group: 101, state: 'S', name: 'worker', command: 'worker task' }));
+  const { host } = fakeHost({ table });
+  const { kills } = containNow(101, { host, readTimeout: 1000 });
+  assert.deepEqual(table, []);
+  const ends = kills.map(([event, fields]) => {
+    assert.equal(event, 'survivor.killed');
+    return fields;
+  });
+  assertSupportedEvents(ends, [101, 202]);
+  return ends;
+}
+
 // proves R-STATE-26
 test('C615 event support: the two observed PID records are accepted', () => {
-  assertSupportedEvents([{ pid: 101 }, { pid: 202 }], [101, 202]);
+  observedEnds();
 });
 
 // proves R-STATE-26
 test('C615 event support: an extra unobserved PID record is rejected', () => {
-  assert.throws(() => assertSupportedEvents([{ pid: 101 }, { pid: 202 }, { pid: 303 }], [101, 202]), {
+  const ends = observedEnds();
+  assert.throws(() => assertSupportedEvents([...ends, { pid: 303 }], [101, 202]), {
     code: 'ERR_ASSERTION',
     message: /the answered group and directory reads did not justify another forced-end event/,
   });
@@ -524,7 +560,8 @@ test('C615 event support: an extra unobserved PID record is rejected', () => {
 
 // proves R-STATE-26
 test('C615 event support: a wrong PID record is rejected', () => {
-  assert.throws(() => assertSupportedEvents([{ pid: 101 }, { pid: 303 }], [101, 202]), {
+  const ends = observedEnds();
+  assert.throws(() => assertSupportedEvents([ends[0], { pid: 303 }], [101, 202]), {
     code: 'ERR_ASSERTION',
     message: /the group and directory results included an unobserved PID/,
   });
@@ -532,7 +569,8 @@ test('C615 event support: a wrong PID record is rejected', () => {
 
 // proves R-STATE-26
 test('C615 event support: a duplicate PID record is rejected', () => {
-  assert.throws(() => assertSupportedEvents([{ pid: 101 }, { pid: 101 }], [101, 202]), {
+  const ends = observedEnds();
+  assert.throws(() => assertSupportedEvents([ends[0], ends[0]], [101, 202]), {
     code: 'ERR_ASSERTION',
     message: /the group and directory results included an unobserved PID/,
   });
@@ -558,7 +596,7 @@ test('C615 preparation streams distinguish absent undefined null and empty retur
         calls++;
         assert.equal(tool, PS);
         assert.deepEqual(argv, ['-p', '42001', '-o', 'lstart=']);
-        return result;
+        return rawRead(tool, argv, result);
       };
       assert.throws(() => prepareSighting(directory, { reader }), /not a product-equivalent answer/);
       assert.equal(calls, 1, 'a refused return triggered another preparation read');
@@ -578,7 +616,7 @@ test('C615 preparation streams distinguish absent undefined null and empty retur
     }
   }
   const directory = syntheticPreparationDirectory('stream-thrown-before-return');
-  assert.throws(() => prepareSighting(directory, { reader: () => { throw new Error('synthetic pre-return failure'); } }),
+  assert.throws(() => prepareSighting(directory, { reader: fakeHost({ reads: [{ thrown: new Error('synthetic pre-return failure') }] }).host.spawnSync }),
     /threw before returning/);
   const end = JSON.parse(readFileSync(join(directory, 'sighting-prepared', '001.json'), 'utf8'));
   for (const name of ['stdout', 'stderr']) {
@@ -599,7 +637,7 @@ test('C615 preparation refuses a returned read past its configured deadline', SE
     assert.equal(tool, PS);
     assert.equal(settings.timeout, BACKSTOP);
     if (calls === 0) now = BigInt(BACKSTOP + 1) * 1_000_000n;
-    return { status: 0, signal: null, error: undefined, stdout: answers[calls++], stderr: '' };
+    return rawRead(tool, argv, { status: 0, signal: null, error: undefined, stdout: answers[calls++], stderr: '' });
   };
   assert.throws(() => prepareSighting(directory, { reader, clock: () => now }), new RegExp(`exceeded its ${BACKSTOP} ms read bound`));
   assert.equal(calls, 1, 'a late returned read started another preparation read');
@@ -612,6 +650,20 @@ test('C615 preparation refuses a returned read past its configured deadline', SE
   assert.equal(readFileSync(join(prepared, '001.stderr.utf8'), 'utf8'), '');
 });
 
+// A successful delivery need not mean immediate exit. The observation
+// scripts independently decide when the runner closes or the tail becomes Z.
+function nestedSignal(onDelivery, signalError) {
+  const { host } = fakeHost({ table: [
+    { pid: 4242, group: 4242, linger: true, signalError },
+    { pid: 4343, linger: true, signalError },
+  ] });
+  return (pid, name) => {
+    const delivered = host.signal(pid, name);
+    onDelivery?.(pid, name);
+    return delivered;
+  };
+}
+
 test('nested ownership close cleans only its recorded live descendant and retains status', SETTLES_WITHIN, async (t) => {
   const child = controlledNestedChild();
   const abort = new AbortController();
@@ -623,7 +675,7 @@ test('nested ownership close cleans only its recorded live descendant and retain
     spawn: () => { queueMicrotask(() => child.close(7)); return child; },
     descendant: () => recorded,
     observe: () => ({ ...recorded, state }),
-    signal: (pid) => { signals.push(pid); state = 'Z'; },
+    signal: nestedSignal(pid => { signals.push(pid); state = 'Z'; }),
     observationSignal: t.signal,
   });
   const result = await ownedNestedRun(context, [], { env: process.env });
@@ -648,7 +700,7 @@ test('nested ownership exit before stream close never signals a reaped runner id
       });
       return child;
     },
-    signal: (pid) => signals.push(pid),
+    signal: nestedSignal(pid => signals.push(pid)),
   });
   await assert.rejects(ownedNestedRun(context, [], { env: process.env }), /abort after child exit/);
   assert.deepEqual(signals, [], 'an exited child cannot authorize signalling its old group identity');
@@ -659,7 +711,8 @@ test('nested ownership cleanup refusal preserves original cancellation and compl
   const abort = new AbortController();
   const context = { signal: abort.signal };
   const original = new Error('original parent cancellation');
-  const refused = Object.assign(new Error('signal denied'), { code: 'EPERM' });
+  const { host } = fakeHost({ table: [{ pid: child.pid, group: child.pid, denied: true }] });
+  let refused;
   nestedRunControls.set(context, {
     spawn: () => {
       queueMicrotask(() => {
@@ -670,10 +723,14 @@ test('nested ownership cleanup refusal preserves original cancellation and compl
       });
       return child;
     },
-    signal: () => { throw refused; },
+    signal(pid, name) {
+      try { host.signal(pid, name); }
+      catch (error) { refused = error; throw error; }
+    },
   });
   await assert.rejects(ownedNestedRun(context, [], { env: process.env }), (error) => {
     assert.ok(error instanceof AggregateError);
+    assert.equal(refused.code, 'EPERM');
     assert.deepEqual(error.errors, [original, refused]);
     assert.equal(error.output, 'out before aborterr before abort');
     return true;
@@ -686,7 +743,7 @@ test('nested ownership refused signal fails without fabricating child close', SE
   const context = { signal: abort.signal };
   const original = new Error('parent cancelled with live child');
   const refused = new Error('signal refused before any close');
-  nestedRunControls.set(context, { spawn: () => child, signal: () => { throw refused; } });
+  nestedRunControls.set(context, { spawn: () => child, signal: nestedSignal(undefined, refused) });
   let failure;
   const pending = ownedNestedRun(context, [], { env: process.env }).catch((error) => { failure = error; });
   abort.abort(original);
@@ -722,11 +779,11 @@ for (const ending of ['close 0', 'close 7', 'abort']) {
         },
         descendant: () => descendant === 'none' ? undefined : recorded,
         observe: () => ({ ...recorded, state }),
-        signal: (pid) => {
+        signal: nestedSignal(pid => {
           signals.push(pid);
           if (pid === -4242) { order.push('group signal'); queueMicrotask(() => { order.push('close'); child.close(null, 'SIGKILL'); }); }
           else { assert.equal(pid, 4343); state = 'Z'; }
-        },
+        }),
         observationSignal: t.signal,
       });
       const pending = ownedNestedRun(context, [], { env: process.env });
@@ -785,7 +842,7 @@ for (const observation of ['throws', 'unknown', 'identity changed', 'never ends'
         if (observation === 'throws') throw new Error('recorded identity observation failed');
         return { ...recorded, state: observation === 'unknown' ? 'unknown' : 'live', ...(observation === 'identity changed' ? { birth: 'another birth' } : {}) };
       },
-      signal: (pid) => signals.push(pid),
+      signal: nestedSignal(pid => signals.push(pid)),
       observationSignal: enclosing.signal,
       turn: async () => { logicalTurns += 1; enclosing.abort(failure); },
     });
@@ -809,7 +866,7 @@ test('nested ownership missing runner close fails at its enclosing observation b
   const context = { signal: abort.signal };
   const original = new Error('early parent cancellation');
   const expired = new Error('existing enclosing bound');
-  nestedRunControls.set(context, { spawn: () => child, signal: () => {}, observationSignal: enclosing.signal });
+  nestedRunControls.set(context, { spawn: () => child, signal: nestedSignal(), observationSignal: enclosing.signal });
   let failure;
   const pending = ownedNestedRun(context, [], { env: process.env }).catch((error) => { failure = error; });
   abort.abort(original);
@@ -848,11 +905,11 @@ for (const [entry, invoke] of ownershipEntries) {
         },
         descendant: () => ending === 'close live descendant' ? recorded : undefined,
         observe: () => ({ ...recorded, state }),
-        signal: (pid) => {
+        signal: nestedSignal(pid => {
           signals.push(pid);
           if (pid === -4242) queueMicrotask(() => child.close(null, 'SIGKILL'));
           else state = 'Z';
-        },
+        }),
         observationSignal: t.signal,
       });
       if (ending === 'already aborted') abort.abort(original);
@@ -879,7 +936,7 @@ for (const cleanup of ['signal refused', 'observation failed']) {
       spawn: () => { queueMicrotask(() => child.close(7)); return child; },
       descendant: () => recorded,
       observe: () => { if (cleanup === 'observation failed') throw failure; return { ...recorded, state: 'live' }; },
-      signal: () => { throw failure; },
+      signal: nestedSignal(undefined, failure),
     });
     await assert.rejects(ownedNestedRun(context, [], { env: process.env }), (error) => {
       assert.ok(error instanceof AggregateError);
@@ -903,7 +960,7 @@ for (const at of ['already zombie', 'after signal']) {
       spawn: () => { queueMicrotask(() => child.close(7)); return child; },
       descendant: () => recorded,
       observe: () => ({ ...recorded, state, command: state === 'Z' ? '[node-MainThread] <defunct>' : recorded.command }),
-      signal: (pid) => { signals.push(pid); state = 'Z'; },
+      signal: nestedSignal(pid => { signals.push(pid); state = 'Z'; }),
     });
     const result = await ownedNestedRun(context, [], { env: process.env });
     assert.equal(result.status, 7);
@@ -935,7 +992,7 @@ test('nested ownership diagnostic records changed live command after SIGKILL wit
   await assert.rejects(endNestedDescendant(t, {
     descendant: () => recorded,
     observe: () => ({ ...recorded, state: 'live', command: reads++ ? '(node)' : recorded.command }),
-    signal: () => {},
+    signal: nestedSignal(),
     onObservation: (observation) => observations.push(observation),
   }), /recorded descendant identity changed after signal/);
   assert.deepEqual(observations.map(({ phase, state, requestedPid }) => [phase, state, requestedPid]), [
@@ -952,7 +1009,7 @@ test('nested ownership diagnostic retains repeated live reads through terminal z
   const result = await endNestedDescendant(t, {
     descendant: () => recorded,
     observe: () => ({ ...recorded, state: states.shift() }),
-    signal: (pid) => signalled.push(pid),
+    signal: nestedSignal(pid => signalled.push(pid)),
     onObservation: (observation) => observations.push(observation),
   });
   assert.equal(result, 'Z');
@@ -973,7 +1030,7 @@ test('nested ownership diagnostic distinguishes returned and refused SIGKILL wit
     const work = endNestedDescendant(t, {
       descendant: () => recorded,
       observe: () => ({ ...recorded, state: reads++ ? 'Z' : 'live' }),
-      signal: () => { if (code) throw Object.assign(new Error('signal refused'), { code }); },
+      signal: nestedSignal(undefined, code && Object.assign(new Error('signal refused'), { code })),
       onSignal: (signal) => signals.push(signal),
     });
     if (code) await assert.rejects(work, /signal refused/);
@@ -989,7 +1046,7 @@ test('nested ownership diagnostic keeps a changed injected PID distinct from tar
   await assert.rejects(endNestedDescendant(t, {
     descendant: () => recorded,
     observe: () => ({ ...recorded, pid: reads++ ? 4344 : 4343, state: 'live' }),
-    signal: () => {},
+    signal: nestedSignal(),
     onObservation: (observation) => observations.push(observation),
   }), /recorded descendant identity changed after signal/);
   assert.equal(observations[1].state, 'changed-pid');
@@ -1047,7 +1104,7 @@ for (const where of ['initial read', 'post-signal read']) {
         if (terminal) queueMicrotask(() => enclosing.abort(expired));
         return { ...recorded, state: terminal ? 'Z' : 'live' };
       },
-      signal: (pid) => signals.push(pid),
+      signal: nestedSignal(pid => signals.push(pid)),
       observationSignal: enclosing.signal,
     });
     await assert.rejects(ownedNestedRun(context, [], { env: process.env }), (error) => {
@@ -1089,6 +1146,7 @@ function psAnswerTool(answer) {
     alive(pid) {
       assert.equal(pid, exitingRecorded.pid);
       assert.equal(answer, absentAnswer);
+      assert.throws(() => host.signal(pid, 0), { code: 'ESRCH' });
       return false;
     },
   };
@@ -1097,13 +1155,14 @@ function psAnswerTool(answer) {
 /** Gives each targeted read a literal ps answer; an empty answer is ps's status 1 for an absent pid. */
 async function exitingReads(t, answers, control = {}) {
   const remaining = [...answers];
+  const { host } = fakeHost({ table: [{ pid: exitingRecorded.pid, linger: true }] });
   const observations = [];
   const signals = [];
   let turns = 0;
   const ended = await endNestedDescendant(t, {
     descendant: () => exitingRecorded,
     psTool: () => psAnswerTool(remaining.shift()),
-    signal: (pid, name) => signals.push([pid, name]),
+    signal(pid, name) { host.signal(pid, name); signals.push([pid, name]); },
     onObservation: (observation) => observations.push(observation),
     turn: async () => { turns += 1; },
     ...control,

@@ -1,8 +1,9 @@
 // ABOUTME: Share the real containment harness between controlled observations and native process tests.
 
 import assert from 'node:assert/strict';
+import { fakeHost } from './fake-host.mjs';
 import { spawn } from 'node:child_process';
-import { EventEmitter, once } from 'node:events';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -1570,7 +1571,7 @@ function prepareNameBytes(directory, raw) {
     const stdout = argv.at(-1) === 'lstart=' ? 'Mon Oct 11 10:00:00 2026\n'
       : argv.at(-1) === 'pid=,stat=' ? '42001 S\n42002 S\n42003 S\n'
         : argv.at(-1) === 'pid=,command=' ? '42001 sh\n42002 sh\n42003 sh\n' : raw;
-    return { status: 0, signal: null, stdout, stderr: '' };
+    return fakeHost({ reads: [{ stdout }] }).host.spawnSync(tool, argv);
   };
   prepareSighting(directory, { reader, clock: () => 0n });
 }
@@ -2407,8 +2408,8 @@ const joinedLate = (directory) => fixture(directory, 'command', ['echo $$ > "$he
 
 /** A child double follows ChildProcess's error/close and nullable exit status contracts. */
 function controlledNestedChild() {
-  const child = new EventEmitter();
-  Object.assign(child, { pid: 4242, exitCode: null, signalCode: null, stdout: new EventEmitter(), stderr: new EventEmitter() });
+  const { host } = fakeHost({ starts: [{ pid: 4242 }] });
+  const child = host.spawn('nested', []);
   child.close = (status = 0, signal = null) => {
     child.exitCode = status;
     child.signalCode = signal;

@@ -1550,7 +1550,10 @@ test('exit retries when every census and state read fails', async () => {
 // Feed ps the native hexadecimal wait status for SIGKILL only after delivery.
 // proves R-STATE-9, R-STATE-15, R-STATE-19
 test('exit hands the step only a confirmed leader status', async t => {
-  for (const [mode, reason] of [
+  for (const [mode, reason, expected = 137] of [
+    ['returned', undefined, 3],
+    ['terminated', undefined, 143],
+    ['decoded', undefined, 3],
     ['zombie'],
     ['brief refusal'],
     ['refused', 'EPERM'],
@@ -1581,9 +1584,9 @@ test('exit hands the step only a confirmed leader status', async t => {
           signal(pid, name) {
             if (name === 'SIGKILL') {
               kills++;
-              if (omitted || mode === 'zombie' || (mode === 'brief refusal' && kills === 2)) {
+              if (omitted || ['zombie', 'decoded'].includes(mode) || (mode === 'brief refusal' && kills === 2)) {
                 leader.state = 'Z';
-                leader.xstat = '9';
+                leader.xstat = mode === 'decoded' ? '300' : '9';
               }
             }
             const deny = pid === 413 && name === 0 && kills &&
@@ -1601,21 +1604,28 @@ test('exit hands the step only a confirmed leader status', async t => {
           },
         },
       });
+      // The command can return before its descendants close the streams.
+      const returned = mode === 'returned' || mode === 'terminated';
+      if (returned) {
+        table.shift();
+        if (mode === 'returned') exit(children[0], 3);
+        else exit(children[0], null, 'SIGTERM');
+      }
       assert.equal(host.ending.emit('exit', 0), true);
       const remaining = table.map(row => row.pid);
       table.length = 0;
-      exit(children[0], null, 'SIGKILL');
+      if (!returned) exit(children[0], null, 'SIGKILL');
       close(children[0]);
       await spent;
       await result;
-      assert.deepEqual(remaining, [413]);
+      assert.deepEqual(remaining, returned ? [] : [413]);
       assert.equal(refusals > 0, ['refused', 'brief refusal', 'refusal lifted'].includes(mode));
       assert.equal(endings.length, 1);
       assert.equal(endings[0][0], 413);
       const ending = endings[0][1];
       const records = events.filter(([, fields]) => fields.pid === 413);
       if (!reason) {
-        assert.deepEqual(ending, { exit: 137 });
+        assert.deepEqual(ending, { exit: expected });
         assert.deepEqual(events.filter(([event]) => event.endsWith('.unended')), []);
       } else {
         assert.equal('exit' in ending, false);
