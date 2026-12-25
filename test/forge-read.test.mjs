@@ -13,6 +13,7 @@ import { readSide } from '../src/substrate/forge/read.mjs';
 import { itemWriteRunner, readRunner, schemaWriteRunner } from '../src/substrate/forge/runners.mjs';
 import rigger from '../rigger.config.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
+import { DIFF_TOO_LARGE } from '../src/substrate/forge/read.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { issueRequest } from './blockers-world.mjs';
@@ -1110,6 +1111,35 @@ test('given a pull request whose diff the forge declines to serve, the repositor
   });
 });
 
+/** A send answering pull request 12's count of changed files, `count`, and one page listing `files`, each at `head`. */
+const listing = (count, head, files) => (command, args) => ({
+  status: 0,
+  stderr: '',
+  stdout: JSON.stringify(args[1].endsWith('/pulls/12') ? { changed_files: count } : files.map(([filename, status, previous]) => ({ filename, status, previous_filename: previous, contents_url: `https://api.github.com/repos/williacj/rigger/contents/x?ref=${head}` }))),
+});
+
+test('the changed-files read answers every filename and previous_filename once', async () => {
+  const head = 'a'.repeat(40);
+  const send = listing(3, head, [['new.md', 'renamed', 'old.md'], ['link', 'removed'], ['link', 'added'], ['old.md', 'added']]);
+  assert.deepEqual(await repositoryReads(BOARD, { send }).readChangedPaths(12, head), ['new.md', 'old.md', 'link']);
+});
+
+test('the changed-files read, where the names it read and the pull request\'s own count differ, rejects naming both', async () => {
+  const head = 'a'.repeat(40);
+  const send = listing(3, head, [['one.md', 'modified'], ['two.md', 'modified']]);
+  await assert.rejects(repositoryReads(BOARD, { send }).readChangedPaths(12, head), /reading pull request #12's changed files.*the list named 2 different files and the pull request's own count is 3$/);
+});
+
+test('the diff read carries DIFF_TOO_LARGE only where the forge answers HTTP 406 with a too_large code', async () => {
+  const answered = (printed) => () => ({ status: 1, stdout: printed, stderr: 'gh: refused (HTTP 406)\n' });
+  const tooLarge = { status: '406', errors: [{ resource: 'PullRequest', field: 'diff', code: 'too_large' }] };
+  await assert.rejects(repositoryReads(BOARD, { send: answered(JSON.stringify(tooLarge)) }).readDiff(12), { code: DIFF_TOO_LARGE });
+  for (const printed of [{ ...tooLarge, status: '422' }, { ...tooLarge, errors: [{ code: 'custom' }] }, { status: '406' }, null]) {
+    await assert.rejects(repositoryReads(BOARD, { send: answered(JSON.stringify(printed)) }).readDiff(12), (error) => error.code === undefined || assert.fail(JSON.stringify(printed)));
+  }
+  await assert.rejects(repositoryReads(BOARD, { send: answered('not JSON') }).readDiff(12), (error) => error.code === undefined);
+});
+
 test('given a pull request number, the repository read answers the merge base the forge computed its diff from, with the base and head it compared', async () => {
   const head = '559db5bf83f4b7c30c1098ba4944875343af72cc';
   const send = repositoryForge({
@@ -1258,6 +1288,7 @@ const REPOSITORY_READS = {
   readPullRequests: { call: (reads) => reads.readPullRequests('rigger-214'), names: 'branch rigger-214' },
   readBranches: { call: (reads) => reads.readBranches(['rigger-214', 'rigger-215']), names: 'branches rigger-214, rigger-215' },
   readDiff: { call: (reads) => reads.readDiff(12), names: 'pull request #12' },
+  readChangedPaths: { call: (reads) => reads.readChangedPaths(77, 'e'.repeat(40)), names: 'pull request #77' },
   readMergeBase: { call: (reads) => reads.readMergeBase(12), names: 'pull request #12' },
   readMergeable: { call: (reads) => reads.readMergeable(12), names: 'pull request #12' },
   readCheckStates: { call: (reads) => reads.readCheckStates('a'.repeat(40), []), names: 'checks' },
@@ -1337,6 +1368,8 @@ test('every request a full repository read issues reaches the spawn through the 
     comments: { paged: { null: commentPage([]) } },
     'repos/williacj/rigger/pulls/12': DIFF,
     'repos/williacj/rigger/pulls/214': DIFF,
+    'repos/williacj/rigger/pulls/77': JSON.stringify({ changed_files: 1 }),
+    'repos/williacj/rigger/pulls/77/files?per_page=100&page=1': JSON.stringify([{ filename: 'README.md', status: 'modified', contents_url: `https://api.github.com/repos/williacj/rigger/contents/README.md?ref=${head}` }]),
     [`repos/williacj/rigger/compare/main...${head}`]: { merge_base_commit: { sha: head } },
     [`repos/williacj/rigger/commits/${'a'.repeat(40)}/check-runs?per_page=100&page=1`]: { total_count: 0, check_runs: [] },
     [`repos/williacj/rigger/commits/${'a'.repeat(40)}/statuses?per_page=100&page=1`]: [],

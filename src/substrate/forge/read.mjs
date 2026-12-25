@@ -315,12 +315,88 @@ function heldIn(operation, board, data, field, addressed) {
 
 /**
  * What gh printed to the REST read `path` under the repository, sent with `headers`, or the
- * failure naming what was read and the first line gh said.
+ * failure naming what was read and the first line gh said, with the `code` `codeOf` reads in what
+ * gh said, where it reads one.
  */
-async function restRead(operation, board, via, path, headers, addressed) {
+async function restRead(operation, board, via, path, headers, addressed, codeOf = () => undefined) {
   const said = await readRunner(['api', `repos/${board.repo}/${path}`, '-X', 'GET', ...headers], via);
-  if (said.status !== 0) fail(operation, board, `${addressed}${firstLine(said)}`);
+  if (said.status !== 0) fail(operation, board, `${addressed}${firstLine(said)}`, codeOf(said));
   return said.stdout;
+}
+
+/** The `code` of the failure of the diff read that says the forge found the diff too large to serve. */
+export const DIFF_TOO_LARGE = 'DIFF_TOO_LARGE';
+
+/**
+ * `DIFF_TOO_LARGE` where the answer gh printed says the diff is too large, and nothing otherwise.
+ * The forge owns that answer (`D16` rule 1). Measured with gh 2.105.0 on 2026-12-25 on #2062: gh
+ * exits 1 and prints the response's body on standard output, whose `status` is `"406"` and whose
+ * `errors` hold an entry of `code` `too_large`. Where this reading can differ (`D16` rule 3):
+ * GitHub documents no status for a diff past its limits, so a refusal answered any other way is
+ * read as an ordinary failure, which answers no diff and no list.
+ */
+function tooLarge(said) {
+  if (said.timedOut) return undefined;
+  let printed;
+  try {
+    printed = JSON.parse(said.stdout);
+  } catch {
+    return undefined;
+  }
+  return printed?.status === '406' && Array.isArray(printed.errors) && printed.errors.some((error) => error?.code === 'too_large') ? DIFF_TOO_LARGE : undefined;
+}
+
+/** The count of changed files the forge answers for pull request `number`, a whole number, or a failure naming that count. */
+async function changedCount(board, via, number, addressed) {
+  const what = `${addressed}its count of changed files: `;
+  return labelled('readChangedPaths', board, what, async () => {
+    const count = JSON.parse(await restRead('readChangedPaths', board, via, `pulls/${number}`, [], what))?.changed_files;
+    if (!Number.isSafeInteger(count) || count < 0) fail('readChangedPaths', board, `${what}gh answered ${JSON.stringify(count) ?? 'none'}, which is no whole number`);
+    return count;
+  });
+}
+
+/** The `ref` of a `contents_url`'s query, or null where it is no text or its query holds none. */
+const commitIn = (url) => (typeof url === 'string' ? /\?(?:[^#]*&)?ref=([^&#]*)/.exec(url)?.[1] ?? null : null);
+
+/**
+ * Every path pull request `number` changes, as GitHub lists its changed files: each entry's
+ * `filename`, and a rename's or a copy's `previous_filename`, each path once. It answers them all
+ * or fails, never a part. The pull request's own count of changed files is read before the first
+ * page and again after the last, and the list must name that many different files both times,
+ * which a list GitHub ends at its 3,000 with no error does not. A file that changed type is listed
+ * once `removed` and once `added`, and counted once; any other name listed twice fails. Every
+ * entry but a removed one must be read at `head`, the commit the caller rules on, so a list of
+ * another commit fails; a removed one names another commit, so a list of removed files alone is
+ * held to the counts only.
+ */
+async function changedPaths(board, via, number, head, addressed) {
+  const refuse = (why) => fail('readChangedPaths', board, `${addressed}${why}`);
+  numbered('readChangedPaths', board, number);
+  const before = await changedCount(board, via, number, addressed);
+  const entries = [];
+  for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+    listed = JSON.parse(await restRead('readChangedPaths', board, via, `pulls/${number}/files?per_page=${PAGE}&page=${page}`, [], addressed));
+    if (!Array.isArray(listed)) refuse('gh answered no list of changed files');
+    entries.push(...listed);
+  }
+  const after = await changedCount(board, via, number, addressed);
+  const statuses = new Map();
+  for (const entry of entries) {
+    const { filename, status, previous_filename: previous } = entry ?? {};
+    if (typeof filename !== 'string' || filename === '') refuse('gh answered a changed file with no filename');
+    if (typeof status !== 'string') refuse(`gh answered ${filename} with no status`);
+    if (['renamed', 'copied'].includes(status) && typeof previous !== 'string') refuse(`gh answered ${filename} as ${status} with no previous_filename`);
+    const commit = commitIn(entry.contents_url);
+    if (status !== 'removed' && commit !== head) refuse(`gh answered ${filename} at ${commit ?? 'no commit'}, not at the head ${head}`);
+    statuses.set(filename, [...(statuses.get(filename) ?? []), status]);
+  }
+  for (const [filename, listed] of statuses) {
+    if (listed.length > 1 && listed.toSorted().join() !== 'added,removed') refuse(`gh listed ${filename} more than once, as ${listed.join(' and ')}`);
+  }
+  if (before !== after) refuse(`the pull request's count of changed files was ${before} before the first page and ${after} after the last, and the list named ${statuses.size} different files`);
+  if (statuses.size !== before) refuse(`the list named ${statuses.size} different files and the pull request's own count is ${before}`);
+  return [...new Set(entries.flatMap(({ filename, previous_filename: previous }) => (typeof previous === 'string' ? [filename, previous] : [filename])))];
 }
 
 /** An environment endpoint's JSON answer, or null only on Not Found (HTTP 404). Other failures name the read. */
@@ -709,11 +785,12 @@ const REPOSITORY_READS = {
   },
   /**
    * Pull request `number`'s diff, as the forge serves it under the diff's media type. A diff the
-   * forge declines to serve rejects with the forge's reason.
+   * forge declines to serve rejects with the forge's reason, and with the code `DIFF_TOO_LARGE`
+   * where the forge says it is too large.
    */
   readDiff: {
     reading: (number) => `pull request #${number}'s diff`,
-    read: (board, via, number, addressed) => restRead('readDiff', board, via, `pulls/${numbered('readDiff', board, number)}`, ['-H', DIFF_HEADER, '--allow-escape-sequences'], addressed),
+    read: (board, via, number, addressed) => restRead('readDiff', board, via, `pulls/${numbered('readDiff', board, number)}`, ['-H', DIFF_HEADER, '--allow-escape-sequences'], addressed, tooLarge),
   },
   /**
    * The merge base the forge computes pull request `number`'s diff from, as `{ base, head,
@@ -1254,6 +1331,11 @@ export function repositoryReads(board, { send, emitter, timeout } = {}) {
       if (held.name !== secret) fail('readEnvironmentSecret', board, `${addressed}gh answered no secret name`);
       return true;
     });
+  };
+  /** Pull request `number`'s changed paths at the commit `head`, as `changedPaths` answers them. */
+  reads.readChangedPaths = (number, head) => {
+    const addressed = reading(board, `pull request #${number}'s changed files`);
+    return labelled('readChangedPaths', board, addressed, () => changedPaths(board, via, number, head, addressed));
   };
   reads.readFileAt = (commit, path) => {
     const addressed = reading(board, `${path} at ${commit}`);

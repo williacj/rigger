@@ -2496,6 +2496,20 @@ export const FORGE_MANIFEST = {
    "after": "unchanged"
   },
   {
+   "id": "F1-51c",
+   "key": 51,
+   "args": [
+    "api",
+    "repos/example/widgets/pulls/301/files?per_page=100&page=1",
+    "-X",
+    "GET"
+   ],
+   "status": 0,
+   "stdout": "[]",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
    "id": "F3-51",
    "key": 51,
    "args": [
