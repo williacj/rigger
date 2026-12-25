@@ -172,6 +172,23 @@ function retainedAs(here, answer, path, row, message) {
 
 const branches = (repository) => gitIn(repository, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').trim().split('\n');
 
+/** Each place a checkout's `core.worktree` can say its working tree is, given the checkout, the scratch directory `at` and an `outside` directory. */
+const TREES = {
+  'its own root': (tree) => tree,
+  'the directory above it': (tree) => join(tree, '..'),
+  'another directory inside': (tree, at) => { mkdirSync(join(at, 'other-tree')); return join(at, 'other-tree'); },
+  'a directory outside': (tree, at, outside) => outside,
+  'a directory outside that uses its git directory': (tree, at, outside) => { writeFileSync(join(outside, '.git'), `gitdir: ${join(tree, '.git')}\n`); return outside; },
+  'one that does not exist': (tree) => join(tree, 'nowhere', 'at', 'all'),
+};
+
+/** Each way a checkout says so, given its setting: the repository's config, a file it includes, and a worktree's own config. */
+const SAYS = {
+  'its config': (tree, value) => gitIn(tree, 'config', 'core.worktree', value),
+  'a file its config includes': (tree, value) => { const file = join(tree, '.git', 'included'); gitIn(tree, 'config', '--file', file, 'core.worktree', value); gitIn(tree, 'config', 'include.path', file); },
+  'its worktree config': (tree, value) => { gitIn(tree, 'config', 'extensions.worktreeConfig', 'true'); gitIn(tree, 'config', '--worktree', 'core.worktree', value); },
+};
+
 /** Each way a worktree can be locked: as an interrupted `git worktree add` leaves it, with another reason, and with none. */
 const LOCKS = {
   'as an interrupted add leaves it': (repository, tree) => lockWorktreeAt(repository, tree, ADDING),
@@ -189,8 +206,21 @@ test('a removal takes each leftover the table removes: files, a verdict, links a
     'a repository at the directory itself': (at) => repositoryAt(at, { a: 'a\n' }),
     'a bare repository': (at, here) => bareCloneInto(here.repository, join(at, 'bare.git')),
     'a repository with a remote': (at, here) => cloneInto(here.repository, join(at, 'cloned')),
+    ...Object.fromEntries(Object.entries(SAYS).flatMap(([how, says]) => Object.entries(TREES).map(([where, tree]) => [`a repository whose tree is ${where}, by ${how}`,
+      (at, here, outside) => { const own = repositoryAt(join(at, 'own'), { a: 'a\n' }); says(own, tree(own, at, outside)); }]))),
+    'a bare repository whose tree is a directory outside': (at, here, outside) => gitIn(bareCloneInto(here.repository, join(at, 'bare.git')), 'config', 'core.worktree', outside),
+    'a repository holding the git directory of a submodule whose checkout was deleted': (at) => {
+      const modules = join(repositoryAt(join(at, 'own'), { a: 'a\n' }), '.git', 'modules');
+      const module = repositoryAt(join(at, 'module'), { a: 'a\n' });
+      gitIn(module, 'config', 'core.worktree', '../../../module');
+      mkdirSync(modules);
+      renameSync(join(module, '.git'), join(modules, 'module'));
+      rmSync(module, { recursive: true });
+    },
     'a worktree of a repository inside': (at) => worktreeAt(repositoryAt(join(at, 'own'), { a: 'a\n' }), join(at, 'own-tree'), 'inner'),
     'a worktree of the repository': (at, here) => worktreeAt(here.repository, join(at, 'deep', 'tree'), 'made-by-session'),
+    ...Object.fromEntries(Object.entries(TREES).map(([where, tree]) => [`a worktree of the repository whose tree is ${where}, by its worktree config`,
+      (at, here, outside) => { const own = worktreeAt(here.repository, join(at, 'tree'), 'made-by-session'); SAYS['its worktree config'](own, tree(own, at, outside)); }])),
     ...Object.fromEntries(Object.entries(LOCKS).map(([kind, lock]) => [`a worktree of the repository locked ${kind}`,
       (at, here) => { worktreeAt(here.repository, join(at, 'tree'), 'made-by-session'); lock(here.repository, join(at, 'tree')); }])),
     'a worktree of the repository whose .git is gone': (at, here) => { worktreeAt(here.repository, join(at, 'tree'), 'made-by-session'); rmSync(join(at, 'tree', '.git')); },
@@ -205,13 +235,14 @@ test('a removal takes each leftover the table removes: files, a verdict, links a
     const path = await here.make();
     symlinkSync(outside, join(path, 'link'));
     symlinkSync(join(outside, 'kept'), join(path, 'file-link'));
-    put(path, here);
+    put(path, here, outside);
     const held = branches(here.repository);
+    const before = contents(outside);
 
     assert.deepEqual(await here.remove(path), { left: [], unrecorded: [] }, what);
 
     assert.equal(lstatSync(path, { throwIfNoEntry: false }), undefined, what);
-    assert.equal(readFileSync(join(outside, 'kept'), 'utf8'), 'kept\n', what);
+    assert.deepEqual(contents(outside), before, what);
     assert.equal(worktreeList(here.repository), registered, what);
     assert.deepEqual(branches(here.repository), held, what);
     assert.deepEqual(here.removals(), [{ event: 'workspace.removed', card: 12, dispatch: ID, role: 'reviewer', path }], what);
@@ -264,6 +295,19 @@ test('a checkout whose git directory lies outside the scratch directory, and is 
       mkdirSync(join(at, 'copy'));
       writeFileSync(join(at, 'copy', '.git'), readFileSync(join(here.directory, 'elsewhere', '.git')));
     },
+    // Git lists the path in each of these. What is there now is no worktree of the repository, so the listing alone does not make it one.
+    'a .git of another repository where the repository has a worktree': (at, here) => { const tree = worktreeAt(here.repository, join(at, 'tree'), 'made-by-session'); writeFileSync(join(tree, '.git'), `gitdir: ${join(repositoryAt(join(here.directory, 'other'), { a: 'a\n' }), '.git')}\n`); },
+    'a .git of a worktree of another repository where the repository has one': (at, here) => {
+      const theirs = worktreeAt(repositoryAt(join(here.directory, 'other'), { a: 'a\n' }), join(here.directory, 'their-tree'), 'theirs');
+      writeFileSync(join(worktreeAt(here.repository, join(at, 'tree'), 'made-by-session'), '.git'), readFileSync(join(theirs, '.git')));
+    },
+    'a .git naming the repository itself where it has a worktree': (at, here) => writeFileSync(join(worktreeAt(here.repository, join(at, 'tree'), 'made-by-session'), '.git'), `gitdir: ${join(here.repository, '.git')}\n`),
+    'another repository that says the checkout is its tree': (at, here) => {
+      const theirs = repositoryAt(join(here.directory, 'other'), { a: 'a\n' });
+      mkdirSync(join(at, 'tree'));
+      gitIn(theirs, 'config', 'core.worktree', join(at, 'tree'));
+      writeFileSync(join(at, 'tree', '.git'), `gitdir: ${join(theirs, '.git')}\n`);
+    },
   };
   for (const [what, put] of Object.entries(kinds)) {
     const here = world(t);
@@ -290,8 +334,7 @@ const pointing = (tree, { text, link }) => {
 
 /**
  * Each way a checkout at `tree`, under the scratch directory `at`, names its git directory, and
- * whether git finds all of it inside `at`, or nothing where git does not answer that it is the top of
- * a repository. `mine` is a repository in `at` and `theirs` one outside.
+ * whether git finds all of it inside `at`, or nothing where git finds no repository there. `mine` is a repository in `at` and `theirs` one outside.
  */
 const POINTERS = {
   'a relative gitdir leading inside': [true, ({ tree }) => pointing(tree, { text: 'gitdir: ../mine/.git\n' })],
@@ -327,14 +370,15 @@ const POINTERS = {
       symlinkSync(join('mine', 'deep'), join(at, 'tree'));
       if (set.length > 0) gitIn(mine, 'config', ...set);
     }]])),
-  'a repository inside whose tree is the directory above': [undefined, ({ tree }) => { repositoryAt(tree, { a: 'a\n' }); gitIn(tree, 'config', 'core.worktree', '../..'); }],
+  'a repository inside whose tree is the directory above': [true, ({ tree }) => { repositoryAt(tree, { a: 'a\n' }); gitIn(tree, 'config', 'core.worktree', '../..'); }],
   'an empty .git, of which git finds no repository': [undefined, ({ tree }) => mkdirSync(join(tree, '.git'), { recursive: true })],
   'an empty .git in a repository inside, for which git answers of that repository': [undefined, ({ mine, at }) => { mkdirSync(join(mine, 'deep', '.git'), { recursive: true }); symlinkSync(join('mine', 'deep'), join(at, 'tree')); }],
   'a .git file git cannot read': [undefined, ({ tree }) => pointing(tree, { text: 'no gitdir\n' })],
 };
 
-// The expected answer is git's own, asked in the checkout under a ceiling that stops it looking above,
-// which L1 does not use, so the two are asked in different ways.
+// The expected answer is written beside each case, and git gives it too, asked in the checkout under a
+// ceiling that stops it looking above and a tree that is the checkout, both by its environment, which L0
+// clears. So the two are asked in different ways.
 // proves R-WORK-78
 test('L1 deletes a checkout in the scratch directory only where git, asked in it, answers with a git directory and a common directory inside, however its .git names them', async (t) => {
   for (const [what, [inside, put, environment = () => ({})]] of Object.entries(POINTERS)) {
@@ -343,11 +387,10 @@ test('L1 deletes a checkout in the scratch directory only where git, asked in it
     const arranged = { here, at, tree: join(at, 'tree'), mine: repositoryAt(join(at, 'mine'), { a: 'a\n' }), theirs: repositoryAt(join(here.directory, 'theirs'), { a: 'a\n' }) };
     put(arranged);
     let answered;
-    process.env.GIT_CEILING_DIRECTORIES = dirname(realpathSync.native(arranged.tree));
+    Object.assign(process.env, { GIT_CEILING_DIRECTORIES: dirname(realpathSync.native(arranged.tree)), GIT_WORK_TREE: arranged.tree });
     try {
-      const [own, common, prefix] = gitIn(arranged.tree, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-prefix').split('\n');
-      if (prefix === '') answered = [own, common].map((directory) => realpathSync.native(directory));
-    } catch { /* Git finds no repository there. */ } finally { delete process.env.GIT_CEILING_DIRECTORIES; }
+      answered = gitIn(arranged.tree, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir').trim().split('\n').map((directory) => realpathSync.native(directory));
+    } catch { /* Git finds no repository there. */ } finally { delete process.env.GIT_CEILING_DIRECTORIES; delete process.env.GIT_WORK_TREE; }
     assert.equal(answered?.every((directory) => directory.startsWith(`${at}/`)), inside, `${what}: git answers ${answered}`);
     const [before, theirs] = [contents(at), contents(arranged.theirs)];
     const set = environment(arranged);

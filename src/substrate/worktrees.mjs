@@ -311,17 +311,24 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       return [...directories, realpathSync.native(logs)];
     },
 
+    /** The common git directory of the repository this adapter is over, by real path, as git answers. */
+    async commonDirectory() {
+      return realpathSync.native((await answer(['rev-parse', '--path-format=absolute', '--git-common-dir'])).replace(/\n$/, ''));
+    },
+
     /**
-     * What git answers of the checkout at `path`, told its git directory is the `.git` there, or
-     * `path` itself where it holds none, so git never looks above: that git directory as `own`, the
-     * common directory as `common`, and `path`'s place below the top of its working tree as
-     * `prefix`. Rejects where git finds no repository there, or a path holds a newline.
+     * The git directory, `own`, and the common directory, `common`, of the checkout or git directory
+     * at `path`, by real path, as git answers. It is told that the git directory is the `.git` there,
+     * or `path` itself where it holds none, so it never looks above, and that the working tree is
+     * `path`, so no `core.worktree` plays a part (measured with git 2.54.0). Rejects where git finds
+     * no repository there, or a path holds a newline.
      */
     async gitPlaces(path) {
-      const lines = (await answer(['-C', path, `--git-dir=${lstatSync(join(path, '.git'), { throwIfNoEntry: false }) ? '.git' : '.'}`, 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-prefix'])).split('\n');
-      if (lines.length !== 4) throw new Error(`git's answer in ${path} is not three lines: ${JSON.stringify(lines)}`);
-      const [own, common, prefix] = lines;
-      return { own, common, prefix };
+      const named = lstatSync(join(path, '.git'), { throwIfNoEntry: false }) ? '.git' : '.';
+      const lines = (await answer(['-C', path, `--git-dir=${named}`, '--work-tree=.', 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'])).split('\n');
+      if (lines.length !== 3) throw new Error(`git's answer in ${path} is not two lines: ${JSON.stringify(lines)}`);
+      const [own, common] = lines.slice(0, 2).map((each) => realpathSync.native(each));
+      return { own, common };
     },
 
     /** Reads the checked-out `branch`'s commit at the tip of its own linked workspace `path`. */

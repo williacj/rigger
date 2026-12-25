@@ -393,9 +393,11 @@ export const scratchRemovalHandle = (held) => (ended) => removeScratch({ ...held
  *
  * L1 takes none unless the newest event of a make at that real path names the dispatch, with the
  * device and inode there now. An event it cannot read shows nothing. Of a directory so shown, it
- * takes a worktree of the repository, as git both lists it and answers in it, and a checkout whose
- * git directory and common directory both lie inside, as git answers, asked there. It never works
- * out for itself where a `.git` leads (`D16` rule 1). `seen` is given what `checkoutsIn` saw first.
+ * takes a checkout whose git directory and common directory both lie inside, and a worktree of the
+ * repository: one git lists at that path, whose common directory is the repository's, and whose own
+ * git directory is another. Git answers each, asked about the `.git` there, and L1 never works out
+ * for itself where one leads (`D16` rule 1). Where a checkout says its working tree is plays no
+ * part. `seen` is given what `checkoutsIn` saw first.
  */
 async function checkoutsTaken({ path, real, base, dispatch, registered, adapter, record, seen }) {
   const checkouts = checkoutsIn(path, seen);
@@ -410,12 +412,13 @@ async function checkoutsTaken({ path, real, base, dispatch, registered, adapter,
     return;
   }
   for (const tree of checkouts) {
+    const { own, common } = await adapter.gitPlaces(tree);
+    const outside = [own, common].find((directory) => !underOrAt(directory, real));
+    if (outside === undefined) continue;
     const at = realpathSync.native(tree);
-    if (registered.some((each) => nearestReal(each.at, () => {}) === at) && await adapter.isWorktree(tree)) continue;
-    const { own, common, prefix } = await adapter.gitPlaces(tree);
-    if (prefix !== '') throw new Error(`${tree} holds a .git, and git answers there for the repository at ${own}`);
-    const outside = [own, common].find((directory) => !underOrAt(realpathSync.native(directory), real));
-    if (outside !== undefined) throw retains('elsewhere', `${tree} is a git checkout whose git directory is ${outside}, and no worktree of the repository Rigger works`);
+    const listed = registered.some((each) => nearestReal(each.at, () => {}) === at);
+    if (listed && own !== common && common === await adapter.commonDirectory()) continue;
+    throw retains('elsewhere', `${tree} is a git checkout whose git directory is ${outside}, and no worktree of the repository Rigger works`);
   }
 }
 

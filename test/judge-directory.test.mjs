@@ -719,7 +719,6 @@ test('given a worktree an earlier dispatch of the card, or of another card, left
   }
 });
 
-// proves R-WORK-13
 test('given a worktree outside every scratch directory that L1 cannot read, and a maker\'s workspace somebody deleted, the maker\'s next attempt makes it again', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
   const here = world(t);
