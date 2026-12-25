@@ -5,7 +5,8 @@ and the host run.
 
 Built against acceptance digest `9419c464157cbd3452d9bad6a17c0cfe80b883c33a88a435e614f600e49fb122`, 18 items. Each receipt, comparison
 and host run below was made at `a4f3c8d4`, whose merge base is `bcb60693`. `651f5d72` then merged `main` at `3008433e`, which touches none
-of this card's four source files or two test files. The commit after it changes this entry alone.
+of this card's four source files or two test files. The commits after it change this entry
+and one comment line in `test/set-aside-memory.test.mjs`.
 
 ## The three mutations the card asks for
 

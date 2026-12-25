@@ -1653,7 +1653,7 @@ test('S1 with a change in flight: a read begun before the setting aside keeps th
   }
 });
 
-// R-SCHED-43 row S1 with a skip another pull ended: a read begun before the setting aside does not claim
+// Row S1 with a skip another pull ended: a read begun before the setting aside does not claim
 // the card, though a pull whose read began after it found the card in Ready, ended the skip and had no
 // slot left for it.
 // proves R-SCHED-63
