@@ -32,7 +32,8 @@ function fixture() {
   gitIn(root, 'update-ref', 'refs/remotes/origin/main', base);
   // An identical-byte rewrite must move this fixed mtime, without a sleep or clock-resolution bet.
   // An hour back is far enough for that, and well inside the three days after which macOS's
-  // dirhelper sweeps TMPDIR, which could take a file pinned older mid-test (card #1845).
+  // dirhelper sweeps /var/folders/, the default TMPDIR, and could take a file pinned older mid-test
+  // (card #1845).
   const pinned = Math.floor(Date.now() / 1000) - 3600;
   utimesSync(join(root, 'allowed/existing.mjs'), pinned, pinned);
   assert.equal(statSync(join(root, 'allowed/existing.mjs'), { bigint: true }).mtimeNs, BigInt(pinned) * 1_000_000_000n);

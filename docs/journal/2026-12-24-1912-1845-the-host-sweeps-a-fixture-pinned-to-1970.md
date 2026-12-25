@@ -1,4 +1,4 @@
-<!-- ABOUTME: Journal for card #1845: a preflight test's fixture file vanished from its after-snapshot once; the 24-run trace, the cause argued from it, and the fixture's timestamp fix with its receipts. -->
+<!-- ABOUTME: Journal for card #1845: a preflight test's fixture file vanished from its after-snapshot once; the 23-run trace, the cause argued from it, and the fixture's timestamp fix with its receipts. -->
 
 # #1845: the host's temporary-file sweep can take a fixture file pinned to 1970
 
@@ -100,7 +100,7 @@ shows the sweep running that night.
 5. Away from 03:35, 23 runs at loads up to 23.02 never lost a file. A walk race or a
    load-dependent fault would be expected to show at loads like 19.
 
-The evidence leaves two points unmeasured:
+The evidence leaves three points unmeasured:
 
 - dirhelper's age criterion, whether atime, mtime or both. The fixture sets both to 0, so either
   reading selects the file. ctime cannot be pinned, and if the criterion were ctime alone the file
@@ -108,10 +108,15 @@ The evidence leaves two points unmeasured:
   mtime and ctime to be old, so it would not take this file.
 - whether dirhelper ran at 03:35 on 2026-12-21. `log show` holds no dirhelper lines for that
   window.
+- which TMPDIR the hook's suite used on 2026-12-21. The default on this host is under
+  `/var/folders/`, but a session can set its own. If that run used a directory under
+  `/private/tmp`, dirhelper could not have swept it, and the argued cause falls.
 
-The measurement that would settle both: record unlink events with `eslogger unlink` (needs root)
+The measurement that would settle the first two is to record unlink events with `eslogger unlink` (needs root)
 over a suite that holds a file pinned to 1970 under the default TMPDIR at 03:35 local. It should
-name `dirhelper` as the process that unlinks the file.
+name `dirhelper` as the process that unlinks the file. The third has no surviving record: the
+hook's environment was not logged. A hook suite that records its TMPDIR would settle it for the
+next occurrence.
 
 ## The fault class and its search
 
