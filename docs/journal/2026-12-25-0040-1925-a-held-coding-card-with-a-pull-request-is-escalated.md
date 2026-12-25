@@ -124,3 +124,48 @@ passed: 52, 158, 26 and 124 tests.
 - `npm run preflight -- 1925` at `bf8ec9ff`: `lands-in` passed. `clean` failed on the untracked
   `.claude-tmp/`, which was in the worktree when the session started. `retired ids` failed on an
   `R-WORK-19` and two `D4` labels in lines this card added, fixed in `6572eecb`.
+
+## Declarations (reviewer's ruling at `825c4df6`)
+
+The reviewer found four new product tests with no `// proves` line. Fault class: a test this change
+adds, or retitles, that proves a product requirement and declares none. Searches:
+
+- `grep -n -B1 "^test(" test/coding-line-held.test.mjs`: 18 tests. At the ruled head those at lines
+  142, 160, 204, 212, 242, 255, 264, 283, 306, 336 and 353 had no declaration.
+- `git diff origin/main...HEAD -- <the five other test files> | grep -cE "^\+test\("`: 5 retitled
+  tests. Four were declared. `facts-pull`, "at an older digest only it is escalated", was not.
+
+| Test | Declares | `killed` receipt, by its mutation |
+|---|---|---|
+| row C4a | `R-ESCALATE-34`, `R-ESCALATE-6` | m1, no pre-answer reclassification; m2, every ruling counted as before the answer |
+| rows C5 to C7 | `R-CONFLICT-1` (C6) | m5, no Coding conflict continuation |
+| hand-labelled, critical | `R-ESCALATE-6`, `R-ESCALATE-36` | m3, the exemption reaches every escalation |
+| hand-labelled, revision | `R-SCHED-48` | m13, no hand label recognized |
+| row D2 | `R-CONFLICT-1`, `R-ESCALATE-31` | m6, no Owner conflict continuation; m7, no answers given to the maker |
+| fourth Owner row | `R-ESCALATE-6` | m8, the owner's critical marker not escalated |
+| row D6 | `R-GATE-9` (the provider case) | m9, a named provider accepted |
+| row D7 | `R-SCHED-56` (the running check) | m10, checks dropped from the gate |
+| `facts-pull`, older digest | `R-ESCALATE-12` | m14, the Coding line refusal not escalated |
+
+Three tests stay undeclared, because I found no requirement row that states what they assert:
+
+- rows D1 and D3: a merge where the kind names no owner judge. `R-LOOP-11` speaks of an owner who
+  is named.
+- row C3, the comment: the advice in the comment. A declaration of `R-ESCALATE-11` was tried and
+  removed: m11, which keeps an answered card escalated, `survived`.
+- the owner's needs-revision ruling: no row says that such a ruling continues the maker.
+
+Two other mutations for the hand-labelled revision test `survived` and earn no credit: m4 and m12,
+each changing only L2's refusal condition at the pull.
+
+m1 to m13 ran at `d9ff6926`, and m14 at `169ed89b`, base `b87311d9`, each with `--count 1` under
+`scripts/mutation-receipt.mjs`. The behaviour-keeping replacement above was rerun: `survived` over
+`coding-line-held` at `d9ff6926` and over `facts-pull`'s two patterns at `169ed89b`.
+
+`proof:diff` rerun: `coding-line-held` at `d9ff6926` gives 19 `proves`, 5 parents `no verdict at the
+base` and 28 passing at the base, the same rows as above. `facts-pull` at `169ed89b` gives `proves`
+for the older-digest test.
+
+The host run above was repeated at `d9ff6926`: the same thirteen files, 232 pass, 0 fail. Later
+commits add one comment line to a deterministic test, the matrix and this journal. The whole host
+tier stays unproved here.
