@@ -3,7 +3,7 @@ ABOUTME: Card 1990: Rigger writes `~` for the home directory in its escalations 
 # `~` for the home directory
 
 Built on `main` at `410989a1`, against acceptance digest
-`c2d87271c312a50787bfba715227c794a4d15edfcea143cdb2d6bb2808eb4fcf`, 11 items. Every run below is at `3bbda98c`, except where it says
+`a5147120c6ad7b7f0d7ab085cf27d46759080930703f23428112aa68383b9155`, 11 items. Every run below is at `ee5221b5`, except where it says
 otherwise. This entry's commit changes no code and no test.
 
 ## The change
@@ -18,21 +18,40 @@ confirmed both ids.
 
 ## Round 1
 
-Both judges found that the check could pass a path the posts replaced, and that the two retargeted tests failed under a `HOME` ending
-in `/`. The reviewer also found that a failed home lookup lost the posts. Each fix began from a test that failed at `be7e8ce8`:
+This round was ruled against the card's first acceptance, digest
+`c2d87271c312a50787bfba715227c794a4d15edfcea143cdb2d6bb2808eb4fcf`. Both judges found that the check could pass a path the posts
+replaced, and that the two retargeted tests failed under a `HOME` ending in `/`. The reviewer also found that a failed home lookup lost
+the posts. Each fix began from a test that failed at `be7e8ce8`:
 
 | Finding | What failed first | The fix |
 |---|---|---|
-| the check matched line by line, so it passed a home whose name holds a line break | V on that case, R on its line numbers, and P with such a directory, which printed `readable` | the check matches the whole text by the posts' own pattern, and names every line a match covers |
+| the check matched line by line, so it passed a home whose name holds a line break | V on that case, R on its line numbers, and P with such a directory, which printed `readable`; round 2 took these cases out | the check matches the whole text by the posts' own pattern, and names every line a match covers |
 | `homedir` throwing stopped the escalation, the status issue, the hold comment and the check | L, whose escalation comment was refused with the lookup's error | a failed lookup names no directory, as row N6 has it for a home that names no path |
 | `fromHome` in `test/home-path-cases.mjs` built its prefix from an untrimmed home | N1 of `test/maker-no-pull-request.test.mjs` and the first status issue test of `test/hold-notice-loop.test.mjs`, with `HOME` ending in `/` | the helper drops a trailing `/`, and names nothing for a home of `/` |
 
 `grep -rn "fromHome\|homedir" test --include='*.mjs'` finds two callers of the helper: `shownWorkspace` in the first of those files, which
 every `Workspace:` expectation there uses, and the `Admission record:` line in the second. No other caller shares it.
 
-A second look for a way the check and the posts could differ found none. Both read the home directory through one function and match
-by one pattern over the whole text. A verdict in CRLF whose home directory's name holds an LF spells the path otherwise, so neither
-matches it (row N7).
+The check and the posts read the home directory through one function and match by one pattern over the whole text.
+
+## Round 2
+
+Both judges found that where two paths overlap, only the first is replaced and the refusal leaves out a line. The architect also found
+that where the home directory's path holds a `~`, a replacement can form that path again. The PM narrowed the card instead: paths are
+read from left to right without overlap, and a home directory whose path holds a line break or a `~` is outside both rows.
+
+The source did not change, since `replace` and `matchAll` already read from left to right without overlap. Three things in the tests did:
+
+- The case table gained the overlapping paths the card names, `/x /x /x` with `/x /x` as the home directory.
+- The tests that used a home directory whose name holds a line break are gone. `linesNamingHome` still names every line a match covers,
+  and no test claims it.
+- L made its failure with a double that named no source. It now meets a real failure, a `HOME` of 5,001 characters, more than Node
+  takes. The error is Node's own, printed by this command on Node 26.15.1 on macOS:
+
+```text
+$ HOME="/$(printf 'a%.0s' $(seq 1 5000))" node -e 'try { os.homedir() } catch (e) { console.log(e.code, "|", e.message) }'
+ERR_SYSTEM_ERROR | A system error occurred: uv_os_homedir returned ENOBUFS (no buffer space available)
+```
 
 ## The tests
 
@@ -43,13 +62,14 @@ matches it (row N7).
 | I | the same file, the status issue and the comment on one | a path left in either, or a hold's id that no longer reads back |
 | V | the same file, the check over the same case table, with LF and CRLF | a verdict refused or passed against the table |
 | R | the same file, the refusal's lines | a refusal that misses a line, numbers it wrongly, or hides another fault |
-| L | the same file, `homedir` made to throw | a failed lookup that loses a post or the check's answer |
-| P | `test/package.test.mjs`, the installed check as a process, with a plain directory and one whose name holds a line break | a check that does not read the home its environment names, or matches line by line |
+| L | the same file, with a `HOME` that makes `homedir` throw | a failed lookup that loses a post or the check's answer |
+| P | `test/package.test.mjs`, the installed check as a process | a check that does not read the home its environment names |
 
 `npm run proof:diff` reports `proves` for E, W, I, V, R and P: each fails by assertion at the base and passes at the head. L passes at the
 base, which looks up no home directory. It guards against what this change could lose, and M21 shows that it catches it.
 
 `npm run mutation:receipt`, one mutation at a time. Each receipt ran the target's whole count of tests, 6 of 6, or 1 of 1 for P.
+M17 to M19 changed how a path that spans lines is read, and went with those cases.
 
 | Id | What the mutation does | File | Anchor | Replacement | Result, and what went red |
 |---|---|---|---|---|---|
@@ -61,7 +81,7 @@ base, which looks up no home directory. It guards against what this change could
 | M6 | only the first path is replaced | `substrate/home-path.mjs` | `` 'gu' `` | `` 'u' `` | killed: E: N1, at the start of a line; W; I. V and R end in a `TypeError`, since `matchAll` takes only a global pattern |
 | M7 | a trailing / is kept | `substrate/home-path.mjs` | `` .replace(/\/+$/, '') `` | nothing | killed: E, V: N1, a home reported with a trailing `/` |
 | M8 | a home that is no absolute path counts | `substrate/home-path.mjs` | `` home.startsWith('/') ? `` | `` home !== '' ? `` | killed: E, V: N6, a home that is no absolute path |
-| M9 | HOME alone is read, not the account's own | `substrate/home-path.mjs` | `` return homedir(); `` | `` return process.env.HOME ?? ''; `` | killed: W and L, with `HOME` unset |
+| M9 | HOME alone is read, not the account's own | `substrate/home-path.mjs` | `` return homedir(); `` | `` return process.env.HOME ?? ''; `` | killed: W, with `HOME` unset |
 | M10 | the escalation comment as composed | `workflow/transitions.mjs` | `` return withoutHome(`Rigger escalates `` | `` return String(`Rigger escalates `` | killed: E, W |
 | M11 | the status issue as composed | `workflow/status-issue.mjs` | `` return withoutHome(`${TITLE} `` | `` return String(`${TITLE} `` | killed: I, on the opened issue |
 | M12 | the hold comment as composed | `workflow/status-issue.mjs` | `` => withoutHome(`Rigger closed `` | `` => String(`Rigger closed `` | killed: I, on the comment |
@@ -69,9 +89,6 @@ base, which looks up no home directory. It guards against what this change could
 | M14 | the check counts lines from 0 | `substrate/home-path.mjs` | `` return path.split('\n').map((part, below) => first + below); `` | `` return path.split('\n').map((part, below) => first + below - 1); `` | killed: R, on line 16 |
 | M15 | the check passes over the home directory where the gate reads the verdict | `workflow/verdict-check.mjs` | `` of linesNamingHome(body) `` | `` of read.marker === undefined ? linesNamingHome(body) : [] `` | killed: V, R |
 | M16 | the check as a process | `workflow/verdict-check.mjs` | `` of linesNamingHome(body) `` | `` of [] `` | killed: P |
-| M17 | the check matches line by line | `substrate/home-path.mjs` | `` [...text.matchAll(naming())].flatMap(({ 0: path, index }) => { `` | `` text.split('\n').flatMap((line, n) => [...line.matchAll(naming())].map((m) => ({ 0: m[0], index: text.split('\n').slice(0, n).join('\n').length + (n === 0 ? 0 : 1) + m.index }))).flatMap(({ 0: path, index }) => { `` | killed: V: N1, a home holding a line break; R |
-| M18 | the same, as a process | `substrate/home-path.mjs` | `` [...text.matchAll(naming())].flatMap(({ 0: path, index }) => { `` | `` text.split('\n').flatMap((line, n) => [...line.matchAll(naming())].map((m) => ({ 0: m[0], index: text.split('\n').slice(0, n).join('\n').length + (n === 0 ? 0 : 1) + m.index }))).flatMap(({ 0: path, index }) => { `` | killed: P, on the directory whose name holds a line break |
-| M19 | only the first line a path covers is named | `substrate/home-path.mjs` | `` return path.split('\n').map((part, below) => first + below); `` | `` return [first]; `` | killed: R |
 | M20 | a line is named once for each path on it | `substrate/home-path.mjs` | `` return [...new Set(lines)]; `` | `` return lines; `` | killed: R |
 | M21 | a failed home lookup is thrown | `substrate/home-path.mjs` | ``     return ''; `` | ``     return homedir(); `` | killed: L: the escalation comment is refused with the lookup's error |
 | S1 | the escalation comment opens in other words | `workflow/transitions.mjs` | `` withoutHome(`Rigger escalates card `` | `` withoutHome(`Rigger hands card `` | survived |
@@ -87,7 +104,8 @@ escalation comment (S1), I and L read the status issue (S2), R and V read the re
 | Run | Exit | Tests | Pass | Fail |
 |---|---|---|---|---|
 | `npm test`, whole, at `d2fd0f60`, before round 1 | 0 | 8472 | 8470 | 0, with 2 todo |
-| the commit hook's run of the deterministic files `3bbda98c` touches | 0 | 4829 | 4827 | 0, with 2 todo |
+| `npm test`, whole, by the push hook at `73ece50d`, before round 2 | 0 | 8473 | 8471 | 0, with 2 todo |
+| the commit hook's run of the deterministic files `ee5221b5` touches | 0 | 189 | 189 | 0 |
 | `npm run test:host --` with `package`, `hold-close-verbs`, `escalation-directory-host`, `escalation-loop-host`, `escalation-once-host` and `once-host` | 0 | 132 | 132 | 0 |
 | `npm test -- test/maker-no-pull-request.test.mjs test/hold-notice-loop.test.mjs`, `TMPDIR` under the home directory | 0 | 183 | 183 | 0 |
 | the same two files, `TMPDIR` under it and `HOME` ending in `/` | 0 | 183 | 183 | 0 |
@@ -108,9 +126,10 @@ run. The test now hands L2 the fake's reads.
 ## Limits
 
 - Row N7's spellings pass: a symbolic link's other path, the account's name alone, and another account's home.
+- Two kinds of home directory are outside both rows: one whose path holds a line break, and one whose path holds a `~`. There a post may
+  still show part or all of the path, and a refusal may leave out a line.
 - A judge that skips the check, or posts after a refusal, still publishes the path. Rigger's return and routing comments quote what a
   judge or maker posted, unchanged.
 - A combining mark is neither a letter nor a digit, so a path followed by one names the home directory, as the table's words have it.
-- Where the system gives no home directory, Rigger does not know what to replace, so a path in a post or a verdict stays as it is. No
-  real host here lacks the account's entry, so L replaces `homedir` rather than arranging one.
+- Where the system gives no home directory, Rigger does not know what to replace, so a path in a post or a verdict stays as it is.
 - The rule holds on a host once Rigger is reinstalled there from a build that has it.
