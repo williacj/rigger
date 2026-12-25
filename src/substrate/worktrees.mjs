@@ -66,7 +66,7 @@ export const ADDING = 'initializing';
  * arguments by spaces, so where an option's value ends is not known, and another git command given
  * an option can match too. Such a match only leaves a lock in place.
  */
-const WORKTREE_ADD = /^(?:.*\/)?git(?: -.*)? worktree add(?: |$)/;
+const WORKTREE_ADD = /^(?:.*\/)?git(?: -.*)? worktree add(?: |$)/s;
 
 /** A name `ps` prints as itself: one that holds no control, format or unassigned character (`commandLines`). */
 const PRINTED = /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]+$/u;

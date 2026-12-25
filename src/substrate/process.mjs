@@ -2525,13 +2525,13 @@ export function processTable({ host = realHost, readTimeout = READ_TIMEOUT } = {
  *
  * `ps` prints a character it holds unprintable in its place, measured with `/bin/ps` on
  * macOS 27.2.1 (26B131) on 2026-12-24: a newline as `\012`, a tab as `\011` and U+200B as `\040^K`,
- * while `é` in either normal form, `日本` and an emoji printed as themselves. A read holding a row
+ * while `é` in either normal form, `日本`, an emoji, U+2028 and U+2029 printed as themselves. A read holding a row
  * this cannot read, or missing this process's own, is no answer about the rest, so it fails.
  */
 export async function commandLines(host = realHost) {
   const printed = await run(host.ps, ['-A', '-ww', '-o', 'pid=,ruid=,command='], READ_TIMEOUT, READ_TIMEOUT, host);
   const rows = printed.split('\n').filter(Boolean).map((line) => {
-    const row = /^\s*(\d+)\s+(\d+) (.*)$/.exec(line);
+    const row = /^\s*(\d+)\s+(\d+) (.*)$/s.exec(line);
     if (!row) throw new Error('the process table held a row L0 cannot read');
     return { pid: Number(row[1]), uid: Number(row[2]), line: row[3] };
   });

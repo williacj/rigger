@@ -852,6 +852,7 @@ test('a worktree lock git worktree add wrote is left where a listed process coul
     `git worktree add --quiet -B rigger-44 ${path}`,
     `/Applications/Developer Tools/usr/bin/git -C ${repository} worktree add ../rigger-44`,
     'git -c core.bare=false worktree add /elsewhere/RIGGER-44',
+    'git -c user.name=a\u2028b worktree add ../rigger-44',
   ]) {
     await assert.rejects(unlock('/bin/zsh', line), /is a live one/, line);
     assert.equal(locked(), true, line);
@@ -863,6 +864,6 @@ test('a worktree lock git worktree add wrote is left where a listed process coul
     await assert.rejects(unlockAt(alias, line), /is a live one/, line);
     assert.equal(locked(), true, line);
   }
-  await unlock('git worktree add ../rigger-5', `git worktree remove ${path}`, `/bin/sh -c git worktree add ${path}`, `git commit -m worktree add ${path}`);
+  await unlock('/bin/sleep 5\u2028\u20296', 'git worktree add ../rigger-5', `git worktree remove ${path}`, `/bin/sh -c git worktree add ${path}`, `git commit -m worktree add ${path}`);
   assert.equal(locked(), false);
 });

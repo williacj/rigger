@@ -827,7 +827,7 @@ function readingProcessTable(read) {
  * The real host, whose read of every process's command line answers `lines`, beside this process's
  * own row, each as a row of this user's. A row's form is what `/bin/ps -A -ww -o
  * pid=,ruid=,command=` printed on macOS 27.2.1 on 2026-12-24: the pid and the real uid, each
- * right-aligned in blanks, then the command line.
+ * right-aligned in blanks, then the command line, in which U+2028 and U+2029 print as themselves.
  */
 export const listingCommandLines = (lines) => readingProcessTable((run, tool, args, options, done) => {
   const row = (pid, line) => `${String(pid).padStart(5)} ${String(process.getuid()).padStart(5)} ${line}\n`;
@@ -850,7 +850,7 @@ export function hidingOtherAdds(directory) {
   const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
   const real = { ...realHost };
   // The add itself, and never a process whose arguments only speak of one, such as this one given a test's name.
-  const kept = (row) => !/^ *\d+ +\d+ (?:.*\/)?git(?: -.*)? worktree add /.test(row) || shown.some((name) => row.includes(name));
+  const kept = (row) => !/^ *\d+ +\d+ (?:.*\/)?git(?: -.*)? worktree add /s.test(row) || shown.some((name) => row.includes(name));
   mock.getter(realHost, 'execFile', () => (tool, args, options, done) => real.execFile(tool, args, options, !commandLinesAsked(args) ? done
     : (error, stdout, stderr) => done(error, stdout.split('\n').filter(kept).join('\n'), stderr)));
 }
