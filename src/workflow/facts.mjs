@@ -1,5 +1,6 @@
 // ABOUTME: L2's facts call: what the forge holds of each card's line of work, a Ready card's
-// blockers for a pull, and the owner's answers to its escalations, read before L3 claims, and the
+// blockers for a pull, and the owner's answers to its escalations, read before L3 claims, the ordinal
+// of the latest answer to each card a run skips, and the
 // one read of a card's pull requests, and of the one open among them, L2's settle makes.
 
 import { worktreeTopic } from '../config/validate.mjs';
@@ -97,8 +98,9 @@ function blockerReads() {
  * its number, where it is given. `decide` is
  * L2's next action for a card, as the verb built it. `answers`, where the verb hands it, is how
  * L2 reads the owner's answers to each card's escalations, through those same reads:
- * `record`, which reads the event record, and `sink`, L5's, through which it records
- * an answer it first reads, as `answerOf` says. A facts call handed none reads no answer.
+ * `record`, which reads the event record, `sink`, L5's, through which it records
+ * an answer it first reads, as `answerOf` says, and `refuse`, which takes the refusal of each skipped
+ * card whose answer it could not read. A facts call handed none reads no answer.
  * `readsBlockers` is whether it is a pull's facts call, which alone reads each Ready card's
  * blockers, so only the pull applies the blocker gate (the architect's P4 on #1815).
  *
@@ -122,15 +124,38 @@ function blockerReads() {
  * where it answered anything, and as `hand` each hand label the card carries where the config
  * declares any (`R-SCHED-50`), and any other card as it was. Its `answering(card)` answers a card
  * with that `answered` and `hand` alone, which L3 hands L2's next action within an attempt and after
- * a maker, and for a later attempt with the labels a later read of the board found (`R-SCHED-48`). L3 reads nothing of this answer but calls it (the architect's
+ * a maker, and for a later attempt with the labels a later read of the board found (`R-SCHED-48`). Its `ordinals`
+ * holds, by card number, the ordinal of the latest answer to each card whose timeline this call read,
+ * 0 where it has none. L3 reads nothing else of this answer but calls it (the architect's
  * ruling 1, Q4, and ruling 2, P2).
+ *
+ * Its `answersTo(cards, known)` answers those ordinals for `cards`, which a no-clock run skips, by
+ * number, `known(card)` being whether the run knows one for it ("An answered escalation"). It makes
+ * one timeline read for each card in the `ready`, `coding`, `review` or `owner` column, but for one
+ * that shows the escalation label where the run knows an ordinal. A card whose read failed is in
+ * no ordinal, and is refused naming the card and the read (`R-ESCALATE-33`).
  */
 export function factsCall({ config, reads: every, cardReads, decide, answers, readsBlockers = false }) {
   const { columns } = config.board;
   const topic = worktreeTopic(config);
   const stages = new Map(['ready', 'coding', 'review', 'owner'].map((stage) => [columns[stage], stage]));
   const blocking = blockerReads();
-  return async (cards, { judge, record = answers?.record } = {}) => {
+  const answersTo = async (cards, known) => {
+    const ordinals = new Map();
+    for (const card of answers === undefined ? [] : cards) {
+      if (!stages.has(card.column) || (escalationStatus(card) !== undefined && known(card))) continue;
+      let timeline;
+      try {
+        timeline = await timelineOf(cardReads?.(card.number) ?? every, card.number);
+      } catch (failure) {
+        answers.refuse?.({ action: 'refuse', card: card.number, reason: `${unreadAnswer(card)}, so this run skips it until a later pull reads it: ${failure.message}` });
+        continue;
+      }
+      ordinals.set(card.number, latestOrdinal(escalationsIn(timeline, card, { sink: UNRECORDED, ...answers })));
+    }
+    return ordinals;
+  };
+  return Object.assign(async (cards, { judge, record = answers?.record } = {}) => {
     const reads = cards.length === 1 && cardReads !== undefined ? cardReads(cards[0].number) : every;
     // A dispatched judge is settled against its original pull, whatever the board now holds.
     if (judge !== undefined) {
@@ -157,6 +182,7 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       return hand.length === 0 ? card : { ...card, hand };
     };
     const answered = new Map();
+    const ordinals = new Map();
     /** Reads the owner's answers to `card`'s escalations, where L2's next action for it, as its facts now stand, calls for them. */
     const readAnswer = async (card) => {
       // A Ready card carrying a hand label is refused or ignored before L2 selects anything for
@@ -164,7 +190,7 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       if (held.get(card.number).stage === 'ready' && handed(card).hand !== undefined) return;
       const reading = answerReading({ ...card, forge: held.get(card.number) }, config);
       if (reading === undefined) return;
-      const facts = await answerOf({ ...card, forge: held.get(card.number) }, { sink: UNRECORDED, ...answers, reads }, reading);
+      const facts = await answerOf({ ...card, forge: held.get(card.number) }, { sink: UNRECORDED, ...answers, reads }, reading, ordinals);
       if (facts !== undefined) answered.set(card.number, facts);
     };
     for (const card of answers === undefined ? [] : offered) await readAnswer(card);
@@ -190,8 +216,8 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
     /** What the pull hands L2 of `card`: its answers and hand labels, its forge facts and, for a Review card, its events in the record as `history`. */
     const handedAt = (card) => ({ ...answering(card), forge: factsAt(card.number),
       ...(events !== undefined && reviewing.includes(card) ? { history: events.filter((event) => event.card === card.number) } : {}) });
-    return Object.assign((card, ...rest) => decide(held.has(card.number) ? handedAt(card) : card, ...rest), { answering });
-  };
+    return Object.assign((card, ...rest) => decide(held.has(card.number) ? handedAt(card) : card, ...rest), { answering, ordinals });
+  }, { answersTo });
 }
 
 /**
@@ -253,6 +279,15 @@ function codeOf(card, config) {
 /** The message of `outcome`, a read's failure as `Promise.allSettled` records it. */
 const why = (outcome) => outcome.reason?.message ?? String(outcome.reason);
 
+/** What a failed read of the owner's answer to `card` is named, before what waits for it. */
+const unreadAnswer = (card) => `the read of the owner's answer to card #${card.number}'s escalations failed`;
+
+/** `card`'s answered escalations in `timeline`, as `timelineOf` answered it, each first read recorded as `readAnswers` says. */
+const escalationsIn = (timeline, card, { record, sink }) => (timeline === null ? [] : readAnswers(timeline, card.number, record, sink));
+
+/** The ordinal of the latest answer in `escalations`, a card's answered ones oldest first, or 0 where it has none. */
+const latestOrdinal = (escalations) => escalations.at(-1)?.ordinal ?? 0;
+
 /**
  * L2's read of the owner's answers to `card`'s escalations through `answers.reads`, the read
  * side's, and what the event record `answers.record` reads holds of them, as `answerFacts` answers
@@ -271,17 +306,19 @@ const why = (outcome) => outcome.reason?.message ?? String(outcome.reason);
  * The timeline is read as `timelineOf` reads it: where it answers that the card never held the
  * escalation label, nothing is answered. Where it rejects, and for a failed read of the line's
  * head, it answers `{ failed }`, naming the card and each read that
- * failed (`R-ESCALATE-33`), unless `reading` is `judge`: the judges are dispatched anyway.
+ * failed (`R-ESCALATE-33`), unless `reading` is `judge`: the judges are dispatched anyway. Where it
+ * answers, the ordinal of the card's latest answer goes into `ordinals` under its number.
  */
-async function answerOf(card, { reads, record, sink }, reading) {
-  const waits = (why) => ({ failed: `the read of the owner's answer to card #${card.number}'s escalations failed, so no maker is dispatched for it until a later pull reads it: ${why}` });
+async function answerOf(card, { reads, record, sink }, reading, ordinals) {
+  const waits = (why) => ({ failed: `${unreadAnswer(card)}, so no maker is dispatched for it until a later pull reads it: ${why}` });
   let timeline;
   try {
     timeline = await timelineOf(reads, card.number);
   } catch (failure) {
     return reading === 'judge' ? undefined : waits(failure.message);
   }
-  const escalations = timeline === null ? [] : readAnswers(timeline, card.number, record, sink);
+  const escalations = escalationsIn(timeline, card, { record, sink });
+  ordinals.set(card.number, latestOrdinal(escalations));
   if (escalations.length === 0) return undefined;
   const facts = answerFacts(escalations, record(), card.number);
   const { branch, line, open, merged, closed } = card.forge;
