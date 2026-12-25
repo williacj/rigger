@@ -728,7 +728,7 @@ names. Until #1603's switch-over, the v0 engine the rest of this document descri
 | Each Schedule's create, describe, update and delete. A trigger's Schedule has the id `trigger-<name>`, and its runs go to the `rigger-trigger` task queue | L0 | `src/substrate/temporal.mjs` | #1601 |
 | The engine: admission, pull order, N claims, holds, set-asides, drain and the board poll | L3 | `src/scheduling/loop.mjs`, as today | #1602 |
 | The live settings' re-read | config | `src/config/` | #1599, #1602 |
-| The local Service's job template, and `doctor`'s check of the Service and of that job | a verb, no layer | `templates/launchd/`, `src/cli/doctor.mjs` | #1617 |
+| The local Service's job template, and `doctor`'s check of the Service and of that job | a verb, no layer | `templates/launchd/`, `src/cli/doctor.mjs` | #1617 for `doctor`'s check of the Service; #1898 for the job template and `doctor`'s check of that job |
 
 The workflows are L3's because carrying out L2's next actions for one claim is what `loop.mjs` does
 today. Every vocabulary boundary rule 2 names is kept. The card workflow hands L2's next action to an
@@ -1866,7 +1866,7 @@ cells:
 
 #### The Temporal Service, on macOS
 
-From #1617's merge, where the configured Service is local, a second per-user LaunchAgent keeps it
+From #1898's merge, where the configured Service is local, a second per-user LaunchAgent keeps it
 up (`D41` rule 9). A Service that is not local has no job on the host, and nothing below applies
 to it but `doctor`'s reach of the Service and the exit.
 
