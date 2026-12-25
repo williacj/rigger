@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
 
-import { addGroup, partialPath } from '../src/execution/groups.mjs';
+import { addGroup, partialPath, readGroups } from '../src/execution/groups.mjs';
 import { roleDispatch } from '../src/execution/role.mjs';
 import { dispatch as dispatchOnL1 } from '../src/execution/run.mjs';
 import { DISPATCH_LIMITS, dispatchLimits } from '../src/scheduling/activities.mjs';
@@ -386,6 +386,73 @@ test('a dispatch whose reads keep reaching the Service is never ended by them, h
   assert.equal(asked, false, 'L1 was never asked to end it');
   held.release();
   assert.deepEqual(await running, { outcome: 'ran' });
+});
+
+/**
+ * Runs a maker's dispatch in a controlled process table whose role's preparation starts a git, which
+ * runs until something ends it, has the card's group ending run while it runs, and then has the
+ * preparation, released, return or ask to start a further command, as `ordering` says. The
+ * dispatch's worker hears of no cancel and its own heartbeat timeout never passes, as W2 while
+ * prepared leaves it once the Service has timed the dispatch out. The card's group ending is the
+ * fence: a command a dispatch started before it is recorded and ended by it, and one started after
+ * it is a group of the claim that nothing ends.
+ */
+async function fencedByGroupEnding(t, ordering) {
+  const world = trackerWorld(manualClock(0));
+  world.spawned = 0;
+  const spawn = world.host.spawn;
+  world.host.spawn = (...args) => { world.spawned += 1; return spawn(...args); };
+  const root = realpathSync.native(temporaryDirectory('rigger-group-ending-fence-', { context: t }));
+  const made = Object.fromEntries(['path', 'scratch', 'repository'].map((name) => [name, join(root, name)]));
+  for (const each of Object.values(made)) mkdirSync(each);
+  const reached = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  const prepared = Promise.withResolvers();
+  const asked = [];
+  const run = (stopping, cwd) => runUntilStopped(stopping, { command: '/controlled/git', args: [], cwd, env: {}, timeout: 600_000, emitter: { emit: () => {} }, host: world.host });
+  const { here } = dispatching(MAKER, { given: {
+    host: world.host, dispatch: dispatchOnL1, endEarlier: async () => {}, workspace: async () => ({ ...made, branch: 'rigger-12' }),
+    role: async ({ answer, cwd, stopping }) => {
+      try {
+        // The preparation's git, recorded as the dispatch's group, runs until something ends it.
+        const read = run(stopping, cwd).catch(() => {});
+        reached.resolve();
+        await read;
+        await released.promise;
+        if (ordering === 'the preparation asks to start a further command') asked.push(await run(stopping, cwd).then(() => 'started', (failure) => failure.code));
+        return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout };
+      } finally {
+        prepared.resolve();
+      }
+    },
+  } });
+  t.after(() => world.finish());
+  const { env } = context();
+  await env.run(here.acts.decide, { card: CARD });
+  await env.run(here.dispatches.prepareWorkspace, { card: CARD });
+  const running = env.run(here.dispatches.dispatchRole, { card: CARD, interval: READ.interval }).then((value) => ({ value }), (reason) => ({ reason }));
+  await reached.promise;
+  while (readGroups(join(here.directory, 'state')).length === 0) await turn(t);
+  assert.equal(world.spawned, 1, `${ordering}: the premise: the preparation's git runs as the group ending starts`);
+  assert.deepEqual(await context().env.run(here.dispatches.endGroups, { card: CARD }), { outcome: 'ended' }, `${ordering}: the group ending settled`);
+  assert.ok(world.signals.some(({ target, name }) => target === -world.group && name === 'SIGKILL'), `${ordering}: the premise: the group ending killed the preparation's git: ${JSON.stringify(world.signals)}`);
+  released.resolve();
+  const { value, reason } = await running;
+  await prepared.promise;
+  assert.equal(world.spawned, 1, `${ordering}: a command of the dispatch started after the card's group ending`);
+  if (ordering === 'the preparation asks to start a further command') assert.notDeepEqual(asked, ['started'], `${ordering}: the further command started`);
+  assert.notDeepEqual(value, { outcome: 'ran' }, `${ordering}: the dispatch completed as ran: ${reason ?? JSON.stringify(value)}`);
+  assert.ok(reason !== undefined, `${ordering}: the dispatch settled without a failure: ${JSON.stringify(value)}`);
+}
+
+// proves R-STATE-50
+test('a maker\'s dispatch whose card\'s group ending has ended the git its role\'s preparation started starts no command once the preparation returns, and settles without completing as ran', async (t) => {
+  await fencedByGroupEnding(t, 'the preparation returns');
+});
+
+// proves R-STATE-50
+test('a maker\'s dispatch whose card\'s group ending has ended the git its role\'s preparation started starts no further command the preparation asks for, and settles without completing as ran', async (t) => {
+  await fencedByGroupEnding(t, 'the preparation asks to start a further command');
 });
 
 // proves R-CONFIG-12
