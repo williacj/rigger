@@ -203,13 +203,15 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   // Elsewhere, and for an escalated card, it refuses what L2 would answer but for it, as `handRefusal` says.
   if (given.hand?.length > 0) return handRefusal(given, nextAction({ ...given, hand: [] }, kinds, epicLabel, arguments[3]), forge !== undefined);
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
-  // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`).
+  // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`),
+  // and its refusal names what the forge holds too, where that refuses it whatever the answer says (`R-WORK-55`).
   // A card held back for its blockers is reported for each row that reaches it, so no refusal reason
   // hides another (`### R-SCHED-145`, step 3); any other card keeps the first reason, as at the base.
   const whole = escalation === undefined && heldBack(card);
   const { kind, answer } = kindOf(card, kinds, epicLabel);
   if (card.answered?.failed !== undefined) {
-    const unanswered = coded('answer-unread', { action: 'refuse', card: card.number, reason: card.answered.failed });
+    const refusing = heldWhateverAnswered(card, kinds, epicLabel, { roles, sink });
+    const unanswered = coded('answer-unread', { action: 'refuse', card: card.number, reason: [card.answered.failed, ...(refusing === undefined ? [] : [refusing])].join('; and ') });
     return whole ? everyReason(card, unanswered, [unanswered.reason, answer?.reason], kinds, roles) : unanswered;
   }
   const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
@@ -287,8 +289,8 @@ const conflictsOf = (card, name, roles) => (roles === undefined ? [] : [tierOf(c
  * `refusal`, L2's refusal of `card`, naming the reasons `own` and then each other one that refuses
  * it: its labels' conflicts, where every kind selecting it names the
  * one maker, as kinds naming different makers leave it none; what the forge holds of its line of
- * work, unless the owner's answer that would settle that is unread (`R-WORK-57`); and its
- * acceptance's form.
+ * work, unless the owner's answer is unread, where `own` holds what `heldWhateverAnswered` names of
+ * it; and its acceptance's form.
  */
 function everyReason(card, refusal, own, kinds, roles) {
   const makers = new Set(selecting(card, kinds).map((name) => kinds[name].maker));
@@ -354,6 +356,22 @@ function fromTheForge(card) {
   if (stage === 'owner') return refuse('no-pull-request', branch ? `the forge holds its line of work ${line} with no pull request from it` : `the forge holds no pull request from its line of work ${line}, open or merged`);
   if (branch || open.length > 0) return refuse('line-held', LINE_HELD(line));
   return undefined;
+}
+
+/**
+ * Why what the forge holds of `card`'s line of work refuses it whatever the owner's answer L2 could
+ * not read says (`R-WORK-55`), or nothing where the next pull, or an answer, may let the card be
+ * worked: a card in neither Ready nor Coding, one the forge holds no open or merged pull request
+ * for (`R-WORK-65`), and a Coding card whose one open pull request `reviewAnswer` continues, asked
+ * as if every ruling came before the answer: a fault that must not merge is then continued
+ * (`R-ESCALATE-34`), as the unread answer may have it.
+ */
+function heldWhateverAnswered(card, kinds, epicLabel, options) {
+  const { stage, open = [], merged = [] } = card.forge ?? {};
+  if (!['ready', 'coding'].includes(stage) || open.length + merged.length === 0) return undefined;
+  const held = fromTheForge(card);
+  const answer = held.action === 'judge' ? reviewAnswer({ ...card, answered: { starts: {} } }, kinds, epicLabel, options) : held;
+  return answer.action === 'refuse' ? answer.reason : undefined;
 }
 
 /**
