@@ -16,7 +16,7 @@ export const CASES = [
   { row: 'N1, twice in one line', text: 'cp /Users/a/x /Users/a/y', shown: 'cp ~/x ~/y' },
   { row: 'N1, a home reported with a trailing /', home: '/Users/a/', text: 'see /Users/a/x', shown: 'see ~/x' },
   { row: 'N1, a home holding a .', home: '/Users/a.b', text: 'see /Users/a.b/x', shown: 'see ~/x' },
-  { row: 'N1, a home holding a line break', home: '/Users/two\nparts', text: 'kept /Users/two\nparts/x\nand on', shown: 'kept ~/x\nand on' },
+  { row: 'N1, two paths that overlap', home: '/x /x', text: '/x /x /x', shown: '~ /x' },
   { row: 'N2, at the end of the text', text: 'cd /Users/a', shown: 'cd ~' },
   { row: 'N2, before a . that ends a sentence', text: 'It ran in /Users/a. It passed.', shown: 'It ran in ~. It passed.' },
   { row: 'N2, before a . at the end of the text', text: 'It ran in /Users/a.', shown: 'It ran in ~.' },
