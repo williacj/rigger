@@ -215,20 +215,31 @@ export function columnChanges({
   /** Why a maker that exited `exit` left the forge holding nothing of its line of work `line`. */
   const heldNothing = (card, exit, line) => `card #${card.number}'s maker exited ${exit}, and the forge holds no branch of its line of work ${line}, and no open or merged pull request from it`;
 
-  /** Both exit-time reads, with presence surviving the other read's failure. */
-  const failedMakerWork = async (card, exit, reading, noClock, earlier = [], pullFailure) => {
+  /**
+   * Both exit-time reads of `card`'s line of work, `pullsRead` making the pull requests', as
+   * `Promise.allSettled` records each, and the `makerWork` they show, with presence surviving the
+   * other read's failure.
+   */
+  const lineWork = async (card, reading, pullsRead) => {
     const line = topicFor(topic, card.number);
     const [branch, pulls] = await Promise.allSettled([
       Promise.resolve().then(() => reading.readBranches([line])),
-      Promise.resolve().then(() => pullFailure === undefined ? pullRequestsFrom(card.number, line, reading, false) : Promise.reject(pullFailure)),
+      Promise.resolve().then(() => pullsRead(line)),
     ]);
     const present = (branch.status === 'fulfilled' && branch.value[line] === true)
       || (pulls.status === 'fulfilled' && ['open', 'merged'].some((state) => pulls.value[state].length > 0));
+    const makerWork = present ? 'present' : [branch, pulls].every(({ status }) => status === 'fulfilled') ? 'absent' : 'unreadable';
+    return { line, branch, pulls, makerWork };
+  };
+
+  /** What `card`'s maker left on the forge at its non-zero `exit`, as `lineWork` reads it, rejecting where a read failed. */
+  const failedMakerWork = async (card, exit, reading, noClock, earlier = [], pullFailure) => {
+    const { line, branch, pulls, makerWork } = await lineWork(card, reading,
+      (from) => pullFailure === undefined ? pullRequestsFrom(card.number, from, reading, false) : Promise.reject(pullFailure));
     const failures = [...earlier, ...[branch, pulls].flatMap((outcome, at) => outcome.status === 'fulfilled' ? []
       : [new Error(`card #${card.number}'s ${at === 0 ? 'branch' : 'pull requests'} could not be read after its maker exited ${exit}: ${outcome.reason.message}`, { cause: outcome.reason })])];
-    const makerWork = present ? 'present' : [branch, pulls].every(({ status }) => status === 'fulfilled') ? 'absent' : 'unreadable';
     if (failures.length > 0) throw Object.assign(new AggregateError(failures, failures.map(({ message }) => message).join('; ')), { makerWork });
-    if (present) return noClock ? { makerWork: 'present' } : undefined;
+    if (makerWork === 'present') return noClock ? { makerWork: 'present' } : undefined;
     return { action: 'set-aside', makerWork: 'absent', reason: heldNothing(card, exit, line) };
   };
 
@@ -484,7 +495,8 @@ export function columnChanges({
      * every state, without review facts. Where it holds no branch and no open or merged pull request, it answers `set-aside`, with a reason
      * naming the card, exit code and line of work; otherwise it answers nothing. Failed reads
      * reject naming each read, carrying absent, present or unreadable work classification for L3.
-     * A no-clock settle also carries its successful classification; a clock-held present answer stays undefined.
+     * A no-clock settle also carries its successful classification, and an escalation's after a nonzero
+     * exit whichever its reads show; a clock-held present answer stays undefined.
      * Zero has L2 read the pull requests from the card's line of work
      * and, where exactly one is open, what L2's judge answer reads of it, as
      * `pullRequestsFrom` reads them. For a continuing attempt, a head other than `expectedHead`
@@ -536,7 +548,9 @@ export function columnChanges({
         }
         const kinds = config.kinds ?? {};
         const { kind } = kindOf({ ...card, labels: card.labels ?? [] }, kinds, config.epicLabel);
-        const answer = makerEscalation(escalation, facts);
+        // An owner's answer can end the card's skip in this run, so L3 is told what bars its next maker (`R-LOOP-19`).
+        const work = noClock && exit !== 0 ? { makerWork: (await lineWork(card, reading, () => facts)).makerWork } : {};
+        const answer = { ...makerEscalation(escalation, facts), ...work };
         return { ...answer, destination: escalationDestination({ ...answer, escalate: config.escalate, maker: kinds[kind]?.maker, judges: kinds[kind]?.judges, comments }) };
       }
       if (exit !== 0) {
