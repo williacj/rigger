@@ -395,6 +395,9 @@ export function readingLater(fake) {
  * would leave it. Both answer from memory,
  * with no process or file read.
  *
+ * `claims`, where given, is the claims dependency L3 is handed, such as the double
+ * `claimsDouble` in `test/claims-double.mjs` makes, and where none is given L3 takes v0's inline path.
+ *
  * `appended` is handed each append the sink accepted, as `attempts` records it, as the sink
  * accepts it and before the layer that made it goes on.
  *
@@ -423,7 +426,7 @@ export function world({ controlled,
   cards = [1, 2, 3, 4], columns = COLUMNS, priority, fake = boardOf(cards, columns), concurrency, fresh = true, answer = () => ({ exit: 0, output: '' }), run = 'r-test',
   items = fake.operations, board = handleOn(fake, { columns, priority }), directory = temporaryDirectory('rigger-loop-'),
   kill = async () => {}, kinds = KINDS, provisioning = {}, forge = {}, scratch,
-  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {},
+  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {}, claims,
 } = {}) {
   const phaseTrace = [{ phase: 'warm.start', at: performance.now() }];
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
@@ -700,7 +703,7 @@ export function world({ controlled,
     events: recorded,
     /** The events L3 recorded so far, in order. */
     l3Events: () => recorded().filter((event) => event.layer === 'L3'),
-    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, environment: { ...process.env, PATH: agent.first() }, run, clock, host }),
+    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims }),
   };
 }
 

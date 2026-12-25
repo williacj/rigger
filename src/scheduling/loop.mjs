@@ -177,8 +177,10 @@ function setAside(clockHeld) {
  * where it is not a function, when the handle is built, because a start that could not kill has
  * nothing to stop it recording and reading over what the dead engine left (`ARCHITECTURE.md`,
  * "Failure model").
+ *
+ * `open(card)`, where handed, is the claims dependency's describe: whether a run of `card-<n>` is open.
  */
-function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow, halted, hasSigns }) {
+function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow, halted, hasSigns, open }) {
   if (typeof kill !== 'function') throw new Error(`L3 was handed no kill of recorded process groups, so it cannot start: kill is ${typeof kill}`);
   if (typeof facts !== 'function') throw new Error(`L3 was handed no facts call of L2's, so it cannot ask L2 about a card before claiming it: the facts call is ${typeof facts}`);
   const concurrency = config.concurrency ?? DEFAULT_CONCURRENCY;
@@ -220,9 +222,12 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     const offered = items.filter(available);
     const offeredAt = new Map(offered.map(({ number }) => [number, generations.get(number)]));
     const decide = await facts(offered);
+    // The cards whose `card-<n>` run is open, each held by a claim this read did not take.
+    const running = open === undefined ? new Set() : await runningOf(offered);
     // Only this read's original offer at its original generation can reach decide, even if an
     // intervening claim already released or its start failed before this read finished.
-    const unclaimed = offered.filter((item) => available(item) && generations.get(item.number) === offeredAt.get(item.number));
+    const current = (item) => available(item) && generations.get(item.number) === offeredAt.get(item.number);
+    const unclaimed = offered.filter((item) => current(item) && !running.has(item.number));
     // Each card's answer is kept as L2 gave it at the pull, so L3 asks nothing again to begin.
     const answers = new Map();
     const ordered = pullOrder({ items: unclaimed, columns, declared }, (card) => {
@@ -241,6 +246,16 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     // changes on the board later changes it (`R-SCHED-151`).
     const holding = () => boardHeld({ items, columns, order: ordered, answers, admission: admissionState });
     if (admissionState.state === 'closed') return { claims: [], failures, admission: admissionState, notices, board: holding() };
+    // A card whose run is open is claimed already: the engine awaits that run as its claim, which
+    // holds a slot whatever N leaves, and starts no other for it.
+    const adopted = [];
+    for (const card of offered.filter((item) => running.has(item.number) && current(item))) {
+      claims.add(card.number);
+      generations.set(card.number, (generations.get(card.number) ?? 0) + 1);
+      slots.add(card.number);
+      setAsides?.claimed(card.number, card.column, read);
+      adopted.push({ card, adopted: true, decide, order: order++ });
+    }
     const taken = [];
     for (const pull of pulls) {
       if (limit !== undefined && taken.length >= limit) break;
@@ -256,8 +271,15 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       setAsides?.claimed(card.number, card.column, read);
       taken.push({ ...pull, card, next, decide, order: order++, scope: memory === undefined ? undefined : { memory }, queueDepth: pulls.length - taken.length - 1, inFlight: slots.size });
     }
-    return { claims: taken, failures, notices, ...(taken.length === 0 && { board: holding() }) };
+    return { claims: [...adopted, ...taken], failures, notices, ...(taken.length + adopted.length === 0 && { board: holding() }) };
   };
+
+  /** The numbers of `items` whose `card-<n>` run `open` finds open. */
+  const runningOf = async (items) => {
+    const found = await Promise.all(items.map((item) => open(item.number)));
+    return new Set(items.filter((_, at) => found[at] === true).map((item) => item.number));
+  };
+
 
   return {
     concurrency,
@@ -290,6 +312,9 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
      * rejects with the read's own error, and no card is claimed. It first awaits the start's kill,
      * as `killed` says. `setAsides`, a run's memory of the cards it set aside, omits each card it
      * skips, as `setAside` says, and a single pull has none. `memory` is a no-clock run's action memory.
+     * Where `open` is handed, each card offered is described through it after L2's facts call, and a
+     * card whose run is open is not decided: it is answered as a claim `adopted`, ahead of the others,
+     * holding a slot whatever N leaves and counting toward no `limit`.
      */
     take: async (limit, setAsides, poll = false, memory) => {
       await killed();
@@ -355,6 +380,31 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       }
     },
   };
+}
+
+/** The actions whose claim v0's `work` ends by setting the card aside: L2's escalation, stop, set-aside, refusal and ignore. */
+const ASIDE = Object.freeze(['escalate', 'stop', 'set-aside', 'refuse', 'ignore']);
+
+/** What the maker's settle, and the escalation written after it, return as a dispatching claim's outcome where v0 sets the card aside. */
+const SETTLED_ASIDE = Object.freeze(['moved', 'routed', 'set-aside']);
+
+/**
+ * Whether the engine sets a card aside once its claim's `card-<n>` run returned `result`, as v0's
+ * inline path sets aside the same outcome. A merge claim's result, which holds no action, is set
+ * aside, as `merged` sets aside every merge. Of the card workflow's other results, a removal is
+ * weighed by the action following it; L2's escalation, stop, set-aside, refusal or ignore is set
+ * aside, as `work` and `remember` set it aside; and the maker's settle of a dispatch or a continue
+ * carries an outcome, which sets it aside where the settle set it aside or an escalation was written,
+ * and always for a continue, as `work` sets aside a continue whose settle answered no facts. A panel's
+ * decision carries no outcome, and only an escalation in it sets the card aside, as `judges` remembers.
+ * A hold, a move and a return are not set aside.
+ */
+function setAsideBy(result) {
+  if (result?.action === undefined) return true;
+  const action = result.action === 'remove' ? result.following : result.action;
+  if (ASIDE.includes(action)) return true;
+  if (!['dispatch', 'continue'].includes(action) || result.outcome === undefined) return false;
+  return action === 'continue' || SETTLED_ASIDE.includes(result.outcome);
 }
 
 /** Refuses a claim limit that is given and is not a positive whole number, naming it. */
@@ -504,6 +554,11 @@ function triggerRecord(readRecord) {
  * `readRecord` is the verb's read of the event record, handed down as the sink is: it answers the
  * record's events in order, and its `stream` names the stream. A start under `run` reads it once;
  * a loop handed none reads the record as holding no event.
+ * `claims`, where supplied, is the claims dependency each claim goes through: `describe(card)`
+ * answers whether a run of `card-<n>` is open, `start(card, target)` starts one, handed a merge
+ * claim's pull request and head as `target`, and `result(card)` awaits what the latest returns.
+ * `src/scheduling/claims.mjs` binds it over the Service. Where none is supplied, each claim takes v0's
+ * inline path, whether or not the verb holds a Temporal client.
  * `drained`, where supplied, is L5's injected push step. A clock-held run calls it after a drain's
  * event is recorded, without waiting, handing it the verb's `handOver` unread.
  * `sink` is L5's, and L3 writes its own events through it under layer `L3`:
@@ -543,7 +598,7 @@ function triggerRecord(readRecord) {
  * the card through that handle on its first `hold` answer, as `holding` says. Where a hold's close
  * rejects, no pull of this loop claims a card after it, and claims already held finish.
  */
-export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained }) {
+export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs }) {
   let admissionRecord;
   let stoppedSigns = [];
   let signStop;
@@ -566,7 +621,12 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       throw stopped();
     }
   };
-  const { concurrency, claims, killed, record, refused, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
+  // The claim boundary (the architect's ruling on #1602, point 3): the claims dependency handed, or,
+  // until #2056 removes it, v0's inline per-card path. Only whether a dependency was handed decides.
+  const boundary = runs === undefined
+    ? { open: undefined, carryClaim: (claim, freed, setAsides) => (claim.next.action === 'merge' ? merged(claim, setAsides) : work(claim, freed, setAsides)) }
+    : { open: (card) => runs.describe(card), carryClaim: (claim, freed, setAsides) => carried(claim, freed, setAsides) };
+  const { concurrency, claims, killed, record, refused, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, open: boundary.open, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
   // The column each merge's end left its card in, by card, which `merged` takes for the run's memory.
   const mergeEnds = new Map();
   const endedAt = (card, column) => {
@@ -1386,6 +1446,46 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   };
 
   /**
+   * One claim's work through the claims dependency: its pull event, then its `card-<n>` run started
+   * with the merge target where L2 answered `merge`, or, for a claim the read found open, that run
+   * alone; then the run's result, which is what the card answers, `{ card, ...result }`. The card is
+   * set aside as `setAsideBy` says, and against the column the result names where it names one.
+   * Settles on `{ reached, failure }` as `work` does. A dispatching claim, and one the read found
+   * open, releases its slot however it ends, and then `freed` runs, unless its pull event was
+   * refused. A merge claim holds no slot and frees none, and is set aside however it ends, as
+   * `merged` says.
+   */
+  const carried = async (claim, freed, setAsides) => {
+    const { card, adopted = false } = claim;
+    const merge = claim.next?.action === 'merge';
+    let begun = adopted;
+    let reached;
+    let failure = null;
+    try {
+      if (!adopted) {
+        // The run makes the claim's column change, so `start` records the pull and is handed no answer to move the card by.
+        await start({ ...claim, next: {} });
+        begun = true;
+        await runs.start(card.number, merge ? { pull: claim.next.pull, head: claim.next.head } : {});
+      }
+      const result = await runs.result(card.number);
+      reached = { card: card.number, ...result };
+      setAsides?.placed(card.number, config.board.columns[result?.to]);
+      if (setAsideBy(result)) setAsides?.add(card.number);
+    } catch (thrown) {
+      failure = thrown;
+    }
+    if (merge) {
+      setAsides?.add(card.number);
+      claims.delete(card.number);
+      return { reached, failure };
+    }
+    failure = released(release, claim, failure);
+    if (begun) await freed();
+    return { reached, failure };
+  };
+
+  /**
    * Fires the pull trigger once: claims as many cards as there are free slots, as `take` says, and
    * works each. `freed` runs as each claimed card's slot is released, as `work` says, and that
    * card's work is not over until it settles. `setAsides` is this run's memory of the cards it set
@@ -1444,7 +1544,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       }
       if (recorded) drained?.();
     }
-    const worked = await Promise.allSettled(claimed.map((claim) => (claim.next.action === 'merge' ? merged(claim, setAsides) : work(claim, freed, setAsides))));
+    const worked = await Promise.allSettled(claimed.map((claim) => boundary.carryClaim(claim, freed, setAsides)));
     const ended = worked.map((result) => (result.status === 'fulfilled' ? result.value : { failure: result.reason }));
     failures.push(...ended.filter((each) => each.failure !== null).map((each) => each.failure));
     const reached = ended.map((each) => each.reached).filter((each) => each !== undefined);

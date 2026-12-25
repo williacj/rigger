@@ -2,8 +2,8 @@
 // `temporal` key's API key and TLS files hold at a start, the client's and the worker's connection, a client,
 // a worker with the identity it polls under and its heartbeat throttle, the one-slot `rigger-merge`
 // worker, whether the Service still awaits an activity and the last heartbeat of it it holds,
-// whether a worker's connection reaches the Service, and the Namespace's description and search
-// attributes `doctor` reads.
+// whether a worker's connection reaches the Service, a workflow run's start, standing and result, and
+// the Namespace's description and search attributes `doctor` reads.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -133,8 +133,51 @@ export const workflowBundle = (workflowsPath, failureConverterPath) => bundleWor
 /** The data converter a worker or a client loads the failure converter at `failureConverterPath` through, or none where no path is given. */
 const converting = (failureConverterPath) => (failureConverterPath === undefined ? {} : { dataConverter: { failureConverterPath } });
 
-/** A client of `namespace` through `connection`, the client's, that loads the failure converter at `failureConverterPath` where one is given. */
-export const temporalClient = (connection, { namespace, failureConverterPath }) => new Client({ connection, namespace, ...converting(failureConverterPath) });
+/**
+ * A client of `namespace` through `connection`, the client's, that loads the failure converter at
+ * `failureConverterPath` where one is given, under `identity` where one is given, and otherwise the
+ * SDK's, which names the host.
+ */
+export const temporalClient = (connection, { namespace, failureConverterPath, identity }) => new Client({ connection, namespace, ...(identity === undefined ? {} : { identity }), ...converting(failureConverterPath) });
+
+/**
+ * The SDK names the failures `runStanding` and `runStarted` tell apart by their class's name, which
+ * each sets as its `name`, so this module imports nothing of the client's beyond what reaches the
+ * Service.
+ */
+
+/**
+ * The standing of the latest run of workflow `workflowId`, described through `client`: `open` while
+ * it runs, `closed` once it has closed however it closed, and `absent` where the Service holds no run
+ * of it. The Service's answer enters Rigger here, so nothing else of it is handed on.
+ */
+export async function runStanding(client, workflowId) {
+  try {
+    const { status } = await client.workflow.getHandle(workflowId).describe();
+    return status.name === 'RUNNING' ? 'open' : 'closed';
+  } catch (failure) {
+    if (failure?.name === 'WorkflowNotFoundError') return 'absent';
+    throw failure;
+  }
+}
+
+/**
+ * Starts a run of workflow `workflowId`, of type `workflowType`, on `taskQueue`, handed `input`,
+ * through `client`, under the Service's default id policies: answers true where it started one, and
+ * false where the Service refused it because a run of that workflow is open.
+ */
+export async function runStarted(client, { workflowId, workflowType, taskQueue, input }) {
+  try {
+    await client.workflow.start(workflowType, { workflowId, taskQueue, args: [input] });
+    return true;
+  } catch (failure) {
+    if (failure?.name === 'WorkflowExecutionAlreadyStartedError') return false;
+    throw failure;
+  }
+}
+
+/** What the latest run of workflow `workflowId` returns, awaited through `client`, or its failure where it closed otherwise. */
+export const runResult = (client, workflowId) => client.workflow.getHandle(workflowId).result();
 
 /** The identity of a worker that loads `bundle`: `rigger-<version>-<code hash>`, the hash the bundle's own. */
 export const workerIdentity = (bundle) => `rigger-${version}-${createHash('sha256').update(bundle.code).digest('hex')}`;

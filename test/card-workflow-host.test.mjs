@@ -30,6 +30,11 @@ import { alive, fixture, until } from './process-fixtures.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
 import { fileNamespace, runDevServer } from './temporal-dev-server.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { createHash } from 'node:crypto';
+import { hostname } from 'node:os';
+import { Connection } from '@temporalio/client';
+import { cardClaims } from '../src/scheduling/claims.mjs';
+import { world } from './loop-world.mjs';
 
 /** The card workflow's source and its failure converter's, as a worker and the replay load them. */
 const WORKFLOWS = fileURLToPath(new URL('../src/scheduling/workflows.mjs', import.meta.url));
@@ -578,4 +583,161 @@ test('every history this file made, the one recorded after the heartbeat setting
     assert.equal(results.length, own.length, 'each history replayed');
     for (const result of results) assert.equal(result.error, null, `${result.workflowId} ${result.runId} replays: ${result.error}`);
   }
+});
+
+/** The test-only workflow a test of the engine's claim boundary runs as `card`, each run open until the test closes it. */
+const CLAIM_WORKFLOW = fileURLToPath(new URL('./claim-workflow.mjs', import.meta.url));
+
+/** The claim workflow's bundle, made once for this file. */
+let claimBundle;
+
+/** Calls of the Service's that list or count workflows, by the gRPC path each is made on. */
+const LISTING = /\/(List|Scan|Count)\w*WorkflowExecutions$/;
+
+/** A worker polling `rigger`, the task queue the engine's claims start `card-<n>` on, in this file's Namespace, running the claim workflow as `card`, and shut down at the test's end. */
+async function claimWorker(t) {
+  claimBundle ??= workflowBundle(CLAIM_WORKFLOW);
+  const native = await workerConnection({ address: server.address, tls: false }, {});
+  const worker = await temporalWorker(native, { namespace, taskQueue: 'rigger', bundle: await claimBundle, activities: {} });
+  const running = worker.run();
+  t.after(async () => {
+    worker.shutdown();
+    await running;
+    await native.close();
+  });
+}
+
+/** The engine's production claims over this file's Namespace, through a connection that records the gRPC path of each call it makes, as `calls`. */
+async function recordedClaims(t) {
+  const calls = [];
+  const recorder = (options, next) => {
+    calls.push(options.method_definition.path);
+    return next(options);
+  };
+  const recording = await clientConnection({ address: server.address, tls: false }, {}, { connect: (options) => Connection.connect({ ...options, interceptors: [recorder] }) });
+  t.after(() => recording.close());
+  return { claims: cardClaims(recording, { namespace, bundle, failureConverterPath: CONVERTER }), calls };
+}
+
+/** The `StartWorkflowExecution` calls among `calls`. */
+const startsIn = (calls) => calls.filter((path) => path.endsWith('/StartWorkflowExecution')).length;
+
+/** Opens a run of card `card`'s workflow from the test's own client, as a claim the engine did not start, and answers its run id. */
+const openRun = async (card) => (await client.workflow.start('card', { taskQueue: 'rigger', workflowId: `card-${card}`, args: [{ card }] })).firstExecutionRunId;
+
+/** Closes run `runId` of card `card`'s workflow, its latest where none is given, as `given` says: `{ result }` or `{ fail }`. */
+const closeRun = (card, given, runId) => client.workflow.getHandle(`card-${card}`, runId).signal('close', given);
+
+/** The latest run of card `card`'s workflow as the Service describes it to the test's own client, or undefined where it holds none. */
+async function latestRun(card) {
+  try {
+    return await client.workflow.getHandle(`card-${card}`).describe();
+  } catch (failure) {
+    if (failure.name === 'WorkflowNotFoundError') return undefined;
+    throw failure;
+  }
+}
+
+/** Reads the Service until `condition`, an async read, holds, or the test ends. */
+async function readUntil(condition, t) {
+  while (!t.signal.aborted && !(await condition()));
+}
+
+/** Whether card `card`'s latest run is open and is not run `runId`. */
+const runningOther = (card, runId) => async () => {
+  const run = await latestRun(card);
+  return run?.status.name === 'RUNNING' && run.runId !== runId;
+};
+
+// Host reason: wiring; the engine's describe and start of each card's `card-<n>` meet the Service's own runs, in each state the Service holds a run in.
+// Ordinary decision counterpart: test/claims.test.mjs :: a run of card-<n> open at the pull is a claim: the engine starts none for it, counts it against N, and claims the next card only once it returns
+test('over the production claims, the engine counts a card claimed only where its card-<n> run is open, and starts a run where the latest closed completed, failed, terminated or cancelled, or where there is none, listing nothing', SETTLES_WITHIN, async (t) => {
+  await claimWorker(t);
+  const { claims, calls } = await recordedClaims(t);
+  const rows = { open: 9101, completed: 9102, failed: 9103, terminated: 9104, cancelled: 9105, absent: 9106 };
+  const status = { open: 'RUNNING', completed: 'COMPLETED', failed: 'FAILED', terminated: 'TERMINATED', cancelled: 'CANCELLED' };
+  const made = {};
+  for (const [state, card] of Object.entries(rows)) {
+    if (state === 'absent') continue;
+    made[state] = await openRun(card);
+    const handle = client.workflow.getHandle(`card-${card}`, made[state]);
+    if (state === 'completed') await closeRun(card, { result: { action: 'ignore', code: null } }, made[state]);
+    if (state === 'failed') await closeRun(card, { fail: 'the run failed as the test asked' }, made[state]);
+    if (state === 'terminated') await handle.terminate('the test ends the run');
+    if (state === 'cancelled') await handle.cancel();
+    if (state !== 'open') await handle.result().catch(() => {});
+  }
+  for (const [state, card] of Object.entries(rows)) assert.equal((await latestRun(card))?.status.name, status[state], `the premise: card ${card}'s latest run is ${state}`);
+  const built = world({ cards: Object.values(rows), concurrency: 6, claims });
+  const pulling = built.loop.pull();
+  for (const [state, card] of Object.entries(rows)) if (state !== 'open') await readUntil(runningOther(card, made[state]), t);
+  for (const card of Object.values(rows)) await closeRun(card, { result: { action: 'return', code: null, pull: card } });
+  const reached = await pulling;
+  assert.deepEqual(reached.map(({ card }) => card).sort(), Object.values(rows), 'each card\'s claim settled on a run\'s result');
+  for (const each of reached) assert.deepEqual(each, { card: each.card, action: 'return', code: null, pull: each.card });
+  assert.equal(startsIn(calls), 5, 'the engine started one run for each card whose run was not open, and tried none for the open one');
+  assert.equal((await latestRun(rows.open)).runId, made.open, 'the open card\'s claim was the run open before the pull');
+  assert.deepEqual(calls.filter((path) => LISTING.test(path)), [], 'the engine listed no workflows');
+});
+
+// Host reason: wiring; the Service's refusal of a second start of an open `card-<n>` meets the engine's describe and the production claims' start.
+// Ordinary decision counterpart: test/claims.test.mjs :: a run of card-<n> open at the pull is a claim: the engine starts none for it, counts it against N, and claims the next card only once it returns
+test('over the production claims, the engine claiming a card whose card-<n> run is already open starts no second run, and a start of it the Service refuses starts none either', SETTLES_WITHIN, async (t) => {
+  await claimWorker(t);
+  const { claims, calls } = await recordedClaims(t);
+  const card = 9201;
+  const open = await openRun(card);
+  const built = world({ cards: [card], claims });
+  const pulling = built.loop.pull();
+  await until(() => calls.some((path) => path.endsWith('/GetWorkflowExecutionHistory')), t);
+  await claims.start(card, {});
+  assert.equal((await latestRun(card)).runId, open, 'a start refused while the run is open started no run');
+  await closeRun(card, { result: { action: 'ignore', code: null } }, open);
+  assert.deepEqual(await pulling, [{ card, action: 'ignore', code: null }]);
+  assert.equal((await latestRun(card)).runId, open, 'the run open before the pull is still the card\'s latest');
+  assert.equal(startsIn(calls), 1, 'the one start was the test\'s own, refused');
+});
+
+// Host reason: wiring; the engine's N meets a `card-<n>` run the Service holds open from before the engine started.
+// Ordinary decision counterpart: test/claims.test.mjs :: a run of card-<n> open at the pull is a claim: the engine starts none for it, counts it against N, and claims the next card only once it returns
+// proves R-SCHED-2
+test('given concurrency 1 and one card-<n> run open, the engine over the production claims starts no run for another card until that run closes, and then starts it', SETTLES_WITHIN, async (t) => {
+  await claimWorker(t);
+  const { claims, calls } = await recordedClaims(t);
+  const [held, next] = [9301, 9302];
+  const open = await openRun(held);
+  const built = world({ cards: [held, next], concurrency: 1, claims });
+  const running = built.loop.run();
+  // The engine awaits the open run's result once its pull has taken every claim it takes.
+  await until(() => calls.some((path) => path.endsWith('/GetWorkflowExecutionHistory')), t);
+  assert.equal(await latestRun(next), undefined, 'no run of the other card while the open run holds the one slot');
+  assert.equal(startsIn(calls), 0, 'and no start tried');
+  await closeRun(held, { result: { action: 'ignore', code: null } }, open);
+  await readUntil(runningOther(next, undefined), t);
+  const closedTime = (await client.workflow.getHandle(`card-${held}`, open).describe()).closeTime;
+  const startedTime = (await latestRun(next)).startTime;
+  assert.ok(startedTime >= closedTime, `the other card's run started at ${startedTime.toISOString()}, after the open run closed at ${closedTime.toISOString()}`);
+  await closeRun(next, { result: { action: 'ignore', code: null } });
+  const reached = await running;
+  assert.deepEqual(reached.map(({ card }) => card).sort(), [held, next]);
+  assert.equal(startsIn(calls), 1, 'one run started, the other card\'s');
+});
+
+// Host reason: wiring; a run the production claims start carries their client's identity into the Service's history, and its result reaches the engine through the Service.
+// Ordinary decision counterpart: test/claims.test.mjs :: a claim through the claims double starts card-<n> and takes the engine's outcome from the run's result, dispatching nothing itself
+test('a card-<n> run the production claims start carries the identity rigger-<version>-<code hash> and no host name, and the engine\'s outcome for the claim is the run\'s result', SETTLES_WITHIN, async (t) => {
+  await claimWorker(t);
+  const { claims } = await recordedClaims(t);
+  const card = 9401;
+  const built = world({ cards: [card], claims });
+  const pulling = built.loop.pull();
+  await readUntil(runningOther(card, undefined), t);
+  const { events } = await client.workflow.getHandle(`card-${card}`).fetchHistory();
+  const { identity } = events[0].workflowExecutionStartedEventAttributes;
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(identity, `rigger-${version}-${createHash('sha256').update(bundle.code).digest('hex')}`, 'the identity names the version and the card workflow bundle\'s hash');
+  assert.ok(!identity.includes(hostname()), `the identity ${identity} names no host`);
+  const returned = { action: 'move', code: null, to: 'done', outcome: 'moved' };
+  await closeRun(card, { result: returned });
+  assert.deepEqual(await pulling, [{ card, ...returned }]);
 });
