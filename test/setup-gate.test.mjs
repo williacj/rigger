@@ -1996,8 +1996,9 @@ function answerShown(line) {
 
 /**
  * Each setting write the stand-in received, as `setting: operation` (the setting alone for the
- * environment, the variable and the secret), from its method, path and JSON body. A removal names the
- * policy `before`, what `gate` held before the run, held under the id its path names.
+ * environment, the variable and the secret), from its method, path and JSON body, the variable named
+ * by the body's `name`. A removal names the policy `before`, what `gate` held before the run, held
+ * under the id its path names.
  */
 function settingWritten(request, before) {
   const write = spelled(request);
@@ -2014,7 +2015,11 @@ function settingWritten(request, before) {
     assert.ok(policy, `the premise: the removal names a policy gate held before the run: ${write}`);
     return `deployment-branch policy for the ${policy.type} ${policy.name}: removal`;
   }
-  if (write === 'POST environments/gate/variables' || write === 'PATCH environments/gate/variables/GATE_APP_ID') return `variable GATE_APP_ID holding ${JSON.parse(request.input).value}`;
+  if (write === 'POST environments/gate/variables' || write === 'PATCH environments/gate/variables/GATE_APP_ID') {
+    // The variable named by the body's `name`, as the forge reads it, and not by the path or this oracle.
+    const { name, value } = JSON.parse(request.input);
+    return `variable ${name} holding ${value}`;
+  }
   if (write === 'secret set GATE_APP_PRIVATE_KEY') return 'secret GATE_APP_PRIVATE_KEY';
   if (write === 'POST rulesets') return 'ruleset: creation';
   if (write === 'POST actions/policies') return 'event policy: creation';
@@ -2035,7 +2040,7 @@ function settingNamed(what) {
     [/^the environment gate(?:, [^:]+)?$/, () => 'environment gate'],
     [/^the deployment-branch policy admitting (\S+) in gate$/, ([name]) => `deployment-branch policy for the branch ${name}: addition`],
     [/^the removal of the deployment-branch policy for the (branch|tag) (\S+) (?:from|in) gate$/, ([type, name]) => `deployment-branch policy for the ${type} ${name}: removal`],
-    [/^the variable GATE_APP_ID in gate, holding (\d+)$/, ([value]) => `variable GATE_APP_ID holding ${value}`],
+    [/^the variable (GATE_APP_ID) in gate, holding (\d+)$/, ([name, value]) => `variable ${name} holding ${value}`],
     [/^the secret GATE_APP_PRIVATE_KEY in gate$/, () => 'secret GATE_APP_PRIVATE_KEY'],
     [new RegExp(`^the ruleset "${RULESET_NAME}" requiring rigger/gate on the default branch$`), () => 'ruleset: creation'],
     [/^the ruleset "[^"]*" \((\d+)\), active and requiring rigger\/gate pinned to \d+$/, ([id]) => `ruleset ${id}: change`],
@@ -3356,12 +3361,16 @@ test('the real host\'s elapsed time is in whole milliseconds, and setting its cl
   assert.equal(REAL_CLOCK.elapsed(), 2234);
 });
 
-/** A setting write as the unsure list names it: its setting, and for a policy, a ruleset or an event policy whether it adds, removes, creates or changes one. */
+/**
+ * A setting write as the unsure list names it: its setting, and for a policy, a ruleset or an event policy
+ * whether it adds, removes, creates or changes one. The variable's line is read against the write sent, by
+ * the name and value in its body (`settingWritten`), not against a name this oracle gives.
+ */
 const LISTED = [
   [/^PUT environments\/gate$/, /^the environment gate\b/],
   [/^POST environments\/gate\/deployment-branch-policies$/, /^the deployment-branch policy admitting main in gate\b/],
   [/^DELETE environments\/gate\/deployment-branch-policies\/6$/, /^the removal of the deployment-branch policy for the tag main from gate\b/],
-  [/^POST environments\/gate\/variables$/, /^the variable GATE_APP_ID in gate\b/],
+  [/^POST environments\/gate\/variables$/, (line, request) => settingNamed(line.slice(0, answerShown(line)?.at ?? line.length)) === settingWritten(request)],
   [/^secret set GATE_APP_PRIVATE_KEY$/, /^the secret GATE_APP_PRIVATE_KEY in gate\b/],
   [/^POST actions\/policies$/, /^the Actions event policy "rigger gate events":/],
   [/^PUT actions\/policies\/41$/, /^the Actions event policy "policy 41" \(41\):/],
@@ -3376,7 +3385,11 @@ function listsWhatItSent(c, last = 'confirmed') {
   const header = lines.findIndex((line) => line.endsWith('with the answer it observed:'));
   assert.ok(header >= 0, c.report);
   const listed = lines.filter((line) => depth(line) > depth(lines[header])).map((line) => line.trim());
-  const naming = writesOf(c.seen.requests).map((write) => LISTED.find(([spelledAs]) => spelledAs.test(write))?.[1] ?? assert.fail(`no name for ${write}`));
+  const naming = c.seen.requests.filter((request) => writesOf([request]).length > 0).map((request) => {
+    const write = spelled(request);
+    const named = LISTED.find(([spelledAs]) => spelledAs.test(write))?.[1] ?? assert.fail(`no name for ${write}`);
+    return typeof named === 'function' ? { test: (line) => named(line, request), toString: () => settingWritten(request) } : named;
+  });
   const expected = [/^the request to create the gate App:/, ...naming];
   assert.equal(listed.length, expected.length, c.report);
   for (const [k, line] of listed.entries()) assert.ok(expected[k].test(line) && line.endsWith(`: ${k === listed.length - 1 ? last : 'confirmed'}`), `${line}\n${expected[k]}`);
