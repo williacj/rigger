@@ -440,7 +440,8 @@ async function asking(repo, kind, emitter, { app, receive, open, say, clock }, n
   const answer = await app({ clock, emitter }).create(code, asked + HOUR);
   const request = 'the request to create the gate App';
   notes.push(...unrecordedOf(answer, request));
-  requested.push({ what: request, reply: answer });
+  // The outcome alone, as the answer holds the App's key, which the verb drops when the wait ends.
+  requested.push({ what: request, reply: { outcome: answer.outcome } });
   const remains = 'the App remains on GitHub, and a later run given no App id does not keep it';
   if (answer.outcome === 'unsent') return said(`created no App and wrote no setting: ${answer.failure.message}`, notes, 1);
   if (answer.outcome === 'refused') return said(`created no App and wrote no setting: GitHub refused ${request}, with status ${answer.status}`, [answer.reason ? `GitHub's reason: ${answer.reason}` : 'it withholds GitHub\'s reason, as it could carry part of a secret', ...notes], 1);

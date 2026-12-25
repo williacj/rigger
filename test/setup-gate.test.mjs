@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 // R-GATE-106 has the verb fix the names it gives what it creates, and fixes no value for either.
 import { POLICY_NAME, RULESET_NAME, setupGate } from '../src/cli/setup-gate.mjs';
@@ -3443,7 +3445,6 @@ test('a first run on a user\'s repository, public and private, the first read of
   }
 });
 
-// proves R-GATE-116
 test('the check of what a wait saw takes only the condition the instruction ends in for no claim: output that says the App is not installed, or gives a cause, still fails it with that phrase present', () => {
   const app = { slug: 'gate-app-1' };
   const output = [WROTE_NONE.hour(app), INSTALL_AGAIN(app)].join('\n');
@@ -3453,7 +3454,6 @@ test('the check of what a wait saw takes only the condition the instruction ends
   assert.ok(!saysNone(output.replace(AGAIN, `as it is not installed, ${AGAIN}`)), 'a claim on the instruction\'s own line');
 });
 
-// proves R-GATE-128, R-GATE-14
 test('the stand-in refuses with 422 a creation and a change of a ruleset pinned to an App the run created, after the run has named the installation page and before a read shows the App installed, and accepts each after one has', async (t) => {
   for (const [name, seed, kept, write] of [['a creation', {}, [], (side, body) => side.createRuleset(body)], ['a change', ...OLDER_RULESET, (side, body) => side.changeRuleset(21, body)]]) await t.test(name, async (t) => {
     const world = await keptWorld(t, { seed }, kept);
@@ -3534,6 +3534,61 @@ test('a waiting run whose ruleset write stays unconfirmed after a read showed th
     listsWhatItSent(c, shown);
     assert.doesNotMatch(c.report, /wrote no ruleset|can refuse/);
     await sendsNothingAfter(world, 'forge POST rulesets');
+  });
+});
+
+/** Collects what nothing holds any longer, once the call under way has returned to the event loop. */
+async function collected() {
+  setFlagsFromString('--expose_gc');
+  await new Promise((resolve) => setImmediate(resolve));
+  runInNewContext('gc')();
+}
+
+/**
+ * Has the App side of the next run on `world` hand the verb the App's key as an object this file holds
+ * only weakly, and turns it back into the key wherever the verb hands it on. The answer tells whether
+ * anything still holds that object: every reference the verb has is one to it.
+ */
+function keyHeld({ run: { stand } }) {
+  let handed;
+  const { app, writes } = stand.sides;
+  stand.sides.app = (options) => {
+    const side = app(options);
+    return {
+      create: async (...asked) => {
+        const answer = await side.create(...asked);
+        const key = Object(answer.app.key);
+        handed = new WeakRef(key);
+        return { ...answer, app: { ...answer.app, key } };
+      },
+      installed: ({ key, ...asked }, until) => side.installed({ ...asked, key: String(key) }, until),
+    };
+  };
+  stand.sides.writes = (...args) => { const side = writes(...args); return { ...side, writeKey: (key) => side.writeKey(String(key)) }; };
+  return async () => { await collected(); return handed.deref() !== undefined; };
+}
+
+// proves R-GATE-44
+test('a waiting run holds the App\'s key while it waits, and holds it nowhere as it sends the ruleset, whether that write is then confirmed or not, and prints no part of it', async (t) => {
+  for (const [name, [seed, kept], write, answer, code] of [
+    ['a creation', [{}, []], 'createRuleset', undefined, 0], ['a change', OLDER_RULESET, 'changeRuleset', undefined, 0],
+    ['a creation left unconfirmed', [{}, []], 'createRuleset', TIMED_OUT, 1], ['a change left unconfirmed', OLDER_RULESET, 'changeRuleset', TIMED_OUT, 1],
+  ]) await t.test(name, async (t) => {
+    const world = await keptWorld(t, { seed, script: (request) => (answer && /^(POST|PUT) rulesets/.test(spelled(request)) ? answer : undefined) }, kept);
+    const { stand } = world.run;
+    const canary = keyFile();
+    stand.github = () => conversion({ ...stand.create(), pem: canary.text });
+    const held = keyHeld(world);
+    const seen = [];
+    const { writes } = stand.sides;
+    stand.sides.writes = (...args) => { const side = writes(...args); return { ...side, [write]: async (...sent) => { seen.push(['the ruleset', await held()]); return side[write](...sent); } }; };
+    const c = await waited(world, async (read, n) => {
+      seen.push([`read ${n}`, await held()]);
+      return n < 2 ? NOT_INSTALLED : INSTALLED(stand.apps[0].id);
+    });
+    assert.equal(c.run.done.code, code, 'how the run ended');
+    assert.deepEqual(seen, [['read 1', true], ['read 2', true], ['the ruleset', false]]);
+    assert.ok(!holdsKey(canary, [stand.said, c.run.done]), 'the output holds a part of the key');
   });
 });
 
@@ -3631,14 +3686,17 @@ test('fourth table, the hour passing with no installation seen: wherever the App
     ['on another alone', [SECOND_REPO]], ['nowhere', []],
   ]) await t.test(name, async (t) => {
     const world = gateWorld(t);
-    world.run.stand.owner = () => world.run.stand.install(on);
+    // Installed as GitHub creates it, so a scripted answer to a read cannot keep it from being so.
+    Object.assign(world.run.stand, { created: (app) => world.run.stand.install(on, app), owner: () => {} });
     const c = await waited(world, answer);
+    assert.deepEqual(c.app.installedOn, on, 'the premise: where the App is installed, whatever the reads answered');
     assert.equal(c.run.at - c.start, HOUR);
     facts(c, ['says it saw no installation, and no cause', ...REMAINS_KEPT]);
     assert.deepEqual(rulesetWrites(c.seen.requests), []);
     assert.match(c.report, /^rigger setup-gate: the gate's settings do not all hold on acme\/widgets\n/);
     holdsLines(c.report, [WROTE_NONE.hour(c.app), INSTALL_AGAIN(c.app)]);
     saysNoCanRefuse(c.report);
+    assert.equal(world.run.stand.installed(c.app.id), on.includes(REPO), 'the premise: the path the later runs take');
     await keptLater(c);
   });
 });
