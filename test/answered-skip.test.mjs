@@ -339,14 +339,19 @@ async function overlapped(t, { rounds = 1, heldAt = 'board', fills = false }) {
       [S]: { engineer: [...Array.from({ length: rounds - 1 }, () => escalates()), async (given) => { await hold(last); last.done = true; return escalates()(given); }] },
       [M]: { engineer: [heldBy(inWork)] }, [H]: { engineer: [heldBy(higher)] }, [G]: { engineer: [heldBy(newer)] },
     } });
+  // A run that ends no skip claims L in place of S, and fails here rather than waiting on.
+  const reaches = async (...held) => {
+    await optionalUntil(() => held.every(({ reached }) => reached) || world.pulled().includes(L));
+    assert.ok(held.every(({ reached }) => reached), `the run claimed ${world.pulled().join(', ')}, and S's skip never ended`);
+  };
   const running = world.drive();
-  await optionalUntil(() => last.reached && inWork.reached);
+  await reaches(last, inWork);
   inWork.open();
-  await optionalUntil(() => older.reached);
+  await reaches(older);
   if (fills) { await world.unlabel(G); await world.unlabel(H); }
   last.open();
-  await optionalUntil(() => newer.reached);
-  if (fills) { await optionalUntil(() => higher.reached); higher.open(); await optionalUntil(() => next.reached); }
+  await reaches(newer);
+  if (fills) { await reaches(higher); higher.open(); await reaches(next); }
   const before = world.pulled().length;
   older.open();
   await optionalUntil(() => world.pulled().length > before);
