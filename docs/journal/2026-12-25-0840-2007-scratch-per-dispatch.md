@@ -31,6 +31,9 @@ dispatch against every reason to keep its directory, the changed tests, the muta
 
 ## The order of the work
 
+This is the order before round one. After it, each new test was seen to fail first, except the one of a
+merged card's removal, which K52 stands in for.
+
 The tests of the path and the event of the make failed before the code that passes them. **The tests
 of the removal itself were written after its first draft**, so none of them was seen red first. The
 mutations below stand in for that red: each takes one guard or one step away, and a named test fails.
@@ -102,6 +105,16 @@ loads: `test/activities-world.mjs`, `test/maker-world.mjs` and `judgedRun` in
 | the same | "given a worktree of the repository whose .git entry has been moved out of it …" (`R-WORK-29`) | As above. `R-WORK-29` stays declared by the tests of a base inside a worktree |
 | the same | "given a worktree of another repository … at <scratch>/<role> …" (`R-WORK-28`) | As above. `R-WORK-28` stays declared in the same file |
 | `test/environment-retry.test.mjs` | "run withholds a judge whose scratch directory was not made because the file system would not list it …" (`R-FAIL-8`) | L1 lists no directory at a make now. "… because the file system answered EACCES …" checks the same withholding |
+
+Round one changed three more:
+
+| File | Change | Why |
+|---|---|---|
+| `test/workspace.test.mjs`, "a card with no directories …" | the git calls of a removal, five to six | each prune first asks git what it lists. It failed with "6 !== 5" |
+| `test/process-fixtures.mjs`, loaded by `test/workspace.test.mjs` | it hides rows that speak of an add | "Three test faults beside the findings", below |
+| `test/git-repository.mjs`, `test/unresolved-trees.mjs` | a lock with no reason, a commit and a leftover worktree can be made | the new tests load them, and every earlier call answers as it did |
+
+`test/worktrees.test.mjs` gains an import and a call, and no line it had is changed for that.
 
 The searches that found them, over `test/`: `makeScratch(`, `'scratch', …, 'reviewer'` and the same
 for `engineer`, `architect` and `pm`, `<scratch>/<role>`, and `makerScratch`. Paths left spelled that
@@ -207,7 +220,8 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
 - **A worktree outside the directory loses its repository, where that repository lay inside.** Its files
   stay. The card has a repository the session made deleted.
 - **While one card has a leftover L1 cannot read, removing another card's directories fails.** Its checks
-  are handed no exemption, so the settle after that card's merge is skipped until a person clears it.
+  are handed no exemption, so the settle after that card's merge is skipped until a person clears it. The
+  merge base does the same, and #2041 ends it.
 - **A volume mounted there stops the removal of the card's directories** until it is unmounted, and the
   scratch directory is named.
 - **No live check ran, so no real Codex or Claude session has used the shorter path.** The 22-byte
@@ -215,12 +229,12 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
 
 ## Mutations
 
-Each is one `npm run mutation:receipt` at `dd644aec`, except K3, K21 and K22, at `62dfd95f`, and K30 and
-K31, at `81f78764`, and K32 to K35, at `d7f9559f`. Each anchor occurred once, the replacement was read
-back, the mutant ran as many tests as the unmutated file, and the restored source was clean and green.
-All 35 were killed by the assertion the row describes. "W" is `src/execution/workspace.mjs`, "A"
-`src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`, "G" `src/execution/groups.mjs` and "O"
-`src/cli/once.mjs`.
+Each is one `npm run mutation:receipt` at `26476599`. Each anchor occurred once, the replacement was
+read back, the mutant ran as many tests as the unmutated file, and the restored source was clean and
+green. All 55 were killed by what the row describes. That is
+an assertion of the test, except K51, a failed git call, and K54, a refused make.  "W" is `src/execution/workspace.mjs`,
+"T" `src/substrate/worktrees.mjs`, "A" `src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`,
+"G" `src/execution/groups.mjs`, "O" `src/cli/once.mjs` and "JD" `test/judge-directory.test.mjs`.
 
 | | What was taken away or changed | A test that failed, and what it said |
 |---|---|---|
@@ -230,7 +244,7 @@ All 35 were killed by the assertion the row describes. "W" is `src/execution/wor
 | K4 | W: the escalation label keeps nothing | SD, "a card carrying the escalation label": "escalated", 0 !== 1 |
 | K5 | W: any make at the path counts as this dispatch's | SD, "a git checkout in a directory L1 cannot show": "a newer make at the path naming another dispatch", 0 !== 1 |
 | K6 | W: device and inode are not compared | the same test: "another directory put at the path", 0 !== 1 |
-| K7 | W: a checkout from elsewhere is taken | SD, "a checkout whose git directory lies outside": "a worktree of another repository", 0 !== 1 |
+| K7 | W: a checkout from elsewhere is taken | SD, "a checkout whose git directory lies outside": "a worktree of another repository", 0 !== 1; and "L1 deletes a checkout" |
 | K8 | W: git is not told to forget a removed worktree | SD, "a removal takes each leftover": "a worktree of the repository", the listing differs |
 | K9 | W: the make's event carries no device | SD, "the event of a scratch directory's make": `device: undefined` |
 | K10 | W: the role is not read from the event | SD, "removing a card's directories names the role": the roles differ |
@@ -259,9 +273,26 @@ All 35 were killed by the assertion the row describes. "W" is `src/execution/wor
 | K33 | `src/substrate/worktrees.mjs`: a taken worktree's path is not looked at | SD, "L0 removes a lock of another reason, or of none": a missing rejection, "it stands" |
 | K34 | the same: a live add is not looked for where the worktree was taken | SD, "a locked worktree in the scratch directory that a live git worktree add": nothing is retained |
 | K35 | the same: any lock goes once the path is empty | SD, "L0 removes a lock of another reason, or of none": a missing rejection, "nobody took it" |
-
-At `dd644aec`, K22 failed its test by a `TypeError` and not by an assertion, because the test read the
-row of a leftover that was not answered. The test asserts it since `62dfd95f`, and the three ran again.
+| K36 | W: the common directory is not looked at | SD, "L1 deletes a checkout": "a git directory inside whose commondir leads outside", 0 !== 1 |
+| K37 | W: the place below the top is not looked at | the same test: "a repository inside whose tree is the directory above", 0 !== 1 |
+| K38 | W: whose directory it is is not looked at | SD, "a git checkout in a directory L1 cannot show": "a newer make at the path naming another dispatch", 0 !== 1 |
+| K39 | W: a newer event naming another dispatch is passed over | the same test and case, 0 !== 1 |
+| K40 | W: device and inode are not compared with the make's | the same test: "another directory put at the path", 0 !== 1 |
+| K41 | W: any make in this process counts as the dispatch's | the same test: "another dispatch's make at the path, whose event was refused", 0 !== 1 |
+| K42 | W: the scratch make refuses over an unreadable leftover | JD, "given a worktree an earlier dispatch", "the next judge": no judge ran, 0 !== 1 |
+| K43 | W: a detached directory's make refuses over one | the same test, "the next judge": the reviewer's directory was not made |
+| K44 | W: a workspace's make refuses over one | the same test, "the maker's next attempt": no maker ran |
+| K45 | T: a prune spares nothing | SD, "L0 forgets no registration": the listing lacks the worktree |
+| K46 | W: an unreadable worktree anywhere is passed over | JD, "the next make of a judge's directory whose trees are as L1 made them": fulfilled, not rejected |
+| K47 | W: the second reading is not compared with the first | SD, "a checkout that comes, or changes": "a worktree of another repository", 0 !== 1 |
+| K48 | W: a `.git` is not read for a change | the same test: "written over what the .git", 0 !== 1 |
+| K49 | W: a `commondir` is not read for a change | the same test: "written over what the commondir", 0 !== 1 |
+| K50 | T: git is told no git directory | SD, "L1 deletes a checkout": "in a bare repository inside", 0 !== 1 |
+| K51 | W: the leftover's own path is asked after, not its `.git` | JD, "given a worktree an earlier dispatch", each route, "that is a directory nobody can search": git no longer knows the worktree |
+| K52 | W: a merged card's removal spares nothing | SD, "the removal of a merged card's directories": the listing lacks the worktree |
+| K53 | W: there is no second reading | JL, "a volume mounted inside": "once git was asked about a repository there: the file on the volume is gone" |
+| K54 | W: K46's change, for a maker | JD, "given a worktree outside every scratch directory": the workspace is refused |
+| K55 | W: a card's removal compares no devices | JL, the same test: "the removal of the card's directories took the file on the volume" |
 
 ### The defect each other added test is for
 
@@ -271,7 +302,7 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 | Test | Defect |
 |---|---|
 | SD, "given a worktree an earlier dispatch left where the file system will not resolve it" | one unreadable leftover refuses every later dispatch |
-| SD, "a link or a file put at the scratch path" | the removal follows a link and deletes what it leads to |
+| SD, "a link or a file put at the scratch path" | the removal follows a link and deletes what it leads to, or takes for its own what it did not make |
 | `test/role-dispatch.test.mjs`, the makes before the adapter is asked, and where no base exists | the adapter is handed a directory that is not there |
 | the same, "L1 records under the card the scratch directory it made for each dispatch" | two dispatches share a path, or the event lacks the role |
 | the same, a link at the base, or a base that cannot be searched | L1 makes a directory through a link, or reports the wrong refusal |
@@ -283,16 +314,16 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 
 ### Changes that keep every behaviour
 
-Each added or retitled test stays green under one of these, so it does not fix that fact. All 16 receipts were
-taken again at `d7f9559f`, after `main` with #2012 was merged in.
+Each added or retitled test stays green under one of these, so it does not fix that fact. All 18 receipts were
+taken at `26476599`, whose test files are the head's.
 
 | Fact changed | Tests, all green |
 |---|---|
-| the mode of the directory L1 makes, 0700 in place of the umask's | SD 21, SE 10, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
-| how the failure of a make words the role and the card | SD 21, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
-| how the reason for the escalation label is worded | SD 21 |
+| the mode of the directory L1 makes, 0700 in place of the umask's | SD 25, SE 10, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
+| how the failure of a make words the role and the card | SD 25, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
+| how the reason for the escalation label is worded | SD 25 |
 | how the reason for a mounted volume is worded | JL, "a volume mounted inside" |
-| how the refusal of a lock is worded | SD 21 |
+| how the refusal of a lock is worded | SD 25 |
 | how an unanswered issue is worded | SE, "L2 reads a card's labels anew" |
 
 ### `proof:diff`
@@ -303,6 +334,25 @@ failed an assertion. The new test of JL fails an assertion at the base, so the r
 its claim. At the head all of them pass.
 
 ## Runs
+
+### After round one
+
+- **The whole tier** ran in the commit hook at `ec89a48b`, 6,714 tests, and at `26476599`, 6,715. None
+  failed. It runs again in the push.
+- **Host files at `26476599`**, one at a time on this Mac, none failed: `worktrees` 68, `judge-leftovers`
+  61, `judge-dispatch-host` 6, `once-host` 8, `escalation-once-host` 4, `escalation-directory-host` 15,
+  `escalation-loop-host` 35, `maker-dispatch` 12, `restart-kill` 23, `dispatch-activities-host` 10,
+  `loop-host` 7, `hold-close-verbs` 44, `printable-closer-verbs` 18, `run` 27, `provider-codex-host` 3.
+- **`workspace.test.mjs` failed once on the way**, on the git calls it counts ("6 !== 5"), and passed
+  once its two counts said six.
+- **Static checks** report nothing: the matrix, the reviewed git and network sites, and the budget, at
+  13,940 production lines of 14,740. The change to `ARCHITECTURE.md` is the card's text word for word.
+- **At `dd44d932`, before the findings**, 11 host files were green on a second Mac: `judge-leftovers` 61,
+  `worktrees` 68, `once-host` 8, `escalation-once-host` 4, `escalation-loop-host` 35, `maker-dispatch` 12,
+  `restart-kill` 23, `provider-codex-host` 3, `run` 27, `exit-cleanup` 116 and
+  `in-process-fixtures-host` 22.
+
+What follows was measured before round one.
 
 ### The deterministic tier and the static checks
 
