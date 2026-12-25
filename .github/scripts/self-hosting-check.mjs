@@ -342,7 +342,8 @@ async function main(argv, env) {
     }
     out(`head: ${answered.head}`);
     for (const line of answered.said) out(line);
-    for (const reason of answered.refusals) out(`refused: ${reason}`);
+    // One line each: a reason can hold a name the forge answered, whose own lines are no answer of this check.
+    for (const reason of answered.refusals) out(`refused: ${reason.replace(/[\r\n]+/g, ' ')}`);
     if (answered.refusals.length > 0) return 1;
     out('passed');
     return 0;

@@ -356,8 +356,18 @@ async function changedCount(board, via, number, addressed) {
   });
 }
 
-/** The `ref` of a `contents_url`'s query, or null where it is no text or its query holds none. */
-const commitIn = (url) => (typeof url === 'string' ? /\?(?:[^#]*&)?ref=([^&#]*)/.exec(url)?.[1] ?? null : null);
+/** Whether `value` is a text that says something, as every name the forge lists must be. */
+const isText = (value) => typeof value === 'string' && value !== '';
+
+/** The statuses GitHub documents for a changed file (https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files). */
+const FILE_STATUSES = ['added', 'removed', 'modified', 'renamed', 'copied', 'changed', 'unchanged'];
+
+/** The one `ref` in the query of a `contents_url`, or null where it is no text or its query holds none or several. */
+function commitIn(url) {
+  const query = isText(url) ? /^[^?#]*\?([^#]*)/.exec(url)?.[1] ?? '' : '';
+  const refs = query.split('&').filter((parameter) => parameter.startsWith('ref='));
+  return refs.length === 1 ? refs[0].slice('ref='.length) : null;
+}
 
 /**
  * Every path pull request `number` changes, as GitHub lists its changed files: each entry's
@@ -384,11 +394,11 @@ async function changedPaths(board, via, number, head, addressed) {
   const statuses = new Map();
   for (const entry of entries) {
     const { filename, status, previous_filename: previous } = entry ?? {};
-    if (typeof filename !== 'string' || filename === '') refuse('gh answered a changed file with no filename');
-    if (typeof status !== 'string') refuse(`gh answered ${filename} with no status`);
-    if (['renamed', 'copied'].includes(status) && typeof previous !== 'string') refuse(`gh answered ${filename} as ${status} with no previous_filename`);
+    if (!isText(filename)) refuse('gh answered a changed file with no filename');
+    if (!FILE_STATUSES.includes(status)) refuse(`gh answered ${filename} with the status ${JSON.stringify(status) ?? 'none'}, which GitHub does not document`);
+    if (['renamed', 'copied'].includes(status) && !isText(previous)) refuse(`gh answered ${filename} as ${status} with no previous_filename`);
     const commit = commitIn(entry.contents_url);
-    if (status !== 'removed' && commit !== head) refuse(`gh answered ${filename} at ${commit ?? 'no commit'}, not at the head ${head}`);
+    if (status !== 'removed' && commit !== head) refuse(`gh answered ${filename} at ${commit ?? 'no one commit'}, not at the head ${head}`);
     statuses.set(filename, [...(statuses.get(filename) ?? []), status]);
   }
   for (const [filename, listed] of statuses) {
@@ -396,7 +406,7 @@ async function changedPaths(board, via, number, head, addressed) {
   }
   if (before !== after) refuse(`the pull request's count of changed files was ${before} before the first page and ${after} after the last, and the list named ${statuses.size} different files`);
   if (statuses.size !== before) refuse(`the list named ${statuses.size} different files and the pull request's own count is ${before}`);
-  return [...new Set(entries.flatMap(({ filename, previous_filename: previous }) => (typeof previous === 'string' ? [filename, previous] : [filename])))];
+  return [...new Set(entries.flatMap(({ filename, previous_filename: previous }) => (isText(previous) ? [filename, previous] : [filename])))];
 }
 
 /** An environment endpoint's JSON answer, or null only on Not Found (HTTP 404). Other failures name the read. */

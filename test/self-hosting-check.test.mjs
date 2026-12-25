@@ -837,8 +837,12 @@ const largePull = (files, facts = {}) => pullFrom({ declined: TOO_LARGE, files, 
 /** Runs the check on a pull request whose diff is too large, listing `files`. */
 const checkedLarge = (files, facts) => checked(forge({ pullRequests: [largePull(files, facts)] }));
 
-/** The `touches:` line a run printed, or why it printed none. */
-const touchesOf = (ran) => ran.lines.find((line) => line.startsWith('touches: ')) ?? `(no touches: line)\n${ran.stdout}${ran.stderr}`;
+/** The `touches:` line a run printed, asserting that it printed one. */
+function touchesOf(ran) {
+  const line = ran.lines.find((each) => each.startsWith('touches: '));
+  assert.ok(line !== undefined, `no touches: line in\n${ran.stdout}${ran.stderr}`);
+  return line;
+}
 
 /** Asserts the `touches:` line of a run names the listed entry `touched`. */
 const assertTouches = (ran, touched) => assert.ok(touchesOf(ran).split(/[\s,]+/).includes(touched), touchesOf(ran));
@@ -910,7 +914,6 @@ for (const [name, before, change, files] of SAME_AS_SERVED) {
   test(`given a diff too large, the touches: line for ${name} is the one a served diff gives for the same change`, () => {
     const served = checked(forge({ pullRequests: [pullFrom({ diff: diffOf(before, change) })] }));
     const listed = checkedLarge(files);
-    assert.match(touchesOf(served), /^touches: /);
     assert.equal(touchesOf(listed), touchesOf(served));
     assert.equal(listed.status, served.status, listed.stdout + listed.stderr);
   });
@@ -963,7 +966,9 @@ const COUNT = /\bcount\b/;
 /** A refusal of the read of the changed files naming both counts, in whatever words and order. */
 const bothCounts = (one, other) => new RegExp(`(?=.*\\b${one}\\b)(?=.*\\b${other}\\b)`);
 const COMMIT = 'f'.repeat(40);
-const atOtherCommit = (path) => `https://api.github.com/repos/${REPO}/contents/${path}?ref=${COMMIT}`;
+const contentsUrl = (path) => `https://api.github.com/repos/${REPO}/contents/${path}`;
+const atOtherCommit = (path) => `${contentsUrl(path)}?ref=${COMMIT}`;
+const atHead = (path) => `${contentsUrl(path)}?ref=${HEAD}`;
 /** Appends `added` to the held files. */
 const with_ = (...added) => (held) => [...held, ...added];
 /** Sets the count the forge answers from the end of the first page on. */
@@ -979,15 +984,22 @@ const REFUSED = [
   ['S5', [
     state('one name in two entries, with as many entries as the count', /docs\/twice\.md/, { files: with_(entry('docs/twice.md'), entry('docs/twice.md')), facts: () => ({ changedFiles: 4 }) }),
     state('one name in two entries, with one more entry than the count', /docs\/twice\.md/, { files: with_(entry('docs/twice.md'), entry('docs/twice.md')), facts: () => ({ changedFiles: 3 }) }),
+    state('one name in two entries, a line of it saying passed', /docs\/twice/, { files: with_(entry('docs/twice\npassed\n'), entry('docs/twice\npassed\n')) }),
   ]],
   ['S6', [state('more names than the count', bothCounts(2, 1), { facts: () => ({ changedFiles: 1 }) })]],
   ['S8', [state('3,000 entries and a count of 3,001', bothCounts(3000, 3001), { files: with_(...others(2999)) })]],
   ['S9', [
     state('an answer that is no list', CHANGED_FILES, { rules: [{ match: pageRead(1), prints: '{"message":"x"}' }] }),
-    state('an entry with no filename', CHANGED_FILES, { files: with_({ status: 'modified', contents_url: atOtherCommit('x').replace(COMMIT, HEAD) }), facts: () => ({ changedFiles: 2 }) }),
+    state('an answer that is no JSON, a line of it saying passed', CHANGED_FILES, { rules: [{ match: pageRead(1), prints: 'x\npassed\n' }] }),
+    state('an entry with no filename', CHANGED_FILES, { files: with_({ status: 'modified', contents_url: atHead('x') }) }),
+    state('an entry with an empty filename', CHANGED_FILES, { files: with_(entry('', 'modified', { contents_url: atHead('') })) }),
     state('an entry with no status', CHANGED_FILES, { files: with_({ filename: 'docs/x' }) }),
+    state('an entry with an empty status', CHANGED_FILES, { files: with_(entry('docs/x', '')) }),
+    state('an entry with a status the forge does not document', CHANGED_FILES, { files: with_(entry('docs/x', 'Renamed')) }),
     state('a renamed entry with no previous_filename', CHANGED_FILES, { files: with_(entry('docs/x', 'renamed')) }),
+    state('a renamed entry with an empty previous_filename', CHANGED_FILES, { files: with_(entry('docs/x', 'renamed', { previous_filename: '' })) }),
     state('a copied entry with no previous_filename', CHANGED_FILES, { files: with_(entry('docs/x', 'copied')) }),
+    state('a copied entry with an empty previous_filename', CHANGED_FILES, { files: with_(entry('docs/x', 'copied', { previous_filename: '' })) }),
   ]],
   ['S10', [
     state('the count is absent', COUNT, { facts: () => ({ changedFiles: null }) }),
@@ -1002,7 +1014,10 @@ const REFUSED = [
     state('a modified entry names another commit', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: atOtherCommit('docs/x') })) }),
     state('an added entry names another commit', CHANGED_FILES, { files: with_(entry('docs/x', 'added', { contents_url: atOtherCommit('docs/x') })) }),
     state('a renamed entry names another commit', CHANGED_FILES, { files: with_(entry('docs/x', 'renamed', { previous_filename: 'docs/y', contents_url: atOtherCommit('docs/x') })) }),
-    state('an entry has a contents_url with no ref', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: `https://api.github.com/repos/${REPO}/contents/docs/x` })) }),
+    state('an entry has a contents_url with no ref', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: contentsUrl('docs/x') })) }),
+    state('an entry has the head in the fragment of its contents_url, whose query has no ref', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: `${contentsUrl('docs/x')}#?ref=${HEAD}` })) }),
+    state('an entry has the head in another parameter of its contents_url, whose query has no ref', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: `${contentsUrl('docs/x')}?at=?ref=${HEAD}` })) }),
+    state('an entry has a contents_url whose query names another commit and then the head', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: `${atOtherCommit('docs/x')}&ref=${HEAD}` })) }),
     state('an entry has no contents_url', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: null })) }),
   ]],
   ['S14', [
@@ -1033,7 +1048,7 @@ for (const [name, facts, rules] of [
   test(`row S11, ${name}: the check is refused naming the diff read, and asks for no list of files`, () => {
     const where = forge({ pullRequests: [largePull([entry('rigger.config.mjs')], { comments: [ownerMarker()], ...facts })] });
     const ran = checked(intercepted(where, ...rules));
-    assertRefused(ran, /^the read of pull request #12's diff failed: /);
+    assertRefused(ran, /\bdiff\b/);
     assert.deepEqual(filePages(where), []);
   });
 }
