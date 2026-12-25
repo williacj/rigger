@@ -3,6 +3,10 @@ code change do to a card dispatched as a Temporal activity, measured on macOS, W
 
 # A card's dispatch as a Temporal activity, under failure
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## The answer
 
 A heartbeating Temporal activity notices a dead worker and starts the dispatch again. It took

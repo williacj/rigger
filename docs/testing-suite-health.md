@@ -7,7 +7,7 @@ First source sample uses measurement code Q `62ddc3ec4a7a41fcc444a4f61380803fb9a
 
 ## Population and evidence scopes
 
-The immutable [reviewed inventory](spikes/existing-suite-audit.md) owns the S identities and original scoped judgments. Its [JSON ledger](spikes/existing-suite-audit.json) is 99,820,729 bytes, SHA-256 `fe98d55e74975c3d8ddfd9b223b48f070079d11baba44cf6003ea66f68e675b1`, Git blob `a2610afc9029feac4bda88cb3a2a3ad9631c0c36`. This report changes none of those bytes.
+The immutable [reviewed inventory](spikes/existing-suite-audit.md) owns the S identities and original scoped judgments. Its [JSON ledger](spikes/existing-suite-audit.json) is 99,820,614 bytes, SHA-256 `15f89ca004858d7846775ce133a8a316ba83d6c49b6c01e196376d589208e3d1`, Git blob `22a3b44fd570c20cc7a71d65c5090f8af012d208`. [#1894](https://github.com/williacj/rigger/issues/1894) changed all three, when it replaced the laptop's home path in the ledger and redacted a login name there. Each `ledgerSHA256` below, and each check against it, is of the ledger as it stood at `f47f4d5f628b681169dadb9d9188942908331309`: SHA-256 `fe98d55e74975c3d8ddfd9b223b48f070079d11baba44cf6003ea66f68e675b1`. This report changes none of those bytes.
 
 | Sample | Ref | Meaning |
 |---|---|---|

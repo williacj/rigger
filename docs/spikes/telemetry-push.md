@@ -3,6 +3,10 @@ better through `git push` or `gh api`, to a branch or to a refs/rigger/ ref, mea
 
 # Telemetry push to a data ref
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## Question and method
 
 `README.md` ("Telemetry") and `docs/v0-build-plan.md` §4 M7 promise that, once the owner turns it

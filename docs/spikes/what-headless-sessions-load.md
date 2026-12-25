@@ -3,6 +3,10 @@ which flag, setting or variable keeps each source out, and the invocation each a
 
 # What a headless Claude Code or Codex session loads, and what keeps each source out
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## The answer
 
 **Claude Code can be held to its directory, with five measures beyond the two flags.**

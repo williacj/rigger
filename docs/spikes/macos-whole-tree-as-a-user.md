@@ -3,6 +3,10 @@ the immediate double fork included, when the supervisor ends it and after the su
 
 # Ending a dispatch's whole tree on macOS as a normal user
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## The answer
 
 **Yes, at both endings, by either of two routes.** The figures come from 30 counted runs for each of 18

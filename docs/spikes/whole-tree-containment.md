@@ -3,6 +3,10 @@ agent's whole process tree, measured against the macOS baseline and today's rout
 
 # Whole-tree containment on Linux under WSL2 and on Windows
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## The answer
 
 On Linux under WSL2, the answer is yes. An unprivileged supervisor obtained a cgroup it could write

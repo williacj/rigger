@@ -3,6 +3,10 @@ dedicated Mac mini over SSH and inside the owner's console session, with a stub 
 
 # launchd's lost cells, re-measured on the Mac mini
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 Card [#951](https://github.com/williacj/rigger/issues/951), acceptance revision `96e138feb9c4`. It cites
 [#744's report](https://github.com/williacj/rigger/issues/744#issuecomment-6390300670) as "#744's report"
 and keeps its cell names. Every figure below was measured on the Mac mini described under "Host" on

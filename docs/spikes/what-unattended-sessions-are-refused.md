@@ -3,6 +3,10 @@ refused under Rigger's own settings, as the adapter carries them, and the allow 
 
 # What an unattended maker and judge are refused under Rigger's own settings
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## The answer
 
 **None of the six sessions finished.** Under `.claude/settings.json` at `813b35d`, as the adapter

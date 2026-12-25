@@ -3,6 +3,13 @@ workflows. Drift reconcile, signal-borne answers, the four edit/mirror interleav
 
 # A Projects v2 board as a one-way mirror of Temporal card workflows
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`. #1894 also
+put `<redacted>` in place of the property name `CommandLine`, which was not private, both times it stood in a
+quoted command on line 320 of
+[`docs/spikes/projects-v2-mirror/transcript.txt`](projects-v2-mirror/transcript.txt).
+
 Card [#1431](https://github.com/williacj/rigger/issues/1431), acceptance revision `3c509245f0e7`.
 That revision fills in the hosts and leaves the acceptance as it stood at `cb6b5a7391b7`. Every
 figure below is a **measurement** unless it is marked as a judgment. Each measurement names the

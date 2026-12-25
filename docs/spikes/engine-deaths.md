@@ -3,6 +3,10 @@ Emend engine's event records and this repository's public records, for the owner
 
 # How often the engine and its hosts died
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## The answer
 
 **The records do not support a rate.** They hold one engine death. A rate needs several.
