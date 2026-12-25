@@ -1018,6 +1018,18 @@ export function controlGitHost(host, clock) {
   return originals;
 }
 
+/**
+ * Runs L0's git calls of the test `t` with no real timer, as `controlGitHost` has it, until `t` ends:
+ * every bound on them is kept by a manual clock nothing here advances past one. The git and the `ps`
+ * they run stay real, and the runner's own bound ends a test in which one hangs.
+ */
+export function untimedGit(t) {
+  const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
+  const { manualClock } = createRequire(import.meta.url)('./loop-clock.mjs');
+  const originals = controlGitHost(realHost, manualClock());
+  t.after(() => { for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor); });
+}
+
 /** A real L2/L3 loop over the shared forge and process-table doubles, with no executable agent. */
 export async function signLoopWorld(t, { numbers = [10, 11], concurrency = 1, settings, observe = () => {}, accepted = () => {}, beforeWorkspace } = {}) {
   const { minimalConfig } = await import('./optional-config.mjs');
