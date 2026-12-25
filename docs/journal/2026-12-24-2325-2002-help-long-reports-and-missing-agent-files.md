@@ -81,7 +81,7 @@ suite runs, for the absent file, before their fixtures changed.
 ## What each added test catches
 
 `npm run mutation:receipt`, at `8baed14d` for `test/run.test.mjs` and at `5101946e` for the other four
-test files, which have not changed since. Each receipt found its anchor once, ran the same number of tests unmutated, mutated and restored, and put
+test files. "Round one" has the runs since. Each receipt found its anchor once, ran the same number of tests unmutated, mutated and restored, and put
 the source back byte for byte. Each failure is an assertion of the test named.
 
 | Mutation | Receipt | The test that failed |
@@ -120,6 +120,49 @@ The next table changes something a test reads that nothing fixes. Every receipt 
 `npm run proof:diff` at `5101946e` answers `proves` for each added test that claims a requirement:
 both in `test/once.test.mjs` (`R-FAIL-8`), and in `test/provider-claude.test.mjs` the absent file
 (`R-FAIL-8`) and the withheld plugins (`R-SAFE-9`).
+
+## Round one: a hold on the first failure went unseen
+
+The reviewer found items 10 and 11 unmet by their tests, on
+[#2036](https://github.com/williacj/rigger/pull/2036#issuecomment-8067861169). Both cases in
+`test/once.test.mjs` read only the closer, so they passed where Rigger held on one failure. The code
+was right.
+
+**The fix.** Each case now reads the consumer's record through `assertHeldOnSecondFailure`: the
+role's dispatch, its failure on attempt 1 naming the file, the decision `again`, a second dispatch
+with its own id, its failure on attempt 2 naming the file, the decision `hold`, and only then
+`admission.close`. The checks that nothing started and that the closer names the file stay.
+
+**The search.** Over the test files this branch changes:
+
+```
+rg -n "second failure|two (alike )?failures|failed twice|closes admission|heldReason"
+```
+
+Its hits, besides the helper's own lines and `withheldReason`, whose name contains the word:
+
+- both cases in `test/once.test.mjs`, the two fixed here;
+- in the same file, the text of an escalation comment after a judge failed twice;
+- in `test/loop.test.mjs`, a comment on one case and an assertion that admission did not close.
+
+The last two are main's, and this branch did not add them. The reviewer's own search, for tests of a
+missing agent file, finds the same two cases and no other that claims a hold.
+
+**The receipts**, at `f5f09174`, both cases in each run. The source was the same, byte for byte,
+after each.
+
+| Mutation in `src/workflow/next-action.mjs` | Receipt | What failed |
+|---|---|---|
+| the reviewer's, as the verdict gives it: hold on the first failure | killed | both, on the order of the record: one dispatch, then the close |
+| two alike failures never hold | killed | both, on the order of the record: the second decision is `stop` |
+
+Main moved, and its merge `933ebf2a` changed other tests in `test/provider-claude.test.mjs`. So
+every row above for that file and for `test/once.test.mjs` was run again at `f5f09174`, and each gave
+the same answer. `npm run proof:diff` there answers `proves` for the same four tests.
+
+At `f5f09174`, `npm test -- test/once.test.mjs` passes 192 of 192. The host files `run`, `once-host`,
+`maker-dispatch`, `judge-dispatch-host` and `loop-world-host` pass 27, 8, 12, 6 and 7, with none
+failed.
 
 ## Limits
 
