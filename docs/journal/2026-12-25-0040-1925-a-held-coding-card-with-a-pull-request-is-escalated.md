@@ -1,0 +1,126 @@
+<!-- ABOUTME: Journal for card #1925: the escalation of a Coding card refused with one open pull request, the Owner card with no owner judge, the tests each defect is caught by, and the receipts. -->
+
+# #1925: a held Coding card with one open pull request is escalated
+
+## Branch and route
+
+`rigger-1925`, which is `rigger-{number}`, the topic rule in `rigger.config.mjs`. The card carries
+`type:change` alone. Maker: `engineer` on `claude`. Judges: `reviewer` and `architect`, each on
+`codex` by the kind's provider map.
+
+## The change
+
+- `src/workflow/judges.mjs`: a Coding card with a governing critical marker now reaches the
+  critical escalation, answered or not. The answered-card ordering above it still reads a ruling
+  made before the answer as needing revision. An Owner card with sound agent judges, no owner
+  marker and no owner judge in its panel goes to the merge decision.
+- `src/workflow/next-action.mjs`: `escalatedHold` is the one escalation for the forge's hold,
+  used by the refusals that already escalated and now by the review loop's Coding refusal. A
+  hand-labelled Coding card's escalation for that hold is turned back into the refusal.
+- `src/workflow/facts.mjs`: a doc comment only. An escalation was already a reason to read the
+  owner's answer, so no code there had to change.
+
+The row C3 comment adds "unless an owner's verdict at that head rules otherwise". A card whose
+owner asked for revision and whose maker stopped in Coding has that verdict at its head, and
+removing the label continues it rather than merging it.
+
+The acceptance names no test fault class, so no class search applies.
+
+## Existing tests changed (`D33` rule 3.3)
+
+Each passed at the base and failed at the head unless changed. All are on the card's list but the
+last.
+
+| Test or helper | What it checked | What checks it now |
+|---|---|---|
+| `judge-answer`, the Coding row table | refusal naming the line, `R-WORK-55` | the same test, expecting escalation; `R-WORK-55` still declared |
+| `judge-answer`, wrong provider | refusal, and only two markers read | the same test, expecting escalation |
+| `facts-pull`, the Coding row table and `refusedOnTheBoard` | refusal with no forge change | the same test and helper, expecting escalation; no workspace, no line of work changed |
+| `facts-pull`, the Coding digest test | an older digest is not continued | the same test, expecting escalation |
+| `answered-escalation`, the Coding refusal | the answer is read first | the same test, expecting escalation |
+| `set-aside-memory`, `LINE_CLAIMS` and `judgedPull` | a claim from Owner is re-read once and gets no claim | the same cell, its pull request's mergeability now unknown, so the re-read still gets no claim |
+| `network-boundary`, two `REVIEWED_SITES` entries | two reviewed source lines | the same two entries, repointed at the lines that now hold those names |
+
+## Added tests and the defect each catches
+
+In `test/coding-line-held.test.mjs`, in the file's order:
+
+| Test | Defect |
+|---|---|
+| rows C1 to C3 | the refusal stays silent |
+| row C4 | a critical ruling is refused, continued for another judge's revision, or escalated as ambiguous |
+| row C4a | a ruling made before the answer escalates again, or one after it does not |
+| rows C5 to C7 | a card that can continue or wait is escalated |
+| hand-labelled, held | a hand-labelled Coding card is escalated for the hold |
+| hand-labelled, critical | the hand label suppresses a critical escalation |
+| hand-labelled, revision | a maker is dispatched for a hand-labelled card |
+| hand-labelled, Review and Owner | the exemption reaches another column |
+| rows D1 and D3 | a sound card with no owner judge waits for an owner's marker |
+| row D2 | the same wait for a conflicting one |
+| the fourth Owner row | the merge route skips the owner's critical marker |
+| row D5 | a kind naming the owner merges without the marker |
+| row D6 | an edited, unreadable or provider-named owner marker is merged over |
+| row D7 | unknown mergeability or a running check is merged, or names no one to wait on |
+| row C3, the comment | the comment omits what removing the label does, or removal does not merge |
+| owner's needs revision | the new merge route merges over an owner's revision ruling |
+| the failed read | the card stays in Coding, or is not freed by removing the label |
+
+## Receipts
+
+All at head `86320d2a`, base `b87311d9`, Node v26.15.1. Each receipt found its anchor exactly once,
+ran unmutated, mutated and restored, and recorded equal hashes before and after. The JSON reports
+stay outside the tree.
+
+`npm run mutation:receipt`, the behaviour-keeping replacement. In `src/workflow/next-action.mjs`,
+`--anchor 'so its work would not start from the beginning`'`, `--count 1`, `--replacement` `'so its
+work would not begin again`'`. It changes the wording of the reason, which the card does not fix.
+
+| `--test` | `--test-name-pattern` | Status | Tests in each of the three runs |
+|---|---|---|---|
+| `test/coding-line-held.test.mjs` | none | `survived` | 52 pass |
+| `test/judge-answer.test.mjs` | `escalates it as ambiguous\|wrong provider is escalated` | `survived` | 2 pass |
+| `test/facts-pull.test.mjs` | `L2 escalates it\|at an older digest only it is escalated` | `survived` | 8 pass |
+| `test/answered-escalation.test.mjs` | `before that refusal is escalated` | `survived` | 1 pass |
+
+The owner's-column tests (D1 to D7 and the needs-revision test) read no fact this replacement
+changes. They read the board, the forge and the dispatches, which the card fixes.
+
+Two behaviour-changing replacements, over `test/coding-line-held.test.mjs`:
+
+| Source | Anchor, replaced by | Pattern | Result |
+|---|---|---|---|
+| `next-action.mjs` | `ready === 'coding' && answer.action === 'escalate'` by `answer.action === 'escalate'` | `never escalated, is escalated as ambiguous` | `killed`: all 5 fail, restored run 5 pass |
+| `judges.mjs` | `if (owner === undefined && !namesOwner(panel))` by `if (owner === undefined)` | `waits for the owner` | `survived`: 1 pass |
+
+The second survives because the gate also refuses a merge with no owner verdict where the kind
+names the owner, so row D5 holds twice. The D5 test proves the row's outcome and not that branch.
+
+## `proof:diff`
+
+`npm run proof:diff -- <file>` for each of the four files, at the same head and base. Every head run
+passed: 52, 158, 26 and 124 tests.
+
+- New tests that fail at the base and pass at the head, so `proves`: the C1 to C3 subtests, the C4
+  subtests, the hand-labelled subtests for no pull request, two open and one merged, the
+  hand-labelled critical test, both D1 and D3 subtests, row D2, D7's "waits on the forge", the row
+  C3 comment test and the failed-read test. A parent test whose only result is its subtests'
+  reports `no verdict at the base`.
+- New tests that pass at the base, because the card requires no change in their rows: C4a, C5 to
+  C7, the hand-labelled rows for one open pull request, hand-labelled revision, hand-labelled
+  Review and Owner (`R-ESCALATE-36`, discriminated by the `killed` receipt above), the fourth Owner
+  row, D5 (`R-LOOP-11`), D6, D7's two `once` runs and the needs-revision test.
+- The five renamed tests in the other three files: `proves`.
+
+## Suites
+
+- `npm test` at `bf8ec9ff`'s content: 8616 pass, 0 fail. Later commits changed one cited id and test
+  assertions, and the commit hook ran the touched deterministic files.
+- Host: `npm run test:host -- <files>` over the thirteen host-list files that load the changed code
+  (the three `escalation-*-host`, `once-host`, `loop-host`, `loop-pull-host`, `loop-world-host`,
+  `judge-dispatch-host`, `judge-leftovers`, `merge-activity-host`, `maker-dispatch`,
+  `hold-close-verbs`, `in-process-fixtures-host`): 232 pass, 0 fail.
+- The whole host tier is unproved here. One run passed the 30-minute foreground bound and was
+  stopped with no failure reported before the stop. CI supplies it.
+- `npm run preflight -- 1925` at `bf8ec9ff`: `lands-in` passed. `clean` failed on the untracked
+  `.claude-tmp/`, which was in the worktree when the session started. `retired ids` failed on an
+  `R-WORK-19` and two `D4` labels in lines this card added, fixed in `6572eecb`.
