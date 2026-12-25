@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
+import { Worker } from '@temporalio/worker';
+
 import { liveHeartbeat } from '../src/config/live.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { activityBeat, clientConnection, mergeWorker, serviceContact, temporalWorker, workerConnection } from '../src/substrate/temporal.mjs';
@@ -39,16 +41,21 @@ const HOLDS = {
  * - `slowKill`, where given, has L0's host deliver each `SIGKILL` that many milliseconds late.
  * - `hold` names one of `HOLDS`: the first such forge call waits for a line on stdin, once the
  *   worker has said `holding` on stdout.
+ * - `activitiesOnly`, where true, has the `rigger` worker poll for activities alone, so a test runs
+ *   the card workflow's tasks in workers of its own.
+ * - `fail`, where given, is `{ on, message }`: the first forge call of the kind `on` names among
+ *   `HOLDS` throws an error holding `message`, as a forge's error text reaches an activity.
  * - `unwaited`, where true, has every wait of the merge's end at once rather than after its time,
  *   as a count-based retry allows; `afterMerge`, where given, is the forge's mergeability by pull
  *   request once the merge activity has answered, as a push between the merge and its settle
  *   leaves it.
  */
-async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses, state, workspace, judges, doubles, heartbeat, config, slowKill, hold, unwaited, afterMerge }) {
+async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses, state, workspace, judges, doubles, heartbeat, config, slowKill, hold, fail, activitiesOnly, unwaited, afterMerge }) {
   const connection = await workerConnection({ address, tls: false }, {});
   const client = await clientConnection({ address, tls: false }, {});
   const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   let holding = hold === undefined ? undefined : HOLDS[hold];
+  let failing = fail === undefined ? undefined : HOLDS[fail.on];
   const live = config === undefined ? undefined : liveHeartbeat({ target: config, started: (await import(pathToFileURL(join(config, 'rigger.config.mjs')).href)).default });
   const host = slowKill === undefined ? undefined : {
     ...realHost,
@@ -72,6 +79,10 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
     beaten: (activity) => activityBeat(client, { namespace, ...activity }),
     before: async (call) => {
       appendFileSync(join(at, 'calls.jsonl'), `${JSON.stringify({ side: call.side, args: call.args.slice(0, 4), started: call.started })}\n`);
+      if (failing !== undefined && failing(call)) {
+        failing = undefined;
+        throw new Error(fail.message);
+      }
       if (holding === undefined || !holding(call)) return;
       holding = undefined;
       process.stdout.write('holding\n');
@@ -98,7 +109,9 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
     };
   }
   const workers = [
-    await temporalWorker(connection, { namespace, taskQueue, bundle: code, activities, failureConverterPath: converter }),
+    activitiesOnly
+      ? await Worker.create({ connection, namespace, taskQueue, activities, dataConverter: { failureConverterPath: converter } })
+      : await temporalWorker(connection, { namespace, taskQueue, bundle: code, activities, failureConverterPath: converter }),
     await mergeWorker(connection, { namespace, bundle: code, activities, failureConverterPath: converter }),
   ];
   process.stdout.write('polling\n');

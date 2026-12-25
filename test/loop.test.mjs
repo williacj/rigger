@@ -5069,18 +5069,18 @@ test('L15: the run verb writes a report firing\'s hand-over as it settles, rende
 
 test('L16: one idle poll with admission open makes the forge calls the journal measures, for two board states', async (t) => {
   const states = [
-    { name: 'one card in Done', a: 0, r: 0, cards: [cardIn(20, COLUMNS.done)], pullRequests: [] },
-    { name: 'two cards in Owner, each holding one open pull request', a: 2, r: 2, cards: [cardIn(20, COLUMNS.owner), cardIn(21, COLUMNS.owner)],
+    { name: 'one card in Done', a: 0, r: 0, o: 0, cards: [cardIn(20, COLUMNS.done)], pullRequests: [] },
+    { name: 'two cards in Owner, each holding one open pull request', a: 2, r: 2, o: 2, cards: [cardIn(20, COLUMNS.owner), cardIn(21, COLUMNS.owner)],
       pullRequests: [20, 21].map((number) => ({ number: 1000 + number, head: `rigger-${number}`, sha: String(number).padStart(40, '0') })) },
   ];
   const counted = [];
-  for (const { name, a, r, cards, pullRequests } of states) {
+  for (const { name, a, r, o, cards, pullRequests } of states) {
     const clock = manualClock();
     const fake = boardOf(cards);
     const calls = [];
     const handle = handleOn(fake);
     const board = Object.fromEntries(Object.entries(handle).map(([read, call]) => [read, (...args) => { calls.push(read); return call(...args); }]));
-    const built = reportWorld(clock, { fake, board, triggers: HOUR_AWAY, forge: { pullRequests } });
+    const built = reportWorld(clock, { fake, board, triggers: HOUR_AWAY, forge: { pullRequests, issues: cards.map(({ number }) => ({ number })) } });
     for (const [read, call] of Object.entries(built.repository.operations)) {
       built.repository.operations[read] = (...args) => { calls.push(read); return call(...args); };
     }
@@ -5094,16 +5094,17 @@ test('L16: one idle poll with admission open makes the forge calls the journal m
       assert.equal(count(built, 'pull'), pulls + 1, 'one idle poll');
       assert.equal(built.l3Events().filter(({ event }) => event === 'pull').length, claims, 'the poll claimed nothing');
       const poll = calls.slice(before);
-      counted.push({ name, a, r, calls: poll.length, judged: 3 + a + 6 * r });
-      t.diagnostic(`${name}: ${poll.length} forge calls (${poll.join(', ')}); judged 3 + a + 6r = ${3 + a + 6 * r}`);
+      counted.push({ name, a, r, o, calls: poll.length, judged: 3 + a + 6 * r + o });
+      t.diagnostic(`${name}: ${poll.length} forge calls (${poll.join(', ')}); judged 3 + a + 6r + o = ${3 + a + 6 * r + o}`);
     } finally {
       await stop();
     }
   }
   // Derived from "What a poll costs"'s premise list, not from the code: readColumns and readPriority
   // once each; readBranches once where any card is in Ready, Coding, Review or Owner; one pull
-  // request read per such card; and six reads for each card holding one open pull request.
-  assert.deepEqual(counted.map(({ calls }) => calls), [2, 2 + 1 + 2 + 2 * 6]);
+  // request read per such card; six reads for each card holding one open pull request; and one read of
+  // the issue's timeline for each such card in Owner that shows no escalation label.
+  assert.deepEqual(counted.map(({ calls }) => calls), [2, 2 + 1 + 2 + 2 * 6 + 2]);
 });
 
 // proves R-SCHED-28
