@@ -418,9 +418,11 @@ function madeAt(path, record) {
  * Every git checkout under the directory `path`, at any depth, following no symbolic link: each as
  * its `tree`, the directory holding a `.git`, and `git`, the real path of its git directory, where
  * L1 can find it. A bare repository is its own tree. A directory that cannot be read throws, as in
- * `checkoutIn`.
+ * `checkoutIn`, and so does one on another device than `device`, by default that of the directory
+ * `path` lies in: a volume is mounted there, and a removal would take the volume's files.
  */
-function checkoutsIn(path) {
+function checkoutsIn(path, device = lstatSync(dirname(path)).dev) {
+  if (lstatSync(path).dev !== device) throw new Error(`${path} is on another file system, mounted there`);
   const entries = readOr(`${path} cannot be read, so L1 cannot tell which git checkouts it holds`, () => readdirSync(path, { withFileTypes: true }));
   const bare = ['HEAD', 'objects', 'refs'].every((name) => entries.some((entry) => entry.name === name));
   return [
@@ -429,7 +431,7 @@ function checkoutsIn(path) {
       const at = join(path, entry.name);
       // A volume that folds case has git open any spelling of it.
       const own = entry.name.toLowerCase() === '.git' ? [{ tree: path, git: gitDirectoryAt(at) }] : [];
-      return entry.isDirectory() ? [...own, ...checkoutsIn(at)] : own;
+      return entry.isDirectory() ? [...own, ...checkoutsIn(at, device)] : own;
     }),
   ];
 }
