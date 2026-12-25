@@ -464,7 +464,7 @@ const claudeDispatch = (cwd, workspace, role, settings, servers = []) => ({
   provider: 'claude', command: 'claude', input: FIXTURE_PROMPT, cwd, workspace, scratch: `<root>/scratch/rigger-42/${role}`, timeout: 1000,
   args: ['-p', '--output-format', 'stream-json', '--verbose', '--include-hook-events', '--model', 'sonnet', '--strict-mcp-config', ...servers,
     '--setting-sources', 'project', '--settings', settings,
-    '--disallowedTools', 'EnterWorktree,ExitWorktree,Task,Workflow,ListAgents,SendMessage,PushNotification,RemoteTrigger,DesignSync',
+    '--disallowedTools', 'EnterWorktree,ExitWorktree,Task,Workflow,ListAgents,SendMessage,PushNotification,RemoteTrigger,DesignSync,SavePlugin,PublishPlugin',
     '--no-session-persistence', '--disable-slash-commands', '--no-chrome', '--append-system-prompt-file', `${cwd}/agent.md`],
   env: { HOME: '<root>', CLAUDE_CODE_TMPDIR: `${cwd}/.claude-tmp` },
   folder: { home: '<root>/.claude', name: '<cwd>' },

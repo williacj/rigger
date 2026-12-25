@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { watch } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { loopAgent } from './loop-agent.mjs';
 import { manualClock } from './loop-clock.mjs';
@@ -23,10 +23,12 @@ import { createFakeRepository } from './fake-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { mkdirSync, realpathSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { installStandInAgent, standInAgent } from './stub-claude.mjs';
 import { sweep } from './process-fixtures.mjs';
 import { BACKSTOP, realNow, untilBackstop } from './process-fixtures.mjs';
 import { after } from 'node:test';
+import { agentFiles } from './verb-consumer.mjs';
 import { spawnSync } from 'node:child_process';
 
 /** One kind, selected by one label, in the shape a config's `kinds` takes. */
@@ -474,6 +476,7 @@ export function world({ controlled,
     } catch (cause) {
       throw failedWorkspace(path, cause);
     }
+    holdAgentFiles(path);
     const repository = join(under, 'workspaces', 'repository');
     if (!existsSync(repository)) repositoryAt(repository);
     return { path, branch: topicFor(worktreeTopic(settings), card), scratch: join(under, 'workspaces', 'scratch', `rigger-${card}`), repository };
@@ -734,8 +737,16 @@ const OPEN_HEAD = '0'.repeat(40);
  */
 export const oneOpenFromEveryLine = async () => ({ open: [{ number: 1, head: OPEN_HEAD, base: 'main' }], merged: [], closed: [] });
 
+/** Writes into `directory` the agent file each role of this repository's config names, as the main line it stands for holds them. */
+export function holdAgentFiles(directory) {
+  for (const [agent, content] of Object.entries(agentFiles(config))) {
+    mkdirSync(dirname(join(directory, agent)), { recursive: true });
+    writeFileSync(join(directory, agent), content);
+  }
+}
+
 /**
- * A workspace stand-in that makes the directory it answers, `rigger-<card>` under `under`, and
+ * A workspace stand-in that makes the directory it answers, holding the roles' agent files, `rigger-<card>` under `under`, and
  * answers it as L1's workspace handle does, with the card's scratch base `scratch/rigger-<card>`
  * under `under` as `scratch`, which it does not make, and as `repository` an empty git repository,
  * `repository/` under `under`, which it makes once, recording in its `made` each card and path it
@@ -749,6 +760,7 @@ export function makingWorkspaces(under) {
     await mkdir(path, { recursive: true }).catch((cause) => {
       throw failedWorkspace(path, cause);
     });
+    holdAgentFiles(path);
     if (!existsSync(repository)) repositoryAt(repository);
     made.push({ card, path });
     return { path, scratch: join(under, 'scratch', `rigger-${card}`), repository };
@@ -758,7 +770,7 @@ export function makingWorkspaces(under) {
 
 /**
  * A stand-in for L1's make of a judge's directory, `judgeDirectory(card, role, head)`, that makes
- * `judges/rigger-<card>/<role>` under `under` and `main` and `head` in it as plain directories, and
+ * `judges/rigger-<card>/<role>` under `under` and `main`, holding the roles' agent files, and `head` in it as plain directories, and
  * answers them as L1's make does: the judge's directory as `path`, `main` and `head`, the card's
  * scratch base `scratch/rigger-<card>` under `under` as `scratch`, which it does not make, and as
  * `repository` an empty git repository, `repository/` under `under`, which it makes once. It records
@@ -771,6 +783,7 @@ export function makingJudgeDirectories(under) {
   const handle = async (card, role, head) => {
     const path = join(under, 'judges', `rigger-${card}`, role);
     await mkdir(join(path, 'main'), { recursive: true });
+    holdAgentFiles(join(path, 'main'));
     await mkdir(join(path, 'head'), { recursive: true });
     if (!existsSync(repository)) repositoryAt(repository);
     made.push({ card, role, head, path });

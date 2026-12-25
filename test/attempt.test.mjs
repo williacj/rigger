@@ -26,6 +26,7 @@ import { mkdirSync } from 'node:fs';
 import { repositoryAt } from './git-repository.mjs';
 import { readsServing } from './loop-world.mjs';
 import { makingJudgeDirectories } from './loop-world.mjs';
+import { holdAgentFiles } from './loop-world.mjs';
 
 /** The stand-in agent every maker in this file runs as, first on the PATH each loop is handed. */
 const agent = standInAgent();
@@ -555,7 +556,7 @@ test('given a loop world whose kinds option lists no step, L3 still calls its wo
   const calls = [];
   const under = temporaryDirectory('rigger-attempt-workspaces-');
   const repository = repositoryAt(join(under, 'repository'));
-  const built = world({ cards: [1, 2], concurrency: 2, workspace: async (card) => { calls.push(card); const path = join(under, `rigger-${card}`); mkdirSync(path, { recursive: true }); return { path, scratch: join(under, 'scratch', `rigger-${card}`), repository }; } });
+  const built = world({ cards: [1, 2], concurrency: 2, workspace: async (card) => { calls.push(card); const path = join(under, `rigger-${card}`); mkdirSync(path, { recursive: true }); holdAgentFiles(path); return { path, scratch: join(under, 'scratch', `rigger-${card}`), repository }; } });
 
   const pull = built.loop.pull();
   // Positive: until both cards' stand-ins are held.

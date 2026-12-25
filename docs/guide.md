@@ -97,17 +97,25 @@ Take the steps in this order. The forge runs the gate's workflow from the defaul
 workflow must be there before the ruleset is added. A ruleset added first requires a check that
 nothing posts, and so blocks the pull request that would add the workflow.
 
-1. **Bring the workflow to the default branch.** Commit `.github/workflows/rigger-gate.yml`, as
-   `rigger init` wrote it, with the config, since the gate check reads the config from the default
-   branch. The workflow reaches the default branch through a pull request, because the `pre-push`
-   hook `rigger init` installs refuses a push to the default branch.
+1. **Bring what `rigger init` wrote to the default branch.** Commit every path it wrote: the config,
+   the role prompts, skills and settings, the hooks and the gate's workflow. Rigger makes each
+   workspace from the default branch, so a role whose agent file is not there is never started. The
+   gate check reads the config from the default branch too.
+
+   Add .rigger/ to `.gitignore` before that commit. It is Rigger's own record of its runs, which
+   [`rigger setup-board`](../README.md#install-and-usage) has already begun, and it holds paths on
+   your machine.
+
+   The files reach the default branch through a pull request, because the `pre-push` hook `rigger
+   init` installs refuses a push to the default branch.
 
    ```sh
    git switch -c rigger-gate-workflow
-   git add .github/workflows/rigger-gate.yml rigger.config.mjs
-   git commit -m "Add Rigger's gate workflow and config"
+   printf '\n.rigger/\n' >> .gitignore
+   git add .gitignore rigger.config.mjs .claude/agents .claude/hooks .claude/skills .claude/settings.json .codex/config.toml .githooks/pre-push .github/workflows/rigger-gate.yml
+   git commit -m "Add the files rigger init wrote"
    git push -u origin rigger-gate-workflow
-   gh pr create --repo <owner>/<repo> --base <default-branch> --head rigger-gate-workflow --title "Add Rigger's gate workflow and config" --body "The gate workflow and config rigger init wrote."
+   gh pr create --repo <owner>/<repo> --base <default-branch> --head rigger-gate-workflow --title "Add the files rigger init wrote" --body "The config, role assets, hook and gate workflow rigger init wrote, with .rigger/ ignored."
    gh pr merge rigger-gate-workflow --repo <owner>/<repo> --merge --delete-branch
    ```
 
