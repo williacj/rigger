@@ -341,7 +341,6 @@ test('row D7: an owner\'s card on unknown mergeability or a required check still
   });
 });
 
-// proves R-ESCALATE-11
 test('row C3, a kind naming no owner judge: the comment says what removing the label does, and the next pull after it merges', async (t) => {
   const world = lineWorld(t, { rulings: [['reviewer', 'sound']] });
   await world.start();
