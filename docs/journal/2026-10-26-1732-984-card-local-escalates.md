@@ -21,7 +21,7 @@ move from Coding, and a judge-time move from the Review stage its facts hold.
 
 Every test command ran with the dispatch's scratch directory as `TMPDIR`. Full outputs, loads,
 commands and base refs are retained under
-`/Users/cjwilliams/Github/rigger-worktrees/codex-984-tmp/984-evidence/`.
+`~/Github/rigger-worktrees/codex-984-tmp/984-evidence/`.
 
 The measured base is `ba5eae7c91e4ca1c6fbba2a7c6a317f522bd5fed`. `npm ci` passed. The
 slot-run deterministic baseline recorded tests=3070, pass=3070, fail=0. The slot recorded

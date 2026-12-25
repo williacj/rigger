@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { log } from '../src/lib.mjs';
 
-const W = '/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer';
+const W = '~/GitHub/rigger-worktrees/1501-spike-engineer';
 const { rowsIn } = await import(`${W}/.githooks/refuse-private-content.mjs`);
 const files = ['doc-references.json', 'docs/spikes/macos-whole-tree-as-a-user.md', 'docs/journal/2026-11-30-0600-1501-macos-whole-tree-as-a-user.md'];
 const walk = (d) => { for (const f of readdirSync(`${W}/${d}`)) { const p = `${d}/${f}`; if (statSync(`${W}/${p}`).isDirectory()) walk(p); else files.push(p); } };

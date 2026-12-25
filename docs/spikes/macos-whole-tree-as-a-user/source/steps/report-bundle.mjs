@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { log } from '../src/lib.mjs';
 
-const file = '/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/docs/spikes/macos-whole-tree-as-a-user.md';
+const file = '~/GitHub/rigger-worktrees/1501-spike-engineer/docs/spikes/macos-whole-tree-as-a-user.md';
 const P = 'docs/spikes/macos-whole-tree-as-a-user';
 let t = readFileSync(file, 'utf8');
 const pairs = [

@@ -3,8 +3,8 @@ ABOUTME: #1536 evidence bundle (texts the session ran outside the recorder, and 
 #!/bin/bash
 # ABOUTME: #1536's gated commit, run inside the suite slot: waits until the one-minute load is below 10, logging each
 # reading, then commits the staged change with the hook. Usage: commit-gated.sh <attempt> <message-file>
-A=/Users/cjwilliams/rigger-spike-archive/1536
-cd /Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer || exit 99
+A=~/rigger-spike-archive/1536
+cd ~/GitHub/rigger-worktrees/1536-spike-engineer || exit 99
 while [ "$(sysctl -n vm.loadavg | awk '{print ($2<10)}')" != 1 ]; do
   echo "in slot, waiting: load $(sysctl -n vm.loadavg) $(date -u +%T)" >> "$A/commit-gate.txt"
   perl -e 'select(undef,undef,undef,60)'
@@ -181,7 +181,7 @@ exec git commit -q -F "$2"
 # Usage: python3 -I check_sources.py
 import hashlib, os, re, subprocess, sys
 
-WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+WT = '~/GitHub/rigger-worktrees/1536-spike-engineer'
 P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
 SRC = WT + '/spikes/1536-spike-engineer/src'
 
@@ -215,8 +215,8 @@ named_scripts |= all_scripts
 gaps = []
 # Every script a command executes, wherever it lives. A name that resolves to no published text is a gap; nothing
 # is skipped for not being found.
-SPIKE = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer'
-MAIN = '/Users/cjwilliams/GitHub/rigger'
+SPIKE = '~/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer'
+MAIN = '~/GitHub/rigger'
 RUN = re.compile(r'(?:\bnode(?:\s+--test|\s+--check|\s+--input-type=module)?|\bpython3(?:\s+-I)?(?:\s+-W\s+\w+)?|\bperl|\bbash|(?<![\w-])sh)\s+((?:[^\s\'"|;&<>()]+\.(?:mjs|js|py|pl|sh)\s*)+)')
 DIRECT = re.compile(r'(?:^|[\s;&(|])((?:~|/|\.{0,2}/|src/|S/|spikes/)[^\s\'"|;&<>()]*\.sh)\b')
 def blob_in_history(path):
@@ -229,7 +229,7 @@ for c in commands:
         executed.setdefault(n, 0); executed[n] += 1
 resolved = {}
 for n in sorted(executed):
-    raw = n.replace('~', '/Users/cjwilliams')
+    raw = n.replace('~', '~')
     base = os.path.basename(raw)
     if raw.startswith(('S/', 'src/', 'spikes/1536-spike-engineer/src/')) or (os.sep not in raw.strip('./') and os.path.exists(os.path.join(SRC, base))):
         if os.path.exists(os.path.join(SRC, base)): resolved[n] = 'spike src'; continue
@@ -277,7 +277,7 @@ sys.exit(1 if gaps else 0)
 # Usage: python3 -I check_sources.py
 import hashlib, os, re, subprocess, sys
 
-WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+WT = '~/GitHub/rigger-worktrees/1536-spike-engineer'
 P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
 SRC = WT + '/spikes/1536-spike-engineer/src'
 
@@ -311,8 +311,8 @@ named_scripts |= all_scripts
 gaps = []
 # Every script a command executes, wherever it lives. A name that resolves to no published text is a gap; nothing
 # is skipped for not being found.
-SPIKE = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer'
-MAIN = '/Users/cjwilliams/GitHub/rigger'
+SPIKE = '~/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer'
+MAIN = '~/GitHub/rigger'
 RUN = re.compile(r'(?:\bnode(?:\s+--test|\s+--check|\s+--input-type=module)?|\bpython3(?:\s+-I)?(?:\s+-W\s+\w+)?|\bperl|\bbash|(?<![\w-])sh)\s+((?:[^\s\'"|;&<>()]+\.(?:mjs|js|py|pl|sh)(?![\w.])\s*)+)')
 DIRECT = re.compile(r'(?:^|[\s;&(|])((?:~|/|\.{0,2}/|src/|S/|spikes/)[^\s\'"|;&<>()]*\.sh)(?![\w.])')
 def blob_in_history(path):
@@ -325,7 +325,7 @@ for c in commands:
         executed.setdefault(n, 0); executed[n] += 1
 resolved = {}
 for n in sorted(executed):
-    raw = n.replace('~', '/Users/cjwilliams')
+    raw = n.replace('~', '~')
     base = os.path.basename(raw)
     if raw.startswith(('S/', 'src/', 'spikes/1536-spike-engineer/src/')) or (os.sep not in raw.strip('./') and os.path.exists(os.path.join(SRC, base))):
         if os.path.exists(os.path.join(SRC, base)): resolved[n] = 'spike src'; continue
@@ -373,7 +373,7 @@ sys.exit(1 if gaps else 0)
 # Usage: python3 -I check_sources.py
 import hashlib, os, re, subprocess, sys
 
-WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+WT = '~/GitHub/rigger-worktrees/1536-spike-engineer'
 P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
 SRC = WT + '/spikes/1536-spike-engineer/src'
 
@@ -431,7 +431,7 @@ sys.exit(1 if gaps else 0)
 # Usage: python3 -I check_sources.py
 import hashlib, os, re, subprocess, sys
 
-WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+WT = '~/GitHub/rigger-worktrees/1536-spike-engineer'
 P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
 SRC = WT + '/spikes/1536-spike-engineer/src'
 
@@ -492,8 +492,8 @@ sys.exit(1 if gaps else 0)
 # Prints counts only. Usage: python3 -I sweep.py
 import json, os, re, sys
 
-A = '/Users/cjwilliams/rigger-spike-archive/1536'
-WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+A = '~/rigger-spike-archive/1536'
+WT = '~/GitHub/rigger-worktrees/1536-spike-engineer'
 P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
 R = open(P + '.md').read()
 pmap = json.load(open(WT + '/spikes/1536-spike-engineer/state/private-map.json'))
@@ -590,8 +590,8 @@ sys.exit(1 if bad or want - set(ids) or want - in_report else 0)
 # Prints counts only. Usage: python3 -I sweep.py
 import json, os, re, sys
 
-A = '/Users/cjwilliams/rigger-spike-archive/1536'
-WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+A = '~/rigger-spike-archive/1536'
+WT = '~/GitHub/rigger-worktrees/1536-spike-engineer'
 P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
 R = open(P + '.md').read()
 pmap = json.load(open(WT + '/spikes/1536-spike-engineer/state/private-map.json'))
@@ -687,8 +687,8 @@ sys.exit(1 if bad or want - set(ids) or want - in_report else 0)
 # Prints counts only. Usage: python3 -I sweep.py
 import json, os, re, sys
 
-A = '/Users/cjwilliams/rigger-spike-archive/1536'
-WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer'
+A = '~/rigger-spike-archive/1536'
+WT = '~/GitHub/rigger-worktrees/1536-spike-engineer'
 P = WT + '/docs/spikes/temporal-outage-on-the-laptop'
 R = open(P + '.md').read()
 pmap = json.load(open(WT + '/spikes/1536-spike-engineer/state/private-map.json'))

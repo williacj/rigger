@@ -97,7 +97,7 @@ scan(`${dest}/command-record`, (l) => Date.parse(/^\[([0-9T:.\-]+Z)\]/.exec(l)?.
 log(`numbers naming a harness shell or walked ancestor at their line's time, left in the published records: ${JSON.stringify(left)}`);
 if (Object.keys(left).length) process.exitCode = 1;
 // The repository's content check rows C1 to C3, over every published line and the report, journal and config.
-const W = '/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer';
+const W = '~/GitHub/rigger-worktrees/1501-spike-engineer';
 const { rowsIn } = await import(`${W}/.githooks/refuse-private-content.mjs`);
 const all = ['doc-references.json', 'docs/spikes/macos-whole-tree-as-a-user.md', 'docs/journal/2026-11-30-0600-1501-macos-whole-tree-as-a-user.md'].map((f) => `${W}/${f}`);
 const collect = (d) => { for (const f of readdirSync(d)) { const p = `${d}/${f}`; if (statSync(p).isDirectory()) collect(p); else all.push(p); } };

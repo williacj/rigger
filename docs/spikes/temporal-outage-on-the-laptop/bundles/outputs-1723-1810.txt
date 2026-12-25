@@ -1476,7 +1476,7 @@ listed=10 alive=0
 
 ##### member outputs/1782.txt bytes=141 sha256=7841f8358916df5819d4da3db592ff0612ff8aed8df6006692dec8de76428ea1
 ABOUTME: #1536 command-record entry 1782's output, masked as it was captured.
-     165 /Users/cjwilliams/rigger-spike-archive/1536/tables.md
+     165 ~/rigger-spike-archive/1536/tables.md
 
 ##### member outputs/1783.txt bytes=635 sha256=bbce585c8ac683d1ca807d57920b77dd870b7afdb407786666f92ae109bbfa29
 ABOUTME: #1536 command-record entry 1783's output, masked as it was captured.
@@ -1514,9 +1514,9 @@ host-name-terms=3 lines-matching-a-host-name=0 lines-matching-the-uid=2
 
 ##### member outputs/1787.txt bytes=607 sha256=40091e199a18a88153791cc4b3d48324dc19cfa72926243810f69ab5239489c3
 ABOUTME: #1536 command-record entry 1787's output, masked as it was captured.
- 28M	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs
-8.0M	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/outputs
- 44M	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop
+ 28M	~/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs
+8.0M	~/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/outputs
+ 44M	~/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop
 driver.jsonl
 history-rgr1536-c41.json
 relay.jsonl
@@ -1533,11 +1533,11 @@ worker-W.out
 
 ##### member outputs/1788.txt bytes=1190 sha256=d2cd2aeec79b55f7fd07370b1746eef0509839b65f4d56688b3c8293a1032b99
 ABOUTME: #1536 command-record entry 1788's output, masked as it was captured.
-7.9M	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs
+7.9M	~/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs
 {"ev": "OMITTED", "by": "publish.py", "window": ["2026-11-30T04:36:15.882000Z", "2026-11-30T05:32:17.179000Z"], "counts": {"call-start": 9717, "in outage window: tcp-accept": 8925, "in outage window: h2-session": 8925, "in outage window: call:PollActivityTaskQueue": 1655, "in outage window: h2-upstream-error": 8925, "in outage window: h2-upstream-close": 8925, "in outage window: h2-session-close": 8925, "in outage window: tcp-inner-close": 8925, "in outage window: tcp-close": 8925, "in outage window: call:GetSystemInfo": 3262, "in outage window: call:RecordActivityTaskHeartbeat": 3587, "in out
-276K	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs/c28/worker-A.jsonl
-304K	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs/c28/standin-A-1.log
-660K	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs/c28/relay.jsonl
+276K	~/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs/c28/worker-A.jsonl
+304K	~/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs/c28/standin-A-1.log
+660K	~/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/runs/c28/relay.jsonl
 
 ##### member outputs/1789.txt bytes=8293 sha256=c1696bf73f27be1110c316c7d437497c1e5780f4bf6571fa349de6c0234c9c04
 ABOUTME: #1536 command-record entry 1789's output, masked as it was captured.
@@ -1570,7 +1570,7 @@ ABOUTME: #1536 command-record entry 1789's output, masked as it was captured.
 {"private": "P29", "runs": ["c25"], "entries": ["1037", "1038", "1039", "1040", "1041", "1042", "1043", "1044", "1045", "1046", "1047", "1048", "1049", "1050", "1051", "1052", "1053", "1054", "1055", "1056", "1057", "1058", "1059", "1060", "1061", "1062", "1063", "1064", "1065"], "removedOutputs": 29}
 {"private": "P30", "runs": [], "entries": ["0295", "0320", "0421", "1027", "1149", "1150"], "removedOutputs": 6}
     1022
-4.8M	/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/outputs
+4.8M	~/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop/outputs
 
 ##### member outputs/1790.txt bytes=67809 sha256=b0a7f39ecceb6bb38a79b66e65a6015a563b2985fc14092532d22a61cab7e4b3
 ABOUTME: #1536 command-record entry 1790's output, masked as it was captured.

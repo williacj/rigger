@@ -8,7 +8,7 @@ ABOUTME: Card #1501 command record: every step the spike ran on the laptop, in o
 
 ### step s153
 
-- argv: `["go","s153","steps/publish.mjs","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/docs/spikes/macos-whole-tree-as-a-user","P2","P107"]` (run as `caffeinate -i node --import src/rec.mjs src/orch.mjs …` by `go`)
+- argv: `["go","s153","steps/publish.mjs","~/GitHub/rigger-worktrees/1501-spike-engineer/docs/spikes/macos-whole-tree-as-a-user","P2","P107"]` (run as `caffeinate -i node --import src/rec.mjs src/orch.mjs …` by `go`)
 - orch pid 77156, parent <outside>
 - start: 2026-12-01T00:40:14.165Z
 - source `steps/publish.mjs`, sha256 4db468d6efa897fdfa98a0fb06acc7cb375677a98b2bb9d44b75874529a6d114: the text given at step s145

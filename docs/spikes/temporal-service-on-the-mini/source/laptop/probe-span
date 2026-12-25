@@ -2,8 +2,8 @@
 # ABOUTME: Reads the probe's log for the unavailable span after a UTC time: the last ok call before the first failure
 # after it, and the first ok call after that failure. Waits up to <bound> seconds for the return.
 # Usage: probe-span <after-iso> <bound-seconds>
-L=/Users/cjwilliams/rigger-spike-archive/1463/logs/probe.log
-T=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer/bin/t
+L=~/rigger-spike-archive/1463/logs/probe.log
+T=~/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer/bin/t
 after=$1 bound=$2
 deadline=$(( $(date +%s) + bound ))
 while :; do

@@ -581,19 +581,19 @@ test('the invocation sets CLAUDE_CODE_TMPDIR to one fixed, dot-named directory u
 });
 
 // proves R-WORK-31
-test('the Claude Code adapter names the measured projects folder for the over-limit Bash maker directory', () => {
-  const directory = '/Users/cjwilliams/GitHub/rigger-worktrees/codex-629-tmp/rigger-suite.dnA4OR/rigger-claude-live-hpSqZ5/repo';
-  assert.deepEqual(claude.cliFolder(directory, { HOME: '/Users/cjwilliams' }), {
-    home: '/Users/cjwilliams/.claude',
-    name: '-Users-cjwilliams-GitHub-rigger-worktrees-codex-629-tmp-rigger-suite-dnA4OR-rigger-claude-live-hpSqZ5-repo',
+test('the Claude Code adapter names the projects folder for the over-limit Bash maker directory', () => {
+  const directory = '/Users/example/GitHub/rigger-worktrees/codex-629-tmp/rigger-suite.dnA4OR/rigger-claude-live-hpSqZ5/repo';
+  assert.deepEqual(claude.cliFolder(directory, { HOME: '/Users/example' }), {
+    home: '/Users/example/.claude',
+    name: '-Users-example-GitHub-rigger-worktrees-codex-629-tmp-rigger-suite-dnA4OR-rigger-claude-live-hpSqZ5-repo',
   });
 });
 
 // proves R-WORK-31
-test('the Claude Code adapter names the measured shortened folder for a long linked maker path', () => {
-  const directory = `/Users/cjwilliams/GitHub/rigger-worktrees/codex-629-tmp/rigger-suite.9pXnFc/rigger-claude-live-Wgv5Gn/worktree_root _ space ${'x'.repeat(85)}/deep/rigger-629`;
-  const folder = claude.cliFolder(directory, { HOME: '/Users/cjwilliams' });
-  assert.equal(folder.name, `-Users-cjwilliams-GitHub-rigger-worktrees-codex-629-tmp-rigger-suite-9pXnFc-rigger-claude-live-Wgv5Gn-worktree-root---space-${'x'.repeat(76)}-mij62n`);
+test('the Claude Code adapter names the shortened folder for a long linked maker path', () => {
+  const directory = `/Users/example/GitHub/rigger-worktrees/codex-629-tmp/rigger-suite.9pXnFc/rigger-claude-live-Wgv5Gn/worktree_root _ space ${'x'.repeat(85)}/deep/rigger-629`;
+  const folder = claude.cliFolder(directory, { HOME: '/Users/example' });
+  assert.equal(folder.name, `-Users-example-GitHub-rigger-worktrees-codex-629-tmp-rigger-suite-9pXnFc-rigger-claude-live-Wgv5Gn-worktree-root---space-${'x'.repeat(79)}-f4nlfq`);
 });
 
 // proves R-WORK-31

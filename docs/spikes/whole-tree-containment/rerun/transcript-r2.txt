@@ -24,21 +24,21 @@ count=0
 2026-11-20T16:33:16.123Z BEFORE ENDING
 listing run=mr1 at 2026-11-20T16:33:16.190Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-74351   74267   73969   73969   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 | - | /opt/homebrew/Cellar/node/26.13.0_2/bin/node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs e1 mr1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2
-74511   74351   74511   74511   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr1
-74527   74511   74511   74511   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M1 300
-74528   74511   74528   74528   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M3 300
-74529   74527   74511   74511   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M2 300
-74531   74511   74511   74511   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M5 300
+74351   74267   73969   73969   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 | - | /opt/homebrew/Cellar/node/26.13.0_2/bin/node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs e1 mr1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2
+74511   74351   74511   74511   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr1
+74527   74511   74511   74511   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M1 300
+74528   74511   74528   74528   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M3 300
+74529   74527   74511   74511   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M2 300
+74531   74511   74511   74511   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M5 300
 74532   74511   74532   74532   Ss    / | - | fx-mr1-M6 300
-74534   1       74511   74511   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M4 300
+74534   1       74511   74511   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M4 300
 count=8
 2026-11-20T16:33:16.190Z E1 SIGKILL sent to process group 74511
 2026-11-20T16:33:28.191Z AFTER ENDING (+12 s)
 listing run=mr1 at 2026-11-20T16:33:28.258Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-74351   74267   73969   73969   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 | - | /opt/homebrew/Cellar/node/26.13.0_2/bin/node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs e1 mr1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2
-74528   1       74528   74528   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M3 300
+74351   74267   73969   73969   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 | - | /opt/homebrew/Cellar/node/26.13.0_2/bin/node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs e1 mr1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2
+74528   1       74528   74528   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1 | - | fx-mr1-M3 300
 74532   1       74532   74532   Ss    / | - | fx-mr1-M6 300
 count=3
 
@@ -68,21 +68,21 @@ count=0
 2026-11-20T16:33:32.558Z BEFORE ENDING
 listing run=mr2 at 2026-11-20T16:33:32.633Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-98929   74267   73969   73969   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 | - | /opt/homebrew/Cellar/node/26.13.0_2/bin/node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs e1c mr2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2
-99236   98929   99236   99236   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr2
-99251   99236   99236   99236   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | fx-mr2-M1 300
-99254   99236   99254   99254   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | fx-mr2-M3 300
-99266   99236   99236   99236   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | fx-mr2-M5 300
+98929   74267   73969   73969   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 | - | /opt/homebrew/Cellar/node/26.13.0_2/bin/node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs e1c mr2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2
+99236   98929   99236   99236   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr2
+99251   99236   99236   99236   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | fx-mr2-M1 300
+99254   99236   99254   99254   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | fx-mr2-M3 300
+99266   99236   99236   99236   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | fx-mr2-M5 300
 99267   99236   99267   99267   Ss    / | - | fx-mr2-M6 300
-99269   99251   99236   99236   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | fx-mr2-M2 300
-99270   1       99236   99236   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | fx-mr2-M4 300
+99269   99251   99236   99236   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | fx-mr2-M2 300
+99270   1       99236   99236   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 | - | fx-mr2-M4 300
 count=8
 2026-11-20T16:33:32.633Z E1c SIGKILL sent to process group 99236
-2026-11-20T16:33:32.813Z E1c census under /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 found and SIGKILLed 99254
+2026-11-20T16:33:32.813Z E1c census under ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 found and SIGKILLed 99254
 2026-11-20T16:33:44.814Z AFTER ENDING (+12 s)
 listing run=mr2 at 2026-11-20T16:33:44.900Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-98929   74267   73969   73969   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 | - | /opt/homebrew/Cellar/node/26.13.0_2/bin/node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs e1c mr2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2
+98929   74267   73969   73969   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 | - | /opt/homebrew/Cellar/node/26.13.0_2/bin/node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs e1c mr2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2
 99267   1       99267   99267   Ss    / | - | fx-mr2-M6 300
 count=2
 
@@ -105,15 +105,15 @@ M5 99266
 2026-11-20T16:34:01.273Z listing +12 s after the kill
 listing run=mr3 at 2026-11-20T16:34:01.362Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-21315   1       21315   21315   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr3
-21317   21315   21315   21315   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M1 300
-21318   21315   21318   21318   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M3 300
-21319   21317   21315   21315   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M2 300
-21321   21315   21315   21315   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M5 300
+21315   1       21315   21315   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr3
+21317   21315   21315   21315   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M1 300
+21318   21315   21318   21318   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M3 300
+21319   21317   21315   21315   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M2 300
+21321   21315   21315   21315   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M5 300
 21323   21315   21323   21323   Ss    / | - | fx-mr3-M6 300
-21333   1       21315   21315   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M4 300
+21333   1       21315   21315   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M4 300
 count=7
-2026-11-20T16:34:01.434Z ended survivor 21315 bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr3
+2026-11-20T16:34:01.434Z ended survivor 21315 bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr3
 2026-11-20T16:34:01.434Z ended survivor 21317 fx-mr3-M1 300
 2026-11-20T16:34:01.434Z ended survivor 21318 fx-mr3-M3 300
 2026-11-20T16:34:01.434Z ended survivor 21319 fx-mr3-M2 300
@@ -130,14 +130,14 @@ count=0
 2026-11-20T16:33:49.138Z BEFORE ENDING
 listing run=mr3 at 2026-11-20T16:33:49.231Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-21189   74267   73969   73969   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 | - | /opt/homebrew/Cellar/node/26.13.0_2/bin/node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs e2 mr3 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2
-21315   21189   21315   21315   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr3
-21317   21315   21315   21315   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M1 300
-21318   21315   21318   21318   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M3 300
-21319   21317   21315   21315   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M2 300
-21321   21315   21315   21315   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M5 300
+21189   74267   73969   73969   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 | - | /opt/homebrew/Cellar/node/26.13.0_2/bin/node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs e2 mr3 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2
+21315   21189   21315   21315   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr3
+21317   21315   21315   21315   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M1 300
+21318   21315   21318   21318   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M3 300
+21319   21317   21315   21315   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M2 300
+21321   21315   21315   21315   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M5 300
 21323   21315   21323   21323   Ss    / | - | fx-mr3-M6 300
-21333   1       21315   21315   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M4 300
+21333   1       21315   21315   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3 | - | fx-mr3-M4 300
 count=8
 2026-11-20T16:33:49.231Z waiting to be killed outright
 

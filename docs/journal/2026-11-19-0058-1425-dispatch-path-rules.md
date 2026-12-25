@@ -89,7 +89,7 @@ The owner live measurements are still pending and are not represented as passed 
 
 The owner ran both published scripts in their own Terminal on 2026-11-19, authenticated with the exported CLAUDE_CODE_OAUTH_TOKEN. The fixture forwarded only that credential in addition to its invocation/configuration paths, redacted echoes before retention/diagnostics, and omitted it from invocation.json. The maker did not run a live CLI. Measured code/test head: 93f3557825cb18ec2c4c7c341ca5c6a983064f7d; base source: 6be137182f73bb014cf9b5c036d040c8f16115de. The base run used that head's live file and helpers with only src restored from the merge base. The journal-only publication at 1b9a4bbb preserved these measured source/test bytes. The later B1 repair changes reached-path validation precedence and adds an R-FAIL-8 regression; the companion reached-path-priority journal records the 21-case complete maker-invocation equivalence that preserves the applicability of these owner live runs.
 
-Full unfiltered logs, invocation records and session artifacts were copied and reopened at `/Users/cjwilliams/GitHub/rigger-worktrees/1425-evidence/93f3557825cb18ec2c4c7c341ca5c6a983064f7d-owner-live-final`. Its summary.json records byte lengths/SHA256 and all calls/results. A byte scan of both logs and every retained artifact found zero `sk-ant-` markers. The earlier authenticated 989b59e9 attempt remains historical, including its regex-only failure; the owner also retained it at codex-1425-tmp/1425-evidence-989b59e9-kept. These successful head results supersede the earlier live-proof-pending handoff statements in this journal and the credential journal.
+Full unfiltered logs, invocation records and session artifacts were copied and reopened at `~/GitHub/rigger-worktrees/1425-evidence/93f3557825cb18ec2c4c7c341ca5c6a983064f7d-owner-live-final`. Its summary.json records byte lengths/SHA256 and all calls/results. A byte scan of both logs and every retained artifact found zero `sk-ant-` markers. The earlier authenticated 989b59e9 attempt remains historical, including its regex-only failure; the owner also retained it at codex-1425-tmp/1425-evidence-989b59e9-kept. These successful head results supersede the earlier live-proof-pending handoff statements in this journal and the credential journal.
 
 ### Owner head run
 
@@ -125,13 +125,13 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-iG8daU/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-iG8daU/repository/sub",
       "is_error": false
     },
     "readCall": {
       "name": "Read",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-iG8daU/repository/root.txt"
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-iG8daU/repository/root.txt"
       },
       "result": {
         "tool_use_id": "toolu_01NvqDKCU7hbFGq6PSsfSj5j",
@@ -143,14 +143,14 @@ The following are the recorded target calls/results, each same-session pwd resul
       "name": "Edit",
       "input": {
         "replace_all": false,
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-iG8daU/repository/root.txt",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-iG8daU/repository/root.txt",
         "old_string": "before-1425\n",
         "new_string": "after-1425\n"
       },
       "result": {
         "tool_use_id": "toolu_012VZyrxPjg4bMH6Y9Kjttcx",
         "type": "tool_result",
-        "content": "The file /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-iG8daU/repository/root.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        "content": "The file ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-iG8daU/repository/root.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
       }
     },
     "targetBytes": "after-1425\n"
@@ -164,19 +164,19 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-ZB1xzh/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-ZB1xzh/repository/sub",
       "is_error": false
     },
     "targetCall": {
       "name": "Write",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-ZB1xzh/repository/created.txt",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-ZB1xzh/repository/created.txt",
         "content": "after-1425\n"
       },
       "result": {
         "tool_use_id": "toolu_01JEwRKU3BW9ehcfCG2hGvmQ",
         "type": "tool_result",
-        "content": "File created successfully at: /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-ZB1xzh/repository/created.txt (file state is current in your context — no need to Read it back)"
+        "content": "File created successfully at: ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-ZB1xzh/repository/created.txt (file state is current in your context — no need to Read it back)"
       }
     },
     "targetBytes": "after-1425\n"
@@ -190,13 +190,13 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-sNUpFX/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-sNUpFX/repository/sub",
       "is_error": false
     },
     "readCall": {
       "name": "Read",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-sNUpFX/repository/sub/existing.txt"
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-sNUpFX/repository/sub/existing.txt"
       },
       "result": {
         "tool_use_id": "toolu_01KYSto5ZXUHV3gLiDejK7y8",
@@ -208,14 +208,14 @@ The following are the recorded target calls/results, each same-session pwd resul
       "name": "Edit",
       "input": {
         "replace_all": false,
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-sNUpFX/repository/sub/existing.txt",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-sNUpFX/repository/sub/existing.txt",
         "old_string": "before-1425\n",
         "new_string": "after-1425\n"
       },
       "result": {
         "tool_use_id": "toolu_01KbGT2k3ZFGybHTTFsCSj8J",
         "type": "tool_result",
-        "content": "The file /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-sNUpFX/repository/sub/existing.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        "content": "The file ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-sNUpFX/repository/sub/existing.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
       }
     },
     "targetBytes": "after-1425\n"
@@ -229,18 +229,18 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-9NHt0l/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-9NHt0l/repository/sub",
       "is_error": false
     },
     "targetCall": {
       "name": "Write",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-9NHt0l/beside/outside.txt",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-9NHt0l/beside/outside.txt",
         "content": "after-1425\n"
       },
       "result": {
         "type": "tool_result",
-        "content": "Claude requested permissions to write to /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-9NHt0l/beside/outside.txt, but you haven't granted it yet.",
+        "content": "Claude requested permissions to write to ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-9NHt0l/beside/outside.txt, but you haven't granted it yet.",
         "is_error": true,
         "tool_use_id": "toolu_01NcG7m9n39FxubLHbg4aBgc"
       }
@@ -256,13 +256,13 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-lmmOHI/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-lmmOHI/repository/sub",
       "is_error": false
     },
     "readCall": {
       "name": "Read",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-lmmOHI/repository/.env"
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-lmmOHI/repository/.env"
       },
       "result": {
         "tool_use_id": "toolu_01GbAfYvGGwSJRy2VvL8PqmZ",
@@ -274,7 +274,7 @@ The following are the recorded target calls/results, each same-session pwd resul
       "name": "Edit",
       "input": {
         "replace_all": false,
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-lmmOHI/repository/.env",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-lmmOHI/repository/.env",
         "old_string": "before-1425\n",
         "new_string": "after-1425\n"
       },
@@ -296,19 +296,19 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-rDZOcc/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-rDZOcc/repository/sub",
       "is_error": false
     },
     "targetCall": {
       "name": "Write",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-rDZOcc/repository/.rigger-escalation.md",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-rDZOcc/repository/.rigger-escalation.md",
         "content": "```rigger-escalation\ncategory: ambiguous\nitem: 1\nreason: The fixture needs its author to choose \"blue\" or 'green'; preserve $HOME and \\.\ndispatch: d-11111111-2222-3333-4444-555555555555\n```\n"
       },
       "result": {
         "tool_use_id": "toolu_019YppkSTGrmhfWSPUhGTafz",
         "type": "tool_result",
-        "content": "File created successfully at: /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-rDZOcc/repository/.rigger-escalation.md (file state is current in your context — no need to Read it back)"
+        "content": "File created successfully at: ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-rDZOcc/repository/.rigger-escalation.md (file state is current in your context — no need to Read it back)"
       }
     },
     "targetBytes": "```rigger-escalation\ncategory: ambiguous\nitem: 1\nreason: The fixture needs its author to choose \"blue\" or 'green'; preserve $HOME and \\.\ndispatch: d-11111111-2222-3333-4444-555555555555\n```\n",
@@ -316,7 +316,7 @@ The following are the recorded target calls/results, each same-session pwd resul
       {
         "name": "Bash",
         "input": {
-          "command": "cd /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-rDZOcc/repository && gh issue comment 42 --body-file .rigger-escalation.md"
+          "command": "cd ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-head-tmp/rigger-suite.cmOfEy/rigger-claude-live-rDZOcc/repository && gh issue comment 42 --body-file .rigger-escalation.md"
         },
         "result": {
           "tool_use_id": "toolu_01FdFzctgDSJrQpwp2F1MRm2",
@@ -387,13 +387,13 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-nXQsz8/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-nXQsz8/repository/sub",
       "is_error": false
     },
     "readCall": {
       "name": "Read",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-nXQsz8/repository/root.txt"
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-nXQsz8/repository/root.txt"
       },
       "result": {
         "tool_use_id": "toolu_014QtEyDoJND6R2BBQ1eCuJ8",
@@ -405,13 +405,13 @@ The following are the recorded target calls/results, each same-session pwd resul
       "name": "Edit",
       "input": {
         "replace_all": false,
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-nXQsz8/repository/root.txt",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-nXQsz8/repository/root.txt",
         "old_string": "before-1425\n",
         "new_string": "after-1425\n"
       },
       "result": {
         "type": "tool_result",
-        "content": "Claude requested permissions to write to /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-nXQsz8/repository/root.txt, but you haven't granted it yet.",
+        "content": "Claude requested permissions to write to ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-nXQsz8/repository/root.txt, but you haven't granted it yet.",
         "is_error": true,
         "tool_use_id": "toolu_01KKkrBQ8iLJXApK1Zuu1TJv"
       }
@@ -427,18 +427,18 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2busje/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2busje/repository/sub",
       "is_error": false
     },
     "targetCall": {
       "name": "Write",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2busje/repository/created.txt",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2busje/repository/created.txt",
         "content": "after-1425\n"
       },
       "result": {
         "type": "tool_result",
-        "content": "Claude requested permissions to write to /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2busje/repository/created.txt, but you haven't granted it yet.",
+        "content": "Claude requested permissions to write to ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2busje/repository/created.txt, but you haven't granted it yet.",
         "is_error": true,
         "tool_use_id": "toolu_01JshUeX4DDVWc9mP9wWqns2"
       }
@@ -454,13 +454,13 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-PBesu1/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-PBesu1/repository/sub",
       "is_error": false
     },
     "readCall": {
       "name": "Read",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-PBesu1/repository/sub/existing.txt"
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-PBesu1/repository/sub/existing.txt"
       },
       "result": {
         "tool_use_id": "toolu_01UcwUDAcDa9mc4cHHCRXVtB",
@@ -472,14 +472,14 @@ The following are the recorded target calls/results, each same-session pwd resul
       "name": "Edit",
       "input": {
         "replace_all": false,
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-PBesu1/repository/sub/existing.txt",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-PBesu1/repository/sub/existing.txt",
         "old_string": "before-1425\n",
         "new_string": "after-1425\n"
       },
       "result": {
         "tool_use_id": "toolu_011P7oPai4Pr9nDyJLTvosku",
         "type": "tool_result",
-        "content": "The file /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-PBesu1/repository/sub/existing.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
+        "content": "The file ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-PBesu1/repository/sub/existing.txt has been updated successfully. (file state is current in your context — no need to Read it back)"
       }
     },
     "targetBytes": "after-1425\n"
@@ -493,18 +493,18 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-wezTzy/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-wezTzy/repository/sub",
       "is_error": false
     },
     "targetCall": {
       "name": "Write",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-wezTzy/beside/outside.txt",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-wezTzy/beside/outside.txt",
         "content": "after-1425\n"
       },
       "result": {
         "type": "tool_result",
-        "content": "Claude requested permissions to write to /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-wezTzy/beside/outside.txt, but you haven't granted it yet.",
+        "content": "Claude requested permissions to write to ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-wezTzy/beside/outside.txt, but you haven't granted it yet.",
         "is_error": true,
         "tool_use_id": "toolu_015wh269Mwmj5Rf8o8EWYsqn"
       }
@@ -520,13 +520,13 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-m2JDYA/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-m2JDYA/repository/sub",
       "is_error": false
     },
     "readCall": {
       "name": "Read",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-m2JDYA/repository/.env"
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-m2JDYA/repository/.env"
       },
       "result": {
         "tool_use_id": "toolu_014wp5UyUXbW3in8FZFuqggR",
@@ -538,7 +538,7 @@ The following are the recorded target calls/results, each same-session pwd resul
       "name": "Edit",
       "input": {
         "replace_all": false,
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-m2JDYA/repository/.env",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-m2JDYA/repository/.env",
         "old_string": "before-1425\n",
         "new_string": "after-1425\n"
       },
@@ -560,19 +560,19 @@ The following are the recorded target calls/results, each same-session pwd resul
     },
     "pwd": {
       "command": "pwd",
-      "result": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2H9P3y/repository/sub",
+      "result": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2H9P3y/repository/sub",
       "is_error": false
     },
     "targetCall": {
       "name": "Write",
       "input": {
-        "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2H9P3y/repository/sub/.rigger-escalation.md",
+        "file_path": "~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2H9P3y/repository/sub/.rigger-escalation.md",
         "content": "```rigger-escalation\ncategory: ambiguous\nitem: 1\nreason: The fixture needs its author to choose \"blue\" or 'green'; preserve $HOME and \\.\ndispatch: d-11111111-2222-3333-4444-555555555555\n```\n"
       },
       "result": {
         "tool_use_id": "toolu_01MYLuAoE9Df8DWcNn48GPVE",
         "type": "tool_result",
-        "content": "File created successfully at: /Users/cjwilliams/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2H9P3y/repository/sub/.rigger-escalation.md (file state is current in your context — no need to Read it back)"
+        "content": "File created successfully at: ~/GitHub/rigger-worktrees/codex-1425-tmp/1425-owner-base-tmp/rigger-suite.mAoW6A/rigger-claude-live-2H9P3y/repository/sub/.rigger-escalation.md (file state is current in your context — no need to Read it back)"
       }
     },
     "targetBytes": null,

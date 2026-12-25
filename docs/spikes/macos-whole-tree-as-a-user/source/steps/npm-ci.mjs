@@ -3,7 +3,7 @@
 // SOURCES: src/lib.mjs
 import { S, run } from '../src/lib.mjs';
 
-const W = '/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer';
+const W = '~/GitHub/rigger-worktrees/1501-spike-engineer';
 const NPM = '/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js';
 const env = { ...process.env, NODE_OPTIONS: `--import ${S}/src/rec.mjs`, npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
 await run(process.execPath, [NPM, 'ci', '--loglevel=warn'], { cwd: W, env, quiet: true });

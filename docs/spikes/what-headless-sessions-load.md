@@ -122,7 +122,7 @@ own hooks do not appear there; `--debug-file` shows them. An abridged `init` eve
  "agents":["claude","Explore","general-purpose","Plan","statusline-setup"],
  "skills":["deep-research","design",…,"run-skill-generator"],
  "plugins":[{"name":"cc-plugin-agents-md","path":"builtin",…},{"name":"cc-plugin-telemetry",…}],
- "memory_paths":{"auto":"/Users/cjwilliams/.claude/projects/-private-tmp-…-c473-a/memory/"}, …}
+ "memory_paths":{"auto":"~/.claude/projects/-private-tmp-…-c473-a/memory/"}, …}
 ```
 
 ### One MCP server declared, with and without the two flags
@@ -335,7 +335,7 @@ listing the call, `subtype: success` and exit code 0. Standard error said:
 ```
 Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted.
 Run Claude Code interactively here once and accept the trust dialog, or set
-projects["<dir>"].hasTrustDialogAccepted: true in /Users/cjwilliams/.claude.json.
+projects["<dir>"].hasTrustDialogAccepted: true in ~/.claude.json.
 ```
 
 So the directory's own allow-list did not apply. `git status` ran anyway (c39), because Claude

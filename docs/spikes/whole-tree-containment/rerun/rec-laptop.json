@@ -8,7 +8,7 @@
   "ppid": 68214,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "laptop",
    "-",
    "--",
@@ -57,7 +57,7 @@
   "ppid": 73969,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "laptop",
    "-",
    "--",
@@ -87,7 +87,7 @@
   "ppid": 73993,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/driver-posix.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/driver-posix.cjs",
    "mr"
   ]
  },
@@ -99,11 +99,11 @@
   "pid": 74351,
   "cmd": "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
   "args": [
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
    "e1",
    "mr1",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
   ]
  },
  {
@@ -115,11 +115,11 @@
   "ppid": 74267,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
    "e1",
    "mr1",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr1",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
   ]
  },
  {
@@ -131,7 +131,7 @@
   "cmd": "bash",
   "args": [
    "-c",
-   "read _; exec bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr1"
+   "read _; exec bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr1"
   ]
  },
  {
@@ -347,11 +347,11 @@
   "pid": 98929,
   "cmd": "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
   "args": [
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
    "e1c",
    "mr2",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
   ]
  },
  {
@@ -363,11 +363,11 @@
   "ppid": 74267,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
    "e1c",
    "mr2",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
   ]
  },
  {
@@ -379,7 +379,7 @@
   "cmd": "bash",
   "args": [
    "-c",
-   "read _; exec bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr2"
+   "read _; exec bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr2"
   ]
  },
  {
@@ -617,11 +617,11 @@
   "pid": 21189,
   "cmd": "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
   "args": [
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
    "e2",
    "mr3",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
   ]
  },
  {
@@ -633,11 +633,11 @@
   "ppid": 74267,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/supervisor-posix.cjs",
    "e2",
    "mr3",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr3",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2"
   ]
  },
  {
@@ -649,7 +649,7 @@
   "cmd": "bash",
   "args": [
    "-c",
-   "read _; exec bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr3"
+   "read _; exec bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr3"
   ]
  },
  {
@@ -875,7 +875,7 @@
   "ppid": 70214,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "-",
    "--",
@@ -913,7 +913,7 @@
   "ppid": 33062,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "win-bundle.json",
    "--",
@@ -952,7 +952,7 @@
   "ppid": 33062,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "-",
    "--",
@@ -991,7 +991,7 @@
   "ppid": 44948,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "-",
    "--",
@@ -1030,7 +1030,7 @@
   "ppid": 53255,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "-",
    "--",
@@ -1069,7 +1069,7 @@
   "ppid": 33371,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "wsl-via-hostpc",
    "wsl-setup.sh",
    "--",
@@ -1116,7 +1116,7 @@
   "ppid": 42132,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "wsl-via-hostpc",
    "wsl-copy.sh",
    "--",
@@ -1163,7 +1163,7 @@
   "ppid": 47854,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "wsl-via-hostpc",
    "wsl-copy.sh",
    "--",
@@ -1210,7 +1210,7 @@
   "ppid": 52158,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "wsl-via-hostpc",
    "wsl-run.sh",
    "--",
@@ -1257,7 +1257,7 @@
   "ppid": 78559,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "wsl-via-hostpc",
    "wsl-fetch.sh",
    "--",
@@ -1304,7 +1304,7 @@
   "ppid": 85896,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "-",
    "--",
@@ -1343,7 +1343,7 @@
   "ppid": 93249,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "-",
    "--",
@@ -1382,7 +1382,7 @@
   "ppid": 53723,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "wsl-via-hostpc",
    "wsl-final.sh",
    "--",
@@ -1429,7 +1429,7 @@
   "ppid": 90317,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "win-final-A.js",
    "--",
@@ -1477,7 +1477,7 @@
   "ppid": 12866,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "win-fetch2.js",
    "--",
@@ -1516,7 +1516,7 @@
   "ppid": 78213,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "win-final-B.js",
    "--",
@@ -1555,7 +1555,7 @@
   "ppid": 2562,
   "argv": [
    "/opt/homebrew/Cellar/node/26.13.0_2/bin/node",
-   "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
+   "~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/orch.cjs",
    "hostpc",
    "win-final-B.js",
    "--",

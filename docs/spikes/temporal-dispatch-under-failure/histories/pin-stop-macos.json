@@ -374,7 +374,7 @@
         "failure": {
           "message": "Cannot read properties of undefined (reading 'SCHEDULE_TO_START')",
           "source": "TypeScriptSDK",
-          "stackTrace": "/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037\n            throw this.workflowTaskError;\n            ^\n\nTypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')\n    at pinnedDispatch (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)"
+          "stackTrace": "~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037\n            throw this.workflowTaskError;\n            ^\n\nTypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')\n    at pinnedDispatch (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)"
         },
         "identity": "mac-b/[laptop host].local/56714"
       }
@@ -420,7 +420,7 @@
         "failure": {
           "message": "Cannot read properties of undefined (reading 'SCHEDULE_TO_START')",
           "source": "TypeScriptSDK",
-          "stackTrace": "/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037\n            throw this.workflowTaskError;\n            ^\n\nTypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')\n    at pinnedDispatch (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)"
+          "stackTrace": "~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037\n            throw this.workflowTaskError;\n            ^\n\nTypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')\n    at pinnedDispatch (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)"
         },
         "identity": "mac-b/[laptop host].local/56714"
       }

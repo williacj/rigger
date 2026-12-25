@@ -17,7 +17,7 @@ for c in 7014074437 7014098826; do gh api repos/williacj/rigger/issues/comments/
 
 === [3] issued 2026-11-19T15:50:55.056Z  answered 2026-11-19T15:50:58.569Z  Bash
 description: Check spikes dir, worktrees, gh auth, node
-cat /Users/cjwilliams/GitHub/rigger/.claude/agents/spike-engineer.md | head -5; ls /Users/cjwilliams/GitHub/rigger/docs/spikes/ | head; ls ~/GitHub/rigger-worktrees/ | head -40; gh auth status 2>&1 | head; node -v
+cat ~/GitHub/rigger/.claude/agents/spike-engineer.md | head -5; ls ~/GitHub/rigger/docs/spikes/ | head; ls ~/GitHub/rigger-worktrees/ | head -40; gh auth status 2>&1 | head; node -v
 
 === [4] issued 2026-11-19T15:51:04.847Z  answered 2026-11-19T15:51:05.864Z  Bash
 description: Create the spike worktree on branch rigger-1431
@@ -595,7 +595,7 @@ S=~/GitHub/rigger-worktrees/1431-spike-engineer/spikes/1431-spike-engineer; $S/t
 
 === [19] issued 2026-11-19T16:03:04.802Z  answered 2026-11-19T16:03:04.998Z  SubagentHandback
 {
- "message": "## Spike #1431, phase 1 done, waiting on hosts\n\nThe card is still at revision `cb6b5a7391b7`, and both hostnames are still placeholders (re-read at about 16:00Z). I have started no Temporal server or worker on the laptop, nor anywhere else.\n\n**What exists**\n- **Worktree:** `/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer`, branch `rigger-1431`, cut from origin/main at `6be13718`. Its tree is clean, because the spike directory is gitignored.\n- **Spike directory:** `/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/spikes/1431-spike-engineer/`\n  - `forge.js` is the REST/GraphQL client. Every call goes to `calllog.jsonl` with its time, method, endpoint or operation, status, `x-ratelimit-*` headers and the GraphQL `rateLimit.cost`. It also logs failed fetches.\n  - `board.js` holds the item read, the Status and Escalation writes, and a one-query board scan.\n  - `activities.js` is `mirrorCard`. It reads the item, writes only the fields that differ from the workflow's full state, waits 3 s, then reads back. It logs each run to `mirror-runs.jsonl`. File gates (`after-read`, `after-write1`, `after-writes`) let me place the I2/I3 edit or the I4 kill inside one run.\n  - `workflows.js` is `cardWorkflow`, with workflow id `rigger-1431-mirror-scratch#<n>`. It advances on an `advance` signal and escalates on entering a chosen column, then waits for an `answer` signal. While it waits it re-runs `mirrorCard` every `reconcileMs`, and that is the drift reconcile. It also has a `state` query.\n  - Helper scripts:\n    - `worker.js` reads the token from stdin when it is unset.\n    - `start.js`, `edit.js` (the person's API edit), `watch.js` (polls the item and times it) and `scan.js`.\n    - `setup.js` built the forge objects.\n    - `t.sh` is the transcript wrapper, logging UTC time and host. `r.sh` is the remote wrapper: the token goes over stdin via SSH, and `UserKnownHostsFile` stays in the spike directory.\n  - `run-plan.md` is the planned runs: the lifecycle run with escalation and the I1 drift, I2a and I2b, I3, I4, the run-twice check, the 30-card pass and teardown. R = 30 s, readback delay D = 3 s, and the revert bound is 2R = 60 s.\n  - `transcript.md` (the first commands are backfilled with their times), `calllog.jsonl` (99 entries) and `board.json` (the ids).\n- **npm install** of `@temporalio/{client,worker,workflow,activity}@1.26.0` is in the spike directory only. The workflow code bundles cleanly with `bundleWorkflowCode`, run with no server.\n- **Stated-intent comment:** https://github.com/williacj/rigger/issues/1431#issuecomment-7014271069. I posted it before any install or forge creation. It names the repository, the board, the credential's scopes and how the board gets deleted.\n- **Scratch repository:** https://github.com/williacj/rigger-1431-mirror-scratch. It is private, user-owned, and holds 32 issues (\"Scratch card 1..32\"). The owner deletes it by hand.\n- **Scratch board:** https://github.com/users/williacj/projects/14, owned by the User `williacj`, node id `PVT_kwHOBzomGc4BsXT-`. Its Status field has the options Ready, Coding, Review, Owner and Done, plus an Escalation text field. It holds 32 items, all with no status yet.\n\n**Processes:** none running. Everything I started (npm install, setup.js, the bundle check) ran in the foreground and has exited. No pids are recorded yet.\n\n**Things you should know**\n1. **The credential carries `delete_repo`.** It is the `gh` OAuth token, with scopes `delete_repo`, `gist`, `project`, `read:org`, `repo` and `workflow`. The addendum says no token with `delete_repo` is *requested*, and none was. I am using the existing token, I said so in the intent comment, and I will make no call that needs that scope. If you or the owner want a narrower token anyway, say so before phase 2.\n2. **Unplanned write during setup.** The network dropped once (`EHOSTUNREACH`) on the `AddItem` call for issue 6. I made `setup.js` resumable: it now does a `GET` on each issue before creating it, which added harmless 404 reads to the setup part of the call log. The rerun reused issue 6, so nothing was duplicated: 32 issues and 32 items. I backfilled the failed call into the call log and flagged it there, and it goes in the report's disclosures.\n3. **Shared rate limit.** The GraphQL budget is the `williacj` user's 5000/hr, shared with anything else that uses that account. Per-call `x-ratelimit-used` deltas for mutations will therefore be noisy; query costs come from `rateLimit.cost`.\n4. **npm install scripts may be blocked on the remote host.** npm 11.20 blocked them on the laptop (`@swc/core` postinstall). The bundle still worked here. If it bites on the remote host, I approve them in the spike directory only.\n\n**Phase 2 needs:** the WSL2 hostname, which the plan prefers because it has bash; the Windows host is the fallback. Once the card's revision carries it, resume me and I deploy following `run-plan.md`."
+ "message": "## Spike #1431, phase 1 done, waiting on hosts\n\nThe card is still at revision `cb6b5a7391b7`, and both hostnames are still placeholders (re-read at about 16:00Z). I have started no Temporal server or worker on the laptop, nor anywhere else.\n\n**What exists**\n- **Worktree:** `~/GitHub/rigger-worktrees/1431-spike-engineer`, branch `rigger-1431`, cut from origin/main at `6be13718`. Its tree is clean, because the spike directory is gitignored.\n- **Spike directory:** `~/GitHub/rigger-worktrees/1431-spike-engineer/spikes/1431-spike-engineer/`\n  - `forge.js` is the REST/GraphQL client. Every call goes to `calllog.jsonl` with its time, method, endpoint or operation, status, `x-ratelimit-*` headers and the GraphQL `rateLimit.cost`. It also logs failed fetches.\n  - `board.js` holds the item read, the Status and Escalation writes, and a one-query board scan.\n  - `activities.js` is `mirrorCard`. It reads the item, writes only the fields that differ from the workflow's full state, waits 3 s, then reads back. It logs each run to `mirror-runs.jsonl`. File gates (`after-read`, `after-write1`, `after-writes`) let me place the I2/I3 edit or the I4 kill inside one run.\n  - `workflows.js` is `cardWorkflow`, with workflow id `rigger-1431-mirror-scratch#<n>`. It advances on an `advance` signal and escalates on entering a chosen column, then waits for an `answer` signal. While it waits it re-runs `mirrorCard` every `reconcileMs`, and that is the drift reconcile. It also has a `state` query.\n  - Helper scripts:\n    - `worker.js` reads the token from stdin when it is unset.\n    - `start.js`, `edit.js` (the person's API edit), `watch.js` (polls the item and times it) and `scan.js`.\n    - `setup.js` built the forge objects.\n    - `t.sh` is the transcript wrapper, logging UTC time and host. `r.sh` is the remote wrapper: the token goes over stdin via SSH, and `UserKnownHostsFile` stays in the spike directory.\n  - `run-plan.md` is the planned runs: the lifecycle run with escalation and the I1 drift, I2a and I2b, I3, I4, the run-twice check, the 30-card pass and teardown. R = 30 s, readback delay D = 3 s, and the revert bound is 2R = 60 s.\n  - `transcript.md` (the first commands are backfilled with their times), `calllog.jsonl` (99 entries) and `board.json` (the ids).\n- **npm install** of `@temporalio/{client,worker,workflow,activity}@1.26.0` is in the spike directory only. The workflow code bundles cleanly with `bundleWorkflowCode`, run with no server.\n- **Stated-intent comment:** https://github.com/williacj/rigger/issues/1431#issuecomment-7014271069. I posted it before any install or forge creation. It names the repository, the board, the credential's scopes and how the board gets deleted.\n- **Scratch repository:** https://github.com/williacj/rigger-1431-mirror-scratch. It is private, user-owned, and holds 32 issues (\"Scratch card 1..32\"). The owner deletes it by hand.\n- **Scratch board:** https://github.com/users/williacj/projects/14, owned by the User `williacj`, node id `PVT_kwHOBzomGc4BsXT-`. Its Status field has the options Ready, Coding, Review, Owner and Done, plus an Escalation text field. It holds 32 items, all with no status yet.\n\n**Processes:** none running. Everything I started (npm install, setup.js, the bundle check) ran in the foreground and has exited. No pids are recorded yet.\n\n**Things you should know**\n1. **The credential carries `delete_repo`.** It is the `gh` OAuth token, with scopes `delete_repo`, `gist`, `project`, `read:org`, `repo` and `workflow`. The addendum says no token with `delete_repo` is *requested*, and none was. I am using the existing token, I said so in the intent comment, and I will make no call that needs that scope. If you or the owner want a narrower token anyway, say so before phase 2.\n2. **Unplanned write during setup.** The network dropped once (`EHOSTUNREACH`) on the `AddItem` call for issue 6. I made `setup.js` resumable: it now does a `GET` on each issue before creating it, which added harmless 404 reads to the setup part of the call log. The rerun reused issue 6, so nothing was duplicated: 32 issues and 32 items. I backfilled the failed call into the call log and flagged it there, and it goes in the report's disclosures.\n3. **Shared rate limit.** The GraphQL budget is the `williacj` user's 5000/hr, shared with anything else that uses that account. Per-call `x-ratelimit-used` deltas for mutations will therefore be noisy; query costs come from `rateLimit.cost`.\n4. **npm install scripts may be blocked on the remote host.** npm 11.20 blocked them on the laptop (`@swc/core` postinstall). The bundle still worked here. If it bites on the remote host, I approve them in the spike directory only.\n\n**Phase 2 needs:** the WSL2 hostname, which the plan prefers because it has bash; the Windows host is the fallback. Once the card's revision carries it, resume me and I deploy following `run-plan.md`."
 }
 
 === [20] issued 2026-11-20T00:40:07.044Z  answered 2026-11-20T00:40:10.466Z  Bash
@@ -1254,7 +1254,7 @@ EOF
 sed -n 1,12p $E/transcript.md
 
 === [104] issued 2026-11-20T00:55:25.224Z  answered 2026-11-20T00:55:25.359Z  Write
-file_path: /Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md
+file_path: ~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md
 content:
 <!-- ABOUTME: Spike findings for card #1431: a Projects v2 board as a one-way mirror of Temporal card
 workflows. Drift reconcile, signal-borne answers, the four edit/mirror interleavings, and forge cost. -->
@@ -1731,7 +1731,7 @@ All of these are under [`projects-v2-mirror/`](projects-v2-mirror/).
 
 
 === [105] issued 2026-11-20T00:55:38.696Z  answered 2026-11-20T00:55:40.881Z  Edit
-file_path: /Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md
+file_path: ~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md
 old_string:
 | Production (`mirror-read`, `mirror-write`) | 0 | 7 (`ReadItem`) | 8 (6 `SetStatus` transitions, 1 `SetEscalation`, 1 `ClearEscalation`; plus 1 `SetStatus` from the reconcile, which is counted in the 6 + 1 + 1 … see the note) | **15** |
 | Instrumentation (`readback`, `measure`, `edit-drift`) | 0 | 49 (7 read-backs, 42 watcher polls) | 1 (the drift edit) | 50 |
@@ -1809,7 +1809,7 @@ date -u +%T; npm test 2>&1 | tail -15
 
 === [110] issued 2026-11-20T00:59:09.921Z  answered 2026-11-20T00:59:10.062Z  Bash
 description: Check test progress and laptop load
-tail -5 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bzr1boc86.output; uptime
+tail -5 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bzr1boc86.output; uptime
 
 === [111] issued 2026-11-20T00:59:12.781Z  answered 2026-11-20T00:59:12.785Z  TaskStop
 {
@@ -1881,12 +1881,12 @@ git status --short
 
 === [121] issued 2026-11-20T01:00:23.849Z  answered 2026-11-20T01:00:23.992Z  SubagentHandback
 {
- "message": "## Spike #1431: experiment done; report not committed, blocked on `npm test` during the M8 window\n\nThe experiment is complete: every run is done, teardown is done, and the report and evidence are written. Nothing is committed and there is no pull request yet. Committing needs a passing `npm test`, which the pre-commit hook runs too. I started it at 00:55:55Z and stopped it at 00:59Z: laptop load was 77, the M8 custody window is open, and both the card and your message bar heavy laptop jobs during it. Nothing from that run is still alive.\n\n**Decision needed:** may I run `npm test` on the laptop now, or should I wait until the window closes? Once it passes I commit, push `rigger-1431` and open the docs-only PR.\n\n**The answer.**\n- **Convergence:** every API drift edit was reverted by the per-card reconcile: 22.6 s, 35.0 s and 35.0 s, against a 60 s bound with R = 30 s.\n- **Workflow state:** no board edit changed it, which the event histories show.\n- **Escalation:** the answer, signalled from the Temporal CLI, reached the board in 1.3 s.\n- **I4:** after the worker was killed between two field writes, the retry came 13 s later on a heartbeat timeout and wrote only the missing field.\n- **I2 and I3:** each mirror run left the board drifted (`match: false`). Only the next reconcile repaired it. A read-compare-write mirror misses an edit that lands after its read.\n- **One card's cost:** Ready to Done, with one escalation and one drift, took 15 forge calls. They were all GraphQL (7 reads, 8 writes, no REST), about 15 primary points.\n- **30-card pass:** one per-card pass over 31 cards was 31 reads and 0 writes. A batched board read covering all 32 items was 1 call at cost 1.\n- **Recommendation:** affordable at concurrency 3 and 30 cards only with a batched reconcile, about 242 points an hour. Per-card polling at R = 30 s costs about 3,700 points an hour, 74% of the user's shared 5,000.\n\n**Host.** At 00:40Z `wsl-hostpc` reset the connection, so as you directed I ran on Windows (`hostpc`, Host-PC10, Windows 10.0.26300, Node v24.19.0, Temporal CLI 1.10.1, `@temporalio/*` 1.26.0). The stated-intent addendum is https://github.com/williacj/rigger/issues/1431#issuecomment-7026615458. The original intent comment is https://github.com/williacj/rigger/issues/1431#issuecomment-7014271069.\n\n**Files, uncommitted, in `/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer`:**\n- `/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md` is the report.\n- `/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror/` holds the evidence:\n  - `transcript.md`\n  - `calllog.json` (599 calls)\n  - `mirror-runs.json`\n  - `histories/card-1..5.json`\n  - `host-logs.md`\n- `/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/journal/2026-11-20-0055-1431-projects-v2-mirror.md` is the journal entry.\n- `doc-references.json` has the new report entry.\n- The doc reference, ABOUTME header, ruled-out word and path checks all pass, each at 0 findings. The credential scan over the evidence printed nothing (`exit=1`).\n- Throwaway code stays in the gitignored `spikes/1431-spike-engineer/`.\n\n**Forge objects.**\n- Scratch repository: https://github.com/williacj/rigger-1431-mirror-scratch. It is private, and left for the owner to delete by hand.\n- Scratch board: https://github.com/users/williacj/projects/14, user-owned. It is deleted, and both read-backs answered `NOT_FOUND`.\n- Nothing was written to project 6, any M8 card or #1293.\n\n**Pids, all ended:**\n\n| Host | pid | What | How it ended |\n|---|---|---|---|\n| hostpc | 30376 | Temporal server | `taskkill /F` |\n| hostpc | 34000 | worker 1 | `taskkill /F`; this was the I4 kill |\n| hostpc | 30548 | worker 2 | `taskkill /F` |\n| laptop | 98483, 99034, 24660 | ssh clients holding the three sessions above | exited |\n\nProcess listings taken afterwards on both hosts show none of these alive. The other `node.exe` processes on hostpc and `ssh hostpc` clients on the laptop belong to the sibling spikes; I did not touch them. I have also removed my scratch directory `C:\\Users\\USER\\1431-spike-engineer`.\n\n**Disclosed in the report:**\n- One setup call failed with `EHOSTUNREACH`. Setup was made resumable and reran with no duplicates.\n- I deleted the 7 npm debug logs my commands left in hostpc's npm cache. The shared npm cache entries on hostpc and on the laptop remain.\n- There were no host-configuration changes.\n- The token has `delete_repo` scope, but no call used it."
+ "message": "## Spike #1431: experiment done; report not committed, blocked on `npm test` during the M8 window\n\nThe experiment is complete: every run is done, teardown is done, and the report and evidence are written. Nothing is committed and there is no pull request yet. Committing needs a passing `npm test`, which the pre-commit hook runs too. I started it at 00:55:55Z and stopped it at 00:59Z: laptop load was 77, the M8 custody window is open, and both the card and your message bar heavy laptop jobs during it. Nothing from that run is still alive.\n\n**Decision needed:** may I run `npm test` on the laptop now, or should I wait until the window closes? Once it passes I commit, push `rigger-1431` and open the docs-only PR.\n\n**The answer.**\n- **Convergence:** every API drift edit was reverted by the per-card reconcile: 22.6 s, 35.0 s and 35.0 s, against a 60 s bound with R = 30 s.\n- **Workflow state:** no board edit changed it, which the event histories show.\n- **Escalation:** the answer, signalled from the Temporal CLI, reached the board in 1.3 s.\n- **I4:** after the worker was killed between two field writes, the retry came 13 s later on a heartbeat timeout and wrote only the missing field.\n- **I2 and I3:** each mirror run left the board drifted (`match: false`). Only the next reconcile repaired it. A read-compare-write mirror misses an edit that lands after its read.\n- **One card's cost:** Ready to Done, with one escalation and one drift, took 15 forge calls. They were all GraphQL (7 reads, 8 writes, no REST), about 15 primary points.\n- **30-card pass:** one per-card pass over 31 cards was 31 reads and 0 writes. A batched board read covering all 32 items was 1 call at cost 1.\n- **Recommendation:** affordable at concurrency 3 and 30 cards only with a batched reconcile, about 242 points an hour. Per-card polling at R = 30 s costs about 3,700 points an hour, 74% of the user's shared 5,000.\n\n**Host.** At 00:40Z `wsl-hostpc` reset the connection, so as you directed I ran on Windows (`hostpc`, Host-PC10, Windows 10.0.26300, Node v24.19.0, Temporal CLI 1.10.1, `@temporalio/*` 1.26.0). The stated-intent addendum is https://github.com/williacj/rigger/issues/1431#issuecomment-7026615458. The original intent comment is https://github.com/williacj/rigger/issues/1431#issuecomment-7014271069.\n\n**Files, uncommitted, in `~/GitHub/rigger-worktrees/1431-spike-engineer`:**\n- `~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md` is the report.\n- `~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror/` holds the evidence:\n  - `transcript.md`\n  - `calllog.json` (599 calls)\n  - `mirror-runs.json`\n  - `histories/card-1..5.json`\n  - `host-logs.md`\n- `~/GitHub/rigger-worktrees/1431-spike-engineer/docs/journal/2026-11-20-0055-1431-projects-v2-mirror.md` is the journal entry.\n- `doc-references.json` has the new report entry.\n- The doc reference, ABOUTME header, ruled-out word and path checks all pass, each at 0 findings. The credential scan over the evidence printed nothing (`exit=1`).\n- Throwaway code stays in the gitignored `spikes/1431-spike-engineer/`.\n\n**Forge objects.**\n- Scratch repository: https://github.com/williacj/rigger-1431-mirror-scratch. It is private, and left for the owner to delete by hand.\n- Scratch board: https://github.com/users/williacj/projects/14, user-owned. It is deleted, and both read-backs answered `NOT_FOUND`.\n- Nothing was written to project 6, any M8 card or #1293.\n\n**Pids, all ended:**\n\n| Host | pid | What | How it ended |\n|---|---|---|---|\n| hostpc | 30376 | Temporal server | `taskkill /F` |\n| hostpc | 34000 | worker 1 | `taskkill /F`; this was the I4 kill |\n| hostpc | 30548 | worker 2 | `taskkill /F` |\n| laptop | 98483, 99034, 24660 | ssh clients holding the three sessions above | exited |\n\nProcess listings taken afterwards on both hosts show none of these alive. The other `node.exe` processes on hostpc and `ssh hostpc` clients on the laptop belong to the sibling spikes; I did not touch them. I have also removed my scratch directory `C:\\Users\\USER\\1431-spike-engineer`.\n\n**Disclosed in the report:**\n- One setup call failed with `EHOSTUNREACH`. Setup was made resumable and reran with no duplicates.\n- I deleted the 7 npm debug logs my commands left in hostpc's npm cache. The shared npm cache entries on hostpc and on the laptop remain.\n- There were no host-configuration changes.\n- The token has `delete_repo` scope, but no call used it."
 }
 
 === [122] issued 2026-11-20T01:00:36.065Z  answered 2026-11-20T01:00:36.285Z  SubagentHandback
 {
- "message": "Holding as you asked, with nothing running.\n\n- **Tests:** I'm not running `npm test` on the laptop while the M8 window is open. I stopped the earlier run at 00:59Z, and nothing from it is still alive.\n- **Uncommitted work:** the report, evidence, journal entry and `doc-references.json` entry stay uncommitted in `/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer`.\n- **Processes:** none of mine is running on any host.\n\nWhen you resume me after the window closes, I'll do these in order:\n1. Run `npm test` in the worktree.\n2. Check that `git status` shows nothing under `spikes/` staged.\n3. Commit the report, the evidence directory `docs/spikes/projects-v2-mirror/`, the journal entry and the `doc-references.json` entry.\n4. Push `rigger-1431` and open the docs-only pull request.\n5. Send you its link."
+ "message": "Holding as you asked, with nothing running.\n\n- **Tests:** I'm not running `npm test` on the laptop while the M8 window is open. I stopped the earlier run at 00:59Z, and nothing from it is still alive.\n- **Uncommitted work:** the report, evidence, journal entry and `doc-references.json` entry stay uncommitted in `~/GitHub/rigger-worktrees/1431-spike-engineer`.\n- **Processes:** none of mine is running on any host.\n\nWhen you resume me after the window closes, I'll do these in order:\n1. Run `npm test` in the worktree.\n2. Check that `git status` shows nothing under `spikes/` staged.\n3. Commit the report, the evidence directory `docs/spikes/projects-v2-mirror/`, the journal entry and the `doc-references.json` entry.\n4. Push `rigger-1431` and open the docs-only pull request.\n5. Send you its link."
 }
 
 === [123] issued 2026-11-20T01:31:22.137Z  answered 2026-11-20T01:31:23.199Z  Bash
@@ -1898,7 +1898,7 @@ description: Read report lines mentioning the repository
 cd ~/GitHub/rigger-worktrees/1431-spike-engineer && sed -n 52,58p docs/spikes/projects-v2-mirror.md; sed -n 374,380p docs/spikes/projects-v2-mirror.md
 
 === [125] issued 2026-11-20T01:31:32.403Z  answered 2026-11-20T01:31:32.413Z  Edit
-file_path: /Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md
+file_path: ~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md
 old_string:
 **Scratch repository, left for the owner to delete by hand:**
 <https://github.com/williacj/rigger-1431-mirror-scratch>.
@@ -1946,12 +1946,12 @@ grep -n "rigger-ae" docs/spikes/projects-v2-mirror.md docs/journal/2026-11-20-00
 
 === [128] issued 2026-11-20T01:31:52.384Z  answered 2026-11-20T01:31:52.491Z  SubagentHandback
 {
- "message": "The report and the journal entry now say rigger-ae deleted the scratch repository at the owner's request, linking 1431#7027544903. Both are still uncommitted, and I'm holding until you resume me after the M8 window closes.\n\n**Report** (`/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md`):\n- **\"Teardown and custody\":** the line that named the repository as left for the owner to delete by hand is replaced. It now says rigger-ae deleted `williacj/rigger-1431-mirror-scratch` with `gh repo delete`, at the owner's request on 2026-11-20. It links https://github.com/williacj/rigger/issues/1431#issuecomment-7027544903 and quotes the \"Could not resolve to a Repository\" read-back.\n- **The deviation is stated plainly:** the card's item asks for the repository to be named as left for the owner, the owner's request overtook that, and the card is unedited.\n- **No delete call from the spike:** the section says the spike made no delete call on the repository, which its call log confirms.\n- **Forge section:** the scratch-repository entry now points to that teardown note.\n\n**Journal entry** (`/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/journal/2026-11-20-0055-1431-projects-v2-mirror.md`): a short paragraph says the spike deleted the board, and rigger-ae deleted the repository at the owner's request, linking the same comment.\n\nThe path check and the ABOUTME header check both still pass with 0 findings. Nothing of mine is running on any host.\n\nWhen you resume me, I run `npm test`, check that nothing under `spikes/` is staged, commit, push `rigger-1431`, open the docs-only PR, and send you its link."
+ "message": "The report and the journal entry now say rigger-ae deleted the scratch repository at the owner's request, linking 1431#7027544903. Both are still uncommitted, and I'm holding until you resume me after the M8 window closes.\n\n**Report** (`~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md`):\n- **\"Teardown and custody\":** the line that named the repository as left for the owner to delete by hand is replaced. It now says rigger-ae deleted `williacj/rigger-1431-mirror-scratch` with `gh repo delete`, at the owner's request on 2026-11-20. It links https://github.com/williacj/rigger/issues/1431#issuecomment-7027544903 and quotes the \"Could not resolve to a Repository\" read-back.\n- **The deviation is stated plainly:** the card's item asks for the repository to be named as left for the owner, the owner's request overtook that, and the card is unedited.\n- **No delete call from the spike:** the section says the spike made no delete call on the repository, which its call log confirms.\n- **Forge section:** the scratch-repository entry now points to that teardown note.\n\n**Journal entry** (`~/GitHub/rigger-worktrees/1431-spike-engineer/docs/journal/2026-11-20-0055-1431-projects-v2-mirror.md`): a short paragraph says the spike deleted the board, and rigger-ae deleted the repository at the owner's request, linking the same comment.\n\nThe path check and the ABOUTME header check both still pass with 0 findings. Nothing of mine is running on any host.\n\nWhen you resume me, I run `npm test`, check that nothing under `spikes/` is staged, commit, push `rigger-1431`, open the docs-only PR, and send you its link."
 }
 
 === [129] issued 2026-11-20T05:10:49.686Z  answered 2026-11-20T05:13:50.272Z  Bash
 description: Run deterministic test suite  [timeout=1800000]
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && uptime && date -u +%T && npm test > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log 2>&1; echo "exit=$?"; date -u +%T; tail -15 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && uptime && date -u +%T && npm test > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log 2>&1; echo "exit=$?"; date -u +%T; tail -15 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log
 
 === [130] issued 2026-11-20T05:13:58.383Z  answered 2026-11-20T05:13:58.398Z  ToolSearch
 {
@@ -1961,14 +1961,14 @@ cd ~/GitHub/rigger-worktrees/1431-spike-engineer && uptime && date -u +%T && npm
 
 === [131] issued 2026-11-20T05:14:04.910Z  answered 2026-11-20T05:14:05.382Z  Monitor
 {
- "command": "until grep -q '^exit=' /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bg3j8jvr1.output; do sleep 5; done; tail -3 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bg3j8jvr1.output",
+ "command": "until grep -q '^exit=' /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bg3j8jvr1.output; do sleep 5; done; tail -3 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bg3j8jvr1.output",
  "description": "npm test completion for 1431",
  "timeout_ms": 1800000
 }
 
 === [132] issued 2026-11-20T05:14:09.302Z  answered 2026-11-20T05:17:10.596Z  Bash
 description: Wait for npm test result  [timeout=1800000]
-until grep -q '^exit=' /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bg3j8jvr1.output; do sleep 5; done; cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bg3j8jvr1.output
+until grep -q '^exit=' /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bg3j8jvr1.output; do sleep 5; done; cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bg3j8jvr1.output
 
 === [133] issued 2026-11-20T05:17:16.881Z  answered 2026-11-20T05:17:16.889Z  TaskStop
 {
@@ -1977,44 +1977,44 @@ until grep -q '^exit=' /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/1
 
 === [134] issued 2026-11-20T05:26:02.880Z  answered 2026-11-20T05:26:04.423Z  Bash
 description: Read npm test result
-cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bg3j8jvr1.output; tail -8 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log
+cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bg3j8jvr1.output; tail -8 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log
 
 === [135] issued 2026-11-20T05:26:09.614Z  answered 2026-11-20T05:26:10.725Z  Bash
 description: Summarize npm test failures
-L=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log; grep -E '^ℹ (tests|pass|fail|cancelled|skipped|duration)' $L; grep -E '^✖ test/' $L | sort -u | head -30; grep -n -E 'stand-in|refused' $L | head -5; cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git log -1 --oneline && git fetch -q origin main && git log --oneline -1 origin/main
+L=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log; grep -E '^ℹ (tests|pass|fail|cancelled|skipped|duration)' $L; grep -E '^✖ test/' $L | sort -u | head -30; grep -n -E 'stand-in|refused' $L | head -5; cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git log -1 --oneline && git fetch -q origin main && git log --oneline -1 origin/main
 
 === [136] issued 2026-11-20T05:26:15.680Z  answered 2026-11-20T05:26:16.924Z  Bash
 description: Inspect failure detail for a few files
-L=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log; grep -n -A12 -E '^✖ test/(bare-mkdtemp-check|network-boundary|config)\.test' $L | head -60; grep -c 'spikes/1431' $L
+L=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log; grep -n -A12 -E '^✖ test/(bare-mkdtemp-check|network-boundary|config)\.test' $L | head -60; grep -c 'spikes/1431' $L
 
 === [137] issued 2026-11-20T05:26:21.893Z  answered 2026-11-20T05:26:23.052Z  Bash
 description: Get failure reason for bare-mkdtemp-check
-L=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log; grep -n -B2 -A8 "test at test/bare-mkdtemp-check.test.mjs:1:1" $L | cut -c1-300 | head -30; grep -o 'spikes/1431[^ "]*' $L | sort | uniq -c | head
+L=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log; grep -n -B2 -A8 "test at test/bare-mkdtemp-check.test.mjs:1:1" $L | cut -c1-300 | head -30; grep -o 'spikes/1431[^ "]*' $L | sort | uniq -c | head
 
 === [138] issued 2026-11-20T05:26:28.988Z  answered 2026-11-20T05:26:30.233Z  Bash
 description: Check whether worktree has dependencies installed
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && ls -d node_modules 2>&1; ls node_modules 2>/dev/null | wc -l; L=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log; grep -o "Cannot find module '[^']*'" $L | sort | uniq -c
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && ls -d node_modules 2>&1; ls node_modules 2>/dev/null | wc -l; L=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log; grep -o "Cannot find module '[^']*'" $L | sort | uniq -c
 
 === [139] issued 2026-11-20T05:26:41.957Z  answered 2026-11-20T05:26:42.087Z  SubagentHandback
 {
- "message": "## #1431: `npm test` failed, so nothing is committed, pushed or opened\n\nI ran `npm test` in `/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer` from 05:10:49Z to 05:25:44Z, with laptop load at 2.7 when it started. It exited 1: 4,944 tests, 4,866 pass, **76 fail**, 2 cancelled. The full log is at `/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log`.\n\n**Likely root cause: the worktree has no dependencies installed.** I created it with `git worktree add` and never ran `npm ci` at its root, so there is no `node_modules`.\n- 60 of the failures are `Error: Cannot find module 'saxes'`, with `package.json` of this worktree in the require stack.\n- Failing files include `bare-mkdtemp-check`, `config`, `gate`, `gate-closure`, `judge-answer`, `layer-boundaries`, `loop`, `network-boundary`, `once`, `printable-closer`, `self-hosting-check`, `verdict-surface` and `write-access`, plus `ci-host-record`.\n- The suite also refused agent CLI calls made with no stand-in, during `verb-facts` \"judges / label\" (`claude -p …`).\n- I have not shown that every one of the 76 comes from the missing install. The `saxes` errors do, and the rest are probably knock-on failures, but that is a guess.\n\nMy change is docs only: the report, the evidence directory `docs/spikes/projects-v2-mirror/`, the journal entry and one `doc-references.json` line. The four doc lints relevant to it pass with 0 findings (doc references, ABOUTME header, ruled-out word, path).\n\nAs you asked, I did not work around it. Nothing is staged, committed or pushed, and no PR exists. The worktree holds:\n- modified: `doc-references.json`\n- untracked: `docs/journal/2026-11-20-0055-1431-projects-v2-mirror.md`\n- untracked: `docs/spikes/projects-v2-mirror.md`\n- untracked: `docs/spikes/projects-v2-mirror/`\n\nNothing under `spikes/` shows in `git status`, because it is gitignored.\n\n**Decision needed:** may I run `npm ci` at the worktree root and rerun `npm test`? It installs into the worktree only, and it is the setup step the fresh worktree skipped. If the rerun passes, I commit, push `rigger-1431`, open the docs-only PR closing #1431 and send you the PR number and head SHA. If it fails again, I report the failures as they stand.\n\nNo processes of mine are running."
+ "message": "## #1431: `npm test` failed, so nothing is committed, pushed or opened\n\nI ran `npm test` in `~/GitHub/rigger-worktrees/1431-spike-engineer` from 05:10:49Z to 05:25:44Z, with laptop load at 2.7 when it started. It exited 1: 4,944 tests, 4,866 pass, **76 fail**, 2 cancelled. The full log is at `/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431.log`.\n\n**Likely root cause: the worktree has no dependencies installed.** I created it with `git worktree add` and never ran `npm ci` at its root, so there is no `node_modules`.\n- 60 of the failures are `Error: Cannot find module 'saxes'`, with `package.json` of this worktree in the require stack.\n- Failing files include `bare-mkdtemp-check`, `config`, `gate`, `gate-closure`, `judge-answer`, `layer-boundaries`, `loop`, `network-boundary`, `once`, `printable-closer`, `self-hosting-check`, `verdict-surface` and `write-access`, plus `ci-host-record`.\n- The suite also refused agent CLI calls made with no stand-in, during `verb-facts` \"judges / label\" (`claude -p …`).\n- I have not shown that every one of the 76 comes from the missing install. The `saxes` errors do, and the rest are probably knock-on failures, but that is a guess.\n\nMy change is docs only: the report, the evidence directory `docs/spikes/projects-v2-mirror/`, the journal entry and one `doc-references.json` line. The four doc lints relevant to it pass with 0 findings (doc references, ABOUTME header, ruled-out word, path).\n\nAs you asked, I did not work around it. Nothing is staged, committed or pushed, and no PR exists. The worktree holds:\n- modified: `doc-references.json`\n- untracked: `docs/journal/2026-11-20-0055-1431-projects-v2-mirror.md`\n- untracked: `docs/spikes/projects-v2-mirror.md`\n- untracked: `docs/spikes/projects-v2-mirror/`\n\nNothing under `spikes/` shows in `git status`, because it is gitignored.\n\n**Decision needed:** may I run `npm ci` at the worktree root and rerun `npm test`? It installs into the worktree only, and it is the setup step the fresh worktree skipped. If the rerun passes, I commit, push `rigger-1431`, open the docs-only PR closing #1431 and send you the PR number and head SHA. If it fails again, I report the failures as they stand.\n\nNo processes of mine are running."
 }
 
 === [140] issued 2026-11-20T05:26:53.934Z  answered 2026-11-20T05:26:54.868Z  Bash
 description: Install deps with npm ci and rerun tests  [run_in_background=True]
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && npm ci --no-audit --no-fund 2>&1 | tail -3; L=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r2.log; date -u +%T; npm test > $L 2>&1; echo "exit=$?"; date -u +%T; grep -E '^ℹ (tests|pass|fail|cancelled)' $L
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && npm ci --no-audit --no-fund 2>&1 | tail -3; L=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r2.log; date -u +%T; npm test > $L 2>&1; echo "exit=$?"; date -u +%T; grep -E '^ℹ (tests|pass|fail|cancelled)' $L
 
 === [141] issued 2026-11-20T15:10:02.920Z  answered 2026-11-20T15:10:03.834Z  Bash
 description: Read rerun result
-cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bkui91u6w.output; L=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r2.log; tail -5 $L
+cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bkui91u6w.output; L=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r2.log; tail -5 $L
 
 === [142] issued 2026-11-20T15:10:08.690Z  answered 2026-11-20T15:10:08.950Z  Bash
 description: List each failing test with its first error line
-L=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r2.log; n=$(grep -n '^✖ failing tests:' $L | cut -d: -f1); tail -n +$n $L | awk '/^test at /{loc=$3} /^✖ /{name=$0; getline; getline r; print loc " | " substr(name,1,90) " | " substr(r,1,150)}' | sort | uniq | head -80
+L=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r2.log; n=$(grep -n '^✖ failing tests:' $L | cut -d: -f1); tail -n +$n $L | awk '/^test at /{loc=$3} /^✖ /{name=$0; getline; getline r; print loc " | " substr(name,1,90) " | " substr(r,1,150)}' | sort | uniq | head -80
 
 === [143] issued 2026-11-20T15:10:15.024Z  answered 2026-11-20T15:10:16.652Z  Bash
 description: Check laptop sleep, duration, and sample failure details
-uptime; pmset -g log 2>/dev/null | grep -E '^2026-11-(19|20) .*(Sleep  |Wake  |DarkWake)' | awk '$2>="23:20" || $1=="2026-11-20"' | tail -15; L=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r2.log; grep -E '^ℹ duration_ms' $L; grep -n -A6 'test at test/verb-facts.test.mjs:220:1' $L | head -12 | cut -c1-200; grep -n -B2 -A10 'test at test/report.test.mjs:417:1' $L | head -16 | cut -c1-200
+uptime; pmset -g log 2>/dev/null | grep -E '^2026-11-(19|20) .*(Sleep  |Wake  |DarkWake)' | awk '$2>="23:20" || $1=="2026-11-20"' | tail -15; L=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r2.log; grep -E '^ℹ duration_ms' $L; grep -n -A6 'test at test/verb-facts.test.mjs:220:1' $L | head -12 | cut -c1-200; grep -n -B2 -A10 'test at test/report.test.mjs:417:1' $L | head -16 | cut -c1-200
 
 === [144] issued 2026-11-20T15:10:22.519Z  answered 2026-11-20T15:10:26.847Z  Bash
 description: Count sleep/wake events during the test run
@@ -2026,16 +2026,16 @@ pmset -g log | grep -E '^2026-11-(19|20) ' | grep -E '\b(Sleep|Wake|DarkWake)\b'
 
 === [146] issued 2026-11-20T15:10:48.220Z  answered 2026-11-20T15:10:48.343Z  SubagentHandback
 {
- "message": "## #1431: `npm test` failed again after `npm ci`, so nothing is committed, pushed or opened\n\n`npm ci` at the worktree root printed \"added 3 packages in 1s\". I then reran `npm test`. It started at 05:26:57Z, ended at 15:09:59Z and exited 1: 5,958 tests, 5,886 pass, **47 fail**, 25 cancelled. The run took 34,977 s (`duration_ms`); the first, pre-`npm ci` run took 893 s. The full log is at `/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r2.log`.\n\n**Why the 47 failed.** Every failure is a wall-clock wait that ran out:\n- **lane, loop, redo-settle, restart and report tests:** `loop-world.mjs:70`'s `waitFor` reports a condition that \"did not hold within 5000 ms\". Others are \"test timed out after 10000ms\".\n- **lane.test.mjs:752:** a merge refused while the mergeable-state read answers conflicting.\n- **loop.test.mjs:** about 30 tests, from line 272 to line 5559.\n- **redo-settle.test.mjs:** lines 83 and 132.\n- **restart.test.mjs:** lines 63, 84, 105, 117, 146, 159, 188, 261 and 268.\n- **report.test.mjs:** lines 197, 202, 215 and 223, the `recordRun` waits. Lines 417, 440, 452, 470, 485, 510 and 551 fail the same `waitFor` inside `recordRun`.\n- **verb-facts.test.mjs:220:** \"test timed out after 60000ms\". Its children `judges / comment`, `judges / move` and `judges / label` \"could not be started because its parent finished\". The suite also refused a `claude -p` call that one of these tests made without a stand-in. The same refusal appeared in the first run, before `npm ci`.\n- **The 25 cancelled tests** are children whose parent had already timed out.\n\n**The likely cause is the host, not the change, but that is a judgment.**\n- **Sleep:** `pmset -g log` shows the laptop going into sleep and \"Maintenance Sleep\" with DarkWake cycles from 00:34 local (06:34Z) through the morning, 22 sleep entries in all. A suspended process misses every short wall-clock wait.\n- **What sleep does not explain:** the run had already been going for 67 minutes when the first sleep came. A full suite took 15 minutes before, so something had slowed or stalled it before the laptop slept. I don't know what. Load was 2.7 when it started and 1.5 now.\n- **The change itself:** it is docs only. The doc lints relevant to it pass with 0 findings: doc references, ABOUTME header, ruled-out word and path.\n- **Not ruled out:** the verb-facts refusal of `claude -p` happened in both runs. It may be a real red on main at `6be13718`, independent of this change. I have not checked main by itself.\n\n**State.** The worktree still holds the same uncommitted change: `doc-references.json` modified, plus the untracked report, `docs/spikes/projects-v2-mirror/` and the journal entry. Nothing is staged and nothing under `spikes/` is in play. There is no PR yet. No processes of mine are running.\n\n**Decision needed:** may I rerun `npm test` now that the laptop is awake, under `caffeinate -i` so it cannot sleep mid-run? If it passes, I commit, push and open the PR. If the verb-facts `claude -p` refusal repeats, I report it as a probable red on main and do not commit."
+ "message": "## #1431: `npm test` failed again after `npm ci`, so nothing is committed, pushed or opened\n\n`npm ci` at the worktree root printed \"added 3 packages in 1s\". I then reran `npm test`. It started at 05:26:57Z, ended at 15:09:59Z and exited 1: 5,958 tests, 5,886 pass, **47 fail**, 25 cancelled. The run took 34,977 s (`duration_ms`); the first, pre-`npm ci` run took 893 s. The full log is at `/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r2.log`.\n\n**Why the 47 failed.** Every failure is a wall-clock wait that ran out:\n- **lane, loop, redo-settle, restart and report tests:** `loop-world.mjs:70`'s `waitFor` reports a condition that \"did not hold within 5000 ms\". Others are \"test timed out after 10000ms\".\n- **lane.test.mjs:752:** a merge refused while the mergeable-state read answers conflicting.\n- **loop.test.mjs:** about 30 tests, from line 272 to line 5559.\n- **redo-settle.test.mjs:** lines 83 and 132.\n- **restart.test.mjs:** lines 63, 84, 105, 117, 146, 159, 188, 261 and 268.\n- **report.test.mjs:** lines 197, 202, 215 and 223, the `recordRun` waits. Lines 417, 440, 452, 470, 485, 510 and 551 fail the same `waitFor` inside `recordRun`.\n- **verb-facts.test.mjs:220:** \"test timed out after 60000ms\". Its children `judges / comment`, `judges / move` and `judges / label` \"could not be started because its parent finished\". The suite also refused a `claude -p` call that one of these tests made without a stand-in. The same refusal appeared in the first run, before `npm ci`.\n- **The 25 cancelled tests** are children whose parent had already timed out.\n\n**The likely cause is the host, not the change, but that is a judgment.**\n- **Sleep:** `pmset -g log` shows the laptop going into sleep and \"Maintenance Sleep\" with DarkWake cycles from 00:34 local (06:34Z) through the morning, 22 sleep entries in all. A suspended process misses every short wall-clock wait.\n- **What sleep does not explain:** the run had already been going for 67 minutes when the first sleep came. A full suite took 15 minutes before, so something had slowed or stalled it before the laptop slept. I don't know what. Load was 2.7 when it started and 1.5 now.\n- **The change itself:** it is docs only. The doc lints relevant to it pass with 0 findings: doc references, ABOUTME header, ruled-out word and path.\n- **Not ruled out:** the verb-facts refusal of `claude -p` happened in both runs. It may be a real red on main at `6be13718`, independent of this change. I have not checked main by itself.\n\n**State.** The worktree still holds the same uncommitted change: `doc-references.json` modified, plus the untracked report, `docs/spikes/projects-v2-mirror/` and the journal entry. Nothing is staged and nothing under `spikes/` is in play. There is no PR yet. No processes of mine are running.\n\n**Decision needed:** may I rerun `npm test` now that the laptop is awake, under `caffeinate -i` so it cannot sleep mid-run? If it passes, I commit, push and open the PR. If the verb-facts `claude -p` refusal repeats, I report it as a probable red on main and do not commit."
 }
 
 === [147] issued 2026-11-20T15:11:01.547Z  answered 2026-11-20T15:11:02.190Z  Bash
 description: Rerun npm test under caffeinate  [run_in_background=True]
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && L=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r3.log; uptime; date -u +%T; caffeinate -i npm test > $L 2>&1; echo "exit=$?"; date -u +%T; grep -E '^ℹ (tests|pass|fail|cancelled|duration_ms)' $L
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && L=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r3.log; uptime; date -u +%T; caffeinate -i npm test > $L 2>&1; echo "exit=$?"; date -u +%T; grep -E '^ℹ (tests|pass|fail|cancelled|duration_ms)' $L
 
 === [148] issued 2026-11-20T15:21:16.206Z  answered 2026-11-20T15:21:16.389Z  Bash
 description: Read third test run result
-cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bxeo14r34.output; L=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r3.log; n=$(grep -n '^✖ failing tests:' $L | cut -d: -f1); [ -n "$n" ] && tail -n +$n $L | grep -E '^test at |^✖ |^  ' | cut -c1-200 | head -40
+cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bxeo14r34.output; L=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/npmtest-1431-r3.log; n=$(grep -n '^✖ failing tests:' $L | cut -d: -f1); [ -n "$n" ] && tail -n +$n $L | grep -E '^test at |^✖ |^  ' | cut -c1-200 | head -40
 
 === [149] issued 2026-11-20T15:21:22.515Z  answered 2026-11-20T15:21:22.817Z  Bash
 description: Record test runs in transcript; show git status
@@ -2076,11 +2076,11 @@ echo "commit exit=$?"; git log --oneline -1
 
 === [151] issued 2026-11-20T15:37:33.681Z  answered 2026-11-20T15:37:33.898Z  Bash
 description: Check commit result
-O=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/baivn0i48.output; head -12 $O; grep -E '^ℹ (tests|pass|fail)|commit exit=' $O; tail -2 $O; cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git log --oneline -1 && git status --short
+O=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/baivn0i48.output; head -12 $O; grep -E '^ℹ (tests|pass|fail)|commit exit=' $O; tail -2 $O; cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git log --oneline -1 && git status --short
 
 === [152] issued 2026-11-20T15:37:37.972Z  answered 2026-11-20T15:37:38.231Z  Bash
 description: List hook-run failures
-O=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/baivn0i48.output; n=$(grep -n '^✖ failing tests:' $O | cut -d: -f1); tail -n +$n $O | grep -E '^test at |^✖ |^  [A-Za-z'"'"']' | cut -c1-220 | head -70; uptime
+O=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/baivn0i48.output; n=$(grep -n '^✖ failing tests:' $O | cut -d: -f1); tail -n +$n $O | grep -E '^test at |^✖ |^  [A-Za-z'"'"']' | cut -c1-220 | head -70; uptime
 
 === [153] issued 2026-11-20T15:37:41.531Z  answered 2026-11-20T15:37:41.678Z  Bash
 description: Read the spike-report path-check test
@@ -2106,7 +2106,7 @@ git add docs/spikes/projects-v2-mirror/transcript.txt; for s in aboutme-header-c
 
 === [156] issued 2026-11-20T15:38:04.614Z  answered 2026-11-20T15:38:04.794Z  Bash
 description: Commit with pre-commit suite  [run_in_background=True]
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && uptime && git commit -q -F - <<'EOF' > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/commit-1431.log 2>&1; echo "commit exit=$?"; git log --oneline -1; grep -E '^ℹ (tests|pass|fail|cancelled)' /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/commit-1431.log
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && uptime && git commit -q -F - <<'EOF' > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/commit-1431.log 2>&1; echo "commit exit=$?"; git log --oneline -1; grep -E '^ℹ (tests|pass|fail|cancelled)' /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/commit-1431.log
 Report spike #1431: a Projects v2 board as a one-way mirror of Temporal card workflows
 
 The Temporal track asks whether the board can stop being the truth. This
@@ -2129,19 +2129,19 @@ EOF
 
 === [157] issued 2026-11-20T15:47:52.310Z  answered 2026-11-20T15:47:52.502Z  Bash
 description: Read commit result
-cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bzva5v6n4.output; cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git status --short | head
+cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bzva5v6n4.output; cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git status --short | head
 
 === [158] issued 2026-11-20T15:47:57.691Z  answered 2026-11-20T15:47:57.857Z  Bash
 description: Push branch rigger-1431  [run_in_background=True]
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git push -u origin rigger-1431 > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/push-1431.log 2>&1; echo "push exit=$?"; tail -4 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/push-1431.log; grep -E '^ℹ (tests|pass|fail)' /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/push-1431.log
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git push -u origin rigger-1431 > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/push-1431.log 2>&1; echo "push exit=$?"; tail -4 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/push-1431.log; grep -E '^ℹ (tests|pass|fail)' /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/push-1431.log
 
 === [159] issued 2026-11-20T15:48:04.205Z  answered 2026-11-20T15:48:04.531Z  Bash
 description: Check push result
-cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bp05nbfsx.output; cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git rev-parse HEAD origin/rigger-1431
+cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bp05nbfsx.output; cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git rev-parse HEAD origin/rigger-1431
 
 === [160] issued 2026-11-20T15:48:16.903Z  answered 2026-11-20T15:48:19.558Z  Bash
 description: Open docs-only PR closing 1431
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/pr-1431.md <<'EOF'
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/pr-1431.md <<'EOF'
 Closes #1431.
 
 This is a docs-only pull request: spike #1431's report, its evidence, a journal entry and the report's `doc-references.json` entry. The throwaway code stayed in the gitignored `spikes/` and is not part of this PR.
@@ -2175,7 +2175,7 @@ The transcript and host logs are `.txt` because `test/path-check.test.mjs` holds
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 EOF
-gh pr create --repo williacj/rigger --base main --head rigger-1431 --title "Spike #1431: a Projects v2 board as a one-way mirror of Temporal card workflows" --body-file /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/pr-1431.md
+gh pr create --repo williacj/rigger --base main --head rigger-1431 --title "Spike #1431: a Projects v2 board as a one-way mirror of Temporal card workflows" --body-file /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/pr-1431.md
 
 === [161] issued 2026-11-20T15:48:28.634Z  answered 2026-11-20T15:48:28.749Z  SubagentHandback
 {
@@ -2188,7 +2188,7 @@ gh api repos/williacj/rigger/issues/comments/7044457092 -q .body
 
 === [163] issued 2026-11-20T16:14:27.335Z  answered 2026-11-20T16:14:27.603Z  Read
 {
- "file_path": "/Users/cjwilliams/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tool-results/bz2vp8iex.txt"
+ "file_path": "~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tool-results/bz2vp8iex.txt"
 }
 
 === [164] issued 2026-11-20T16:14:58.615Z  answered 2026-11-20T16:14:59.224Z  Bash
@@ -2266,11 +2266,11 @@ EOF
 
 === [167] issued 2026-11-20T16:15:59.620Z  answered 2026-11-20T16:15:59.781Z  Bash
 description: Check sizes of failed-run logs and scan for tokens
-P=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820; ls -la $P/scratchpad/ $P/tasks/baivn0i48.output $P/tasks/bg3j8jvr1.output $P/tasks/bkui91u6w.output 2>&1 | head -20; grep -cE 'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_' $P/scratchpad/npmtest-1431.log $P/scratchpad/npmtest-1431-r2.log $P/tasks/baivn0i48.output
+P=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820; ls -la $P/scratchpad/ $P/tasks/baivn0i48.output $P/tasks/bg3j8jvr1.output $P/tasks/bkui91u6w.output 2>&1 | head -20; grep -cE 'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_' $P/scratchpad/npmtest-1431.log $P/scratchpad/npmtest-1431-r2.log $P/tasks/baivn0i48.output
 
 === [168] issued 2026-11-20T16:16:14.703Z  answered 2026-11-20T16:16:15.208Z  Bash
 description: Build failed-runs evidence file from failing sections
-P=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820; D=~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror; sec(){ f=$1; n=$(grep -n '^✖ failing tests:' $f | cut -d: -f1); grep -E '^ℹ ' $f; echo; tail -n +$n $f; }; {
+P=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820; D=~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror; sec(){ f=$1; n=$(grep -n '^✖ failing tests:' $f | cut -d: -f1); grep -E '^ℹ ' $f; echo; tail -n +$n $f; }; {
 echo 'ABOUTME: Spike 1431 failed deterministic-suite runs on the laptop: for each, the command, its times, the summary counts, and the complete failing-test section of its output, verbatim.'
 echo
 echo 'Every line of a passing test is omitted. Each section below runs from the suite'"'"'s "failing tests:" marker to the end of that run'"'"'s output, unedited, and holds every failure and cancellation with its error. The full raw logs were 6.5 to 7 MB each and are not committed.'
@@ -2290,11 +2290,11 @@ D=~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror; 
 
 === [171] issued 2026-11-20T16:16:26.417Z  answered 2026-11-20T16:16:26.902Z  Bash
 description: Measure failing-section sizes
-P=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820; D=~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror; sec(){ f=$1; n=$(grep -n '^✖ failing tests:' $f | cut -d: -f1); grep -E '^ℹ (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) ' $f; echo; tail -n +$n $f; }; for f in $P/scratchpad/npmtest-1431.log $P/scratchpad/npmtest-1431-r2.log $P/tasks/baivn0i48.output; do sec $f | wc -c; done
+P=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820; D=~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror; sec(){ f=$1; n=$(grep -n '^✖ failing tests:' $f | cut -d: -f1); grep -E '^ℹ (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) ' $f; echo; tail -n +$n $f; }; for f in $P/scratchpad/npmtest-1431.log $P/scratchpad/npmtest-1431-r2.log $P/tasks/baivn0i48.output; do sec $f | wc -c; done
 
 === [172] issued 2026-11-20T16:16:37.422Z  answered 2026-11-20T16:16:37.925Z  Bash
 description: Rebuild failed-runs evidence file
-P=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820; D=~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror; sec(){ f=$1; n=$(grep -n '^✖ failing tests:' $f | cut -d: -f1); grep -E '^ℹ (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) ' $f; echo; tail -n +$n $f; }; {
+P=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820; D=~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror; sec(){ f=$1; n=$(grep -n '^✖ failing tests:' $f | cut -d: -f1); grep -E '^ℹ (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) ' $f; echo; tail -n +$n $f; }; {
 echo 'ABOUTME: Spike 1431 failed deterministic-suite runs on the laptop: for each, the command, its times, the summary counts, and the complete failing-test section of its output, verbatim.'
 echo
 echo 'Each section gives the suite'"'"'s closing summary counts, then everything from its "failing tests:" marker to the end of the output, unedited. That covers every failure and cancellation with its error. Lines for passing tests and the suite'"'"'s other diagnostic lines are omitted; the full raw logs were 6.5 to 7 MB each and are not committed. The credential scan in the report covers this file.'
@@ -2388,7 +2388,7 @@ cd ~/GitHub/rigger-worktrees/1431-spike-engineer/spikes/1431-spike-engineer && f
 
 === [179] issued 2026-11-20T16:18:06.320Z  answered 2026-11-20T16:18:06.527Z  Bash
 description: Write verbatim patch commands to a scratch file
-mkdir -p /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1 && cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/patches.txt <<'PATCHES'
+mkdir -p /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1 && cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/patches.txt <<'PATCHES'
 @@PATCH activities-heartbeat
 cd $S && python3 - <<'EOF'
 p='activities.js'; s=open(p).read()
@@ -2456,7 +2456,7 @@ echo ok
 
 === [180] issued 2026-11-20T16:19:12.257Z  answered 2026-11-20T16:19:12.499Z  Bash
 description: Draft verbatim unwrapped-command section
-cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/section.txt <<'SECTION'
+cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/section.txt <<'SECTION'
 ---
 
 ## Commands run outside the wrapper, verbatim
@@ -2465,13 +2465,13 @@ This section replaces the summary table that stood here at 8fb675a7. It gives ea
 
 **What the times are.** A time marked **mtime** is the file's last-modification time on the laptop, read with `TZ=UTC stat -f %Sm`. It is a measurement of the write, unless a later patch, named beside it, moved it. A time marked **between** is a bracket: the wrapped transcript entries immediately before and after the command. Commands of that kind recorded no time of their own, and no exact time can be recovered for them.
 
-**What the bodies are.** Each body below is the file as it stood at the end of the spike. Where a later patch changed a file, the heredoc's original body is the final body with that patch reverted. Every patch is quoted verbatim in "Patches". `$S` is `/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/spikes/1431-spike-engineer`.
+**What the bodies are.** Each body below is the file as it stood at the end of the spike. Where a later patch changed a file, the heredoc's original body is the final body with that patch reverted. Every patch is quoted verbatim in "Patches". `$S` is `~/GitHub/rigger-worktrees/1431-spike-engineer/spikes/1431-spike-engineer`.
 
 **The throwaway code is quoted, not committed as code.** It is in this file only as part of the record the card's transcript rule asks for. It is not runnable from the repository, and nothing in the pull request imports or executes it.
 
 @@ENTRIES@@
 SECTION
-cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/entries.txt <<'ENTRIES'
+cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/entries.txt <<'ENTRIES'
 ### mtime 2026-11-19T15:51:15Z (t.sh) -- laptop
 $ S=~/GitHub/rigger-worktrees/1431-spike-engineer/spikes/1431-spike-engineer; mkdir -p $S && cat > $S/t.sh <<'EOF'
 @@FILE t.sh@@
@@ -2705,7 +2705,7 @@ echo ok
 
 === [181] issued 2026-11-20T16:19:39.876Z  answered 2026-11-20T16:19:40.097Z  Bash
 description: Append later-phase verbatim entries
-F=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/entries.txt; python3 - "$F" <<'PYEOF'
+F=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/entries.txt; python3 - "$F" <<'PYEOF'
 import sys
 p=sys.argv[1]; s=open(p).read()
 i=s.index('### 00:56Z onward')
@@ -2777,7 +2777,7 @@ tail -3 $F
 description: Splice verbatim section into transcript
 cd ~/GitHub/rigger-worktrees/1431-spike-engineer && python3 - <<'EOF'
 import re
-B='/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/'
+B='/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/'
 S='spikes/1431-spike-engineer/'
 sec=open(B+'section.txt').read(); ent=open(B+'entries.txt').read(); pat=open(B+'patches.txt').read()
 def fill(m):
@@ -2807,28 +2807,28 @@ cd ~/GitHub/rigger-worktrees/1431-spike-engineer && grep -n -E '^#|1,296|22,587|
 
 === [184] issued 2026-11-20T16:20:00.173Z  answered 2026-11-20T16:20:00.187Z  Read
 {
- "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
+ "file_path": "~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
  "offset": 10,
  "limit": 30
 }
 
 === [185] issued 2026-11-20T16:20:01.173Z  answered 2026-11-20T16:20:01.211Z  Read
 {
- "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
+ "file_path": "~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
  "offset": 84,
  "limit": 32
 }
 
 === [186] issued 2026-11-20T16:20:02.267Z  answered 2026-11-20T16:20:02.284Z  Read
 {
- "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
+ "file_path": "~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
  "offset": 168,
  "limit": 36
 }
 
 === [187] issued 2026-11-20T16:20:03.171Z  answered 2026-11-20T16:20:03.189Z  Read
 {
- "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
+ "file_path": "~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
  "offset": 230,
  "limit": 130
 }
@@ -3187,7 +3187,7 @@ grep -n -E "Forge writes outside|call log's 121|121 writes" docs/spikes/projects
 
 === [198] issued 2026-11-20T16:22:12.568Z  answered 2026-11-20T16:22:12.577Z  Read
 {
- "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
+ "file_path": "~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
  "offset": 472,
  "limit": 16
 }
@@ -3318,7 +3318,7 @@ EOF
 echo ok
 
 === [205] issued 2026-11-20T16:23:26.909Z  answered 2026-11-20T16:23:26.918Z  Write
-file_path: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/rev1.txt
+file_path: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/rev1.txt
 content:
 
 ## Revision 1 (round-1 verdict on PR #1435), laptop `[laptop host]`, 2026-11-20 from about 16:10Z
@@ -3406,7 +3406,7 @@ $ this append; the four lint scripts; the credential scan; npm test -- test/path
 
 === [206] issued 2026-11-20T16:23:31.711Z  answered 2026-11-20T16:23:32.743Z  Bash
 description: Append rev1 record; run lints and credential scan
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/rev1.txt >> docs/spikes/projects-v2-mirror/transcript.txt && for s in aboutme-header-check ruled-out-word-check path-check doc-reference-check; do nice node scripts/$s.mjs 2>&1 | tail -1; done; grep -rnE 'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|Bearer [A-Za-z0-9._-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{20,}' docs/spikes/projects-v2-mirror/ ; echo "exit=$?"; ls docs/spikes/projects-v2-mirror
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/rev1.txt >> docs/spikes/projects-v2-mirror/transcript.txt && for s in aboutme-header-check ruled-out-word-check path-check doc-reference-check; do nice node scripts/$s.mjs 2>&1 | tail -1; done; grep -rnE 'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|Bearer [A-Za-z0-9._-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{20,}' docs/spikes/projects-v2-mirror/ ; echo "exit=$?"; ls docs/spikes/projects-v2-mirror
 
 === [207] issued 2026-11-20T16:23:34.652Z  answered 2026-11-20T16:23:34.939Z  Bash
 description: See path-check findings
@@ -3425,7 +3425,7 @@ nice node scripts/path-check.mjs 2>&1 | tail -3
 
 === [209] issued 2026-11-20T16:23:43.263Z  answered 2026-11-20T16:23:44.247Z  Bash
 description: Run path-check test with spikes dir hidden
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && A=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/spikes-aside && mv spikes $A && ls -d spikes 2>&1; npm test -- test/path-check.test.mjs 2>&1 | grep -E '^ℹ (tests|pass|fail)|✖'; mv $A spikes && ls -d spikes
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && A=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/spikes-aside && mv spikes $A && ls -d spikes 2>&1; npm test -- test/path-check.test.mjs 2>&1 | grep -E '^ℹ (tests|pass|fail)|✖'; mv $A spikes && ls -d spikes
 
 === [210] issued 2026-11-20T16:23:46.259Z  answered 2026-11-20T16:23:46.406Z  Bash
 description: Review diff stat and timing section
@@ -3459,7 +3459,7 @@ ls -la ~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh && sed -n 1,30p
 
 === [213] issued 2026-11-20T16:24:07.606Z  answered 2026-11-20T16:24:07.796Z  Bash
 description: Stage revision and write commit message
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git add docs/spikes/projects-v2-mirror.md docs/spikes/projects-v2-mirror docs/journal/2026-11-20-0055-1431-projects-v2-mirror.md && git status --short && git diff --cached --name-only | grep -c '^spikes/'; cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/msg.txt <<'EOF'
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git add docs/spikes/projects-v2-mirror.md docs/spikes/projects-v2-mirror docs/journal/2026-11-20-0055-1431-projects-v2-mirror.md && git status --short && git diff --cached --name-only | grep -c '^spikes/'; cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/msg.txt <<'EOF'
 Answer round 1 of the review on spike #1431's report
 
 The reviewer found five blocking defects in the evidence (PR #1435, comment 7044457092).
@@ -3488,19 +3488,19 @@ date -u +%T
 
 === [214] issued 2026-11-20T16:24:12.973Z  answered 2026-11-20T16:24:13.126Z  Bash
 description: Commit through suite-slot (hook runs suite)  [run_in_background=True]
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && ~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh 1431-maker -- caffeinate -dims git commit -q -F /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/msg.txt > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/commit.log 2>&1; echo "commit exit=$?"; date -u +%T; git log --oneline -2; grep -E '^ℹ (tests|pass|fail|cancelled)' /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/commit.log
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && ~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh 1431-maker -- caffeinate -dims git commit -q -F /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/msg.txt > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/commit.log 2>&1; echo "commit exit=$?"; date -u +%T; git log --oneline -2; grep -E '^ℹ (tests|pass|fail|cancelled)' /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/commit.log
 
 === [215] issued 2026-11-20T16:39:06.512Z  answered 2026-11-20T16:39:06.734Z  Bash
 description: Read commit result
-cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bcn52etne.output; tail -5 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/commit.log | cut -c1-200
+cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bcn52etne.output; tail -5 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/commit.log | cut -c1-200
 
 === [216] issued 2026-11-20T16:39:10.334Z  answered 2026-11-20T16:39:10.488Z  Bash
 description: Push through suite-slot  [run_in_background=True]
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && ~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh 1431-maker -- caffeinate -dims git push origin rigger-1431 > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/push.log 2>&1; echo "push exit=$?"; date -u +%T; tail -3 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/push.log; git rev-parse HEAD origin/rigger-1431
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && ~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh 1431-maker -- caffeinate -dims git push origin rigger-1431 > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/push.log 2>&1; echo "push exit=$?"; date -u +%T; tail -3 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/push.log; git rev-parse HEAD origin/rigger-1431
 
 === [217] issued 2026-11-20T16:46:19.867Z  answered 2026-11-20T16:46:20.060Z  Bash
 description: Read push result
-cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bkvpnnvsv.output
+cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bkvpnnvsv.output
 
 === [218] issued 2026-11-20T16:46:34.929Z  answered 2026-11-20T16:46:35.124Z  SubagentHandback
 {
@@ -3509,27 +3509,27 @@ cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-a
 
 === [219] issued 2026-11-20T21:21:15.016Z  answered 2026-11-20T21:21:16.366Z  Bash
 description: Read round-2 verdict and owner ruling
-gh api repos/williacj/rigger/issues/comments/7045878932 -q .body > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/verdict2.md; gh api repos/williacj/rigger/issues/comments/7050910524 -q '.html_url, .created_at, .body'; date -u +%T
+gh api repos/williacj/rigger/issues/comments/7045878932 -q .body > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/verdict2.md; gh api repos/williacj/rigger/issues/comments/7050910524 -q '.html_url, .created_at, .body'; date -u +%T
 
 === [220] issued 2026-11-20T21:21:19.658Z  answered 2026-11-20T21:21:19.919Z  Bash
 description: Locate findings in round-2 verdict
-P=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/verdict2.md; wc -c $P; grep -n -E '^\*\*F[0-9]|To make sound|critical|item 27|item 36|item 43' $P | cut -c1-400
+P=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/verdict2.md; wc -c $P; grep -n -E '^\*\*F[0-9]|To make sound|critical|item 27|item 36|item 43' $P | cut -c1-400
 
 === [221] issued 2026-11-20T21:21:23.555Z  answered 2026-11-20T21:21:23.760Z  Bash
 description: Read F1-F3 text and transcript lines named
-sed -n 60,66p /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/verdict2.md; cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git status -sb | head -3 && sed -n 3755,3770p docs/spikes/projects-v2-mirror/transcript.txt
+sed -n 60,66p /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/verdict2.md; cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git status -sb | head -3 && sed -n 3755,3770p docs/spikes/projects-v2-mirror/transcript.txt
 
 === [222] issued 2026-11-20T21:21:30.554Z  answered 2026-11-20T21:21:30.935Z  Bash
 description: Locate this session's record files
-ls -la ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/ | grep 17bfb854; ls ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/ 2>/dev/null | head; ls ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents 2>/dev/null | head
+ls -la ~/.claude/projects/-Users-example-GitHub-rigger/ | grep 17bfb854; ls ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/ 2>/dev/null | head; ls ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents 2>/dev/null | head
 
 === [223] issued 2026-11-20T21:21:34.111Z  answered 2026-11-20T21:21:34.430Z  Bash
 description: Find my subagent session record
-cd ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && grep -l 'rigger-1431-mirror-scratch' agent-*.jsonl | while read f; do echo "$f $(wc -c <$f) $(cat ${f%.jsonl}.meta.json | head -c 200)"; done
+cd ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && grep -l 'rigger-1431-mirror-scratch' agent-*.jsonl | while read f; do echo "$f $(wc -c <$f) $(cat ${f%.jsonl}.meta.json | head -c 200)"; done
 
 === [224] issued 2026-11-20T21:21:37.921Z  answered 2026-11-20T21:21:38.434Z  Bash
 description: Count tool calls in my session record
-cd ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && python3 - <<'EOF'
+cd ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && python3 - <<'EOF'
 import json,collections
 f='agent-a9ff8ffeb5a15463e.jsonl'
 n=0; tools=collections.Counter(); first=last=None
@@ -3546,7 +3546,7 @@ EOF
 
 === [225] issued 2026-11-20T21:22:13.713Z  answered 2026-11-20T21:22:13.949Z  Bash
 description: List forge-touching tool calls from session record
-cd ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && python3 - <<'EOF'
+cd ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && python3 - <<'EOF'
 import json,re
 f='agent-a9ff8ffeb5a15463e.jsonl'
 calls=[];res={}
@@ -3566,10 +3566,10 @@ EOF
 
 === [226] issued 2026-11-20T21:22:21.654Z  answered 2026-11-20T21:22:22.046Z  Bash
 description: List forge-touching tool calls with times
-cd ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/sess.py <<'EOF'
+cd ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/sess.py <<'EOF'
 # ABOUTME: Throwaway reader of spike 1431's own session record: tool calls with issue and result times.
 import json
-F='/Users/cjwilliams/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9ff8ffeb5a15463e.jsonl'
+F='~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9ff8ffeb5a15463e.jsonl'
 def load():
   calls=[];res={}
   for line in open(F):
@@ -3582,7 +3582,7 @@ def load():
   return calls
 EOF
 python3 - <<'EOF'
-import sys,re; sys.path.insert(0,'/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1')
+import sys,re; sys.path.insert(0,'/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1')
 from sess import load
 C=load(); print(len(C), sum(1 for c in C if not c['ts']), sum(1 for c in C if not c['done']))
 pat=re.compile(r'\bgh (issue|api|repo|pr|auth status|project)|git (fetch|push)|curl\.exe|git worktree add')
@@ -3597,7 +3597,7 @@ EOF
 description: Inspect untimestamped tool_use records
 python3 - <<'EOF'
 import json
-F='/Users/cjwilliams/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9ff8ffeb5a15463e.jsonl'
+F='~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9ff8ffeb5a15463e.jsonl'
 for line in open(F):
   d=json.loads(line); m=d.get('message') or {}
   if isinstance(m.get('content'),list) and any(c.get('type')=='tool_use' for c in m['content']) and not d.get('timestamp'):
@@ -3606,13 +3606,13 @@ EOF
 
 === [228] issued 2026-11-20T21:22:36.552Z  answered 2026-11-20T21:22:37.727Z  Bash
 description: Filter session record to real tool calls
-B=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1; python3 - <<'EOF'
-p='/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/sess.py'
+B=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1; python3 - <<'EOF'
+p='/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/sess.py'
 s=open(p).read().replace("if isinstance(m.get('content'),list):","if d.get('type') in ('assistant','user') and isinstance(m.get('content'),list):")
 open(p,'w').write(s)
 EOF
 python3 - <<'EOF'
-import sys; sys.path.insert(0,'/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1')
+import sys; sys.path.insert(0,'/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1')
 from sess import load
 C=load(); print(len(C), sum(1 for c in C if not c['ts']), sum(1 for c in C if not c['done']), C[0]['ts'], C[-1]['ts'])
 import collections; print(collections.Counter(c['name'] for c in C))
@@ -3622,7 +3622,7 @@ EOF
 description: Find exact session times for forge commands
 cd ~/GitHub/rigger-worktrees/1431-spike-engineer && python3 - <<'EOF'
 import json,sys
-sys.path.insert(0,'/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1')
+sys.path.insert(0,'/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1')
 from sess import load
 C=load()
 idx={i+1:c for i,c in enumerate(C)}
@@ -3640,7 +3640,7 @@ EOF
 description: Generate session-log.txt from session record
 cd ~/GitHub/rigger-worktrees/1431-spike-engineer && python3 - <<'EOF'
 import json,sys
-sys.path.insert(0,'/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1')
+sys.path.insert(0,'/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1')
 from sess import load
 C=load()
 out=['ABOUTME: Spike 1431 session log: every tool call the spike engineer made, in order, with its exact input and the times it was issued and answered, extracted from the session record.','',
@@ -3705,7 +3705,7 @@ cd ~/GitHub/rigger-worktrees/1431-spike-engineer && grep -n -E '^(=== \[)' docs/
 
 === [233] issued 2026-11-20T21:23:40.336Z  answered 2026-11-20T21:23:40.660Z  Bash
 description: Map key commands to session-log entries; transcript anchors
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && L=docs/spikes/projects-v2-mirror/session-log.txt; for s in 'mkdir -p $E/histories' 'git add doc-references.json docs/journal' 'ps -axo pid,ppid,command' 'gh api repos/williacj/rigger/issues/comments/7044457092' 'cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/rev1.txt >>'; do n=$(grep -n -F "$s" $L | head -1 | cut -d: -f1); awk -v n=$n 'NR<=n && /^=== \[/{h=$0} END{print h}' $L | cut -c1-60; done; grep -n -E '^### between 00:51Z and 00:56Z|^## Patches|^## Revision 1|^## Final file bodies|^## Backfilled' docs/spikes/projects-v2-mirror/transcript.txt
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && L=docs/spikes/projects-v2-mirror/session-log.txt; for s in 'mkdir -p $E/histories' 'git add doc-references.json docs/journal' 'ps -axo pid,ppid,command' 'gh api repos/williacj/rigger/issues/comments/7044457092' 'cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/rev1.txt >>'; do n=$(grep -n -F "$s" $L | head -1 | cut -d: -f1); awk -v n=$n 'NR<=n && /^=== \[/{h=$0} END{print h}' $L | cut -c1-60; done; grep -n -E '^### between 00:51Z and 00:56Z|^## Patches|^## Revision 1|^## Final file bodies|^## Backfilled' docs/spikes/projects-v2-mirror/transcript.txt
 
 === [234] issued 2026-11-20T21:23:55.658Z  answered 2026-11-20T21:23:56.006Z  Bash
 description: Replace transcript summary regions with exact session entries
@@ -3799,7 +3799,7 @@ cd ~/GitHub/rigger-worktrees/1431-spike-engineer && grep -n -E '^\*\*How the two
 
 === [241] issued 2026-11-20T21:24:52.921Z  answered 2026-11-20T21:24:52.945Z  Read
 {
- "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
+ "file_path": "~/GitHub/rigger-worktrees/1431-spike-engineer/docs/spikes/projects-v2-mirror.md",
  "offset": 536,
  "limit": 80
 }
@@ -3976,11 +3976,11 @@ cd ~/GitHub/rigger-worktrees/1431-spike-engineer && sed -i '' -e 's/`w\.sh`/w.sh
 
 === [251] issued 2026-11-20T21:26:21.834Z  answered 2026-11-20T21:26:22.023Z  Bash
 description: Write the post-extraction command list
-cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/rev2-after.txt <<'EOF'
+cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/rev2-after.txt <<'EOF'
 Commands run after this extraction. The record cannot hold them, so each is listed with its exact text, in the order run. Their results are in the pull request: the commit's hook output and the pushed head.
 
 1. Credential scan, then the path-check test with the spikes directory moved aside:
-cd ~/GitHub/rigger-worktrees/1431-spike-engineer && grep -rnE 'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|Bearer [A-Za-z0-9._-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{20,}' docs/spikes/projects-v2-mirror/ ; echo "exit=$?"; A=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/spikes-aside && mv spikes $A && npm test -- test/path-check.test.mjs 2>&1 | grep -E '^ℹ (tests|pass|fail)|✖'; mv $A spikes && ls -d spikes
+cd ~/GitHub/rigger-worktrees/1431-spike-engineer && grep -rnE 'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|Bearer [A-Za-z0-9._-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{20,}' docs/spikes/projects-v2-mirror/ ; echo "exit=$?"; A=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1431-r1/spikes-aside && mv spikes $A && npm test -- test/path-check.test.mjs 2>&1 | grep -E '^ℹ (tests|pass|fail)|✖'; mv $A spikes && ls -d spikes
 2. git add of the changed evidence and report files, then the commit through the slot:
 cd ~/GitHub/rigger-worktrees/1431-spike-engineer && git add docs/spikes/projects-v2-mirror.md docs/spikes/projects-v2-mirror docs/journal/2026-11-20-0055-1431-projects-v2-mirror.md && ~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh 1431-maker -- caffeinate -dims git commit -q -F <scratchpad>/1431-r1/msg2.txt
 3. The push through the slot:

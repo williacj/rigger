@@ -52,7 +52,7 @@ The tools printed these versions on 2026-10-04:
   runs were done, not before them.
 
 **Where everything lived.** Every directory sat under one parent, W, which was
-/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c493.
+/private/tmp/claude-501/-Users-example-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c493.
 `git rev-parse` fails there, and no `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.git` or .mcp.json sits in
 W or in any parent up to `/`.
 
@@ -93,7 +93,7 @@ R1 to R4, the runs of the six sessions, are each the installed `rigger` started 
 clean environment:
 
 ```sh
-env -i HOME=/Users/cjwilliams USER=cjwilliams LOGNAME=cjwilliams SHELL=/bin/zsh LANG=en_US.UTF-8 \
+env -i HOME=~ USER=cjwilliams LOGNAME=cjwilliams SHELL=/bin/zsh LANG=en_US.UTF-8 \
   TMPDIR=/var/folders/86/0wtgnm3d3bg2dn_xs96692gr0000gn/T/ \
   PATH=W/bin:/usr/bin:/bin:/usr/sbin:/sbin rigger once
 ```
@@ -338,7 +338,7 @@ Each iteration run is the installed `rigger` started in W/iter/target, under a c
 with W/iter/bin in place of W/bin:
 
 ```sh
-env -i HOME=/Users/cjwilliams USER=cjwilliams LOGNAME=cjwilliams SHELL=/bin/zsh LANG=en_US.UTF-8 \
+env -i HOME=~ USER=cjwilliams LOGNAME=cjwilliams SHELL=/bin/zsh LANG=en_US.UTF-8 \
   TMPDIR=/var/folders/86/0wtgnm3d3bg2dn_xs96692gr0000gn/T/ \
   PATH=W/iter/bin:/usr/bin:/bin:/usr/sbin:/sbin rigger once
 ```

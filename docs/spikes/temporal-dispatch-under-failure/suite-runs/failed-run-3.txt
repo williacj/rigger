@@ -13,8 +13,8 @@ test at test/loop.test.mjs:1725:1
 test at test/loop.test.mjs:5208:1
 ✖ J16: the default clock fires a report while a claim holds run open (6724.038792ms)
   Error: the condition () => built.l3Events().some(({ event, outcome }) => event === 'trigger.outcome' && outcome === 'job') did not hold within 5000 ms
-      at waitFor (file:///Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/test/loop-world.mjs:70:40)
-      at async TestContext.<anonymous> (file:///Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/test/loop.test.mjs:5213:5)
+      at waitFor (file://~/GitHub/rigger-worktrees/1429-spike-engineer/test/loop-world.mjs:70:40)
+      at async TestContext.<anonymous> (file://~/GitHub/rigger-worktrees/1429-spike-engineer/test/loop.test.mjs:5213:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
 

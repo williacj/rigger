@@ -1,7 +1,7 @@
 #!/bin/bash
 # ABOUTME: Stops the latest recorded laptop process of one name: checks its pid and start time against the process
 # record, sends TERM, waits for exit, and records the exit. Usage: lstop <name>
-S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+S=~/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
 name=$1
 line=$(awk -F'\t' -v n="$name" '$1=="laptop" && $5=="start" && $6==n && $4 !~ /\./ {l=$2 "\t" $4} END{print l}' $S/process-record.tsv)
 pid=$(echo "$line" | cut -f1); start=$(echo "$line" | cut -f2)

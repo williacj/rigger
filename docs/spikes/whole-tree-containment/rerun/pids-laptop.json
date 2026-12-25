@@ -8,7 +8,7 @@
  {
   "pid": 2812,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -50,7 +50,7 @@
  {
   "pid": 12896,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -104,14 +104,14 @@
  {
   "pid": 21189,
   "why": [
-   "spawn by 74267: /opt/homebrew/Cellar/node/26.13.0_2/bin/node /Users/cjwilliams/GitHub/rigger-worktrees/143 [rec-laptop.jsonl]",
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "spawn by 74267: /opt/homebrew/Cellar/node/26.13.0_2/bin/node ~/GitHub/rigger-worktrees/143 [rec-laptop.jsonl]",
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
   "pid": 21315,
   "why": [
-   "spawn by 21189: bash -c read _; exec bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/sp [rec-laptop.jsonl]",
+   "spawn by 21189: bash -c read _; exec bash ~/GitHub/rigger-worktrees/1430-spike-engineer/sp [rec-laptop.jsonl]",
    "fixture log: root [sh-laptop.log]"
   ]
  },
@@ -188,7 +188,7 @@
  {
   "pid": 33074,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -206,7 +206,7 @@
  {
   "pid": 33410,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -218,7 +218,7 @@
  {
   "pid": 33847,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -278,7 +278,7 @@
  {
   "pid": 42141,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -296,7 +296,7 @@
  {
   "pid": 44980,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -314,7 +314,7 @@
  {
   "pid": 47859,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -332,7 +332,7 @@
  {
   "pid": 52162,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -350,7 +350,7 @@
  {
   "pid": 53266,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -368,7 +368,7 @@
  {
   "pid": 53926,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -386,7 +386,7 @@
  {
   "pid": 68217,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -404,7 +404,7 @@
  {
   "pid": 70233,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -422,7 +422,7 @@
  {
   "pid": 73993,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]",
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]",
    "parent of 74267 [rec-laptop.jsonl]"
   ]
  },
@@ -430,7 +430,7 @@
   "pid": 74267,
   "why": [
    "spawn by 73993: node driver-posix.cjs mr [rec-laptop.jsonl]",
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]",
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]",
    "parent of 74351 [rec-laptop.jsonl]",
    "parent of 98929 [rec-laptop.jsonl]",
    "parent of 21189 [rec-laptop.jsonl]"
@@ -439,14 +439,14 @@
  {
   "pid": 74351,
   "why": [
-   "spawn by 74267: /opt/homebrew/Cellar/node/26.13.0_2/bin/node /Users/cjwilliams/GitHub/rigger-worktrees/143 [rec-laptop.jsonl]",
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "spawn by 74267: /opt/homebrew/Cellar/node/26.13.0_2/bin/node ~/GitHub/rigger-worktrees/143 [rec-laptop.jsonl]",
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
   "pid": 74511,
   "why": [
-   "spawn by 74351: bash -c read _; exec bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/sp [rec-laptop.jsonl]",
+   "spawn by 74351: bash -c read _; exec bash ~/GitHub/rigger-worktrees/1430-spike-engineer/sp [rec-laptop.jsonl]",
    "fixture log: root [sh-laptop.log]"
   ]
  },
@@ -504,7 +504,7 @@
  {
   "pid": 78394,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -516,7 +516,7 @@
  {
   "pid": 78561,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -558,7 +558,7 @@
  {
   "pid": 85899,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -576,7 +576,7 @@
  {
   "pid": 90349,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -594,7 +594,7 @@
  {
   "pid": 93250,
   "why": [
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
@@ -648,14 +648,14 @@
  {
   "pid": 98929,
   "why": [
-   "spawn by 74267: /opt/homebrew/Cellar/node/26.13.0_2/bin/node /Users/cjwilliams/GitHub/rigger-worktrees/143 [rec-laptop.jsonl]",
-   "self: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
+   "spawn by 74267: /opt/homebrew/Cellar/node/26.13.0_2/bin/node ~/GitHub/rigger-worktrees/143 [rec-laptop.jsonl]",
+   "self: ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r [rec-laptop.jsonl]"
   ]
  },
  {
   "pid": 99236,
   "why": [
-   "spawn by 98929: bash -c read _; exec bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/sp [rec-laptop.jsonl]",
+   "spawn by 98929: bash -c read _; exec bash ~/GitHub/rigger-worktrees/1430-spike-engineer/sp [rec-laptop.jsonl]",
    "fixture log: root [sh-laptop.log]"
   ]
  },
