@@ -1580,7 +1580,7 @@ test('once ignores closed cards without a kind or carrying the epic label while 
   }
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('once after the bin\'s pause claims nothing, and after its resume claims as it does where no pause was', async () => {
   // The defect this catches is a `pause` that `take` does not read as closed, or a `resume` that
   // leaves admission closed, through the verbs the owner runs rather than closers seeded by hand.

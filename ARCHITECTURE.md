@@ -59,8 +59,10 @@ occurrences fire, firing one the Schedule did not deliver ("Clock triggers on Te
    the verb unread. L2's notice function also
    gives L3 each rename a hold's closer is to take, and the number that rename attaches. A next
    action that dispatches a role carries what that dispatch is handed, which L2 composes. L1
-   delivers it unread, through L0's provider adapter. L0's provider adapter gives L2 one fact:
-   its CLI's prompt limit in UTF-8 bytes, or none. No other fact of the adapter reaches L2.
+   delivers it unread, through L0's provider adapter. L0's provider adapter gives L2 one fact
+   directly: its CLI's prompt limit in UTF-8 bytes, or none. What it reads of a usage limit in a
+   dispatch's output reaches L2 on L1's result, which L3 hands over unread ("Failure model", "A
+   provider's usage limit"). No other fact of the adapter reaches L2.
    L3 gives L2 the card's events from the event record unread. L2 owns the judge failure count
    in "Failure model". L1 gives L3 each sign of an earlier dispatch's process that stands, and L3
    hands none of them to L2 ("Signs of an earlier dispatch's process"). L3
@@ -3008,7 +3010,9 @@ otherwise no longer that hold's notice, L2's notice finds or opens another, `<m>
 gives carries the hold's id, so no other write reuses it. No write touches another closer's file.
 
 The issue's body links the failing card, the two attempts' class and step, their dispatch ids, the
-run id and the path of `.rigger/admission/`. The owner's `pause` opens no issue. A hold while the
+run id and the path of `.rigger/admission/`. Where a provider's usage limit closed admission, the
+body gives, in place of the two attempts, the provider, the time the limit resets or that it is not
+known, and the one dispatch's id. The owner's `pause` opens no issue. A hold while the
 owner's `pause` holds admission still opens the notice and attaches its number, so the failure
 reaches the owner.
 
@@ -3668,7 +3672,7 @@ The halt keeps no state, so it adds nothing to `.rigger/`. Every later start tri
 first, and the halt lifts at the first start whose event the sink accepts. Lifting it needs
 neither the owner nor any action outside Rigger.
 
-The halt is not the admission hold. It neither closes admission nor reopens it, and `R-SCHED-4`
+The halt is not the admission hold. It neither closes admission nor reopens it, and `R-SCHED-172`
 names what does. The halt stops starts alone. L3 still hands L2 the outcome of every dispatch
 already running, as running cards finish under a closed admission (`R-SCHED-3`).
 

@@ -6,6 +6,14 @@ ABOUTME: Requirement R-FAIL-9 of Rigger's requirement register, with any rows th
 
 ### R-FAIL-9 — A provider's usage limit
 
+Each of these rows of other requirements also covers admission closed under `R-FAIL-9`. The card it speaks of is then the one whose dispatch the provider stopped:
+
+- `R-SCHED-20` and `R-SCHED-25`, on the card whose failures closed admission;
+- `### R-SCHED-23 — The status issue and admission`, where a card's second failure follows the owner's `rigger pause`;
+- `### R-WORK-48 — A card's directories once it stops being worked`, where a hold closed admission.
+
+`R-SCHED-22` does not cover it: the card goes on as its dispatch's settling has it.
+
 | The dispatch | What its CLI reported | Scope |
 |---|---|---|
 | any role's, exited non-zero | a usage limit refused it, with a reset time | in: admission closes, and the reason names the provider and the time |

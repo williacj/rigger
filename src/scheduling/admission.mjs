@@ -186,11 +186,23 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
     return listing.entries.map((entry) => entry.name).find((name) => parseName(name)?.id === id);
   }
 
+  /** Whether `path` names the very file `temporary` does, so a link between them was made. */
+  function linked(temporary, path) {
+    try {
+      const [from, to] = [temporary, path].map((each) => fs.lstatSync(each));
+      return from.ino === to.ino && from.dev === to.dev;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Closes admission as `kind` for `reason`: writes a temporary file of its own, links its closer
    * to it, and removes the temporary file, so the closer is then the file's only name. It records
    * one `admission.close` event. A temporary file it cannot remove after the link is named in the
-   * answer and the event, and the close still stands. An id a present closer already carries is
+   * answer and the event, and the close still stands. A link that failed and yet gave the closer its
+   * name was made. Where the sink refuses the event, the close still stands, and it rejects with a
+   * failure of admission's own carrying the closer as `closer`; no other failure carries one. An id a present closer already carries is
    * refused, and no other id is drawn.
    */
   async function close({ kind, reason }) {
@@ -225,7 +237,7 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
     try {
       fs.linkSync(temporary, path);
     } catch (error) {
-      throw discard(path, error);
+      if (!linked(temporary, path)) throw discard(path, error);
     }
     let leftover;
     try {
@@ -233,8 +245,13 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
     } catch {
       leftover = temporary;
     }
-    record('admission.close', { kind, id, name, reason, ...(leftover && { leftover }) });
-    return { name, path, kind, id, ...content, ...(leftover && { leftover }) };
+    const closer = { name, path, kind, id, ...content, ...(leftover && { leftover }) };
+    try {
+      record('admission.close', { kind, id, name, reason, ...(leftover && { leftover }) });
+    } catch (refusal) {
+      throw own(Object.assign(refusal, { closer }));
+    }
+    return closer;
   }
 
   /** Removes `name` from the directory: true where it removed it, false where it was already gone. */

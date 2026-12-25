@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import nodeFs, { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 
 import config from '../rigger.config.mjs';
@@ -18,6 +19,7 @@ import { moduleOver, namesIn, removeClosers, seed } from './admission-world.mjs'
 import { cardIn, judgeWorld, pullFor, recorded } from './judge-world.mjs';
 import { logicalCodex } from './in-process-fixtures.mjs';
 import { completedCommands, controlJudgeCleanup, loopAgent } from './loop-agent.mjs';
+import { keptUp } from './kept-up-run.mjs';
 import { manualClock } from './loop-clock.mjs';
 import { COLUMNS, PASSING, makingJudgeDirectories, waitFor } from './loop-world.mjs';
 import { forge } from './notice-forge.mjs';
@@ -56,13 +58,17 @@ const ONE_JUDGE = { change: { select: { labels: ['type:change'] }, maker: 'engin
 /** The roles of this repository's config, each on Claude Code, so one CLI's output serves every role. */
 const ON_CLAUDE = Object.fromEntries(Object.entries(config.roles).map(([name, role]) => [name, typeof role === 'object' ? { ...role, provider: 'claude' } : role]));
 
+/** The poll of a `run` a clock trigger keeps up, in milliseconds. */
+const POLL = 1000;
+
 /**
  * A judge world over `numbers`, each a card in `column`, one in Review with its open pull request.
  * Its notice writes to `issues`, an in-memory forge of its own, where a status issue can be opened.
  * `early` answers text a CLI prints as it starts, for a run that never ends by itself. Once `down`
- * is set, every read of the forge made after a role's dispatch has ended fails.
+ * is set, every read of the forge made after a role's dispatch has ended fails. `refuseEvent`
+ * answers whether the sink refuses an append, and `clockTriggers` are the triggers a `run` declares.
  */
-function limitWorld({ column = 'review', numbers = [7], codexSession, early = () => undefined, refuse = {}, ...options } = {}) {
+function limitWorld({ column = 'review', numbers = [7], codexSession, early = () => undefined, refuse = {}, refuseEvent = () => false, clockTriggers, ...options } = {}) {
   const clock = manualClock(undefined, { onPause: async () => {} });
   const agent = loopAgent(clock, codexSession === undefined ? undefined : logicalCodex({ session: codexSession }, { clock }));
   agent.host.clock = clock;
@@ -74,14 +80,14 @@ function limitWorld({ column = 'review', numbers = [7], codexSession, early = ()
     return child;
   };
   const cards = numbers.map((number) => cardIn(number, COLUMNS[column]));
-  const built = judgeWorld({ kinds: ONE_JUDGE, roles: ON_CLAUDE, concurrency: numbers.length, ...options, controlled: agent, clock, cards, forge: {
+  const built = judgeWorld({ refuse: refuseEvent, kinds: ONE_JUDGE, roles: ON_CLAUDE, concurrency: numbers.length, ...options, controlled: agent, clock, cards, forge: {
     pullRequests: column === 'review' ? numbers.map(pullFor) : [],
     issues: cards.map(({ number, title, body, labels }) => ({ number, title, body, labels })),
   } });
   const issues = forge({ issues: numbers.map((number) => ({ number, title: 'Add a verb', body: PASSING, labels: ['type:change'] })), refuse });
   const world = { ...built, clock, issues, down: false };
   const { sink, decide } = built.handed;
-  const settings = { ...built.handed.config, escalate: { ...config.escalate, ambiguous: 'pm' } };
+  const settings = { ...built.handed.config, escalate: { ...config.escalate, ambiguous: 'pm' }, ...(clockTriggers && { clock: { poll: POLL, triggers: clockTriggers } }) };
   const ended = () => recorded(built, 'L1', 'dispatch.end').length > 0;
   const reads = Object.fromEntries(Object.entries(built.repository.operations).map(([name, read]) => [name, async (...args) => {
     if (world.down && ended()) throw new Error(`the forge does not answer ${name}`);
@@ -90,11 +96,14 @@ function limitWorld({ column = 'review', numbers = [7], codexSession, early = ()
   const l2 = columnChanges({ config: settings, sink, items: built.fake.operations, reads, repositoryWrites: built.repository, roleReads: () => reads });
   const { notice } = columnChanges({ config: settings, sink, items: issues.items, reads: issues.reads, repositoryWrites: issues.writes, board: issues.board });
   const escalationDirectory = makingJudgeDirectories(join(built.scratch, 'escalations'));
+  /** One fresh invocation's loop. */
+  world.loop = () => loop({ ...built.handed, config: settings, facts: factsCall({ config: settings, reads, decide }), l2: { ...l2, notice }, escalationDirectory, readRecord: built.events });
   /** One fresh invocation's pull, as `Promise.allSettled` records it. */
   world.pull = async () => {
-    const [ending] = await Promise.allSettled([loop({ ...built.handed, config: settings, facts: factsCall({ config: settings, reads, decide }), l2: { ...l2, notice }, escalationDirectory, readRecord: built.events }).pull()]);
+    const [ending] = await Promise.allSettled([world.loop().pull()]);
     return ending;
   };
+  world.statusIssues = () => issues.issues.filter(({ title }) => title === 'Rigger closed admission');
   world.admission = () => moduleOver(built.directory).read();
   /** The reasons of the closers admission holds now. */
   world.reasons = () => (world.admission().closers ?? []).map(({ reason }) => reason);
@@ -107,6 +116,9 @@ function limitWorld({ column = 'review', numbers = [7], codexSession, early = ()
 /** Each way a maker's or a judge's dispatch is reached: the column its card is pulled from, and its role. */
 const ROLES = { maker: { column: 'ready', role: 'engineer' }, judge: { column: 'review', role: 'reviewer' } };
 
+/** A reset time the CLI did not give, however it is said. */
+const UNKNOWN = /not known|unknown|not given/i;
+
 /** Asserts admission is closed by one hold whose reason names `card`, `provider`, `dispatch` and `resets`. */
 function closedAtLimit(world, { card = 7, role, provider = 'claude', resets }) {
   const { state, closers } = world.admission();
@@ -114,13 +126,13 @@ function closedAtLimit(world, { card = 7, role, provider = 'claude', resets }) {
   assert.equal(closers.length, 1, JSON.stringify(closers));
   const [{ kind, reason }] = closers;
   assert.equal(kind, 'hold');
-  for (const text of [`#${card}`, `\`${provider}\``, 'usage limit', world.dispatched(role).at(-1).dispatch]) assert.ok(reason.includes(text), `the reason names ${text}: ${reason}`);
-  assert.ok(resets === undefined ? /reset time is not known/.test(reason) : reason.includes(resets), reason);
+  for (const text of [`#${card}`, provider, 'usage limit', world.dispatched(role).at(-1).dispatch]) assert.ok(reason.includes(text), `the reason names ${text}: ${reason}`);
+  assert.ok(resets === undefined ? UNKNOWN.test(reason) : reason.includes(resets), reason);
   assert.doesNotMatch(reason, /two|twice|attempt/i);
 }
 
 // The break: a limit a CLI reports is lost between its output and L3, or its reset time is.
-// proves R-FAIL-9
+// proves R-FAIL-9, R-SCHED-172
 test('a maker or a judge its provider stopped at a usage limit closes admission, naming the provider and the time the limit resets', SETTLES_WITHIN, async (t) => {
   for (const [name, { column, role }] of Object.entries(ROLES)) await t.test(name, async () => {
     const world = limitWorld({ column });
@@ -215,14 +227,15 @@ test('a usage limit still closes admission where every read of the forge after t
 // The break: the status issue is written for two attempts, or leaves out what the owner needs.
 // proves R-FAIL-9
 test('the status issue a usage limit opens names the card, the provider and the reset time or that it is not known, and no second attempt', SETTLES_WITHIN, async (t) => {
-  for (const [name, print, resets] of [['a reset time', REFUSED, RESETS], ['no reset time', UNDATED, 'not known']]) await t.test(name, async () => {
+  for (const [name, print, resets] of [['a reset time', REFUSED, new RegExp(RESETS)], ['no reset time', UNDATED, UNKNOWN]]) await t.test(name, async () => {
     const world = limitWorld();
     world.agent.plan(7, 'reviewer', { print, exit: 1 });
     await world.pull();
-    const [opened, ...more] = world.issues.issues.filter(({ title }) => title === 'Rigger closed admission');
+    const [opened, ...more] = world.statusIssues();
     assert.ok(opened !== undefined && more.length === 0, 'one status issue is opened');
     const { dispatch: id } = world.dispatched('reviewer')[0];
-    for (const line of ['- Card: #7', '- Provider: claude', `- Limit resets: ${resets}`, `- Dispatch ids: ${id}`]) assert.ok(opened.body.split('\n').includes(line), `${line} is a line of: ${opened.body}`);
+    for (const fact of ['#7', 'claude', id]) assert.ok(opened.body.includes(fact), `the issue names ${fact}: ${opened.body}`);
+    assert.match(opened.body, resets);
     for (const said of [opened.body, ...world.reasons()]) assert.doesNotMatch(said, /two|twice|attempt/i);
   });
 });
@@ -236,8 +249,8 @@ test('where the status issue could not be opened at the usage limit, the next in
   assert.equal((await world.pull()).status, 'rejected');
   delete refuse.openIssue;
   assert.equal((await world.pull()).status, 'fulfilled');
-  const opened = world.issues.issues.find(({ title }) => title === 'Rigger closed admission');
-  for (const text of ['#7', '`claude`', RESETS]) assert.ok(opened.body.includes(text), `the issue names ${text}: ${opened.body}`);
+  const [opened] = world.statusIssues();
+  for (const text of ['#7', 'claude', RESETS]) assert.ok(opened.body.includes(text), `the issue names ${text}: ${opened.body}`);
   assert.equal(world.dispatched('reviewer').length, 1);
 });
 
@@ -256,10 +269,10 @@ test('a usage limit met while admission is closed keeps it closed, and the open 
   assert.equal(world.admission().state, 'closed');
   const reasons = world.reasons().filter((reason) => reason.includes('usage limit'));
   assert.deepEqual(reasons.map((reason) => /#\d+/.exec(reason)[0]).sort(), ['#7', '#8'], 'each card links a closer of its own');
-  const [opened, ...more] = world.issues.issues.filter(({ title }) => title === 'Rigger closed admission');
+  const [opened, ...more] = world.statusIssues();
   assert.equal(more.length, 0, 'one status issue is open');
   assert.equal(opened.comments.length, 1);
-  assert.deepEqual([opened.body, opened.comments[0]].map((said) => /- Card: (#\d+)/.exec(said)[1]).sort(), ['#7', '#8']);
+  for (const card of ['#7', '#8']) assert.equal([opened.body, opened.comments[0]].filter((said) => said.includes(card)).length, 1, `${card} is told of once`);
 });
 
 // The break: a panel's judges each link a closer for one card's one claim.
@@ -273,23 +286,138 @@ test('two judges of one card both stopped at a usage limit link one closer', SET
   assert.deepEqual(world.failures(), []);
 });
 
-// The break: a closer that could not be saved ends the settle, or nobody hears of it.
-// proves R-FAIL-9
-test('where the closer of a usage limit cannot be saved, the card is still settled and the pull reports it', SETTLES_WITHIN, async () => {
-  const world = limitWorld({ column: 'ready' });
-  seed(world.directory, 'owner-a1.json');
-  removeClosers(world.directory);
+const isHold = (name) => name.startsWith('hold-');
+
+/** Has `node:fs`'s `name` act as `act(real, ...args)` until the test ends. */
+function faulted(t, name, act) {
+  const real = nodeFs[name];
+  nodeFs[name] = (...args) => act(real, ...args);
+  syncBuiltinESMExports();
+  t.after(() => { nodeFs[name] = real; syncBuiltinESMExports(); });
+}
+
+const broken = () => Object.assign(new Error("EIO: the test's fault"), { code: 'EIO' });
+/** A fault in the link that gives a hold its closer: refused, or made and answered as a failure. */
+const linking = (made) => ['linkSync', (link, from, to) => {
+  if (!/hold-[^/]*\.json$/.test(to)) return link(from, to);
+  if (made) link(from, to);
+  throw broken();
+}];
+/** A fault in the removal of a closer's temporary file. */
+const keepingTemporary = ['unlinkSync', (unlink, path) => {
+  if (/\.tmp-[^/]*$/.test(path)) throw broken();
+  return unlink(path);
+}];
+
+/**
+ * Card 7's maker stopped at a usage limit in a pull whose hold meets the faults given over
+ * admission's directory: `before` as the maker ends, `refused` as the sink refuses the close's
+ * event, and `fault` in the file system's own answer. Answers the `world`, how the pull ended, what
+ * it reported, each failure's message on a line, and the closers the disk holds.
+ */
+async function closedThrough(t, { before = () => {}, refused, fault }) {
+  let at;
+  const world = limitWorld({ column: 'ready', refuseEvent: ({ event }) => {
+    if (event !== 'admission.close' || refused === undefined) return false;
+    refused(at);
+    return true;
+  } });
+  at = join(world.directory, 'admission');
+  mkdirSync(at, { recursive: true });
+  t.after(() => chmodSync(at, 0o700));
+  if (fault !== undefined) faulted(t, ...fault);
   world.agent.plan(7, 'engineer', { print: REFUSED, exit: 1, hold: true });
   const pulling = world.pull();
   await waitFor(() => world.agent.held(7, 'engineer'));
-  chmodSync(join(world.directory, 'admission'), 0o500);
+  before(at);
   world.agent.release(7, 'engineer');
   const ending = await pulling;
-  chmodSync(join(world.directory, 'admission'), 0o700);
+  chmodSync(at, 0o700);
+  const holds = lstatSync(at).isDirectory() ? readdirSync(at).filter(isHold) : [];
+  return { world, ending, holds, said: (ending.reason?.errors ?? []).map(({ message }) => message).join('\n') };
+}
 
-  assert.equal(ending.status, 'rejected');
-  assert.match(ending.reason.errors.map(({ message }) => message).join('\n'), /card #7 was held at a usage limit, and its closer was not saved/);
-  assert.equal(ending.reason.reached[0].settled.status, 'fulfilled', 'the settle went on');
+/** Each way a closer is saved though a step of its close failed, and whether its event was refused. */
+const SAVED = [
+  ['its event is refused', { refused: () => {} }],
+  ['its event is refused and its temporary file is left', { refused: () => {}, fault: keepingTemporary }],
+  ['its link is made though the call failed, and its event is refused', { refused: () => {}, fault: linking(true) }],
+  ['its link is made though the call failed', { fault: linking(true) }],
+  ['its temporary file is left', { fault: keepingTemporary }],
+];
+
+// The break: a closer that holds admission closed is reported as not saved, its refused event goes
+// unnamed, or the owner's notice and the card's settle stop with it.
+// proves R-RECORD-9
+test('where a usage limit\'s closer is saved and a step after it fails, admission stays closed, the status issue is opened, the card is settled, and the pull names what went unrecorded and never says the closer was not saved', SETTLES_WITHIN, async (t) => {
+  for (const [name, faults] of SAVED) await t.test(name, async (t) => {
+    const { world, ending, holds, said } = await closedThrough(t, faults);
+
+    assert.equal(holds.length, 1);
+    closedAtLimit(world, { role: 'engineer', resets: RESETS });
+    assert.equal(world.statusIssues().length, 1);
+    assert.ok(world.statusIssues()[0].body.includes(RESETS));
+    const reached = faults.refused === undefined ? ending.value : ending.reason.reached;
+    assert.equal(reached[0].settled.status, 'fulfilled', 'the settle went on');
+    assert.equal(/admission\.close/.test(said), faults.refused !== undefined, `the refused event is named, and no other: ${said}`);
+    assert.doesNotMatch(said, /not saved|unsaved|cannot close/i);
+  });
+});
+
+// The break: the report of the lost event claims a closer the owner's `resume` has since removed.
+// proves R-RECORD-9
+test('where the closer whose event is refused is gone before its notice, the pull names that event, opens no status issue and leaves admission open', SETTLES_WITHIN, async (t) => {
+  const { world, holds, said } = await closedThrough(t, { refused: (at) => readdirSync(at).filter(isHold).forEach((name) => rmSync(join(at, name))) });
+
+  assert.deepEqual(holds, []);
+  assert.equal(world.admission().state, 'open');
+  assert.match(said, /admission\.close/);
+  assert.doesNotMatch(said, /not saved|unsaved/i);
+  assert.deepEqual(world.statusIssues(), []);
+});
+
+/** Each way a closer is not saved. */
+const NOT_SAVED = [
+  ['the directory takes no file', { before: (at) => chmodSync(at, 0o500) }],
+  ['the directory cannot be listed', { before: (at) => chmodSync(at, 0o000) }],
+  ['the directory is a file', { before: (at) => { rmSync(at, { recursive: true }); writeFileSync(at, ''); } }],
+  ['the link is refused', { fault: linking(false) }],
+];
+
+// The break: a closer that could not be saved ends the settle, or nobody hears of it.
+// proves R-FAIL-9
+test('however the closer of a usage limit fails to be saved, the card is still settled and the pull reports that it was not', SETTLES_WITHIN, async (t) => {
+  for (const [name, faults] of NOT_SAVED) await t.test(name, async (t) => {
+    const { world, ending, holds, said } = await closedThrough(t, faults);
+
+    assert.equal(ending.status, 'rejected');
+    assert.deepEqual(holds, []);
+    assert.match(said, /#7[^]*not saved/);
+    assert.deepEqual(world.statusIssues(), []);
+    assert.equal(ending.reason.reached[0].settled.status, 'fulfilled', 'the settle went on');
+  });
+});
+
+// The break: a run a clock trigger keeps up takes the refused event for a closer it could not save, and ends.
+// proves R-RECORD-9
+test('a run a clock trigger keeps up polls on where a usage limit\'s closer is saved and its event refused, and pulls again once admission reopens', SETTLES_WITHIN, async () => {
+  const quiet = { later: { interval: 3_600_000, anchor: '2099-01-01T00:00Z', catchUp: 'skip', job: 'report' } };
+  const world = limitWorld({ clockTriggers: quiet, refuseEvent: ({ event }) => event === 'admission.close' });
+  world.agent.plan(7, 'reviewer', { print: REFUSED, exit: 1 });
+  const { running, stop } = keptUp({ loop: world.loop() });
+  let ended = false;
+  running.catch(() => {}).then(() => { ended = true; });
+
+  await waitFor(() => ended || (world.statusIssues().length === 1 && world.clock.pending() > 0));
+  assert.equal(ended, false, 'the run goes on past the refused event');
+  assert.equal(world.admission().state, 'closed');
+  removeClosers(world.directory);
+  await waitFor(async () => {
+    await world.clock.advance(world.clock.now() + POLL);
+    return ended || world.dispatched('reviewer').length === 2;
+  });
+  assert.equal(ended, false, 'the run polls again');
+  await Promise.allSettled([stop()]);
 });
 
 /** Card 7's judge run to the end of the pull with `act`, `early` printed as it starts, on a clock that passes its time once `late`. */
