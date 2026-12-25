@@ -18,6 +18,9 @@ import { onPath } from './on-path.mjs';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { createRequire } from 'node:module';
+import { rmSync } from 'node:fs';
+import { basename, dirname } from 'node:path';
+import { mock } from 'node:test';
 
 /** Observe the raw synchronous command result before a fixture caller interprets it. */
 const spawnSync = (...input) => {
@@ -754,6 +757,112 @@ export function ended(child) {
   child.kill('SIGKILL');
   return exited;
 }
+
+/**
+ * Has the next checkout in the repository at `repository` held partway through, by a smudge filter
+ * over `README`, set in that repository's own configuration, which follows a file nothing writes to.
+ * `begun` answers whether a checkout is held. `settled` takes the filter out of the configuration
+ * again, so no later checkout meets it, and answers the filter's pid. `release` ends the filter,
+ * after which git writes the file and goes on.
+ */
+export function holdingCheckout(t, repository) {
+  const { gitEnvironment } = createRequire(import.meta.url)('../src/substrate/git-environment.mjs');
+  const directory = holding(t);
+  const smudge = fixture(directory, 'smudge', ['echo $$ > "$here/filter.tmp"', '/bin/mv "$here/filter.tmp" "$here/filter.pid"', `exec ${TAIL}`].join('\n'));
+  const git = (...args) => execFileSync(GIT, ['-C', repository, ...args], { encoding: 'utf8', env: gitEnvironment() }).trim();
+  const attributes = git('rev-parse', '--path-format=absolute', '--git-path', 'info/attributes');
+  mkdirSync(dirname(attributes), { recursive: true });
+  writeFileSync(attributes, 'README filter=held\n');
+  git('config', 'filter.held.smudge', shellQuote(smudge));
+  const begun = () => existsSync(join(directory, 'filter.pid'));
+  return {
+    begun,
+    settled() {
+      rmSync(attributes);
+      git('config', '--remove-section', 'filter.held');
+      return Number(read(directory, 'filter.pid'));
+    },
+    release() {
+      if (begun() && alive(Number(read(directory, 'filter.pid')))) process.kill(Number(read(directory, 'filter.pid')), 'SIGKILL');
+    },
+  };
+}
+
+/**
+ * A real `git worktree add` held partway through its checkout, as one an engine's death orphaned can
+ * be: git has registered the worktree, written `HEAD` and locked it with its own reason, and has
+ * files still to write. It runs in `cwd`, on the repository at `repository`, given `args` after
+ * `git worktree add`, and `options` between `git` and `worktree`. Settles on its pid once it is held.
+ * The teardown ends it with SIGKILL and settles once every process of it has exited, which its
+ * closed standard error shows.
+ */
+export async function heldWorktreeAdd(t, repository, args, { cwd = repository, options = [] } = {}) {
+  const { gitEnvironment } = createRequire(import.meta.url)('../src/substrate/git-environment.mjs');
+  const checkout = holdingCheckout(t, repository);
+  const child = spawn(GIT, [...options, 'worktree', 'add', '--quiet', ...args], { cwd, env: gitEnvironment(), stdio: ['ignore', 'ignore', 'pipe'] });
+  let said = '';
+  child.stderr.on('data', (chunk) => { said += chunk; });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    child.kill('SIGKILL');
+    checkout.release();
+    await closed;
+  });
+  await until(() => checkout.begun() || child.exitCode !== null, t);
+  assert.equal(child.exitCode, null, `git worktree add ended before it was held: ${said}`);
+  checkout.settled();
+  return { pid: child.pid };
+}
+
+/** Whether `args` ask `ps` for the owner and command line of every process, as L0 does before it removes a lock. */
+const commandLinesAsked = (args) => args.includes('pid=,ruid=,command=');
+
+/** The real host, with each read of every process's command line made by `read`, given the real one and its arguments. */
+function readingProcessTable(read) {
+  const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
+  return { ...realHost, execFile: (tool, args, ...rest) => (commandLinesAsked(args) ? read(realHost.execFile, tool, args, ...rest) : realHost.execFile(tool, args, ...rest)) };
+}
+
+/**
+ * The real host, whose read of every process's command line answers `lines`, beside this process's
+ * own row, each as a row of this user's. A row's form is what `/bin/ps -A -ww -o
+ * pid=,ruid=,command=` printed on macOS 27.2.1 on 2026-12-24: the pid and the real uid, each
+ * right-aligned in blanks, then the command line.
+ */
+export const listingCommandLines = (lines) => readingProcessTable((run, tool, args, options, done) => {
+  const row = (pid, line) => `${String(pid).padStart(5)} ${String(process.getuid()).padStart(5)} ${line}\n`;
+  queueMicrotask(() => done(null, [row(process.pid, process.execPath), ...lines.map((line, index) => row(900_000_001 + index, line))].join(''), ''));
+});
+
+/** The last name of each directory `hidingOtherAdds` was handed in this test file's process. */
+const shown = [];
+
+/**
+ * Hides the `git worktree add`s of other test files from this file's tests: from now on, a read of
+ * every process's command line through the real host leaves out a `git worktree add` that does not
+ * name `directory`, or another directory handed here, by its last name, which is unique. Every other
+ * row stays as `ps` printed it. Without this, L0's check before it removes a lock takes another
+ * file's live add of a `main` or a `head`, running beside this one in the suite, for the add that
+ * may be making the test's own, and the test fails for no fault.
+ */
+export function hidingOtherAdds(directory) {
+  if (shown.push(basename(directory)) > 1) return;
+  const { realHost } = createRequire(import.meta.url)('../src/substrate/host.mjs');
+  const real = { ...realHost };
+  // The add itself, and never a process whose arguments only speak of one, such as this one given a test's name.
+  const kept = (row) => !/^ *\d+ +\d+ (?:.*\/)?git(?: -.*)? worktree add /.test(row) || shown.some((name) => row.includes(name));
+  mock.getter(realHost, 'execFile', () => (tool, args, options, done) => real.execFile(tool, args, options, !commandLinesAsked(args) ? done
+    : (error, stdout, stderr) => done(error, stdout.split('\n').filter(kept).join('\n'), stderr)));
+}
+
+/** The real host, whose `ps` is handed a column it does not know at each read of every process's command line, so it fails in its own words. */
+export const unreadableProcessTable = () => readingProcessTable((run, tool, args, ...rest) => run(tool, ['-A', '-o', 'nonsense'], ...rest));
+
+/** The real host, which runs `step` once each read of every process's command line has ended, before its caller is answered. */
+export const afterProcessTable = (step) => readingProcessTable((run, tool, args, options, done) => run(tool, args, options, (...answer) => {
+  step();
+  done(...answer);
+}));
 
 /**
  * A `git` stand-in in `directory` that fails the first `times` fetches it is sent as git fails one

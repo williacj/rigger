@@ -35,6 +35,9 @@ import { stepDispatch } from '../src/execution/step.mjs';
 import { dirname } from 'node:path';
 import { readdirSync } from 'node:fs';
 import { manualClock } from './clock-report-world.mjs';
+import { ADDING } from '../src/substrate/worktrees.mjs';
+import { worktreeList } from './git-repository.mjs';
+import { listingCommandLines } from './process-fixtures.mjs';
 
 /** Real git exits naturally; the documented ps contract answers that its group is then absent. */
 function processTable(t) {
@@ -833,4 +836,33 @@ test('a step L3 runs in a judge head starts as at the merge base', async (t) => 
 // Invariant guard M4 for a shipped-shaped consumer: declared rules and servers are as the merge base carried them.
 test('a Claude maker with declared rules and servers equals the merge base whole, prompt included', async (t) => {
   assert.deepEqual(await dispatched(t, 'maker', 'claude', { declared: true }), claudeDispatch(WORKTREE, WORKTREE, 'engineer', DECLARED_SETTINGS, ['--mcp-config', `${WORKTREE}/.mcp.json`]));
+});
+
+// proves R-WORK-13
+test('a worktree lock git worktree add wrote is left where a listed process could be that add, and taken away where none is', async (t) => {
+  processTable(t);
+  const directory = temporaryDirectory('rigger-worktree-lock-');
+  const repository = repositoryAt(join(directory, 'repository'), { README: 'one\n' });
+  const path = worktreeAt(repository, join(directory, 'rigger-44'), 'rigger-44', '--lock', '--reason', ADDING);
+  const unlockAt = (at, ...lines) => workspaces({ host: listingCommandLines(lines), repository, emitter: { emit: () => {} } }).unlock(at);
+  const unlock = (...lines) => unlockAt(path, ...lines);
+  const locked = () => /\nlocked/.test(worktreeList(repository));
+
+  for (const line of [
+    `git worktree add --quiet -B rigger-44 ${path}`,
+    `/Applications/Developer Tools/usr/bin/git -C ${repository} worktree add ../rigger-44`,
+    'git -c core.bare=false worktree add /elsewhere/RIGGER-44',
+  ]) {
+    await assert.rejects(unlock('/bin/zsh', line), /is a live one/, line);
+    assert.equal(locked(), true, line);
+  }
+  // A path that is a symbolic link is known to git by the directory it reaches, and an add may name either.
+  const alias = join(directory, 'another-name');
+  symlinkSync(path, alias);
+  for (const line of ['git worktree add another-name', 'git worktree add rigger-44']) {
+    await assert.rejects(unlockAt(alias, line), /is a live one/, line);
+    assert.equal(locked(), true, line);
+  }
+  await unlock('git worktree add ../rigger-5', `git worktree remove ${path}`, `/bin/sh -c git worktree add ${path}`, `git commit -m worktree add ${path}`);
+  assert.equal(locked(), false);
 });
