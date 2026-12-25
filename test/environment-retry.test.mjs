@@ -38,6 +38,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { standInCodex } from './stub-claude.mjs';
 import { noEditorialIds, refuseSpawn, HOST_REPORTS, changedCountedIdentity } from './judge-start-fixture.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 import { dispatch as judgeDispatchOnL1 } from '../src/execution/run.mjs';
 import { namesPath } from './judge-record.mjs';
 import { basename } from 'node:path';
@@ -555,7 +556,7 @@ test('a maker that never starts is tried twice in a fresh workspace, and its pul
 // proves R-FAIL-2
 test('a maker command that never starts records two L1 ends and a clean second workspace', async (t) => {
   const directory = scratch(t);
-  const { repository } = clonedFromOrigin(directory);
+  const { repository } = clonedFromOrigin(directory, agentFiles(config));
   const bad = temporaryDirectory('rigger-bad-maker-');
   writeFileSync(join(bad, 'claude'), `#!${join(bad, 'absent-interpreter')}\n`, { mode: 0o755 });
   let handle;

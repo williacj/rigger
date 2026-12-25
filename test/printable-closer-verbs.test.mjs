@@ -18,7 +18,7 @@ import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { COLUMNS, FIELDS, PROJECT, REFUSED, REPO, card, consumerConfig } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, PROJECT, REFUSED, REPO, card, consumerConfig, agentFiles } from './verb-consumer.mjs';
 
 // A bound on a test that waits on the real bin and its maker, so one that never settles fails here.
 const { 60_000: SETTLES_WITHIN } = BOUNDS;
@@ -133,7 +133,7 @@ test('once still exits non-zero under an unreadable admission, claiming nothing'
  */
 async function judgedRun(t, verb, prepare, { reviewing = false } = {}) {
   const directory = temporaryDirectory(`rigger-printable-judged-${verb}-`);
-  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config())};\n` });
+  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config())};\n`, ...agentFiles(config()) });
   gitIn(repository, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   const consumer = withOrigin(repository, origin);

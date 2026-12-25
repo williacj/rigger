@@ -27,6 +27,7 @@ import { readsServing } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { makingJudgeDirectories } from './loop-world.mjs';
 import { gitUnansweredWorktreeCheck } from './process-fixtures.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 
 /** A step that runs `run` in the workspace, required unless `required` is false. */
@@ -51,7 +52,7 @@ const step = (run, required = true) => ({ run, required });
  */
 async function retryWorld(t, { card = 1, steps = [], provisioning = {}, maker, refuse = () => false, before = () => {}, altered = (answer) => answer } = {}) {
   const directory = scratch(t);
-  const { repository } = clonedFromOrigin(directory);
+  const { repository } = clonedFromOrigin(directory, agentFiles(config));
   const root = join(directory, 'worktrees');
   const state = join(directory, 'state');
   mkdirSync(state);

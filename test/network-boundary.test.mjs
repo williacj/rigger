@@ -1091,6 +1091,7 @@ const REVIEWED_SITES = [
   { file: 'src/cli/verbs.mjs', text: 'export const LANDED = { init, doctor, \'setup-board\': setupBoard, \'setup-gate\': setupGate, plan, once, run: runVerb, pause, resume, report, verdict };', mentions: 5, reason: 'Map the run verb and setup-gate to their implemented handlers.', line: 49 },
   { file: 'src/cli/verbs.mjs', text: 'import { setupGate } from \'./setup-gate.mjs\';', mentions: 1, reason: 'Import the reviewed setup-gate CLI operation, which asks L1 for descent.', line: 14 },
   { file: 'src/cli/verbs.mjs', text: 'const PUSHING = new Set([\'once\', \'run\']);', mentions: 2, reason: 'Name the two verbs that dispatch work as the only ones handed L5\'s push.', line: 50 },
+  { file: 'src/cli/verbs.mjs', text: 'const TAKES_WORDS = new Set([\'init\', \'setup-gate\', \'verdict\']);', mentions: 1, reason: 'Name the verbs that may be given words; it starts nothing.', line: 71 },
   { file: 'src/cli/verbs.mjs', text: 'export async function run(argv) {', mentions: 1, reason: 'Define the CLI argument dispatcher independently of any process starter.', line: 68 },
   { file: 'src/cli/verdict.mjs', text: '  return { pull: Number(pull), verdict, unmet, toSound: given[\'--to-sound\'], insufficient: given[\'--insufficient\'] };', mentions: 2, reason: 'Parse the explicit pull-request number from owner-verdict arguments.', line: 65 },
   { file: 'src/cli/verdict.mjs', text: 'function lineFrom(input) {', mentions: 1, reason: 'Declare terminal-line collection with protected once-member subscriptions.', line: 69 },
