@@ -1,5 +1,6 @@
 // ABOUTME: Tests the L2 gate's decision from verdict comments, required judges, and check states.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

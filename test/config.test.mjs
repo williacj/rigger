@@ -1,6 +1,7 @@
 // ABOUTME: Tests the config core against ARCHITECTURE.md's extension points and its published
 // config shape: what a consumer may declare, what is required, and what is refused.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

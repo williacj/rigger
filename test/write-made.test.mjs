@@ -1,6 +1,7 @@
 // ABOUTME: Tests the forge write sides' shared mark, called in process: a write call's refused event
 // marked made where its result passes the side's check, and the mark's carry through a rewrap.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

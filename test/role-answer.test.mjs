@@ -2,6 +2,7 @@
 // card's labels select or the refusal of two that disagree, and the prompt Rigger's contract with
 // every maker composes.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

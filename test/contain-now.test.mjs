@@ -1,5 +1,6 @@
 // ABOUTME: Checks the two authored synchronous EX decisions through an injected host and independent read/signal model.
 
+import './gh-guard.mjs';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

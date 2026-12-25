@@ -1,6 +1,7 @@
 // ABOUTME: Tests the three forge write sides' mark, in process with a stand-in `send`: a refused event
 // on an operation's write call marked made with its parsed answer, and every other refusal left unmarked.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
