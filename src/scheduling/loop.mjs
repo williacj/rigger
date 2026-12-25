@@ -90,6 +90,11 @@ function eligible(card, next, memory) {
  * skip ("Failure model"). Where no clock trigger keeps the run up, `clockHeld` is false, and a skip
  * ends only as `answered` says, on the ordinal of the card's latest answer: the memory then also
  * holds the ordinal it knows for each card it claimed, where L2 read one.
+ *
+ * Pulls overlap, so each read holds cards of its own. Its pull may offer a held card only once L2's
+ * read of the card's answer for that pull lifts the hold, whatever another pull read or ended. A
+ * read holds each card set aside while it is in flight, which nothing lifts, and in a no-clock run
+ * each card set aside as it began.
  */
 function setAside(clockHeld) {
   const cards = new Map();
@@ -101,13 +106,13 @@ function setAside(clockHeld) {
   // The number of the read that last collapsed each card's compared columns.
   const collapsed = new Map();
   let reads = 0;
-  /** Whether an answer to card `number` that L2 reads for `read`'s pull can end its skip: a no-clock run set it aside before `read` began. */
-  const awaits = (number, read) => !clockHeld && cards.has(number) && read.number > cards.get(number).reads;
+  /** Whether L2 reads card `number`'s latest answer for `read`'s pull: a no-clock run set it aside before `read` began, and that pull has read no answer to it. */
+  const awaits = (number, read) => !clockHeld && read.holds.has(number) && read.number > read.holds.get(number).reads;
   return {
-    /** Begins a read of the board, answering it: its number, the compared columns as it began, and what this run changes while it is in flight. */
+    /** Begins a read of the board, answering it: its number, the compared columns as it began, what this run changes while it is in flight, the cards it holds, and the answers that lifted a hold. */
     read: () => {
       reads += 1;
-      const read = { number: reads, began: new Map(compared), changes: new Map(), ends: new Map(), passes: new Set() };
+      const read = { number: reads, began: new Map(compared), changes: new Map(), ends: new Map(), holds: new Map(clockHeld ? [] : cards), answers: new Map() };
       reading.add(read);
       return read;
     },
@@ -127,28 +132,37 @@ function setAside(clockHeld) {
     },
     /**
      * Takes `column`, the column claiming `read` showed card `number` in, and each change `read` overlapped,
-     * as its compared columns, and `ordinal`, where L2 read one at that pull, as the latest answer the run
-     * knows, unless it knows a later one, which an out-of-date read missed.
+     * as its compared columns, and the latest answer L2 read at that pull, `ordinal` or the one that lifted
+     * `read`'s hold, as the latest the run knows, unless it knows a later one, which an out-of-date read missed.
      */
     claimed: (number, column, read, ordinal) => {
       compared.set(number, new Set([column, ...(read?.changes.get(number) ?? [])]));
-      if (ordinal !== undefined) known.set(number, Math.max(ordinal, known.get(number) ?? 0));
+      const learnt = [ordinal, read?.answers.get(number), known.get(number)].filter((each) => each !== undefined);
+      if (learnt.length > 0) known.set(number, Math.max(...learnt));
     },
     awaits,
     /** The ordinal of the latest answer the run knows for card `number`, or nothing where it knows none. */
     knows: (number) => known.get(number),
     /**
      * Takes `ordinal`, the latest answer L2 read of card `number` for `read`'s pull, answering whether it
-     * ended the card's skip: only one above the known ordinal does, and the first the run learns ends nothing.
-     * Each read in flight that began before the setting aside still passes the card over, since it
-     * may show the card as it was before, whichever pull ended the skip.
+     * ended the card's skip. An ordinal above the one the run knew as it set the card aside lets that
+     * pull alone offer the card, and ends the skip unless another pull's read has. Then the known ordinal
+     * stays as it is, since the card may be answered again before it is set aside again. The first ordinal
+     * the run learns lifts nothing.
      */
     answered: (number, ordinal, read) => {
-      const before = known.get(number);
-      if (!awaits(number, read) || ordinal <= before) return false;
+      if (!awaits(number, read)) return false;
+      const entry = read.holds.get(number);
+      if (entry.known === undefined) {
+        entry.known = ordinal;
+        known.set(number, ordinal);
+        return false;
+      }
+      if (ordinal <= entry.known) return false;
+      read.holds.delete(number);
+      read.answers.set(number, ordinal);
+      if (cards.get(number) !== entry) return false;
       known.set(number, ordinal);
-      if (before === undefined) return false;
-      for (const each of reading) if (!awaits(number, each)) each.passes.add(number);
       cards.delete(number);
       lineStops.delete(number);
       return true;
@@ -162,11 +176,16 @@ function setAside(clockHeld) {
       for (const read of reading) read.changes.set(number, new Set([...(read.changes.get(number) ?? []), column]));
       compared.set(number, new Set([column]));
     },
-    /** Sets card `number` aside, against its compared columns. */
-    add: (number) => cards.set(number, { reads }),
+    /** Sets card `number` aside, against its compared columns, and holds it from each read now in flight, which may show it as it was before. */
+    add: (number) => {
+      const entry = { reads, known: known.get(number) };
+      cards.set(number, entry);
+      for (const read of reading) read.holds.set(number, entry);
+    },
     /**
-     * Whether `read` skips `item`, as it does each card `answered` had it pass over. A card in no
-     * column stays skipped, its compared columns as they were. Otherwise, a read begun after the setting aside ends the skip only where it
+     * Whether `read` skips `item`, as it does each card it holds. In a clock-held run, a read begun
+     * after the setting aside holds none, and a card it shows in no column stays skipped, its compared
+     * columns as they were. Otherwise it ends the skip only where it
      * finds the card outside its compared columns as the read began and outside the target of each
      * run-owned change accepted while the read was in flight. A comparison that ends it records so on
      * the read, and `done` removes the skip, weighing every change the read overlapped by then, so a
@@ -174,18 +193,17 @@ function setAside(clockHeld) {
      * one compared column, unless it began before the last read to do so. No other read writes them.
      */
     skips: (item, read) => {
+      if (read.holds.has(item.number)) return true;
       const entry = cards.get(item.number);
-      if (read.passes.has(item.number)) return true;
       if (entry === undefined) return false;
       if (item.column == null) return true;
-      const after = clockHeld && read.number > entry.reads;
       const changes = read.changes.get(item.number) ?? new Set();
-      const ends = after && !read.began.get(item.number)?.has(item.column) && !changes.has(item.column);
+      const ends = !read.began.get(item.number)?.has(item.column) && !changes.has(item.column);
       if (ends) {
         read.ends.set(item.number, { entry, column: item.column });
         return false;
       }
-      if (after && changes.size === 0 && read.number > (collapsed.get(item.number) ?? 0)) {
+      if (changes.size === 0 && read.number > (collapsed.get(item.number) ?? 0)) {
         compared.set(item.number, new Set([item.column]));
         collapsed.set(item.number, read.number);
       }
@@ -244,8 +262,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
   /**
    * Has L2 read the owner's latest answer to each of `skipped`, the cards a no-clock run skips at the
    * pull of `read`, and ends each skip an answer ends, as `setAside` says ("Cards this run set aside").
-   * L3 then forgets each action `memory` remembers the run having begun for the card. A card whose
-   * read failed stays skipped, and L2 has it refused.
+   * L3 then forgets each action `memory` remembers the run having begun for the card. That pull still
+   * passes over a card whose read failed, whatever another pull reads, and L2 has it refused.
    */
   const endSkips = async (skipped, setAsides, read, memory) => {
     if (skipped.length === 0 || facts.answersTo === undefined) return;
