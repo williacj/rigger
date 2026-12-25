@@ -260,10 +260,10 @@ test('init writes every file it planned, and names each one it wrote', async () 
   // that had gone empty and report every one of nothing as written. `FORKED` is what stops that:
   // four paths written out by hand, each asserted to be in the plan before the loop runs.
   const consumer = repository('https://github.com/acme/widgets.git');
-  const written = plan({ repo: 'acme/widgets' });
+  const written = plan({ starter: 'engineering', repo: 'acme/widgets' });
   for (const path of FORKED) planned(written, path);
 
-  const ran = await init({ target: consumer, packageRoot: elsewhere() });
+  const ran = await init({ target: consumer, args: ['--starter', 'engineering'], packageRoot: elsewhere() });
 
   assert.equal(ran.code, 0, ran.text);
   for (const file of written) {
