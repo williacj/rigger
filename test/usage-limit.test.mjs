@@ -483,14 +483,15 @@ const LISTING = nodeFs.readdirSync;
 
 /**
  * `verb`, `rigger once` or a `rigger run` its clock trigger keeps up, over a consumer whose one
- * Ready card's maker stops at a usage limit, its close meeting what `closeSteps` is handed. Answers
+ * Ready card's maker stops at a usage limit, its close meeting what `closeSteps` is handed. `files`
+ * are committed beside the config. Answers
  * what the command printed, whether a run went on, the steps taken, the holds left on disk, how many
  * status issues the forge holds, and `again`, the next invocation.
  */
-async function commanded(t, verb, met) {
+async function commanded(t, verb, { files = {}, ...met }) {
   const root = temporaryDirectory('rigger-usage-limit-verb-');
   const settings = { ...consumerConfig(1), clock: { poll: POLL, triggers: QUIET } };
-  const consumer = withOrigin(repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) }), join(root, 'origin.git'));
+  const consumer = withOrigin(repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings), ...files }), join(root, 'origin.git'));
   const fake = forgeAt(temporaryDirectory('rigger-usage-limit-gh-'), { repo: REPO, project: PROJECT, board: { columns: CONSUMER_COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] } });
   const clock = manualClock(undefined, { onPause: async () => {} });
   const { options } = verbWorld(consumer, fake, clock, { 10: { engineer: { print: REFUSED, exit: 1 } } });
@@ -579,6 +580,20 @@ test('where a usage limit\'s closer is made and cannot be read again for its not
   // A run's next pull reads admission again, and makes the notice where that read answers.
   holds: 1, issues: (faults, verb) => (verb === runVerb && !Object.values(faults).includes('always') ? 1 : 0), goesOn: true, says: [UNTOLD], never: [UNSAVED],
 }));
+
+// The break: a closer handed on after its notice found it gone is printed as closing admission.
+test('a hold after two failures is printed as closing admission while its closer is there, and not once a resume has removed it', SETTLES_WITHIN, async (t) => {
+  // A maker whose settings file its adapter cannot read never starts, on either attempt. Only `once`
+  // shows this: a run pulls the card again once admission reopens, and holds it with a closer that stands.
+  const files = { '.claude/settings.json': 'not json' };
+  for (const resume of [undefined, 'appendFileSync event', 'lstatSync directory', 'renameSync closer']) await t.test(`removed before ${resume}`, async (t) => {
+    const ran = await commanded(t, onceVerb, { files, resume, faults: REFUSED_EVENT });
+    assert.equal(ran.holds.length, resume === undefined ? 1 : 0);
+    assert.match(ran.said, /held after 2 attempts/);
+    assert.match(ran.said, /admission\.close/);
+    assert.equal(CLOSED_NOW.test(ran.said), resume === undefined, ran.said);
+  });
+});
 
 // The break: a closer nobody could tell of is lost for good, though it stood all along.
 // proves R-RECORD-9
