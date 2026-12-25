@@ -1,5 +1,6 @@
 // ABOUTME: Checks the maker's grant-free test-edit rule (D33 rule 3) and the session rule for ending processes.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

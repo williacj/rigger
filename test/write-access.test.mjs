@@ -1,5 +1,6 @@
 // ABOUTME: Tests the shared repository write-access list and its workflow consumers.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
