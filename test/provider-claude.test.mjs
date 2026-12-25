@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import * as claude from '../src/substrate/providers/claude.mjs';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { namesPath } from './judge-record.mjs';
 import { readFileSync } from 'node:fs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -79,7 +80,7 @@ test('M8-29: a dispatch real path outside PLAIN is refused as a start failure na
     await assert.rejects(invoked({ directory, agent: join(directory, 'agent.md') }), (failure) => {
       assert.equal(failure.startCause?.kind, 'claude-dispatch-path', 'an unsafe absolute grant must fail before start');
       assert.equal(failure.startCause?.path, directory);
-      assert.ok(failure.message.includes(directory), 'the refusal must name the real path');
+      assert.ok(namesPath(failure.message, directory), `the refusal must name the real path: ${failure.message}`);
       return true;
     });
     assert.deepEqual(readFileSync(file), original, 'refusal must leave the declaration untouched');
@@ -238,7 +239,7 @@ test('a directory under a path holding a glob character is refused, naming the p
     mkdirSync(directory, { recursive: true });
     await assert.rejects(
       claude.invocation({ agent: join(directory, 'a.md'), tier: 'standard', prompt: 'p', directory }),
-      (failure) => failure.message.includes(directory),
+      (failure) => namesPath(failure.message, directory),
     );
   }
 });
@@ -377,7 +378,7 @@ async function refusedAsReach(t, names) {
   for (const name of names) {
     const reached = join(base, name);
     mkdirSync(reached);
-    await assert.rejects(invoked(repo, { reach: [reached] }), (failure) => failure.message.includes(reached), name);
+    await assert.rejects(invoked(repo, { reach: [reached] }), (failure) => { assert.ok(namesPath(failure.message, reached), `${name}: ${failure.message}`); return true; });
   }
 }
 
@@ -405,7 +406,7 @@ test('given reach naming a directory that does not exist, the invocation is refu
   // measured to match (#519's report, "What #520 must not assume").
   const repo = consumer(t);
   const absent = join(scratch(), 'absent');
-  await assert.rejects(invoked(repo, { reach: [absent] }), (failure) => failure.message.includes(absent));
+  await assert.rejects(invoked(repo, { reach: [absent] }), (failure) => namesPath(failure.message, absent));
 });
 
 test('the invocation hands the session the permission rules the directory\'s own settings declare, and no other permission setting from them', async (t) => {
@@ -431,7 +432,7 @@ test('a settings file that is no JSON object is refused, naming the file, since 
   const repo = consumer(t);
   mkdirSync(join(repo.directory, '.claude'), { recursive: true });
   writeFileSync(join(repo.directory, '.claude', 'settings.json'), '{ "permissions": ');
-  await assert.rejects(invoked(repo), (failure) => failure.message.includes(join(repo.directory, '.claude', 'settings.json')));
+  await assert.rejects(invoked(repo), (failure) => namesPath(failure.message, join(repo.directory, '.claude', 'settings.json')));
 });
 
 /**
@@ -648,14 +649,14 @@ test('an agent file whose real path lies outside the directory, inside Rigger\'s
   // its path or by a link inside the consumer's repository that resolves to it.
   const repo = consumer(t);
   const template = join(root, 'templates', 'claude', 'agents', 'engineer.md');
-  await assert.rejects(invoked(repo, { agent: template }), (failure) => failure.message.includes(template));
+  await assert.rejects(invoked(repo, { agent: template }), (failure) => namesPath(failure.message, template));
 
   const link = join(repo.directory, '.claude', 'agents', 'linked.md');
   symlinkSync(template, link);
-  await assert.rejects(invoked(repo, { agent: link }), (failure) => failure.message.includes(link));
+  await assert.rejects(invoked(repo, { agent: link }), (failure) => namesPath(failure.message, link));
 
   const escaping = join(repo.directory, '..', '..', 'elsewhere.md');
-  await assert.rejects(invoked(repo, { agent: escaping }), (failure) => failure.message.includes(escaping));
+  await assert.rejects(invoked(repo, { agent: escaping }), (failure) => namesPath(failure.message, escaping));
 });
 
 test('the Claude reader classifies only a boolean loggedIn field', () => {
