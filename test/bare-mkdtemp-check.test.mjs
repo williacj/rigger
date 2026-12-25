@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { tokenizer } from 'acorn';
 
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { namesPath } from './judge-record.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -149,7 +150,7 @@ test('a file under the directory the tokenizer cannot read fails the check, nami
   const root = temporaryDirectory('rigger-bare-mkdtemp-');
   writeFileSync(join(root, 'unreadable.mjs'), 'const open = `never closed;\n');
 
-  assert.throws(() => bareMkdtemps(root), (error) => error.message.includes(join(root, 'unreadable.mjs')));
+  assert.throws(() => bareMkdtemps(root), (error) => namesPath(error.message, join(root, 'unreadable.mjs')));
 });
 
 // A harmless prefix moves both real observer collections without changing their operations.

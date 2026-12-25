@@ -273,14 +273,14 @@ export function realPathUnread(at, link) {
  * Whether `message` names the path `at` whole, whatever words surround it: either bare, coming at the
  * start or after white space and followed by the end, white space, or a comma, semicolon, colon or
  * full stop that itself ends there or before white space; or quoted whole in one kind of quote mark
- * or backtick. A longer name beginning with it, such as `head.bak`, `head-old` or `head,backup` for
- * `head`, is not it.
+ * or backtick; or standing alone between round brackets, as in `(head)`. A longer name beginning
+ * with it, such as `head.bak`, `(head.bak)`, `head-old` or `head,backup` for `head`, is not it.
  */
 export function namesPath(message, at) {
   const escaped = at.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const bare = `(?:^|(?<=\\s))${escaped}(?=$|\\s|[,;:.](?:$|\\s))`;
   const quoted = ['"', "'", '`'].map((mark) => `${mark}${escaped}${mark}`);
-  return new RegExp([bare, ...quoted].join('|')).test(message);
+  return new RegExp([bare, ...quoted, `\\(${escaped}\\)`].join('|')).test(message);
 }
 
 /**
