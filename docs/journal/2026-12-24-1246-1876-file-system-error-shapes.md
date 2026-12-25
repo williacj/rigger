@@ -1,16 +1,20 @@
 ABOUTME: Journal for #1876: which hand-built errors in three test files stand in for `node:fs`,
-the shape each now has, the guarded mutations, the runs, and the item that cannot be met.
+the shape each now has, the guarded mutations with their quoted runs, and the `npm test` run.
 
 # Three test files throw file-system errors as Node does (#1876)
 
-## Not met: the reaper tests cannot fail under a mutation of `src/`
+## What `R1` and `R2` show
 
-The card asks, for each test holding an instance, for a failing run under a mutation of `src/`.
-The tests in `test/suite-reaper-decisions.test.mjs` exercise `test/suite-reaper`, whose one
-import from `src/` the test replaces with a stub. A load hook over a run of that file at this
-head reported `src files loaded: 0`. No change under `src/` can change what those tests assert,
-so the card is escalated as `ambiguous`. `R1` and `R2` below mutate `test/suite-reaper` instead;
-they show the tests discriminate and do not meet the item.
+The tests in `test/suite-reaper-decisions.test.mjs` exercise `test/suite-reaper`, so their
+mutations go there, as the card's mutation item says after the escalation's answer. Five of them
+hold an instance, at lines 217, 263, 386, 405 and 532 of `319ae644`.
+
+- `R1` rethrows the `ENOENT` that the reaper ignores when it looks at its trace destination. It
+  fails the tests at 217 and 263.
+- `R2` makes the trace writer throw where it swallows a failure. It fails the tests at 263, 386,
+  405 and 532.
+
+Between them they fail all five.
 
 ## The hits at `76a2ef64`
 
@@ -90,30 +94,400 @@ guard.
 
 ## Guarded mutations
 
-Each is a `npm run mutation:receipt` report at `05935b49`, whose `test/` tree is the head's
-(`8e200866`). A receipt runs `sh test/suite.sh <file>` unmutated, mutated and restored, in a
-worktree of its own. Every one reported `killed`, found its anchor the expected number of times,
-and left the source clean. Each unmutated and restored run exited 0 with every named test
-passing; each mutant run exited 1 with the same number of named tests.
+Each is a `npm run mutation:receipt` report at `319ae644`, whose `test/` tree (`8e200866`) is the
+head's. A receipt runs `sh test/suite.sh <file>` unmutated, mutated and restored, in a worktree of
+its own, so each is an `npm test` run of its file. Every one reported `killed`, found its anchor
+the expected number of times, and left the source clean.
 
-| Id | Source and replacement | Named tests, mutant pass/fail | Failing test for the instance, and what the mutation did |
-|---|---|---|---|
-| M1 | `codex.mjs`: home `mkdirSync` cause `codex-directory-unmade` → `codex-home-file-unwritten` | 204, 203/1 | R26 `codex-home-mkdir` (ER:1207): wrong cause reported |
-| M2 | `codex.mjs`: config write cause → `codex-directory-unmade` | 204, 203/1 | R27 `codex-config-write` (ER:1225): wrong cause |
-| M3 | `codex.mjs`: auth link cause → `codex-directory-unmade` | 204, 203/1 | R27 `codex-auth-link` (ER:1234): wrong cause |
-| M4 | `codex.mjs`: `tmp` `mkdirSync` cause → `codex-home-file-unwritten` | 204, 203/1 | R26 `codex-tmp-mkdir` (ER:1243): wrong cause |
-| M5 | `codex.mjs`: scratch reread cause `directory-unusable` → `codex-directory-unmade` | 204, 203/1 | R29 `codex-tmp-realpath` (ER:1967): wrong cause |
-| M6 | `codex.mjs`: both `realpathSync.native(directory)` causes → `codex-probe-exit` (anchor 2/2) | 204, 201/3 | "after probe" (ER:2085): wrong cause |
-| M7 | `claude.mjs`: exclusion ancestor cause → `claude-exclusion-path` | 204, 203/1 | R29 Claude exclusion ancestor (ER:2135): wrong cause |
-| M8 | `process.mjs`: `gone: error.code === 'ENOENT'` → `gone: true` | 171, 170/1 | S12 identity (SR:636): "an unreadable identity cleared its directory sign" |
-| M9 | `groups.mjs`: failed write `reason: cause.message` → `reason: 'unread'` | 171, 165/6 | S20 (SR:765): "the report included unexpected write details" |
-| M10 | `loop.mjs`: refused `sign.stopped` message drops `cause.message` | 171, 166/5 | "refused stop" and "S22" (the two `appendFileSync` sites): the refusal no longer names why |
-| R1 | `test/suite-reaper`: the `lstatSync` catch rethrows `ENOENT` too | 48, 46/2 | "raw and bounded reaper traces retain octets" and "raw and bounded trace IO failures" (RD:110, 126, 138, 150, 163) |
-| R2 | `test/suite-reaper`: the trace writer's catch throws | 48, 44/4 | "raw and bounded trace IO failures", "trace creation ENOENT", "trace creation EACCES and failed appends", "trace I/O fault outcomes" (RD:138, 163) |
+| Id | Source and change | Anchors | Error sites | Mutant pass/fail |
+|---|---|---|---|---|
+| M1 | `src/substrate/providers/codex.mjs`: the home `mkdirSync` reports `codex-home-file-unwritten` | 1 | ER:1207 | 203/1 |
+| M2 | `src/substrate/providers/codex.mjs`: the config write reports `codex-directory-unmade` | 1 | ER:1225 | 203/1 |
+| M3 | `src/substrate/providers/codex.mjs`: the auth link reports `codex-directory-unmade` | 1 | ER:1234 | 203/1 |
+| M4 | `src/substrate/providers/codex.mjs`: the `tmp` `mkdirSync` reports `codex-home-file-unwritten` | 1 | ER:1243 | 203/1 |
+| M5 | `src/substrate/providers/codex.mjs`: the scratch reread reports `codex-directory-unmade` | 1 | ER:1967 | 203/1 |
+| M6 | `src/substrate/providers/codex.mjs`: both directory reads report `codex-probe-exit` | 2 | ER:2085 | 201/3 |
+| M7 | `src/substrate/providers/claude.mjs`: the exclusion ancestor read reports `claude-exclusion-path` | 1 | ER:2135 | 203/1 |
+| M8 | `src/substrate/process.mjs`: every unreadable identity counts as gone | 1 | SR:636 | 170/1 |
+| M9 | `src/execution/groups.mjs`: a failed write sign says `unread` in place of the error's message | 1 | SR:765 | 170/1 |
+| M10 | `src/scheduling/loop.mjs`: a refused `sign.stopped` no longer names why | 1 | `appendFileSync` | 166/5 |
+| M11 | `src/scheduling/loop.mjs`: `sign.stopped` records no signs | 1 | `appendFileSync`, row `S2` | 139/32 |
+| R1 | `test/suite-reaper`: the reaper rethrows `ENOENT` from its trace `lstatSync` | 1 | RD:110 to RD:163 | 46/2 |
+| R2 | `test/suite-reaper`: the reaper's trace writer throws from its catch | 1 | RD:110 to RD:163 | 44/4 |
+
+`M11` covers the `S2` row, which throws one of the two `appendFileSync` errors and passes under
+`M10`.
+
+## Quoted runs
+
+For each receipt: the changed lines, the three runs' counts, and each failing test that throws one
+of the changed errors, with its message. A parent test is listed with its subtest, because the
+error is thrown while it runs. Other failing tests are counted and not quoted. `<tmp>` stands for
+the receipt's temporary directory.
+
+### M1
+
+L2 got the wrong cause.
+
+```diff
+-  atStart('codex-directory-unmade', () => mkdirSync(home));
++  atStart('codex-home-file-unwritten', () => mkdirSync(home));
+```
+
+- Unmutated: 204 pass, 0 fail, exit 0.
+- Mutated: 203 pass, 1 fail, exit 1.
+- Restored: 204 pass, 0 fail, exit 0.
+
+Failed: `source cause R26 codex-home-mkdir is tagged where preparation fails and reaches L2 through L1`
+
+```text
+Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   kind: 'codex-home-file-unwritten'
+-   kind: 'codex-directory-unmade'
+  }
+```
+
+### M2
+
+L2 got the wrong cause.
+
+```diff
+-  atStart('codex-home-file-unwritten', () => writeFileSync(join(home, 'config.toml'), content));
++  atStart('codex-directory-unmade', () => writeFileSync(join(home, 'config.toml'), content));
+```
+
+- Unmutated: 204 pass, 0 fail, exit 0.
+- Mutated: 203 pass, 1 fail, exit 1.
+- Restored: 204 pass, 0 fail, exit 0.
+
+Failed: `source cause R27 codex-config-write is tagged where preparation fails and reaches L2 through L1`
+
+```text
+Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   kind: 'codex-directory-unmade'
+-   kind: 'codex-home-file-unwritten'
+  }
+```
+
+### M3
+
+L2 got the wrong cause.
+
+```diff
+-  atStart('codex-home-file-unwritten', () => symlinkSync(authentication, join(home, 'auth.json')));
++  atStart('codex-directory-unmade', () => symlinkSync(authentication, join(home, 'auth.json')));
+```
+
+- Unmutated: 204 pass, 0 fail, exit 0.
+- Mutated: 203 pass, 1 fail, exit 1.
+- Restored: 204 pass, 0 fail, exit 0.
+
+Failed: `source cause R27 codex-auth-link is tagged where preparation fails and reaches L2 through L1`
+
+```text
+Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   kind: 'codex-directory-unmade'
+-   kind: 'codex-home-file-unwritten'
+  }
+```
+
+### M4
+
+L2 got the wrong cause.
+
+```diff
+-  atStart('codex-directory-unmade', () => mkdirSync(temporary));
++  atStart('codex-home-file-unwritten', () => mkdirSync(temporary));
+```
+
+- Unmutated: 204 pass, 0 fail, exit 0.
+- Mutated: 203 pass, 1 fail, exit 1.
+- Restored: 204 pass, 0 fail, exit 0.
+
+Failed: `source cause R26 codex-tmp-mkdir is tagged where preparation fails and reaches L2 through L1`
+
+```text
+Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   kind: 'codex-home-file-unwritten'
+-   kind: 'codex-directory-unmade'
+  }
+```
+
+### M5
+
+The wrong cause was attached.
+
+```diff
+-  const temporary = join(atStart('directory-unusable', () => realpathSync.native(scratch)), TEMPORARY);
++  const temporary = join(atStart('codex-directory-unmade', () => realpathSync.native(scratch)), TEMPORARY);
+```
+
+- Unmutated: 204 pass, 0 fail, exit 0.
+- Mutated: 203 pass, 1 fail, exit 1.
+- Restored: 204 pass, 0 fail, exit 0.
+
+Failed: `source cause R29 codex-tmp-realpath is attached where its directory read fails`
+
+```text
+Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   kind: 'codex-directory-unmade'
+-   kind: 'directory-unusable'
+  }
+```
+
+### M6
+
+The read after the probe reported the wrong cause.
+
+```diff
+-  const real = atStart('directory-unusable', () => realpathSync.native(directory));
++  const real = atStart('codex-probe-exit', () => realpathSync.native(directory));
+-  const real = atStart('directory-unusable', () => realpathSync.native(directory));
++  const real = atStart('codex-probe-exit', () => realpathSync.native(directory));
+```
+
+- Unmutated: 204 pass, 0 fail, exit 0.
+- Mutated: 201 pass, 3 fail, exit 1.
+- Restored: 204 pass, 0 fail, exit 0.
+
+Failed: `source inventory covers Codex probe working directory and post-probe directory reads`
+
+```text
+1 subtest failed
+```
+
+Failed: `source inventory covers Codex probe working directory and post-probe directory reads > after probe`
+
+```text
+Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   kind: 'codex-probe-exit'
+-   kind: 'directory-unusable'
+  }
+```
+
+### M7
+
+The wrong cause was attached.
+
+```diff
+-    const path = atStart('directory-unusable', () => realpathSync.native(dirname(globbed)));
++    const path = atStart('claude-exclusion-path', () => realpathSync.native(dirname(globbed)));
+```
+
+- Unmutated: 204 pass, 0 fail, exit 0.
+- Mutated: 203 pass, 1 fail, exit 1.
+- Restored: 204 pass, 0 fail, exit 0.
+
+Failed: `source cause R29 Claude exclusion ancestor realpath failure is tagged before L1 reports it`
+
+```text
+Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   kind: 'claude-exclusion-path'
+-   kind: 'directory-unusable'
+  }
+```
+
+### M8
+
+An unreadable identity cleared its directory sign.
+
+```diff
+-    return { reason: `its device and inode cannot be read: ${error.message}`, gone: error.code === 'ENOENT' };
++    return { reason: `its device and inode cannot be read: ${error.message}`, gone: true };
+```
+
+- Unmutated: 171 pass, 0 fail, exit 0.
+- Mutated: 170 pass, 1 fail, exit 1.
+- Restored: 171 pass, 0 fail, exit 0.
+
+Failed: `S12 identity: an unread directory stays a sign when its identity cannot be read`
+
+```text
+an unreadable identity cleared its directory sign
++ actual - expected
+
++ 'fulfilled'
+- 'rejected'
+```
+
+### M9
+
+The report lost the error's message.
+
+```diff
+-    } catch (cause) { signs.push({ kind: 'write', path: recordPath(directory), reason: cause.message }); }
++    } catch (cause) { signs.push({ kind: 'write', path: recordPath(directory), reason: 'unread' }); }
+```
+
+- Unmutated: 171 pass, 0 fail, exit 0.
+- Mutated: 170 pass, 1 fail, exit 1.
+- Restored: 171 pass, 0 fail, exit 0.
+
+Failed: `S20: normal exit names a failed write on standard error when no durable sign can be saved`
+
+```text
+the report included unexpected write details: {"kind":"write","path":"<tmp>/rigger-sign-yF2X1M/groups.json","reason":"unread"}
+```
+
+### M10
+
+The output no longer carries the error's message.
+
+```diff
+-    catch (cause) { signStop.message += `; the sink refused sign.stopped: ${cause.message}`; }
++    catch (cause) { signStop.message += `; the sink refused sign.stopped`; }
+```
+
+- Unmutated: 171 pass, 0 fail, exit 0.
+- Mutated: 166 pass, 5 fail, exit 1.
+- Restored: 171 pass, 0 fail, exit 0.
+
+Failed: `S1 S9 S14a S15 S16 S21 S22 output: the real run verb names every sign kind and a refused sign.stopped`
+
+```text
+1 subtest failed
+```
+
+Failed: `S1 S9 S14a S15 S16 S21 S22 output: the real run verb names every sign kind and a refused sign.stopped > refused stop`
+
+```text
+rigger run: claimed #10 from board 3; its maker exited 0 and pull request #12 is open from rigger-10, so the card is in review, in its workspace, <tmp>/rigger-optional-config-Z8SlB6/widgets-worktrees/rigger-10
+rigger run: card #10's judge `reviewer` handed back no outcome: signs of an earlier dispatch's process: [{"kind":"unended","pid":900090009,"name":"worker \"quoted\"","cmd":"controlled worker\nwith newline"}]
+rigger run: card #10's judge `owner` judges last, once every agent judge is satisfied, and Rigger never dispatches it
+rigger run: signs of an earlier dispatch's process: [{"kind":"unended","pid":900090009,"name":"worker \"quoted\"","cmd":"controlled worker\nwith newline"}]; the sink refused sign.stopped
+rigger run: signs of an earlier dispatch's process: [{"kind":"unended","pid":900090009,"name":"worker \"quoted\"","cmd":"controlled worker\nwith newline"}]; the sink refused sign.stopped
+```
+
+Failed: `S1 S2 S9 S14a S22 verb: an ending dispatch or failed write stops actual run with named output`
+
+```text
+1 subtest failed
+```
+
+Failed: `S1 S2 S9 S14a S22 verb: an ending dispatch or failed write stops actual run with named output > S22`
+
+```text
+rigger run: claimed #10 from board 3; its maker exited 3, in its workspace, <tmp>/rigger-sign-loop-QBBrz0/widgets-worktrees/rigger-10
+rigger run: signs of an earlier dispatch's process: [{"kind":"unended","pid":900020010,"name":"controlled","cmd":"controlled 900020010"}]; the sink refused sign.stopped
+rigger run: signs of an earlier dispatch's process: [{"kind":"unended","pid":900020010,"name":"controlled","cmd":"controlled 900020010"}]; the sink refused sign.stopped
+```
+
+### M11
+
+The recorded stop named no sign.
+
+```diff
+-    try { sink.emitter({ layer: 'L3' }).emit('sign.stopped', { signs: stoppedSigns }); }
++    try { sink.emitter({ layer: 'L3' }).emit('sign.stopped', { signs: [] }); }
+```
+
+- Unmutated: 171 pass, 0 fail, exit 0.
+- Mutated: 139 pass, 32 fail, exit 1.
+- Restored: 171 pass, 0 fail, exit 0.
+
+Failed: `S1 S2 S9 S14a S22 verb: an ending dispatch or failed write stops actual run with named output`
+
+```text
+6 subtests failed
+```
+
+Failed: `S1 S2 S9 S14a S22 verb: an ending dispatch or failed write stops actual run with named output > S2`
+
+```text
+The expression evaluated to a falsy value:
+
+  assert.ok(stops[0].signs.length > 0)
+```
+
+### R1
+
+The bounded trace lost its records.
+
+```diff
+-      if (error.code !== 'ENOENT') throw error;
++      throw error;
+```
+
+- Unmutated: 48 pass, 0 fail, exit 0.
+- Mutated: 46 pass, 2 fail, exit 1.
+- Restored: 48 pass, 0 fail, exit 0.
+
+Failed: `raw and bounded reaper traces retain octets and decoded safe observations`
+
+```text
+both enabled observers retain one safe read
+
+0 !== 1
+```
+
+Failed: `raw and bounded trace IO failures preserve the other observer and ending`
+
+```text
+Unexpected end of JSON input
+```
+
+### R2
+
+A trace failure now interrupted the ending.
+
+```diff
+-    // A missing or incomplete shard invalidates evidence, never the reaper's verdict.
++    throw new Error('mutated trace writer');
+```
+
+- Unmutated: 48 pass, 0 fail, exit 0.
+- Mutated: 44 pass, 4 fail, exit 1.
+- Restored: 48 pass, 0 fail, exit 0.
+
+Failed: `raw and bounded trace IO failures preserve the other observer and ending`
+
+```text
+mutated trace writer
+```
+
+Failed: `trace creation ENOENT leaves a confirmed ending unchanged`
+
+```text
+Got unwanted rejection: trace creation ENOENT must not interrupt a confirmed ending
+Actual message: "mutated trace writer"
+```
+
+Failed: `trace creation EACCES and failed appends leave confirmed ending unchanged`
+
+```text
+mutated trace writer
+```
+
+Failed: `trace I/O fault outcomes equal the unset writer byte for byte`
+
+```text
+mutated trace writer
+```
 
 ## `npm test`
 
-At `05935b49`, exit 0:
+At `05935b49`, whose `test/` tree (`8e200866`) is the head's, exit 0:
 
 ```
 ℹ tests 8255
