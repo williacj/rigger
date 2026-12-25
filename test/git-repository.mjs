@@ -197,12 +197,12 @@ export function withOrigin(repository, into) {
 
 /**
  * The arrangement a test of workspaces made from the forge's main line starts from, under
- * `directory`: a repository at `source` holding one committed `README` on `main`, its local
+ * `directory`: a repository at `source` holding one committed `README`, and `files`, on `main`, its local
  * `origin`, a bare clone of it at `origin.git` given as `withOrigin` gives one, and a clone of that
  * `origin` at `repository`. Answers the three paths.
  */
-export function clonedFromOrigin(directory) {
-  const source = repositoryAt(join(directory, 'source'), { README: 'one\n' });
+export function clonedFromOrigin(directory, files = {}) {
+  const source = repositoryAt(join(directory, 'source'), { README: 'one\n', ...files });
   gitIn(source, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   withOrigin(source, origin);

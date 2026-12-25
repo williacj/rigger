@@ -31,6 +31,7 @@ import { BACKSTOP, EXIT_IF_WARMING, realNow, until, warmed } from './process-fix
 import { oneTurn, steppedClock } from './loop-world.mjs';
 import { readsWith } from './loop-world.mjs';
 import { makingJudgeDirectories } from './loop-world.mjs';
+import { holdAgentFiles } from './loop-world.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
@@ -127,6 +128,7 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
   const workspace = async (card) => {
     const path = join(directory, 'workspaces', `rigger-${card}`);
     mkdirSync(path, { recursive: true });
+    holdAgentFiles(path);
     return { path, scratch: join(outside, 'scratch', `rigger-${card}`), repository };
   };
   const running = loop({ config: settings, board, decide, facts: factsOverNothing(settings, decide), l2, sink, kill: async () => {}, workspace, judgeDirectory: makingJudgeDirectories(temporaryDirectory('rigger-judge-directories-')), removeDirectories: async () => {}, state: directory, environment: { ...process.env, PATH: agent.first() }, run })[entry]();
