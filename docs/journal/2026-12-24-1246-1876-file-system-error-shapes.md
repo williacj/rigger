@@ -31,15 +31,15 @@ that ref's. `:138` is the required instance the search misses. "ER" is
 | ER:1225 | `fs.writeFileSync` | yes | replaces the function |
 | ER:1234 | `fs.symlinkSync` | yes | replaces the function |
 | ER:1243 | `fs.mkdirSync` | yes | replaces the function |
-| ER:1967 | `fs.realpathSync.native` | yes | replaces the function |
-| ER:2085 | `fs.realpathSync.native` | yes | replaces the function |
-| ER:2135 | `fs.realpathSync.native` | yes | replaces the function |
-| SR:516 | `host.spawn` | no | a spawn |
-| SR:636 | `host.stat` | yes | `realHost.stat` is `fs.statSync` itself (`src/substrate/host.mjs`) |
-| SR:765 | `fs.writeFileSync` | yes | replaces the function |
-| SR:842 | `host.spawn` | no | a spawn |
-| SR:924 | `host.spawn` | no | a spawn |
-| SR:1520 | `host.spawn` | no | a spawn |
+| ER:1964 | `fs.realpathSync.native` | yes | replaces the function |
+| ER:2082 | `fs.realpathSync.native` | yes | replaces the function |
+| ER:2132 | `fs.realpathSync.native` | yes | replaces the function |
+| SR:520 | `host.spawn` | no | a spawn |
+| SR:642 | `host.stat` | yes | `realHost.stat` is `fs.statSync` itself (`src/substrate/host.mjs`) |
+| SR:772 | `fs.writeFileSync` | yes | replaces the function |
+| SR:850 | `host.spawn` | no | a spawn |
+| SR:932 | `host.spawn` | no | a spawn |
+| SR:1530 | `host.spawn` | no | a spawn |
 | RD:110 | `lstatSync` | yes | the reaper's `node:fs` import is this function |
 | RD:126 | `openSync` | yes | the reaper's `node:fs` import is this function |
 | RD:138 | `openSync` | yes | the required instance |
@@ -58,16 +58,16 @@ No code changed: each instance's code is on the replaced call's page.
 | ER:1207, ER:1243 | `mkdir` | `ENOSPC` | `man2/mkdir.2:154` | `.It Bq Er ENOSPC` "The new directory cannot be created because there is no space left on the file system that would contain it." |
 | ER:1225 | `open` | `EROFS` | `man2/open.2:483` | `.It Bq Er EROFS` "The named file resides on a read-only file system, and the file is to be modified." |
 | ER:1234 | `symlink` | `EROFS` | `man2/symlink.2:185` | `.It Bq Er EROFS` "The file .Fa path2 would reside on a read-only file system." |
-| ER:1967, ER:2085, ER:2135 | `realpath` | `EIO` | `man3/realpath.3:114`, then `man2/stat.2:532` | `.Xr lstat 2 ,` (one of the calls whose errors `realpath` reports), then `.It Bq Er EIO` "An I/O error occurs while reading from or writing to the file system." |
-| SR:636 | `stat` | `EACCES` | `man2/stat.2:523` | `.It Bq Er EACCES` "Search permission is denied for a component of the path prefix." |
-| SR:765 | `open` | `ENOSPC` | `man2/open.2:426` | `.It Bq Er ENOSPC` "O_CREAT is specified, the file does not exist, and the directory in which the entry for the new file is being placed cannot be extended because there is no space left on the file system containing the directory." |
+| ER:1964, ER:2082, ER:2132 | `realpath` | `EIO` | `man3/realpath.3:114`, then `man2/stat.2:532` | `.Xr lstat 2 ,` (one of the calls whose errors `realpath` reports), then `.It Bq Er EIO` "An I/O error occurs while reading from or writing to the file system." |
+| SR:642 | `stat` | `EACCES` | `man2/stat.2:523` | `.It Bq Er EACCES` "Search permission is denied for a component of the path prefix." |
+| SR:772 | `open` | `ENOSPC` | `man2/open.2:426` | `.It Bq Er ENOSPC` "O_CREAT is specified, the file does not exist, and the directory in which the entry for the new file is being placed cannot be extended because there is no space left on the file system containing the directory." |
 | RD:110 | `lstat` | `ENOENT` | `man2/lstat.2` (`.so man2/stat.2`), `man2/stat.2:550` | `.It Bq Er ENOENT` "The named file does not exist." |
 | RD:126 | `open` | `EACCES` | `man2/open.2:321` | `.It Bq Er EACCES` "O_CREAT is specified, the file does not exist, and the directory in which it is to be created does not permit writing." |
 | RD:138, `EACCES` | `open` | `EACCES` | `man2/open.2:321` | as RD:126 |
 | RD:138, `ENOENT` | `open` | `ENOENT` | `man2/open.2:423` | `.It Bq Er ENOENT` "A component of the path name that must exist does not exist." |
 | RD:150, RD:163 | `write` | `EIO` | `man2/write.2:234` | `.It Bq Er EIO` "An I/O error occurs while reading from or writing to the file system." |
 
-SR:765's assertions now expect Node's message for that error, which a real `writeFileSync`
+SR:772's assertions now expect Node's message for that error, which a real `writeFileSync`
 failure of this kind carries, in place of the invented text.
 
 ## Two further sites of the same fault
@@ -81,8 +81,9 @@ two assertions that matched the invented text now match Node's message.
 ## Searches
 
 The card's search (`grep -nE "Object.assign\(new Error\([^)]*\), \{ code: 'E"` over the three
-files) at `76a2ef64` returned the 21 lines tabled above. Its pattern was run through `node`, the
-session having no grant for `grep`. At the head it returns the eight non-instances:
+files) at `76a2ef64` returned the 21 lines tabled above. Its pattern was run through `node` over
+`git show 76a2ef64:<file>` for each of the three, the session having no grant for `grep`, and the
+line numbers in the table and every `ER:` and `SR:` reference here are that output's. At the head it returns the eight non-instances:
 `environment-retry` `EVENT_NOT_RECORDED`, four `spawn` sites in `sign-refusal`, and three child
 results in `suite-reaper-decisions`.
 
@@ -105,11 +106,11 @@ the expected number of times, and left the source clean.
 | M2 | `src/substrate/providers/codex.mjs`: the config write reports `codex-directory-unmade` | 1 | ER:1225 | 203/1 |
 | M3 | `src/substrate/providers/codex.mjs`: the auth link reports `codex-directory-unmade` | 1 | ER:1234 | 203/1 |
 | M4 | `src/substrate/providers/codex.mjs`: the `tmp` `mkdirSync` reports `codex-home-file-unwritten` | 1 | ER:1243 | 203/1 |
-| M5 | `src/substrate/providers/codex.mjs`: the scratch reread reports `codex-directory-unmade` | 1 | ER:1967 | 203/1 |
-| M6 | `src/substrate/providers/codex.mjs`: both directory reads report `codex-probe-exit` | 2 | ER:2085 | 201/3 |
-| M7 | `src/substrate/providers/claude.mjs`: the exclusion ancestor read reports `claude-exclusion-path` | 1 | ER:2135 | 203/1 |
-| M8 | `src/substrate/process.mjs`: every unreadable identity counts as gone | 1 | SR:636 | 170/1 |
-| M9 | `src/execution/groups.mjs`: a failed write sign says `unread` in place of the error's message | 1 | SR:765 | 170/1 |
+| M5 | `src/substrate/providers/codex.mjs`: the scratch reread reports `codex-directory-unmade` | 1 | ER:1964 | 203/1 |
+| M6 | `src/substrate/providers/codex.mjs`: both directory reads report `codex-probe-exit` | 2 | ER:2082 | 201/3 |
+| M7 | `src/substrate/providers/claude.mjs`: the exclusion ancestor read reports `claude-exclusion-path` | 1 | ER:2132 | 203/1 |
+| M8 | `src/substrate/process.mjs`: every unreadable identity counts as gone | 1 | SR:642 | 170/1 |
+| M9 | `src/execution/groups.mjs`: a failed write sign says `unread` in place of the error's message | 1 | SR:772 | 170/1 |
 | M10 | `src/scheduling/loop.mjs`: a refused `sign.stopped` no longer names why | 1 | `appendFileSync` | 166/5 |
 | M11 | `src/scheduling/loop.mjs`: `sign.stopped` records no signs | 1 | `appendFileSync`, row `S2` | 139/32 |
 | R1 | `test/suite-reaper`: the reaper rethrows `ENOENT` from its trace `lstatSync` | 1 | RD:110 to RD:163 | 46/2 |
@@ -502,3 +503,23 @@ At `05935b49`, whose `test/` tree (`8e200866`) is the head's, exit 0:
 
 Before any edit, at `d54621fc`, one `npm test` run exited 1 and the next exited 0. The failing
 test's name was lost to truncated output, so no flake is filed for it.
+
+A second `npm test` run, at `e56678c6` (`test/` tree `8e200866`) with only this entry edited, also
+exited 0:
+
+```
+ℹ tests 8255
+ℹ suites 0
+ℹ pass 8253
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 2
+ℹ duration_ms 309400.341125
+```
+
+The judges' own full runs at `e56678c6` each exited 1, on tests in `test/verbs-provision.test.mjs`
+where the process-table read timed out after 5000 ms, and that file passed alone for both (their
+comments on #2034). This card changes neither that file nor code it runs. No card is filed here:
+this session could not search the open cards for one covering it, and #1514, which an earlier
+journal entry names for this timeout, is closed.
