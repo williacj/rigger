@@ -4,7 +4,7 @@ ABOUTME: Card #2003's journal: a test file started without the suite's wrapper c
 
 - Branch: `rigger-2003`.
 - Route, from `rigger.config.mjs` and the card's one label `type:change`: maker `engineer` on `claude`; judges `reviewer` and `architect`, both on `codex`.
-- Merge base: `4753f868473f568097577933a8c7ac74e1d27c00`. Code head for every measurement below, unless it says otherwise: `46c8aa09a353c80a655a92c7e4a9e53031683b4e`. Later commits change this journal only, so their `src/` and `test/` trees equal that head's.
+- Merge base: `4753f868473f568097577933a8c7ac74e1d27c00`. Code head for every measurement below, unless it says otherwise: `46c8aa09a353c80a655a92c7e4a9e53031683b4e`. The branch merged `main` after these runs. `2026-12-25-0920-2003-main-merged-and-the-proof-harness-failure.md` holds the bare runs and host runs of the merged code.
 
 ## What was built
 
