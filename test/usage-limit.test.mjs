@@ -227,6 +227,20 @@ test('the status issue a usage limit opens names the card, the provider and the 
   });
 });
 
+// The break: a notice made at a later trigger, with L2's answer gone, no longer says what closed admission.
+// proves R-FAIL-9
+test('where the status issue could not be opened at the usage limit, the next invocation opens one naming the card, the provider and the reset time', SETTLES_WITHIN, async () => {
+  const refuse = { openIssue: 'the forge refuses openIssue' };
+  const world = limitWorld({ refuse });
+  world.agent.plan(7, 'reviewer', { print: REFUSED, exit: 1 });
+  assert.equal((await world.pull()).status, 'rejected');
+  delete refuse.openIssue;
+  assert.equal((await world.pull()).status, 'fulfilled');
+  const opened = world.issues.issues.find(({ title }) => title === 'Rigger closed admission');
+  for (const text of ['#7', '`claude`', RESETS]) assert.ok(opened.body.includes(text), `the issue names ${text}: ${opened.body}`);
+  assert.equal(world.dispatched('reviewer').length, 1);
+});
+
 // The break: a second limit is lost while admission is closed, or opens a second status issue.
 // proves R-FAIL-9
 test('a usage limit met while admission is closed keeps it closed, and the open status issue is told of each card', SETTLES_WITHIN, async () => {
