@@ -263,7 +263,8 @@ test('E11: a pull whose board read began before the run set the card aside does 
     await t.test(answered ? 'the label removed before that read ends' : 'the label left on', async (t) => {
       const [first, inWork, read, later] = [gate(t), gate(t), gate(t), gate(t)];
       let reads = 0;
-      const world = skipWorld(t, { items: ready(L, N, K), concurrency: 2, answer: async (args, forge) => {
+      // S's line of work and older answer give L2 an action for S in Coding, which a skip ended too early would show.
+      const world = skipWorld(t, { items: ready(L, N), concurrency: 2, line: true, issues: [issueWith(ANSWERED)], answer: async (args, forge) => {
         const held = await forge();
         // The run's second read of the board, which M's end begins, is answered only once the test lets it be.
         if (readsBoard(args) && (reads += 1) === 2) { read.reached = true; await read.opened; }
@@ -276,16 +277,17 @@ test('E11: a pull whose board read began before the run set the card aside does 
       await optionalUntil(() => first.reached && inWork.reached);
       inWork.open();
       await optionalUntil(() => read.reached);
+      // Off Ready for the pull S's freed slot fires, N leaves that pull only L, and so the held one a free slot.
+      await world.move(N, 'Backlog');
       first.open();
       await optionalUntil(() => world.pulled().includes(L));
       if (answered) await world.unlabel(S);
       read.open();
-      await optionalUntil(() => world.pulled().includes(N));
-      assert.deepEqual(world.pulled(), [S, M, L, N], 'the pull whose read S\'s setting aside overlapped claims N, and not S');
+      await optionalUntil(() => world.pulled().length > 3);
+      assert.deepEqual(world.pulled(), [S, M, L, N], 'the pull whose read S\'s setting aside overlapped has a slot free, and claims N in it, not S');
       later.open();
       await running;
-      assert.deepEqual(world.pulled().slice(4, 5), answered ? [S] : [K]);
-      assert.equal(world.pulled().includes(S, 1), answered);
+      assert.deepEqual(world.pulled().slice(4, 5), answered ? [S] : []);
     });
   }
 });
