@@ -556,10 +556,10 @@ const HEADS = { judged: 'a'.repeat(40), pushed: 'b'.repeat(40) };
  * carrying a needs-revision marker at that head, so L2 answers it a continuing attempt: the
  * reviewer's, or where `owner`, the owner's beside the reviewer's sound one.
  */
-async function judgedPull(here, column, owner = false) {
+async function judgedPull(here, column, owner = false, mergeable = 'mergeable') {
   const [card] = await here.fake.operations.readItems();
   await here.move(12, column);
-  here.repository.open({ number: 77, head: 'rigger-12', sha: HEADS.judged, mergeBase: 'c'.repeat(40), diff: 'diff --git a/help b/help\n', mergeable: 'mergeable',
+  here.repository.open({ number: 77, head: 'rigger-12', sha: HEADS.judged, mergeBase: 'c'.repeat(40), diff: 'diff --git a/help b/help\n', mergeable,
     comments: owner
       ? [markerComment({ card: 12, pull: 77, head: HEADS.judged, body: card.body }), markerComment({ card: 12, pull: 77, head: HEADS.judged, body: card.body, role: 'owner', verdict: 'needs revision', items: ['unmet'], toSound: 'Fix help.' })]
       : [markerComment({ card: 12, pull: 77, head: HEADS.judged, body: card.body, verdict: 'needs revision', items: ['unmet'], toSound: 'Fix help.' })] });
@@ -754,8 +754,9 @@ const LINE_CLAIMS = {
   'a fresh claim from Ready': { setup: async () => {}, judges: KINDS.change.judges, cause: 'claimed', restart: COLUMNS.ready },
   'a fresh claim done again from Review': { setup: (here) => here.move(12, COLUMNS.review), judges: KINDS.change.judges, cause: 'redone', restart: COLUMNS.review },
   'a continuing claim from Review': { setup: (here) => judgedPull(here, COLUMNS.review), judges: ['reviewer'], cause: 'continued', restart: COLUMNS.review },
-  // Left in Coding by its first stop, its owner's marker unread there, L2 answers it no claim.
-  'a continuing claim from Owner': { setup: (here) => judgedPull(here, COLUMNS.owner, true), judges: ['reviewer', 'owner'], cause: 'continuedFromOwner', restart: COLUMNS.owner, reclaimed: false },
+  // Left in Coding by its first stop, its owner's marker unread there and its mergeability unknown,
+  // L2 answers it no claim.
+  'a continuing claim from Owner': { setup: (here) => judgedPull(here, COLUMNS.owner, true, 'unknown'), judges: ['reviewer', 'owner'], cause: 'continuedFromOwner', restart: COLUMNS.owner, reclaimed: false },
   'a continuing claim from Coding': { setup: (here) => judgedPull(here, COLUMNS.coding), judges: ['reviewer'], cause: undefined, restart: COLUMNS.review },
 };
 
@@ -1651,4 +1652,35 @@ test('S1 with a change in flight: a read begun before the setting aside keeps th
       assert.equal(here.offered(), offered, `${end}: nor do later reads finding Ready`);
     });
   }
+});
+
+// Row S1 with a skip another pull ended: a read begun before the setting aside does not claim
+// the card, though a pull whose read began after it found the card in Ready, ended the skip and had no
+// slot left for it.
+// proves R-SCHED-63
+test('S1 with the skip ended by another pull: a read begun before the setting aside does not claim the card', async (t) => {
+  const work = Object.fromEntries([10, 11, 12, 13].map((number) => [number, gate()]));
+  const here = world(t, { cards: [10, 11, 12, 13], concurrency: 2, script: async (number, claim) => (claim === 1 ? work[number].promise : 'refused') });
+  // Cards 10 and 11 rank above card 12, and wait outside Ready until its skip is to end.
+  for (const number of [10, 11]) await here.move(number, COLUMNS.done);
+  here.start();
+  await positive(() => here.pulls(12) === 1 && here.pulls(13) === 1);
+  const [older, newer, last] = [gate(), gate(), gate()];
+  for (const { promise } of [older, newer, last]) here.holdNextRead(promise);
+  work[13].open('refused');
+  await positive(() => here.reads().begun === 2);
+  work[12].open('refused');
+  await positive(() => here.reads().begun === 3);
+  for (const number of [10, 11, 12]) await here.move(number, COLUMNS.ready);
+  newer.open();
+  await positive(() => here.pulls(10) === 1 && here.pulls(11) === 1);
+  assert.equal(here.pulls(12), 1, 'the pull that ended the skip had no slot for card 12');
+  work[10].open('refused');
+  await positive(() => here.reads().begun === 4);
+  older.open();
+  await positive(() => here.reads().ended >= 3);
+  for (let each = 0; each < 40; each += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(here.pulls(12), 1, 'the read begun before card 12 was set aside must not claim it in the free slot');
+  last.open();
+  await positive(() => here.pulls(12) === 2);
 });

@@ -654,7 +654,7 @@ the dispatch, the marker's instruction and the gate all take their provider from
 
 ### The starters `init` writes
 
-A starter is a set of templates `init` forks, with the starter config it writes (`R-INIT-22`). The
+A starter is a set of templates `init` forks, with the starter config it writes (`R-INIT-26`). The
 core is the set `init` forks where it is given no starter, and a consumer cannot name it as one.
 `engineering` is the one starter `init` offers. The templates are L4's, shipped under `templates/`;
 which of them each set holds is the CLI's.
@@ -675,7 +675,7 @@ Forge adapter row states. No entry names the launchd template or the systemd uni
 **Where each starter config is held.** The core's starter config, which `init` writes with no
 starter named, is `templates/core.config.mjs`. The `engineering` starter's is
 `templates/rigger.config.mjs`. In a repository holding no `rigger.config.mjs`, `init` writes the one
-its entry names under that name (`R-INIT-22`, `R-INIT-24`).
+its entry names under that name (`R-INIT-26`, `R-INIT-24`).
 
 **Who reads `--starter`.** The CLI reads it, which is none of the eight layers: `init`, in
 `src/cli/init.mjs`, is the entry point boundary rule 4 names for its arguments. `init` checks the
@@ -1518,9 +1518,10 @@ answered once it ends. The verb prints it and picks the exit status. While a clo
 
 **Cards this run set aside.** A card L3 excludes outright under "Failure model"'s direct set-aside
 table is **set aside**. No-clock action memory excludes an identity, not its card. With no clock
-trigger declared, a set-aside card stays skipped for the run's life, which ends at the drain. While a clock trigger keeps `run` up, a set-aside card stays skipped until a
-read begun after the run set it aside finds it outside its compared columns (M7-U4 Q20 (c) on
-#1009). That holds whatever set the card aside.
+trigger declared, a set-aside card stays skipped until the owner answers its escalation, as "An
+answer ends a skip" below says, or the run ends at the drain. While a clock trigger keeps `run` up,
+a set-aside card stays skipped until a read begun after the run set it aside finds it outside its
+compared columns (M7-U4 Q20 (c) on #1009). Each holds whatever set the card aside.
 
 A card's **compared columns** are the columns Rigger can have last known it in (M7-U27 on #1009). At
 the claim, they are the column the pull that claimed it read, and the target of each change this run
@@ -1557,26 +1558,56 @@ seen. A skip that ends removes the card from the memory, and a later setting asi
 entry afresh. A new `run`, as after launchd's relaunch or the systemd unit's restart, starts with
 no card set aside.
 
+**An answer ends a skip.** This binds a run with no clock trigger declared (`R-SCHED-65`). L2 hands
+L3 the ordinal of the latest answer to a card, as "An answered escalation" names it, and 0 where the
+card has none. L3 compares ordinals and reads nothing else of the answer. At a claim, the run takes
+the ordinal L2 read at that pull as the one it knows. At each pull whose read of the board began
+after the run set a card aside, L2 reads the skipped card's latest answer. An ordinal above the
+known one ends the skip, before the pull offers L2 its cards, and becomes the known one. The pull
+then answers the card as any card in its column. Where the pull claims nothing, or has no slot for
+the card, the skip has still ended.
+
+Each answer therefore ends at most one skip, and nothing else ends one, so a run never loops on an
+escalated card. Where the ordinal L2 read at the claim missed an older answer, a later read that
+shows it ends the skip once, and the run can claim the card once more with no new answer. What would
+reverse that: the event record showing such a claim. A read of the board that does not show the
+label yet ends nothing, because only the label's removal raises the ordinal. An answer given before
+any pull has read the board still ends the skip.
+
+When an answer ends a skip, L3 also forgets each action it remembers having begun for that card, and
+its count of line-of-work stops. Deferred identities and the maker bar stay ("Failure model").
+
+Where the run knows no ordinal for a card, because the read at its claim failed, L2 reads the card's
+latest answer at the next such pull even while the card shows the escalation label. The first
+ordinal L2 reads becomes the known one and ends nothing. An answer given before that read waits for
+the next invocation. What would reverse it: the event record showing such waits.
+
 `loop.mjs`'s `run` keeps the memory, in place of its set of excluded card numbers. For each card it
 keeps the card's number, its compared columns, and how many reads of the board had begun when it set
-the card aside. For each read in flight, it keeps the targets of this run's changes to the card that
-the board accepted meanwhile. Each of L2's column changes hands L3, once the board accepted it, the
-column it left the card in, and `run` takes that as the change's target. `take`'s `available` is the
-step that compares. For a read begun after the setting aside, it compares the item's `column`, which
+the card aside. It also keeps the ordinal of the latest answer it knows for each card it claimed.
+For each read in flight, it keeps the targets of this run's changes to the card that the board
+accepted meanwhile. Each of L2's column changes hands L3, once the board accepted it, the column it
+left the card in, and `run` takes that as the change's target. `take`'s `available` is the step that
+compares. For a read begun after the setting aside, it compares the item's `column`, which
 `readPriority` already answers, with the card's compared columns for that read. No other module
 holds the memory. What would reverse it: a second reader of the memory, such as `plan` or `doctor`
 showing which cards are skipped.
 
 **What a poll costs.** One idle poll is one `take`. With admission open, it makes about 3 + *a* +
-6*r* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of those, *r*
-counts the ones in Coding, Review or Owner holding exactly one open pull request. This figure is a judgment,
+6*r* + *o* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of those, *r*
+counts the ones in Coding, Review or Owner holding exactly one open pull request. Of those, *o*
+counts the ones in Owner that show no escalation label. This figure is a judgment,
 not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 
 - `readColumns` and `readPriority`, once each, with one more page of `readPriority` per 100 items;
 - `readBranches`, once, where any card is in one of those four columns;
 - one read of each such card's pull requests;
 - for each card *r* counts, `readMergeBase`, `readDiff`, `readComments`, `readMergeable` and
-  `readEffectiveRules`, then `readCheckStates`.
+  `readEffectiveRules`, then `readCheckStates`;
+- for each card *o* counts, `readIssueTimeline` ("An escalation whose label never landed").
+
+Apart from those pages of `readPriority`, the figure counts each read as one call, however many
+requests it sends. A further page, and the read of a comment author's permission, are such requests.
 
 The figure leaves out admission's reads, which read the state directory and not the forge. It also
 leaves out the read of a card's body-edit history, which L2 makes at a column change, and which
@@ -2794,10 +2825,34 @@ would otherwise be one of these:
 - a loop-raised escalation for a verdict that the work has a fault that must not merge;
 - a dispatch of the card's judges.
 
-L2 makes it for no other action, so a card's moves and its merge cost no read. Where the read
-before a dispatch of the judges fails, L2 dispatches them anyway. Their rulings come before any
-answer no `escalation.answers` yet records. An answer already recorded keeps its place, so a judge
-started after it rules after it.
+But for the Owner card below, L2 makes it for no other action, so a card's moves and its merge cost
+no read. In a run with no clock trigger, L2's facts call also makes the read for each card the run
+skips that is in Ready, Coding, Review or Owner and shows no escalation label, whatever its next
+action. It makes the read for a skipped card that shows the label only where the run knows no
+ordinal for that card. Where that read fails, the card stays skipped, and the pull refuses it,
+naming the card and the read (`R-ESCALATE-33`). Where the read before a dispatch of the judges
+fails, L2 dispatches them anyway. Their rulings come before any answer no `escalation.answers` yet
+records. An answer already recorded keeps its place, so a judge started after it rules after it.
+
+**An escalation whose label never landed.** An Owner card that shows no escalation label and has one
+open pull request can go to a merge, a maker or Review. The board does not show whether an
+escalation of it still waits for the owner. So at every pull that offers L2 such a card, L2 first
+reads its issue's timeline, before any answer that merges, moves, returns or works the card. An
+escalation's comment always comes before its move, so a card that an escalation moved to Owner has
+that comment.
+
+| What the timeline shows | L2's answer |
+|---|---|
+| the escalation label on the issue | no action, because the board does not show the label yet (`R-ESCALATE-10`) |
+| no change of the label after Rigger's newest escalation comment | the escalation again, with that comment's category, reason and acceptance item (`R-ESCALATE-9`) |
+| the label off the issue, and a change of it after that comment | the ordinary answer, because the owner has answered (`R-ESCALATE-11`) |
+| no escalation comment of Rigger's | the ordinary answer, because Rigger never escalated the card |
+| nothing, because the read failed | a refusal naming the card and the read, with no merge, move or dispatch, and another read at a later pull |
+
+That refusal has no fallback to the label's changes, because they show no comment. A person who
+deletes or edits Rigger's comment can hide an escalation whose label never landed. What would reverse
+this: these reads costing the host its rate limit, which would move the label's history into the read
+of the board.
 
 L2 names each answer by its ordinal among the removals of the escalation label from the issue, in
 the order the timeline read answers them. That order is the forge's, and no time sets it, so two
@@ -3174,7 +3229,7 @@ hands L2 the first attempt's failure unread, as it hands the attempt number, so 
 memory and is never persisted. For a judge's dispatch that never started for a host cause, the
 second attempt is that judge's next dispatch, as set out below.
 
-L3 keeps direct set-aside card memory for one invocation. The existing table gives its cases, and no others. A card set aside under that table is excluded before any no-clock action identity is considered. In particular, a merge remains set aside whatever it answered, as do the table's stopped cards and failed writes. A new action identity does not clear a direct set-aside. The next invocation starts without either kind of memory.
+L3 keeps direct set-aside card memory for one invocation. The existing table gives its cases, and no others. A card set aside under that table is excluded before any no-clock action identity is considered. In particular, a merge remains set aside whatever it answered, as do the table's stopped cards and failed writes. A new action identity does not clear a direct set-aside. In a no-clock run, the owner's answer to the card's escalation does ("Cards this run set aside"). The next invocation starts without either kind of memory.
 
 | Case | Why |
 |---|---|
@@ -3182,6 +3237,7 @@ L3 keeps direct set-aside card memory for one invocation. The existing table giv
 | stopped at one attempt for a derived branch name git refuses, or for a worktree root that is not an absolute path | no hold fires, and without the memory the next pull attempts the card again at once, which `R-FAIL-8` rules out |
 | stopped after a judge's two dispatches that never started for different host causes | no hold fires, and without the memory the next pull dispatches that judge again at once, where `R-FAIL-8`'s table has the card stop |
 | judges L2 withheld for an environment failure, among them a judge whose scratch directory was not made | the memory is how L3 meets the rows of `R-FAIL-8`'s table for a judge's directory not made and a judge's scratch directory not made |
+| an escalation | a read of the board may not show the label yet, so without the memory the next pull could escalate or dispatch the card again |
 | a move, return or escalation whose write the forge refused | it bounds retries of a refused write, since a released claim fires the next trigger (C22) |
 | a merge, whatever it answered | a merge the lane refused, because the head moved, checks were pending or mergeability was unknown, would be pulled again at once and poll the forge. The lane has already waited for a gate that was behind (`R-SCHED-171`), so one still refusing needs a person or a later invocation |
 | a continuing attempt that did not settle | L2 moved nothing, so the next pull would read the same head and markers, answer `continue` again, and dispatch the maker again at once |
@@ -3223,14 +3279,12 @@ claims it already holds finish. The command exits non-zero, naming the failure. 
 a file-system error leaves a hold unsaved.
 
 A card stopped after two attempts that failed the same way needs no memory, because the hold closes
-admission. An escalated card needs none either, because L2 answers no action for a card carrying the
-escalation label. A card's first stop because its line of work moved or was deleted since L2 read
-it needs no memory either, because `R-FAIL-8` has the next pull read the forge again. The count
-starts with the invocation and again when the card's skip ends, and a second such stop is
-remembered, as the table above says. A card sent to
-a role needs no case of its own. Each outcome of the role's dispatch either escalates the card, or
-leaves it for the next pull to answer, and a refused routing comment is the case of a refused
-escalation write.
+admission. A card's first stop because its line of work moved or was deleted since L2 read it needs
+no memory either, because `R-FAIL-8` has the next pull read the forge again. The count starts with
+the invocation and again when the card's skip ends, and a second such stop is remembered, as the
+table above says. A card sent to a role needs no case of its own. Each outcome of the role's
+dispatch either escalates the card, or leaves it for the next pull to answer, and a refused routing
+comment is the case of a refused escalation write.
 
 An attempt at a card runs in this order, under the card's one claim and slot:
 
@@ -3405,7 +3459,10 @@ L2 decides whether the card is attempted again, and L3 attempts it under the sam
 L0's workspace adapter runs every git operation it makes on one repository one at a time. It
 retries, a bounded number of times, a fetch that another process's fetch beat to the
 remote-tracking ref, and records each retry. This is not L3's repo lane, which orders merges. An
-agent's own git commands in its workspace are outside the queue.
+agent's own git commands in its workspace are outside the queue. The adapter's git calls run no hook from
+the repository's hook directory, which is `core.hooksPath`, or `.git/hooks` where that is unset. Each
+worktree it makes keeps the repository's own hook settings, so a commit or a push made there runs
+its hooks.
 
 A process still in the command's group when the direct child exits is terminated by L0, and recorded
 by name and command line where a read before the kill found it; it never changes the exit code. For
@@ -4951,15 +5008,15 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 3,960 |
-| L1 | 1,620 |
-| L2 | 2,130 |
+| L0 | 4,130 |
+| L1 | 1,830 |
+| L2 | 2,230 |
 | The gate | 50 |
-| L3 | 2,480 |
+| L3 | 2,800 |
 | L5 | 550 |
-| L6 | 60 |
-| CLI and config | 3,130 |
-| **Package** | **13,980** |
+| L6 | 10 |
+| CLI and config | 3,140 |
+| **Package** | **14,740** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -4970,13 +5027,20 @@ row and L5's each give 50 they do not spend, and the package total rises by 730.
 judgments. Their premise is the estimate in card 1763's journal entry, beside the lines measured there.
 L0's and L3's rows keep what the re-platform moved to them, since its cards are still landing.
 
-The work in flight raises L1's row by 190, L2's by 330, L3's by 480 and the CLI and config row by 300.
+The work in flight on 2026-12-23 raises L1's row by 190, L2's by 330, L3's by 480 and the CLI and
+config row by 300.
 L6's row gives 50 it does not spend, and the package total rises by 1,250. The sizes are judgments.
 Their premise is the table in card 1921's journal entry: the lines measured on `main` and in the open
 pull requests, and an estimate for each other card it names, up to the card workflow (#1600). Work that
 table does not name is outside the premise.
 
-#1602 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
+The work in flight on 2026-12-25 raises L0's row by 170, L1's by 210, L2's by 100, L3's by 320 and the
+CLI and config row by 10. L6's row gives 50 it does not spend, and the package total rises by 760. The
+sizes are judgments. Their premise is the table in card 2072's journal entry: the lines measured on
+`main` and in the open pull requests, and an estimate for each other card it names. L3's row holds v0's
+path and the card workflow together until #2056. Work that table does not name is outside the premise.
+
+#2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
 adds there, as `npm run budget:package` counts them.
 

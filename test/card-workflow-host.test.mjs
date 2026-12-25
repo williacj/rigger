@@ -1,8 +1,9 @@
 // ABOUTME: Proves L3's card workflow on a real Temporal dev server, with the fake forge and agent
 // doubles L1 dispatches as real processes: a card carried from Ready to merged, a maker redone once
 // after its worker is killed, each ending during a run and each failure to the run's close, the
-// workflow's shape, a judge's prompt over its limit, `RiggerStep` before every activity, and every
-// history this file makes replayed against the bundle that made it.
+// workflow's shape, a judge's prompt over its limit, `RiggerStep` before every activity, what the
+// Service stores of a card's runs under `R-SAFE-12`, and every history this file makes replayed
+// against the bundle that made it.
 
 // The test of rows E3 and E4 declares no `// proves`: card #1600's "Tests with no requirement to
 // claim" names it, on the terms card #1747 gave for no write after the run closes.
@@ -20,7 +21,9 @@ import { ApplicationFailure } from '@temporalio/common';
 
 import rigger from '../rigger.config.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
-import { configNames, DISPATCH_LIMITS, LIMITS } from '../src/scheduling/activities.mjs';
+import { ACTIONS, configNames, DISPATCH_LIMITS, LIMITS } from '../src/scheduling/activities.mjs';
+import { CATEGORIES } from '../src/config/validate.mjs';
+import { CODES } from '../src/workflow/next-action.mjs';
 import { riggerStep, STEPS } from '../src/scheduling/workflows.mjs';
 import { clientConnection, temporalClient, temporalWorker, workerConnection, workflowBundle } from '../src/substrate/temporal.mjs';
 import { CARD } from './activities-world.mjs';
@@ -44,6 +47,9 @@ const CONVERTER = fileURLToPath(new URL('../src/scheduling/failures.mjs', import
 
 /** The test-only workflow that throws through the card workflow's catch-all. */
 const THROWING = fileURLToPath(new URL('./card-throwing-workflow.mjs', import.meta.url));
+
+/** The test-only workflow named `card` whose first command differs from the card workflow's. */
+const DIVERGING = fileURLToPath(new URL('./card-diverging-workflow.mjs', import.meta.url));
 
 /** The worker process, and the agent doubles' script. */
 const WORKER = fileURLToPath(new URL('./card-worker.mjs', import.meta.url));
@@ -86,6 +92,12 @@ const BUILT_IN_QUERIES = Object.freeze(['__stack_trace', '__enhanced_stack_trace
 const GATE_FAILING = Object.freeze({ status: '405', message: 'Repository rule violations found\n\nRequired status check "rigger/gate" is failing.' });
 const CONFLICT = Object.freeze({ status: '405', message: 'Pull Request has merge conflicts' });
 
+/** The text the data-rule tests plant in the forge's text, its error text and the agent doubles' output, which nothing the Service stores may hold. */
+const MARKER = 'rigger-planted-marker-q7xv';
+
+/** What an agent double that says `MARKER` runs first. */
+const SAYS = `echo "${MARKER}"\necho "${MARKER}" >&2`;
+
 /** The role and step names `RiggerStep` may hold, as `decide` checks its own against them. */
 const NAMES = configNames(rigger);
 
@@ -124,7 +136,9 @@ after(async () => {
  * The agent doubles, by what each does when dispatched: `push` opens the card's pull request,
  * `mark` posts its role's sound marker at `TIP`, `hang` runs until killed, recording its pid, `once` hangs
  * the first time and pushes the next, `ran` records that it ran and exits 0, and `held` records its
- * pid, then pushes once a line reaches the pipe `<role>.go` the test made.
+ * pid, then pushes once a line reaches the pipe `<role>.go` the test made. `saysOnce` and
+ * `saysMark` are `once` and `mark`, first writing `MARKER` to their output and error streams, as an
+ * agent's transcript would hold the card's text.
  */
 const DOUBLE = {
   push: ({ board }) => `exec "${process.execPath}" "${DOUBLES}" "${board}" push`,
@@ -136,6 +150,8 @@ const DOUBLE = {
   once: (where) => `if [ -e "${where.root}/${where.role}.once" ]; then ${DOUBLE.push(where)}; fi\n: > "${where.root}/${where.role}.once"\n${DOUBLE.hang(where)}`,
   ran: ({ root, role }) => `: > "${root}/${role}.ran"`,
   held: (where) => `echo $$ > "${where.root}/${where.role}.pid"\nread line < "${where.root}/${where.role}.go"\n${DOUBLE.push(where)}`,
+  saysOnce: (where) => `${SAYS}\n${DOUBLE.once(where)}`,
+  saysMark: (where) => `${SAYS}\n${DOUBLE.mark(where)}`,
 };
 
 /**
@@ -144,7 +160,7 @@ const DOUBLE = {
  * process the scene leaves, the workers and the doubles included, is killed at the test's end by
  * the pid it recorded. `restart()` starts another worker over the same directories and forge.
  */
-async function scene(t, name, { world, doubles, relay: relayed = false, hold, heartbeat = HEARTBEAT, config, slowKill, refuses, unwaited, afterMerge }) {
+async function scene(t, name, { world, doubles, relay: relayed = false, hold, fail, activitiesOnly, heartbeat = HEARTBEAT, config, slowKill, refuses, unwaited, afterMerge }) {
   const root = realpathSync.native(temporaryDirectory(`rigger-card-${name}-`));
   const at = join(root, 'world');
   const paths = { state: join(root, 'state'), workspace: join(root, 'workspace'), judges: join(root, 'judges'), doubles: join(root, 'doubles') };
@@ -158,7 +174,7 @@ async function scene(t, name, { world, doubles, relay: relayed = false, hold, he
   });
   const relay = relayed ? await temporalRelay(server.address) : undefined;
   if (relay) t.after(() => relay.close());
-  const options = { address: relay?.address ?? server.address, namespace, taskQueue: name, bundle: bundleFile, converter: CONVERTER, at, world, refuses, ...paths, heartbeat, config, slowKill, hold, unwaited, afterMerge };
+  const options = { address: relay?.address ?? server.address, namespace, taskQueue: name, bundle: bundleFile, converter: CONVERTER, at, world, refuses, ...paths, heartbeat, config, slowKill, hold, fail, activitiesOnly, unwaited, afterMerge };
   writeFileSync(join(root, 'options.json'), JSON.stringify(options));
   const worker = await startWorker(t, join(root, 'options.json'));
   return {
@@ -567,6 +583,353 @@ test('J1 and J2: a judge whose prompt exceeds its provider\'s limit is escalated
       assert.ok(settleOf(events, architect).id < escalate.id, 'J2: written after the other judge\'s dispatch settled');
     }
     stepsUpserted(events, row);
+  }
+});
+
+/** The task queue the planted card's claims run on. */
+const PLANTED = 'planted';
+
+/**
+ * Carries card `CARD` to merged with `MARKER` planted in its title, its body, a comment on its
+ * issue, the error text of the first forge write and the agent doubles' output: a first claim that
+ * fails at that write, a dispatching claim whose maker is redone after its worker is killed and
+ * whose one judge rules sound, the claim answering the merge, and the merge claim. Answers what the
+ * Service stores of each run: its history, its description, and the task queues' pollers.
+ */
+async function plant(t) {
+  const here = await scene(t, PLANTED, {
+    world: { kinds: kinded(['reviewer']), title: `Add a verb ${MARKER}`, body: `${MARKER} in the card's body.\n\n${PASSING}`, issueComments: [{ body: `${MARKER} in a comment`, createdAt: '2026-12-15T09:00:00Z' }] },
+    doubles: { engineer: 'saysOnce', reviewer: 'saysMark' },
+    fail: { on: 'write', message: `the forge refused the write: ${MARKER}` },
+  });
+  const handles = [];
+  const failed = await claimed(PLANTED);
+  handles.push(failed);
+  await failed.result().then(() => assert.fail('the first claim returned'), () => {});
+  // The worker started again after the kill fails no forge call.
+  writeFileSync(join(here.root, 'options.json'), JSON.stringify({ ...here.options, fail: undefined }));
+  const dispatching = await claimed(PLANTED);
+  handles.push(dispatching);
+  await here.pid('engineer');
+  here.child.kill('SIGKILL');
+  await here.restart();
+  await dispatching.result();
+  const answering = await claimed(PLANTED);
+  handles.push(answering);
+  assert.equal((await answering.result()).action, 'merge', 'the third claim answers the merge');
+  const merge = await claimed(PLANTED, { pull: PULL, head: TIP });
+  handles.push(merge);
+  assert.equal((await merge.result()).outcome, 'merged', 'the merge claim merged');
+  const runs = [];
+  for (const handle of handles) {
+    const events = await closed(handle);
+    const { history } = histories.at(-1);
+    const { raw } = await client.workflow.getHandle(handle.workflowId, handle.firstExecutionRunId).describe();
+    runs.push({ workflowId: handle.workflowId, runId: handle.firstExecutionRunId, events, history, described: raw });
+  }
+  const pollers = [];
+  for (const name of [PLANTED, 'rigger-merge']) {
+    for (const taskQueueType of [1, 2]) pollers.push(...(await connection.workflowService.describeTaskQueue({ namespace, taskQueue: { name, kind: 1 }, taskQueueType })).pollers);
+  }
+  return { runs, pollers };
+}
+
+/** The Service's closed set of causes of a workflow task failure, and the one for non-determinism. */
+const TASK_FAILED = proto.temporal.api.enums.v1.WorkflowTaskFailedCause;
+const NON_DETERMINISTIC = TASK_FAILED.WORKFLOW_TASK_FAILED_CAUSE_NON_DETERMINISTIC_ERROR;
+
+// Host reason: wiring; a failure the activity wrapper makes, and one the Temporal SDK's core composes for non-determinism, reach the Service's history through the worker and the failure converter.
+// Ordinary decision counterpart: test/failures.test.mjs :: each failure the failure converter emits holds no stack trace and no cause, whatever the error it is handed carried
+// proves R-SAFE-12
+test('one card run\'s history holds a failure from Rigger\'s code and a non-determinism failure the SDK\'s core composes, each holding only what its row of the data rule admits, the second keeping the Service\'s non-determinism cause', SETTLES_WITHIN, async (t) => {
+  const divergingBundle = await workflowBundle(DIVERGING, CONVERTER);
+  // The card's activities in a worker process polling for activities alone: `decide` holds at its
+  // first board read, then fails as the event record refuses its answer.
+  const here = await scene(t, 'diverging', { world: { kinds: kinded(['reviewer']) }, doubles: {}, hold: 'board read', refuses: 'decide.answered', activitiesOnly: true });
+  const worked = await workerConnection({ address: server.address, tls: false }, {});
+  t.after(() => worked.close());
+  /** Runs a workflow worker over `code` on the queue until `done` answers. */
+  const workflowsOf = async (code, done) => (await temporalWorker(worked, { namespace, taskQueue: 'diverging', bundle: code, activities: {}, failureConverterPath: CONVERTER })).runUntil(done);
+  const handle = await workflowsOf(bundle, async () => {
+    const claim = await claimed('diverging');
+    await here.says('holding');
+    return claim;
+  });
+  const run = client.workflow.getHandle(handle.workflowId, handle.firstExecutionRunId);
+  const taskFailed = async () => (await run.fetchHistory()).events.some((each) => each.workflowTaskFailedEventAttributes);
+  // A worker loading another workflow as `card` takes the task the activity's failure schedules, and fails it.
+  await workflowsOf(divergingBundle, async () => {
+    here.release();
+    while (!(await taskFailed()));
+  });
+  // The card workflow's own bundle takes the task again, and the run ends with the activity's failure.
+  await workflowsOf(bundle, () => run.result().then(() => assert.fail('the run returned'), () => {}));
+  const events = await closed(handle);
+  const failures = [
+    ['the activity\'s failure', first(events, 'activityTaskFailedEventAttributes')?.failure],
+    ['the run\'s failure', first(events, 'workflowExecutionFailedEventAttributes')?.failure],
+  ];
+  for (const [what, failure] of failures) {
+    assert.ok(failure, `${what} is in the history:\n${trace(events)}`);
+    assert.equal(failure.applicationFailureInfo?.type, 'event-refused', `${what}: a type from the closed set`);
+    // Fixed wording with the activity's type and a log id: once those are taken out, words alone are left.
+    assert.match(failure.message.replace(/\blog-[0-9a-f-]{36}\b/, ' ').replace(/\bdecide\b/, ' '), /^[A-Za-z ;:,.']+$/, `${what}: fixed wording with a log id: ${failure.message}`);
+    assert.equal(failure.stackTrace ?? '', '', `${what}: no stack trace`);
+    assert.equal(failure.cause ?? null, null, `${what}: no cause`);
+    assert.equal(failure.applicationFailureInfo.details ?? null, null, `${what}: no details`);
+  }
+  const nondeterminism = first(events, 'workflowTaskFailedEventAttributes');
+  assert.ok(Object.values(TASK_FAILED).includes(nondeterminism?.cause), 'the task failure\'s cause is from the Service\'s closed set');
+  assert.equal(nondeterminism.cause, NON_DETERMINISTIC, `the task failure keeps the Service's non-determinism cause, whatever its wording: ${nondeterminism.failure?.message}`);
+  const composed = nondeterminism.failure;
+  assert.equal(composed.stackTrace ?? '', '', 'the non-determinism failure: no stack trace');
+  assert.equal(composed.cause ?? null, null, 'the non-determinism failure: no cause');
+  assert.equal(composed.applicationFailureInfo?.details ?? null, null, 'the non-determinism failure: no details');
+  // The core's wording over history event ids and event types, activity types and ids: what is left
+  // once those are taken out is the core's error code and fixed words alone.
+  const eventTypes = Object.keys(proto.temporal.api.enums.v1.EventType).map((name) => name.replace(/^EVENT_TYPE_/, '').toLowerCase().replace(/(^|_)([a-z])/g, (_, __, letter) => letter.toUpperCase()));
+  const named = [...eventTypes, ...STEPS, ...scheduledIn(events).map(({ activityId }) => activityId), handle.workflowId, handle.firstExecutionRunId].sort((a, b) => b.length - a.length);
+  const left = named.reduce((text, name) => text.split(name).join(' '), composed.message).replace(/\d+/g, ' ');
+  assert.match(left, /^\[TMPRL\s+\] [A-Za-z ():,]+$/, `the non-determinism failure holds the core's wording over ids and types alone: ${composed.message}`);
+});
+
+/** Whether `bytes`, a protobuf encoding or a string, holds `MARKER`. */
+const marked = (bytes) => Buffer.from(bytes).includes(MARKER);
+
+/** Every value at a key named `key` anywhere in `value`, a decoded protobuf message. */
+function everyAt(value, key, found = []) {
+  if (value === null || typeof value !== 'object' || value instanceof Uint8Array) return found;
+  for (const [name, each] of Object.entries(value)) {
+    if (name === key && each !== null && each !== undefined) found.push(each);
+    everyAt(each, key, found);
+  }
+  return found;
+}
+
+/** Each place the planted-marker test reads, by name, with what the Service stores there for the planted card's runs, each a protobuf encoding or a string. */
+function placesOf({ runs, pollers }) {
+  const { History } = proto.temporal.api.history.v1;
+  const { Failure } = proto.temporal.api.failure.v1;
+  const { SearchAttributes, Memo } = proto.temporal.api.common.v1;
+  const events = runs.flatMap(({ history }) => history.events);
+  return {
+    histories: runs.map(({ history }) => History.encode(history).finish()),
+    failures: everyAt(runs.map(({ history }) => history), 'failure').map((failure) => Failure.encode(failure).finish()),
+    'workflow ids': runs.flatMap(({ workflowId, runId, described }) => [workflowId, runId, described.workflowExecutionInfo.execution.workflowId, described.workflowExecutionInfo.execution.runId]),
+    'activity ids': events.filter((each) => each.activityTaskScheduledEventAttributes).map((each) => each.activityTaskScheduledEventAttributes.activityId),
+    'search attributes': [
+      ...runs.map(({ described }) => SearchAttributes.encode(described.workflowExecutionInfo.searchAttributes ?? {}).finish()),
+      ...everyAt(runs.map(({ history }) => history), 'searchAttributes').map((each) => SearchAttributes.encode(each).finish()),
+    ],
+    memos: [
+      ...runs.map(({ described }) => Memo.encode(described.workflowExecutionInfo.memo ?? {}).finish()),
+      ...everyAt(runs.map(({ history }) => history), 'memo').map((each) => Memo.encode(each).finish()),
+    ],
+    'worker identities': [...everyAt(events, 'identity'), ...pollers.map(({ identity }) => identity)],
+  };
+}
+
+// Host reason: wiring; the forge's text, its error text and the agent doubles' output meet the card workflow, its activities and the Service's own stores through real dispatches.
+// Ordinary decision counterpart: test/activities.test.mjs :: whatever an activity throws leaves as a failure of a closed type Temporal does not retry, holding nothing of it, and the worker's log holds what it says, in full, under the failure's log id
+// proves R-SAFE-12
+test('a card carried to merged with a marker planted in the forge\'s text, its error text and the agent doubles\' output leaves no marker in the histories, failures, workflow and activity ids, search attributes, memos or worker identities the Service stores', SETTLES_WITHIN, async (t) => {
+  const exported = await plant(t);
+  const places = placesOf(exported);
+  for (const [place, held] of Object.entries(places)) assert.ok(held.length > 0, `the Service stores something at ${place} for the planted card`);
+  assert.deepEqual(Object.entries(places).filter(([, held]) => held.some(marked)).map(([place]) => place), [], 'no place the Service stores holds the marker');
+});
+
+/**
+ * The kinds of value `R-SAFE-12`'s table admits in a payload, as the payload schema below uses them:
+ * card, pull request and issue numbers, SHAs, enums, counts and durations, each a check of a value.
+ * An enum is one of a closed set the schema names; a flag is an enum of its own.
+ */
+const VALUES = {
+  number: (value) => Number.isSafeInteger(value) && value > 0,
+  sha: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
+  count: (value) => Number.isSafeInteger(value) && value >= 0,
+  duration: (value) => Number.isSafeInteger(value) && value >= 0,
+  enum: (set) => (value) => set.includes(value),
+};
+
+/** What a write's or a dispatch's result says came of it: the closed set the activities answer. */
+const OUTCOMES = Object.freeze(['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left', 'merged', 'already merged', 'refused', 'not merged', 'made', 'removed', 'ran', 'ended']);
+
+/** A check of an object holding only `fields`, each a check by name, those `optional` names may be absent. */
+const shape = (fields, optional = []) => (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+  && Object.keys(value).every((key) => Object.hasOwn(fields, key) && fields[key](value[key]))
+  && Object.keys(fields).every((key) => optional.includes(key) || Object.hasOwn(value, key));
+
+/** A check of a list whose every entry `each` admits. */
+const listOf = (each) => (value) => Array.isArray(value) && value.every(each);
+
+/** A check of an object whose every key `key` admits and every value `each` does. */
+const mapOf = (key, each) => (value) => value !== null && typeof value === 'object' && Object.entries(value).every(([name, held]) => key(name) && each(held));
+
+const ROLE = VALUES.enum(NAMES.roles);
+const STEP_NAME = VALUES.enum(NAMES.steps);
+
+/**
+ * The payload schema: each kind a payload of a card run's history may decode to, by name, as a check
+ * of its decoded value. Each field holds only a kind of value `VALUES` names.
+ *
+ * - `claim`: the card workflow's input, its card, each activity's limits by name, and a merge claim's target.
+ * - `answer`: what the card workflow or an activity answers, as `decide`'s result, a write's or a dispatch's.
+ * - `activity input`: what the card workflow hands an activity.
+ * - `RiggerStep`: the search attribute's value, an activity's name, and for a dispatch its role and round.
+ * - `heartbeat details`: a dispatch's heartbeat, exactly its role and its round.
+ */
+const PAYLOAD_KINDS = {
+  claim: shape({
+    card: VALUES.number,
+    limits: mapOf(VALUES.enum(STEPS), shape({ cancellationType: VALUES.enum(['WAIT_CANCELLATION_COMPLETED']), retry: shape({ maximumAttempts: VALUES.count }), startToCloseTimeout: VALUES.duration, heartbeatTimeout: VALUES.duration }, ['heartbeatTimeout'])),
+    pull: VALUES.number,
+    head: VALUES.sha,
+  }, ['pull', 'head']),
+  answer: shape({
+    action: VALUES.enum(ACTIONS), following: VALUES.enum(ACTIONS), code: VALUES.enum(CODES), to: VALUES.enum(Object.keys(rigger.board.columns)), category: VALUES.enum(CATEGORIES),
+    outcome: VALUES.enum(OUTCOMES), pull: VALUES.number, issue: VALUES.number, head: VALUES.sha, unknown: VALUES.enum([true]), gateBehind: VALUES.enum([true]), prepare: VALUES.enum([true]),
+    heartbeatTimeout: VALUES.duration, heartbeatInterval: VALUES.duration, timeout: VALUES.duration, role: ROLE, step: STEP_NAME, round: VALUES.number,
+    judges: listOf(shape({ role: ROLE, steps: listOf(STEP_NAME) })),
+  }, ['action', 'following', 'code', 'to', 'category', 'outcome', 'pull', 'issue', 'head', 'unknown', 'gateBehind', 'prepare', 'heartbeatTimeout', 'heartbeatInterval', 'timeout', 'role', 'step', 'round', 'judges']),
+  'activity input': shape({
+    card: VALUES.number, judge: ROLE, step: STEP_NAME, interval: VALUES.duration, pull: VALUES.number, head: VALUES.sha, outcome: VALUES.enum(OUTCOMES), unknown: VALUES.enum([true]), gateBehind: VALUES.enum([true]),
+  }, ['judge', 'step', 'interval', 'pull', 'head', 'outcome', 'unknown', 'gateBehind']),
+  RiggerStep: (value) => STEPS.includes(value) || (/^(dispatchStep|dispatchRole):([^:]+):(\d+)$/.exec(value) ?? []).slice(2).every((part, at) => (at === 0 ? ROLE(part) : VALUES.number(Number(part)))) && /:/.test(value),
+  'heartbeat details': shape({ role: ROLE, round: VALUES.number }),
+};
+
+/** The kind a payload at each place of a history must decode to, by the path to it from its event's attributes, with the payload's index taken out. */
+const PAYLOAD_SITES = {
+  'workflowExecutionStartedEventAttributes.input.payloads': 'claim',
+  'workflowExecutionCompletedEventAttributes.result.payloads': 'answer',
+  'activityTaskScheduledEventAttributes.input.payloads': 'activity input',
+  'activityTaskCompletedEventAttributes.result.payloads': 'answer',
+  'upsertWorkflowSearchAttributesEventAttributes.searchAttributes.indexedFields.RiggerStep': 'RiggerStep',
+  'activityTaskTimedOutEventAttributes.failure.timeoutFailureInfo.lastHeartbeatDetails.payloads': 'heartbeat details',
+};
+
+/** A payload's value, as the SDK's default converter writes JSON or null, or undefined for any other encoding. */
+function payloadValue(payload) {
+  const encoding = Buffer.from(payload.metadata?.encoding ?? []).toString('utf8');
+  if (encoding === 'binary/null') return null;
+  if (encoding === 'json/plain') return JSON.parse(Buffer.from(payload.data ?? []).toString('utf8'));
+  return undefined;
+}
+
+/** Each payload in `events`, with the path to it from its event and its event's id. */
+function payloadsIn(events) {
+  const found = [];
+  const walk = (value, path, event) => {
+    if (value === null || typeof value !== 'object' || value instanceof Uint8Array) return;
+    if (value.data instanceof Uint8Array && value.metadata !== undefined) {
+      found.push({ path: path.join('.'), event, payload: value });
+      return;
+    }
+    for (const [key, each] of Object.entries(value)) walk(each, Array.isArray(value) ? path : [...path, key], event);
+  };
+  for (const event of events) walk(event, [], event.eventId);
+  return found;
+}
+
+/** The problems of `payload`, found at `path` from its event: an empty list where it decodes to the kind its place takes. */
+function payloadProblems(path, payload) {
+  const kind = PAYLOAD_SITES[path];
+  if (kind === undefined) return [`a payload at ${path}, a place the schema names no kind for`];
+  const value = payloadValue(payload);
+  return PAYLOAD_KINDS[kind](value) ? [] : [`${JSON.stringify(value)} at ${path}, which is no ${kind}`];
+}
+
+// Host reason: wiring; the payloads the Service stores are what the card workflow, its activities and the SDK's data converter write through a real card run.
+// Ordinary decision counterpart: test/activities.test.mjs :: an activity fails where its result carries no code, no reason, or a value the Service may not store, one of another type that reads as an admitted one among them
+// proves R-SAFE-12
+test('each payload in a card run\'s history decodes to a kind the payload schema declares, each holding only what the data rule admits, and a heartbeat detail holding a field beside its role and round is no kind of it', SETTLES_WITHIN, async (t) => {
+  const { runs } = await plant(t);
+  const payloads = runs.flatMap(({ events }) => payloadsIn(events));
+  for (const kind of Object.keys(PAYLOAD_KINDS)) assert.ok(payloads.some(({ path }) => PAYLOAD_SITES[path] === kind), `the planted card's runs hold a payload of kind ${kind}`);
+  assert.deepEqual(payloads.flatMap(({ path, event, payload }) => payloadProblems(path, payload).map((problem) => `event ${event}: ${problem}`)), [], 'every payload is of a kind the schema declares');
+  // The heartbeat kind is exactly its role and its round.
+  const heartbeat = 'activityTaskTimedOutEventAttributes.failure.timeoutFailureInfo.lastHeartbeatDetails.payloads';
+  const encoded = (value) => ({ metadata: { encoding: Buffer.from('json/plain') }, data: Buffer.from(JSON.stringify(value)) });
+  assert.deepEqual(payloadProblems(heartbeat, encoded({ role: 'engineer', round: 1 })), [], 'a heartbeat of a role and a round is of the heartbeat kind');
+  for (const extra of [{ pgid: 4242 }, { group: 4242 }, { sent: 1_797_328_800_000 }]) {
+    assert.equal(payloadProblems(heartbeat, encoded({ role: 'engineer', round: 1, ...extra })).length, 1, `a heartbeat holding ${Object.keys(extra)} beside its role and round fails the schema`);
+  }
+});
+
+// Host reason: wiring; a dispatch's heartbeat details reach the Service's history through the worker when the Service ends the dispatch by its heartbeat timeout.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a dispatch heartbeats `role` and `round` alone: the role it runs, or the role a step prepares for, and the round `decide` answered for it
+// proves R-SAFE-12
+test('each dispatch\'s heartbeat details in a card run\'s history hold exactly its role and its round, and no process-group id', SETTLES_WITHIN, async (t) => {
+  const { runs } = await plant(t);
+  const details = runs.flatMap(({ events }) => {
+    const scheduled = new Map(scheduledIn(events).map((each) => [each.id, each]));
+    return events.filter((each) => each.activityTaskTimedOutEventAttributes)
+      .map((each) => ({ activity: scheduled.get(Number(each.activityTaskTimedOutEventAttributes.scheduledEventId)), beats: each.activityTaskTimedOutEventAttributes.failure?.timeoutFailureInfo?.lastHeartbeatDetails?.payloads ?? [] }))
+      .filter(({ activity }) => ['dispatchStep', 'dispatchRole'].includes(activity.name));
+  });
+  assert.ok(details.some(({ beats }) => beats.length > 0), 'the history holds a dispatch\'s heartbeat details: the maker the Service ended by its heartbeat timeout');
+  for (const { activity, beats } of details) {
+    for (const beat of beats) {
+      const value = payloadValue(beat);
+      assert.deepEqual(Object.keys(value).sort(), ['role', 'round'], `${activity.name} at event ${activity.id}: its heartbeat holds exactly its role and round: ${JSON.stringify(value)}`);
+      assert.deepEqual(value, { role: activity.input.judge ?? 'engineer', round: 1 }, `${activity.name} at event ${activity.id}: the role it ran and its round`);
+    }
+  }
+});
+
+/** Whether a field of a decoded message holds anything: a repeated field the Service stores empty holds nothing. */
+const held = (value) => !(value === undefined || value === null || (Array.isArray(value) && value.length === 0));
+
+/** Whether `value` is a duration as the Service stores one: seconds and nanoseconds, and nothing else. */
+const isDuration = (value) => value !== null && typeof value === 'object' && Object.keys(value).every((key) => ['seconds', 'nanos'].includes(key)) && Number(value.seconds ?? 0) >= 0 && Number(value.nanos ?? 0) >= 0;
+
+/**
+ * What `R-SAFE-12`'s scheduling-fields row admits in each field of a stored activity's retry policy:
+ * its count of attempts, its initial and maximum intervals, as durations, and its backoff
+ * coefficient. No other retry field holds anything.
+ */
+const RETRY_FIELDS = Object.freeze({
+  maximumAttempts: (value) => Number.isSafeInteger(Number(value)) && Number(value) >= 0,
+  initialInterval: isDuration,
+  maximumInterval: isDuration,
+  backoffCoefficient: (value) => typeof value === 'number' && Number.isFinite(value),
+});
+
+// Host reason: wiring; the Service stores an activity's scheduling fields as Rigger's limits and the Temporal SDK's defaults reach it through a real card run.
+// Ordinary decision counterpart: test/activities.test.mjs :: each activity but the merge is scheduled under its class's limits: one attempt, no heartbeat timeout, and a cancellation that waits for it to end
+// proves R-SAFE-12
+test('each activity a card run schedules with one attempt is stored with its id, type name, timeouts and retry policy within the data rule\'s scheduling-fields row, and every other field it is sent with within another of its rows', SETTLES_WITHIN, async (t) => {
+  const { runs } = await plant(t);
+  const scheduled = runs.flatMap(({ events }) => events.filter((each) => each.activityTaskScheduledEventAttributes));
+  assert.ok(scheduled.length > 0, 'the planted card\'s runs scheduled activities');
+  for (const event of scheduled) {
+    const fields = event.activityTaskScheduledEventAttributes;
+    const what = `event ${event.eventId}, ${fields.activityType?.name}`;
+    // The event's own fields but its attributes are the Service's: its id, time, type and task id. Any other holds nothing, as metadata or links Rigger could send would.
+    assert.deepEqual(Object.keys(event).filter((key) => !['eventId', 'eventTime', 'eventType', 'taskId', 'version', 'activityTaskScheduledEventAttributes'].includes(key) && held(event[key])), [], `${what}: no field of the event beside the Service's own holds anything, such as metadata`);
+    const checks = {
+      activityId: (value) => /^\d+$/.test(value),
+      activityType: (value) => Object.keys(value).join() === 'name' && STEPS.includes(value.name),
+      scheduleToCloseTimeout: isDuration,
+      scheduleToStartTimeout: isDuration,
+      startToCloseTimeout: isDuration,
+      heartbeatTimeout: isDuration,
+      retryPolicy: (value) => Object.keys(value).filter((key) => held(value[key])).every((key) => RETRY_FIELDS[key]?.(value[key])) && Number(value.maximumAttempts) === 1,
+      // A task queue's name is a fixed literal; its kind is the Service's.
+      taskQueue: (value) => [PLANTED, 'rigger-merge'].includes(value.name) && Object.keys(value).every((key) => ['name', 'kind', 'normalName'].includes(key)),
+      // The activity's input is checked against the payload schema; its header carries nothing.
+      input: (value) => value.payloads.length === 1 && payloadProblems('activityTaskScheduledEventAttributes.input.payloads', value.payloads[0]).length === 0,
+      header: (value) => Object.keys(value.fields ?? {}).length === 0,
+      // The event id of the task that scheduled it is the Service's.
+      workflowTaskCompletedEventId: () => true,
+      // The SDK's own flag for the Service's routing by build id: its protocol metadata, which the data rule's row for the connection names.
+      useWorkflowBuildId: (value) => typeof value === 'boolean',
+    };
+    for (const [key, value] of Object.entries(fields)) {
+      assert.ok(Object.hasOwn(checks, key), `${what}: ${key} is a field the check reads`);
+      assert.ok(checks[key](value), `${what}: ${key} holds ${JSON.stringify(value)}, which no row of the data rule admits there`);
+    }
   }
 });
 
