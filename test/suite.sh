@@ -23,6 +23,7 @@ host_tests='
 test/activities-host.test.mjs
 test/build-test-matrix-host.test.mjs
 test/call-events.test.mjs
+test/card-workflow-host.test.mjs
 test/check-host-declarations-host.test.mjs
 test/claude-folder-live.test.mjs
 test/codex-judge-shell.test.mjs
