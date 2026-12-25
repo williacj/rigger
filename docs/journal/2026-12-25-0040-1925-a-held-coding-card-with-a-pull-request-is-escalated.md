@@ -229,3 +229,71 @@ At head `6e538cdb`, base `5a47eb63`:
   `network-boundary` for the missing entry. With the entry added, `network-boundary` and
   `coding-line-held` pass, 79 tests.
 - Host: the same thirteen files, 232 pass, 0 fail. The whole host tier stays unproved here.
+
+## An escalation whose label never landed (round four's ruling, rows P1 to P10)
+
+Both judges found that C3 could merge after the forge refused the escalation label, since nothing
+on the board then says the owner is still to answer. The card's acceptance was revised for it.
+`main` at `6aec84cd` was merged first, as `661e72ca`.
+
+- `src/workflow/facts.mjs` reads the issue's timeline once for an Owner card with one open pull
+  request and no escalation label, and hands the same outcome to the read of the owner's answer.
+- `src/workflow/escalation.mjs`: `standingEscalation` says what that timeline shows.
+- `src/workflow/judges.mjs`: `standingAnswer` comes before every other answer for such a card.
+- `ARCHITECTURE.md`: the card's three edits, applied as the card gives them.
+
+The retry records no `class`. The comment does not hold the class of the escalation it repeats, and
+naming one would be a guess for a critical ruling or a maker's own escalation.
+
+Fault class: an answer for an unlabelled Owner card with one open pull request that is given before
+the timeline is asked. Search: `grep -n "reviewAnswer(" src/workflow/*.mjs`. Its one caller for a
+card's forge facts is `answerFor`, and `standingAnswer` comes first there for such a card.
+
+Existing tests changed (`D33` rule 3.3), each on the card's list:
+
+| Test or helper | Change |
+|---|---|
+| `facts-pull`, the Owner digest test's helper | its fake forge gains the issue |
+| `merge-decided`, the owner-admitted merge's world | its fake forge gains the issue |
+| `loop`, L16 | its fake forge gains the issues; the count is 19, one timeline read for each Owner card; the judged figure gains *o* |
+| `network-boundary` | one entry added, for the retry's source line |
+
+Tests added to `test/coding-line-held.test.mjs`, each through `once`, and the defect each catches:
+
+| Test | Defect |
+|---|---|
+| rows P1 to P6 | an escalation the forge took in part is merged, moved or dropped, or repeated after its label landed |
+| the label refused twice | the retry happens once only |
+| row P7 | a maker's escalation is lost, or repeated without its acceptance item |
+| the label removed after a retry | the retry never ends |
+| row P8 | a failed timeline read is taken as no escalation |
+| row P9 | a label the board does not show yet is ignored |
+| row P10 | a label added before the comment is not taken as answered by its removal |
+
+Before the change, 29 of the file's 118 tests failed: P4 and P5 for C1 to C3, the second refusal, P7,
+the removal, P8 but for D2, and P9.
+
+`mutation:receipt` over that file at `8256c294`, base `6aec84cd`, `--count 1`:
+
+| Replacement | Result |
+|---|---|
+| `standingEscalation`: a change of the label no longer clears the comment | `killed`: D1 answered, D2, the removal, P8's answered cells, P10 |
+| `standingEscalation`: `return unfinished;` alone | `killed`: P9 |
+| `standingEscalation`: the item left out | `killed`: P7's five cells |
+| `standingAnswer`: a failed read answered as nothing | `killed`: P8 but for D2 |
+| `reviewAnswer`: `standingAnswer` never asked | `killed`: P4 and P5 for C1 to C3, the second refusal, P7, the removal, P8 but for D2, P9 |
+| `standingAnswer`: "is not merged, moved or worked until" by "waits until", which the card does not fix | `survived` over the P tests, the two beside them and D7 |
+
+D2 in P8 is refused without this change too, because its maker's dispatch already waited for the
+read. C4 in P4 and P5 is escalated afresh without it, from the ruling that still stands.
+
+`proof:diff` at the same head and base, with `--timeout 300` because the file outlasts the default 60
+seconds: 76 `proves`, 9 parents `no verdict at the base`, and 33 passing at the base, among them P9
+and P5 for an answered C4, where the base escalates or does nothing.
+
+Suites:
+
+- The commit hook at `ece92052`, over the files the change touches: 6,431 pass, 0 fail, 2 todo.
+  `loop` was rerun after the last edit to it and passes.
+- Host: the thirteen files above and the three for activities and the card workflow, 268 pass, 0
+  fail. The whole host tier stays unproved here.
