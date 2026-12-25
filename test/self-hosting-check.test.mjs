@@ -590,15 +590,17 @@ test('a pull request from a fork, or whose head repository was deleted, fails, n
   }
 });
 
-test('the check rules on no pull request that is closed, merged or into another base than the default branch: it names the condition that fails, prints no head and reads no marker', () => {
+test('the check rules on no pull request that is closed, merged or into another base than the default branch, whether or not its diff can be read: it names the condition that fails, prints no head and reads no marker', () => {
   for (const [facts, condition] of [
     [{ closed: true }, /^pull request #12 is closed, not open$/m],
     [{ merged: true }, /^pull request #12 is merged, not open$/m],
     [{ base: 'release' }, /^pull request #12's base is release, not the default branch, main$/m],
   ]) {
-    const where = forge({ pullRequests: [pullFrom({ ...facts, comments: [ownerMarker()] })] });
-    assertNotCovered(checked(where), condition);
-    assert.equal(readMarkers(where), false, 'a marker was read');
+    for (const diff of [{}, { declined: 'Sorry, the diff exceeded the maximum number of lines (20000)' }]) {
+      const where = forge({ pullRequests: [pullFrom({ ...facts, ...diff, comments: [ownerMarker()] })] });
+      assertNotCovered(checked(where), condition);
+      assert.equal(readMarkers(where), false, 'a marker was read');
+    }
   }
 });
 
