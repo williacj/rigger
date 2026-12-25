@@ -8,9 +8,10 @@ hold, waits for the installation, and writes the ruleset last. Where it sees no 
 ruleset, and says how to finish. Every other run still sends the ruleset at once, and gives the same
 instruction where GitHub answers 422.
 
-Built against acceptance digest `c3d7c1b8ab0521bded2c199322aa0f149a316e56ea509fce1e86f56c8326ca60`, 18
+Built against acceptance digest `39bd0607d078b54e32ee8bdbd63d259ad92dab2f3e2a9eebd516182be0204a9f`, 18
 items, by `acceptanceDigest` in `src/workflow/marker.mjs` on the live card's body. The merge base is
-`410989a1`. The code and its tests are at `383888ee`, `6ac16982` and `21412112`.
+`410989a1`. The code and its tests are at `383888ee`, `6ac16982`, `21412112` and
+`36c3eb2a`, the last after the judges' first round.
 
 ## Choices
 
@@ -21,9 +22,35 @@ items, by `acceptanceDigest` in `src/workflow/marker.mjs` on the live card's bod
 | The line on an older ruleset reads the pins the default branch's rules gave the run, not the ruleset's own detail | Only a rule that applies there blocks a merge. A ruleset that is not active, or requires the check from no App, gets no line, and a test holds each |
 | The verb drops the App's key as its wait ends, before it writes the ruleset | `ARCHITECTURE.md`, "Where each secret goes", says so, and the run now goes on after the wait |
 
-**No test observes the key being dropped.** Nothing the verb hands on or prints after the wait held the key
-before the change or holds it now, so there is nothing to read. Receipt K1 removes the line, and all 40
-tests and subtests it ran pass.
+## What the first round of judging found
+
+Both judges read `cf8fa2af`, and each found one fault.
+
+- **The key outlived the wait.** The verb cleared the key it used, but its list of requests still held GitHub's
+  whole creation answer, key and all, as it wrote the ruleset. The list now keeps that answer's outcome alone.
+  This entry had said that no test could observe the drop. One can: the test hands the verb the key as an
+  object it holds only weakly, and asks after a garbage collection whether anything still holds it. It found
+  the key held at each read, as it should be, and on `cf8fa2af` still held as the ruleset was sent. No other
+  place in the verb keeps the answer.
+- **Two cases lost their setup.** In "fourth table, the hour passing", two cases have the App installed while
+  every read answers 404. Those scripted answers replaced the read that had the simulated owner install it, so
+  it was installed nowhere. It is now installed as GitHub creates it, and the test asserts where it stands. No
+  other scripted read stands in for an installation its test needs.
+
+Each test failed first on `cf8fa2af`:
+
+```text
+a waiting run holds the App's key ..., "a creation", and its three other cases alike
+    [ 'the ruleset',
+    + true
+    - false
+fourth table, the hour passing ..., "on the configured repository alone"
+    the premise: where the App is installed, whatever the reads answered
+    + []
+    - [ 'acme/widgets' ]
+```
+
+The two tests of the harness itself no longer claim a requirement, as acceptance item 2 has it.
 
 ## The test helpers changed
 
@@ -114,8 +141,7 @@ message.
 | M6. The line on an older ruleset removed | 8 | a wait that ends with no installation seen, "the hour passing, an older ruleset requiring it from another App" |
 | M7. The page listing the owner's Apps removed | 21 | the same test, in its later run |
 | M8. "It saw the App installed" left out after a refused ruleset | 5 | a waiting run whose ruleset GitHub refuses with 422, "a creation" |
-| K1. The key not dropped as the wait ends | 0, survived | none: see "Choices" |
-| S1. The report's lines indented by one more space, which breaks nothing | 0, survived | none, over all eight new tests |
+| S1. The report's lines indented by one more space, which breaks nothing | 0, survived | none, over the eight new tests of that head |
 
 The assertions, quoted:
 
@@ -136,22 +162,44 @@ M4  The input was expected to not match the regular expression /can refuse this 
 
 M4's failing case refuses the ruleset's own write: every earlier setting reads "confirmed" in its output.
 
+These were taken at `36c3eb2a`, each running only the test it names. R1, R2, R3 and S2 change
+`src/cli/setup-gate.mjs`. D1 and D2 change `test/setup-gate.test.mjs`.
+
+| Change | Result | The test |
+|---|---|---|
+| R1. The key the wait used not cleared | all 4 cases fail | a waiting run holds the App's key |
+| R2. The whole creation answer kept in the list of requests | all 4 cases fail | the same |
+| R3. The ruleset written after the hour passes with no installation seen | all 4 cases fail | fourth table, the hour passing |
+| S2. The report's lines indented by one more space, which breaks nothing | all pass | both of those |
+| D1. `uninstalledPin` refuses nothing | both cases fail | the stand-in refuses with 422 |
+| D2. `saysNone` no longer rejects a claim that the App is not installed | fails | the check of what a wait saw |
+
+```text
+D1  a creation: Expected values to be strictly deep-equal:
+    +   outcome: 'confirmed',
+    -   outcome: 'refused',
+    -   reason: 'gh: Validation Failed (HTTP 422)',
+    -   status: 422
+D2  the App gate-app-1 is not installed there
+```
+
 ## What each new test catches
 
 | Test, by the start of its title | The defect it catches |
 |---|---|
 | a first run on a user's repository | The ruleset sent before the installation is seen (M1) |
-| the check of what a wait saw takes only the condition | An exception in `saysNone` wide enough to let a claim or a cause through. It reads only the helper, never `src/` |
-| the stand-in refuses with 422 | A stand-in that accepts a ruleset GitHub refuses, or takes naming the page for installing |
+| the check of what a wait saw takes only the condition | An exception in `saysNone` wide enough to let a claim or a cause through. It reads only the helper, never `src/` (D2) |
+| the stand-in refuses with 422 | A stand-in that accepts a ruleset GitHub refuses, or takes naming the page for installing (D1) |
 | a wait that ends with no installation seen | A ruleset sent with nothing seen, or an owner left without the way to finish (M2, M3, M6) |
 | a waiting run whose ruleset GitHub refuses with 422 | A second send, or a refusal that hides that the App was seen (M8) |
 | a waiting run whose ruleset write stays unconfirmed | A request sent after an unsure stop. M1 also fails it |
 | each run that does not wait | A run that waits or reads where it must not, or a refusal with no instruction (M6, M7) |
 | the ruleset's own write refused with 403 | The 422 instruction given for another refusal (M4) |
+| a waiting run holds the App's key while it waits | The key kept past the wait, by any reference the verb holds (R1, R2) |
 
-`npm run proof:diff` at `21412112` gives 525 tests and subtests: 128 prove, failing at the base and passing at
-the head, and 373 pass at both. The other 24 are parents, which it gives no verdict because only their
-subtests failed. Seven of the eight new tests are such parents. The eighth, the `saysNone` check, passes at
+`npm run proof:diff` at `36c3eb2a` gives 530 tests and subtests: 132 prove, failing at the base and passing at
+the head, and 373 pass at both. The other 25 are parents, which it gives no verdict because only their
+subtests failed. Eight of the nine new tests are such parents. The ninth, the `saysNone` check, passes at
 both, because it reads only the test file's own helper.
 
 ## Checks
@@ -159,15 +207,13 @@ both, because it reads only the test file's own helper.
 | Check | Result |
 |---|---|
 | `npm test` at the merge base `410989a1` | exit 0: 8,466 tests, 8,464 pass, 0 fail, 2 to-do |
-| `npm test` at `6ac16982` | exit 0: 8,507 tests, 8,505 pass, 0 fail, 2 to-do |
-| `npm run test:host` at `6ac16982`, on `config-pin-readers`, `package` and `build-test-matrix-host`, on macOS | exit 0: 65 tests, 65 pass |
+| `npm test` at `36c3eb2a` | exit 0: 8,512 tests, 8,510 pass, 0 fail, 2 to-do |
+| `npm run test:host` at `36c3eb2a`, on `config-pin-readers`, `package` and `build-test-matrix-host`, on macOS | exit 0: 65 tests, 65 pass |
 | `npm run budget:package` | 13,306 production lines of 13,980, up 10 from 13,296 |
-| `npm run preflight -- 1997` | `matrix`, `spec-style`, `paths`, `added-timer` and the retired ids pass. `lands-in` reports, as below |
+| `npm run preflight -- 1997` | `matrix`, `spec-style`, `paths`, `added-timer`, `lands-in` and the retired ids pass |
 
-The host files are the ones that run this verb, pack what ships, or build the matrix. The rest of the host
-tier is left to CI. `lands-in` names the documents, `src/cli/verbs.mjs` and the two test files, because the
-card's "Lands in" line names only `src/cli/setup-gate.mjs`. Acceptance items 1 to 5 require the documents,
-the help and `test/setup-gate.test.mjs`. `test/cli.test.mjs` pins the help's ending, so it moves with it.
+The host files are the ones that run this verb, pack what ships, or build the matrix. The rest of the host tier
+has not run on this change: CI skips its full host job on a pull request.
 
 ## Limits
 
@@ -194,7 +240,7 @@ Not brought in by it:
 | Item | Where it is met |
 |---|---|
 | 1. The requirement rows | `docs/spec/requirements/` and `docs/spec/requirements-retired.md` |
-| 2. A test claims each of `R-GATE-126` to `R-GATE-131` | The `// proves` lines, listed in `docs/derived/test-matrix.md` |
+| 2. A test claims each of `R-GATE-126` to `R-GATE-131`, and the two harness diagnostics claim none | The `// proves` lines, listed in `docs/derived/test-matrix.md` |
 | 3. `ARCHITECTURE.md` | Two paragraphs and the row under "What would reverse"; no citation of `R-GATE-119` |
 | 4. `README.md` and the help | The `setup-gate` line of each |
 | 5. The stand-in's 422 | "the stand-in refuses with 422" |
@@ -210,4 +256,4 @@ Not brought in by it:
 | 15. The 403 | "the ruleset's own write refused with 403" |
 | 16. What must not move, and each moved test | The two tables above |
 | 17. The first-run test failing at the base | "The failing test first" |
-| 18. The four mutations | M1 to M4 |
+| 18. The mutations | M1 to M4, and D1 and D2 for the two harness diagnostics |
