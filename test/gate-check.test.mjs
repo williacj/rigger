@@ -177,6 +177,30 @@ test('the run summary prints the owner\'s block with no provider, and each agent
   assert.ok(ran.lines.includes('role: owner'), ran.stdout);
 });
 
+// proves R-GATE-134
+test('owner stop, gate check: under a kind naming no owner, an owner\'s verdict against the work refuses the pull request, exits non-zero and prints no line `admitted`', () => {
+  const owner = (ruling, edited = {}) => ({ ...marker({ role: 'owner', provider: null, ...ruling }), ...edited });
+  const fault = { items: ['unmet'], toSound: 'Keep the user files.' };
+  // Rows S3, S4, S7 and S8 of card #2009's table.
+  const rows = [
+    ['S3', owner({ verdict: 'critical', ...fault }), [/critical/]],
+    ['S4', owner({ verdict: 'needs revision', ...fault }), [/needs.revision/]],
+    ['S7', owner({ coverage: 'insufficient', coverageReason: 'Two verbs.' }), [/coverage/, /Two verbs\./]],
+    ['S8 edited', owner({}, { lastEditedAt: '2026-10-12T11:00:00Z' }), [/edited/]],
+    ['S8 unreadable', owner({ coverage: 'insufficient' }), [/unreadable/, /coverageReason/]],
+    ['S8 provider', owner({ provider: 'claude' }), [/provider/, /claude/]],
+  ];
+  // Each refusal is the owner's and names the row's facts, in whatever words.
+  for (const [row, comment, facts] of rows) {
+    const ran = ruled(forge({ pullRequests: [pullFrom({ comments: [marker(), marker({ role: 'architect' }), comment] })] }));
+
+    assert.equal(ran.status, 1, `${row}: ${ran.stdout}${ran.stderr}`);
+    assert.ok(!ran.lines.includes('admitted'), `${row}: ${ran.stdout}`);
+    assert.equal(reasons(ran).length, 1, `${row}: ${ran.stdout}`);
+    for (const fact of [/^owner\b/, ...facts]) assert.match(reasons(ran)[0], fact, row);
+  }
+});
+
 test('on an issue event for a card with one open pull request, the mapping run prints it and exits 0', () => {
   const where = forge({ pullRequests: [pullFrom()] });
 
