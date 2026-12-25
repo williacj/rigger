@@ -336,6 +336,10 @@ and only an ambiguity a maker raises goes to a role. Scheduled work is declared 
 creates a card on your board, and that card goes through the loop like any other.
 [`ARCHITECTURE.md`](ARCHITECTURE.md) lists every extension point; there are no others.
 
+Rigger does not run the hooks in your repository's hook directory, `core.hooksPath` or `.git/hooks`,
+when it makes a worktree. A hook your Git configuration names as `hook.<name>` still runs. A project
+that prepares its checkouts in a `post-checkout` hook uses a provisioning step instead.
+
 The `temporal` key says which Temporal Service Rigger connects to, and how:
 
 - `address`, the Service's host and port. It is required.

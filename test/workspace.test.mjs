@@ -3463,3 +3463,114 @@ test('an escalation directory L1 may replace is made again, and removed with a m
     });
   }
 });
+
+/**
+ * `world` set up as `rigger init` leaves a repository: `core.hooksPath` is `.githooks`, and an
+ * executable hook for each of `hooks` is committed, on the main line and on `rigger-42`. Each hook
+ * appends its event to a file outside every worktree and exits `exit`; `ran` answers those events.
+ * `origin` holds a newer main line and a `rigger-42` the repository has not fetched, at `head`.
+ */
+function hookedWorld(t, { hooks = HOOK_EVENTS, exit = 0 } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  const record = join(here.directory, 'hooks-ran');
+  mkdirSync(join(here.source, '.githooks'));
+  for (const event of hooks) {
+    const file = join(here.source, '.githooks', event);
+    writeFileSync(file, `#!/bin/sh\necho ${event} >> '${record}'\nexit ${exit}\n`);
+    chmodSync(file, 0o755);
+  }
+  gitIn(here.source, 'add', '-A');
+  here.push('the hooks');
+  gitIn(here.repository, 'pull', '-q', '--ff-only', 'origin', 'main');
+  gitIn(here.source, 'switch', '-q', '-c', 'rigger-42');
+  gitIn(here.source, 'commit', '-q', '--allow-empty', '-m', 'the maker\'s work');
+  gitIn(here.source, 'push', '-q', here.origin, 'rigger-42');
+  const head = gitIn(here.source, 'rev-parse', 'HEAD').trim();
+  gitIn(here.source, 'switch', '-q', 'main');
+  const main = here.push('a newer main line');
+  gitIn(here.repository, 'config', 'core.hooksPath', '.githooks');
+  const ran = () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n') : []);
+  return { ...here, main, head, ran };
+}
+
+const HOOK_EVENTS = ['post-checkout', 'post-index-change', 'reference-transaction'];
+
+/** The options L1's makes of a directory for a role of card 42 share, over `hookedWorld`'s answer. */
+const roleOptions = (here, role) => ({ root: here.root, topic: 'rigger-{number}', card: 42, role, head: here.head, repository: here.repository, sink: here.sink, record: here.events });
+
+/** Each worktree-making make, answering the paths it made paired with the commit each must be at. */
+const HOOKED_MAKES = [
+  ['a maker\'s fresh workspace', async (here) => [[(await here.make(42)).path, here.main]]],
+  ['a maker\'s continuing workspace', async (here) => [[(await here.make(42, { head: here.head })).path, here.head]]],
+  ['a judge\'s directory with its main and head', async (here) => {
+    const made = await workspaceRemoval.makeJudgeDirectory(roleOptions(here, 'reviewer'));
+    return [[made.main, here.main], [made.head, here.head]];
+  }],
+  ['an escalation role\'s directory with its main and head', async (here) => {
+    const made = await workspaceRemoval.makeEscalationDirectory(roleOptions(here, 'architect'));
+    return [[made.main, here.main], [made.head, here.head]];
+  }],
+];
+
+test('an ordinary git fetch and an ordinary git worktree add of the card branch\'s commit run the post-checkout, post-index-change and reference-transaction hooks', (t) => {
+  const here = hookedWorld(t);
+  assert.deepEqual(here.ran(), []);
+  gitIn(here.repository, 'fetch', '-q', 'origin', 'rigger-42');
+  detachedWorktreeAt(here.repository, join(here.directory, 'ordinary'), here.head);
+  assert.deepEqual([...new Set(here.ran())].sort(), HOOK_EVENTS);
+});
+
+for (const [what, make] of HOOKED_MAKES) {
+  test(`making ${what} runs no hook from the repository's hook directory`, async (t) => {
+    const here = hookedWorld(t);
+    for (const [path, commit] of await make(here)) assert.equal(headOf(path), commit);
+    assert.deepEqual(here.ran(), []);
+  });
+
+  test(`${what} is made where every hook in the repository's hook directory exits 1`, async (t) => {
+    const here = hookedWorld(t, { exit: 1 });
+    for (const [path, commit] of await make(here)) {
+      assert.equal(headOf(path), commit);
+      assert.equal(readFileSync(join(path, 'README'), 'utf8'), 'one\n');
+    }
+  });
+}
+
+test('git config --show-scope --get-all core.hooksPath prints the same in a maker\'s workspace L1 made as in the repository before', async (t) => {
+  const here = hookedWorld(t);
+  const settings = (path) => gitIn(path, 'config', '--show-scope', '--get-all', 'core.hooksPath');
+  const before = settings(here.repository);
+  assert.match(before, /^local\t\.githooks$/m);
+  const made = await here.make(42);
+  assert.equal(settings(made.path), before);
+});
+
+test('in a maker\'s workspace L1 made, a commit runs the repository\'s pre-commit hook and a push runs its pre-push hook', async (t) => {
+  const here = hookedWorld(t, { hooks: ['pre-commit', 'pre-push'] });
+  const made = await here.make(42, { head: here.head });
+  assert.deepEqual(here.ran(), []);
+  gitIn(made.path, 'commit', '-q', '--allow-empty', '-m', 'more of the maker\'s work');
+  assert.deepEqual(here.ran(), ['pre-commit']);
+  gitIn(made.path, 'push', '-q', here.origin, 'rigger-42');
+  assert.deepEqual(here.ran(), ['pre-commit', 'pre-push']);
+  assert.equal(gitIn(here.origin, 'rev-parse', 'refs/heads/rigger-42').trim(), headOf(made.path));
+});
+
+test('a setting the caller\'s environment gives Git through GIT_CONFIG_COUNT still reaches the git calls that make a workspace', async (t) => {
+  const here = hookedWorld(t);
+  // Only the inherited setting says where this address leads, so the fetch fails without it.
+  gitIn(here.repository, 'remote', 'set-url', 'origin', 'inherited:origin');
+  const inherited = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${here.origin}.insteadOf`, GIT_CONFIG_VALUE_0: 'inherited:origin' };
+  const before = Object.keys(inherited).map((name) => [name, process.env[name]]);
+  t.after(() => {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  Object.assign(process.env, inherited);
+  const made = await here.make(42);
+  assert.equal(headOf(made.path), here.main);
+  assert.deepEqual(here.ran(), []);
+});
