@@ -1,5 +1,5 @@
 // ABOUTME: L0's Temporal adapter, the one module that reaches the Temporal Service: what the
-// `temporal` key's API key and TLS files hold at a start, the client's and the worker's connection,
+// `temporal` key's API key and TLS files hold at a start, the client's and the worker's connection, a client,
 // a worker with the identity it polls under and its heartbeat throttle, the one-slot `rigger-merge`
 // worker, whether the Service still awaits an activity and the last heartbeat of it it holds,
 // whether a worker's connection reaches the Service, and the Namespace's description and search
@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { rootCertificates } from 'node:tls';
 
-import { Connection } from '@temporalio/client';
+import { Client, Connection } from '@temporalio/client';
 import { NativeConnection } from '@temporalio/worker';
 import { bundleWorkflowCode, Runtime, Worker } from '@temporalio/worker';
 
@@ -123,20 +123,31 @@ export const statusOf = (failure) => STATUSES[failure?.code];
 /** Rigger's package version, as its manifest states it. */
 const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../package.json'), 'utf8'));
 
-/** The bundle of the workflow code at `workflowsPath`, an absolute path, as a worker loads it. */
-export const workflowBundle = (workflowsPath) => bundleWorkflowCode({ workflowsPath });
+/**
+ * The bundle of the workflow code at `workflowsPath`, an absolute path, as a worker loads it, with
+ * the failure converter at `failureConverterPath` where one is given. L3 hands its converter's path
+ * here, so L0 imports nothing of L3's (the architect's ruling M3 on #1600).
+ */
+export const workflowBundle = (workflowsPath, failureConverterPath) => bundleWorkflowCode({ workflowsPath, ...(failureConverterPath === undefined ? {} : { failureConverterPath }) });
+
+/** The data converter a worker or a client loads the failure converter at `failureConverterPath` through, or none where no path is given. */
+const converting = (failureConverterPath) => (failureConverterPath === undefined ? {} : { dataConverter: { failureConverterPath } });
+
+/** A client of `namespace` through `connection`, the client's, that loads the failure converter at `failureConverterPath` where one is given. */
+export const temporalClient = (connection, { namespace, failureConverterPath }) => new Client({ connection, namespace, ...converting(failureConverterPath) });
 
 /** The identity of a worker that loads `bundle`: `rigger-<version>-<code hash>`, the hash the bundle's own. */
 export const workerIdentity = (bundle) => `rigger-${version}-${createHash('sha256').update(bundle.code).digest('hex')}`;
 
 /**
  * A worker polling `taskQueue` in `namespace` through `connection`, the worker's, that runs the
- * workflows `bundle` holds and `activities`, under the bundle's identity. The SDK's heartbeat
+ * workflows `bundle` holds and `activities`, under the bundle's identity, loading the failure
+ * converter at `failureConverterPath` where one is given. The SDK's heartbeat
  * throttle, fixed at the worker's start, is the least interval the configuration admits, so it
  * never holds back a heartbeat a dispatch's own timer sends (`D40` rule 6).
  */
-export const temporalWorker = (connection, { namespace, taskQueue, bundle, activities }) => Worker.create({
-  connection, namespace, taskQueue, activities, workflowBundle: bundle, identity: workerIdentity(bundle),
+export const temporalWorker = (connection, { namespace, taskQueue, bundle, activities, failureConverterPath }) => Worker.create({
+  connection, namespace, taskQueue, activities, workflowBundle: bundle, identity: workerIdentity(bundle), ...converting(failureConverterPath),
   maxHeartbeatThrottleInterval: LEAST_HEARTBEAT_INTERVAL, defaultHeartbeatThrottleInterval: LEAST_HEARTBEAT_INTERVAL,
 });
 
@@ -149,8 +160,8 @@ export const temporalWorker = (connection, { namespace, taskQueue, bundle, activ
  * and its write is not cut short of its time (`guarded`). `create` stands in for the SDK's own where
  * a test hands one.
  */
-export const mergeWorker = (connection, { namespace, bundle, activities, create = (options) => Worker.create(options) }) => create({
-  connection, namespace, taskQueue: 'rigger-merge', activities, identity: workerIdentity(bundle), maxConcurrentActivityTaskExecutions: 1, maxHeartbeatThrottleInterval: 1_000,
+export const mergeWorker = (connection, { namespace, bundle, activities, failureConverterPath, create = (options) => Worker.create(options) }) => create({
+  connection, namespace, taskQueue: 'rigger-merge', activities, identity: workerIdentity(bundle), maxConcurrentActivityTaskExecutions: 1, maxHeartbeatThrottleInterval: 1_000, ...converting(failureConverterPath),
 });
 
 /** How long a read of an activity's standing waits for the Service, in milliseconds. A judgment: a reachable Service answers in far less. */

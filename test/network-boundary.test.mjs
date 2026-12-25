@@ -689,7 +689,7 @@ import { parseExpressionAt } from 'acorn';
 import { consumerConfig } from '../src/cli/doctor.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { TEMPORAL_SDK } from './layer-boundaries.mjs';
-import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY } from './layer-boundaries.mjs';
+import { TEMPORAL_ACTIVITIES, TEMPORAL_FAILURES, TEMPORAL_L3, TEMPORAL_WORKFLOW, UNREVIEWED_ACTIVITY } from './layer-boundaries.mjs';
 import { existsSync } from 'node:fs';
 import { dirname, relative, sep } from 'node:path';
 import { productionFiles } from '../scripts/package-budget.mjs';
@@ -2130,14 +2130,16 @@ const WHOLE_TEXT_PINS = [
 const { adapter: TEMPORAL_ADAPTER } = TEMPORAL_SDK;
 
 /** The Temporal SDK packages a module may name only as the adapter's reviewed imports name them. */
-const TEMPORAL_PACKAGES = new Set([...TEMPORAL_SDK.packages, TEMPORAL_ACTIVITIES.specifier]);
+const TEMPORAL_PACKAGES = new Set([...TEMPORAL_SDK.packages, ...TEMPORAL_L3.map(({ specifier }) => specifier)]);
 
 /** The adapter's reviewed import declarations, each admitted by its exact source line. */
 const TEMPORAL_IMPORTS = [
-  { file: TEMPORAL_ADAPTER, text: "import { Connection } from '@temporalio/client';", reason: 'The client connection to the configured Temporal Service.' },
+  { file: TEMPORAL_ADAPTER, text: "import { Client, Connection } from '@temporalio/client';", reason: 'The client connection to the configured Temporal Service, and the client over it.' },
   { file: TEMPORAL_ADAPTER, text: "import { NativeConnection } from '@temporalio/worker';", reason: 'The worker connection to the configured Temporal Service.' },
   { file: TEMPORAL_ADAPTER, text: "import { bundleWorkflowCode, Runtime, Worker } from '@temporalio/worker';", reason: 'The worker on that connection, the runtime both run under, and the bundle of workflow code it loads.' },
   { file: TEMPORAL_ACTIVITIES.file, text: TEMPORAL_ACTIVITIES.text, reason: 'What an activity reads of its own run and leaves it with; it reaches no Service.' },
+  { file: TEMPORAL_WORKFLOW.file, text: TEMPORAL_WORKFLOW.text, reason: 'What workflow code schedules and reads of its own run, inside the worker\'s sandbox; it reaches no Service.' },
+  { file: TEMPORAL_FAILURES.file, text: TEMPORAL_FAILURES.text, reason: 'The failure types and default converter the failure converter builds on; it reaches no Service.' },
 ];
 
 /**
@@ -2251,7 +2253,7 @@ test('the Temporal SDK\'s client and NativeConnection are refused in any product
     assert.deepEqual(report.map((line) => line.split(' ')[0]), [`${unreached}:1`], `${text} in a module no entry point reaches is refused, naming it: ${report.join('\n')}`);
   }
   for (const { file, text, reason } of TEMPORAL_IMPORTS) {
-    assert.ok(file === TEMPORAL_ADAPTER || (file === TEMPORAL_ACTIVITIES.file && text === TEMPORAL_ACTIVITIES.text), 'every reviewed Temporal import is the adapter\'s, but the activity boundary\'s of the activity package');
+    assert.ok(file === TEMPORAL_ADAPTER || TEMPORAL_L3.some((reviewed) => file === reviewed.file && text === reviewed.text), 'every reviewed Temporal import is the adapter\'s, but an L3 module\'s one reviewed import');
     assert.ok(reason.trim() && !reason.includes('\n'), `${text} has a one-line reason`);
   }
 });
