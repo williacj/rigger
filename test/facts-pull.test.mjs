@@ -513,6 +513,7 @@ test('run dispatches the owed reviewer on the pull fired by an Owner to Review m
   assert.equal(reads, 3);
 });
 
+// proves R-ESCALATE-12
 test('through L2\'s facts call, a Coding card\'s markers are read at the card\'s acceptance digest: needs revision at that digest continues, and at an older digest only it is escalated', async () => {
   const sha = pullFrom(62, 621).sha;
   const revising = reviewerMarker(62, 621, sha, { verdict: 'needs revision', toSound: 'Print the help on stderr.' });
