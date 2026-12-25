@@ -6,7 +6,7 @@ import { plan } from '../src/cli/init.mjs';
 
 /** Read the consumer's planned copy, refusing an absent or duplicate destination. */
 function forked(path) {
-  const files = plan({ repo: 'acme/widgets' }).filter((file) => file.path === `.claude/${path}`);
+  const files = plan({ starter: 'engineering', repo: 'acme/widgets' }).filter((file) => file.path === `.claude/${path}`);
   assert.equal(files.length, 1, `init must plan exactly one consumer copy of ${path}`);
   return files[0].content.replace(/\s+/g, ' ');
 }

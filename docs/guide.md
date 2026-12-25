@@ -65,10 +65,20 @@ gives only the steps, and what to check after each.
    installed lies outside that repository, and that your machine meets the
    [prerequisites](../README.md#prerequisites).
 2. **Run [`rigger init`](../README.md#install-and-usage)** in your repository, then edit the config.
-   Check that your repository holds the config and the role prompts and skills it names: Rigger
-   reads none of them from its own package at run time ([`R-SAFE-6`](spec/requirements/R-SAFE-6.md)). The
-   keys are in [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points), as the
-   reference's [config keys](reference.md#config-keys) says.
+   Plain `rigger init` writes the core: a config with one example kind of work, the agent files of
+   its maker and its judge, the agent settings, the hooks and the gate's workflow. It writes no
+   skill, and that kind of work provisions nothing.
+
+   `rigger init --starter engineering` writes the same settings, hooks and workflow. It adds the
+   engineering roles and skills, and its config declares those roles in place of the example. Every
+   kind of work in that config runs `npm ci` first, so take it where your repository holds a
+   `package-lock.json`, or edit those steps before the first card.
+
+   Check that your repository holds the config, each agent file it names and, with the engineering
+   starter, the skills: Rigger reads none of them from its own package at run time
+   ([`R-SAFE-6`](spec/requirements/R-SAFE-6.md)). The keys are in
+   [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points), as the reference's
+   [config keys](reference.md#config-keys) says.
 3. **Run [`rigger setup-board`](../README.md#install-and-usage).** Check that the board's columns
    carry the display names your config gives them, as the "Engine settings" row of
    [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) declares them, and
@@ -98,9 +108,13 @@ workflow must be there before the ruleset is added. A ruleset added first requir
 nothing posts, and so blocks the pull request that would add the workflow.
 
 1. **Bring what `rigger init` wrote to the default branch.** Commit every path it wrote: the config,
-   the role prompts, skills and settings, the hooks and the gate's workflow. Rigger makes each
+   the role prompts, any skills, the settings, the hooks and the gate's workflow. Rigger makes each
    workspace from the default branch, so a role whose agent file is not there is never started. The
    gate check reads the config from the default branch too.
+
+   The one `git add` below serves the core and the engineering starter alike. Keep the quotes around
+   `.claude/*.md`: git then matches it at every depth, so it takes the role prompts and, where you
+   have them, the skills.
 
    Add .rigger/ to `.gitignore` before that commit. It is Rigger's own record of its runs, which
    [`rigger setup-board`](../README.md#install-and-usage) has already begun, and it holds paths on
@@ -112,7 +126,7 @@ nothing posts, and so blocks the pull request that would add the workflow.
    ```sh
    git switch -c rigger-gate-workflow
    printf '\n.rigger/\n' >> .gitignore
-   git add .gitignore rigger.config.mjs .claude/agents .claude/hooks .claude/skills .claude/settings.json .codex/config.toml .githooks/pre-push .github/workflows/rigger-gate.yml
+   git add .gitignore rigger.config.mjs '.claude/*.md' .claude/hooks .claude/settings.json .codex/config.toml .githooks/pre-push .github/workflows/rigger-gate.yml
    git commit -m "Add the files rigger init wrote"
    git push -u origin rigger-gate-workflow
    gh pr create --repo <owner>/<repo> --base <default-branch> --head rigger-gate-workflow --title "Add the files rigger init wrote" --body "The config, role assets, hook and gate workflow rigger init wrote, with .rigger/ ignored."

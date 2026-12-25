@@ -120,7 +120,7 @@ test('rigger plan refuses a pin naming a commit absent from the checkout, though
 
 // D29 reason: wiring. Ordinary counterpart: init plans no config pin, whatever the values a run learns.
 // proves R-INIT-16
-test('rigger init, run as it runs at this head, with no starter argument, writes its one template into a repository holding no config and leaves no pin', () => {
+test('rigger init, run as it runs at this head, with no starter argument, writes the starter config of the core into a repository holding none and leaves no pin', () => {
   const dir = repositoryIn('rigger-pin-init-');
   gitIn(dir, 'remote', 'add', 'origin', 'https://github.com/acme/widgets.git');
   assert.equal(existsSync(join(dir, CONFIG)), false, 'the repository already holds a config');

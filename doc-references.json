@@ -19,6 +19,8 @@
     ".claude/skills/tdd/SKILL.md": "strict",
     "templates/claude/agents/architect.md": "strict",
     "templates/claude/agents/engineer.md": "strict",
+    "templates/claude/agents/judge.md": "strict",
+    "templates/claude/agents/maker.md": "strict",
     "templates/claude/agents/pm.md": "strict",
     "templates/claude/agents/reviewer.md": "strict",
     "templates/claude/agents/spike-engineer.md": "strict",

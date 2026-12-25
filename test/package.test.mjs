@@ -480,7 +480,7 @@ for (const [row, consumer, files] of [
 ]) {
   test(`${row}: in ${consumer}, every npm, npx or node command the installed init forks is defined there or sits in a passage conditioned on the repository defining it`, () => {
     const scratch = repositoryIn(`rigger-starter-commands-${row}-`, files);
-    const init = runInstalled(['init'], scratch);
+    const init = runInstalled(['init', '--starter', 'engineering'], scratch);
     assert.equal(init.status, 0, init.stderr);
 
     const commands = commandsIn(writtenBy(scratch, Object.keys(files).map((path) => join(scratch, path))));
