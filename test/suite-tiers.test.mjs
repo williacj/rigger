@@ -1047,18 +1047,27 @@ test('host runner reaps a process left behind by a test', (t) => {
 
 test('host runner runs two listed files with no overlap', (t) => {
   const directory = temporaryDirectory('rigger-host-serial-', { context: t });
-  const files = ['a', 'b'].map((name) => {
+  // A synchronous pipe can stall before Git finishes reading the input.
+  // Open the same bytes separately in each child so their offsets are independent.
+  const input = join(directory, 'input');
+  writeFileSync(input, Buffer.alloc(10_000_000));
+  const names = ['a', 'b'];
+  const files = names.map((name) => {
     const file = join(directory, name + '.test.mjs');
     const source = [
       "import { test } from 'node:test';",
       "import assert from 'node:assert/strict';",
       "import { spawnSync } from 'node:child_process';",
-      "import { writeFileSync } from 'node:fs';",
-      "test('records its interval', () => {",
-      "  writeFileSync(" + JSON.stringify(join(directory, name + '-start')) + ", String(process.hrtime.bigint()));",
-      "  const result = spawnSync('git', ['hash-object', '--stdin'], { input: Buffer.alloc(10_000_000) });",
-      "  assert.equal(result.status, 0);",
-      "  writeFileSync(" + JSON.stringify(join(directory, name + '-end')) + ", String(process.hrtime.bigint()));",
+      "import { closeSync, openSync, writeFileSync } from 'node:fs';",
+      "test('records interval " + name + "', () => {",
+      "  const fd = openSync(" + JSON.stringify(input) + ", 'r');",
+      "  try {",
+      "    writeFileSync(" + JSON.stringify(join(directory, name + '-start')) + ", String(process.hrtime.bigint()));",
+      "    const result = spawnSync('git', ['hash-object', '--stdin'], { stdio: [fd, 'pipe', 'pipe'] });",
+      "    if (result.error) throw result.error;",
+      "    assert.equal(result.status, 0);",
+      "    writeFileSync(" + JSON.stringify(join(directory, name + '-end')) + ", String(process.hrtime.bigint()));",
+      "  } finally { closeSync(fd); }",
       "});",
     ].join('\n');
     writeFileSync(file, source);
@@ -1071,12 +1080,24 @@ test('host runner runs two listed files with no overlap', (t) => {
   const { NODE_TEST_CONTEXT, ...environment } = process.env;
   const result = spawnSync('sh', [copy, '--host'], { encoding: 'utf8', env: environment, timeout: BACKSTOP });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.ok(reportsPassedTest(result.stdout, 'records its interval'), result.stdout);
-  const times = Object.fromEntries(['a', 'b'].map((name) => [name, {
+  for (const name of names) assert.ok(reportsPassedTest(result.stdout, 'records interval ' + name), result.stdout);
+  for (const name of names) {
+    for (const endpoint of ['start', 'end']) {
+      assert.ok(existsSync(join(directory, name + '-' + endpoint)), name + ' missing interval ' + endpoint);
+    }
+  }
+  const times = Object.fromEntries(names.map((name) => [name, {
     start: BigInt(readFileSync(join(directory, name + '-start'), 'utf8')),
     end: BigInt(readFileSync(join(directory, name + '-end'), 'utf8')),
   }]));
-  assert.ok(times.a.end <= times.b.start || times.b.end <= times.a.start, 'the host files overlapped');
+  const serial = (a, b) => a.end <= b.start || b.end <= a.start;
+  const early = { start: 1n, end: 2n };
+  const late = { start: 2n, end: 3n };
+  assert.ok(serial(early, late) && serial(late, early));
+  assert.ok(!serial(early, early));
+  for (const name of names) assert.ok(times[name].start < times[name].end);
+  assert.ok(serial(times.a, times.b), 'the host files overlapped: ' + result.stdout +
+    [times.a, times.b].map(({ start, end }) => start + '..' + end).join(', '));
 });
 
 for (const api of ['exec', 'execSync']) {
