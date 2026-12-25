@@ -613,6 +613,10 @@ test('in a bare run, gh started after the file\'s tests have ended, and by a pro
   const world = bareWorld(t);
   const [after, go, writing, outliving, pid] = ['after.json', 'go', 'writing', 'outliving', 'pid'].map((name) => join(world.directory, name));
   execFileSync('/usr/bin/mkfifo', [go], { env: world.env });
+  // Ends the shell where this test stopped before releasing it: it would wait on `go` for good.
+  t.after(() => {
+    if (existsSync(pid) && !existsSync(outliving) && alive(Number(readFileSync(pid, 'utf8')))) process.kill(Number(readFileSync(pid, 'utf8')), 'SIGKILL');
+  });
   // Waits for a line on `go`, which this test writes once the run has ended.
   const waiting = 'read line < "$1"; gh issue reopen 7 2> "$2"; echo "$?" >> "$2"; mv "$2" "$3"';
   world.write(
