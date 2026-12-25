@@ -4995,15 +4995,15 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 3,960 |
-| L1 | 1,620 |
-| L2 | 2,130 |
+| L0 | 4,130 |
+| L1 | 1,830 |
+| L2 | 2,230 |
 | The gate | 50 |
-| L3 | 2,480 |
+| L3 | 2,800 |
 | L5 | 550 |
-| L6 | 60 |
-| CLI and config | 3,130 |
-| **Package** | **13,980** |
+| L6 | 10 |
+| CLI and config | 3,140 |
+| **Package** | **14,740** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5014,13 +5014,20 @@ row and L5's each give 50 they do not spend, and the package total rises by 730.
 judgments. Their premise is the estimate in card 1763's journal entry, beside the lines measured there.
 L0's and L3's rows keep what the re-platform moved to them, since its cards are still landing.
 
-The work in flight raises L1's row by 190, L2's by 330, L3's by 480 and the CLI and config row by 300.
+The work in flight on 2026-12-23 raises L1's row by 190, L2's by 330, L3's by 480 and the CLI and
+config row by 300.
 L6's row gives 50 it does not spend, and the package total rises by 1,250. The sizes are judgments.
 Their premise is the table in card 1921's journal entry: the lines measured on `main` and in the open
 pull requests, and an estimate for each other card it names, up to the card workflow (#1600). Work that
 table does not name is outside the premise.
 
-#1602 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
+The work in flight on 2026-12-25 raises L0's row by 170, L1's by 210, L2's by 100, L3's by 320 and the
+CLI and config row by 10. L6's row gives 50 it does not spend, and the package total rises by 760. The
+sizes are judgments. Their premise is the table in card 2072's journal entry: the lines measured on
+`main` and in the open pull requests, and an estimate for each other card it names. L3's row holds v0's
+path and the card workflow together until #2056. Work that table does not name is outside the premise.
+
+#2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
 adds there, as `npm run budget:package` counts them.
 
