@@ -168,7 +168,7 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 ### Changes that keep every behaviour
 
 Each added or retitled test stays green under one of these, so it does not fix that fact. The
-receipts of SD are at `62dfd95f`, those of `test/role-dispatch.test.mjs` at `aeacf67d`, and the
+receipts of SD are at `62dfd95f`, those of `test/role-dispatch.test.mjs` at `587d910a`, and the
 others at `5e273e59`.
 
 | Fact changed | Tests, all green |
