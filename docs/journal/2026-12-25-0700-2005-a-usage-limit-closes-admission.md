@@ -3,9 +3,9 @@
 
 Card #2005, acceptance digest `00d5a39a12eb8d176e048d441d3577575b336f5c108d195949dc604e0913558c`, 21
 items. The pull request is #2059; its maker is Claude and its judge is Codex. Round one ruled on
-`7466728a` at 18 items, and round two on `0fa8cfbc` at 21. This entry describes the head after round two.
-The code under `src/` was last changed at `6f98ada7`, on `main` at `1ae84cf1`, and the tests at `9c3c2821`.
-`main` at `bb0aa7e4` was merged after that.
+`7466728a` at 18 items, and round two on `0fa8cfbc` at 21. This entry describes the
+head offered for round three. The card's code and tests were last changed at `1c65a707`, and `main` at
+`8d9a0d54` was merged after that, at `d6910611`.
 
 ## What round one changed
 
@@ -71,6 +71,43 @@ became of each hit.
 The check that a reason claims no second attempt also refused the true words "one attempt". It now
 refuses only a claim of two.
 
+In round two the code was written before its tests. The tests were then run against the source the
+judges had ruled on, which "Runs" reports.
+
+### Why `refusingSink` changed
+
+The item on existing test lines allows a change `D33` rule 3 reaches. Measured with
+`test/admission-events.test.mjs`, 12 tests:
+
+| State | Result |
+|---|---|
+| the base, `bb0aa7e4` | 12 pass |
+| the head, the helper as at the base | 12 pass |
+| the same, and the engine leaves out the refused event's name | 9 pass; the two tests that look for the name stay green |
+| the head, the helper changed | 12 pass |
+| the same, and the engine leaves out the name | 7 pass; those two now fail |
+
+- Rule 3.3 does not reach it, since the file passes at the head without the change.
+- Rule 3.2 does. The architect's finding 3 names the class, and its search returns that file at the judged
+  head, so `R-CARD-42` makes the two tests this card's. Rule 3 extends to a helper such a test loads.
+- The file declares the same requirements, and its tests now prove more.
+
+## What an attack before round three changed
+
+An independent architect ran 994 combinations of faults through `rigger once` and `rigger run` at
+`209250e9`. The rule for the closer held. Two faults were found and fixed, tests first:
+
+- **A limit met after a `resume` in the same claim left admission open.** L3 remembered a card's hold for
+  the whole claim. It now forgets a hold whose closer is gone, so a second judge, or the role a maker's
+  escalation goes to, closes admission again. The earlier hold still answers where its closer is listed,
+  its close failed, or admission cannot be read. A judge whose environment fails twice after the limit and
+  the `resume` goes through the same check.
+- **A closer shown to be gone was said to be in doubt** where another entry in the directory could not be
+  read. Only the directory's own failure, or an entry named for that hold, now leaves it in doubt.
+
+The first fix must keep the id of a closer its notice could not read. Without it the card's next limit
+links a second closer beside the first, and one test covers that.
+
 ## A closer's steps
 
 What Rigger says and does after it tries to save a closer follows from what the disk shows when it looks,
@@ -99,18 +136,25 @@ Two choices follow from the card and from "Failure model":
 - **A closer removed between a failed link and the read is reported as not saved.** The disk then looks
   as it does where the closer was never made, and nothing tells the two apart.
 
-One ordering is not covered. A hold after two failures (`R-FAIL-8`) keeps the closer its notice found, and
-the command prints that closer once the pull's other cards end. A `resume` between the two is not read
-again, as at the merge base. A closer gone by its notice is not printed, which a test shows.
+The card's "What this does not do" leaves out two processes on one state directory while a closer is being
+saved, a `resume` between a link that reports a failure and the read after it, and a read of admission
+just before printing. The last matters to a hold after two failures (`R-FAIL-8`). The command prints the
+closer its notice found once the pull's other cards end, as at the merge base.
 
 `test/hold-close.test.mjs`'s test of a closer whose event is refused passes unchanged.
 
 ## Mutations
 
 Each is one `npm run mutation:receipt` run over `test/usage-limit.test.mjs`, unless its row names another
-file. They ran at `6f98ada7`, or, from "any failed link for one made" on, at `614b82f4`, which changes no
-file under `src/`, unless the row names another commit. Every
-unmutated run passed, and each killed mutant failed on assertions of the named test.
+file. Every unmutated run passed, and each killed mutant failed on assertions of the named test. The rows
+ran at three heads:
+
+- At `d6910611`: every row on `settledJudge`, on a run, and on L3 but one. L3's one closer for each judge
+  was first killed at `6f98ada7`, and again here with a changed anchor. The receipt for a dropped notice
+  did not apply at first, for the same reason, and ran again with the line as it now stands.
+- At `614b82f4`: "any failed link for one made", the two on a failed read, and the closer the commands
+  print. `src/scheduling/admission.mjs` has not changed since.
+- At `6f98ada7`: the rest. The lines they mutate have not changed since.
 
 | Changed | Status | Failing test, or the fact changed |
 |---|---|---|
@@ -144,17 +188,21 @@ unmutated run passed, and each killed mutant failed on assertions of the named t
 | a run goes on where nobody can tell | killed | neither claimed |
 | admission's failure carries the closer where the commands print it as standing | killed | the closer removed |
 | L3 says nothing where the notice cannot read the closer again | killed | the closer not read again |
-| L3 hands on a closer its notice found gone | killed, at `9c3c2821` | the hold after two failures, removed |
+| L3 hands on a closer its notice found gone | killed | the hold after two failures, removed |
 | admission's failure leaves out the refused event's name | killed, over `test/admission-events.test.mjs` | that file's checks for the event's name |
+| L3 remembers a card's hold for the whole claim, for the next limit | killed | a limit after a `resume` in one claim |
+| the same, for a judge whose environment fails twice | killed | the same test's row for that judge |
+| L3 keeps only the last close's failures | killed | the pull reports what failed of each close |
+| L3 loses the id of a closer its notice could not read | killed | no second closer beside one that stands |
+| L3 closes again though the first close failed | killed | no close after a close that failed |
+| L3 closes again though admission cannot be read | killed | no close while admission cannot be read |
+| L3 is in doubt of a closer for any unreadable entry | killed | another entry that cannot be read |
+| L3 is in doubt only for the directory's own failure | killed | the closer not read again |
 
 At `614b82f4` the mutant that hands on a closer its notice found gone survived, since a usage limit prints
 no such field. The test of a hold after two failures was added for it, and kills it.
 
-`npm run proof:diff -- test/usage-limit.test.mjs` exited 0 at `614b82f4` against `1ae84cf1`: every test
-passed at the head. The rows that are out, and the Codex message that is no string, pass at both, since
-they hold today's answer still; six of the mutants above red them. Every other test fails or reaches no
-verdict at the base, where no adapter has `usageLimit`. The test added at `9c3c2821` was not in that run;
-the mutant above is its evidence.
+@@PROOF@@
 
 The comment above each added test in `test/usage-limit.test.mjs` names the defect it catches. These
 tests read no fact the three surviving mutants changed, and no other unfixed fact: the row test, the
@@ -176,13 +224,18 @@ judge that fails twice with no limit, the adapter table and the L1 test.
 
 ## Runs
 
-The commit hooks run only the test files a change touches. At the merge `6f98ada7` they ran 7,575 tests:
-7,573 passed, 0 failed and 2 were marked todo. The whole deterministic tier has not run at this head. The
-push runs it, and lands only where it passes. `test/usage-limit.test.mjs` passes, 133 with its rows, and
-so does `test/hold-close.test.mjs`, 21. Against the source round two judged, 51 of the 128 it then held
-failed, and none of them in the rows where the closer was never made. `matrix:check`, `lint:spec-style`,
-`check:references`, `check:ids`, `check:paths`, `check:words`, `check:headers`, `budget:package` and
-`budget:instructions` each exited 0.
+The commit hooks run only the test files a change touches. At the merge `d6910611` they ran 6,666 tests:
+6,664 passed, 0 failed and 2 were marked todo. The push runs the whole deterministic tier, and lands only
+where it passes. `test/usage-limit.test.mjs` passes, 145 with its rows, and so does
+`test/hold-close.test.mjs`, 21.
+
+Against the source round two judged, 51 of the 128 tests the first file then held failed, and none of
+them in the rows where the closer was never made. Against the source the attack ran on, the tests added
+for its two faults failed, save the two that a second limit makes no close. Those guard the fix, and its
+mutants red them.
+
+`matrix:check`, `lint:spec-style`, `check:references`, `check:ids`, `check:paths`, `check:words`,
+`check:headers`, `budget:package` and `budget:instructions` each exited 0.
 
 These host files passed at `0fa8cfbc`, before round two, on another Mac, one file at a time. They run again
 at the pushed head, which this entry cannot record; #2059 gives that result.
