@@ -54,7 +54,7 @@ reap() {
 cleanup() {
   local p f now
   for p in $BGPIDS; do tracked "$p" && kill -KILL "$p" 2>/dev/null; done
-  for f in "$ROOT"/*/child.pid; do
+  for f in "$ROOT"/*/child.pid "$ROOT"/*.work/*/child.pid; do
     [ -s "$f" ] && p=$(cat "$f") && now=$(started_at "$p") || continue
     [ "$now" -le "$(perl -e 'print((stat shift)[9])' "$f")" ] && kill -KILL "$p" 2>/dev/null
   done
@@ -92,6 +92,21 @@ setup() {
   unset SUITE_SLOT_HELD SUITE_SLOT_MAX_LOAD
   LOG="$SUITE_SLOT_DIR/suite-slot.log"
 }
+
+# A waited job may share its PID with an earlier record. Strip the shortest
+# matching suffix to find the last whole PID, then put the following jobs back.
+forget() {
+  local list="$BGPIDS " prefix
+  prefix=${list% "$1" *}
+  [ "$prefix" != "$list" ] || return 1
+  BGPIDS="$prefix${list#"$prefix $1"}"
+  BGPIDS=${BGPIDS% }
+}
+reused_pid() {
+  local BGPIDS=' 41 42 43 42 420'
+  forget 42 && [ "$BGPIDS" = ' 41 42 43 420' ]
+}
+check "tracking preserves earlier records when a PID repeats" reused_pid
 
 # 7. Usage errors exit 2, print usage and take no lock.
 setup usage
@@ -634,10 +649,28 @@ check "end records status and cause" awk '
 # A leader that exits on TERM cannot release the slot for a surviving member.
 # Observe the group and its lock together throughout the real ten-second grace.
 held_until_gone() {
-  if ! has "$SUITE_SLOT_DIR/lock" "^pid=$PA$" && alive "$survivor"; then
-    lost=1
-  fi
-  dead "$survivor"
+  # Keep one observer alive instead of forking grep, date and sleep on every poll.
+  perl -e '
+    use strict;
+    my ($lock, $owner, $member) = @ARGV;
+    die "missing survivor" unless $member =~ /^[1-9][0-9]*$/;
+    my $end = time + 16;
+    my $lost = "";
+    while (1) {
+      my $held = 0;
+      if (open my $file, "<", $lock) {
+        while (<$file>) { $held = 1 if /^pid=$owner$/ }
+      }
+      unless (kill 0, $member) {
+        die "cannot check survivor: $!" unless $!{ESRCH};
+        print $lost;
+        exit 0;
+      }
+      $lost = "lost" unless $held;
+      if (time >= $end) { print $lost; exit 1 }
+      select undef, undef, undef, 0.05;
+    }
+  ' "$SUITE_SLOT_DIR/lock" "$PA" "$survivor"
 }
 # Exercise the writer with a normal sink, no reader, a full pipe or no fd 2.
 # The test alone holds the full pipe open for reading. Closing it also unblocks
@@ -739,8 +772,8 @@ survivor_case() {
     exec 8>&-
     kill -KILL "$survivor" 2>/dev/null
   else
-    lost=
-    check "$case_name surviving member was killed" wait_for 16 held_until_gone
+    lost=$(held_until_gone)
+    check "$case_name surviving member was killed" [ "$?" = 0 ]
     check "$case_name ten seconds of grace" elapsed "$grace_from" "$(now)" 10
     check "$case_name lock held through group exit" [ -z "$lost" ]
     check "$case_name wrapper finished without draining" wait_for 4 dead "$PA"
@@ -760,9 +793,41 @@ survivor_case() {
   reap "$PW"; check "$case_name waiter started after group exit" has "$T/ran" serialized
   check "$case_name lock gone after waiter" [ ! -e "$SUITE_SLOT_DIR/lock" ]
 }
+before_workers=$BGPIDS
 for sink in normal closed full absent; do
-  for phase in none ignore signal; do survivor_case; done
+  # Each worker owns its pipes and slot. Publish counts only after the last
+  # check so even an early exit with status zero cannot pass as completion.
+  jobs=
+  for phase in none ignore signal; do
+    prefix="$ROOT/$sink-$phase"
+    (
+      PASS=0; FAIL=0; BGPIDS=
+      ROOT="$prefix.work"
+      mkdir "$ROOT" || exit 1
+      trap cleanup EXIT
+      survivor_case
+      echo "$PASS $FAIL" >"$prefix.counts"
+      [ "$FAIL" = 0 ]
+    ) >"$prefix.out" &
+    worker=$!
+    bg_track "$worker"
+    jobs="$jobs $worker:$phase"
+  done
+  for job in $jobs; do
+    prefix="$ROOT/$sink-${job#*:}"
+    wait "${job%:*}"; status=$?
+    forget "${job%:*}"
+    cat "$prefix.out" || bad "cannot read $sink-${job#*:} results"
+    if read -r passed failed <"$prefix.counts"; then
+      PASS=$((PASS + passed))
+      FAIL=$((FAIL + failed))
+    else
+      bad "$sink-${job#*:} incomplete"
+    fi
+    [ "$status" = 0 ] || bad "$sink-${job#*:} worker exited $status"
+  done
 done
+check "finished survivor workers leave tracking unchanged" [ "$BGPIDS" = "$before_workers" ]
 sink=normal
 for phase in before during crash; do survivor_case; done
 sink=full; phase=kill; survivor_case
@@ -967,18 +1032,22 @@ job() {
 started() { grep -Fqx -- "$1" "$T/events" 2>/dev/null; }
 runs() { check "$CASE: $1 runs" wait_for 10 started "$1"; }
 waits() { check "$CASE: $1 is queued" wait_for 10 queued "$1"; }
-# forget <pid>: stop tracking a job already waited for, which leaves cleanup nothing to end.
-forget() { BGPIDS="$BGPIDS "; BGPIDS=${BGPIDS/ $1 / }; BGPIDS=${BGPIDS% }; }
 # ends <name> <status>: let the job finish, and check its wrapper's status.
 ends() {
   local pid; eval "pid=\$P_$1"
   touch "$T/$1.go"; reap "$pid"; check "$CASE: $1 exits $2" [ $? = "$2" ]
   forget "$pid"
 }
-naps() { cat "$T/$1.naps" 2>/dev/null | wc -l; }
-napped() { [ "$(naps "$1")" -ge "$2" ]; }
+naps() {
+  local line
+  count=0
+  if [ -f "$T/$1.naps" ]; then
+    while IFS= read -r line; do count=$((count + 1)); done <"$T/$1.naps"
+  fi
+}
+napped() { local count; naps "$1"; [ "$count" -ge "$2" ]; }
 # polls <name>: ten more polls, so that whatever the waiter was going to do or say it has.
-polls() { check "$CASE: $1 polls on" wait_for 20 napped "$1" $(( $(naps "$1") + 10 )); }
+polls() { local count; naps "$1"; check "$CASE: $1 polls on" wait_for 20 napped "$1" $((count + 10)); }
 in_first() { check "$CASE: $1 is in the first slot" has "$SUITE_SLOT_DIR/lock" "^label=$1\$"; }
 not_in_first() { check "$CASE: $1 is not in the first slot" [ -z "$(grep "^label=$1\$" "$SUITE_SLOT_DIR/lock" 2>/dev/null)" ]; }
 not_started() { check "$CASE: $1 has not started" [ -z "$(grep -Fx -- "$1" "$T/events")" ]; }

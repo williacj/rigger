@@ -107,7 +107,7 @@ async function tracedEntry(check, { creationError, stdout = raw, answers, zero =
       lstatSync(path) {
         assert.equal(safeObserver, true); assert.equal(path, safePath);
         seen.safe.operations.push({ call: 'lstatSync', args: [path] });
-        if (!seen.safe.created) throw Object.assign(new Error('controlled safe destination does not exist'), { code: 'ENOENT' });
+        if (!seen.safe.created) throw Object.assign(new Error(`ENOENT: no such file or directory, lstat '${path}'`), { errno: -2, code: 'ENOENT', syscall: 'lstat', path });
         return { isSymbolicLink: () => false };
       },
       createReadStream() {
@@ -123,7 +123,7 @@ async function tracedEntry(check, { creationError, stdout = raw, answers, zero =
           safeOpens += 1;
           if (safeCreationError) {
             seen.safe.faults.push({ call: 'openSync', code: 'EACCES', attempt: safeOpens, args: [path, flags, mode] });
-            throw Object.assign(new Error('controlled safe creation refusal'), { code: 'EACCES' });
+            throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { errno: -13, code: 'EACCES', syscall: 'open', path });
           }
           seen.safe.created = true;
           const descriptor = 1000 + safeDescriptors.size;
@@ -135,7 +135,10 @@ async function tracedEntry(check, { creationError, stdout = raw, answers, zero =
         assert.equal(flags, 'wx'); assert.equal(mode, 0o600);
         // openSync reports a missing parent by throwing ENOENT, as the card's fault control requires.
         if (creationError) seen.rawFaults.push({ call: 'openSync', code: creationError, attempt: seen.openAttempts, args: [path, flags, mode] });
-        if (creationError) throw Object.assign(new Error('controlled trace creation failure'), { code: creationError });
+        if (creationError) {
+          const [errno, description] = { ENOENT: [-2, 'no such file or directory'], EACCES: [-13, 'permission denied'] }[creationError];
+          throw Object.assign(new Error(`${creationError}: ${description}, open '${path}'`), { errno, code: creationError, syscall: 'open', path });
+        }
         seen.files.push({ path, chunks: [], closed: false });
         return seen.files.length - 1;
       },
@@ -147,7 +150,7 @@ async function tracedEntry(check, { creationError, stdout = raw, answers, zero =
           safeWrites += 1;
           if (safeWrites === 1 && safeAppendFault === 'EIO') {
             seen.safe.faults.push({ call: 'writeSync', code: 'EIO', attempt: safeWrites, fd, requested: chunk.length });
-            throw Object.assign(new Error('controlled safe append failure'), { code: 'EIO' });
+            throw Object.assign(new Error('EIO: i/o error, write'), { errno: -5, code: 'EIO', syscall: 'write' });
           }
           if (safeWrites === 1 && safeAppendFault === 'short') {
             const partial = chunk.subarray(0, Math.floor(chunk.length / 2));
@@ -160,7 +163,7 @@ async function tracedEntry(check, { creationError, stdout = raw, answers, zero =
         seen.appendAttempts += 1;
         // writeSync may throw EIO or return fewer bytes; neither is a complete append.
         if (seen.appendAttempts === 2 && appendFault === 'EIO') seen.rawFaults.push({ call: 'writeSync', code: 'EIO', attempt: seen.appendAttempts, fd, requested: chunk.length });
-        if (seen.appendAttempts === 2 && appendFault === 'EIO') throw Object.assign(new Error('controlled append failure'), { code: 'EIO' });
+        if (seen.appendAttempts === 2 && appendFault === 'EIO') throw Object.assign(new Error('EIO: i/o error, write'), { errno: -5, code: 'EIO', syscall: 'write' });
         if (seen.appendAttempts === 2 && appendFault === 'short') {
           const partial = chunk.subarray(0, Math.floor(chunk.length / 2));
           seen.rawFaults.push({ call: 'writeSync', code: 'short', attempt: seen.appendAttempts, fd, requested: chunk.length, written: partial.length });

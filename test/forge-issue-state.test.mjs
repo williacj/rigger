@@ -2,6 +2,7 @@
 // or that the repository holds no such issue, and never a label; and that it shares its not-found
 // and other-repository check with `readIssue` through one named function.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

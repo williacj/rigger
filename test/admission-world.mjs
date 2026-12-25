@@ -87,19 +87,25 @@ export const fsWith = (overrides) => ({ ...fs, ...overrides });
 /** Whether this process runs as root, which reads and writes past every permission bit. */
 export const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 
-/** A time in the past every pinned entry carries as its access and modification time, in seconds. */
-const PINNED = 1_600_000_000;
+/**
+ * The time every pinned entry carries as its access and modification time, in whole seconds: an
+ * hour before now, read from the clock at each call. That is far enough back for any later write
+ * to move it, and well inside the three days after which macOS's dirhelper sweeps /var/folders/,
+ * the default TMPDIR, and could take an entry pinned older mid-test (cards #1845 and #2024).
+ */
+const PINNED = () => Math.floor(Date.now() / 1000) - 3600;
 
 /**
  * Sets the modification time of the admission directory in `state`, and of every entry in it, to
- * a fixed time in the past, so that any write after this, one of identical bytes included, moves
- * a modification time `stamped` reads. A file system's clock may tick too coarsely to tell two
- * writes made close together apart, but never to tell a write made now from one made in 2020.
+ * an hour before now, so that any write after this, one of identical bytes included, moves a
+ * modification time `stamped` reads. A file system's clock may tick too coarsely to tell two
+ * writes made close together apart, but never to tell a write made now from one made an hour ago.
  */
 export function pin(state) {
   const directory = admissionOf(state);
-  for (const name of fs.readdirSync(directory)) fs.utimesSync(join(directory, name), PINNED, PINNED);
-  fs.utimesSync(directory, PINNED, PINNED);
+  const pinned = PINNED();
+  for (const name of fs.readdirSync(directory)) fs.utimesSync(join(directory, name), pinned, pinned);
+  fs.utimesSync(directory, pinned, pinned);
 }
 
 /**
