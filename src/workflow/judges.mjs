@@ -204,7 +204,8 @@ export function settledJudge(card, { judge, outcome, comments, record: history }
  * `readMarkers` reads it, is absent, unreadable or edited (the architect's ruling R2 on #642), or
  * names no provider or another than the one the panel function requires of it (`D24` rule 2). The
  * owner is never named (`R-LOOP-11`), and a marker naming a role the kind does not name as a judge
- * counts for none. With none to name it is `{ action:
+ * settles none owed; `reviewAnswer` alone reads the owner's where the kind does not name it
+ * (`R-GATE-134`). With none to name it is `{ action:
  * 'ignore' }`. Otherwise it is `{ action: 'judge', kind, judges }`, each judge a role answer, as
  * `judgeOf` composes it, with `steps`, the card's selected steps for the judge's `head`, in the
  * order the kind lists them, as `nextAction` answers each.
@@ -458,8 +459,8 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  * request L2's facts call read, under a config's `kinds` and `epicLabel`, from the markers at that
  * pull request's head and the card's acceptance digest, as `readMarkers` governs them. `options` are
  * `judgeAnswer`'s, and its `sink` records one `marker.read` event per governing marker read, as
- * `markerRead` says: every agent judge's, and in Owner the owner's too. In Review the owner's marker
- * is never read.
+ * `markerRead` says: every agent judge's, and the owner's too in Owner, and in Review for a kind that
+ * names no owner (`R-LOOP-51`). In Review a kind naming the owner has no owner's marker read.
  *
  * At the pull, a Review card whose recorded judge-failure escalation the board shows unfinished is
  * escalated again before anything else, as `unfinishedEscalation` says (`R-ESCALATE-9`). An Owner card
@@ -473,7 +474,8 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  * Otherwise L2 takes the first rule that applies (architect review B's R3 on #642):
  * 1. a governing critical marker escalates the card as `critical`, spending no round (`R-ESCALATE-6`):
  *    in the owner's column the owner's too, whatever its agent judges rule, where it is readable,
- *    unedited and names no provider (the architect's ruling on #1710), as `ownerAnswer` answers it.
+ *    unedited and names no provider (the architect's ruling on #1710), as `ownerAnswer` answers it,
+ *    and in Review the owner's too for a kind that names no owner, before any judge is dispatched.
  *    Once the owner has answered an escalation, a critical marker ruled before that answer is
  *    answered as needing revision (`R-ESCALATE-34`): in the owner's column the card continues, its
  *    maker given the owner's such ruling at its full verdict and each agent ruling that is not sound;
@@ -492,10 +494,13 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
  *    answered `ignore`;
  * 5. needs revision, or sound with an item unmet, is a continuing attempt, as `continued` says,
  *    unless the kind's rounds, three where it declares none, are spent: then the card escalates as
- *    `ambiguous` (`R-LOOP-9`), its rounds counted as `roundsOf` counts them;
+ *    `ambiguous` (`R-LOOP-9`), its rounds counted as `roundsOf` counts them. The maker is also given
+ *    such a ruling of an owner the kind does not name, which spends no round;
  * 6. every agent judge sound under a kind naming the owner moves the card to Owner, and nothing is
  *    dispatched for the owner (`R-LOOP-11`);
- * 7. every judge sound goes to the merge decision, as `mergeAnswer` says.
+ * 7. every agent judge sound under a kind naming no owner is answered as `ownerAnswer` says, which
+ *    takes that owner's marker (`R-LOOP-51`) and, with none, makes the merge decision `mergeAnswer`
+ *    makes.
  *
  * Each answer is one of `{ action: 'judge', kind, judges }`, `{ action: 'refuse', card, reason }`,
  * `{ action: 'move', to }`, `{ action: 'continue', pull, head, markers }`, `{ action: 'return',
@@ -516,8 +521,8 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   if (panel[0]?.conflict !== undefined) return coded('role-conflict', { action: 'refuse', card: card.number, reason: panel[0].conflict });
   const required = requiredOf(panel);
   const agents = declared.judges.map(judgeRole).filter((role) => role !== OWNER);
-  // In Review the owner's marker is never read, so a kind naming the owner alone reads no marker,
-  // and moves to Owner once the forge facts every advance rests on are served.
+  // In Review a kind naming the owner has no owner's marker read, so one naming the owner alone
+  // reads no marker, and moves to Owner once the forge facts every advance rests on are served.
   if (agents.length === 0 && card.forge.stage === 'review') return advanced(card, coded('agents-sound', { action: 'move', to: 'owner' }, 'the kind names the owner alone as its judge'));
   // The pull request's number and head as L2's facts call read them from its line of work: only
   // a judge's evidence needs the merge base, which `judgeAnswer` reads.
@@ -527,19 +532,26 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   const digest = acceptanceDigest(card.body);
   const round = { card: card.number, pull: pull.number, head: pull.head, digest, count: items.length };
   const { governing } = readMarkers(comments, round);
-  const read = card.forge.stage === 'owner' ? [...agents, OWNER] : agents;
+  // The owner's marker is heard in Owner, and in Review by a kind that names no owner (`R-GATE-134`).
+  const unasked = card.forge.stage === 'review' && !namesOwner(panel);
+  const read = card.forge.stage === 'owner' || unasked ? [...agents, OWNER] : agents;
   for (const role of read.filter((each) => governing.has(each))) markerRead(options.sink, card, pull, round, role, governing.get(role));
   const states = agents.map((role) => stateOf(governing.get(role), required.get(role)));
   // A fault that must not merge ruled before the owner's answer is answered as needing revision (`R-ESCALATE-34`).
   const before = (role, state) => card.answered !== undefined && state === 'critical' && !ruledAfterAnswer(card.answered, governing.get(role).marker.dispatch);
   const older = agents.filter((role, at) => before(role, states[at]));
   agents.forEach((role, at) => { if (older.includes(role)) states[at] = 'revision'; });
+  // What the owner's marker rules, where it is heard: one naming a provider rules nothing (`D24`
+  // rule 2), and a fault that must not merge ruled before the owner's answer is answered as needing revision.
+  const heard = read.includes(OWNER) ? governing.get(OWNER) : undefined;
+  const ruling = heard !== undefined && !namesProvider(heard) ? stateOf(heard) : undefined;
+  const ownerState = before(OWNER, ruling) ? 'revision' : ruling;
   // A fault that must not merge, unless ruled before the owner's answer, escalates in every column (`R-ESCALATE-6`).
   if (card.forge.stage === 'coding' && !states.includes('critical')) return codingAnswer(card, panel, pull, states, agents.map((role) => governing.get(role)), items);
-  if (states.includes('critical')) return coded('critical', {
+  const faulting = [...agents.filter((role, at) => states[at] === 'critical'), ...(unasked && ownerState === 'critical' ? [OWNER] : [])];
+  if (faulting.length > 0) return coded('critical', {
     action: 'escalate', category: 'critical', raiser: 'loop', pull: pull.number, head: pull.head,
-    reason: agents.filter((role, at) => states[at] === 'critical')
-      .map((role) => markerReason(governing.get(role).marker, items)).join('\n'),
+    reason: faulting.map((role) => markerReason(governing.get(role).marker, items)).join('\n'),
   });
   // Each judge ruling the coverage insufficient has its return, said one at a time; once every one is said, the first stands (`R-LOOP-45`).
   const returns = agents.filter((role, at) => states[at] === 'insufficient').map((role) => returned(card, pull, comments, governing.get(role).marker));
@@ -547,7 +559,6 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   if (card.forge.stage === 'owner') {
     // In the owner's column, such a fault continues the card, its maker given each ruling it must
     // answer: the owner's own such fault too, at its full verdict, where its marker names no provider (`D24` rule 2).
-    const ruling = governing.has(OWNER) && !namesProvider(governing.get(OWNER)) ? stateOf(governing.get(OWNER)) : undefined;
     const owner = before(OWNER, ruling) ? [OWNER] : [];
     // An agent ruling the acceptance's coverage insufficient returns it to its author first, from
     // this column, so the return is said on the card's issue at this pull (`R-LOOP-6`, `R-LOOP-45`).
@@ -568,9 +579,9 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
     action: 'escalate', category: 'ambiguous', raiser: 'loop', pull: pull.number, head: pull.head,
     reason: [`${spent} of ${bound} rounds spent.`, ...revising.map((role) => markerReason(governing.get(role).marker, items))].join('\n'),
   });
-  if (revising.length > 0) return continued(pull, revising.map((role) => governing.get(role)), items);
+  if (revising.length > 0) return continued(pull, [...revising, ...(ownerState === 'revision' ? [OWNER] : [])].map((role) => governing.get(role)), items);
   if (declared.judges.map(judgeRole).includes(OWNER)) return advanced(card, coded('agents-sound', { action: 'move', to: 'owner' }, `every agent judge is sound at head ${pull.head}: ${agents.join(', ')}`));
-  return mergeAnswer(card, panel, pull, comments, round);
+  return ownerAnswer(card, panel, pull, comments, round, governing.get(OWNER), items);
 }
 
 /**
@@ -616,7 +627,8 @@ const namesOwner = (panel) => panel.some(({ role }) => role === OWNER);
 
 /**
  * L2's answer for `card` in the Owner column, every agent judge sound or the owner's marker ruling a
- * fault that must not merge, from `owner`, the owner's
+ * fault that must not merge, and for a Review card whose kind names no owner, every agent judge
+ * sound (`R-LOOP-51`), from `owner`, the owner's
  * governing marker at the head and digest: with none, a card whose `panel` names no owner goes to
  * the merge decision, and one whose `panel` names the owner stays in Owner and nothing is
  * dispatched, since the owner is never dispatched (`R-LOOP-11`); an unreadable or edited one, or
