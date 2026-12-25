@@ -18,10 +18,10 @@ import { optionalUntil, optionalWorld } from './optional-config-world.mjs';
 import { ADMITTED, REPO, card } from './verb-consumer.mjs';
 
 /**
- * A higher-ranked card, the card the run sets aside, the card in work while the owner answers, and
+ * Two higher-ranked cards, the card the run sets aside, the card in work while the owner answers, and
  * the cards waiting in Ready, in the order Rigger pulls cards of one column.
  */
-const [H, S, M, L, N, K] = [9, 10, 11, 12, 13, 14];
+const [G, H, S, M, L, N, K] = [8, 9, 10, 11, 12, 13, 14];
 
 /** The pull request open from S's line of work, where a test's forge holds one. */
 const PULL = 101;
@@ -133,8 +133,17 @@ function skipWorld(t, { items = ready(L), concurrency = 1, acts = {}, issues = [
     labelled: () => (world.state().repository.issues.find(({ number }) => number === S).events ?? []).filter(({ label }) => label === ESCALATED).map(({ kind }) => kind),
     /** Each start in the last run of card S's agent in `role`: the commit its directory held, its input, and how many pulls had begun. */
     started: (role = 'engineer') => agents.filter((each) => each.number === S && each.role === role),
+    concurrency,
     /** The cards the last run claimed, in the order it claimed them. */
     pulled: () => since().filter(({ event }) => event === 'pull').map((event) => event.card),
+    /** The number of the pull that made each of those claims, where no two pulls overlap. */
+    pullsOfClaims: () => {
+      let begun = 0;
+      return since().flatMap((event) => {
+        if (event.event === 'trigger' && event.trigger === 'pull') begun += 1;
+        return event.event === 'pull' ? [begun] : [];
+      });
+    },
     /** Runs `verb` to its end. */
     drive: async (verb = run) => {
       from = world.events().length;
@@ -152,8 +161,11 @@ const issueWith = (...escalations) => ({ ...issueOf(S, escalations), body: ADMIT
 /** A judge's ruling on S's pull request that has its maker continue. */
 const REVISE = (head, world) => [ruling(world, { pull: PULL, head, verdict: 'needs revision' })];
 
-/** Asserts the last run claimed `first` first and in that order. */
-const claimsFirst = (world, first) => assert.deepEqual(world.pulled().slice(0, first.length), first, `the run claimed ${world.pulled().join(', ')}`);
+/** Asserts the last run claimed `first` first and in that order, and with one slot one card at each of its first pulls. */
+function claimsFirst(world, first) {
+  assert.deepEqual(world.pulled().slice(0, first.length), first, `the run claimed ${world.pulled().join(', ')}`);
+  if (world.concurrency === 1) assert.deepEqual(world.pullsOfClaims().slice(0, first.length), first.map((_, at) => at + 1), 'each pull claims one card in the one slot, and none claims nothing');
+}
 
 // proves R-SCHED-65, R-SCHED-69
 test('E1: a card escalated as it is pulled, answered while another is in work, is claimed at the first pull after that', async (t) => {
@@ -250,11 +262,13 @@ test('E9: a card set aside with no escalation is claimed at no later pull, wheth
 
 // proves R-SCHED-69
 test('E10: a card its answered work escalates again is claimed only once the label is removed again', async (t) => {
-  const world = skipWorld(t, { items: ready(L, N, K), acts: {
-    [S]: { engineer: [escalates(), escalates()] }, [M]: { engineer: [whileOwnerAnswers(S)] }, [N]: { engineer: [whileOwnerAnswers(S)] },
+  const world = skipWorld(t, { items: ready(L, N, K), line: true, acts: {
+    [S]: { engineer: [escalates()] }, [M]: { engineer: [whileOwnerAnswers(S)] }, [N]: { engineer: [whileOwnerAnswers(S)] },
   } });
   await world.drive();
   claimsFirst(world, [S, M, S, L, N, S]);
+  assert.equal(world.started()[0].pulls, 3, 'S\'s first escalation was at its pull, so its maker first started at the third');
+  assert.deepEqual(world.labelled().slice(0, 4), ['labeled', 'unlabeled', 'labeled', 'unlabeled']);
   assert.ok(world.pulled().includes(K));
 });
 
@@ -288,6 +302,73 @@ test('E11: a pull whose board read began before the run set the card aside does 
       later.open();
       await running;
       assert.deepEqual(world.pulled().slice(4, 5), answered ? [S] : []);
+    });
+  }
+});
+
+/**
+ * S's `rounds`th escalation, each answered as the forge takes its label, while an older pull and a
+ * newer one overlap it. The older begins as M's end frees a slot, S still at work, and is held at
+ * its board read's answer, or with `heldAt` `facts` at its first request after that. The newer is the
+ * one S's freed slot fires, which reads the answer and ends the skip. It is held as it then reads what
+ * S is owed, or with `fills` runs on, H and G, answered meanwhile, taking both slots ahead of S.
+ * Answers the claims made once the older pull has claimed a card, how many came before, and every claim of the run.
+ */
+async function overlapped(t, { rounds = 1, heldAt = 'board', fills = false }) {
+  const [last, inWork, older, newer, next, higher] = Array.from({ length: 6 }, () => gate(t));
+  const labels = ['type:change', ESCALATED];
+  let [boards, timelines, answers, atFacts] = [0, 0, 0, false];
+  const hold = async (held) => { held.reached = true; await held.opened; };
+  const world = skipWorld(t, { concurrency: 2, line: true, issues: [issueWith(ANSWERED)],
+    items: [...(fills ? [card(G, 'Owner', { labels }), card(H, 'Owner', { labels })] : []), ...ready(L)],
+    answer: async (args, forge, world) => {
+      const board = readsBoard(args);
+      if (atFacts && !board) { atFacts = false; await hold(older); }
+      const answered = await forge();
+      if (board) {
+        const at = boards += 1;
+        // The older pull is the one after the pull of each round, and the next is the one H's end fires.
+        if (at === rounds + 1) { if (heldAt === 'facts') atFacts = true; else await hold(older); }
+        if (fills && at === rounds + 3) await hold(next);
+      }
+      if (args.includes(`labels[]=${ESCALATED}`) && answers < rounds) { answers += 1; timelines = 0; await world.unlabel(S); }
+      // The newer pull reads the timeline to end the skip, then again for what S is owed.
+      if (!fills && last.done && readsTimeline(args) && (timelines += 1) === 2) await hold(newer);
+      return answered;
+    }, acts: {
+      [S]: { engineer: [...Array.from({ length: rounds - 1 }, () => escalates()), async (given) => { await hold(last); last.done = true; return escalates()(given); }] },
+      [M]: { engineer: [heldBy(inWork)] }, [H]: { engineer: [heldBy(higher)] }, [G]: { engineer: [heldBy(newer)] },
+    } });
+  const running = world.drive();
+  await optionalUntil(() => last.reached && inWork.reached);
+  inWork.open();
+  await optionalUntil(() => older.reached);
+  if (fills) { await world.unlabel(G); await world.unlabel(H); }
+  last.open();
+  await optionalUntil(() => newer.reached);
+  if (fills) { await optionalUntil(() => higher.reached); higher.open(); await optionalUntil(() => next.reached); }
+  const before = world.pulled().length;
+  older.open();
+  await optionalUntil(() => world.pulled().length > before);
+  const claimed = world.pulled();
+  newer.open();
+  next.open();
+  await running;
+  return { before, claimed, all: world.pulled() };
+}
+
+test('E11 orders: a pull whose board read began before S\'s latest escalation claims another card, not S, whichever pull ended the skip', async (t) => {
+  for (const [order, given, earlier] of [
+    ['the newer pull has ended the skip and is still deciding as the older read is answered', {}, [S, M]],
+    ['the older read is answered before the escalation, and its pull goes on once the newer has ended the skip', { heldAt: 'facts' }, [S, M]],
+    ['the newer pull has ended the skip and gone, having had no slot for S', { fills: true }, [S, M, G, H]],
+    ['the older read began after S\'s first escalation and before its second', { rounds: 2 }, [S, M, S]],
+  ]) {
+    await t.test(order, async (t) => {
+      const { before, claimed, all } = await overlapped(t, given);
+      assert.deepEqual(claimed, [...earlier, L], 'the older pull has a slot free, and claims L in it');
+      assert.equal(before, earlier.length);
+      assert.ok(all.includes(S, claimed.length), `a later or newer pull claims S, of ${all.join(', ')}`);
     });
   }
 });

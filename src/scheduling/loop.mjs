@@ -107,7 +107,7 @@ function setAside(clockHeld) {
     /** Begins a read of the board, answering it: its number, the compared columns as it began, and what this run changes while it is in flight. */
     read: () => {
       reads += 1;
-      const read = { number: reads, began: new Map(compared), changes: new Map(), ends: new Map() };
+      const read = { number: reads, began: new Map(compared), changes: new Map(), ends: new Map(), passes: new Set() };
       reading.add(read);
       return read;
     },
@@ -140,12 +140,15 @@ function setAside(clockHeld) {
     /**
      * Takes `ordinal`, the latest answer L2 read of card `number` for `read`'s pull, answering whether it
      * ended the card's skip: only one above the known ordinal does, and the first the run learns ends nothing.
+     * Each read in flight that began before the setting aside still passes the card over, since it
+     * may show the card as it was before, whichever pull ended the skip.
      */
     answered: (number, ordinal, read) => {
       const before = known.get(number);
       if (!awaits(number, read) || ordinal <= before) return false;
       known.set(number, ordinal);
       if (before === undefined) return false;
+      for (const each of reading) if (!awaits(number, each)) each.passes.add(number);
       cards.delete(number);
       lineStops.delete(number);
       return true;
@@ -162,8 +165,8 @@ function setAside(clockHeld) {
     /** Sets card `number` aside, against its compared columns. */
     add: (number) => cards.set(number, { reads }),
     /**
-     * Whether `read` skips `item`. A card in no column stays skipped, its compared columns as they
-     * were. Otherwise, a read begun after the setting aside ends the skip only where it
+     * Whether `read` skips `item`, as it does each card `answered` had it pass over. A card in no
+     * column stays skipped, its compared columns as they were. Otherwise, a read begun after the setting aside ends the skip only where it
      * finds the card outside its compared columns as the read began and outside the target of each
      * run-owned change accepted while the read was in flight. A comparison that ends it records so on
      * the read, and `done` removes the skip, weighing every change the read overlapped by then, so a
@@ -172,6 +175,7 @@ function setAside(clockHeld) {
      */
     skips: (item, read) => {
       const entry = cards.get(item.number);
+      if (read.passes.has(item.number)) return true;
       if (entry === undefined) return false;
       if (item.column == null) return true;
       const after = clockHeld && read.number > entry.reads;
