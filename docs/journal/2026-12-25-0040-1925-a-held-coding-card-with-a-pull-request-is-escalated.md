@@ -182,3 +182,50 @@ the heads and base they name, and were not rerun.
 - Host: the same thirteen files, 232 pass, 0 fail. The three that cover the activities and card
   workflow `main` brought (`activities-host`, `dispatch-activities-host`, `card-workflow-host`):
   36 pass, 0 fail. The whole host tier stays unproved here.
+
+## The pull request and head in the comment (architect's ruling at `dd0266dc`)
+
+The finding: `escalatedHold` passed on the line of work and dropped the open pull request and its
+head, so the owner's comment named neither (`ARCHITECTURE.md`, "Escalation"). `main` at
+`5a47eb63` was merged first, as `36376d0a`.
+
+Rule: an escalation through `escalatedHold` names the pull request and head this pull read where
+exactly one is open, and otherwise neither. The fix is one line there. Search:
+`grep -n "escalatedHold(" src/workflow/next-action.mjs`, two callers.
+
+| Caller | What the forge shows | Named |
+|---|---|---|
+| the review loop's Coding refusal | always one open | yes |
+| `removing`, a Ready card | one open, alone or beside a merged one | yes |
+| `removing`, any column | none open, or several | no |
+
+Tests, in `test/coding-line-held.test.mjs`, reading the `Pull request:` and `Head:` lines of the
+posted comment against the fixture's values:
+
+- C1 to C3 now run under a panel of the reviewer, and of the reviewer and the owner.
+- The hand-labelled Review and Owner test now also expects neither line.
+- Added: "a Ready card escalated for its line of work names its pull request and head where exactly
+  one is open, and none otherwise". Defect: only the Coding caller names them, or one of several
+  is named.
+
+Before the fix all twelve C1 to C3 cells and the two Ready cells with one open failed for the
+missing lines.
+
+No existing test's expected evidence or comment changed. In `test/network-boundary.test.mjs` the
+card's two entries keep their text and reason, with line numbers 67 and 257, and one entry is added
+for the new source line, which holds the name `pull`.
+
+At head `6e538cdb`, base `5a47eb63`:
+
+| `mutation:receipt` in `next-action.mjs`, `--count 1` | Result |
+|---|---|
+| `card.forge.open.length === 1 ?` by `false ?` | `killed`: the twelve C cells and the two Ready cells with one open |
+| the same anchor by `card.forge.open.length > 0 ?` | `killed`: the Ready, Review and Owner cells with two open |
+| the reason's wording, as in "Receipts" | `survived`: 64 pass in each run |
+
+- `proof:diff`: the twelve C cells and the two Ready cells with one open are `proves`. The other
+  Ready cells and the hand-labelled Review and Owner cells pass at the base, where nothing is named.
+- The 75 deterministic test files that mention an escalation: 4,156 pass, and 4 fail in
+  `network-boundary` for the missing entry. With the entry added, `network-boundary` and
+  `coding-line-held` pass, 79 tests.
+- Host: the same thirteen files, 232 pass, 0 fail. The whole host tier stays unproved here.
