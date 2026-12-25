@@ -120,10 +120,20 @@ function queued(step) {
 }
 
 /**
+ * `env` with one more setting for git, after any `GIT_CONFIG_COUNT` already counts, since git takes
+ * the last value it reads. It names `/dev/null`, which holds no file, as the hook directory, so git
+ * runs no hook from `core.hooksPath` or `.git/hooks`. It writes no configuration file.
+ */
+function hookDirectoryOff(env) {
+  const count = Number(env.GIT_CONFIG_COUNT ?? 0);
+  return { ...env, GIT_CONFIG_COUNT: String(count + 1), [`GIT_CONFIG_KEY_${count}`]: 'core.hooksPath', [`GIT_CONFIG_VALUE_${count}`]: '/dev/null' };
+}
+
+/**
  * The adapter over the repository whose working tree is at `repository`. Every git call it makes
- * runs through L0's process adapter under `gitEnvironment()`, in `repository`, as `git`, for at
- * most `timeout` milliseconds, with its kills recorded through `emitter`, and under a dispatch's
- * preparation stop `stopping` where it is given (`runUntilStopped`).
+ * runs through L0's process adapter under `hookDirectoryOff(gitEnvironment())`, in `repository`,
+ * as `git`, for at most `timeout` milliseconds, with its kills recorded through `emitter`, and
+ * under a dispatch's preparation stop `stopping` where it is given (`runUntilStopped`).
  * Removal sets `rejectFailedChecks`: a check that gives no answer then rejects, while a missing
  * .git entry or administrative directory still reads as no linked worktree.
  */
@@ -133,7 +143,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     const began = performance.now();
     let result, failure;
     try {
-      result = await runUntilStopped(stopping, { host, command: git, args, cwd: repository, env: gitEnvironment(), timeout, emitter });
+      result = await runUntilStopped(stopping, { host, command: git, args, cwd: repository, env: hookDirectoryOff(gitEnvironment()), timeout, emitter });
     } catch (error) {
       if (![NOT_STARTED, EVENT_REFUSED].includes(error.code) || typeof emitter?.emit !== 'function' || error.startCause?.kind === 'dispatch-timeout') throw error;
       failure = error;

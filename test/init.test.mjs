@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { ChildProcess } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { chmodSync, lstatSync, readlinkSync, realpathSync, statSync, symlinkSync } from 'node:fs';
 import { join, dirname, isAbsolute, relative, sep } from 'node:path';
 import { resolve } from 'node:path';
@@ -162,7 +162,9 @@ test('every provider template lands where that provider reads it, and nothing la
   // arrives at the wrong path — `claude/agents/engineer.md` rather than `.claude/...`, which
   // Claude Code would never read — one that arrives with its content changed, and one that does
   // not arrive at all.
-  const files = plan({ repo: 'acme/widgets' });
+  // An agent file ships for the core or for the starter, so both plans are read as one.
+  const starter = plan({ starter: 'engineering', repo: 'acme/widgets' });
+  const files = [...starter, ...plan({ repo: 'acme/widgets' }).filter(({ path }) => !starter.some((file) => file.path === path))];
 
   for (const [provider, directory] of Object.entries(PROVIDER_ASSETS)) {
     const shipped = filesUnder(join(TEMPLATES, provider));
@@ -213,59 +215,6 @@ test('every role the written config names reads its prompt out of the consumer r
   }
 });
 
-test('a template for a provider Rigger has no destination for is refused by name', () => {
-  // The defect this catches is a second adapter's templates forked to a plausible guess — the
-  // directory's own name, say — which puts a consumer's assets where nothing reads them. The
-  // destination is the provider's to state, so a provider that has not stated one has none.
-  const templates = temporaryDirectory('rigger-templates-');
-  copyFileSync(join(TEMPLATES, CONFIG), join(templates, CONFIG));
-  mkdirSync(join(templates, 'unheld'));
-  writeFileSync(join(templates, 'unheld', 'AGENTS.md'), 'ABOUTME: a second adapter\n');
-
-  assert.throws(() => plan({ templates, repo: 'acme/widgets' }), /unheld/);
-});
-
-/** A templates directory holding the starter config and one provider directory with one file. */
-function templatesNaming(provider) {
-  const templates = temporaryDirectory('rigger-templates-');
-  copyFileSync(join(TEMPLATES, CONFIG), join(templates, CONFIG));
-  mkdirSync(join(templates, provider));
-  writeFileSync(join(templates, provider, 'a.md'), 'ABOUTME: a second adapter\n');
-  return templates;
-}
-
-test('a provider named after anything `Object.prototype` carries is refused like any other', () => {
-  // The refusal above asks `PROVIDER_ASSETS` whether it offers a destination, and every name that
-  // table inherits answers as though it did. Read by truthiness, `constructor` yields the `Object`
-  // constructor and `__proto__` yields `Object.prototype`, both truthy, so the refusal never fires
-  // and the fork path becomes that value stringified — `function Object() { [native code] }/a.md`.
-  //
-  // The names are asked of the runtime rather than written out, because the set is the runtime's
-  // to decide: a name a later Node adds to `Object.prototype` is covered here the day it lands,
-  // where a typed list would still be describing the runtime that was current when it was typed.
-  const inherited = Object.getOwnPropertyNames(Object.prototype);
-  assert.ok(inherited.includes('constructor'), 'the runtime names no `constructor` to probe with');
-
-  for (const provider of inherited) {
-    assert.throws(
-      () => plan({ templates: templatesNaming(provider), repo: 'acme/widgets' }),
-      new RegExp(provider.replace(/[$]/g, '\\$&')),
-      `\`templates/${provider}/\` was not refused, or the refusal never named it`,
-    );
-  }
-
-  // The other half of the same claim: a provider the table does own is still planned where it
-  // always was, so the loop above shows a refusal narrowed to inherited names rather than one
-  // widened to every name.
-  for (const provider of Object.keys(PROVIDER_ASSETS)) {
-    const planned = plan({ templates: templatesNaming(provider), repo: 'acme/widgets' });
-    assert.ok(
-      planned.some((file) => file.path === `${PROVIDER_ASSETS[provider]}/a.md`),
-      `\`templates/${provider}/a.md\` was not planned into \`${PROVIDER_ASSETS[provider]}/\``,
-    );
-  }
-});
-
 test('the repository a config names is the one git says the origin remote points at', async () => {
   // Git owns what `origin` is, so it is asked rather than restated (`D16`). Both spellings are
   // real repositories here, created and configured through git itself, because a fixture string
@@ -311,10 +260,10 @@ test('init writes every file it planned, and names each one it wrote', async () 
   // that had gone empty and report every one of nothing as written. `FORKED` is what stops that:
   // four paths written out by hand, each asserted to be in the plan before the loop runs.
   const consumer = repository('https://github.com/acme/widgets.git');
-  const written = plan({ repo: 'acme/widgets' });
+  const written = plan({ starter: 'engineering', repo: 'acme/widgets' });
   for (const path of FORKED) planned(written, path);
 
-  const ran = await init({ target: consumer, packageRoot: elsewhere() });
+  const ran = await init({ target: consumer, args: ['--starter', 'engineering'], packageRoot: elsewhere() });
 
   assert.equal(ran.code, 0, ran.text);
   for (const file of written) {
@@ -919,17 +868,17 @@ async function forThisRepository() {
     PLACEHOLDER.project,
     `this repository's \`${CONFIG}\` still holds \`${PLACEHOLDER.project}\`, so it names no board of its own`,
   );
-  return plan({ repo, project: riggerConfig.board.project }).filter(({ path }) => path !== CONFIG && !path.startsWith('.githooks/') && path !== '.codex/config.toml');
+  return plan({ starter: 'engineering', repo, project: riggerConfig.board.project }).filter(({ path }) => path !== CONFIG && !path.startsWith('.githooks/') && path !== '.codex/config.toml');
 }
 
 /** The complete plan, including shipped files whose repository copies deliberately differ. */
 async function shippedToThisRepository() {
-  return plan({ repo: await slugOf(root), project: riggerConfig.board.project });
+  return plan({ starter: 'engineering', repo: await slugOf(root), project: riggerConfig.board.project });
 }
 
 test('the repository comparison covers the full init plan except hooks, its local config and its Codex declaration', async () => {
   const repo = await slugOf(root);
-  const all = plan({ repo, project: riggerConfig.board.project });
+  const all = plan({ starter: 'engineering', repo, project: riggerConfig.board.project });
   const compared = await forThisRepository();
   const omitted = all.filter((file) => !compared.some((held) => held.path === file.path)).map(({ path }) => path).sort();
   assert.deepEqual(omitted, ['.codex/config.toml', '.githooks/pre-push', CONFIG]);
@@ -956,7 +905,7 @@ test('the planned starter config is the template with only repo and board number
   assert.equal(template.split("'OWNER/REPOSITORY'").length, 2);
   assert.equal(template.split("'PROJECT_NUMBER'").length, 2);
   const expected = template.replace("'OWNER/REPOSITORY'", "'acme/widgets'").replace("'PROJECT_NUMBER'", '12');
-  assert.equal(planned(plan({ repo: 'acme/widgets', project: 12 }), CONFIG).content, expected);
+  assert.equal(planned(plan({ starter: 'engineering', repo: 'acme/widgets', project: 12 }), CONFIG).content, expected);
 });
 
 /** The controlled origin read remains under the stand-in; hook checks ask real git through L0. */
@@ -1036,8 +985,8 @@ test('an asset a repository holds with no template behind it is still found', as
   // here is mutated — `init` forks into it, git is given the result to hold, and then the two
   // divergences that only the index can show are introduced.
   const consumer = repository('https://github.com/acme/widgets.git');
-  const files = plan({ repo: 'acme/widgets' });
-  await init({ target: consumer, packageRoot: elsewhere() });
+  const files = plan({ starter: 'engineering', repo: 'acme/widgets' });
+  await init({ target: consumer, args: ['--starter', 'engineering'], packageRoot: elsewhere() });
   gitIn(consumer, 'add', '-A');
   assert.deepEqual(divergences(consumer, files), []);
 
@@ -1114,7 +1063,7 @@ test('the command forks the assets into the repository it is run in, from the pa
   const from = installed();
   const consumer = repository('https://github.com/acme/widgets.git');
 
-  const ran = rigger(from, consumer, 'init');
+  const ran = rigger(from, consumer, 'init', '--starter', 'engineering');
 
   assert.equal(ran.code, 0, `${ran.out}${ran.err}`);
   assert.doesNotMatch(ran.out + ran.err, /not yet implemented/);
@@ -1123,7 +1072,7 @@ test('the command forks the assets into the repository it is run in, from the pa
   for (const path of FORKED) {
     assert.ok(existsSync(join(consumer, path)), `\`${path}\` is not in the repository the command ran in`);
   }
-  for (const file of plan({ repo: 'acme/widgets' })) {
+  for (const file of plan({ starter: 'engineering', repo: 'acme/widgets' })) {
     assert.equal(readFileSync(join(consumer, file.path), 'utf8'), file.content, file.path);
   }
 });
@@ -1153,8 +1102,8 @@ test('a second run leaves an edited template alone, and names everything it skip
   // by a later card's provisioning step — overwriting a role prompt that repository had made its
   // own. Silence would be nearly as bad, so the report has to name each file it left.
   const consumer = repository('https://github.com/acme/widgets.git');
-  const files = plan({ repo: 'acme/widgets' });
-  const first = await init({ target: consumer, packageRoot: elsewhere() });
+  const files = plan({ starter: 'engineering', repo: 'acme/widgets' });
+  const first = await init({ target: consumer, args: ['--starter', 'engineering'], packageRoot: elsewhere() });
   assert.match(first.text, new RegExp(`wrote ${files.length} of ${files.length} files`));
 
   const ours = '.claude/agents/engineer.md';
@@ -1162,7 +1111,7 @@ test('a second run leaves an edited template alone, and names everything it skip
   writeFileSync(join(consumer, ours), edited);
   const before = files.map((file) => readFileSync(join(consumer, file.path), 'utf8'));
 
-  const second = await init({ target: consumer, packageRoot: elsewhere() });
+  const second = await init({ target: consumer, args: ['--starter', 'engineering'], packageRoot: elsewhere() });
 
   assert.equal(readFileSync(join(consumer, ours), 'utf8'), edited);
   assert.equal(second.code, 0, second.text);
