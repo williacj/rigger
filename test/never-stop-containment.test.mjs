@@ -34,12 +34,6 @@ test('exit cleanup records the unreadable census against the group before any fu
   assert.deepEqual(order, [[-413, 'SIGKILL']]);
 });
 
-test('exit cleanup checks the named group immediately before sending its kill', () => {
-  const { result, order } = cleanup([]);
-  assert.deepEqual(order, ['confirmation', [-413, 'SIGKILL']]);
-  assert.deepEqual(result.kills, [['survivor.killed', { pid: 413, name: 'worker', cmd: 'worker task' }]]);
-});
-
 // In census-sightings.mjs the third process appears in just these columns
 // of the first round. Later complete rounds omit it. The A and B variants
 // differ after a kill, beyond the final read when the tool times out.
@@ -1440,7 +1434,7 @@ test('exit cleanup retains the first confirmation failure and all three identiti
 test('exit stops reading an empty group at its first probe after delivery', async () => {
   const adapter = await import('../src/substrate/process.mjs?empty-group');
   const table = [{ pid: 413, group: 413, name: 'worker', command: 'worker task', state: 'S' }];
-  const { host } = fakeHost({ table });
+  const { host, signals } = fakeHost({ table });
   const trace = [];
   const result = adapter.containNow(413, { readTimeout: 1000, host: {
     ...host,
@@ -1465,6 +1459,8 @@ test('exit stops reading an empty group at its first probe after delivery', asyn
     ['-g', '413', '-o', 'pid=,stat='], ['-g', '413', '-o', 'pid=,stat=,xstat='],
     [-413, 'SIGKILL'], [-413, 0, 'ESRCH'],
   ]);
+  assert.deepEqual(signals.filter(([, name]) => name !== 0), [[-413, 'SIGKILL']]);
+  assert.deepEqual(table, []);
   assert.deepEqual(result.kills, [['survivor.killed', { pid: 413, name: 'worker', cmd: 'worker task' }]]);
 });
 

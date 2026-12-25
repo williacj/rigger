@@ -272,7 +272,7 @@ test('C615 fixture-preparation-refusal denies a missing fixture state row', SETT
       : argv.at(-1) === 'pid=,stat=' ? '42001 S\n42002 S\n' : '';
     return rawRead(tool, argv, { status: 0, signal: null, error: undefined, stdout, stderr: '' });
   };
-  assert.throws(() => prepareSighting(directory, { reader }),
+  assert.throws(() => prepareSighting(directory, { reader, clock: () => 0n }),
     /controlled group snapshot differed from its three fixture PIDs/);
   assert.equal(calls.length, 4, 'the missing-row return was not reached');
   assert.deepEqual(calls.map(({ tool }) => tool), Array(4).fill(PS));
@@ -324,7 +324,7 @@ test('C615 fixture-preparation-refusal denies invalid rows and start text', SETT
       assert.deepEqual(args, argv[calls], `${variant.name}: unexpected read ${calls + 1}`);
       return rawRead(tool, args, { status: 0, signal: null, error: undefined, stdout: expected[calls++], stderr: '' });
     };
-    assert.throws(() => prepareSighting(directory, { reader }), variant.error,
+    assert.throws(() => prepareSighting(directory, { reader, clock: () => 0n }), variant.error,
       `${variant.name}: invalid preparation was accepted`);
     assert.ok(calls > variant.index, `${variant.name}: forced return was not read`);
     assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false,
@@ -365,7 +365,7 @@ test('C615 fixture-read-refusal retains synthetic failed and incomplete returns'
       if (variant.thrown) return fakeHost({ reads: [{ thrown: variant.thrown }] }).host.spawnSync(tool, args);
       return rawRead(tool, args, variant.result);
     };
-    assert.throws(() => prepareSighting(directory, { reader }), variant.error,
+    assert.throws(() => prepareSighting(directory, { reader, clock: () => 0n }), variant.error,
       `${variant.name}: rejected read was admitted`);
     assert.equal(calls, 1, `${variant.name}: unexpected follow-up read`);
     assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false,
@@ -540,13 +540,13 @@ function observedEnds() {
     assert.equal(event, 'survivor.killed');
     return fields;
   });
-  assertSupportedEvents(ends, [101, 202]);
+  assert.deepEqual(ends.map(({ pid }) => pid).sort((a, b) => a - b), [101, 202]);
   return ends;
 }
 
 // proves R-STATE-26
 test('C615 event support: the two observed PID records are accepted', () => {
-  observedEnds();
+  assertSupportedEvents(observedEnds(), [101, 202]);
 });
 
 // proves R-STATE-26
@@ -598,7 +598,7 @@ test('C615 preparation streams distinguish absent undefined null and empty retur
         assert.deepEqual(argv, ['-p', '42001', '-o', 'lstart=']);
         return rawRead(tool, argv, result);
       };
-      assert.throws(() => prepareSighting(directory, { reader }), /not a product-equivalent answer/);
+      assert.throws(() => prepareSighting(directory, { reader, clock: () => 0n }), /not a product-equivalent answer/);
       assert.equal(calls, 1, 'a refused return triggered another preparation read');
       assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false);
       const prepared = join(directory, 'sighting-prepared');
@@ -616,7 +616,7 @@ test('C615 preparation streams distinguish absent undefined null and empty retur
     }
   }
   const directory = syntheticPreparationDirectory('stream-thrown-before-return');
-  assert.throws(() => prepareSighting(directory, { reader: fakeHost({ reads: [{ thrown: new Error('synthetic pre-return failure') }] }).host.spawnSync }),
+  assert.throws(() => prepareSighting(directory, { clock: () => 0n, reader: fakeHost({ reads: [{ thrown: new Error('synthetic pre-return failure') }] }).host.spawnSync }),
     /threw before returning/);
   const end = JSON.parse(readFileSync(join(directory, 'sighting-prepared', '001.json'), 'utf8'));
   for (const name of ['stdout', 'stderr']) {

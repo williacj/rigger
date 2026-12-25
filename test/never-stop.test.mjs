@@ -411,7 +411,7 @@ test('on the exit cleanup, a survivor the census named, and one only the read ju
   assertExitTargetsEnded(pids);
 });
 
-// Host reason: OS behaviour. Check the test oracle against a zombie held by its reaper. No Rigger decision governs the oracle.
+// Host reason: Real deadline. OS behaviour. Check the test oracle against a zombie held by its reaper. No Rigger decision governs the oracle. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: exit cleanup ended oracle rejects unconfirmed state reads
 test('exit cleanup ended oracle accepts an actual held zombie', SETTLES_WITHIN, async (t) => {
   exitAnswerRequired.add(t);
@@ -709,7 +709,7 @@ test('U2 call: a missing second command read records the unnamed group kill', SE
   assertUnnamedSighting(events, group, two);
 });
 
-// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the U1 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
@@ -717,7 +717,7 @@ test('U1 exit: a census name read that omits a shown member records the unnamed 
   await unnamedCensusCell(t, 'exit', 'U1');
 });
 
-// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the U2 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
@@ -755,21 +755,21 @@ async function validPreparedRoot(t, route) {
   }
 }
 
-// Host reason: Wiring. Verify a real prepared caller retains its snapshot in the explicit evidence root. No Rigger decision governs this test fixture.
+// Host reason: Real deadline. Wiring. Verify a real prepared caller retains its snapshot in the explicit evidence root. No Rigger decision governs this test fixture. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 a second preparation in one private root preserves the first attempt
 // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 fixture-root-mode-explicit denies before preparation starts
 test('C615 fixture-root-explicit retains a separate private attempt', SETTLES_WITHIN, async (t) => {
   await validPreparedRoot(t, 'explicit');
 });
 
-// Host reason: Wiring. Verify a real prepared caller retains its snapshot in the suite evidence root. No Rigger decision governs this test fixture.
+// Host reason: Real deadline. Wiring. Verify a real prepared caller retains its snapshot in the suite evidence root. No Rigger decision governs this test fixture. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 a second preparation in one private root preserves the first attempt
 // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 fixture-root-mode-suite denies before preparation starts
 test('C615 fixture-root-suite retains a separate private attempt', SETTLES_WITHIN, async (t) => {
   await validPreparedRoot(t, 'suite');
 });
 
-// Host reason: Wiring. Compare the real ps answers to the private cache, ordered trace and finalizer. No Rigger decision governs fixture evidence.
+// Host reason: Real deadline. Wiring. Compare the real ps answers to the private cache, ordered trace and finalizer. No Rigger decision governs fixture evidence. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 prepared name failure outcomes retain originals without admitting a cache
 // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 prepared sighting rejects an answered read without END
 // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 fixture-retention denies failed copies missing bytes and unresolved finalizers
@@ -1171,7 +1171,7 @@ test('A0 call omitted: a member shown only in the after state read records the u
   await unnamedCensusCell(t, 'call', 'A');
 });
 
-// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the A0 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
@@ -1187,7 +1187,7 @@ test('C1 call omitted: a member shown only in the first command read records the
   await unnamedCensusCell(t, 'call', 'C1');
 });
 
-// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the C1 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
@@ -1203,7 +1203,7 @@ test('C2 call omitted: a member shown only in the second command read records th
   await unnamedCensusCell(t, 'call', 'C2');
 });
 
-// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the C2 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
@@ -1223,7 +1223,7 @@ test('B1 call: a member named by an early census read and left a zombie is recor
   assert.deepEqual(recordOf(events, two).map(({ event, name, cmd }) => ({ event, name, cmd })), [{ event: 'survivor.killed', ...tailOf(directory) }]);
 });
 
-// Host reason: OS behaviour. Observe a real zombie in the process table after group termination.
+// Host reason: Real deadline. OS behaviour. Observe a real zombie in the process table after group termination. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the B1 sighting with the member zombie after cleanup
 // proves R-STATE-12
@@ -1244,7 +1244,7 @@ test('A0 call zombie: an after-state-only sighting records an unnamed group kill
   await unnamedCensusCell(t, 'call', 'A', 'zombie');
 });
 
-// Host reason: OS behaviour. Observe a real zombie in the process table after group termination.
+// Host reason: Real deadline. OS behaviour. Observe a real zombie in the process table after group termination. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the A0 sighting with the member zombie after cleanup
 // proves R-STATE-12, R-STATE-19
@@ -1260,7 +1260,7 @@ test('C1 call zombie: a first-command-only sighting records an unnamed group kil
   await unnamedCensusCell(t, 'call', 'C1', 'zombie');
 });
 
-// Host reason: OS behaviour. Observe a real zombie in the process table after group termination.
+// Host reason: Real deadline. OS behaviour. Observe a real zombie in the process table after group termination. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the C1 sighting with the member zombie after cleanup
 // proves R-STATE-12, R-STATE-19
@@ -1276,7 +1276,7 @@ test('C2 call zombie: a second-command-only sighting records an unnamed group ki
   await unnamedCensusCell(t, 'call', 'C2', 'zombie');
 });
 
-// Host reason: OS behaviour. Observe a real zombie in the process table after group termination.
+// Host reason: Real deadline. OS behaviour. Observe a real zombie in the process table after group termination. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the C2 sighting with the member zombie after cleanup
 // proves R-STATE-12, R-STATE-19
@@ -1295,7 +1295,7 @@ test('N0 call: a member every read omits has no pid event or group fallback', SE
   assert.deepEqual(events.filter(({ event, group: id }) => event === 'group.killed' && id === group), []);
 });
 
-// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the N0 sighting with the member absent after cleanup
 // proves R-STATE-12
@@ -1332,7 +1332,7 @@ test('X0 call: a once-shown member reaped on its own before confirmation has no 
   await reapedCensusCell(t, 'call');
 });
 
-// Host reason: OS behaviour. Observe the member reaped before the group kill.
+// Host reason: Real deadline. OS behaviour. Observe the member reaped before the group kill. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the X0 sighting with the member absent after cleanup
 // proves R-STATE-12
@@ -1684,7 +1684,7 @@ for (const name of Object.keys(EXIT_RUNS)) {
     if (controlledCensusExits.has(name + ' exit ' + title) || controlledTimeouts.get(title)?.has(name)) continue;
     const cellExpect = { ...expect, fails: typeof expect.fails === 'function' ? expect.fails(name) : expect.fails };
     // B0's F6z cell alone takes the backstop (PV-U31); every other generated cell keeps SETTLES_WITHIN.
-    // Host reason: OS behaviour and real deadlines. Observe the actual census, reaper, delivery and post-kill read when a forced tool response races the cleanup bound.
+    // Host reason: OS behaviour and real deadlines. Observe the actual census, reaper, delivery and post-kill read when a forced tool response races the cleanup bound. When retaining a sighting, the caller close has a two-second bound.
     // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup preserves the census and confirmation deadline evidence
     // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup distinguishes failed confirmation fallbacks
     // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retries empty confirmations before recording a kill
@@ -1700,7 +1700,7 @@ for (const name of Object.keys(EXIT_RUNS)) {
       if (exit && check) await check(exit, exitResults.get(t).directory, name, t);
     });
   }
-  // Host reason: OS behaviour. Observe the native group kill following a scripted refusal and the resulting cleanup.
+  // Host reason: Real deadline. OS behaviour. Observe the native group kill following a scripted refusal and the resulting cleanup. When retaining a sighting, the caller close has a two-second bound.
   // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retries refused kills after answered confirmations
   // Subtest: exit retries a refused group kill after an answered U1 census
   // Subtest: exit retries a refused group kill after an answered U2 census
@@ -1734,7 +1734,7 @@ for (const name of Object.keys(EXIT_RUNS)) {
   });
 }
 
-// Host reason: Wiring. Check that the nested exit diagnostic escapes the actual forcing harness. No Rigger decision governs failure filtering.
+// Host reason: Real deadline. Wiring. Check that the nested exit diagnostic escapes the actual forcing harness. No Rigger decision governs failure filtering. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: only the specified failure at the reached forcing may be consumed
 test('A0 exit forced F4z propagates a failure other than the one its forcing specifies', SETTLES_WITHIN, async (t) => {
   const forcing = { reads: [forced('confirm', 1, 'fail')] };
@@ -1744,14 +1744,14 @@ test('A0 exit forced F4z propagates a failure other than the one its forcing spe
   assert.match(thrown?.message ?? '', /the exit took the diagnostic branch/, 'forcedExit swallowed a failure its forcing did not specify');
 });
 
-// Host reason: real deadline; the exit cleanup's census and its read before the kill race L0's read bound, CLEANUP_BOUND here, on the real process table.
+// Host reason: real deadline; the exit cleanup's census and its read before the kill race L0's read bound, CLEANUP_BOUND here, on the real process table. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/exit-read-bound.test.mjs :: the exit cleanup's containment confirms in time a member only its census's after-state read showed, and records the kill of its group in that member's place
 test('A0 exit answered control: the after-state sighting is confirmed live before the kill', SETTLES_WITHIN, async (t) => {
   exitAnswerRequired.add(t);
   await unnamedCensusCell(t, 'exit', 'A');
 });
 
-// Host reason: OS behaviour. Observe a real reaping read before confirmation.
+// Host reason: Real deadline. OS behaviour. Observe a real reaping read before confirmation. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the X0 sighting with the member absent after cleanup
 test('X0 exit answered control: the reaping read precedes the confirming read', SETTLES_WITHIN, async (t) => {
@@ -1814,7 +1814,7 @@ for (const [cell, run] of [
   // As the C615 tests run it: a prepared U2 exit through `censusExit`, its returned originals retained.
   ['C615 U2', async (t) => { exitForcings.set(t, E0_FORCING); await censusExit(t, 'U2'); return exitResults.get(t).exit; }],
 ]) {
-  // Host reason: Real deadline. Validate event variants against the observed cutoff and process identities.
+  // Host reason: Real deadline. Validate event variants against the observed cutoff and process identities. When retaining a sighting, the caller close has a two-second bound.
   // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup preserves the census and confirmation deadline evidence
   // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 event support: the two observed PID records are accepted
   // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 event support: an extra unobserved PID record is rejected
@@ -1877,7 +1877,7 @@ if (process.env.EXIT_LEAK_HARNESS === 'answered') {
 }
 
 if (process.env.EXIT_LEAK_HARNESS === 'exit') {
-  // Host reason: Real deadline. Count actual exit callers with ps as the test runner aborts the pending fixture. No Rigger decision governs abandonment of the test harness.
+  // Host reason: Real deadline. Count actual exit callers with ps as the test runner aborts the pending fixture. No Rigger decision governs abandonment of the test harness. When retaining a sighting, the caller close has a two-second bound.
   // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
   // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
   test('leak abandoned exit caller', { timeout: 1 }, (t) => {
@@ -1893,7 +1893,7 @@ if (process.env.EXIT_LEAK_HARNESS === 'exit') {
 if (process.env.EXIT_LEAK_HARNESS === 'forced') {
   // The forced class whose run overran its bound in CI run 38947643018, run as its own test does.
   const [, , forcing, expect] = CELL_CASES.find(([title]) => title.startsWith('A3 failure:'));
-  // Host reason: Real deadline. Count actual exit callers with ps as the test runner aborts the pending fixture. No Rigger decision governs abandonment of the test harness.
+  // Host reason: Real deadline. Count actual exit callers with ps as the test runner aborts the pending fixture. No Rigger decision governs abandonment of the test harness. When retaining a sighting, the caller close has a two-second bound.
   // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
   // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
   test('leak abandoned X0 exit A3 failure', { timeout: 1 }, (t) => {
@@ -1906,7 +1906,7 @@ if (process.env.EXIT_LEAK_HARNESS === 'forced') {
   });
   // The same run, abandoned only once its forced confirming read has been reached: the test ends
   // there with the run still pending, as a test past its bound does.
-  // Host reason: Wiring. Observe the forced read on disk before abandoning a real caller by throwing. No Rigger decision governs abandonment of the test harness.
+  // Host reason: Real deadline. Wiring. Observe the forced read on disk before abandoning a real caller by throwing. No Rigger decision governs abandonment of the test harness. When retaining a sighting, the caller close has a two-second bound.
   // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
   // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
   test('leak abandoned X0 exit A3 failure after its forced read', async (t) => {
@@ -2021,7 +2021,7 @@ for (const [harness, title] of [['answered', 'leak abandoned answered run'], ['e
   });
 }
 
-// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 // Subtest: exit accounts for the B0 sighting with the member absent after cleanup
 // proves R-STATE-12
@@ -6939,14 +6939,14 @@ async function firstDirectoryListing(t, answer) {
   }
 }
 
-// Host reason: Wiring. Observe the real process table and signal delivery and verify that the empty group probe ends tool invocations.
+// Host reason: Real deadline. Wiring. Observe the real process table and signal delivery and verify that the empty group probe ends tool invocations. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit stops reading an empty group at its first probe after delivery
 // proves R-STATE-9, R-STATE-26
 test('C615 G6 first kill followed by an empty group probe starts no post-kill read', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'G6');
 });
 
-// Host reason: Wiring. Observe the real first listing command and its failed exit without signalling an outside process.
+// Host reason: Real deadline. Wiring. Observe the real first listing command and its failed exit without signalling an outside process. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the first listing fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -6954,21 +6954,21 @@ test('C615 D2 first full lsof F records an unread directory without a named PID'
   await firstDirectoryListing(t, 'F');
 });
 
-// Host reason: Wiring. Check that the directory tool is never launched after the caller exhausts its budget and the outside process remains alive.
+// Host reason: Real deadline. Wiring. Check that the directory tool is never launched after the caller exhausts its budget and the outside process remains alive. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup records an unread directory without starting a listing at its deadline
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D2 first full lsof pre-spawn T records an unread directory without a named PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'T');
 });
 
-// Host reason: OS behaviour. A real stopped process must be listed in the directory again before its kill.
+// Host reason: Real deadline. OS behaviour. A real stopped process must be listed in the directory again before its kill. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup records a directory kill after confirming the stopped member by pid
 // proves R-STATE-9, R-STATE-26
 test('C615 D3 answered first listing stops, confirms and kills its recorded directory PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'A');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the stopped state fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -6976,7 +6976,7 @@ test('C615 D4 held directory PID state F resumes without a named kill', SETTLES_
   await firstDirectoryListing(t, 'SF');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the stopped state times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -6984,7 +6984,7 @@ test('C615 D4 held directory PID state T resumes without a named kill', SETTLES_
   await firstDirectoryListing(t, 'ST');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the repeated listing fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -6992,7 +6992,7 @@ test('C615 D4 held directory PID later full lsof F resumes without a named kill'
   await firstDirectoryListing(t, 'LF');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the repeated listing times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7000,7 +7000,7 @@ test('C615 D4 held directory PID later full lsof T resumes without a named kill'
   await firstDirectoryListing(t, 'LT');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the per-pid listing fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7008,7 +7008,7 @@ test('C615 D4 held directory PID per-PID lsof F resumes without a named kill', S
   await firstDirectoryListing(t, 'PF');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the per-pid listing times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7016,7 +7016,7 @@ test('C615 D4 held directory PID per-PID lsof T resumes without a named kill', S
   await firstDirectoryListing(t, 'PT');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next listing fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7024,7 +7024,7 @@ test('C615 D5 owned directory PID later full lsof F kills unnamed and rereads un
   await firstDirectoryListing(t, 'OF');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next listing times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7032,7 +7032,7 @@ test('C615 D5 owned directory PID later full lsof T kills unnamed and rereads un
   await firstDirectoryListing(t, 'OT');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next state fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7040,7 +7040,7 @@ test('C615 D5 owned directory PID state F kills unnamed and rereads unended', SE
   await firstDirectoryListing(t, 'OSF');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next state times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7048,7 +7048,7 @@ test('C615 D5 owned directory PID state T kills unnamed and rereads unended', SE
   await firstDirectoryListing(t, 'OST');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next per-pid listing fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7056,7 +7056,7 @@ test('C615 D5 owned directory PID per-PID lsof F kills unnamed and rereads unend
   await firstDirectoryListing(t, 'OPF');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next per-pid listing times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7064,7 +7064,7 @@ test('C615 D5 owned directory PID per-PID lsof T kills unnamed and rereads unend
   await firstDirectoryListing(t, 'OPT');
 });
 
-// Host reason: OS behaviour. Observe stop and release of a real held member across successive process listings.
+// Host reason: Real deadline. OS behaviour. Observe stop and release of a real held member across successive process listings. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes members it no longer owns
 // Subtest: exit cleanup resumes without recording a kill when a full listing omits a held member
 // proves R-STATE-9, R-STATE-26
@@ -7072,14 +7072,14 @@ test('C615 D6 answered later full lsof omits H and resumes it without an event',
   await firstDirectoryListing(t, 'HO');
 });
 
-// Host reason: OS behaviour. The stopped member remains in the directory and survives an attempted kill.
+// Host reason: Real deadline. OS behaviour. The stopped member remains in the directory and survives an attempted kill. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup retains an owned member omitted from a full listing but confirmed by pid
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D6 answered later full lsof omits O but a per-PID answer retains it', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'OO');
 });
 
-// Host reason: OS behaviour. Observe stop and release of a real held member across successive process listings.
+// Host reason: Real deadline. OS behaviour. Observe stop and release of a real held member across successive process listings. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes members it no longer owns
 // Subtest: exit cleanup resumes without recording a kill when a per-pid listing omits a zombie
 // proves R-STATE-9, R-STATE-26
@@ -7087,7 +7087,7 @@ test('C615 D6 answered zombie state and per-PID omission resume H without a name
   await firstDirectoryListing(t, 'HZ');
 });
 
-// Host reason: OS behaviour. Observe stop and release of a real held member across successive process listings.
+// Host reason: Real deadline. OS behaviour. Observe stop and release of a real held member across successive process listings. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes members it no longer owns
 // Subtest: exit cleanup resumes without recording a kill when a live member loses ownership
 // proves R-STATE-9, R-STATE-26
@@ -7095,7 +7095,7 @@ test('C615 D6 answered live state retries O as H without a named event', SETTLES
   await firstDirectoryListing(t, 'OLS');
 });
 
-// Host reason: OS behaviour. Observe stop and release of a real held member across successive process listings.
+// Host reason: Real deadline. OS behaviour. Observe stop and release of a real held member across successive process listings. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes members it no longer owns
 // Subtest: exit cleanup resumes without recording a kill when a zombie becomes live before the final check
 // proves R-STATE-9, R-STATE-26
@@ -7103,7 +7103,7 @@ test('C615 D6 answered zombie state retries O as H without a named event', SETTL
   await firstDirectoryListing(t, 'OZ');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the repeated listing fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7111,7 +7111,7 @@ test('C615 D8 co-listed EPERM and H later full lsof F report unread without desc
   await firstDirectoryListing(t, 'EHF');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the repeated listing times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7119,7 +7119,7 @@ test('C615 D8 co-listed EPERM and H later full lsof T report unread without desc
   await firstDirectoryListing(t, 'EHT');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the stopped state fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7127,7 +7127,7 @@ test('C615 D8 co-listed EPERM and H intervening ps state F report unread without
   await firstDirectoryListing(t, 'EHSF');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the stopped state times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7135,7 +7135,7 @@ test('C615 D8 co-listed EPERM and H intervening ps state T report unread without
   await firstDirectoryListing(t, 'EHST');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the per-pid listing fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7143,7 +7143,7 @@ test('C615 D8 co-listed EPERM and H per-PID lsof F report unread without describ
   await firstDirectoryListing(t, 'EHPF');
 });
 
-// Host reason: OS behaviour. Observe the real held process running after the interrupted directory sweep.
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
 // Subtest: exit cleanup records an unread directory and releases only held processes when the per-pid listing times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7151,7 +7151,7 @@ test('C615 D8 co-listed EPERM and H per-PID lsof T report unread without describ
   await firstDirectoryListing(t, 'EHPT');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next listing fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7159,7 +7159,7 @@ test('C615 D8 co-listed EPERM and O later full lsof F report unread without desc
   await firstDirectoryListing(t, 'EOF');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next listing times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7167,7 +7167,7 @@ test('C615 D8 co-listed EPERM and O later full lsof T report unread without desc
   await firstDirectoryListing(t, 'EOT');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next state fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7175,7 +7175,7 @@ test('C615 D8 co-listed EPERM and O intervening ps state F report unread without
   await firstDirectoryListing(t, 'EOSF');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next state times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7183,7 +7183,7 @@ test('C615 D8 co-listed EPERM and O intervening ps state T report unread without
   await firstDirectoryListing(t, 'EOST');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next per-pid listing fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7191,7 +7191,7 @@ test('C615 D8 co-listed EPERM and O per-PID lsof F report unread without describ
   await firstDirectoryListing(t, 'EOPF');
 });
 
-// Host reason: OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read.
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
 // Subtest: exit cleanup rereads an unended directory member when its next per-pid listing times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7199,7 +7199,7 @@ test('C615 D8 co-listed EPERM and O per-PID lsof T report unread without describ
   await firstDirectoryListing(t, 'EOPT');
 });
 
-// Host reason: Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields.
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
 // Subtest: exit cleanup records only confirmed identity for a refused directory process with a missing command
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7207,7 +7207,7 @@ test('C615 D9 EPERM with a returned name and omitted command row keeps only the 
   await firstDirectoryListing(t, 'D9NO');
 });
 
-// Host reason: Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields.
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
 // Subtest: exit cleanup records only confirmed identity for a refused directory process with a empty name
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7215,7 +7215,7 @@ test('C615 D9 EPERM with empty name and returned command row keeps only the know
   await firstDirectoryListing(t, 'D9EC');
 });
 
-// Host reason: Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields.
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
 // Subtest: exit cleanup records only confirmed identity for a refused directory process with a failed name
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7223,7 +7223,7 @@ test('C615 D9 EPERM name F leaves only PID and reason without a command read', S
   await firstDirectoryListing(t, 'D9NF');
 });
 
-// Host reason: Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields.
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
 // Subtest: exit cleanup records only confirmed identity for a refused directory process with a timed-out name
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7231,7 +7231,7 @@ test('C615 D9 EPERM name T leaves only PID and reason without a command read', S
   await firstDirectoryListing(t, 'D9NT');
 });
 
-// Host reason: Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires.
+// Host reason: Real deadline. Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
 // Subtest: group state times out before directory cleanup
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7239,7 +7239,7 @@ test('C615 D9 EPERM name U after group timeout spawns no description read', SETT
   await firstDirectoryListing(t, 'D9NU');
 });
 
-// Host reason: Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires.
+// Host reason: Real deadline. Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
 // Subtest: group command times out before directory cleanup
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7247,7 +7247,7 @@ test('C615 G2 no-last C2 started timeout records only the unnamed group kill', S
   await firstDirectoryListing(t, 'G2C2T');
 });
 
-// Host reason: Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires.
+// Host reason: Real deadline. Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
 // Subtest: group command fails before directory cleanup
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7255,7 +7255,7 @@ test('C615 G4 no-last C2 command failure records only the unnamed group kill', S
   await firstDirectoryListing(t, 'G4C2F');
 });
 
-// Host reason: Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires.
+// Host reason: Real deadline. Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
 // Subtest: group state fails before directory cleanup
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7263,7 +7263,7 @@ test('C615 G4 no-last C1 state failure records only the unnamed group kill', SET
   await firstDirectoryListing(t, 'G4C1F');
 });
 
-// Host reason: Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires.
+// Host reason: Real deadline. Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
 // Subtest: group name fails before directory cleanup
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7271,7 +7271,7 @@ test('C615 G4 no-last C3 first name failure records only the unnamed group kill'
   await firstDirectoryListing(t, 'G4C3F');
 });
 
-// Host reason: Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields.
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
 // Subtest: exit cleanup records only confirmed identity for a refused directory process with a failed command
 // proves R-STATE-19, R-STATE-9, R-STATE-26
@@ -7279,7 +7279,7 @@ test('C615 D9 EPERM command F after returned name keeps only PID and reason', SE
   await firstDirectoryListing(t, 'D9CF');
 });
 
-// Host reason: Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields.
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
 // Subtest: exit cleanup records only confirmed identity for a refused directory process with a timed-out command
 // proves R-STATE-19, R-STATE-9, R-STATE-26
