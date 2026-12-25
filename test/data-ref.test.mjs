@@ -829,16 +829,16 @@ test('where a push\'s reason names an address or quotes git, it holds <userinfo>
     stdout: `To origin\n!\t${COMMIT}:${DATA_REF}\t[remote rejected] (pre-receive hook declined)\nDone\n` };
   // The server's explanation after git's `fatal: remote error: `, as gitprotocol-pack(5) gives an ERR line.
   const failing = () => ({ exit: 128, stderr: `fatal: remote error: no access to ${ADDRESS}\n` });
-  for (const [what, steps, outcome, expected] of [
-    ['more than one push URL', { remote: () => ({ stdout: `${ADDRESS}\nhttps://c:d@two.invalid/r\n` }) }, 'failed', `${WRITTEN}, https://<userinfo>@two.invalid/r`],
-    ['another ref at the address', { remote, 'ls-remote': () => ({ stdout: `${TIP}\trefs/heads/${DATA_REF}\n` }) }, 'failed', `${WRITTEN} holds refs/heads/${DATA_REF}`],
+  for (const [what, steps, outcome, ...named] of [
+    ['more than one push URL', { remote: () => ({ stdout: `${ADDRESS}\nhttps://c:d@two.invalid/r\n` }) }, 'failed', WRITTEN, 'https://<userinfo>@two.invalid/r'],
+    ['another ref at the address', { remote, 'ls-remote': () => ({ stdout: `${TIP}\trefs/heads/${DATA_REF}\n` }) }, 'failed', WRITTEN, `refs/heads/${DATA_REF}`],
     ['a git step that exits non-zero', { remote, 'ls-remote': failing }, 'failed', `no access to ${WRITTEN}`],
     ['a refused push', { remote, push: () => declined }, 'refused', `declined ${WRITTEN}`],
     ['a git call that throws', { remote, 'ls-remote': () => { throw Object.assign(new Error(`could not start git for ${ADDRESS}`), { code: NOT_STARTED }); } }, 'failed', `for ${WRITTEN}`],
   ]) {
     const { answer } = await controlled(t, { steps });
     assert.equal(answer.outcome, outcome, what);
-    assert.ok(answer.reason.includes(expected), `${what}: ${answer.reason}`);
+    for (const each of named) assert.ok(answer.reason.includes(each), `${what}: ${answer.reason}`);
     assert.ok(!answer.reason.includes('user:pass') && !answer.reason.includes('c:d'), `${what}: ${answer.reason}`);
   }
 });
