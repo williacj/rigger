@@ -3,8 +3,11 @@
 
 # proc_pid_comm(5) exposes the kernel name without ps replacing control bytes.
 if [[ $# == 4 && $1 == -p && $2 =~ ^[1-9][0-9]*$ && $3 == -o && $4 == ucomm= ]]; then
-  [[ -r /proc/$2/comm ]] || exit 1
-  exec /bin/cat /proc/"$2"/comm
+  # Whether the process has gone is asked after the read, since it can go as its name is read.
+  /bin/cat /proc/"$2"/comm 2>/dev/null && exit 0
+  [[ -e /proc/$2 ]] || exit 1
+  echo "the name of process $2 could not be read" >&2
+  exit 2
 fi
 
 args=("$@")
