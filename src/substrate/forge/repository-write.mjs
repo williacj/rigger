@@ -72,11 +72,13 @@ const ownWords = (message) => message.replace(/(?:["`“‘]|(?<!\w)')[^]*/, '"'
 /**
  * The cause the merge API's `message` names, whatever status refused it, or null where L0 has no name
  * for it. A check it names comes before any other cause: the first gives `cause` and `context`, and
- * `checks` holds them all.
+ * `checks` holds them all. Where the refusal holds a sentence on a check and L0 reads none, it names
+ * no cause, so no weaker one hides that check.
  */
 function mergeRefusal(message) {
   const checks = checksNamed(message);
   if (checks.length > 0) return { ...checks[0], checks };
+  if (message.includes('Required status check "')) return null;
   const words = ownWords(message);
   const cause = CAUSES.find(([, pattern]) => pattern.test(words))?.[0];
   return cause === undefined ? null : { cause };
