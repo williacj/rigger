@@ -525,7 +525,7 @@ test('Directory cleanup resumes live members at the kill bound', async t => {
   }
 });
 
-async function directoryCleanup(route, member, reads = [], { denied = false, cutListing = false, cut, spendAfter, group = false, listingError } = {}) {
+async function directoryCleanup(route, member, reads = [], { denied = false, cutListing = false, cut, spendAfter, group = false } = {}) {
   const directory = '/dispatch';
   const paths = new Map([[directory, { dev: 6, ino: 23, directory: true, executable: true }]]);
   const table = [{ pid: 415, state: 'S', cwd: directory, command: 'tail -f log', ...member }];
@@ -583,7 +583,6 @@ async function directoryCleanup(route, member, reads = [], { denied = false, cut
       // Exhaustion must fail the scripted trace even if cleanup would poll forever.
       if (spendAfter !== undefined && requests.length > reads.length) advanced = advance(host.clock.now() + 5000);
       const answer = host.spawnSync(tool, args, options);
-      if (tool === host.lsof && listingError) return { ...answer, error: listingError };
       if (group === 'late' && requests.length === 1) advanced = advance(5000);
       if (requests.length === spendAfter) advanced = advance(host.clock.now() + 5000);
       return answer;
@@ -1320,8 +1319,10 @@ test('exit distinguishes a failed census tool from a timed-out one before a refu
 test('exit cleanup refuses a complete directory listing accompanied by a failure', async t => {
   for (const error of [undefined, new Error('listing refused')]) {
     await t.test(error ? 'error without a code' : 'standard error on a successful exit', async () => {
-      const answer = error ? outsideListing : { ...outsideListing, stderr: 'listing warning\n' };
-      const result = await directoryCleanup('exit', { name: 'tail' }, [answer], { listingError: error });
+      const answer = error
+        ? { raw: { status: 0, signal: null, ...outsideListing, stderr: '', error } }
+        : { ...outsideListing, stderr: 'listing warning\n' };
+      const result = await directoryCleanup('exit', { name: 'tail' }, [answer]);
       assert.deepEqual(result.requests, ['listing']);
       assert.deepEqual(result.signals, []);
       assert.deepEqual(result.table.map(row => [row.pid, row.state]), [[415, 'S']]);
