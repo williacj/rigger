@@ -19,17 +19,16 @@ function refusal(said) {
 /** What a refusal says of a required check, by the cause it is. */
 const CHECK_STATES = { 'is failing': 'failing', 'is pending': 'pending', 'is expected': 'no record', 'was not set by the expected GitHub app': 'set by another app' };
 
-/** The end of a refusal's sentence on a required check, after the check's name. */
-const CHECK_END = `(?:${Object.keys(CHECK_STATES).join('|')})\\.(?=\\s|$)`;
+const CHECK_STATE = Object.keys(CHECK_STATES).join('|');
 
 /**
- * A refusal's first sentence on a required check, its name and its state. Only words that quote
- * nothing may stand before it, and only whole sentences on other checks, and then no quote, after it.
- * So the sentence is never one inside a quoted name, and the name, which may hold quotes, never ends
- * at a quote of its own. A name that holds the start of another such sentence is not read.
+ * The whole of a refusal over required checks: GitHub's heading or none, then one sentence or more,
+ * each on a check, and nothing else. L0 reads the first. It names a check from no other form, so a
+ * sentence inside a name, however the name is written, is never read as the forge's. A check's name
+ * may hold quotes, but not a line break or the start of another such sentence.
  */
-const CHECK = new RegExp(`^(?:(?:[^"'\`]|(?<=\\w)')*(?:[.:] |\\n))?Required status check "((?:(?!Required status check ")[^])+?)" `
-  + `(?=${CHECK_END}(?:\\s+Required status check "[^"]+" ${CHECK_END})*[^"]*$)(${Object.keys(CHECK_STATES).join('|')})`);
+const CHECKS = new RegExp(`^(?:Repository rule violations found\\s+)?Required status check "((?:(?!Required status check ").)+?)" (${CHECK_STATE})\\.`
+  + `(?:\\s+Required status check "(?:(?!").)+" (?:${CHECK_STATE})\\.)*\\s*$`);
 
 /**
  * The causes L0 names from a refusal's own words, in the order it looks for them, but for a check's.
@@ -65,7 +64,7 @@ function mergeRefusal(message) {
   const named = (causes) => causes.find(([, pattern]) => pattern.test(words))?.[0];
   const before = named(BEFORE_CHECK);
   if (before !== undefined) return { cause: before };
-  const check = CHECK.exec(message);
+  const check = CHECKS.exec(message);
   if (check) return { cause: CHECK_STATES[check[2]], context: check[1] };
   const after = named(AFTER_CHECK);
   return after === undefined ? null : { cause: after };
