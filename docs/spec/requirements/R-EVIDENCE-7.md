@@ -11,5 +11,5 @@ ABOUTME: Requirement R-EVIDENCE-7 of Rigger's requirement register, with any row
 | yes | within the limit, and the provider accepts it | — | out: `R-EVIDENCE-3` as written |
 | yes | past the limit | within it | in: `R-EVIDENCE-7` |
 | yes | past the limit | past it | in: `R-EVIDENCE-8` |
-| yes | within the limit, and the provider refuses it | — | out: the judge fails under `R-LOOP-25`, and `R-LOOP-26` bounds it |
-| no | — | — | out: a judge its provider refuses fails under `R-LOOP-25`, and `R-LOOP-26` bounds it |
+| yes | within the limit, and the provider refuses it | — | out: the judge fails under `R-LOOP-50`, and `R-LOOP-26` bounds it |
+| no | — | — | out: a judge its provider refuses fails under `R-LOOP-50`, and `R-LOOP-26` bounds it |
