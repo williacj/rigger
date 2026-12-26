@@ -16,6 +16,8 @@ import { markerComment } from './fake-repository.mjs';
 import { COLUMNS, KINDS, PASSING, cardIn, columnsOf, controlledWorld } from './loop-world.mjs';
 import { mergeCall, mergeWorld, TARGET } from './merge-world.mjs';
 import { minimalConfig } from './optional-config.mjs';
+import { repositoryWriteSide } from '../src/substrate/forge/repository-write.mjs';
+import { columnChanges } from '../src/workflow/transitions.mjs';
 import { ADMITTED } from './verb-consumer.mjs';
 
 const PULL = 101;
@@ -100,6 +102,8 @@ const NAMED = [
   ['the gate\'s check set by another app', 405, checkWords('rigger/gate', 'was not set by the expected GitHub app')],
   ['another check failing', 405, checkWords('ci', 'is failing')],
   ['another check with no record', 405, checkWords('ci', 'is expected')],
+  ['another check failing, before a sentence that quotes a name', 405, 'Required status check "ci" is failing. Deployment to "production" is pending.'],
+  ['another check failing, after a conflict the pull request does not show', 405, 'Pull Request has merge conflicts. Required status check "ci" is failing.'],
   ['a failing check named for a rate limit', 405, checkWords('rate limit', 'is failing')],
   ['a failing check named for a moved head', 405, checkWords('Head branch was modified', 'is failing')],
   ['a failing check named for a sentence on a moved head', 405, checkWords('lint. Head branch was modified', 'is failing')],
@@ -112,7 +116,6 @@ const NAMED = [
   ...['Head branch was modified.', 'Base branch was modified.', 'Pull Request has merge conflicts', 'mergeability is unknown']
     .map((line) => [`a failing check whose name holds "${line}" as a line`, 422, checkWords(`x\n${line}\ny`, 'is failing')]),
   ['a failing check whose name seems to end as a pending one', 422, checkWords('ci" is pending. x', 'is failing')],
-  ['a failing check whose name seems to end as a pending one and to start again', 422, checkWords('ci" is pending. "x', 'is failing')],
   ['a failing check whose name seems to end as the gate\'s', 422, checkWords('rigger/gate" is pending. x', 'is failing')],
 ];
 
@@ -289,8 +292,9 @@ test('a merge refused for a cause that passes without a person escalates nothing
     ['a conflict the pull request does not show', () => refusal(405, 'Pull Request has merge conflicts')],
     ['mergeability unknown, then a merge', (forge, world, call) => (call === 1 ? refusal(405, 'Pull request mergeability is unknown') : forge()), { calls: 2, column: 'Done', outcome: 'merged' }],
     ['another check pending', () => refusal(405, checkWords('ci', 'is pending'))],
+    ['another check pending, before a sentence that quotes a name', () => refusal(405, 'Required status check "ci" is pending. Approval from "maintainers" is expected.')],
+    ['a conflict, and another check failing', (forge, world) => { alterForge(world, { mergeable: { [PULL]: 'CONFLICTING' } }); return refusal(405, 'Pull Request has merge conflicts. Required status check "ci" is failing.'); }, { column: 'Coding' }],
     ['another check pending, under 422', () => refusal(422, checkWords('ci', 'is pending'))],
-    ['another check pending, its name holding quotes', () => refusal(405, checkWords('test "unit"', 'is pending'))],
     ['another check pending, on a line after a missing review', () => refusal(405, `At least 1 approving review is required.\n\n${checkWords('ci', 'is pending')}`)],
     ['another check pending, on one line with a missing review', () => refusal(405, 'At least 1 approving review is required. Required status check "ci" is pending.')],
     ['another check pending, then one failing', () => refusal(422, `${checkWords('ci', 'is pending')}\nRequired status check "lint" is failing.`)],
@@ -314,6 +318,9 @@ test('a merge refused sixteen times for the gate\'s own check, failing, pending 
     ['a missing review named before it on one line', `${review} Required status check "rigger/gate" is pending.`],
     ['another check named failing first', `${checkWords('ci', 'is failing')}\nRequired status check "rigger/gate" is pending.`],
     ['another check named failing first, on one line', `${checkWords('ci', 'is failing')} Required status check "rigger/gate" is expected.`],
+    ['a sentence that quotes a name after it', 'Required status check "rigger/gate" is failing. Required workflow "build" is failing.'],
+    ['a conflict and another check named first', 'Pull Request has merge conflicts. Required status check "ci" is failing. Required status check "rigger/gate" is pending.'],
+    ['a moved head named first', 'Head branch was modified. Required status check "rigger/gate" is pending.'],
   ]) {
     const world = soundCard(t, { reply: () => refusal(405, message) });
     await world.start();
@@ -333,6 +340,20 @@ test('a merge refused for the gate\'s own check beside a missing review, and the
   const [comment, ...more] = await escalations(world);
   assert.deepEqual(more, []);
   assert.ok(comment.includes(review) && !comment.includes('rigger/gate'), comment);
+});
+
+// proves R-SCHED-171, R-CONFLICT-1
+test('a merge refused for the gate\'s own check beside a conflict is asked for no more once the pull request shows the conflict, and the card returns to Coding', async (t) => {
+  const world = soundCard(t, { reply: (forge, here) => {
+    alterForge(here, { mergeable: { [PULL]: 'CONFLICTING' } });
+    return refusal(405, `Pull Request has merge conflicts. ${checkWords('rigger/gate', 'is pending').split('\n').at(-1)}`);
+  } });
+  await world.start();
+  assert.equal(world.merges(), 1, world.answer().text);
+  assert.deepEqual(await escalations(world), []);
+  await world.start();
+  assert.equal(world.merges(), 1);
+  assert.equal((await cardOf(world)).column, 'Coding', world.answer().text);
 });
 
 // proves R-SCHED-173
@@ -443,5 +464,58 @@ test('the merge\'s settle activity escalates nothing where its read of the card 
     assert.deepEqual(here.moves(), ends.to === undefined ? [] : ['Coding'], row);
     assert.deepEqual(issue.comments, [], row);
     assert.ok(!issue.labels.includes(ESCALATED), row);
+  }
+});
+
+/** What L2 makes of each check sentence's state, for the gate's own check and for any other: a wait, a later pull or a person. */
+const STATES = [['is failing', 'failing', 'wait', 'person'], ['is pending', 'pending', 'wait', 'later'], ['is expected', 'no record', 'wait', 'person'],
+  ['was not set by the expected GitHub app', 'set by another app', 'person', 'person']];
+
+/** Sentences that name no check in a state L0 knows, whose quotes are closed. */
+const PROSE = ['At least 1 approving review is required.', 'Deployment to "production" is pending.', "The team's rule 'review' is failing.", '"build" is failing.', 'The merge waits on "build".', 'Required status check "lint" is stale.', 'Rule `build` is expected.', 'Approval from \u201cmaintainers\u201d is pending.'];
+
+/** Each sentence that starts a message and names a cause that needs no person, and what L2 makes of it alone. */
+const LEADS = [['Head branch was modified.', 'later'], ['Base branch was modified.', 'later'], ['Pull Request has merge conflicts.', 'later'], ['Pull request mergeability is unknown.', 'again']];
+
+/** L2's answer to a merge the forge refuses with `message`, L0 reading it, and what L2 makes of it. */
+async function refusedWith(message) {
+  const head = 'a'.repeat(40);
+  const send = async (_, args) => (args[3] === 'GET' ? { status: 0, stdout: JSON.stringify({ head: { sha: head }, state: 'open', mergeable: true }) } : refusal(405, message));
+  const l2 = columnChanges({ config: minimalConfig(), sink: { emitter: () => ({ emit: () => {} }) }, items: {}, reads: {}, board: {}, repositoryWrites: repositoryWriteSide({ repo: 'o/r' }, { send }) });
+  const answer = await l2.merge({ number: 10 }, { pull: PULL, head });
+  return { answer, does: answer.gateBehind ? 'wait' : answer.unknownMergeability ? 'again' : answer.mayNeedPerson ? 'person' : 'later' };
+}
+
+// proves R-SCHED-173, R-SCHED-171
+test('a refused merge is answered by the checks it names, the gate\'s own first and else the first, whatever other sentences, breaks and causes stand beside them', async () => {
+  const checks = ['ci', 'rigger/gate'].flatMap((context) => STATES.map(([words, cause, gate, other]) => ({ context, cause, text: `Required status check "${context}" ${words}.`, does: context === 'rigger/gate' ? gate : other })));
+  const named = [[], ...checks.map((check) => [check]), ...checks.flatMap((one) => checks.filter(({ context }) => context !== one.context).map((two) => [one, two]))];
+  const wrong = [];
+  let tried = 0;
+  for (const these of named) {
+    const texts = these.map(({ text }) => text);
+    const bodies = [texts, ...PROSE.flatMap((prose) => Array.from({ length: texts.length + 1 }, (_, at) => texts.toSpliced(at, 0, prose)))];
+    const decides = these.find(({ context }) => context === 'rigger/gate') ?? these[0];
+    for (const body of bodies) for (const [lead, alone] of [[undefined, 'person'], ...LEADS]) for (const gap of [' ', '\n', '\n\n', '\r\n']) {
+      const message = [...(lead === undefined ? [] : [lead]), ...body].join(gap);
+      const { answer, does } = await refusedWith(message);
+      tried += 1;
+      const got = JSON.stringify([does, decides && answer.cause, decides && answer.context, (answer.checks ?? []).map(({ context, cause }) => [context, cause])]);
+      const want = JSON.stringify([decides?.does ?? alone, decides?.cause, decides?.context, these.map(({ context, cause }) => [context, cause])]);
+      if (got !== want) wrong.push({ message, got, want });
+    }
+  }
+  assert.ok(tried > 5000, `${tried} messages`);
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} of ${tried}`);
+});
+
+// proves R-SCHED-173
+test('a refused merge is answered by no check where text beside the checks\' sentences leaves a quote open on its line', async () => {
+  const check = 'Required status check "rigger/gate" is pending.';
+  for (const [open, close] of ['""', "''", '``', '\u201c\u201d', '\u2018\u2019']) for (const gap of [' ', '\n', '\n\n', '\r\n']) {
+    for (const message of [`Required workflow ${open}x.${gap}${check}${gap}y${close} has not passed.`, `Required workflow ${open}x.${gap}${check}`, `${check}${gap}Required workflow ${open}x has not passed.`]) {
+      const { answer, does } = await refusedWith(message);
+      assert.deepEqual([does, answer.checks], ['person', undefined], message);
+    }
   }
 });

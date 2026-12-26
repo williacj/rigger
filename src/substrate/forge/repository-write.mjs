@@ -21,37 +21,26 @@ const CHECK_STATES = { 'is failing': 'failing', 'is pending': 'pending', 'is exp
 
 const CHECK_STATE = Object.keys(CHECK_STATES).join('|');
 
-/** A line of a refusal that holds whole sentences on required checks and nothing else: the first one's name and state, and the rest. */
-const CHECK_LINE = new RegExp(`^\\s*Required status check "((?:(?!Required status check ").)+?)" (${CHECK_STATE})\\.`
-  + `((?:\\s+Required status check "(?:(?!").)+" (?:${CHECK_STATE})\\.)*)\\s*$`);
-
 /** Each whole quoted name of a line, and a quote left open once those are gone. An apostrophe is no quote. */
 const QUOTED = /"[^"]*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
 const UNCLOSED = /["`“‘]|(?<!\w)'/;
 
-/** A whole sentence on a required check that starts its text or follows a full stop there. */
-const CHECK = new RegExp(`(?:^|(?<=\\.[ \\t]+))Required status check "((?:(?!Required status check ").)+?)" (${CHECK_STATE})\\.(?=\\s|$)`, 'g');
+/**
+ * A whole sentence on a required check that starts its line or follows a full stop there. A check's
+ * name holds no double quote, so a sentence ends with its own state, whatever stands after it.
+ */
+const CHECK = new RegExp(`(?:^\\s*|(?<=\\.[ \\t]+))Required status check "([^"]+)" (${CHECK_STATE})\\.(?=\\s|$)`, 'g');
 
 /**
  * Every check a refusal names, in order, each with its `cause` and `context`, whatever else the
- * refusal says (`R-SCHED-171`). A line of check sentences alone is read whole, so a name there may
- * hold quotes. None is named where the text beside the sentences leaves a quote open on its line,
- * since a sentence may then stand inside a name.
+ * refusal says (`R-SCHED-171`). None is named where the text beside the sentences leaves a quote
+ * open on its line, since a sentence may then stand inside a name.
  */
 function checksNamed(message) {
-  const checks = [];
-  const take = (text) => text.replace(CHECK, (sentence, context, state) => {
-    checks.push({ cause: CHECK_STATES[state], context });
-    return '\n';
-  });
-  const others = message.split(/\r?\n/).flatMap((line) => {
-    const whole = CHECK_LINE.exec(line);
-    if (whole === null) return take(line).split('\n');
-    checks.push({ cause: CHECK_STATES[whole[2]], context: whole[1] });
-    take(whole[3].trim());
-    return [];
-  });
-  return others.some((text) => UNCLOSED.test(text.replace(QUOTED, ''))) ? [] : checks;
+  const lines = message.split(/\r?\n/);
+  const beside = lines.flatMap((line) => line.replace(CHECK, '\n').split('\n'));
+  if (beside.some((text) => UNCLOSED.test(text.replace(QUOTED, '')))) return [];
+  return lines.flatMap((line) => [...line.matchAll(CHECK)].map(([, context, state]) => ({ cause: CHECK_STATES[state], context })));
 }
 
 /**
@@ -59,11 +48,9 @@ function checksNamed(message) {
  * One that passes without a person is named only by a whole sentence that starts the message, before
  * any name somebody chose.
  */
-const BEFORE_CHECK = [
+const CAUSES = [
   ['head moved', /^(?:gh: )?Head branch was modified(?=\.|\s*$)/],
   ['conflict', /^(?:gh: )?Pull Request has merge conflicts(?=\.|\s*$)/],
-];
-const AFTER_CHECK = [
   ['base modified', /^(?:gh: )?Base branch was modified(?=\.|\s*$)/],
   ['behind', /\bbranch is (?:out of date|behind)\b/i],
   ['method', /\bmerge (?:commits?|methods?)\b.*\bnot allowed\b/i],
@@ -80,18 +67,16 @@ const AFTER_CHECK = [
 const ownWords = (message) => message.replace(/(?:["`“‘]|(?<!\w)')[^]*/, '"');
 
 /**
- * The cause the merge API's `message` names, with the `context` of a check, whatever status refused
- * it, or null where L0 has no name for it.
+ * The cause the merge API's `message` names, whatever status refused it, or null where L0 has no name
+ * for it. A check it names comes before any other cause: the first gives `cause` and `context`, and
+ * `checks` holds them all.
  */
 function mergeRefusal(message) {
-  const words = ownWords(message);
-  const named = (causes) => causes.find(([, pattern]) => pattern.test(words))?.[0];
-  const before = named(BEFORE_CHECK);
-  if (before !== undefined) return { cause: before };
   const checks = checksNamed(message);
   if (checks.length > 0) return { ...checks[0], checks };
-  const after = named(AFTER_CHECK);
-  return after === undefined ? null : { cause: after };
+  const words = ownWords(message);
+  const cause = CAUSES.find(([, pattern]) => pattern.test(words))?.[0];
+  return cause === undefined ? null : { cause };
 }
 
 /**
