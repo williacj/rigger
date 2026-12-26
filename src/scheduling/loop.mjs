@@ -85,128 +85,101 @@ function eligible(card, next, memory) {
  * board accepted while that read was in flight; each accepted change since makes its target the one
  * compared column. A read is in flight from when its pull takes it until that pull has compared and
  * claimed from it, and keeps the compared columns as it began and the target of each run-owned change
- * accepted meanwhile. Beside it, how many times L2 stopped each card because its line of work moved
- * or was deleted since L2 read it, counted from the invocation's start or the end of the card's last
- * skip ("Failure model"). Where no clock trigger keeps the run up, `clockHeld` is false, and a skip
+ * accepted meanwhile. Pulls take turns, so one read at most is in flight. Beside it, how many times
+ * L2 stopped each card because its line of work moved or was deleted since L2 read it, counted from
+ * the invocation's start or the end of the card's last skip ("Failure model"). Where no clock trigger keeps the run up, `clockHeld` is false, and a skip
  * ends only as `answered` says, on the ordinal of the card's latest answer: the memory then also
  * holds the ordinal it knows for each card it claimed, where L2 read one.
- *
- * Pulls overlap, so each read holds cards of its own. Its pull may offer a held card only once L2's
- * read of the card's answer for that pull lifts the hold, whatever another pull read or ended. A
- * read holds each card set aside while it is in flight, which nothing lifts, and in a no-clock run
- * each card set aside as it began.
  */
 function setAside(clockHeld) {
+  // How many reads of the board had begun when the run set each card aside, by card.
   const cards = new Map();
   const compared = new Map();
-  const reading = new Set();
   const lineStops = new Map();
   // The ordinal of the latest answer the run knows for each card, which a no-clock run's skips end by.
   const known = new Map();
-  // The number of the read that last collapsed each card's compared columns.
-  const collapsed = new Map();
   let reads = 0;
-  /** Whether L2 reads card `number`'s latest answer for `read`'s pull: a no-clock run set it aside before `read` began, and that pull has read no answer to it. */
-  const awaits = (number, read) => !clockHeld && read.holds.has(number) && read.number > read.holds.get(number).reads;
+  // The read now in flight, where there is one.
+  let reading;
+  /** Whether the run set card `number` aside before `read` began. A read begun earlier may show the card as it was before, so it ends no skip. */
+  const awaits = (number, read) => cards.has(number) && read.number > cards.get(number);
   return {
-    /** Begins a read of the board, answering it: its number, the compared columns as it began, what this run changes while it is in flight, the cards it holds, and the answers that lifted a hold. */
+    /** Begins a read of the board, answering it: its number, the compared columns as it began, what this run changes while it is in flight, and the column that ended each skip. */
     read: () => {
       reads += 1;
-      const read = { number: reads, began: new Map(compared), changes: new Map(), ends: new Map(), holds: new Map(clockHeld ? [] : cards), answers: new Map() };
-      reading.add(read);
-      return read;
+      reading = { number: reads, began: new Map(compared), changes: new Map(), ends: new Map() };
+      return reading;
     },
     /**
      * Ends `read`, so changes after it no longer reach it, once its pull has compared and claimed, or
      * failed: each skip a comparison of it ended is removed then, with the card's line-stop count,
-     * unless a run change the read overlapped has since targeted the column it compared, or the card
-     * was set aside afresh meanwhile.
+     * unless a run change the read overlapped has since targeted the column it compared.
      */
     done: (read) => {
-      reading.delete(read);
-      for (const [number, end] of read.ends) {
-        if (cards.get(number) !== end.entry || read.changes.get(number)?.has(end.column)) continue;
+      reading = undefined;
+      for (const [number, column] of read.ends) {
+        if (read.changes.get(number)?.has(column)) continue;
         cards.delete(number);
         lineStops.delete(number);
       }
     },
     /**
      * Takes `column`, the column claiming `read` showed card `number` in, and each change `read` overlapped,
-     * as its compared columns, and the latest answer L2 read at that pull, `ordinal` or the one that lifted
-     * `read`'s hold, as the latest the run knows, unless it knows a later one, which an out-of-date read missed.
+     * as its compared columns, and `ordinal`, the latest answer L2 read at that pull, where it read one,
+     * as the latest the run knows, unless it knows a later one, which an out-of-date read missed.
      */
     claimed: (number, column, read, ordinal) => {
-      compared.set(number, new Set([column, ...(read?.changes.get(number) ?? [])]));
-      const learnt = [ordinal, read?.answers.get(number), known.get(number)].filter((each) => each !== undefined);
-      if (learnt.length > 0) known.set(number, Math.max(...learnt));
+      compared.set(number, new Set([column, ...(read.changes.get(number) ?? [])]));
+      if (ordinal !== undefined) known.set(number, Math.max(ordinal, known.get(number) ?? 0));
     },
     awaits,
     /** The ordinal of the latest answer the run knows for card `number`, or nothing where it knows none. */
     knows: (number) => known.get(number),
     /**
-     * Takes `ordinal`, the latest answer L2 read of card `number` for `read`'s pull, answering whether it
-     * ended the card's skip. An ordinal above the one the run knew as it set the card aside lets that
-     * pull alone offer the card, and ends the skip unless another pull's read has. Then the known ordinal
-     * stays as it is, since the card may be answered again before it is set aside again. The first ordinal
-     * the run learns lifts nothing.
+     * Takes `ordinal`, the latest answer L2 read of set-aside card `number`, answering whether it ended
+     * the card's skip, as one above the ordinal the run knew does. It becomes the known one. The first
+     * ordinal the run learns ends nothing.
      */
-    answered: (number, ordinal, read) => {
-      if (!awaits(number, read)) return false;
-      const entry = read.holds.get(number);
-      if (entry.known === undefined) {
-        entry.known = ordinal;
-        known.set(number, ordinal);
-        return false;
-      }
-      if (ordinal <= entry.known) return false;
-      read.holds.delete(number);
-      read.answers.set(number, ordinal);
-      if (cards.get(number) !== entry) return false;
+    answered: (number, ordinal) => {
+      const last = known.get(number);
+      if (last !== undefined && ordinal <= last) return false;
       known.set(number, ordinal);
+      if (last === undefined) return false;
       cards.delete(number);
       lineStops.delete(number);
       return true;
     },
     /**
      * Takes `column`, where it names one, as the target of a run-owned change of card `number` the
-     * board accepted, whatever holds the card: its one compared column, and kept for each read now in flight.
+     * board accepted, whatever holds the card: its one compared column, and kept for the read now in flight.
      */
     placed: (number, column) => {
       if (typeof column !== 'string') return;
-      for (const read of reading) read.changes.set(number, new Set([...(read.changes.get(number) ?? []), column]));
+      reading?.changes.set(number, new Set([...(reading.changes.get(number) ?? []), column]));
       compared.set(number, new Set([column]));
     },
-    /** Sets card `number` aside, against its compared columns, and holds it from each read now in flight, which may show it as it was before. */
-    add: (number) => {
-      const entry = { reads, known: known.get(number) };
-      cards.set(number, entry);
-      for (const read of reading) read.holds.set(number, entry);
-    },
+    /** Sets card `number` aside, against its compared columns, from the read now in flight on, which may show it as it was before. */
+    add: (number) => { cards.set(number, reads); },
     /**
-     * Whether `read` skips `item`, as it does each card it holds. In a clock-held run, a read begun
-     * after the setting aside holds none, and a card it shows in no column stays skipped, its compared
-     * columns as they were. Otherwise it ends the skip only where it
+     * Whether `read` skips `item`, as it does each card set aside while it was in flight, and in a
+     * no-clock run each card set aside. In a clock-held run, a card a later read shows in no column
+     * stays skipped, its compared columns as they were. Otherwise it ends the skip only where it
      * finds the card outside its compared columns as the read began and outside the target of each
      * run-owned change accepted while the read was in flight. A comparison that ends it records so on
      * the read, and `done` removes the skip, weighing every change the read overlapped by then, so a
-     * change accepted before the pull claims, or fails, still counts. One that keeps the skip, having overlapped no such change, makes the column it shows the
-     * one compared column, unless it began before the last read to do so. No other read writes them.
+     * change accepted before the pull claims, or fails, still counts. One that keeps the skip, having
+     * overlapped no such change, makes the column it shows the one compared column. No other read writes them.
      */
     skips: (item, read) => {
-      if (read.holds.has(item.number)) return true;
-      const entry = cards.get(item.number);
-      if (entry === undefined) return false;
-      if (item.column == null) return true;
+      if (!cards.has(item.number)) return false;
+      if (!clockHeld || !awaits(item.number, read) || item.column == null) return true;
       const changes = read.changes.get(item.number) ?? new Set();
       const ends = !read.began.get(item.number)?.has(item.column) && !changes.has(item.column);
       if (ends) {
-        read.ends.set(item.number, { entry, column: item.column });
+        read.ends.set(item.number, item.column);
         return false;
       }
-      if (changes.size === 0 && read.number > (collapsed.get(item.number) ?? 0)) {
-        compared.set(item.number, new Set([item.column]));
-        collapsed.set(item.number, read.number);
-      }
+      if (changes.size === 0) compared.set(item.number, new Set([item.column]));
       return true;
     },
     /** Counts a stop of card `number` for its line of work moved or deleted, answering whether it is a second. */
@@ -236,9 +209,26 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
   const concurrency = config.concurrency ?? DEFAULT_CONCURRENCY;
   const claims = new Set();
   const slots = new Set();
-  const generations = new Map();
   let order = 0;
   let killing;
+  // Settles as the last turn asked for ends.
+  let turns = Promise.resolve();
+
+  /**
+   * Has `act` run once every turn asked for before it has ended, so one pull at a time reads and
+   * decides ("Pulls take turns"), and answers what it answers. An `act` that fails ends its turn too.
+   */
+  const inTurn = async (act) => {
+    const before = turns;
+    const { promise, resolve } = Promise.withResolvers();
+    turns = promise;
+    await before;
+    try {
+      return await act();
+    } finally {
+      resolve();
+    }
+  };
 
   /**
    * Settles once the start's kill has settled, calling it on this handle's first call and never
@@ -260,16 +250,16 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
   const refused = noOutcome;
 
   /**
-   * Has L2 read the owner's latest answer to each of `skipped`, the cards a no-clock run skips at the
-   * pull of `read`, and ends each skip an answer ends, as `setAside` says ("Cards this run set aside").
-   * L3 then forgets each action `memory` remembers the run having begun for the card. That pull still
-   * passes over a card whose read failed, whatever another pull reads, and L2 has it refused.
+   * Has L2 read the owner's latest answer to each of `skipped`, the cards a no-clock run skips at this
+   * pull, and ends each skip an answer ends, as `setAside` says ("Cards this run set aside").
+   * L3 then forgets each action `memory` remembers the run having begun for the card. The pull
+   * passes over a card whose read failed, and L2 has it refused.
    */
-  const endSkips = async (skipped, setAsides, read, memory) => {
+  const endSkips = async (skipped, setAsides, memory) => {
     if (skipped.length === 0 || facts.answersTo === undefined) return;
     const ordinals = await facts.answersTo(skipped, ({ number }) => setAsides.knows(number) !== undefined);
     for (const [number, ordinal] of ordinals) {
-      if (!setAsides.answered(number, ordinal, read)) continue;
+      if (!setAsides.answered(number, ordinal)) continue;
       for (const action of memory.actions) if (action.startsWith(`${number}:`)) memory.actions.delete(action);
     }
   };
@@ -280,18 +270,14 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
    * admission and takes the claims, answering as `take` does with `failures` and `notices` beside them.
    */
   const claim = async (limit, setAsides, read, failures, notices, memory) => {
+    // The cards claimed as this read begins. One's work can end while the read is in flight, which may then show the card as it was before.
+    const atWork = new Set(claims);
     const columns = await board.readColumns();
     const { items, declared } = await board.readPriority();
-    // Each card's claim generation as this read ended, null for a card then claimed, whose item the claim outdates.
-    const readAt = new Map(items.map(({ number }) => [number, claims.has(number) ? null : generations.get(number)]));
-    /**
-     * A board item neither claimed since this read nor skipped by this run's memory of the cards it
-     * set aside. Only such a card can reach decide, even if an intervening claim already released or
-     * its start failed before this read finished.
-     */
-    const available = (item) => !claims.has(item.number) && generations.get(item.number) === readAt.get(item.number) && !setAsides?.skips(item, read);
-    // A card another pull has claimed is at work, not skipped, so this pull asks L2 for no answer to it.
-    await endSkips(items.filter(({ number }) => !claims.has(number) && setAsides?.awaits(number, read)), setAsides, read, memory);
+    /** A board item neither claimed as this read began or since, nor skipped by this run's memory of the cards it set aside. */
+    const available = (item) => !atWork.has(item.number) && !claims.has(item.number) && !setAsides?.skips(item, read);
+    // Only a no-clock run, which alone has an action memory, ends a skip on an answer.
+    if (memory !== undefined) await endSkips(items.filter(({ number }) => setAsides.awaits(number, read)), setAsides, memory);
     const offered = items.filter(available);
     const decide = await facts(offered);
     const unclaimed = offered.filter(available);
@@ -322,7 +308,6 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       const merge = next.action === 'merge';
       if (!merge && slots.size >= concurrency) continue;
       claims.add(pull.card);
-      generations.set(pull.card, (generations.get(pull.card) ?? 0) + 1);
       if (!merge) slots.add(pull.card);
       const card = unclaimed.find((item) => item.number === pull.card);
       setAsides?.claimed(card.number, card.column, read, decide.ordinals?.get(card.number));
@@ -339,8 +324,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     refused,
 
     /**
-     * Fires the pull trigger's read: records the trigger, acts on each hold's closer naming an issue
-     * through `follow`, whose failed notices it answers as `notices`, reads the board, awaits L2's facts call
+     * Fires the pull trigger's read, in its turn, as `inTurn` says: records the trigger, acts on each
+     * hold's closer naming an issue through `follow`, whose failed notices it answers as `notices`, reads the board, awaits L2's facts call
      * over the cards no claim holds, and claims as many cards as there are free slots and no more
      * than `limit` where one is given, first pulled first, deciding each with the `decide` that call
      * answered. A card L2 answered `merge` holds no slot, so N does not bound it (the architect's r2
@@ -360,36 +345,38 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
      * and the refusal is reported beside theirs. A `poll`, a clock-held run's idle pull, is the
      * exception: where its trigger event is refused it claims nothing. A read that fails, the facts call's included,
      * rejects with the read's own error, and no card is claimed. It first awaits the start's kill,
-     * as `killed` says. `setAsides`, a run's memory of the cards it set aside, omits each card it
-     * skips, as `setAside` says, and a single pull has none. `memory` is a no-clock run's action memory.
+     * as `killed` says, and then asks for its turn, which ends as it answers or rejects. `setAsides`,
+     * a run's memory of the cards it set aside, omits each card it skips, as `setAside` says, and a single pull has none. `memory` is a no-clock run's action memory.
      */
     take: async (limit, setAsides, poll = false, memory) => {
       await killed();
-      if (hasSigns?.()) return { claims: [], failures: [], notices: [] };
-      const failures = [];
-      let unrecorded = false;
-      try {
-        record('trigger', { trigger: 'pull' });
-      } catch (refusal) {
-        unrecorded = true;
-        failures.push(refused('the event sink refused to record the pull trigger', refusal));
-      }
-      const { notices, unrecorded: unwritten } = await follow();
-      failures.push(...unwritten);
-      // A poll whose trigger the sink refused claims nothing ("A poll in each idle state").
-      if (poll && unrecorded) return { claims: [], failures, notices };
-      const read = setAsides?.read();
-      try {
-        return await claim(limit, setAsides, read, failures, notices, memory);
-      } catch (thrown) {
-        // A later read that fails keeps what this trigger already did and could not record.
-        const kept = [...failures, ...notices.map(noticeFailure)];
-        // The read's own failure stays original beside the trigger's earlier refusals.
-        const reason = thrown;
-        throw kept.length === 0 ? reason : Object.assign(new AggregateError([...kept, reason], `${reason.message}, after ${kept.length} earlier failure${kept.length === 1 ? '' : 's'} of this trigger`), { cause: reason });
-      } finally {
-        if (read !== undefined) setAsides.done(read);
-      }
+      return inTurn(async () => {
+        if (hasSigns?.()) return { claims: [], failures: [], notices: [] };
+        const failures = [];
+        let unrecorded = false;
+        try {
+          record('trigger', { trigger: 'pull' });
+        } catch (refusal) {
+          unrecorded = true;
+          failures.push(refused('the event sink refused to record the pull trigger', refusal));
+        }
+        const { notices, unrecorded: unwritten } = await follow();
+        failures.push(...unwritten);
+        // A poll whose trigger the sink refused claims nothing ("A poll in each idle state").
+        if (poll && unrecorded) return { claims: [], failures, notices };
+        const read = setAsides?.read();
+        try {
+          return await claim(limit, setAsides, read, failures, notices, memory);
+        } catch (thrown) {
+          // A later read that fails keeps what this trigger already did and could not record.
+          const kept = [...failures, ...notices.map(noticeFailure)];
+          // The read's own failure stays original beside the trigger's earlier refusals.
+          const reason = thrown;
+          throw kept.length === 0 ? reason : Object.assign(new AggregateError([...kept, reason], `${reason.message}, after ${kept.length} earlier failure${kept.length === 1 ? '' : 's'} of this trigger`), { cause: reason });
+        } finally {
+          if (read !== undefined) setAsides.done(read);
+        }
+      });
     },
 
     /**
