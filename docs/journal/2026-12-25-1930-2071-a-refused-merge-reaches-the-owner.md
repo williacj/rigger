@@ -58,7 +58,7 @@ the escalations, the merge calls and the outcome of `merge.end`.
 
 ## Receipts
 
-`npm run mutation:receipt`, each at head `d646fe5e`. Each anchor was found once, each run was green
+`npm run mutation:receipt`, at head `d646fe5e`, and K12 and K13 at the commit that carries this line. Each anchor was found once, each run was green
 unmutated and restored, and each `killed` is one `AssertionError` in the test named above. `T` is
 `src/workflow/transitions.mjs`, `W` `src/substrate/forge/repository-write.mjs`, `L`
 `src/scheduling/lane.mjs` and `A` `src/scheduling/activities.mjs`.
@@ -95,6 +95,10 @@ requirement.
 - `test/forge-contract.test.mjs`: the card's three. The two on unnamed answers checked that L0 rejects
   quoting the status and message. That behaviour is gone: the same tests now check that L0 answers a
   refusal in the forge's words. "ends in no refusal" checks what still rejects.
+  Their new titles make those two count as added tests. K12's catches a reason that breaks the report's
+  line, and K13's a refusal with no words at all. Neither reads a fact its title leaves free, so neither
+  has a `survived` receipt. `proof:diff` gives both no verdict at the base: the merge call rejects there.
+  Both now run the fake `gh` in process, because preflight refused the timers that starting it armed.
 - `test/issue-opening-other-writes.test.mjs`, "W9", which the card does not list. Its merge row refused
   under 403 expected a rejection. It now expects the refusal, and still checks that nothing is marked
   made.
@@ -105,8 +109,8 @@ requirement.
 
 - `npm run test:host` over the 56 host files whose imports or started programs reach a changed source
   file, less the `*-live` files, which start real agent sessions: 3,094 tests, 3,030 passed, 0 failed,
-  64 skipped. It ran on the tree of `f1dcb928`. The one later commit changes
-  `test/refused-merge.test.mjs` alone, which that run does not hold.
+  64 skipped. It read the source of `f1dcb928`, which no later commit changes. While it ran,
+  `test/refused-merge.test.mjs`, which it does not run, was edited and committed in the same worktree.
 - The commit hooks ran the deterministic files each commit reaches, and were green for each commit that
   landed. The whole tier is left to the push hook.
 - No baseline run preceded the work, though `AGENTS.md`, "Before you start", asks for one.

@@ -466,19 +466,29 @@ test('a closed pull request is refused without changing main', async () => {
   assert.deepEqual(mergeSent(fake), []);
 });
 
+// A merge of pull request #12 over the fake gh in process (`inProcessGh`), which the forge refuses as
+// `reply` says: its answer, the main it leaves and the merge calls it sent.
+async function mergeRefusedWith(reply) {
+  const directory = temporaryDirectory('rigger-refused-merge-');
+  const { send, sent } = inProcessGh(directory, BOARD, { mainSha: BASE, pullRequests: [pull()], mergeReplies: { 12: reply } });
+  const answer = await repositoryWriteSide(BOARD, { send }).mergePullRequest(12, SHA);
+  const { mainSha } = JSON.parse(readFileSync(join(directory, 'board.json'), 'utf8')).repository;
+  return { answer, mainSha, merges: sent.filter((args) => args[1]?.endsWith('/merge')) };
+}
+
 test('an unknown 405 is refused in the forge\'s words, unchanged and as a reason on one line, without changing main', async () => {
-  const fake = fakeWith({ mainSha: BASE, pullRequests: [pull()], mergeReplies: { 12: { status: '405', message: 'An answer the\n\nadapter does not know' } } });
-  assert.deepEqual(await onFake(fake, () => writes().mergePullRequest(12, SHA)), { outcome: 'refused', reason: 'An answer the adapter does not know', said: 'An answer the\n\nadapter does not know' });
-  assert.equal(held(fake).mainSha, BASE);
-  assert.deepEqual(mergeSent(fake), [expectedMerge]);
+  const { answer, mainSha, merges } = await mergeRefusedWith({ status: '405', message: 'An answer the\n\nadapter does not know' });
+  assert.deepEqual(answer, { outcome: 'refused', reason: 'An answer the adapter does not know', said: 'An answer the\n\nadapter does not know' });
+  assert.equal(mainSha, BASE);
+  assert.deepEqual(merges, [expectedMerge]);
 });
 
 test('another unnamed merge answer is refused in the forge\'s words, or by its status where it gives none, without changing main', async () => {
   for (const [message, said] of [['An answer the adapter does not know', 'An answer the adapter does not know'], ['', 'HTTP 422']]) {
-    const fake = fakeWith({ mainSha: BASE, pullRequests: [pull()], mergeReplies: { 12: { status: '422', message } } });
-    assert.deepEqual(await onFake(fake, () => writes().mergePullRequest(12, SHA)), { outcome: 'refused', reason: said, said });
-    assert.equal(held(fake).mainSha, BASE);
-    assert.deepEqual(mergeSent(fake), [expectedMerge]);
+    const { answer, mainSha, merges } = await mergeRefusedWith({ status: '422', message });
+    assert.deepEqual(answer, { outcome: 'refused', reason: said, said });
+    assert.equal(mainSha, BASE);
+    assert.deepEqual(merges, [expectedMerge]);
   }
 });
 
