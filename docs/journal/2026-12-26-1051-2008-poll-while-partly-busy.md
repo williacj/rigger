@@ -169,6 +169,13 @@ The pre-push hook refused the first push of `8793de8d`, which adds only journal 
 `da4dca89`. Its output was cut short, so the failing test is not known and the failure is
 unresolved. The next push of the same commit passed the hook: 9687 passed, 0 failed, 2 todo.
 
+The hook also refused the first push of `e4c8d322`: 9689 tests, 9684 passed, 1 failed, 2 cancelled,
+2 todo, with one-minute load averages near 30. The failed test, in
+`test/verbs-provision.test.mjs`, met "the process-table read timed out after 5000 ms", and the two
+cancelled ones, `O11` and `O12` in `test/once.test.mjs`, timed out at 60 s. Those two files run by
+themselves then exited 0, 239 of 239. Load is my inference for the cause; it was not isolated, and
+the failure is unresolved. No card was filed, for the reason given under "Host tier".
+
 `npm test` at `fb842154` exited 0 on its second run. The commit that adds this line changes this
 entry alone.
 
