@@ -23,7 +23,11 @@ A card moves through the board's columns in the order the "Engine settings" row 
 [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) names them; that row
 has your config give each column a display name, so this guide calls each by its key.
 
-1. **`ready`.** You write the card's acceptance, then put the card here. Rigger refuses a card with
+1. **`ready`.** You write the card's acceptance, then put the card here.
+   Write it in the issue's body, under a heading that is exactly `Acceptance`, such as
+   `## Acceptance`, as plain bullets that each start with `- `. Rigger does not count numbered items,
+   checkboxes or sentences ([`R-CARD-12`](spec/requirements/R-CARD-12.md)).
+   Rigger refuses a card with
    no acceptance ([`R-CARD-7`](spec/requirements/R-CARD-7.md)), or one whose acceptance only restates its
    title ([`R-CARD-8`](spec/requirements/R-CARD-8.md)). It pulls ready cards in priority order
    ([`R-SCHED-1`](spec/requirements/R-SCHED-1.md)).
@@ -43,6 +47,8 @@ has your config give each column a display name, so this guide calls each by its
 4. **`owner`.** Where the card's kind of work names you as a judge, the card waits here for you, and
    you are asked only once every agent judge is satisfied ([`R-LOOP-11`](spec/requirements/R-LOOP-11.md)). You
    post your verdict with [`rigger verdict`](../README.md#install-and-usage).
+   To object, run `rigger verdict <pr> needs-revision --to-sound "<what would make it sound>"`. Add
+   `--unmet 1,3` to name the acceptance items that are not met.
    Where the card's kind does not name you as a judge, you are asked for no verdict. A
    `rigger verdict` with `needs-revision` or `critical` still stops the card's merge
    ([`R-LOOP-51`](spec/requirements/R-LOOP-51.md), [`R-GATE-134`](spec/requirements/R-GATE-4.md)). A new commit
@@ -65,7 +71,9 @@ What each verb below does is its line in [`README.md`](../README.md#install-and-
 gives only the steps, and what to check after each.
 
 1. **Install Rigger** apart from the repository it will work on, since Rigger never runs against the
-   source tree it is running from ([`R-SAFE-5`](spec/requirements/R-SAFE-5.md)). Check that the copy you
+   source tree it is running from ([`R-SAFE-5`](spec/requirements/R-SAFE-5.md)).
+   The README's [Installing the package](../README.md#installing-the-package) gives the commands.
+   Check that the copy you
    installed lies outside that repository, and that your machine meets the
    [prerequisites](../README.md#prerequisites).
 2. **Run [`rigger init`](../README.md#install-and-usage)** in your repository, then edit the config.
@@ -77,6 +85,9 @@ gives only the steps, and what to check after each.
    engineering roles and skills, and its config declares those roles in place of the example. Every
    kind of work in that config runs `npm ci` first, so take it where your repository holds a
    `package-lock.json`, or edit those steps before the first card.
+
+   `rigger init` stops, and changes nothing, where your repository has Git hooks it would turn off,
+   or where `core.hooksPath` names another directory. It names what it found.
 
    Check that your repository holds the config, each agent file it names and, with the engineering
    starter, the skills: Rigger reads none of them from its own package at run time
@@ -96,9 +107,13 @@ gives only the steps, and what to check after each.
 ### Provisioning the gate
 
 These steps provision the forge settings [`ARCHITECTURE.md`, "What the owner
-provisions"](../ARCHITECTURE.md#what-the-owner-provisions) lists. Two are done in GitHub's web UI,
-and each other step gives the command that does it. Run the commands in your repository's clone,
-replacing each placeholder:
+provisions"](../ARCHITECTURE.md#what-the-owner-provisions) lists. Take step 1 first. Then either let
+[`rigger setup-gate`](../README.md#install-and-usage) do the rest, as [Letting `rigger setup-gate` do
+it](#letting-rigger-setup-gate-do-it) says, or take steps 2 to 9 by hand. Finish with step 10 either
+way.
+
+Two of the steps by hand are done in GitHub's web UI, and each other step gives the command that does
+it. Run the commands in your repository's clone, replacing each placeholder:
 
 | Placeholder | What it stands for |
 |---|---|
@@ -215,6 +230,41 @@ nothing posts, and so blocks the pull request that would add the workflow.
 
 A private repository needs a paid GitHub plan for the ruleset and the environment, as the README's
 [prerequisites](../README.md#prerequisites) say.
+
+From now on, a pull request merges into the default branch only if its branch belongs to a card and
+that card's judges approve it. This includes pull requests you or a bot open.
+
+#### Letting `rigger setup-gate` do it
+
+Run it in your repository's checkout once step 1's pull request has merged. It needs `curl`
+([Prerequisites](../README.md#prerequisites)), and a browser signed in to GitHub as the account that
+owns the repository, or as an owner of the organization that does. Your `gh` login must be an
+administrator of the repository.
+
+1. **Run `rigger setup-gate`, with no App id.** It opens a page in your browser. If none opens, open
+   the address it prints.
+2. **Confirm the App.** Press the button on that page, then GitHub's own button. The page
+   proposes the name `rigger gate <owner>/<repo>`. GitHub allows 34 characters at most ([Registering
+   a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)),
+   so shorten a longer one there. The run waits up to an hour. GitHub then creates the App, and the
+   run writes the `gate` environment with its deployment-branch policy, the variable, the secret and,
+   in a public repository, the event policy.
+3. **Install the App.** The run names the page. Choose only select repositories, and select only
+   `<owner>/<repo>`.
+   - Where the repository is under your own account, the run waits up to an hour, writes the ruleset
+     once it sees the App installed, and exits 0.
+   - Where an organization owns it, the run does not wait or check. Install the App from the page it
+     names. If the run says GitHub refused the ruleset, run `rigger setup-gate` again once the App is
+     installed.
+
+If a run stops before it writes the ruleset, read what it prints. Where it tells you to install the
+App and run it again, do that in the same checkout: it keeps the App it created. Where it says a
+later run does not keep the App, delete that App on the page it named, then run `rigger setup-gate`
+again.
+
+If you already have an App for the gate, check that it is as step 2 by hand describes, and generate a
+private key for it. Install it as step 3 by hand says, then run `rigger setup-gate <app-id> <key-file>` in place of
+steps 4 to 9.
 
 ## Daily operation
 
@@ -387,7 +437,7 @@ Where one fails, do this:
 | gh auth | Sign in to GitHub's `gh` on the machine Rigger runs on. Rigger stores no credentials, and uses the ones you gave its tools ([`R-SAFE-1`](spec/requirements/R-SAFE-1.md)). |
 | agent CLI auth | Sign in to the agent CLI of each provider your roles name, with that CLI's own login ([`R-SAFE-1`](spec/requirements/R-SAFE-1.md)). |
 | config | Correct what the failure names. Rigger refuses a configuration naming anything it does not offer, and says what it refused ([`R-SCHED-10`](spec/requirements/R-SCHED-10.md)). The keys are in [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points). |
-| board reachability | Check that the repository, board and board owner your config names, as the "Engine settings" row of [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) declares them, are right, and that your `gh` login can read that board. |
+| board reachability | Check that the repository, board and board owner your config names, as the "Engine settings" row of [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) declares them, are right, and that your `gh` login can read that board. If you are signed in and it still fails, run `gh auth refresh -s project`. |
 | board columns | Make each column display name your config gives an option of the board's field that holds the columns, as the "Engine settings" row of [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) declares it. |
 | board priority field | Give the board the priority field and options your config declares, in the form the "Engine settings" row of [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) gives. |
 | board sharing | Remove from the board every issue or pull request of another repository. A board Rigger works holds none ([`R-WORK-8`](spec/requirements/R-WORK-8.md)). |

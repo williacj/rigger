@@ -1889,7 +1889,8 @@ cells:
 - **The environment.** launchd's default environment finds none of `gh`, `claude` or `codex` by
   name, and `codex` fails by absolute path without `node` on `PATH` (Q-f1). The template therefore
   sets `PATH` to reach `node`, `gh`, `claude` and `codex`, and each then ran signed in (Q-f2 to
-  Q-i2). The template names no host directory, because each host installs them where it does.
+  Q-i2). That `PATH` replaces launchd's own, so it also reaches `git` and the system's directories.
+  The template names no host directory, because each host installs them where it does.
 - **Logs.** The job's standard output and standard error go under `~/Library/Logs/rigger/`,
   outside `.rigger/` and outside every checkout.
 - **The Self-hosting list.** Neither the template nor the live plist in `~/Library/LaunchAgents`
