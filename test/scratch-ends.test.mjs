@@ -19,6 +19,7 @@ import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { loopAgent } from './loop-agent.mjs';
 import { manualClock, START } from './loop-clock.mjs';
+import { oneTurn } from './loop-world.mjs';
 import { dispatchWorld } from './maker-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -307,15 +308,15 @@ test('an event of the removal the sink refuses fails no dispatch of L3\'s activi
   assert.ok(ended.log.some((line) => line.includes('workspace.removed') && line.includes('unrecorded')), ended.log.join('\n'));
 });
 
-/** The loop over ready card 1, its maker's stand-in doing `plan`, with L1's real removal, and L2's label read as `reads` answers each in turn. */
-function loopEnds({ plan = { exit: 0 }, reads = [false], refuse, roles, onAppend } = {}) {
+/** The loop over the ready `cards`, each maker's stand-in doing `plan`, with L1's real removal, begun once `before` has settled, and L2's label read as `reads` answers each in turn. */
+function loopEnds({ cards = [1], concurrency = 1, plan = { exit: 0 }, reads = [false], refuse, roles, onAppend, before = async () => {} } = {}) {
   const clock = manualClock();
   const agent = loopAgent(clock);
-  agent.plan(1, 'engineer', plan);
+  for (const card of cards) agent.plan(card, 'engineer', plan);
   let read = 0;
   const removals = [];
   const built = dispatchWorld(agent, {
-    clock, refuse, onAppend, ...(roles === undefined ? {} : { roles }),
+    clock, cards, concurrency, refuse, onAppend, ...(roles === undefined ? {} : { roles }),
     escalated: async () => {
       const answer = reads[Math.min(read, reads.length - 1)];
       read += 1;
@@ -323,6 +324,7 @@ function loopEnds({ plan = { exit: 0 }, reads = [false], refuse, roles, onAppend
       return answer;
     },
     removeScratch: async (ended) => {
+      await before(ended);
       const answer = await removeScratch({ host: agent.host, state: built.directory, repository: join(built.directory, 'workspaces', 'repository'), sink: built.sink, record: built.events, ...ended });
       removals.push(answer);
       return answer;
@@ -390,6 +392,30 @@ test('L3\'s loop keeps the scratch directory where its read of the labels shows 
     const events = built.events().filter(({ event }) => event === 'labels.unread');
     assert.deepEqual(events.map(({ layer, card, reason: why }) => [layer, card, why]), Array(failed).fill(['L3', 1, 'the forge gave no answer']), said);
   }
+});
+
+// proves R-WORK-78
+test('while a maker\'s scratch directory is being removed, another pull of L3\'s loop takes its whole turn, claiming the next card and not the one whose directory it is', async () => {
+  const removing = Promise.withResolvers();
+  const reached = Promise.withResolvers();
+  const built = loopEnds({ cards: [1, 2], concurrency: 2, before: async ({ card }) => {
+    if (card !== 1) return;
+    reached.resolve();
+    await removing.promise;
+  } });
+  const first = built.loop.pull(1);
+  await reached.promise;
+  let second;
+  built.loop.pull().then((value) => { second = value; }, (reason) => { second = reason; });
+  for (let turns = 0; second === undefined && turns < 20_000; turns += 1) await oneTurn();
+  const claimed = Array.isArray(second) ? second.map(({ card }) => card) : second;
+  const [held] = built.remaining();
+  removing.resolve();
+  const ended = await first;
+  assert.ok(held !== undefined, 'the premise: the first card\'s directory was still there');
+  assert.deepEqual(claimed, [2], 'the second pull waited for the removal, or took the first card');
+  assert.deepEqual(ended.map(({ card }) => card), [1]);
+  assert.deepEqual(built.remaining(), []);
 });
 
 /** Runs a maker its provider stopped at a usage limit, `options` going to `loopEnds` and `made` handed the event of its scratch directory's make, and asserts admission closed once, only after the removal had ended, leaving `kept` directories. */
