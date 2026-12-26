@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { entrySigns, readGroups } from '../src/execution/groups.mjs';
+import { addGroup, entrySigns, readGroups, settleGroup } from '../src/execution/groups.mjs';
 import { dispatch, endRecordedGroups } from '../src/execution/run.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { manualClock } from './clock-report-world.mjs';
@@ -553,4 +553,16 @@ test('a dispatch that returned as the record refused its group has an entry only
     assert.deepEqual(world.signs().map((sign) => ('dispatch' in sign ? 'dispatch' : 'directory' in sign ? 'directory' : sign.kind)).sort(), signs);
     assert.equal(readGroups(world.state).length, signs.length === 0 ? 0 : 1);
   });
+});
+
+// The defect: a process that outlived only a sweep beside the ending, which L0 never saw, counted as no other sign.
+// Part of R-STATE-44, which it alone does not prove.
+test('a failed read a later one answered is kept beside a process that would not end, and dropped with no other sign', (t) => {
+  const directory = realpathSync.native(temporaryDirectory('rigger-settlement-', { context: t }));
+  const answered = [{ kind: 'dispatch', reason: 'the first failure' }];
+  const unended = [{ pid: 900_000_020, started: 1, name: 'controlled', cmd: 'controlled' }];
+  for (const [group, dispatch] of [[900_000_010, 'd-0'], [900_000_110, 'd-1']]) addGroup(directory, { group, started: 1, dispatch, card: 2104 });
+  settleGroup(directory, 900_000_010, { unended, unread: [], answered });
+  settleGroup(directory, 900_000_110, { unended: [], unread: [], answered });
+  assert.deepEqual(readGroups(directory).map(({ dispatch, unended, unread }) => ({ dispatch, unended, unread })), [{ dispatch: 'd-0', unended, unread: answered }]);
 });
