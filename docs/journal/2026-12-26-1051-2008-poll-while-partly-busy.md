@@ -22,7 +22,7 @@ owner's marker for `ARCHITECTURE.md`.
 ## Test changes
 
 - `test/partly-busy.test.mjs` is new.
-- `test/lane.test.mjs` adds tests, their helpers and one import.
+- `test/lane.test.mjs` adds tests, their helpers and two imports.
 - `test/network-boundary.test.mjs` changes reviewed source lines in its inventory, under `D33`
   rule 3.3: the inventory pins exact lines of `loop.mjs`, passes at the merge base, and fails at
   this head unless it names the lines the card's change rewrote or added.
@@ -62,13 +62,16 @@ A baseline run of `npm test` was not made before the work started.
 | move the sink refuses to record | a conflict frees its card though its end failed |
 | `merge.end` the sink refuses | a merge with no recorded end frees its card |
 | a run a clock trigger keeps up | the change reaches a clock-held run |
+| after a merge refused, each kind of refusal by each board | a refusal that is no conflict leaves its card available, or a conflict does not |
 
 ## Mutation receipts
 
 `npm run mutation:receipt`, each with `--count 1`. `M1` to `M5`, `M10` and `M12` run
-`test/partly-busy.test.mjs` at `da4dca89721d38ed79e703220551e3b73222a83a`. `M6` to `M9` and `M11`
-run `test/lane.test.mjs` at `546ebd4e428413d6d466df992729d3d379b48565`; neither that file nor
-`loop.mjs` has changed since.
+`test/partly-busy.test.mjs` at `da4dca89721d38ed79e703220551e3b73222a83a`. That file has not changed
+since, and `loop.mjs` has changed only as "The merges of `main`" says, on none of the lines those
+receipts replace. `M6` to `M9`, `M11` and `M13` run `test/lane.test.mjs` at
+`430bb1a11bad09663a89ea0cd6f073a814d96065`, after the fix that section records. `M6` to `M9` and
+`M11` were first taken at `546ebd4e` with the same results.
 
 | Receipt | Replacement in `src/scheduling/loop.mjs` | Result | Test that failed |
 |---|---|---|---|
@@ -84,6 +87,7 @@ run `test/lane.test.mjs` at `546ebd4e428413d6d466df992729d3d379b48565`; neither 
 | M10 | a poll sets the run's closed admission | killed | closed and opened again |
 | M11 | `eligible` ignores the action memory for a maker | survived | none |
 | M12 | drop the closed-admission return | killed | admission closed while a poll reads |
+| M13 | any column L2 answers after a refusal is a conflict | killed | escalates the card, reading an out-of-date board |
 
 `M11` survives because two layers each stop a second start at an unchanged head: the action
 memory, and the run's set-aside of a `continue` that did not settle. One replacement cannot drop
@@ -248,3 +252,54 @@ session's receipt outputs among them, and `lands-in`, `retired ids`, `matrix`, `
 `host`, so a judge dispatch's sweep arms a real timer even in a world given a fake host, which the
 deterministic tier refuses. The new tests avoid dispatching a judge. It is not in this card and
 needs its own.
+
+## The merges of `main`, and the fix they needed
+
+By hand, in a worktree of its own, on 2026-12-26. A person's commits, made by an engineer a person's
+session dispatched, now follow the maker's from `2c240af8` on.
+
+- **Merged:** `d35f8e46` at `2c240af8`, and `33b5b272` at `87704508`. The merge base is now `33b5b272`.
+- **What conflicted:** `docs/derived/test-matrix.md` alone, on the row of `R-CONFLICT-1`, which this
+  card and #2071 each gave tests. It is generated, and was regenerated. The lines this card changes
+  in `ARCHITECTURE.md` and `test/network-boundary.test.mjs` are the same as before the merge.
+- **What broke:** acceptance item 5, for a merge refused for a cause only a person may clear. This
+  card took any column L2 answers after a refused merge for a conflict, which was true. #2071 has L2
+  escalate such a merge to the owner and answer Owner's column. So the run did not set the card
+  aside, and a poll that read an out-of-date board claimed it again. Both cards' tests passed.
+- **The fix, at `430bb1a1`:** `merged` in `loop.mjs` takes a refusal for a conflict only where L2
+  answers Coding, and the comment above that line says so.
+
+After a refused merge, `mergeEnded` in `src/workflow/transitions.mjs` answers one of three things, read
+from its code:
+
+| It answers | Where |
+|---|---|
+| Coding | the pull request reads as conflicting, for a card in Review or in Owner |
+| Owner | the cause needs a person, and L2 still answers that merge at that head |
+| no column | every other refusal |
+
+So Coding means a conflict and nothing else. The new test in `test/lane.test.mjs` runs seven kinds of
+refusal, each with a current board and with an out-of-date one: a conflict; a cause only a person may
+clear, where the pull request then conflicts, where the card escalates, and where the head has
+changed; a head that moved; mergeability still unknown after a minute; and the gate's own check
+refusing sixteen times. Before the fix, one of the fourteen failed: the escalated card with an
+out-of-date board, claimed 2 times where 1 was expected.
+
+`npm run proof:diff` at `430bb1a1` against `33b5b272`: all 108 tests of the file pass at the head. At
+the base the fourteen fail, as do this card's ten earlier conflict and set-aside tests, because no
+poll runs there. `M13` shows the escalated row catches the fault itself.
+
+None of the fourteen declares a requirement, and I judge none is an instance of the judges' finding.
+Each counts claims and reads one column. `R-CONFLICT-1` is declared by the three tests above that show
+the maker started. `R-SCHED-173`, `R-SCHED-171` and `R-SCHED-26` ask for the forge's words quoted, and
+for how often and when a merge is asked for or read again, and these tests assert none of that.
+`R-SCHED-63` binds a run a clock trigger keeps up. Their titles are generated, and the matrix takes a
+declaration only above a plain title.
+
+The commit hook at `2c240af8` ran 9830 tests: 9828 passed, 0 failed, 2 todo. At `430bb1a1` it ran 5371:
+5369 passed, 0 failed, 2 todo. `lane`, `partly-busy`, `network-boundary`, `refused-merge` and `claims`
+together gave 186 of 186.
+
+The affected host files had not run on these commits when they were pushed. They run on another
+machine, and the tool that starts them there takes only a pushed branch. "Host tier" above is from
+before the merge.
