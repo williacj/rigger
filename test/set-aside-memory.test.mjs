@@ -1534,7 +1534,12 @@ test('S5h: a pull that waited its turn compares with the column the read before 
   // Card 13's stop releases its slot, and the pull that fires waits for R1's.
   here.work.open();
   await positive(() => here.events().some((event) => event.event === 'slot.release' && event.card === 13));
+  for (let turn = 0; turn < 100; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  const overlapped = pre2.waiting === true;
   snap1.open();
+  // The run's teardown waits for its reads, so a failure here opens them first.
+  if (overlapped) pre2.open();
+  assert.equal(overlapped, false, 'the pull card 13\'s stop fired has begun no read');
   await positive(() => pre2.waiting === true);
   assert.equal(here.offered(), offered, 'R1 found card 12 in a compared column, so the skip held');
   pre2.open();

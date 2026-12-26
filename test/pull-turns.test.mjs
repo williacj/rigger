@@ -7,11 +7,12 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../src/cli/run.mjs';
-import { closerText, removeClosers, seed } from './admission-world.mjs';
+import { closerText, moduleOver, removeClosers, seed } from './admission-world.mjs';
 import { START, manualClock, reportWorld } from './clock-report-world.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { keptUp } from './kept-up-run.mjs';
-import { COLUMNS, boardOf, cardIn, controlledWorld, handleOn, oneTurn, positive } from './loop-world.mjs';
+import { loopAgent } from './loop-agent.mjs';
+import { COLUMNS, boardOf, cardIn, controlledWorld, handleOn, oneTurn, positive, world } from './loop-world.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { optionalUntil, optionalWorld } from './optional-config-world.mjs';
 import { card } from './verb-consumer.mjs';
@@ -320,6 +321,56 @@ test('a pull waiting behind one that found admission closed, or behind a poll wh
     await stop().catch(() => {});
     assert.ok(handed.length > 0);
   });
+});
+
+/**
+ * Claude Code's `rate_limit_event`, as `test/usage-limit.test.mjs` records it from card #2005: a line of
+ * its `stream-json` output whose status is `rejected` where the usage limit refused the session.
+ */
+const REFUSED = `${JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } })}\n`;
+
+/** A controlled world whose maker of card 1 prints `REFUSED`. */
+function limitedWorld(options) {
+  const clock = manualClock();
+  const agent = loopAgent(clock);
+  const { plan } = agent;
+  agent.plan = (number, role, act) => plan(number, role, number === 1 ? { ...act, print: REFUSED } : act);
+  return world({ clock, host: agent.host, ...options, controlled: agent });
+}
+
+// The break: a pull held at a read as the limit closes admission claims into it, or the pull behind
+// it decides on that pull's admission in place of its own.
+// proves R-FAIL-9
+test('a usage limit that closes admission while a pull is at its board read or its facts call, and another waits, has each decide on admission as it stands once its own reads end', async (t) => {
+  for (const [held, name] of [['board read', 'board'], ['facts call', 'blockers 3']]) for (const [reopened, second, third] of [['never', [], []], ['before the held pull decides', [2, 3], []], ['between the two', [], [2, 3]]]) {
+    await t.test(`held at its ${held}, admission reopened ${reopened}`, async (t) => {
+      const [waiting, next] = [gate(t), gate(t)];
+      const built = turnWorld({ cards: [1, 2, 3], concurrency: 2, build: limitedWorld, answer: ({ number }) => ({ exit: number === 1 ? 1 : 0, output: '' }),
+        at: { [name]: async (count, answer) => { if (count > 1) await (count === 2 ? waiting : next).hold(); return answer(); } } });
+      built.l2.notice = async function* unmade() { return {}; };
+      const first = fired(built, 1);
+      await reaches(() => built.dispatches.holding().includes(1), 'card 1\'s maker never started');
+      const pulls = [fired(built)];
+      await reaches(() => waiting.reached, 'the second pull never reached its read');
+      pulls.push(fired(built));
+      built.dispatches.releaseAll();
+      await first;
+      assert.equal(moduleOver(built.directory).read().state, 'closed', 'the limit closed admission');
+      assert.equal(triggersIn(built), 2, 'the third pull waits its turn');
+      if (reopened.startsWith('before')) {
+        // The held pull then claims every card left, so the third has no facts read to be held at.
+        removeClosers(built.directory);
+        next.open();
+      }
+      waiting.open();
+      if (!reopened.startsWith('before')) await reaches(() => next.reached, 'the third pull never reached its read');
+      if (reopened.startsWith('between')) removeClosers(built.directory);
+      next.open();
+      const [two, three] = await finished(built, ...pulls);
+      const claimed = (settled) => (settled.value?.admission?.state === 'closed' ? [] : claimsOf(settled));
+      assert.deepEqual([claimed(two), claimed(three)], [second, third]);
+    });
+  }
 });
 
 // proves R-SCHED-2
