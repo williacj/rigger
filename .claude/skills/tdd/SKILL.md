@@ -56,6 +56,8 @@ contracts, never the assertion's expected value. Record that source where the do
 **Separate algorithm and host proof.** Inject clocks to force algorithmic timing decisions.
 Retain real-host checks for changed wiring, tool/OS contracts and real deadlines. A logical clock
 cannot prove an OS deadline. Identify any boundary left unproved; a fake pass earns no host credit.
+In a Temporal workflow, a choice over an activity's answer is algorithm proof: test it in its pure
+function (`D45` rule 2). A live run proves the Service's answer and the sequence that follows it.
 
 **Establish the premise.** Observe fixture readiness with a condition before starting the
 behaviour's timer when readiness is its premise. Keep startup within the bound when startup
@@ -93,6 +95,7 @@ one catches. A test in any class is unhealthy.
      (`D29` rule 11);
    - the deterministic test it names stays green with that decision removed;
    - its claim to depend on no decision is untrue.
+   - it reaches the dev server or names a real deadline, and fails a condition of `D45` rule 3.
 7. **Real time.** In the deterministic tier, its outcome depends on real elapsed time,
    scheduling or load where an injected clock or a seam could carry it (`AGENTS.md`, "When you
    write code"). The class covers a route the deterministic runner and the added-timer steps at
