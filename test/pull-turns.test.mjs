@@ -3,11 +3,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import fs, { writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 
 import { run } from '../src/cli/run.mjs';
-import { closerText, moduleOver, removeClosers, seed } from './admission-world.mjs';
+import { admissionOf, closerText, moduleOver, removeClosers, seed } from './admission-world.mjs';
 import { START, manualClock, reportWorld } from './clock-report-world.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { keptUp } from './kept-up-run.mjs';
@@ -34,35 +36,48 @@ async function settle() {
   for (let turn = 0; turn < 100; turn += 1) await oneTurn();
 }
 
+/** Which of its world's pulls, counted from 1 as the test fires them, the code running now belongs to. Whatever a pull starts stays its own. */
+const firing = new AsyncLocalStorage();
+
+/** What to call as each world's admission directory is looked at, by that directory: the first thing any read of admission does, whether or not it is there. */
+const looks = new Map();
+const { lstatSync } = fs;
+fs.lstatSync = (path, ...rest) => { looks.get(path)?.(); return lstatSync(path, ...rest); };
+syncBuiltinESMExports();
+
 /**
  * A world over `cards` whose reads a test holds or answers, by which of that read it is, counted
  * from 1: `at` holds, by the read's name, a function handed the read's count and `answer`, which
- * makes the read. The reads are `state`, of a hold closer's issue, `board`, `facts`, the first read of
- * L2's facts call, and `blockers <card>`. `log` lists each pull trigger and each read as it begins.
+ * makes the read. The reads are `state`, of a hold closer's issue, `columns` and `board`, the two a pull
+ * reads the board by, `facts`, the first read of L2's facts call, and `blockers <card>`. `log` lists each
+ * pull `trigger`, each `admission` read and each of those reads as it begins, as `[pull, name]`, `pull` as `firing` says.
+ * `begun(pull)` is the names one pull's have there, in order: every operation of the four steps, from its first.
  */
 function turnWorld({ cards, at = {}, states = {}, build = controlledWorld, ...options }) {
   const fake = options.fake ?? boardOf(cards);
   const log = [];
   const counts = {};
   const reading = (name, answer) => {
-    log.push(name);
+    log.push([firing.getStore(), name]);
     counts[name] = (counts[name] ?? 0) + 1;
     return at[name] === undefined ? answer() : at[name](counts[name], answer);
   };
   const handle = handleOn(fake);
   const board = {
     ...handle,
+    readColumns: () => reading('columns', handle.readColumns),
     readPriority: () => reading('board', async () => structuredClone(await handle.readPriority())),
     readIssueState: (number) => reading('state', async () => ({ state: states[number] })),
   };
   const built = build({ ...options, fake, cards: cards.map((each) => each.number ?? each), board, appended: (each) => {
-    if (each.layer === 'L3' && each.event === 'trigger' && each.fields.trigger === 'pull') log.push('trigger');
+    if (each.layer === 'L3' && each.event === 'trigger' && each.fields.trigger === 'pull') log.push([firing.getStore(), 'trigger']);
     options.appended?.(each);
   } });
   const { readBranches, readBlockers } = built.repository.operations;
   built.repository.operations.readBranches = (...args) => reading('facts', async () => readBranches(...args));
   built.repository.operations.readBlockers = (number) => reading(`blockers ${number}`, async () => readBlockers(number));
-  return Object.assign(built, { log, counts: (name) => counts[name] ?? 0 });
+  looks.set(admissionOf(built.directory), () => log.push([firing.getStore(), 'admission']));
+  return Object.assign(built, { log, fires: 0, counts: (name) => counts[name] ?? 0, begun: (pull) => log.filter(([by]) => by === pull).map(([, name]) => name) });
 }
 
 /** The cards `built`'s L3 recorded a `pull` of, in order. */
@@ -73,7 +88,7 @@ const triggersIn = (built) => built.l3Events().filter(({ event, trigger }) => ev
 
 /** Fires one pull of `built`'s loop, claiming no more than `limit` cards where one is given. Its failure waits for the test to read it. */
 function fired(built, limit) {
-  const pull = built.loop.pull(limit);
+  const pull = firing.run(built.fires += 1, () => built.loop.pull(limit));
   pull.catch(() => {});
   return pull;
 }
@@ -114,17 +129,20 @@ test('a pull that fires while another is at its hold-closer read, its board read
       seed(built.directory, 'hold-a1-issue-12.json');
       const first = fired(built);
       await positive(() => waiting.reached);
-      const before = [...built.log];
-      assert.equal(before.at(-1), held);
+      assert.equal(built.begun(1).at(-1), held);
       const second = fired(built);
       await settle();
-      assert.deepEqual(built.log, before, 'the second pull records no trigger and begins no read');
+      assert.deepEqual(built.begun(2), [], 'the second pull begins none of the four steps while the first is held');
       waiting.open();
       const [one, two] = await finished(built, first, second);
       assert.deepEqual(decidedAt[1], [1, 2, 3], 'the first pull had decided every card as the second began');
       assert.deepEqual(claimsOf(one), [1, 2]);
       assert.equal(claimsOf(two).includes(1), false);
-      assert.deepEqual(built.log.slice(built.log.lastIndexOf('trigger'), built.log.lastIndexOf('trigger') + 3), ['trigger', 'board', 'facts'], 'the second then reads for itself');
+      // Admission is listed again before the closer opens, and last in the synchronous step that takes the claims.
+      const began = built.log.findIndex(([pull]) => pull === 2);
+      assert.deepEqual(built.log.slice(0, began).map(([, name]) => name),
+        ['trigger', 'admission', 'state', 'admission', 'columns', 'board', 'facts', 'blockers 1', 'blockers 2', 'blockers 3', 'admission'], 'the first had made its every read, admission last, as the second began its first');
+      assert.deepEqual(built.begun(2).slice(0, 6), ['trigger', 'admission', 'columns', 'board', 'facts', 'blockers 3'], 'the second then reads for itself');
     });
   }
 });
@@ -193,7 +211,7 @@ test('T5: a card one pull read blocked, whose blockers read then fails for the n
   const { built, first, second, go } = await pullsOver(t, { before: [open(900)], limit: 1, at: { 'blockers 1': (count, answer) => (count === 2 ? refusedRead() : answer()) } });
   go();
   const [one, two] = await finished(built, first, second);
-  assert.equal(built.counts('blockers 1'), 2, 'each pull made its own read');
+  for (const pull of [1, 2]) assert.equal(built.begun(pull).filter((name) => name === 'blockers 1').length, 1, 'each pull made its own read');
   assert.deepEqual([claimsOf(one), claimsOf(two)], [[2], [3]]);
 });
 
@@ -244,6 +262,7 @@ test('three pulls take their turns in the order they fired, each deciding on its
   waiting.open();
   const settled = await finished(built, ...pulls);
   assert.deepEqual(settled.map(claimsOf), [[2], [3], [1]], 'the first two read card 1 blocked, and the third read it clear');
+  for (const step of ['trigger', 'columns', 'board', 'facts', 'blockers 1']) assert.deepEqual(built.log.filter(([, name]) => name === step).map(([pull]) => pull).slice(0, 3), [1, 2, 3], `${step}: in the order they fired`);
   assert.equal(built.counts('blockers 1'), 3);
   assert.deepEqual(built.decisions.filter(({ card: number, action }) => number === 1 && ['blocked', 'dispatch'].includes(action.action)).slice(0, 3).map(({ pull, action }) => [pull, action.action]),
     [[1, 'blocked'], [2, 'blocked'], [3, 'dispatch']], 'each decides before the next records its trigger');
@@ -266,6 +285,7 @@ test('a pull waiting behind one whose board read, facts call or admission read f
       await positive(() => waiting.reached);
       const second = fired(built);
       await settle();
+      assert.deepEqual(built.begun(2), [], 'the pull behind waits its turn');
       waiting.open();
       await assert.rejects(first, failing === 'admission' ? /admission cannot be read/ : /the forge refused the read/);
       await reaches(() => next.reached, 'the pull behind never read the board');
@@ -286,6 +306,8 @@ test('a pull waiting behind one that found admission closed, or behind a poll wh
     const first = fired(built);
     await positive(() => waiting.reached);
     const second = fired(built);
+    await settle();
+    assert.deepEqual(built.begun(2), [], 'the pull behind waits its turn');
     waiting.open();
     assert.equal((await first).admission.state, 'closed');
     await reaches(() => next.reached, 'the pull behind never read the board');
@@ -311,12 +333,14 @@ test('a pull waiting behind one that found admission closed, or behind a poll wh
     const second = fired(built);
     await settle();
     const triggers = triggersIn(built);
-    assert.equal(built.counts('board'), 1, 'only the run\'s first pull has read the board');
+    assert.deepEqual(built.begun(1), [], 'the pull behind waits its turn');
     waiting.open();
     const [two] = await finished(built, second);
     assert.equal(two.value?.admission?.state, 'closed', 'the pull behind it read admission for itself');
     assert.equal(triggersIn(built), triggers + 1);
-    assert.equal(built.counts('board'), 2, 'the refused poll read no board');
+    // The run's own pulls are none the test fired.
+    assert.deepEqual(built.begun(undefined).filter((name) => ['columns', 'board'].includes(name)), ['columns', 'board'], 'the run\'s first pull read the board, and the refused poll began no read of it');
+    assert.equal(built.begun(1).filter((name) => name === 'board').length, 1);
     await polling;
     await stop().catch(() => {});
     assert.ok(handed.length > 0);
@@ -356,7 +380,7 @@ test('a usage limit that closes admission while a pull is at its board read or i
       built.dispatches.releaseAll();
       await first;
       assert.equal(moduleOver(built.directory).read().state, 'closed', 'the limit closed admission');
-      assert.equal(triggersIn(built), 2, 'the third pull waits its turn');
+      assert.deepEqual(built.begun(3), [], 'the third pull waits its turn');
       if (reopened.startsWith('before')) {
         // The held pull then claims every card left, so the third has no facts read to be held at.
         removeClosers(built.directory);
@@ -405,15 +429,14 @@ test('a pull waiting its turn as a dispatch\'s end raises a sign begins nothing 
   await positive(() => waiting.reached);
   pulls.push(fired(built), fired(built));
   await settle();
+  assert.deepEqual([built.begun(3), built.begun(4)], [[], []], 'the waiting pulls begin nothing before the sign');
   // The record of process groups turns unreadable while card 1's maker runs, which its dispatch's end finds.
   writeFileSync(join(built.directory, 'groups.json'), '{');
   built.dispatches.release(1);
   await positive(() => built.l3Events().some(({ event }) => event === 'slot.release'));
-  const before = [...built.log];
   waiting.open();
   const settled = await finished(built, working, ...pulls);
-  const read = built.log.slice(before.length);
-  assert.ok(!read.includes('trigger') && !read.includes('board'), `the waiting pulls began ${read.join(', ')}`);
+  assert.deepEqual([built.begun(3), built.begun(4)], [[], []], 'the waiting pulls begin nothing after it');
   assert.deepEqual(claimedIn(built), [1]);
   for (const { status, reason } of settled.slice(2)) {
     assert.equal(status, 'rejected');
@@ -430,8 +453,9 @@ test('a pull records its trigger and reads the board while the move of a card an
   const first = fired(built, 1);
   await positive(() => moving.reached);
   const second = fired(built, 1);
-  await reaches(() => built.counts('board') === 2, 'the second pull never read the board');
-  assert.equal(triggersIn(built), 2);
+  // L2's facts call begins once the board has answered both reads.
+  await reaches(() => built.begun(2).includes('facts'), 'the second pull never read the board');
+  assert.deepEqual(built.begun(2).slice(0, 5), ['trigger', 'admission', 'columns', 'board', 'facts']);
   assert.deepEqual(fake.writes(), [], 'the board has not taken the first claim\'s move');
   moving.open();
   const settled = await finished(built, first, second);
@@ -442,12 +466,14 @@ test('a pull records its trigger and reads the board while the move of a card an
  * `rigger run` over the fake forge, two cards at once, with cards 10 and 11 in work, card X, 12, blocked by `before`, and
  * `waiting` in Ready below it. Card 10's end fires pull A, held at its read of card 13's
  * blockers, having read X's. X's blockers then become `after`, and card 11's end fires pull B. B's own read of the board
- * waits until `filled` cards' slots have been released. Answers A's claims, the run's, and the ends of X's maker.
+ * waits until `filled` cards' slots have been released, and the pull behind B waits at its own until B has decided. Answers A's
+ * claims, B's, the run's, and the ends of X's maker.
  */
 async function pullsOfRun(t, { before, after, waiting, filled }) {
   const X = 12;
-  const [first, second, older, newer] = Array.from({ length: 4 }, () => gate(t));
-  let [armed, boards, readsOfX] = [false, 0, 0];
+  const [first, second, older, newer, behind] = Array.from({ length: 5 }, () => gate(t));
+  const boards = [];
+  let [armed, readsOfX] = [false, 0];
   const world = optionalWorld(t, 'minimal', { settings: { ...minimalConfig(), concurrency: 2 }, items: [10, 11, X, ...waiting].map((number) => card(number, 'Ready')), plan: {},
     beforeAgent: async (request) => {
       const number = Number(/card #(\d+)/i.exec(request.input)[1]);
@@ -463,7 +489,13 @@ async function pullsOfRun(t, { before, after, waiting, filled }) {
   const forge = world.store.answer;
   world.store.answer = async (args, context) => {
     const reads = (text) => args.some((arg) => arg.includes(text));
-    if (armed && reads('projectV2(') && reads('items(') && (boards += 1) === 2) await newer.hold();
+    // A pull reads the board's fields for its columns, then its items.
+    const board = armed && reads('projectV2(') && ['fields(', 'items('].find(reads);
+    if (board) {
+      boards.push(board);
+      const pull = boards.filter((name) => name === 'items(').length;
+      if (board === 'items(' && pull > 1 && pull < 4) await (pull === 2 ? newer : behind).hold();
+    }
     if (armed && reads('blockedBy(')) {
       if (reads(`issue(number: ${X})`)) readsOfX += 1;
       if (reads('issue(number: 13)') && !older.reached) await older.hold();
@@ -482,16 +514,20 @@ async function pullsOfRun(t, { before, after, waiting, filled }) {
   second.open();
   await optionalUntil(() => l3('slot.release').length === 2);
   await settle();
-  const readsWhileHeld = boards;
+  const readsWhileHeld = [...boards];
   older.open();
   await optionalUntil(() => newer.reached);
   const claimedByA = pulled().slice(2);
   await optionalUntil(() => l3('slot.release').length >= filled);
   newer.open();
+  await optionalUntil(() => behind.reached);
+  await settle();
+  const claimedByB = pulled().slice(2 + claimedByA.length);
+  behind.open();
   await running;
   assert.deepEqual(world.fixtureErrors, []);
-  assert.equal(readsWhileHeld, 1, 'pull B has read no board while pull A is held');
-  return { claimedByA, pulled: pulled(), ends: world.events().filter(({ layer, event, card: number }) => layer === 'L1' && event === 'dispatch.end' && number === X) };
+  assert.deepEqual(readsWhileHeld, ['fields(', 'items('], 'pull B has begun no board read while pull A is held');
+  return { claimedByA, claimedByB, pulled: pulled(), ends: world.events().filter(({ layer, event, card: number }) => layer === 'L1' && event === 'dispatch.end' && number === X) };
 }
 
 // proves R-SCHED-143
@@ -503,8 +539,9 @@ test('T1 T2 under `rigger run`: a pull that waited its turn decides on its own b
     assert.equal(ends.length, 1, 'its maker ran to its end');
   });
   await t.test('T2: a card pull A read blocked, its blocker then completed, is claimed by pull B ahead of a lower-ranked Ready card', async (t) => {
-    const { claimedByA, pulled } = await pullsOfRun(t, { before: [open(900)], after: [completed(900)], waiting: [13, 14, 15], filled: 3 });
+    const { claimedByA, claimedByB, pulled } = await pullsOfRun(t, { before: [open(900)], after: [completed(900)], waiting: [13, 14, 15], filled: 3 });
     assert.deepEqual(claimedByA, [13, 14], 'the pull that read it blocked claims the next cards');
+    assert.equal(claimedByB[0], 12, 'pull B itself claims it, first');
     assert.deepEqual(pulled.slice(4), [12, 15]);
   });
 });

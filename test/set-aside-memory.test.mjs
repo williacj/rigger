@@ -1539,7 +1539,7 @@ test('S5h: a pull that waited its turn compares with the column the read before 
   snap1.open();
   // The run's teardown waits for its reads, so a failure here opens them first.
   if (overlapped) pre2.open();
-  assert.equal(overlapped, false, 'the pull card 13\'s stop fired has begun no read');
+  assert.equal(overlapped, false, 'the pull card 13\'s stop fired has not begun its read of the board\'s cards');
   await positive(() => pre2.waiting === true);
   assert.equal(here.offered(), offered, 'R1 found card 12 in a compared column, so the skip held');
   pre2.open();
