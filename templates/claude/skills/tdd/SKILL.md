@@ -9,34 +9,32 @@ declares about the requirement it proves, and the rules on sleeps, deleted tests
 
 # Test-driven development
 
-`AGENTS.md`'s "When you write code" section requires this loop. This skill is how to run it.
+`AGENTS.md`'s "When you write code" requires this loop; this skill says how to run it.
 
 `AGENTS.md`, "Before you start", governs the state of the suite before you begin work.
 
 ## The loop
 
-**Red.** Write one failing test for the next smallest piece of behaviour, and run it. Watch it
-fail, and read the failure. A test that has never failed has proved nothing — it may be
-asserting on the wrong thing, or on nothing.
+**Red.** Write one failing test for the next smallest piece of behaviour, run it, watch it
+fail, and read the failure. A test that has never failed has proved nothing: it may assert
+the wrong thing, or nothing.
 
 Red counts only when the test you meant to write ran, or reached the compile-time check
 you meant it to reach, and failed because the behaviour you asked for is missing or wrong. A
-syntax error, a broken fixture, a missing dependency or an unrelated failure is not red: it is a
-test you have not managed to run yet. Clear it, then get the failure you meant.
+syntax error, a broken fixture, a missing dependency or an unrelated failure is not red but a test
+not yet run. Clear it, then get the failure you meant.
 
 **Green.** Write the minimal code that makes it pass, then rerun that same target and watch it
-pass. Minimal is not a style note: anything beyond what the test demands is code no test asked
-for. Put it where `ARCHITECTURE.md` says it lives (`AGENTS.md`, "When you write code").
+pass. Anything beyond what the test demands is code no test asked for. Put it where `ARCHITECTURE.md` says it lives (`AGENTS.md`, "When you write code").
 
 **Refactor.** Improve the code while the suite stays green, rerunning the affected tests after
 each step. Extract rather than copy-paste, by the Rule of Three (`AGENTS.md`, "Any role"). Follow
 `AGENTS.md`, "Before you start", for deterministic verification before commit and host evidence
 before handoff; a focused pass alone does not meet those obligations.
 
-Then the next test, and one slice at a time: finish red, green and refactor for one behaviour
-before writing the next test. Never batch the tests and then batch the implementation —
-test-first means one test ahead of the code, not the whole suite ahead of it. Small steps, often:
-the loop's value is the failure you saw, and a large step throws it away.
+Then the next test: finish red, green and refactor for one behaviour before writing the next.
+Never batch the tests and then the implementation — test-first means one test ahead of the code.
+Small steps: the loop's value is the failure you saw, and a large step throws it away.
 
 ## A test worth keeping
 
@@ -56,6 +54,8 @@ contracts, never the assertion's expected value. Record that source where the do
 **Separate algorithm and host proof.** Inject clocks to force algorithmic timing decisions.
 Retain real-host checks for changed wiring, tool/OS contracts and real deadlines. A logical clock
 cannot prove an OS deadline. Identify any boundary left unproved; a fake pass earns no host credit.
+In a Temporal workflow, a choice over an activity's answer is algorithm proof: test it in its pure
+function (`D45` rule 2). A live run proves the Service's answer and the sequence that follows it.
 
 **Establish the premise.** Observe fixture readiness with a condition before starting the
 behaviour's timer when readiness is its premise. Keep startup within the bound when startup
@@ -93,6 +93,7 @@ one catches. A test in any class is unhealthy.
      (`D29` rule 11);
    - the deterministic test it names stays green with that decision removed;
    - its claim to depend on no decision is untrue.
+   - it reaches the dev server or names a real deadline, and fails a condition of `D45` rule 3.
 7. **Real time.** In the deterministic tier, its outcome depends on real elapsed time,
    scheduling or load where an injected clock or a seam could carry it (`AGENTS.md`, "When you
    write code"). The class covers a route the deterministic runner and the added-timer steps at
@@ -115,7 +116,7 @@ learn whether that test discriminates. **A mutation is evidence only once it is
 shown to have applied.**
 
 - **A mutation that did not apply** runs the unmodified code and reports green. Read as a result
-  it says the test does not discriminate, which is the opposite of the truth, invented.
+  it says the test does not discriminate: the opposite of the truth, invented.
 - **A mutation that stops the run reaching a verdict** — a file it broke, an import that now
   throws, a loop that never ends — is booked by `node --test` as one failing test named after the
   file. Read as a result it says the test discriminates, when nothing was tested at all.
@@ -131,17 +132,16 @@ Show all of these, for each mutation, before saying what it proved:
    have `git diff` show them.
 3. **The mutant still runs.** The run reached a verdict on the tests you aimed at: it reported
    the number of tests that target normally reports, and what it names are tests rather than the
-   file. `node --check` is a cheap pre-filter and not this check — a mutant that parses and loads
-   can still hang or end the test process another way, and the runner then books the whole file
-   as one failing test, named after the file with no assertion under it. That is the same output
-   a discriminating red has, so the count is what tells them apart.
+   file. `node --check` is a cheap pre-filter, not this check: a mutant that parses and loads can
+   still hang or end the test process, and the runner then books the whole file as one failing
+   test named after the file. A discriminating red gives the same output, so the count tells them
+   apart.
 4. **The mutation did what it meant.** Read the mutated value or behaviour back and say what it
    now is. A diff proves an edit, never an effect: a replacement can land, parse, and mutate
    something other than what you meant.
 5. **The report names the tests and the assertions.** Which tests failed, and on which
-   assertion. A pass or fail count is the weakest signal there is, because both failures above
-   produce a plausible one, and reading the messages is what tells *redded for the right reason*
-   from *redded at all*.
+   assertion. A pass or fail count is the weakest signal, because both failures above produce a
+   plausible one; the messages tell *redded for the right reason* from *redded at all*.
 6. **The original is back.** Restored byte-exact, with `git status` for the file clean, before
    the next mutation and before any commit.
 7. **A failed guard exits non-zero.** A guard that reports a result it could not vouch for is

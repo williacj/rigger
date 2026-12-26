@@ -218,16 +218,20 @@ Run through the suite slot on the tree this entry is committed with, after the t
 `npm run preflight -- 2118`'s result is in the pull request's body. After every check, `git status
 --short` showed only this card's changes, so no derived file needed regenerating.
 
-## A host test the card's "Lands in" cannot satisfy
+## The template copies
 
 `test/init.test.mjs`, a host-tier file, requires `.claude/skills/tdd/SKILL.md` to equal
 `templates/claude/skills/tdd/SKILL.md` byte for byte. Run alone with `sh test/suite.sh --host
 test/init.test.mjs` at `1eb986bb`, it exited 1: 134 tests, 132 pass, 2 fail. The two were "this
 repository holds exactly what init produces for it, and nothing else" and "a file under .claude that
 this repository does not hold is nobody's asset". Each named `.claude/skills/tdd/SKILL.md` as "not what
-`init` would write here". The 6.5 additions and the tightenings above both cause it. Making the
-template equal needs `templates/claude/skills/tdd/SKILL.md`, which the card's "Lands in" does not
-list, so this entry leaves it to the card's author.
+`init` would write here".
+
+The card's "The template copies" then added `templates/claude/skills/` to "Lands in". At the base
+`d35f8e46` the two tdd copies were byte-equal (`cmp` on `git show` of each). The tightenings touch only
+the tdd skill, so only that copy changes. It now holds the 6.5 additions and the nine tightenings
+above, and `cmp` reports it byte-equal to `.claude/skills/tdd/SKILL.md`. With it,
+`npm test -- --host test/init.test.mjs` exited 0: 134 tests, 134 pass, 0 fail.
 
 ## For the owner at merge
 
