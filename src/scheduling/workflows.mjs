@@ -206,7 +206,8 @@ async function escalated(card, limits, decision, placed = {}) {
     const { held, ...settled } = await act('settleRole', { card }, limits.settleRole);
     limited ??= held;
     if (settled.outcome === 'again') continue;
-    const failures = [];
+    // A hold that did not stand whole was known first, so it is reported ahead of what failed after it (`R-RECORD-9`).
+    const failures = limited !== undefined && limited !== 'closed' ? [unheldFailure(card, limited)] : [];
     const kept = keeping(failures);
     let answered = { ...decision, ...placed, outcome: settled.outcome, ...moved(settled) };
     if (settled.outcome === 'escalate') {
@@ -214,7 +215,6 @@ async function escalated(card, limits, decision, placed = {}) {
       answered = { ...decision, ...placed, outcome: owner?.outcome, ...moved(owner) };
     }
     if (limited === 'closed' || limited === 'unrecorded') await kept(() => act('holdNotice', { card }, limits.holdNotice));
-    if (limited !== undefined && limited !== 'closed') failures.push(unheldFailure(card, limited));
     if (failures.length > 0) throw firstOf(failures);
     return answered;
   }

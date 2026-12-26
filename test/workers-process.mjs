@@ -56,8 +56,10 @@ const inTurn = (planned = []) => {
  * - `heartbeat` is the pair `decide` reads.
  * - A rule of `refuses` naming `action` refuses only the event whose fields carry that action.
  * - A role whose file `<role>.limited` the test wrote under `root` is stopped at its provider's usage limit.
+ * - `refusesRead`, `{ after, matching }`, has the forge refuse the first read whose arguments match the
+ *   pattern `matching` once the role `after` was dispatched, writing `read.refused` under `root`.
  */
-async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses = [], unrecorded, root, doubles, missing = {}, scratch = [], holds = [], fails = {}, mergedFirst = false, heartbeat }) {
+async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses = [], unrecorded, root, doubles, missing = {}, scratch = [], holds = [], fails = {}, mergedFirst = false, heartbeat, refusesRead }) {
   const connection = await workerConnection({ address, tls: false }, {});
   const client = await clientConnection({ address, tls: false }, {});
   const planned = new Map();
@@ -80,6 +82,10 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
     // The forge merges the pull request between L2's read and the merge call, as GitHub or a person may: at
     // the merge's own read of it (`mergePullRequest` in `src/substrate/forge/repository-write.mjs`).
     before: async (call) => {
+      if (refusesRead !== undefined && call.side === 'read' && dispatched.has(refusesRead.after) && !existsSync(join(root, 'read.refused')) && new RegExp(refusesRead.matching).test(call.args.join(' '))) {
+        writeFileSync(join(root, 'read.refused'), '');
+        throw new Error('the forge did not answer the read');
+      }
       if (mergedFirst && call.side === 'read' && /^repos\/[^/]+\/[^/]+\/pulls\/\d+$/.test(call.args[1]) && call.args[3] === 'GET') {
         here.alter((repository) => { for (const pull of repository.pullRequests) pull.merged = true; });
       }
