@@ -1,5 +1,6 @@
 // ABOUTME: Tests L0's injected process-host answers, deadlines, clock validation and byte results.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

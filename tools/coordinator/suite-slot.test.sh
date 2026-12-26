@@ -93,6 +93,21 @@ setup() {
   LOG="$SUITE_SLOT_DIR/suite-slot.log"
 }
 
+# A waited job may share its PID with an earlier record. Strip the shortest
+# matching suffix to find the last whole PID, then put the following jobs back.
+forget() {
+  local list="$BGPIDS " prefix
+  prefix=${list% "$1" *}
+  [ "$prefix" != "$list" ] || return 1
+  BGPIDS="$prefix${list#"$prefix $1"}"
+  BGPIDS=${BGPIDS% }
+}
+reused_pid() {
+  local BGPIDS=' 41 42 43 42 420'
+  forget 42 && [ "$BGPIDS" = ' 41 42 43 420' ]
+}
+check "tracking preserves earlier records when a PID repeats" reused_pid
+
 # 7. Usage errors exit 2, print usage and take no lock.
 setup usage
 for args in "" "lbl" "lbl echo hi" "lbl --" "-- echo hi"; do
@@ -778,6 +793,7 @@ survivor_case() {
   reap "$PW"; check "$case_name waiter started after group exit" has "$T/ran" serialized
   check "$case_name lock gone after waiter" [ ! -e "$SUITE_SLOT_DIR/lock" ]
 }
+before_workers=$BGPIDS
 for sink in normal closed full absent; do
   # Each worker owns its pipes and slot. Publish counts only after the last
   # check so even an early exit with status zero cannot pass as completion.
@@ -800,6 +816,7 @@ for sink in normal closed full absent; do
   for job in $jobs; do
     prefix="$ROOT/$sink-${job#*:}"
     wait "${job%:*}"; status=$?
+    forget "${job%:*}"
     cat "$prefix.out" || bad "cannot read $sink-${job#*:} results"
     if read -r passed failed <"$prefix.counts"; then
       PASS=$((PASS + passed))
@@ -810,6 +827,7 @@ for sink in normal closed full absent; do
     [ "$status" = 0 ] || bad "$sink-${job#*:} worker exited $status"
   done
 done
+check "finished survivor workers leave tracking unchanged" [ "$BGPIDS" = "$before_workers" ]
 sink=normal
 for phase in before during crash; do survivor_case; done
 sink=full; phase=kill; survivor_case
@@ -1014,8 +1032,6 @@ job() {
 started() { grep -Fqx -- "$1" "$T/events" 2>/dev/null; }
 runs() { check "$CASE: $1 runs" wait_for 10 started "$1"; }
 waits() { check "$CASE: $1 is queued" wait_for 10 queued "$1"; }
-# forget <pid>: stop tracking a job already waited for, which leaves cleanup nothing to end.
-forget() { BGPIDS="$BGPIDS "; BGPIDS=${BGPIDS/ $1 / }; BGPIDS=${BGPIDS% }; }
 # ends <name> <status>: let the job finish, and check its wrapper's status.
 ends() {
   local pid; eval "pid=\$P_$1"

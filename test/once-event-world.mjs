@@ -12,7 +12,7 @@ import { markerComment } from './fake-repository.mjs';
 import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { GIT, holding } from './process-fixtures.mjs';
 import { standInAgent } from './stub-claude.mjs';
-import { card, COLUMNS, FIELDS, REPO, PROJECT, ADMITTED } from './verb-consumer.mjs';
+import { card, COLUMNS, FIELDS, REPO, PROJECT, ADMITTED, agentFiles } from './verb-consumer.mjs';
 import { commandKills, leavingRecordedChild } from './event-context-world.mjs';
 
 /** Set up fresh, continuing, or merge-lane work without using the checkout as a consumer. */
@@ -20,7 +20,7 @@ export function onceEventWorld(t, { continuing = false, merging = false, peers =
   const directory = holding(t);
   const settings = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, provisioning: {},
     kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } } };
-  const consumer = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n` });
+  const consumer = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) });
   gitIn(consumer, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   withOrigin(consumer, origin);

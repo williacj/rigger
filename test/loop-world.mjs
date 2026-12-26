@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { watch } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { loopAgent } from './loop-agent.mjs';
 import { manualClock } from './loop-clock.mjs';
@@ -23,10 +23,12 @@ import { createFakeRepository } from './fake-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { mkdirSync, realpathSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { installStandInAgent, standInAgent } from './stub-claude.mjs';
 import { sweep } from './process-fixtures.mjs';
 import { BACKSTOP, realNow, untilBackstop } from './process-fixtures.mjs';
 import { after } from 'node:test';
+import { agentFiles } from './verb-consumer.mjs';
 import { spawnSync } from 'node:child_process';
 
 /** One kind, selected by one label, in the shape a config's `kinds` takes. */
@@ -395,6 +397,13 @@ export function readingLater(fake) {
  * would leave it. Both answer from memory,
  * with no process or file read.
  *
+ * `claims`, where given, is the claims dependency L3 is handed, such as the double
+ * `claimsDouble` in `test/claims-double.mjs` makes, and where none is given L3 takes v0's inline path.
+ * `memory`, where given, is the no-clock run's memory L3 is handed, the one a claims double
+ * records the judges its claims start into, as the card workflow's activities do.
+ * `poll`, where given, declares a clock trigger that never comes due, so a run is held up and reads
+ * the board each `poll` ms of `clock`, which must then be given.
+ *
  * `appended` is handed each append the sink accepted, as `attempts` records it, as the sink
  * accepts it and before the layer that made it goes on.
  *
@@ -423,7 +432,8 @@ export function world({ controlled,
   cards = [1, 2, 3, 4], columns = COLUMNS, priority, fake = boardOf(cards, columns), concurrency, fresh = true, answer = () => ({ exit: 0, output: '' }), run = 'r-test',
   items = fake.operations, board = handleOn(fake, { columns, priority }), directory = temporaryDirectory('rigger-loop-'),
   kill = async () => {}, kinds = KINDS, provisioning = {}, forge = {}, scratch,
-  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {},
+  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {}, claims, poll,
+  memory,
 } = {}) {
   const phaseTrace = [{ phase: 'warm.start', at: performance.now() }];
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
@@ -474,6 +484,7 @@ export function world({ controlled,
     } catch (cause) {
       throw failedWorkspace(path, cause);
     }
+    holdAgentFiles(path);
     const repository = join(under, 'workspaces', 'repository');
     if (!existsSync(repository)) repositoryAt(repository);
     return { path, branch: topicFor(worktreeTopic(settings), card), scratch: join(under, 'workspaces', 'scratch', `rigger-${card}`), repository };
@@ -482,6 +493,8 @@ export function world({ controlled,
   const settings = { ...config, board: { ...config.board, columns } };
   delete settings.concurrency;
   if (concurrency !== undefined) settings.concurrency = concurrency;
+  // A trigger that never comes due within a test holds the run up, so its polls alone read the board.
+  if (poll !== undefined) settings.clock = { poll, triggers: { later: { interval: 3_600_000, anchor: new Date(clock.now()).toISOString(), catchUp: 'skip', job: 'report' } } };
   const sequence = [];
   // No stream is a stream holding no event: the sink writes the file at its first accepted append.
   const recorded = () => (existsSync(streamPath(directory)) ? readEvents(directory) : []);
@@ -657,6 +670,8 @@ export function world({ controlled,
       }
     },
   };
+  // L3's read of the state of an issue a hold's closer names, where the handle given has one.
+  if (watched.readIssueState !== undefined) board.readIssueState = (...args) => watched.readIssueState(...args);
   /** How many dispatches L1 has recorded the start of and not yet tried to record the end of. */
   const inFlight = () => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length
     - attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length;
@@ -700,7 +715,7 @@ export function world({ controlled,
     events: recorded,
     /** The events L3 recorded so far, in order. */
     l3Events: () => recorded().filter((event) => event.layer === 'L3'),
-    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, environment: { ...process.env, PATH: agent.first() }, run, clock, host }),
+    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims, memory }),
   };
 }
 
@@ -734,8 +749,16 @@ const OPEN_HEAD = '0'.repeat(40);
  */
 export const oneOpenFromEveryLine = async () => ({ open: [{ number: 1, head: OPEN_HEAD, base: 'main' }], merged: [], closed: [] });
 
+/** Writes into `directory` the agent file each role of this repository's config names, as the main line it stands for holds them. */
+export function holdAgentFiles(directory) {
+  for (const [agent, content] of Object.entries(agentFiles(config))) {
+    mkdirSync(dirname(join(directory, agent)), { recursive: true });
+    writeFileSync(join(directory, agent), content);
+  }
+}
+
 /**
- * A workspace stand-in that makes the directory it answers, `rigger-<card>` under `under`, and
+ * A workspace stand-in that makes the directory it answers, holding the roles' agent files, `rigger-<card>` under `under`, and
  * answers it as L1's workspace handle does, with the card's scratch base `scratch/rigger-<card>`
  * under `under` as `scratch`, which it does not make, and as `repository` an empty git repository,
  * `repository/` under `under`, which it makes once, recording in its `made` each card and path it
@@ -749,6 +772,7 @@ export function makingWorkspaces(under) {
     await mkdir(path, { recursive: true }).catch((cause) => {
       throw failedWorkspace(path, cause);
     });
+    holdAgentFiles(path);
     if (!existsSync(repository)) repositoryAt(repository);
     made.push({ card, path });
     return { path, scratch: join(under, 'scratch', `rigger-${card}`), repository };
@@ -758,7 +782,7 @@ export function makingWorkspaces(under) {
 
 /**
  * A stand-in for L1's make of a judge's directory, `judgeDirectory(card, role, head)`, that makes
- * `judges/rigger-<card>/<role>` under `under` and `main` and `head` in it as plain directories, and
+ * `judges/rigger-<card>/<role>` under `under` and `main`, holding the roles' agent files, and `head` in it as plain directories, and
  * answers them as L1's make does: the judge's directory as `path`, `main` and `head`, the card's
  * scratch base `scratch/rigger-<card>` under `under` as `scratch`, which it does not make, and as
  * `repository` an empty git repository, `repository/` under `under`, which it makes once. It records
@@ -771,6 +795,7 @@ export function makingJudgeDirectories(under) {
   const handle = async (card, role, head) => {
     const path = join(under, 'judges', `rigger-${card}`, role);
     await mkdir(join(path, 'main'), { recursive: true });
+    holdAgentFiles(join(path, 'main'));
     await mkdir(join(path, 'head'), { recursive: true });
     if (!existsSync(repository)) repositoryAt(repository);
     made.push({ card, role, head, path });

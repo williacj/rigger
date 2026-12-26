@@ -12,7 +12,7 @@ Each row is one piece of work other than the dispatch whose process is the sign.
 |---|---|
 | a dispatch Rigger would start after the sign arose and while a sign stands, in the same run, for any role or card: the same card's next attempt, its next round, a judge, a provisioning step, or an escalation's role | in: not started |
 | a dispatch whose start Rigger recorded, and whose command had not started when the sign arose | in: its command does not start, and `R-STATE-39` holds |
-| a judge's dispatch whose start Rigger recorded, and whose command never started because of a sign | out of `R-LOOP-25`, which covers a judge's dispatch that started: it is no judge failure, and counts toward no escalation under `R-LOOP-26` |
+| a judge's dispatch whose start Rigger recorded, and whose command never started because of a sign | out of `R-LOOP-50`, which covers a judge's dispatch that started: it is no judge failure, and counts toward no escalation under `R-LOOP-26` |
 | a dispatch whose command had started when the sign arose, for any role or card, a judge of the same panel among them | out of the refusal: it runs to its own end |
 | a card Rigger would claim after the sign arose and while a sign stands, in the same run | in: not claimed |
 | a card Rigger would claim, or a dispatch it would start, in the same run once no sign stands | out of the refusal: claimed or started as any is |

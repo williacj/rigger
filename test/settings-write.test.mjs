@@ -1,6 +1,7 @@
 // ABOUTME: Tests L0's settings-write side: what its runner admits and refuses, how each write's
 // answer is sorted, the settings.created event, and where the gate App's key travels.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

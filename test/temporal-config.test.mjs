@@ -1,6 +1,7 @@
 // ABOUTME: Tests what the config validator answers for the `temporal` key, cell by cell of card
 // #1598's Table V, and that ARCHITECTURE.md's published shape spells the key as the validator offers it.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

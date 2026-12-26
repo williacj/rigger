@@ -2,6 +2,7 @@
 // creating a field, adding a column and creating a label, each one write through its own side's
 // runner. It also holds the adapter's operations to the fake board's.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

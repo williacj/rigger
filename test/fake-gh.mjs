@@ -12,6 +12,7 @@ import { branchesIn, checkedOut, commentOf, comparedIn, createFakeRepository, he
 import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
 import { defaultBranchIn, entryIn, pullStateOf, recordEvent, timelineNodes } from './fake-repository.mjs';
 import { blockerNode, bodyHistoryOf } from './fake-repository.mjs';
+import { changedCountOf, changedFilesOf } from './fake-repository.mjs';
 
 /** How the fake `gh` names a command it was run with: as the command line itself. */
 const spelled = (args) => ['gh', ...args].join(' ');
@@ -88,6 +89,7 @@ function pathShapeOf(path) {
   if (/^actions\/policies\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/actions/policies?per_page=100&page=_';
   if (/^rulesets\?includes_parents=false&per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/rulesets?includes_parents=false&per_page=100&page=_';
   if (tail.startsWith('compare/') && tail.includes('...')) return 'repos/_/_/compare/_..._';
+  if (/^pulls\/\d+\/files\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/pulls/_/files?per_page=100&page=_';
   return `repos/_/_/${tail.split('/').map((segment) => (/^\d+$/.test(segment) ? '_' : segment)).join('/')}`;
 }
 
@@ -633,12 +635,22 @@ async function fileAt(board, state, operation) {
 async function diffReply(board, state, args) {
   const pull = repositoryOf(state).pull(Number(pathIn(state, args).split('/')[1]));
   if (!pull) throw notFound('https://docs.github.com/rest/pulls/pulls#get-a-pull-request');
-  if (pull.declined) throw new GhPrinted(`gh: ${pull.declined} (HTTP 406)`, JSON.stringify({ message: pull.declined, errors: [{ resource: 'PullRequest', field: 'diff', code: 'too_large' }], status: '406' }));
+  const errors = pull.declinedErrors ?? [{ resource: 'PullRequest', field: 'diff', code: 'too_large' }];
+  if (pull.declined) throw new GhPrinted(`gh: ${pull.declined} (HTTP 406)`, JSON.stringify({ message: pull.declined, errors, status: '406' }));
   if (pull.diff.includes('\x1b') && !args.includes('--allow-escape-sequences')) {
     throw new GhFailure('the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway');
   }
   return pull.diff;
 }
+
+/** The `changed_files` of a pull request the test listed files or gave a count for, `null` answering none. */
+// Where real gh can differ (D29 rule 12.5): GitHub answers `changed_files` for every pull request,
+// where this answers none for one the test gave neither; the contract ties a listed one's count.
+const changedFilesCount = (pull) => {
+  if (pull.changedFiles === undefined && pull.files.length === 0) return {};
+  const count = changedCountOf(pull);
+  return count === null ? {} : { changed_files: count };
+};
 
 /**
  * The commands the fake `gh` answers, each keyed by how `commandOf` writes it, with what answers
@@ -1032,7 +1044,18 @@ const COMMANDS = {
     const number = Number(pathIn(state, args).split('/')[1]);
     const pull = repositoryOf(state).pull(number);
     if (!pull) throw notFound('https://docs.github.com/rest/pulls/pulls#get-a-pull-request');
-    return JSON.stringify({ state: state.repository?.pullStates?.[number] ?? (pull.merged ? 'closed' : 'open'), merged: pull.merged, mergeable: state.repository?.mergeable && Object.hasOwn(state.repository.mergeable, number) ? state.repository.mergeable[number] : true, head: { sha: pull.sha }, merge_commit_sha: state.repository?.mainSha ?? null });
+    return JSON.stringify({ state: state.repository?.pullStates?.[number] ?? (pull.merged ? 'closed' : 'open'), merged: pull.merged, mergeable: state.repository?.mergeable && Object.hasOwn(state.repository.mergeable, number) ? state.repository.mergeable[number] : true, head: { sha: pull.sha }, merge_commit_sha: state.repository?.mainSha ?? null, ...changedFilesCount(pull) });
+  },
+  // A page of a pull request's changed files, at most 100 entries, the list itself ending at 3,000.
+  // Where real gh can differ (D29 rule 12.5): the entries are the test's seed, and each `contents_url`
+  // not seeded is this fake's (`changedFilesOf`); the contract ties an added and a modified file's.
+  // A pull request the repository lacks answers `notFound`'s 404 here, untied.
+  [commandOf(['api', 'repos/_/_/pulls/_/files?per_page=100&page=_', '-X', 'GET'])]: async (board, state, args) => {
+    const [, number, endpoint] = pathIn(state, args).split('/');
+    const pull = repositoryOf(state).pull(Number(number));
+    if (!pull) throw notFound('https://docs.github.com/rest/pulls/pulls#list-pull-requests-files');
+    const page = Number(new URLSearchParams(endpoint.split('?')[1]).get('page'));
+    return JSON.stringify(changedFilesOf(pull, state.repo).slice((page - 1) * 100, page * 100));
   },
   // Where real gh can differ (D29 rule 12.5): the node ID is `I_issue<number>` here; GitHub's is opaque.
   // Where real gh can differ (D29 rule 12.5): untied. An issue the repository lacks answers `notFound`'s

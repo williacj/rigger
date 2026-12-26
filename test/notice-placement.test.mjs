@@ -1,6 +1,7 @@
 // ABOUTME: Tests where the code that renames a hold's closer lives: every call of admission.mjs's rename
 // is under src/scheduling/, and no module under src/workflow/ renames a file or reaches admission.mjs.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';

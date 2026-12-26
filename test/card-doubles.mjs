@@ -29,6 +29,8 @@ const DOUBLES = {
     pullRequests: [{ number: PULL, head: 'rigger-12', sha: TIP, mergeBase: BASE, comments: [] }],
   }),
   mark: (repository, marker) => repository.pullRequests.find(({ number }) => number === PULL).comments.push(JSON.parse(readFileSync(marker, 'utf8'))),
+  // A maker's or a role's escalation note on the card's issue, in category `category`, naming the dispatch L1 ran it as.
+  note: (repository, category) => repository.issues.find(({ number }) => number === 12).comments.push({ body: ['```rigger-escalation', `category: ${category}`, 'item: 1', 'reason: the item names no verb', `dispatch: ${process.env.RIGGER_DISPATCH}`, '```'].join('\n'), createdAt: '2026-12-15T09:00:00Z' }),
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] !== undefined) {

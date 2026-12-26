@@ -1,4 +1,5 @@
 // ABOUTME: Checks the gate event-pair reader against finite YAML layouts and semantic faults.
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

@@ -21,7 +21,8 @@ export function fixedAnswer({ status = 0, stdout = '', stderr = '' } = {}) {
  * hold `cat`, as `test/package.test.mjs` does.
  *
  * It is run once before this returns (`warmed`), exiting before it records anything, so the
- * system's hold on its first exec is paid here, outside any bound of the test that runs it.
+ * system's hold on its first exec is paid here, outside any bound of the test that runs it. Where
+ * the options name `warmingEnv`, that run is given it, with a PATH of the stub's directory alone.
  */
 export function stubGh(options) {
   const { status, stdout, stderr } = fixedAnswer(options);
@@ -43,7 +44,7 @@ export function stubGh(options) {
   ].join('\n');
   writeFileSync(join(dir, 'gh'), script);
   chmodSync(join(dir, 'gh'), 0o755);
-  warmed(join(dir, 'gh'));
+  warmed(join(dir, 'gh'), [], options?.warmingEnv && { ...options.warmingEnv, PATH: dir });
   return {
     dir,
     /**

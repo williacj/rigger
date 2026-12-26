@@ -31,6 +31,10 @@ import { bareCloneInto } from './git-repository.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { shellQuote } from './process-fixtures.mjs';
 import { keeping } from './provider-codex-fixtures.mjs';
+import { spawn } from 'node:child_process';
+import * as L1 from '../src/execution/workspace.mjs';
+import { openSink } from '../src/observation/sink.mjs';
+import { ended, holdingCheckout } from './process-fixtures.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, in a scratch directory torn down with
@@ -318,7 +322,7 @@ test('L0 answers the top level git reports for the path it was handed, a subdire
 
 test('unlocking a locked registration whose directory is gone leaves it listed with no lock', async (t) => {
   const { directory, repository } = world(t);
-  const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1', '--lock');
+  const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1', '--lock', '--reason', ADDING);
   rmSync(path, { recursive: true, force: true });
   const adapter = workspaces({ repository, emitter: keeping() });
 
@@ -550,7 +554,7 @@ test('two git calls on one repository never run at once, for every git operation
 test('the recognition, the top-level question and the unlock never run at once with another git call on one repository, as a git stand-in\'s start and end times show', async (t) => {
   const { directory, repository } = world(t);
   const timing = gitTiming(scratch(t));
-  const locked = worktreeAt(repository, join(directory, 'locked'), 'locked', '--lock');
+  const locked = worktreeAt(repository, join(directory, 'locked'), 'locked', '--lock', '--reason', ADDING);
   const linked = worktreeAt(repository, join(directory, 'linked'), 'linked');
   const one = workspaces({ repository, emitter: keeping(), git: timing });
   const two = workspaces({ repository: linked, emitter: keeping(), git: timing });
@@ -998,3 +1002,68 @@ test('a git call whose caller has stopped starts no git, and one running as its 
   assert.ok(kept.events.some(({ event, dispatch }) => event.endsWith('.killed') && dispatch === 'd-git'), `no kill recorded for the stopped git: ${JSON.stringify(kept.events)}`);
   assert.deepEqual(readGroups(state), [], 'the record keeps the ended git\'s entry');
 });
+
+/** The pid of every process above `pid` up to, and with, the `git worktree add` that started it. */
+function addAbove(pid) {
+  const above = [];
+  for (let each = pid; ;) {
+    const [, parent, line] = /^\s*(\d+) (.*)/.exec(spawnSync('/bin/ps', ['-ww', '-o', 'ppid=,command=', '-p', String(each)], { encoding: 'utf8' }).stdout);
+    if (each !== pid) above.push(each);
+    if (/git worktree add /.test(line)) return above;
+    each = Number(parent);
+    assert.ok(each > 1, `no git worktree add is above ${pid}: ${above.join(', ')}`);
+  }
+}
+
+for (const { what, make, tree, topic = 'rigger-{number}' } of [
+  { what: 'a card\'s workspace', make: 'makeWorkspace', tree: (made) => made.path },
+  { what: 'a card\'s workspace under a topic ps prints another way', make: 'makeWorkspace', topic: 'rigger-\u{1FAE9}-{number}', tree: (made) => made.path },
+  { what: 'a judge\'s main', make: 'makeJudgeDirectory', tree: (made) => made.main },
+]) {
+  // Host reason: OS behaviour; a real git outlives the engine SIGKILL ends, and the real process table shows it.
+  // Ordinary decision counterpart: test/maker-git.test.mjs :: a worktree lock git worktree add wrote is left where a listed process could be that add, and taken away where none is
+  test(`an engine making ${what} is killed while its git worktree add checks out: attempts fail while that add lives, and once one succeeds, nothing the add still does takes an edit, the directory or its registration away`, { timeout: 120_000 }, async (t) => {
+    const { directory, source, origin, repository } = world(t);
+    // Files the checkout writes after README, so git still has work to do once it is let go on.
+    mkdirSync(join(source, 'after'));
+    for (let file = 0; file < 2_000; file += 1) writeFileSync(join(source, 'after', String(file)), `${file}\n`);
+    gitIn(source, 'add', 'after');
+    gitIn(source, 'commit', '-qm', 'many files');
+    gitIn(source, 'push', '-q', origin, 'HEAD:refs/heads/main');
+    const state = join(directory, 'state');
+    const given = { root: join(directory, 'worktrees'), topic, card: 42, repository, ...(make === 'makeJudgeDirectory' ? { role: 'reviewer', head: headOf(source) } : {}) };
+    const checkout = holdingCheckout(t, repository);
+    t.after(() => checkout.release());
+    const engine = spawn(process.execPath, ['--input-type=module', '-e', `
+      import { ${make} } from ${JSON.stringify(new URL('../src/execution/workspace.mjs', import.meta.url).href)};
+      import { openSink } from ${JSON.stringify(new URL('../src/observation/sink.mjs', import.meta.url).href)};
+      await ${make}({ ...${JSON.stringify(given)}, sink: openSink({ directory: ${JSON.stringify(state)}, run: 'r-killed', now: Date.now }) });
+    `], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let said = '';
+    engine.stderr.on('data', (chunk) => { said += chunk; });
+    t.after(() => ended(engine));
+    await until(() => checkout.begun() || engine.exitCode !== null, t);
+    assert.equal(engine.exitCode, null, `the engine ended before its git was held: ${said}`);
+    const gits = addAbove(checkout.settled());
+    await ended(engine);
+
+    const sink = openSink({ directory: state, run: 'r-next', now: Date.now });
+    const attempt = () => L1[make]({ ...given, sink, record: () => readEvents(state) });
+    await assert.rejects(attempt(), /is a live one/);
+    assert.ok(gits.every(alive), 'the add ended before the attempt did, so the refusal proves nothing');
+    checkout.release();
+    let made;
+    while (made === undefined) {
+      t.signal.throwIfAborted();
+      made = await attempt().catch(() => undefined);
+    }
+    const path = tree(made);
+    writeFileSync(join(path, 'README'), 'edited after the attempt\n');
+    await until(() => !gits.some(alive), t);
+
+    assert.equal(readFileSync(join(path, 'README'), 'utf8'), 'edited after the attempt\n');
+    assert.equal(gitIn(path, 'status', '--porcelain'), ' M README\n');
+    const listed = worktreeList(repository).split('\n\n').find((record) => record.startsWith(`worktree ${realpathSync(path)}\n`));
+    assert.ok(listed !== undefined && !listed.includes('\nlocked'), worktreeList(repository));
+  });
+}

@@ -80,6 +80,36 @@ export function signedIn(said) {
   }
 }
 
+/**
+ * Whether `stdout`, the bytes a session's `stream-json` output holds, reports that a usage limit
+ * refused it: undefined where it does not, and otherwise `{ resetsAt }`, the time the limit resets
+ * as ISO 8601 in UTC, or `{}` where the CLI gave none this can read.
+ *
+ * Card #2005 records the shape, run on Claude Code 2.1.358: a line whose `type` is
+ * `rate_limit_event` holds `rate_limit_info`, whose `status` is `rejected` where the limit refused
+ * the session, with `resetsAt` in Unix seconds where it gives one. An ordinary session prints the
+ * same event with `allowed`, so the event alone means nothing, and the last status governs. Only
+ * such a line is read: what an agent wrote is a string inside an event of another type. A version
+ * that renames the event or the status answers nothing here, and its dispatch is then answered as
+ * any other non-zero exit.
+ */
+export function usageLimit(stdout) {
+  let last;
+  for (const line of stdout.toString('utf8').split('\n')) {
+    if (!line.includes('rate_limit_event')) continue;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (event?.type === 'rate_limit_event' && typeof event.rate_limit_info?.status === 'string') last = event.rate_limit_info;
+  }
+  if (last?.status !== 'rejected') return undefined;
+  const resets = typeof last.resetsAt === 'number' && last.resetsAt > 0 ? new Date(last.resetsAt * 1000) : undefined;
+  return resets === undefined || Number.isNaN(resets.getTime()) ? {} : { resetsAt: resets.toISOString() };
+}
+
 /** The directory, under a consumer's repository, Claude Code reads its assets from. */
 export const assets = '.claude';
 
@@ -148,6 +178,9 @@ const WORKTREE = ['EnterWorktree', 'ExitWorktree'];
  * - `RemoteTrigger` creates and manages "routines: cloud agents on a schedule" on the account;
  * - `DesignSync` reads and updates claude.ai designs "through their claude.ai login".
  *
+ * `SavePlugin` is offered by a later version than that measurement's, and its own definition says it
+ * saves to the person's account. `PublishPlugin` is withheld beside it (#2002).
+ *
  * The agent tool, `Task` (sent as `Agent`), also acts through the account in one form: its
  * `isolation: "remote"` "launches the agent in a remote cloud environment". The CLI runs it so only
  * where the owner is signed in to claude.ai, the directory has a git remote, `~/.claude.json` holds
@@ -170,7 +203,7 @@ const WORKTREE = ['EnterWorktree', 'ExitWorktree'];
  *
  * A repository declares one by naming it in its own `permissions.allow`.
  */
-const OWNERS = ['Task', 'Workflow', 'ListAgents', 'SendMessage', 'PushNotification', 'RemoteTrigger', 'DesignSync'];
+const OWNERS = ['Task', 'Workflow', 'ListAgents', 'SendMessage', 'PushNotification', 'RemoteTrigger', 'DesignSync', 'SavePlugin', 'PublishPlugin'];
 
 /** The other names a rule may give a tool in `OWNERS`, each of which declares it. */
 const ALIASES = { Task: ['Agent'] };
@@ -375,7 +408,8 @@ function above(directory) {
  * (ruling 5 on #467).
  *
  * Refused, each naming what it refused: a tier Rigger does not fix; an agent file whose real path is not under `directory`
- * (`R-SAFE-6`), though the file is not read and need not exist; a directory under a path holding a
+ * (`R-SAFE-6`), or that cannot be read, since the CLI would start and exit 1 with the reason only in
+ * its own output; a directory under a path holding a
  * glob character, which its `CLAUDE.md` exclusions would read as a pattern; a settings file in
  * `directory` that is no JSON object; a dispatch real path outside `PLAIN` needing an anchored
  * rule; and, given `reach`, a reached directory with no real path, one
@@ -406,6 +440,8 @@ export async function invocation({ agent, tier, prompt, directory, card, command
   let permissions = granting(rulesOf(declared), reach, real);
   if (card !== undefined) permissions = { ...permissions, allow: [...(permissions?.allow ?? []), `Bash(gh issue comment ${card} --body-file .rigger-escalation.md)`] };
   if (commands.length > 0) permissions = { ...permissions, allow: [...(permissions?.allow ?? []), ...commands.map((line) => `Bash(${line})`)] };
+  // Read last, so a refusal of the directory or its settings is named first. The CLI is handed the path.
+  atStart('agent-unreadable', () => readFileSync(file), { file: agent });
   const settings = { autoMemoryEnabled: false, claudeMdExcludes: excludes, enabledPlugins, permissions };
   return {
     command: 'claude',

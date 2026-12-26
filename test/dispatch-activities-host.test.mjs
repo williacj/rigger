@@ -10,6 +10,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { statSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +33,10 @@ import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { workspaces } from '../src/substrate/worktrees.mjs';
 import { realHost } from '../src/substrate/host.mjs';
+import { escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, workspaceHandle } from '../src/execution/workspace.mjs';
+import { workerActivities } from '../src/scheduling/workers.mjs';
+import { clonedFromOrigin, gitIn } from './git-repository.mjs';
+import { workersWorld } from './workers-world.mjs';
 
 /** The heartbeat values in force for each dispatch here, but the live settings' own: the least timeout and interval the validator admits. */
 const HEARTBEAT = Object.freeze({ timeout: 10_000, interval: 1_000 });
@@ -775,4 +781,93 @@ test('a dispatch scheduled on a queue no worker polls, whose heartbeat values ch
       assert.ok(await event('workflowExecutionCanceledEventAttributes'));
     });
   });
+});
+
+/**
+ * L1's digest of the worktree at `path`, as `src/execution/workspace.mjs` documents the identity it
+ * records of a judge's tree: SHA-256 over the tree's own device and inode, its `.git` file's device,
+ * inode and status-change time in nanoseconds, then that file's bytes.
+ */
+function treeDigestOf(path) {
+  const [own, git] = [path, join(path, '.git')].map((at) => lstatSync(at, { bigint: true }));
+  return createHash('sha256').update(`${own.dev}:${own.ino}:${git.dev}:${git.ino}:${git.ctimeNs}:`).update(readFileSync(join(path, '.git'))).digest('hex');
+}
+
+/**
+ * L1's real handles over a repository cloned from its own `origin` under `directory`, built over
+ * the sink `src/scheduling/workers.mjs` hands them, and the commit `head` pushed to `origin` on the
+ * card's line of work, for a judge's directory to fetch.
+ */
+function realDirectories(directory) {
+  const { source, origin, repository } = clonedFromOrigin(directory);
+  const main = gitIn(source, 'rev-parse', 'HEAD').trim();
+  gitIn(source, 'commit', '-q', '--allow-empty', '-m', 'the card\'s line of work');
+  gitIn(source, 'push', '-q', origin, 'HEAD:refs/heads/rigger-12');
+  const head = gitIn(source, 'rev-parse', 'HEAD').trim();
+  const root = join(directory, 'worktrees');
+  const topic = 'rigger-{number}';
+  return {
+    head, main, root,
+    build: (record) => async (sink) => ({
+      workspace: await workspaceHandle({ root, topic, repository, sink }),
+      judgeDirectory: judgeDirectoryHandle({ root, topic, repository, sink, record }),
+      escalationDirectory: escalationDirectoryHandle({ root, topic, repository, sink }),
+      removeDirectories: (card) => removeCardDirectories({ root, topic, card, repository, sink, record }),
+    }),
+  };
+}
+
+// Host reason: wiring; L1's real handles, making and removing real git worktrees, record through the sink the workers' builder hands them.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a kill of a dispatch's group that the sink refuses to record, on cancel, reaches the worker's log on the host, while the Service is handed no more than that the activity was cancelled or failed
+// proves R-RECORD-9
+test('under the workers `src/scheduling/workers.mjs` builds, an event the sink refuses during an attempt\'s workspace preparation, a judge\'s directory, a routed role\'s escalation directory or the removal of the card\'s directories reaches the worker\'s log on the host, with its fields and the refusal', SETTLES_WITHIN, async (t) => {
+  const cases = [
+    ['an attempt\'s workspace preparation', 'workspace.made', async (acts, env) => {
+      await env.run(acts.decide, { card: CARD });
+      return env.run(acts.prepareWorkspace, { card: CARD });
+    }, { fields: ({ root }) => [`path: '${join(root, 'rigger-12')}'`, "branch: 'rigger-12'"] }],
+    ['a judge\'s directory', 'workspace.made', async (acts, env) => {
+      await env.run(acts.decide, { card: CARD });
+      return env.run(acts.prepareWorkspace, { card: CARD, judge: 'reviewer' });
+    }, { stage: 'review', kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } }, opened: true, fields: ({ root, main, head }) => ["role: 'reviewer'", `path: '${join(root, 'judges', 'rigger-12', 'reviewer')}'`, `main: '${main}'`, `head: '${head}'`, 'identities:', ...['main', 'head'].map((tree) => `${tree}: '${treeDigestOf(join(root, 'judges', 'rigger-12', 'reviewer', tree))}'`)] }],
+    ['a routed role\'s escalation directory', 'workspace.made', async (acts, env) => {
+      await env.run(acts.decide, { card: CARD });
+      await env.run(acts.escalate, { card: CARD });
+      return env.run(acts.prepareWorkspace, { card: CARD, escalation: true });
+    }, { stage: 'coding', routed: true, opened: true, fields: ({ root, main, head }) => ["role: 'pm'", `path: '${join(root, 'escalations', 'rigger-12', 'pm')}'`, `main: '${main}'`, `head: '${head}'`] }],
+    ['the removal of the card\'s directories', 'workspace.removed', async (acts, env, refusing) => {
+      await env.run(acts.decide, { card: CARD });
+      await env.run(acts.prepareWorkspace, { card: CARD });
+      refusing();
+      return env.run(acts.removeWorkspace, { card: CARD });
+    }, { late: true, fields: ({ root }) => [`path: '${join(root, 'rigger-12')}'`] }],
+  ];
+  for (const [what, event, drive, { stage, kinds, routed, late, opened, fields }] of cases) {
+    await t.test(what, async () => {
+      const directory = realpathSync.native(temporaryDirectory('rigger-workers-refused-'));
+      const directories = realDirectories(directory);
+      let refusing = !late;
+      const log = [];
+      const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map(String).join(' '))]));
+      const here = workersWorld({
+        at: join(directory, 'world'), stage, kinds, refuses: (name, fields, context) => refusing && name === event && context.layer === 'L1',
+        // A judge's directory and a routed role's are made at the head of the card's open pull request; an attempt's workspace, for a card with none.
+        repository: opened ? { branches: ['rigger-12'], pullRequests: [{ number: 21, head: 'rigger-12', sha: directories.head, mergeBase: 'd'.repeat(40), comments: [] }] } : {},
+      });
+      const given = { ...here.given, directories: directories.build(here.events) };
+      // An escalation L2 routes to the role `pm`, in the form its answers take, a code of its closed set among it, stands in for the facts.
+      if (routed) given.facts = async () => () => ({ action: 'escalate', code: 'judge-refused', category: 'ambiguous', raiser: 'maker', destination: 'pm', head: directories.head, item: 1, reason: 'the item names no verb', why: 'the maker escalated' });
+      const acts = await workerActivities(given);
+      const env = new MockActivityEnvironment({ heartbeatTimeoutMs: HEARTBEAT.timeout, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: Date.now() }, { logger });
+      const failure = await drive(acts, env, () => { refusing = true; }).then(() => undefined, (thrown) => thrown);
+      assert.ok(failure, `${what}: the activity fails on the refusal`);
+      const entry = log.find((line) => line.includes(`the record of ${event}`));
+      assert.ok(entry, `${what}: the worker's log names the refused ${event}: ${JSON.stringify(log)}`);
+      // L1's layout under the handles' root (`src/execution/workspace.mjs`): the attempt's workspace at
+      // its topic, a judge's and a routed role's directory under their family, topic and role, made at
+      // the repository's main commit and the card's pushed head.
+      for (const field of fields(directories)) assert.ok(entry.includes(field), `${what}: the log holds the event's ${field}: ${entry}`);
+      assert.match(entry, /ENOSPC/, `${what}: the log holds the refusal`);
+    });
+  }
 });

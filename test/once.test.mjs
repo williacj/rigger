@@ -1,5 +1,7 @@
 // ABOUTME: Exercises once decisions with isolated consumers, real Git and controlled process answers.
 
+import { homedir } from 'node:os';
+import { fromHome } from './home-path-cases.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -22,6 +24,7 @@ import { fakeHost } from './fake-host.mjs';
 import { forgeStore, logicalAgent, logicalCodex } from './in-process-fixtures.mjs';
 import { answerFakeGh, forgeAt, seedRepositoryAt } from './fake-gh.mjs';
 import { headIn, markerComment } from './fake-repository.mjs';
+import { recordEvent } from './fake-repository.mjs';
 import { consumerRepository } from './once-consumer.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { readdirSync } from 'node:fs';
@@ -41,6 +44,31 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** The consumer's config: the template's, with its repository, its board and N 3 filled in, and kinds listing no provisioning. */
 const config = () => consumerConfig(3);
+
+/** The reason the one closer of a consumer's admission gives. */
+function heldReason(consumer) {
+  const directory = admissionOf(join(consumer, '.rigger'));
+  const closers = readdirSync(directory);
+  assert.equal(closers.length, 1, closers.join(', '));
+  return JSON.parse(readFileSync(join(directory, closers[0]), 'utf8')).reason;
+}
+
+/**
+ * Asserts the consumer's record holds two dispatches of `role`, each failing on `file` before the
+ * next step, the first tried again and the second held, and that admission closes only then.
+ */
+function assertHeldOnSecondFailure(consumer, role, file) {
+  const steps = ['dispatch', 'attempt.failed', 'attempt.decided', 'admission.close'];
+  const events = readEvents(join(consumer, '.rigger')).filter((each) => steps.includes(each.event) && (each.event !== 'dispatch' || each.role === role));
+  assert.deepEqual(events.map(({ event, attempt, decision }) => (event.startsWith('attempt.') ? [event, attempt, ...(decision ? [decision] : [])] : [event])), [
+    ['dispatch'], ['attempt.failed', 1], ['attempt.decided', 1, 'again'],
+    ['dispatch'], ['attempt.failed', 2], ['attempt.decided', 2, 'hold'], ['admission.close'],
+  ]);
+  const [first, firstFailed, , second, secondFailed] = events;
+  assert.notEqual(first.dispatch, second.dispatch);
+  assert.deepEqual([firstFailed, secondFailed].map(({ dispatch, maker, judge }) => [dispatch, maker ?? judge]), [[first.dispatch, role], [second.dispatch, role]]);
+  for (const { reason } of [firstFailed, secondFailed]) assert.ok(reason.includes(file), reason);
+}
 
 test('once, given N 3 and two ready cards L2 would dispatch and none in coding or review, claims exactly one card, which ends in the coding column', async () => {
   // #10 is the older card, so it is the one pulled first, and #20 stays where it was.
@@ -501,14 +529,14 @@ test('given the board takes a claim move and the sink then refuses its transitio
   assert.match(line, /EISDIR/, 'the sink\'s own error is named');
 });
 
-test('--help\'s line for once says it claims one card, provisions its workspace and dispatches its maker', async () => {
+test('--help\'s line for once says it pulls and finishes one card, then exits', async () => {
   const { code, text } = await surface(['--help']);
   const shown = { status: code, stdout: text, stderr: text };
 
   assert.equal(shown.status, 0, shown.stderr);
   const line = shown.stdout.split('\n').find((held) => /^\s*once\b/.test(held));
   assert.ok(line, shown.stdout);
-  assert.match(line, /claim one card, provision its workspace and dispatch its maker, then exit/, line);
+  assert.match(line, /  pull and finish one card, then exit$/, line);
   assert.doesNotMatch(line, /before M4/, line);
 });
 
@@ -675,6 +703,35 @@ test('given once where the maker does not start, once exits non-zero, and prints
   const attempts = err.split('\n').filter((line) => /^attempt [12]: /.test(line));
   assert.deepEqual(attempts.map((line) => /^attempt (\d+): /.exec(line)?.[1]), ['1', '2']);
   assert.ok(attempts.every((line) => /settings\.json is no JSON/.test(line)), err);
+});
+
+// The defects this catches are a maker started with no prompt, whose line says only that it exited 1, and a hold on one failure.
+// proves R-FAIL-8
+test('given once on Claude Code where the maker\'s agent file was never committed, no maker starts, the card\'s line names the file, and the second failure closes admission with a reason naming it', SETTLES_WITHIN, async () => {
+  const agent = plannedAgent();
+  const { consumer, ran } = onceWithAgent(agent, { items: [card(10, 'Ready')] }, { agents: ['reviewer'] });
+
+  const { code, out, err } = await ran;
+
+  assert.notEqual(code, 0, out);
+  assert.deepEqual(agent.runs(), []);
+  assert.match(err, /^rigger once: .*#10\b.*\.claude\/agents\/engineer\.md/m);
+  assertHeldOnSecondFailure(consumer, 'engineer', '.claude/agents/engineer.md');
+  assert.match(heldReason(consumer), /#10\b.*\.claude\/agents\/engineer\.md/s);
+});
+
+// The defects this catches are a judge started with no prompt, twice, which escalates the card and leaves admission open, and a hold on one failure.
+// proves R-FAIL-8
+test('given once on Claude Code where a judge\'s agent file is absent from the main line, that judge does not start, and its second failure closes admission with a reason naming the file', SETTLES_WITHIN, async () => {
+  const agent = plannedAgent({ 10: { engineer: { pr: true } } });
+  const { consumer, ran } = onceWithAgent(agent, { items: [card(10, 'Ready')] }, { agents: ['engineer'] });
+
+  const { code, out } = await ran;
+
+  assert.notEqual(code, 0, out);
+  assert.deepEqual(agent.runs().map(({ role }) => role), ['engineer']);
+  assertHeldOnSecondFailure(consumer, 'reviewer', '.claude/agents/reviewer.md');
+  assert.match(heldReason(consumer), /#10\b.*\.claude\/agents\/reviewer\.md/s);
 });
 
 test('given once where the stand-in maker exits 0 and opens a pull request, and the judge then dispatched under the same claim fails, once prints the claimed line with the maker\'s outcome and the judge\'s failure naming the card and the judge, and exits non-zero', SETTLES_WITHIN, async (t) => {
@@ -1269,6 +1326,9 @@ function setEscalationLabel(fake, label) {
   const repository = (item.repository ?? held.repo).toLowerCase();
   const issue = held.repository?.issues?.find((candidate) => candidate.number === item.number
     && (candidate.repository ?? held.repo).toLowerCase() === repository);
+  // Where the timeline lists the label's addition, a real forge lists its removal there too.
+  const added = label === undefined ? issue?.events?.find((each) => each.kind === 'labeled' && each.label.toLowerCase() === 'rigger:escalated') : undefined;
+  if (added !== undefined) recordEvent(issue, 'unlabeled', { label: added.label, actor: 'the-owner' });
   if (issue !== undefined) issue.labels = [...item.labels];
   writeFileSync(state, JSON.stringify(held));
 }
@@ -1417,45 +1477,52 @@ import { lockWorktreeAt } from './git-repository.mjs';
 // proves R-WORK-56, R-WORK-38
 test('once and run report the ordinary Owner result plus every real remaining cleanup path and wait for label acknowledgement', SETTLES_WITHIN, async () => {
   const number = 92;
-  const directory = temporaryDirectory('rigger-once-closed-remaining-');
-  const settings = config();
-  settings.worktrees = { ...settings.worktrees, root: directory };
-  const workspace = join(directory, `rigger-${number}`);
-  const escalation = join(directory, 'escalations', `rigger-${number}`, 'reviewer', 'main');
-  const ran = await once({ items: [card(number, 'Owner')] }, { settings,
-    seed: { pullRequests: [{ number: 1092, head: `rigger-${number}`, sha: 'a'.repeat(40), closed: true }] },
-    prepare: ({ consumer }) => {
-      worktreeAt(consumer, workspace, `rigger-${number}`, '--lock', '--reason', 'workspace held by a person');
-      detachedWorktreeAt(consumer, escalation, gitIn(consumer, 'rev-parse', 'HEAD').trim());
-      lockWorktreeAt(consumer, escalation, 'escalation held by a person');
-    },
-  });
-  assert.equal(ran.code, 1);
-  const text = ran.out + ran.err;
-  assert.match(text, /rigger once: card #92 escalated ambiguous/);
-  for (const path of [workspace, escalation]) assert.ok(text.includes(path), `lost remaining path ${path}: ${text}`);
-  assert.match(text, /workspace held by a person/);
-  assert.match(text, /escalation held by a person/);
-  assert.doesNotMatch(text, /undefined/);
-  assert.deepEqual(ran.agentRuns(), []);
-  assert.equal(existsSync(workspace), true);
-  assert.equal(existsSync(escalation), true);
-  const before = JSON.parse(readFileSync(ran.fake.statePath, 'utf8')).repository;
-  assert.equal(before.issues[0].comments.length, 1);
-  assert.deepEqual(before.issues[0].labels, ['type:change', 'rigger:escalated']);
+  /** A closed Owner card whose workspace and escalation directory a person holds, run once by `initial`, which reports the Owner result and both paths. */
+  const ownerResult = async (initial, verb) => {
+    const directory = temporaryDirectory('rigger-once-closed-remaining-');
+    const settings = config();
+    settings.worktrees = { ...settings.worktrees, root: directory };
+    const workspace = join(directory, `rigger-${number}`);
+    const escalation = join(directory, 'escalations', `rigger-${number}`, 'reviewer', 'main');
+    const ran = await once({ items: [card(number, 'Owner')] }, { settings, initial,
+      seed: { pullRequests: [{ number: 1092, head: `rigger-${number}`, sha: 'a'.repeat(40), closed: true }] },
+      prepare: ({ consumer }) => {
+        worktreeAt(consumer, workspace, `rigger-${number}`, '--lock', '--reason', 'workspace held by a person');
+        detachedWorktreeAt(consumer, escalation, gitIn(consumer, 'rev-parse', 'HEAD').trim());
+        lockWorktreeAt(consumer, escalation, 'escalation held by a person');
+      },
+    });
+    assert.equal(ran.code, 1);
+    const text = ran.out + ran.err;
+    assert.match(text, new RegExp(`rigger ${verb}: card #92 escalated ambiguous`));
+    for (const path of [workspace, escalation]) assert.ok(text.includes(path), `${verb} lost remaining path ${path}: ${text}`);
+    assert.match(text, /workspace held by a person/);
+    assert.match(text, /escalation held by a person/);
+    assert.doesNotMatch(text, /undefined/);
+    assert.deepEqual(ran.agentRuns(), []);
+    assert.equal(existsSync(workspace), true);
+    assert.equal(existsSync(escalation), true);
+    const before = JSON.parse(readFileSync(ran.fake.statePath, 'utf8')).repository;
+    assert.equal(before.issues[0].comments.length, 1);
+    assert.deepEqual(before.issues[0].labels, ['type:change', 'rigger:escalated']);
+    return { ran, workspace, escalation };
+  };
+  await ownerResult(runVerb, 'run');
+  const { ran, workspace, escalation } = await ownerResult(undefined, 'once');
   const waiting = await ran.rerun();
   assert.equal(waiting.code, 0, waiting.err);
   assert.match(waiting.out, /no card was pullable/);
+  // Removing the label answers the escalation, so the card is worked again (R-WORK-57) rather than escalated.
   setEscalationLabel(ran.fake, undefined);
   const run = await ran.rerun(runVerb);
   assert.equal(run.code, 1);
   const runText = run.out + run.err;
-  assert.match(runText, /rigger run: card #92 escalated ambiguous/);
+  assert.match(runText, /rigger run: card #92 was held after 2 attempts/);
   for (const path of [workspace, escalation]) assert.ok(runText.includes(path), `run lost ${path}`);
   assert.doesNotMatch(runText, /undefined/);
   const after = JSON.parse(readFileSync(ran.fake.statePath, 'utf8')).repository;
-  assert.equal(after.issues[0].comments.length, 2, 'the fresh eligible run really attempted its ordinary action');
-  assert.deepEqual(after.issues[0].labels, ['type:change', 'rigger:escalated']);
+  assert.equal(after.issues[0].comments.length, 1, 'the answered card is not escalated again');
+  assert.deepEqual(after.issues[0].labels, ['type:change']);
   assert.equal(existsSync(workspace), true);
   assert.equal(existsSync(escalation), true);
   assert.deepEqual(ran.agentRuns(), []);
@@ -1526,7 +1593,7 @@ test('once ignores closed cards without a kind or carrying the epic label while 
   }
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('once after the bin\'s pause claims nothing, and after its resume claims as it does where no pause was', async () => {
   // The defect this catches is a `pause` that `take` does not read as closed, or a `resume` that
   // leaves admission closed, through the verbs the owner runs rather than closers seeded by hand.
@@ -1671,7 +1738,7 @@ test('once escalates a real workspace path refusal and preserves the refused fil
   assert.match(ran.out + ran.err, /#984.*escalated ambiguous/);
   const issue = JSON.parse(readFileSync(ran.fake.statePath, 'utf8')).repository.issues[0];
   assert.equal(issue.comments.length, 1);
-  assert.ok(issue.comments[0].body.includes(path), issue.comments[0].body);
+  assert.ok(issue.comments[0].body.includes(fromHome(path, homedir())), issue.comments[0].body);
   assert.match(issue.comments[0].body, /R-WORK-13/);
   assert.deepEqual(issue.labels, ['type:change', 'rigger:escalated']);
   assert.equal(readFileSync(path, 'utf8'), "owner's file\n");
@@ -1717,7 +1784,7 @@ test('once keeps a Review peer verdict beside a real scratch refusal and escalat
   const state = JSON.parse(readFileSync(fake.statePath, 'utf8'));
   const issue = state.repository.issues[0];
   assert.equal(issue.comments.length, 1, result.out + result.err);
-  assert.ok(issue.comments[0].body.includes(scratchPath), issue.comments[0].body);
+  assert.ok(issue.comments[0].body.includes(fromHome(scratchPath, homedir())), issue.comments[0].body);
   assert.match(issue.comments[0].body, /R-WORK-26/);
   assert.deepEqual(issue.labels, ['type:change', 'rigger:escalated']);
   assert.deepEqual(agent.runs().map(({ role }) => role), ['architect']);
@@ -2336,7 +2403,7 @@ const commentName = (comment, index) => `comment ${comment.id ?? `IC_11_${index 
 
 // Each dispatch's row is varied against each of the other's, so neither can hide what the other
 // owes. An edit (N3) changes no naming, so it is paired with N1 alone. Where no comment is left on the pull request, the escalation names none.
-// proves R-LOOP-48, R-LOOP-25
+// proves R-LOOP-48, R-LOOP-50
 test('the R-LOOP-26 escalation names each writer\'s comment holding a failed dispatch\'s id, and each dispatch none names, for every pair of rows of "Naming an unreadable verdict"', async (t) => {
   for (const [one, first] of Object.entries(NAMING_ROWS)) for (const [two, second] of Object.entries(NAMING_ROWS)) if ((one !== 'N3' && two !== 'N3') || one === 'N1' || two === 'N1') await t.test(`${one} then ${two}`, async () => {
     const run = await namingRun([first, second]);

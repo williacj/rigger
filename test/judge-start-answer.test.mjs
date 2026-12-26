@@ -1,5 +1,6 @@
 // ABOUTME: Tests L2's classification and one-claim pairing of judges whose dispatches never start.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

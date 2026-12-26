@@ -506,6 +506,17 @@ export const GH_CASES = [
     },
   },
   {
+    name: 'a pull request\'s changed files over REST, its count of them, and the page past the last',
+    run: async (ask, target) => {
+      const entry = rest({ filename: str, status: str, contents_url: str });
+      const files = printed(await ask(restGet(target, `pulls/${FACTS.pull.number}/files?per_page=100&page=1`)), list(entry, { min: 1 }));
+      assert.deepEqual(files.map((file) => file.filename), FACTS.pull.numstat.map((file) => file.path));
+      for (const file of files) assert.equal(new URL(file.contents_url).searchParams.get('ref'), FACTS.pull.head, file.filename);
+      assert.deepEqual(printed(await ask(restGet(target, `pulls/${FACTS.pull.number}/files?per_page=100&page=2`)), list(entry)), []);
+      assert.equal(printed(await ask(restGet(target, `pulls/${FACTS.pull.number}`)), rest({ changed_files: num })).changed_files, files.length);
+    },
+  },
+  {
     name: 'an issue\'s body history, a page and the page after it',
     run: (ask, target) => {
       const edit = obj({ editedAt: str, editor: either(nul, obj({ login: str })), deletedAt: either(str, nul), diff: either(str, nul) });

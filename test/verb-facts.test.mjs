@@ -22,6 +22,7 @@ import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { closerText, seed } from './admission-world.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 /** The consumer's repository and board: not this repository's, so no line here reads as board 6. */
 const REPO = 'acme/widgets';
@@ -59,7 +60,7 @@ const config = () => ({
  */
 async function ran(verb, items, seed = {}, { settings = config(), prepare = () => {}, refuse } = {}) {
   const directory = temporaryDirectory('rigger-verb-facts-');
-  const consumer = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n` }), join(directory, 'origin.git'));
+  const consumer = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) }), join(directory, 'origin.git'));
   const fake = installFakeGh(temporaryDirectory('rigger-verb-facts-gh-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items } });
   seedRepository(fake, seed);
   prepare({ consumer, fake });

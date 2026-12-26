@@ -1665,8 +1665,15 @@ test('given the forge answers another head when the script reads the pull reques
   assert.deepEqual(posts, []);
 });
 
-test('given the diff read fails, or the forge refuses the diff as too large, the workflow running the script posts failure on the head the script read, with a description naming the diff read', () => {
-  for (const [pull, failing, named] of [[{ diff: HOOK_DIFF }, 'vnd.github.diff', /HTTP 502/], [{ declined: 'Sorry, the diff exceeded the maximum number of lines (20000)' }, undefined, /maximum number of lines/]]) {
+// Host reason: wiring; the workflow's own steps run the real script and post what it printed, in bash, with a real git and fake gh.
+// Rigger decision: none; the check is this repository's own and ships in no package (ARCHITECTURE.md, "The gate").
+test('given the diff read fails, or the forge refuses the diff as too large and its list of changed files is not whole or touches a listed path, the workflow running the script posts failure on the head the script read, with a description naming the refusal', () => {
+  const large = { declined: 'Sorry, the diff exceeded the maximum number of lines (20000)', files: [{ filename: '.githooks/pre-commit', status: 'modified' }] };
+  for (const [pull, failing, described, named] of [
+    [{ diff: HOOK_DIFF }, 'vnd.github.diff', /^the read of pull request #12's diff failed: /, /HTTP 502/],
+    [{ ...large, changedFiles: 2 }, undefined, /\bchanged files\b/, /^refused: (?=.*\b1\b)(?=.*\b2\b)/m],
+    [large, undefined, /\bmarker\b/, /^touches: .*\.githooks\//m],
+  ]) {
     const forge = selfHostingForge(pull);
 
     const { check, posts } = checkAndPost([12], ROOT, onForge(forge, { failing }));
@@ -1676,7 +1683,7 @@ test('given the diff read fails, or the forge refuses the diff as too large, the
     const posted = JSON.parse(posts[0].body);
     assert.equal(posted.state, 'failure');
     assert.equal(posted.context, 'self-hosting');
-    assert.match(posted.description, /^the read of pull request #12's diff failed: /);
+    assert.match(posted.description, described);
     assert.ok([...posted.description].length <= 140);
     assert.match(check.stdout, named);
   }

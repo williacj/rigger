@@ -727,9 +727,8 @@ test('where the read of the default branch fails, the check fails an open pull r
   assertRefused(again, /^the read of the default branch failed: .*holds no default branch/);
 });
 
-test('given the diff read fails, or the forge refuses the diff as too large, the check fails the pull request on the head it read, naming the diff read', () => {
+test('given the diff read fails, the check fails the pull request on the head it read, naming the diff read', () => {
   assertRefused(checked(wrapped(forge({ pullRequests: [pullFrom({ comments: [ownerMarker()] })] }), { failing: 'vnd.github.diff' })), /^the read of pull request #12's diff failed: .*HTTP 502/);
-  assertRefused(checked(forge({ pullRequests: [pullFrom({ declined: 'Sorry, the diff exceeded the maximum number of lines (20000)', comments: [ownerMarker()] })] })), /^the read of pull request #12's diff failed: .*maximum number of lines.*HTTP 406/);
 });
 
 test('the check sends the fake gh reads of the repository alone', () => {
@@ -767,7 +766,7 @@ test('the script reaches the forge through L0\'s read side alone, and posts noth
   assert.match(source, /repositoryReads\(/);
   // Every forge call it makes is one of the read side's reads.
   const calls = [...new Set([...source.matchAll(/reads\.(\w+)\(/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(calls, ['readComments', 'readDiff', 'readFileAt', 'readIssue', 'readPullRequestByNumber']);
+  assert.deepEqual(calls, ['readChangedPaths', 'readComments', 'readDiff', 'readFileAt', 'readIssue', 'readPullRequestByNumber']);
 });
 
 test('the context the check posts under is self-hosting, which is not the gate\'s', () => {
@@ -817,3 +816,274 @@ test('the head policy passes src/workflow/gate.mjs and the check source without 
     assertPassed(ran);
   }
 });
+
+// From here: a diff the forge refuses as too large, ruled on from its list of changed files. The
+// rows named `S<n>` are the rows of the table under "The cases" on card #1569.
+
+const TOO_LARGE = 'Sorry, the diff exceeded the maximum number of files (300)';
+
+/** One entry of the list of changed files, as GitHub answers it, its `contents_url` the fake's to fill. */
+const entry = (filename, status = 'modified', facts = {}) => ({ filename, status, ...facts });
+
+/** `count` entries naming files no list holds. */
+const others = (count) => Array.from({ length: count }, (_, at) => entry(`docs/other/${at}.md`));
+
+/** A file that changed type, as GitHub lists it: once removed and once added. */
+const typeChange = (path) => [entry(path, 'removed'), entry(path, 'added')];
+
+/** An open pull request whose diff the forge refuses as too large, listing `files`. */
+const largePull = (files, facts = {}) => pullFrom({ declined: TOO_LARGE, files, ...facts });
+
+/** Runs the check on a pull request whose diff is too large, listing `files`. */
+const checkedLarge = (files, facts) => checked(forge({ pullRequests: [largePull(files, facts)] }));
+
+/** The `touches:` line a run printed, asserting that it printed one. */
+function touchesOf(ran) {
+  const line = ran.lines.find((each) => each.startsWith('touches: '));
+  assert.ok(line !== undefined, `no touches: line in\n${ran.stdout}${ran.stderr}`);
+  return line;
+}
+
+/** Asserts the `touches:` line of a run names the listed entry `touched`. */
+const assertTouches = (ran, touched) => assert.ok(touchesOf(ran).split(/[\s,]+/).includes(touched), touchesOf(ran));
+
+/** The requests the fake gh was sent for a page of changed files. */
+const filePages = (where) => where.fake.sent().filter((args) => args[1].includes('/files?'));
+
+for (const [name, files] of [
+  ['301 files', others(301)],
+  ['exactly 3,000 files (S7)', others(3000)],
+  ['a type change (S12)', [...others(301), ...typeChange('docs/link')]],
+]) {
+  test(`given a diff too large and a whole list of ${name}, none listed, the check passes`, () => {
+    const ran = checkedLarge(files);
+    assertPassed(ran);
+    assert.ok(ran.lines.includes('passed'), ran.stdout);
+  });
+}
+
+for (const [name, files, touched] of [
+  ['a listed file', [entry('rigger.config.mjs')], 'rigger.config.mjs'],
+  ['a file under a listed directory', [entry('.githooks/pre-commit')], '.githooks/'],
+  ['an authored document', [entry('README.md')], 'README.md'],
+  ['a listed file that changed type (S12)', typeChange('rigger.config.mjs'), 'rigger.config.mjs'],
+]) {
+  test(`given a diff too large and a list holding ${name}, the check fails a pull request with no owner marker, naming the entry touched`, () => {
+    const ran = checkedLarge([...others(301), ...files]);
+    assertRefused(ran, /\bmarker\b/);
+    assertTouches(ran, touched);
+  });
+}
+
+test('given a diff too large and a list touching a listed path, the check passes a pull request with the owner\'s sound marker at its head', () => {
+  const ran = checkedLarge([...others(301), entry('rigger.config.mjs')], { comments: [ownerMarker()] });
+  assertPassed(ran);
+  assert.ok(ran.lines.includes('passed'), ran.stdout);
+  assertTouches(ran, 'rigger.config.mjs');
+});
+
+test('a rename from a listed path to one that is not counts under both names, naming the listed entry', () => {
+  const ran = checkedLarge([...others(301), entry('hooks/pre-commit', 'renamed', { previous_filename: '.githooks/pre-commit' })]);
+  assertRefused(ran, /\bmarker\b/);
+  assertTouches(ran, '.githooks/');
+});
+
+test('a rename to a listed path from one that is not counts under both names, naming the listed entry', () => {
+  const ran = checkedLarge([...others(301), entry('rigger.config.mjs', 'renamed', { previous_filename: 'config/rigger.config.mjs' })]);
+  assertRefused(ran, /\bmarker\b/);
+  assertTouches(ran, 'rigger.config.mjs');
+});
+
+/** Each change: the files before it, what makes it, and the entries GitHub lists for it. */
+const SAME_AS_SERVED = [
+  ['a file added', {}, (root) => put(root, '.githooks/pre-commit'), [entry('.githooks/pre-commit', 'added')]],
+  ['a file modified', { 'rigger.config.mjs': 'one\n' }, (root) => put(root, 'rigger.config.mjs', 'two\n'), [entry('rigger.config.mjs')]],
+  ['a file deleted', { '.githooks/pre-push': 'hook\n' }, (root) => rmSync(join(root, '.githooks/pre-push')), [entry('.githooks/pre-push', 'removed')]],
+  ['a file changed in mode alone', { '.githooks/pre-commit': 'hook\n' }, (root) => chmodSync(join(root, '.githooks/pre-commit'), 0o755), [entry('.githooks/pre-commit', 'changed')]],
+  ['a binary file', {}, (root) => put(root, '.githooks/blob.bin', Buffer.from([0, 1, 2, 0, 255])), [entry('.githooks/blob.bin', 'added')]],
+  ['a path in other letter case', {}, (root) => put(root, 'Rigger.Config.MJS'), [entry('Rigger.Config.MJS', 'added')]],
+  ['a name that only starts like a listed one', {}, (root) => { put(root, 'rigger.config.mjs.bak'); put(root, '.githooks-old/x'); }, [entry('.githooks-old/x', 'added'), entry('rigger.config.mjs.bak', 'added')]],
+  ['a path holding a space', {}, (root) => put(root, '.githooks/with space'), [entry('.githooks/with space', 'added')]],
+  ['a path holding a non-ASCII character', {}, (root) => put(root, '.githooks/é'), [entry('.githooks/é', 'added')]],
+  ['a path holding a quote', {}, (root) => put(root, '.githooks/a"b'), [entry('.githooks/a"b', 'added')]],
+  ['a path holding a backslash', {}, (root) => put(root, '.githooks/a\\b'), [entry('.githooks/a\\b', 'added')]],
+  ['a file at a listed directory\'s own path', {}, (root) => put(root, '.githooks', 'not a directory\n'), [entry('.githooks', 'added')]],
+];
+
+for (const [name, before, change, files] of SAME_AS_SERVED) {
+  test(`given a diff too large, the touches: line for ${name} is the one a served diff gives for the same change`, () => {
+    const served = checked(forge({ pullRequests: [pullFrom({ diff: diffOf(before, change) })] }));
+    const listed = checkedLarge(files);
+    assert.equal(touchesOf(listed), touchesOf(served));
+    assert.equal(listed.status, served.status, listed.stdout + listed.stderr);
+  });
+}
+
+for (const [name, files] of [
+  ['the first entry', [entry('rigger.config.mjs'), ...others(334)]],
+  ['the last entry of the last page', [...others(334), entry('rigger.config.mjs')]],
+]) {
+  test(`given a list of four pages whose one listed path is ${name}, the touches: line names it`, () => {
+    const where = forge({ pullRequests: [largePull(files)] });
+    const ran = checked(where);
+    assertTouches(ran, 'rigger.config.mjs');
+    assert.ok(filePages(where).some((args) => args[1].endsWith('&page=4')), 'the list is one of four pages');
+  });
+}
+
+/**
+ * A `gh` first on PATH that hands every request to the fake, with each of `rules` applied to the
+ * request whose whole arguments match its `match`, a shell pattern, on the run of them `nth`
+ * counts, every run where it has none: `prints` answers in the fake's place with that text and
+ * `fails` as gh does where the forge answers 502, and `then` runs once the fake has answered.
+ */
+function intercepted(where, ...rules) {
+  const directory = temporaryDirectory('rigger-self-hosting-intercept-gh-');
+  const lines = ['unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY', 'then=:'];
+  for (const [at, { match, nth, prints, fails, then }] of rules.entries()) {
+    const action = [
+      ...(prints === undefined ? [] : [`printf '%s' '${prints}'; exit 0`]),
+      ...(fails ? ["echo 'gh: Bad Gateway (HTTP 502)' >&2; exit 1"] : []),
+      ...(then === undefined ? [] : [`then="${then.replace(/["\\$`]/g, '\\$&')}"`]),
+    ].join('; ');
+    const counted = nth === undefined ? action : `n=$(($(cat '${directory}/${at}' 2>/dev/null || echo 0) + 1)); echo $n > '${directory}/${at}'; if [ $n -eq ${nth} ]; then ${action}; fi`;
+    lines.push(`case "$*" in ${match}) ${counted} ;; esac`);
+  }
+  lines.push(`'${where.fake.gh}' "$@"`, 'status=$?', 'eval "$then"', 'exit $status');
+  fixture(directory, 'gh', lines.join('\n'));
+  return { ...where, path: [directory, where.path].join(delimiter) };
+}
+
+/** The requests for the pull request's count, and for page `page` of its changed files, as shell patterns. */
+const COUNT_READ = `'api repos/${REPO}/pulls/${PULL} -X GET'`;
+const pageRead = (page) => `*'/files?per_page=100&page=${page} '*`;
+
+/** A state of a row: the files listed, the facts of the pull request, the gh rules, and what the refusal must say. */
+const state = (name, pattern, { files = (held) => held, facts = () => ({}), rules = [] } = {}) => ({ name, pattern, files, facts, rules });
+
+const CHANGED_FILES = /\bchanged files\b/;
+const COUNT = /\bcount\b/;
+/** A refusal of the read of the changed files naming both counts, in whatever words and order. */
+const bothCounts = (one, other) => new RegExp(`(?=.*\\b${one}\\b)(?=.*\\b${other}\\b)`);
+const COMMIT = 'f'.repeat(40);
+const contentsUrl = (path) => `https://api.github.com/repos/${REPO}/contents/${path}`;
+const atOtherCommit = (path) => `${contentsUrl(path)}?ref=${COMMIT}`;
+const atHead = (path) => `${contentsUrl(path)}?ref=${HEAD}`;
+/** Appends `added` to the held files. */
+const with_ = (...added) => (held) => [...held, ...added];
+/** Sets the count the forge answers from the end of the first page on. */
+const countThen = (changedFiles) => (where) => [{ match: pageRead(1), then: changingThePull(where, { changedFiles }) }];
+
+/**
+ * Every row's states, each a list holding two files before the state's own. Where the fault leaves
+ * entries out, the count is the entries left, so that the fault alone can refuse the list.
+ */
+const REFUSED = [
+  ['S3', [
+    state('the first page fails', CHANGED_FILES, { facts: () => ({ changedFiles: 0 }), rules: [{ match: pageRead(1), fails: true }] }),
+    state('a later page fails', CHANGED_FILES, { files: with_(...others(150)), facts: () => ({ changedFiles: 100 }), rules: [{ match: pageRead(2), fails: true }] }),
+  ]],
+  ['S4', [state('fewer names than the count, under 3,000', bothCounts(2, 3), { facts: () => ({ changedFiles: 3 }) })]],
+  ['S5', [
+    state('one name in two entries, with as many entries as the count', /docs\/twice\.md/, { files: with_(entry('docs/twice.md'), entry('docs/twice.md')), facts: () => ({ changedFiles: 4 }) }),
+    state('one name in two entries, with one more entry than the count', /docs\/twice\.md/, { files: with_(entry('docs/twice.md'), entry('docs/twice.md')), facts: () => ({ changedFiles: 3 }) }),
+    state('one name in two entries, a line of it saying passed', /docs\/twice/, { files: with_(entry('docs/twice\npassed\n'), entry('docs/twice\npassed\n')) }),
+  ]],
+  ['S6', [state('more names than the count', bothCounts(2, 1), { facts: () => ({ changedFiles: 1 }) })]],
+  ['S8', [state('3,000 entries and a count of 3,001', bothCounts(3000, 3001), { files: with_(...others(2999)) })]],
+  ['S9', [
+    state('an answer that is no list', CHANGED_FILES, { facts: () => ({ changedFiles: 0 }), rules: [{ match: pageRead(1), prints: '{"message":"x"}' }] }),
+    state('an answer that is no JSON, a line of it saying passed', CHANGED_FILES, { rules: [{ match: pageRead(1), prints: 'x\npassed\n' }] }),
+    state('an entry with no filename', CHANGED_FILES, { files: with_({ status: 'modified', contents_url: atHead('x') }) }),
+    state('an entry with an empty filename', CHANGED_FILES, { files: with_(entry('', 'modified', { contents_url: atHead('') })) }),
+    state('an entry with no status', CHANGED_FILES, { files: with_({ filename: 'docs/x' }) }),
+    state('an entry with an empty status', CHANGED_FILES, { files: with_(entry('docs/x', '')) }),
+    state('an entry with a status the forge does not document', CHANGED_FILES, { files: with_(entry('docs/x', 'Renamed')) }),
+    state('a renamed entry with no previous_filename', CHANGED_FILES, { files: with_(entry('docs/x', 'renamed')) }),
+    state('a renamed entry with an empty previous_filename', CHANGED_FILES, { files: with_(entry('docs/x', 'renamed', { previous_filename: '' })) }),
+    state('a copied entry with no previous_filename', CHANGED_FILES, { files: with_(entry('docs/x', 'copied')) }),
+    state('a copied entry with an empty previous_filename', CHANGED_FILES, { files: with_(entry('docs/x', 'copied', { previous_filename: '' })) }),
+  ]],
+  ['S10', [
+    state('the count is absent', COUNT, { facts: () => ({ changedFiles: null }) }),
+    state('the count is no whole number', COUNT, { facts: () => ({ changedFiles: 2.5 }) }),
+    state('the count is a text', COUNT, { facts: () => ({ changedFiles: '2' }) }),
+    state('the count could not be read before the first page', COUNT, { rules: [{ match: COUNT_READ, fails: true }] }),
+    state('the count could not be read after the last page', COUNT, { rules: [{ match: COUNT_READ, nth: 2, fails: true }] }),
+    state('the count is absent after the last page', COUNT, { rules: countThen(null) }),
+    state('the count is no whole number after the last page', COUNT, { rules: countThen(2.5) }),
+  ]],
+  ['S13', [
+    state('a modified entry names another commit', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: atOtherCommit('docs/x') })) }),
+    state('an added entry names another commit', CHANGED_FILES, { files: with_(entry('docs/x', 'added', { contents_url: atOtherCommit('docs/x') })) }),
+    state('a renamed entry names another commit', CHANGED_FILES, { files: with_(entry('docs/x', 'renamed', { previous_filename: 'docs/y', contents_url: atOtherCommit('docs/x') })) }),
+    state('an entry has a contents_url with no ref', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: contentsUrl('docs/x') })) }),
+    state('an entry has the head in the fragment of its contents_url, whose query has no ref', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: `${contentsUrl('docs/x')}#?ref=${HEAD}` })) }),
+    state('an entry has the head in another parameter of its contents_url, whose query has no ref', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: `${contentsUrl('docs/x')}?at=?ref=${HEAD}` })) }),
+    state('an entry has a contents_url whose query names another commit and then the head', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: `${atOtherCommit('docs/x')}&ref=${HEAD}` })) }),
+    state('an entry has no contents_url', CHANGED_FILES, { files: with_(entry('docs/x', 'modified', { contents_url: null })) }),
+  ]],
+  ['S14', [
+    state('the count differs between the reads, the names matching the first', bothCounts(2, 3), { rules: countThen(3) }),
+    state('the count differs between the reads, the names matching the second', bothCounts(1, 2), { facts: () => ({ changedFiles: 1 }), rules: countThen(2) }),
+  ]],
+];
+
+for (const [row, states] of REFUSED) {
+  for (const [held, first] of [['one entry answered is a listed path', entry('rigger.config.mjs')], ['no entry answered is a listed path', entry('docs/plain.md')]]) {
+    for (const { name, pattern, files, facts, rules } of states) {
+      test(`row ${row}, ${name}, ${held}, the owner's marker sound: the check is refused`, () => {
+        const listed = files([first, entry('docs/second.md')]);
+        const where = forge({ pullRequests: [largePull(listed, { comments: [ownerMarker()], ...facts() })] });
+        const ran = checked(intercepted(where, ...(typeof rules === 'function' ? rules(where) : rules)));
+        assertRefused(ran, pattern);
+        assert.ok(!ran.lines.includes('passed'), ran.stdout);
+      });
+    }
+  }
+}
+
+for (const [name, facts, rules] of [
+  ['an HTTP 406 whose errors hold another code', { declinedErrors: [{ resource: 'PullRequest', field: 'diff', code: 'custom' }] }, []],
+  ['an HTTP 406 with no errors', { declinedErrors: [] }, []],
+  ['an HTTP 502', {}, [{ match: "*'vnd.github.diff'*", fails: true }]],
+]) {
+  test(`row S11, ${name}: the check is refused naming the diff read, and asks for no list of files`, () => {
+    const where = forge({ pullRequests: [largePull([entry('rigger.config.mjs')], { comments: [ownerMarker()], ...facts })] });
+    const ran = checked(intercepted(where, ...rules));
+    assertRefused(ran, /\bdiff\b/);
+    assert.deepEqual(filePages(where), []);
+  });
+}
+
+test('row S1: given a served diff, the check asks for no list of files', () => {
+  const where = forge({ pullRequests: [pullFrom({ comments: [ownerMarker()], files: [entry('.githooks/pre-commit')] })] });
+  assertPassed(checked(where));
+  assert.deepEqual(filePages(where), []);
+});
+
+const MOVED = 'e'.repeat(40);
+
+for (const [point, files, rules] of [
+  ['after the first read of the pull request and before the diff', others(2), (move) => [{ match: "*'headRefName'*", then: move }]],
+  ['between the diff and the list', others(2), (move) => [{ match: "*'vnd.github.diff'*", then: move }]],
+  ['between two pages', others(150), (move) => [{ match: pageRead(1), then: move }]],
+  ['between two pages, the read of the list then refused', others(150), (move) => [{ match: pageRead(1), then: move }, { match: pageRead(2), fails: true }]],
+  ['after the last page and before the pull request is read again', others(150), (move) => [{ match: pageRead(2), then: move }]],
+]) {
+  test(`given a diff too large and a head that moves ${point}, the check exits 2 and prints no head`, () => {
+    const where = forge({ pullRequests: [largePull(files)] });
+    const ran = checked(intercepted(where, ...rules(changingThePull(where, { sha: MOVED }))));
+    assert.equal(ran.status, 2, ran.stdout + ran.stderr);
+    assert.ok(!ran.lines.some((line) => line.startsWith('head:')), ran.stdout);
+    assert.match(ran.stderr, new RegExp(`(?=[\\s\\S]*${HEAD})(?=[\\s\\S]*${MOVED})`));
+  });
+}
+
+for (const [read, failing] of [['whole', []], ['refused', [{ match: pageRead(2), fails: true }]]]) {
+  test(`given a diff too large and a pull request closed while its list is read, the read of the list ${read}, the check exits 2 and prints no head`, () => {
+    const where = forge({ pullRequests: [largePull(others(150))] });
+    const ran = checked(intercepted(where, { match: pageRead(1), then: changingThePull(where, { closed: true }) }, ...failing));
+    assertNotCovered(ran, /\bclosed\b/);
+  });
+}

@@ -16,7 +16,7 @@ import { coverageOf, defaultConfig } from '../../scripts/gate-check.mjs';
 import { recording } from '../../src/cli/recording.mjs';
 import { worktreeTopic } from '../../src/config/validate.mjs';
 import { cardOfBranch } from '../../src/execution/workspace.mjs';
-import { repositoryReads } from '../../src/substrate/forge/read.mjs';
+import { DIFF_TOO_LARGE, repositoryReads } from '../../src/substrate/forge/read.mjs';
 import { acceptanceItems } from '../../src/workflow/form-check.mjs';
 import { OWNER, gateAnswer } from '../../src/workflow/gate.mjs';
 import { acceptanceDigest } from '../../src/workflow/marker.mjs';
@@ -212,16 +212,20 @@ function touches(path, listed) {
   return other.endsWith('/') ? one.startsWith(other) || one === other.slice(0, -1) : one === other;
 }
 
+/** The entries of `listed` that any of `paths` touches, in `listed`'s order. */
+const touchedBy = (paths, listed) => listed.filter((entry) => paths.some((path) => touches(path, entry)));
+
 /** The entries of `listed` that `diff` touches, in `listed`'s order, as `{ touched }`, or `{ problem }`. */
 export function touchedIn(diff, listed) {
   const { paths, problem } = pathsIn(diff);
   if (problem) return { problem };
-  return { touched: listed.filter((entry) => paths.some((path) => touches(path, entry))) };
+  return { touched: touchedBy(paths, listed) };
 }
 
 /**
  * The check's answer for pull request `number`, read after the run starts: `{ unread }` where it
- * read no head to post on or the pull request is not covered, asked again once its diff is read, or
+ * read no head to post on or the pull request is not covered, asked again once its changed paths
+ * are read, from its diff or, where the forge finds that too large, from its list of changed files; or
  * `{ head, said, refusals }`, the head it read, the facts it read, and why it refuses, none where it
  * passes. The lists are read from `AGENTS.md` at the default-branch commit the config was read at. A
  * pull request touching nothing listed passes whatever its card says; one touching a listed path or an
@@ -252,11 +256,19 @@ async function rule({ env, reads, number }) {
   const lists = listsOf(text);
   if (lists.problem) return answer(`${lists.problem}, on the default branch, ${at}`);
   said.push(`self-hosting paths: ${lists.paths.join(', ')}`, `authored documents: ${lists.documents.join(', ')}`);
-  let diff;
+  // A diff the forge finds too large is ruled on from its list of changed files. A refused read of
+  // that list is answered only once the pull request has been read again: a head that moved, or a
+  // pull request no longer covered, decides first.
+  let diff, changed, refused;
   try {
     diff = await reads.readDiff(number);
   } catch (error) {
-    return answer(failedRead(`pull request #${number}'s diff`, error));
+    if (error.code !== DIFF_TOO_LARGE) return answer(failedRead(`pull request #${number}'s diff`, error));
+    try {
+      changed = await reads.readChangedPaths(number, pull.head);
+    } catch (failure) {
+      refused = failedRead(`pull request #${number}'s changed files`, failure);
+    }
   }
   let again;
   try {
@@ -270,7 +282,9 @@ async function rule({ env, reads, number }) {
     return { unread: `pull request #${number}'s head moved from ${pull.head} to ${again.head} while its diff was read, so nothing is posted for this event; the run for the new head rules on it` };
   }
   if (still.problem) return answer(still.problem);
-  const { touched, problem: unreadable } = touchedIn(diff, [...lists.paths, ...lists.documents]);
+  if (refused) return answer(refused);
+  const listed = [...lists.paths, ...lists.documents];
+  const { touched, problem: unreadable } = changed === undefined ? touchedIn(diff, listed) : { touched: touchedBy(changed, listed) };
   if (unreadable) return answer(unreadable);
   said.push(`touches: ${touched.length === 0 ? 'nothing listed' : touched.join(', ')}`);
   if (touched.length === 0) return answer();
@@ -328,7 +342,8 @@ async function main(argv, env) {
     }
     out(`head: ${answered.head}`);
     for (const line of answered.said) out(line);
-    for (const reason of answered.refusals) out(`refused: ${reason}`);
+    // One line each: a reason can hold a name the forge answered, whose own lines are no answer of this check.
+    for (const reason of answered.refusals) out(`refused: ${reason.replace(/[\r\n]+/g, ' ')}`);
     if (answered.refusals.length > 0) return 1;
     out('passed');
     return 0;

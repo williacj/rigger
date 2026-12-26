@@ -1,6 +1,7 @@
 // ABOUTME: Controlled diagnostics for the native wait-for-close fixture's observer and read boundary.
 // These assert harness evidence, which R-SCHED-3 and R-FAIL-8 do not specify; they add no product claim.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

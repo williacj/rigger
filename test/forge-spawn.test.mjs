@@ -24,6 +24,11 @@ import { createServer as createTlsServer } from 'node:tls';
 import { appSide } from '../src/substrate/forge/app.mjs';
 import { keyFile } from './settings-key.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { bareWorld, moduleAt } from './bare-run.mjs';
+import { stubGh } from './stub-gh.mjs';
+import { until } from './process-fixtures.mjs';
 
 /** The board every read here names; the stand-in answers whatever it is asked. */
 const BOARD = { repo: 'acme/widgets', project: 3, columns: { ready: 'Ready' } };
@@ -498,4 +503,145 @@ test("the process table's command line for an in-flight App request is curl -q -
   await throughProxy(stand, () => side.create('Code-Never-Issued_0123', Date.now() + 60_000));
   await throughProxy(stand, () => side.installed({ id: 6220611, key: text, owner: 'acme', name: 'widgets' }, Date.now() + 60_000));
   assert.deepEqual(lines.filter((line) => /\bcurl\b/.test(line)), ['curl -q --config -', 'curl -q --config -']);
+});
+
+/** Lines that run `gh` by name with `args` and write what it answered to `at`. */
+const answering = (args, at) => [
+  `const ran = spawnSync('gh', ${JSON.stringify(args)}, { encoding: 'utf8' });`,
+  `writeFileSync(${JSON.stringify(at)}, JSON.stringify({ status: ran.status, stdout: ran.stdout, stderr: ran.stderr }));`,
+].join('\n');
+
+/** The bare run of the file `world` holds, and its report. */
+const bare = (world) => spawnSync(process.execPath, ['--test', '--test-reporter=tap', world.file], { cwd: world.directory, env: world.env, encoding: 'utf8', timeout: 60_000 });
+
+const answered = (at) => JSON.parse(readFileSync(at, 'utf8'));
+
+// Host reason: wiring; a real `node --test` starts the runners' `gh` by name over the PATH the guard leaves.
+// Ordinary decision counterpart: no product decision; this characterizes the test harness's guard, which holds no Rigger decision.
+test('in a bare run of a file that loads the guard, the forge runners\' gh is refused, naming its arguments, and no gh on the run\'s PATH is called', (t) => {
+  const world = bareWorld(t);
+  const answer = join(world.directory, 'answer.json');
+  world.write(
+    "import { test } from 'node:test';",
+    "import { writeFileSync } from 'node:fs';",
+    `import { readRunner } from ${moduleAt('../src/substrate/forge/runners.mjs')};`,
+    "test('reads an issue', async () => {",
+    "  const ran = await readRunner(['api', 'repos/acme/widgets/issues/7', '-X', 'GET'], { emitter: { emit: () => {} } });",
+    `  writeFileSync(${JSON.stringify(answer)}, JSON.stringify(ran));`,
+    '});',
+  );
+
+  const ran = bare(world);
+
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+  assert.equal(answered(answer).status, 1, readFileSync(answer, 'utf8'));
+  assert.match(answered(answer).stderr, /refused.*gh api repos\/acme\/widgets\/issues\/7 -X GET/);
+  assert.deepEqual(world.calls(), []);
+});
+
+// Host reason: wiring; a real child of the test inherits the PATH the guard leaves.
+// Ordinary decision counterpart: no product decision; this characterizes the test harness's guard, which holds no Rigger decision.
+test('in a bare run, a process a test starts with the environment it inherited is refused its gh too', (t) => {
+  const world = bareWorld(t);
+  const answer = join(world.directory, 'answer.json');
+  world.write(
+    "import { test } from 'node:test';",
+    "import { spawnSync } from 'node:child_process';",
+    "import { writeFileSync } from 'node:fs';",
+    "test('starts a shell that closes an issue', () => {",
+    "  const ran = spawnSync('/bin/sh', ['-c', 'gh issue close 7'], { encoding: 'utf8' });",
+    `  writeFileSync(${JSON.stringify(answer)}, JSON.stringify(ran));`,
+    '});',
+  );
+
+  const ran = bare(world);
+
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+  assert.equal(answered(answer).status, 1, readFileSync(answer, 'utf8'));
+  assert.match(answered(answer).stderr, /refused.*gh issue close 7/);
+  assert.deepEqual(world.calls(), []);
+});
+
+// Host reason: wiring; a real spawn by name finds the first `gh` on the PATH a test has lengthened.
+// Ordinary decision counterpart: no product decision; this characterizes the test harness's guard, which holds no Rigger decision.
+test('in a bare run, a test that puts its own gh first on PATH after the guard has loaded reaches that gh', (t) => {
+  const world = bareWorld(t);
+  const answer = join(world.directory, 'answer.json');
+  const own = stubGh({ stdout: 'own gh\n', warmingEnv: { GH_CONFIG_DIR: world.env.GH_CONFIG_DIR } });
+  world.write(
+    "import { test } from 'node:test';",
+    "import { spawnSync } from 'node:child_process';",
+    "import { writeFileSync } from 'node:fs';",
+    "test('puts its own gh first', () => {",
+    `  process.env.PATH = ${JSON.stringify(`${own.dir}${delimiter}`)} + process.env.PATH;`,
+    answering(['pr', 'list'], answer),
+    '});',
+  );
+
+  const ran = bare(world);
+
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+  assert.deepEqual(answered(answer), { status: 0, stdout: 'own gh\n', stderr: '' });
+  assert.deepEqual(own.calls(), ['pr list']);
+  assert.deepEqual(world.calls(), []);
+});
+
+// Host reason: wiring; the real suite script builds its PATH and reads its own record of `gh` calls.
+// Ordinary decision counterpart: no product decision; this characterizes the test harness's guard, which holds no Rigger decision.
+test('under test/suite.sh, a file that loads the guard and calls gh with no stand-in fails the run, with the call in the suite\'s list', (t) => {
+  const world = bareWorld(t);
+  // Not named `*.test.mjs`, so the suite's deterministic bounds, which refuse a start of gh, are not put on it.
+  const file = join(world.directory, 'calls-gh.mjs');
+  writeFileSync(file, [
+    `import ${moduleAt('./gh-guard.mjs')};`,
+    "import { test } from 'node:test';",
+    "import { spawnSync } from 'node:child_process';",
+    "test('calls gh', () => { spawnSync('gh', ['issue', 'comment', '7']); });",
+    '',
+  ].join('\n'));
+
+  const ran = spawnSync('sh', ['test/suite.sh', file], { env: world.env, encoding: 'utf8', timeout: 120_000 });
+
+  assert.equal(ran.status, 1, ran.stdout + ran.stderr);
+  assert.match(ran.stderr, /these tests called gh with no stand-in of their own[^\n]*\n {2}gh issue comment 7\n/);
+  assert.deepEqual(world.calls(), []);
+});
+
+// Host reason: OS behaviour; a process outlives the run that started it, with the environment it was given.
+// Ordinary decision counterpart: no product decision; this characterizes the test harness's guard, which holds no Rigger decision.
+test('in a bare run, gh started after the file\'s tests have ended, and by a process that outlives the run, is refused each time', async (t) => {
+  const world = bareWorld(t);
+  const [after, go, writing, outliving, pid] = ['after.json', 'go', 'writing', 'outliving', 'pid'].map((name) => join(world.directory, name));
+  execFileSync('/usr/bin/mkfifo', [go], { env: world.env });
+  // Ends the shell where this test stopped before releasing it: it would wait on `go` for good.
+  t.after(() => {
+    if (existsSync(pid) && !existsSync(outliving) && alive(Number(readFileSync(pid, 'utf8')))) process.kill(Number(readFileSync(pid, 'utf8')), 'SIGKILL');
+  });
+  // Waits for a line on `go`, which this test writes once the run has ended.
+  const waiting = 'read line < "$1"; gh issue reopen 7 2> "$2"; echo "$?" >> "$2"; mv "$2" "$3"';
+  world.write(
+    "import { test } from 'node:test';",
+    "import { spawn, spawnSync } from 'node:child_process';",
+    "import { writeFileSync } from 'node:fs';",
+    "test('leaves a process behind', () => {",
+    `  const child = spawn('/bin/sh', ['-c', ${JSON.stringify(waiting)}, 'sh', ...${JSON.stringify([go, writing, outliving])}], { detached: true, stdio: 'ignore' });`,
+    '  child.unref();',
+    `  writeFileSync(${JSON.stringify(pid)}, String(child.pid));`,
+    '});',
+    "process.once('exit', () => {",
+    answering(['issue', 'edit', '7'], after),
+    '});',
+  );
+
+  const ran = bare(world);
+
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+  assert.equal(answered(after).status, 1, readFileSync(after, 'utf8'));
+  assert.match(answered(after).stderr, /refused.*gh issue edit 7/);
+  assert.equal(existsSync(outliving), false, 'the process left behind called gh before the run had ended');
+  assert.equal(alive(Number(readFileSync(pid, 'utf8'))), true, 'the process left behind did not outlive the run');
+  writeFileSync(go, 'go\n');
+  await until(() => existsSync(outliving), t);
+  assert.match(readFileSync(outliving, 'utf8'), /refused.*gh issue reopen 7\n1\n$/);
+  assert.deepEqual(world.calls(), []);
 });

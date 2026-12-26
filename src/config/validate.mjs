@@ -8,7 +8,7 @@ import { inspect } from 'node:util';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 import { EXIT_BOUND } from '../substrate/process.mjs';
 import { kindOf } from '../workflow/next-action.mjs';
-import { checkAcceptanceForm } from '../workflow/form-check.mjs';
+import { MISSING, checkAcceptanceForm } from '../workflow/form-check.mjs';
 
 /**
  * The value the starter config carries where only the consumer can answer, by the key it sits
@@ -861,7 +861,8 @@ function readClockCard(config, card, where, refusals, canSelect) {
   }
   if (names(card.title) && typeof card.acceptance === 'string') {
     const form = checkAcceptanceForm({ title: card.title, body: `## Acceptance\n\n${card.acceptance}` });
-    if (!form.admitted) refusals.push(`\`${where}.acceptance\` ${form.reason}`);
+    // The template's text carries no heading, so its refusal names none for the author to look for.
+    if (!form.admitted) refusals.push(`\`${where}.acceptance\` ${form.reason === MISSING ? 'missing acceptance' : form.reason}`);
   }
   if (Object.hasOwn(card, 'author') && (typeof card.author !== 'string'
       || (card.author !== OWNER && declares(config.roles) && !Object.hasOwn(config.roles, card.author)))) {

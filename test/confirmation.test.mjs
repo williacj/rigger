@@ -1,6 +1,7 @@
 // ABOUTME: Tests L0's receiver of the browser's confirmation over the real loopback: the page it
 // serves, the requests it takes and refuses, the order two matching requests meet, and its life.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';

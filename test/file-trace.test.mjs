@@ -1,5 +1,6 @@
 // ABOUTME: Checks the diagnostic trace schema and its independence from test and process outcomes.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Channel } from 'node:diagnostics_channel';

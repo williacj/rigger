@@ -5,12 +5,13 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { basename, isAbsolute, join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { PLACEHOLDER } from '../config/validate.mjs';
+import { PIN as CONFIG_PIN } from '../config/pin.mjs';
+import { PLACEHOLDER, validate } from '../config/validate.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { assets as forgeAssets } from '../substrate/forge/assets.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 import { withoutUserinfo } from '../substrate/userinfo.mjs';
-import { PACKAGE, gitAnswer, real, repoRoot, sameTree, sourceTreeRefusal } from './doctor.mjs';
+import { GATE_WORKFLOW, PACKAGE, consumerConfig, gitAnswer, real, repoRoot, sameTree, sourceTreeRefusal } from './doctor.mjs';
 import { recording } from './recording.mjs';
 
 /** The file a consumer's repository declares Rigger in. */
@@ -34,11 +35,27 @@ export const PROVIDER_ASSETS = Object.fromEntries(Object.entries(ADAPTERS).map((
  */
 export const ASSET_DESTINATIONS = { ...PROVIDER_ASSETS, githooks: '.githooks', github: forgeAssets };
 
-/** `ARCHITECTURE.md`, "Triggers": host assets shipped under templates/ that init never forks. */
-const HOST_TEMPLATES = new Set(['launchd']);
+/** The gate workflow's template, which every entry below names and a plan with no commit leaves out. */
+const GATE_TEMPLATE = 'github/workflows/rigger-gate.yml';
 
-/** The forge's templates, which ship under `templates/github/` and hold the gate workflow alone. */
-const FORGE_TEMPLATES = 'github';
+/** What the core and every starter fork, but for their agent files, as paths under `templates/`. */
+const SHARED = [
+  'claude/hooks/refuse-reserved-git-commands.mjs', 'claude/settings.json', 'codex/config.toml', 'githooks/pre-push', GATE_TEMPLATE,
+];
+
+/** Each agent file named, as a path under `templates/`. */
+const agents = (...names) => names.map((name) => `claude/agents/${name}.md`);
+
+/**
+ * What `init` forks where it is given no starter, and what each starter it offers forks: the starter
+ * config it writes, and each template file or directory, a directory forking the whole tree under it
+ * (`ARCHITECTURE.md`, "The starters `init` writes"). A template none names is never forked, the
+ * host's own among them, and the core answers to no starter's name.
+ */
+const CORE = { config: 'core.config.mjs', forks: [...agents('judge', 'maker'), ...SHARED] };
+const STARTERS = {
+  engineering: { config: CONFIG, forks: [...agents('architect', 'engineer', 'pm', 'reviewer', 'spike-engineer'), 'claude/skills', ...SHARED] },
+};
 
 /** What the gate workflow's template holds where the forked workflow pins Rigger's commit. */
 export const PIN = 'PINNED_COMMIT';
@@ -124,36 +141,17 @@ export async function repoSlug(dir, options) {
 }
 
 /**
- * Every file one provider's templates become, as paths relative to the consumer's repository.
+ * Every file the template at `path` becomes, itself or each file under it, as paths relative to the
+ * consumer's repository.
  *
- * The tree under `templates/<provider>/` is the tree the provider reads, so the relative path is
- * carried across unchanged and only the root moves. A directory naming a provider Rigger has no
- * destination for is refused rather than forked somewhere plausible: a consumer whose assets
- * landed where nothing reads them has a Rigger that dispatches an agent with no prompt.
+ * A path under `templates/` opens with the provider whose tree it mirrors, so the rest of it is
+ * carried across unchanged and only that root moves, to where `ASSET_DESTINATIONS` says it lands.
  */
-function forks(templates, provider, within = '') {
-  // Asked of the table's own keys, as `verbs.mjs` asks of `LANDED` and `readShape` of a
-  // consumer's declarations. A destination this table inherits was stated by nobody: read through
-  // the prototype chain, every name `Object.prototype` carries answers as a provider Rigger has a
-  // destination for, so the refusal below never fires for one and `constructor` forks the assets
-  // to `function Object() { [native code] }/` — the landing place this refusal exists to prevent.
-  if (!Object.hasOwn(ASSET_DESTINATIONS, provider)) {
-    throw new Error(
-      `\`templates/${provider}/\` ships assets for \`${provider}\`, which is no provider Rigger ` +
-      'reads assets for, so there is nowhere to fork them to.',
-    );
-  }
-  const directory = ASSET_DESTINATIONS[provider];
-  return readdirSync(join(templates, provider, within), { withFileTypes: true })
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .flatMap((entry) => {
-      const next = within === '' ? entry.name : `${within}/${entry.name}`;
-      if (entry.isDirectory()) return forks(templates, provider, next);
-      return [{
-        path: `${directory}/${next}`,
-        content: readFileSync(join(templates, provider, next), 'utf8'),
-      }];
-    });
+function forks(templates, path) {
+  const from = join(templates, path);
+  if (statSync(from).isDirectory()) return readdirSync(from).sort().flatMap((name) => forks(templates, `${path}/${name}`));
+  const [provider, ...within] = path.split('/');
+  return [{ path: [ASSET_DESTINATIONS[provider], ...within].join('/'), content: readFileSync(from, 'utf8') }];
 }
 
 /**
@@ -174,8 +172,8 @@ const fill = (starter, values) =>
   );
 
 /**
- * Every file `init` would write, as a path relative to the consumer's repository, each with the
- * content it would be written with.
+ * Every file `init` would write given `starter`, or the core's given none, as a path relative to the
+ * consumer's repository, each with the content it would be written with.
  *
  * The config comes first because it is what names the rest: the roles it declares name their
  * agent files by path, and those paths are the assets forked below it.
@@ -185,25 +183,42 @@ const fill = (starter, values) =>
  * answers it in the file.
  *
  * `commit` is the commit the gate workflow pins Rigger to, the one the package records. With none,
- * the forge's templates are left out, since a workflow pinned to nothing runs no known gate.
+ * the gate workflow is left out, since a workflow pinned to nothing runs no known gate.
  */
-export function plan({ templates = TEMPLATES, repo, project, commit } = {}) {
-  const starter = readFileSync(join(templates, CONFIG), 'utf8');
+export function plan({ templates = TEMPLATES, starter, repo, project, commit } = {}) {
+  const entry = starter === undefined ? CORE : STARTERS[starter];
   return [
-    { path: CONFIG, content: fill(starter, { repo, project }) },
-    ...readdirSync(templates, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !HOST_TEMPLATES.has(entry.name) && (entry.name !== FORGE_TEMPLATES || commit !== undefined))
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-      .flatMap((entry) => forks(templates, entry.name))
-      .map((file) => (file.path.startsWith(`${forgeAssets}/`) ? { ...file, content: file.content.replaceAll(PIN, commit) } : file)),
+    { path: CONFIG, content: fill(readFileSync(join(templates, entry.config), 'utf8'), { repo, project }) },
+    ...entry.forks.filter((path) => path !== GATE_TEMPLATE || commit !== undefined)
+      .flatMap((path) => forks(templates, path))
+      .map((file) => (file.path === GATE_WORKFLOW ? { ...file, content: file.content.replaceAll(PIN, commit) } : file)),
   ];
 }
 
-/** The paths the forge's templates fork to, as a plan with a commit would write them. */
-const forgeForks = (templates) => (existsSync(join(templates, FORGE_TEMPLATES)) ? forks(templates, FORGE_TEMPLATES).map((file) => file.path) : []);
-
 /** A heading and the paths under it, or nothing at all where there are no paths. */
 const listing = (heading, paths) => (paths.length === 0 ? [] : [heading, ...paths.map((path) => `  ${path}`), '']);
+
+/** Whether `argument`, one of `init`'s, is a starter argument (`R-INIT-25`). */
+export const isStarterArgument = (argument) => argument === '--starter' || argument.startsWith('--starter=');
+
+/**
+ * The starter `args` give `init`, as `{ starter }`, `{}` where they hold no starter argument, or
+ * `{ refusal }`, naming why they give none and each starter argument with the word after it
+ * (`R-INIT-14`, `R-INIT-17`, `R-INIT-25`).
+ */
+function starterIn(args) {
+  const given = args.flatMap((argument, at) => (isStarterArgument(argument) ? [argument === '--starter' ? args.slice(at, at + 2) : [argument]] : []));
+  if (given.length === 0) return {};
+  const [[first, next]] = given;
+  const starter = first === '--starter' ? next : first.slice('--starter='.length) || undefined;
+  let why;
+  if (given.length > 1) why = 'more than one starter argument';
+  else if (starter === undefined || (first === '--starter' && starter.startsWith('-'))) why = 'a starter argument naming no starter';
+  else if (Object.hasOwn(STARTERS, starter)) return { starter };
+  else why = 'a starter it does not offer';
+  const named = given.map((words) => JSON.stringify(words.join(' '))).join(', ');
+  return { refusal: { text: `rigger init: it was given ${why}, so it wrote nothing: ${named}. It offers: ${Object.keys(STARTERS).join(', ')}.`, code: 1 } };
+}
 
 /**
  * Forks the templates into a target, writing nothing over a file that is already there.
@@ -223,6 +238,34 @@ const listing = (heading, paths) => (paths.length === 0 ? [] : [heading, ...path
  * refused stops `init` before it writes anything, and it exits non-zero naming the kill.
  */
 export const init = (options) => recording((opened) => forking(opened, options));
+
+/**
+ * What the `engineering` starter's run says of the config in force in `target`, which already held
+ * one, as the `lines` it prints and the `code` it exits with (`R-INIT-20`, `R-INIT-21`).
+ *
+ * The validator alone rules on the config, so whether it refuses it for nothing but placeholders is
+ * asked of it: each placeholder is answered in the copy `consumerConfig` gives, and it rules again.
+ * The starter's own roles are read from its template, whose name is `CONFIG`, by the same reader.
+ */
+async function ruledInForce(target, templates, { ask, emitter, timeout }) {
+  const { config, problem, commit } = await consumerConfig(target, { ask, emitter, timeout, judge: false });
+  if (problem) return { code: 1, lines: [`the configuration in force was not read: ${problem}.`] };
+  const named = commit === undefined ? `\`${CONFIG}\`` : `\`${CONFIG}\` at ${commit}, which \`${CONFIG_PIN}\` names,`;
+  if (config === undefined) return { code: 1, lines: [`${named} was not read: its default export is absent.`] };
+  const refusals = validate(config);
+  if (config?.repo === PLACEHOLDER.repo) config.repo = 'owner/repository';
+  if (config?.board?.project === PLACEHOLDER.project) config.board.project = 1;
+  if (validate(config).length > 0) return { code: 1, lines: listing(`${named} is refused:`, refusals) };
+  const { config: own } = await consumerConfig(templates, { ask, emitter, timeout });
+  const lacks = Object.keys(own.roles).filter((role) => !Object.hasOwn(config.roles, role)).map((role) => `\`${role}\``);
+  return { code: 0, lines: lacks.length === 0 ? [] : [`${named} does not declare these roles of the starter: ${lacks.join(', ')}.`] };
+}
+
+/** What `init` answers where `failure` is the sink's refusal of a kill. Any other failure is thrown. */
+function killRefused(failure) {
+  if (failure.code !== EVENT_REFUSED) throw failure;
+  return { text: `rigger init: ${failure.message}`, code: 1 };
+}
 
 /** An entry that exists or cannot be inspected; uncertainty must not authorize a fork. */
 function mayHold(path) {
@@ -253,8 +296,10 @@ function gitMetadataAbove(dir) {
 
 /** `init`'s work, recording through the sink `opened` holds. */
 async function forking({ sink, name }, {
-  target = process.cwd(), templates = TEMPLATES, packageRoot = PACKAGE, timeout, ask,
+  target = process.cwd(), templates = TEMPLATES, packageRoot = PACKAGE, timeout, ask, args = [],
 } = {}) {
+  const { starter, refusal } = starterIn(args);
+  if (refusal) return refusal;
   if (sameTree(target, packageRoot)) return sourceTreeRefusal('init', real(target));
   const hooksEntry = lstatSync(join(target, '.githooks'), { throwIfNoEntry: false });
   if (hooksEntry?.isSymbolicLink()) {
@@ -268,8 +313,7 @@ async function forking({ sink, name }, {
   try {
     read = await repoSlug(target, { ask, emitter: sink.emitter({ layer: 'L0' }), timeout });
   } catch (failure) {
-    if (failure.code !== EVENT_REFUSED) throw failure;
-    return { text: `rigger init: ${failure.message}`, code: 1 };
+    return killRefused(failure);
   }
   const { repo, why } = read;
   const git = { ask, emitter: sink.emitter({ layer: 'L0' }), timeout };
@@ -330,8 +374,14 @@ async function forking({ sink, name }, {
       }
     }
   }
+  let inForce = { code: 0, lines: [] };
+  try {
+    if (starter !== undefined && existsSync(join(target, CONFIG))) inForce = await ruledInForce(target, templates, git);
+  } catch (failure) {
+    return killRefused(failure);
+  }
   const pinned = recordedCommit(packageRoot);
-  const files = plan({ templates, repo, commit: pinned.commit });
+  const files = plan({ templates, starter, repo, commit: pinned.commit });
   const wrote = [];
   const skipped = [];
   for (const file of files) {
@@ -366,8 +416,8 @@ async function forking({ sink, name }, {
         ? ['`.githooks/pre-push` is not executable; git will not run it.'] : []),
       ...(found.root === null ? [`did not set core.hooksPath because ${found.why}.`] : []),
       // Pinned to no commit, the workflow would run whatever Rigger is newest, so it is not forked.
-      ...forgeForks(templates).filter(() => pinned.commit === undefined)
-        .map((path) => `did not fork \`${path}\`, because the Rigger package records no commit to pin it to: ${pinned.why}.`),
+      ...(pinned.commit === undefined
+        ? [`did not fork \`${GATE_WORKFLOW}\`, because the Rigger package records no commit to pin it to: ${pinned.why}.`] : []),
       ...(repo ? [] : [`\`${CONFIG}\` names \`${PLACEHOLDER.repo}\`, because git named no \`origin\` remote to read it from: ${withoutUserinfo(why)}.`]),
       // Said only where the config was written, because a run that skipped it would be claiming
       // something about a file that is the consumer's by then and that `init` never read.
@@ -376,7 +426,8 @@ async function forking({ sink, name }, {
           + `GitHub's and nothing here names it. Set \`board.project\` to the number your board's `
           + 'URL ends in: Rigger refuses this config until you do.']
         : []),
+      ...inForce.lines,
     ].join('\n'),
-    code: 0,
+    code: inForce.code,
   };
 }

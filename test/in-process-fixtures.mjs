@@ -175,6 +175,11 @@ export function logicalCodex(options, { clock } = {}) {
       const completed = new Promise((resolve) => { finish = resolve; });
       if (!isCodexProbe(args)) {
         runs.push(codexSessionRecord({ args, cwd, input, home, pid }));
+        // A session's text and exit, where its test sets them; the first finish is the one that counts.
+        if (options?.session !== undefined) {
+          output.push(options.session.print);
+          finish(options.session.exit);
+        }
         finish(0);
         return { completed, output: () => [...output] };
       }
@@ -2492,6 +2497,20 @@ export const FORGE_MANIFEST = {
    ],
    "status": 0,
    "stdout": "{\"state\":\"closed\",\"merged\":true,\"mergeable\":true,\"head\":{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"merge_commit_sha\":null}",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-51c",
+   "key": 51,
+   "args": [
+    "api",
+    "repos/example/widgets/pulls/301/files?per_page=100&page=1",
+    "-X",
+    "GET"
+   ],
+   "status": 0,
+   "stdout": "[]",
    "stderr": "",
    "after": "unchanged"
   },

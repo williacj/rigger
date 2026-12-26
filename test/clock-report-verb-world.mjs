@@ -7,7 +7,7 @@ import { positive } from './loop-world.mjs';
 import { BACKSTOP } from './process-fixtures.mjs';
 import { verbWorld } from './loop-agent.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig, agentFiles } from './verb-consumer.mjs';
 import { START } from './clock-report-world.mjs';
 
 /**
@@ -34,6 +34,7 @@ export async function clockVerb(verb, clock) {
   } } } };
   const consumer = withOrigin(repositoryAt(join(root, 'consumer'), {
     'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`,
+    ...agentFiles(settings),
   }), join(root, 'origin.git'));
   const fake = forgeAt(temporaryDirectory('rigger-clock-gh-'), {
     repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] },

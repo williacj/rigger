@@ -201,7 +201,7 @@ function installedPlanWorld(t, board) {
   return { consumer, installed, environment };
 }
 
-const PLAN_SUCCESS_BYTES = "rigger plan: from board 3, the next run would pull 1 card, first pulled first, and refuses 2 cards\n  pull    #12  change\n  refuse  #11  missing acceptance\n  refuse  #13  restated title\n";
+const PLAN_SUCCESS_BYTES = "rigger plan: from board 3, the next run would pull 1 card, first pulled first, and refuses 2 cards\n  pull    #12  change\n  refuse  #11  missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`\n  refuse  #13  restated title\n";
 
 const MATRIX_SUMMARY_BYTES = "1 of 2 requirements have no test.\n";
 
@@ -222,6 +222,23 @@ test('installed plan serializes admitted and refused cards to stdout', async (t)
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.stdout, PLAN_SUCCESS_BYTES);
   assert.equal(result.stderr, '');
+});
+
+// Host reason: wiring.
+// Ordinary decision counterpart: test/node-floor.test.mjs :: a Node whose major is below the declared floor does not reach it, and the floor itself does
+test('a Node below the declared floor is told which Node Rigger needs, whatever the arguments, before the verbs load', async (t) => {
+  // The defect this catches is a verb module loaded ahead of the check: this copy holds no
+  // `verbs.mjs`, so loading it ends in Node's own error, as it does on a Node too old for it.
+  const copy = temporaryDirectory('rigger-old-node-', { context: t });
+  cpSync(fileURLToPath(new URL('../src/', import.meta.url)), join(copy, 'src'), { recursive: true, filter: (path) => !path.endsWith(join('cli', 'verbs.mjs')) });
+  assert.equal(existsSync(join(copy, 'src', 'cli', 'verbs.mjs')), false, 'the copy holds no verbs');
+  writeFileSync(join(copy, 'package.json'), JSON.stringify({ engines: { node: '>=99' } }));
+  for (const args of [['--help'], ['doctor'], []]) {
+    const { code, stdout, stderr } = await entryChild(t, process.execPath, [join(copy, 'src', 'cli', 'rigger.mjs'), ...args], copy, process.env);
+    assert.deepEqual({ code, stdout, stderr }, {
+      code: 1, stdout: '', stderr: `rigger: this is Node ${process.versions.node}, and Rigger needs Node 99 or later.\n`,
+    }, `rigger ${args.join(' ')}`);
+  }
 });
 
 // Host reason: wiring.

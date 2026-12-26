@@ -1,14 +1,22 @@
 // ABOUTME: Tests the CLI surface against the README's "Install and usage" block, which is the
 // CLI spec: which verbs `--help` lists, in what order, and that every one of them has landed.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { lstatSync, readFileSync, readdirSync, readlinkSync } from 'node:fs';
+import { delimiter, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { LANDED, VERBS, help } from '../src/cli/verbs.mjs';
+import { seed } from './admission-world.mjs';
+import { installFakeGh } from './fake-gh.mjs';
+import { repositoryIn } from './git-repository.mjs';
+import { consumerRepository } from './once-consumer.mjs';
+import { standInAgent } from './stub-claude.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
+import { COLUMNS, FIELDS, PROJECT, REPO, card } from './verb-consumer.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
@@ -140,6 +148,17 @@ test("--help describes doctor in the words of the README's comment beside doctor
   assert.equal(helpSummary(shown.out, 'doctor'), usageComment(read('README.md'), manifest.name, 'doctor'));
 });
 
+test("--help describes once and run in the words of the README's comments beside them", () => {
+  // The defect this catches is `--help` saying either stops short of what the README says it does, as
+  // where it says a verb that also judges and merges ends once the maker has run.
+  const shown = rigger('--help');
+
+  assert.equal(shown.code, 0, `\`rigger --help\` failed: ${shown.err}`);
+  for (const verb of ['once', 'run']) {
+    assert.equal(helpSummary(shown.out, verb), usageComment(read('README.md'), manifest.name, verb));
+  }
+});
+
 test("--help describes setup-gate in the words of the README's comment beside setup-gate, the wait for the installation among them", () => {
   // The defect this catches is one of the two gaining what `setup-gate` does while the other keeps the
   // old line, as where only the README says the run waits for the owner to install the App.
@@ -269,4 +288,135 @@ test('changing a verb help text moves neither side of the check', () => {
 
   const summaries = VERBS.map(([verb]) => [verb, rewritten(verb)]);
   assert.deepEqual(helpVerbs(help(summaries)), usageVerbs(read('README.md'), manifest.name));
+});
+
+/** Every entry under `directory` by its path: a link as its target, a directory as `dir`, and a file as its bytes. */
+function treeOf(directory) {
+  return Object.fromEntries(readdirSync(directory, { recursive: true }).sort().map((name) => {
+    const path = join(directory, name);
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) return [name, `link:${readlinkSync(path)}`];
+    return [name, stat.isDirectory() ? 'dir' : readFileSync(path, 'base64')];
+  }));
+}
+
+/**
+ * A consumer each verb would act in: a Ready card with its roles' agent files committed, a board
+ * lacking every label its config declares, and admission open, or closed by the owner's pause where
+ * `paused`. Its `gh` is the fake, and its `claude` the stand-in agent.
+ */
+function actingWorld({ paused = false } = {}) {
+  const consumer = consumerRepository();
+  if (paused) seed(join(consumer, '.rigger'), 'owner-a1.json');
+  const fake = installFakeGh(temporaryDirectory('rigger-cli-gh-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] } });
+  const agent = standInAgent();
+  const board = join(dirname(fake.gh), 'board.json');
+  // The directory above the repository holds its origin too, and is where the default root puts workspaces.
+  const state = () => ({ files: treeOf(dirname(consumer)), board: JSON.parse(readFileSync(board, 'utf8')), agents: agent.runs() });
+  const env = { ...process.env, PATH: agent.first([dirname(fake.gh), process.env.PATH].join(delimiter)) };
+  return {
+    state,
+    run: (...args) => spawnSync(process.execPath, [entryPoint(), ...args], { cwd: consumer, env, encoding: 'utf8', input: '' }),
+  };
+}
+
+/** The verbs that take no words, and every verb but `init`, as #2002's "Terms" names them. */
+const WORDLESS = ['doctor', 'setup-board', 'plan', 'once', 'run', 'pause', 'resume', 'report'];
+const EACH = [...WORDLESS, 'setup-gate', 'verdict'];
+
+test('the verbs that write, given no word, each act in the world the tests below hold still', () => {
+  // The defect this catches is those tests passing over a world where no verb would have acted.
+  for (const verb of ['once', 'run', 'setup-board', 'pause', 'resume']) {
+    const world = actingWorld({ paused: verb === 'resume' });
+    const { files, board: { writes }, agents } = world.state();
+    world.run(verb);
+    const after = world.state();
+    assert.notDeepEqual({ files: after.files, writes: after.board.writes, agents: after.agents }, { files, writes, agents }, verb);
+    if (['once', 'run'].includes(verb)) assert.equal(after.agents.length > 0, true, verb);
+    if (verb === 'setup-board') assert.notDeepEqual(after.board.writes, writes);
+  }
+});
+
+for (const flag of ['--help', '-h']) {
+  test(`every verb but init, given ${flag}, prints what --help prints, exits 0 and acts on nothing`, () => {
+    // The defect this catches is a verb run for someone who asked what it does: a card claimed, a
+    // board written, or admission closed or reopened. Its request to the fake shows as a change too.
+    const shown = rigger('--help').out;
+    for (const verb of EACH) {
+      const world = actingWorld({ paused: verb === 'resume' });
+      const before = world.state();
+      const ran = world.run(verb, flag);
+      assert.deepEqual({ out: ran.stdout, err: ran.stderr, code: ran.status }, { out: shown, err: '', code: 0 }, verb);
+      assert.deepEqual(world.state(), before, verb);
+    }
+  });
+}
+
+test('each verb that takes no words, given one or more, names the first, exits non-zero and acts on nothing', () => {
+  // The defect this catches is a word dropped in silence: `once --dry-run` claimed a card. A
+  // `--help` after another word is no request for help, because the first word is refused.
+  const cases = [...WORDLESS.map((verb) => [verb, 'stray']), ...WORDLESS.map((verb) => [verb, '--dry-run', '--help']), ['once', '--dry-run']];
+  for (const [verb, ...words] of cases) {
+    const what = [verb, ...words].join(' ');
+    const world = actingWorld({ paused: verb === 'resume' });
+    const before = world.state();
+    const ran = world.run(verb, ...words);
+    assert.notEqual(ran.status, 0, what);
+    assert.ok(ran.stderr.split('\n').some((line) => line.includes(verb) && line.includes(words[0])), `${what}: ${ran.stderr}`);
+    assert.equal(ran.stdout, '', what);
+    assert.deepEqual(world.state(), before, what);
+  }
+});
+
+/** An empty repository, what is in it, and the command run there. */
+function emptyRepository() {
+  const dir = repositoryIn('rigger-cli-init-');
+  return {
+    state: () => treeOf(dir),
+    run: (...args) => {
+      const ran = spawnSync(process.execPath, [entryPoint(), ...args], { cwd: dir, encoding: 'utf8' });
+      assert.equal(ran.error, undefined);
+      return { out: ran.stdout, err: ran.stderr, code: ran.status };
+    },
+  };
+}
+
+test('rigger init --help and rigger init -h each print what rigger --help prints, exit 0 and write nothing', () => {
+  // The defect this catches is files written into the repository of someone who asked what init does.
+  const shown = rigger('--help').out;
+  for (const words of [['--help'], ['-h'], ['--help', '--verbose']]) {
+    const empty = emptyRepository();
+    const before = empty.state();
+
+    assert.deepEqual(empty.run('init', ...words), { out: shown, err: '', code: 0 }, words.join(' '));
+    assert.deepEqual(empty.state(), before, words.join(' '));
+  }
+});
+
+test('beside --help, a starter argument decides: init writes what the starter alone writes, and refuses one naming none', () => {
+  // The defect this catches is the help printed, and nothing written or refused, for a command that
+  // names a starter.
+  const alone = emptyRepository();
+  assert.equal(alone.run('init', '--starter', 'engineering').code, 0);
+  const added = (world) => Object.keys(world.state()).filter((path) => !path.startsWith('.git/')).sort();
+  assert.ok(added(alone).some((path) => path.endsWith('engineer.md')), added(alone).join('\n'));
+  for (const help of ['--help', '-h']) {
+    const given = emptyRepository();
+    const wrote = given.run('init', help, '--starter', 'engineering');
+    assert.equal(wrote.code, 0, wrote.err);
+    assert.deepEqual(added(given), added(alone), help);
+
+    const none = emptyRepository();
+    const before = none.state();
+    const refused = none.run('init', help, '--starter');
+    assert.notEqual(refused.code, 0, refused.out);
+    assert.match(refused.err, /a starter argument naming no starter.*--starter/);
+    assert.deepEqual(none.state(), before, help);
+  }
+});
+
+test('rigger --help\'s line for init names --starter engineering', () => {
+  // The defect this catches is a starter nobody learns of from the command.
+  const line = rigger('--help').out.split('\n').find((each) => each.startsWith('  init '));
+  assert.ok(line.includes('--starter engineering'), line);
 });

@@ -1,6 +1,7 @@
 // ABOUTME: Checks the V220 diagnostic record: its load averages at start and end, each subtest's
 // wall time by name, nulls for the end load and every subtest unfinished at a timeout, and a single
 // emission.
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';

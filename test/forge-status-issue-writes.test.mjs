@@ -1,5 +1,6 @@
 // ABOUTME: Tests the forge write sides and runners that open, close, unlabel and place a status issue.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

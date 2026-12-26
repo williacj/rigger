@@ -1,5 +1,6 @@
 // ABOUTME: Controls process observations to prove the matrix fixture's automatic readiness ordering.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matrixTeardown } from './matrix-teardown.mjs';

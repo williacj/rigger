@@ -19,16 +19,27 @@ const failedPart = (failure) => (failure.step !== undefined ? `step \`${failure.
   : failure.maker !== undefined ? `maker \`${failure.maker}\`` : failure.judge !== undefined ? `judge \`${failure.judge}\`` : failure.workspace !== undefined ? 'workspace' : 'dispatch');
 
 /**
+ * Why admission closed for L2's `hold` answer for one dispatch its provider stopped at a usage
+ * limit (`R-FAIL-9`), as the closer records it: the card, the role, the dispatch, the provider, and
+ * the time the limit resets, or that it is not known.
+ */
+export const limitReason = ({ card, role, dispatch, limit: { provider, resetsAt } }) => `card #${card}'s role \`${role}\` was stopped at a usage limit of its provider \`${provider}\`, in dispatch ${dispatch}, and ${resetsAt === undefined ? 'its reset time is not known' : `the limit resets at ${resetsAt}`}`;
+
+/**
  * The status issue's body for hold `id`: its closer's `reason` and `run`, and, where it is opened at
  * the hold, from L2's `hold` answer, the failing card, each attempt's class and what failed, the
  * dispatch ids of the attempts that recorded one, and `admission`, the admission directory's path.
+ * A hold one dispatch caused, stopped at a usage limit, names no attempt: its provider, the time the
+ * limit resets, or that it is not known, and that dispatch's id stand in their place.
  * It names no home directory (`R-SAFE-13`).
  */
 export function holdBody({ id, reason, run, hold, admission }) {
-  const attempts = hold === undefined ? [] : [hold.firstFailure, hold.failure];
-  const dispatches = attempts.map((failure) => failure?.dispatch).filter((dispatch) => dispatch !== undefined);
+  const limit = hold?.limit;
+  const attempts = hold === undefined || limit !== undefined ? [] : [hold.firstFailure, hold.failure];
+  const dispatches = (limit === undefined ? attempts : [hold]).map((failure) => failure?.dispatch).filter((dispatch) => dispatch !== undefined);
   const lines = [
     ...(hold === undefined ? [] : [`- Card: #${hold.card}`]),
+    ...(limit === undefined ? [] : [`- Provider: ${limit.provider}`, `- Limit resets: ${limit.resetsAt ?? 'not known'}`]),
     ...attempts.map((failure, at) => `- Attempt ${at + 1}: ${failure.class}, ${failedPart(failure)}`),
     ...(dispatches.length === 0 ? [] : [`- Dispatch ids: ${dispatches.join(', ')}`]),
     `- Run: ${run}`,

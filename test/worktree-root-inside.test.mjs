@@ -14,6 +14,7 @@ import { installFakeGh } from './fake-gh.mjs';
 import { repositoryAt, withOrigin, worktreeAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
@@ -50,7 +51,7 @@ const configFile = (worktreeRoot) => `export default ${JSON.stringify(config(wor
  */
 function consumerAt(directory, rootFor, name = 'widgets') {
   const consumer = join(directory, name);
-  const files = { 'build/.keep': '', 'rigger.config.mjs': configFile(rootFor(directory, consumer)) };
+  const files = { 'build/.keep': '', 'rigger.config.mjs': configFile(rootFor(directory, consumer)), ...agentFiles(config()) };
   return withOrigin(repositoryAt(consumer, files), join(directory, 'origin.git'));
 }
 

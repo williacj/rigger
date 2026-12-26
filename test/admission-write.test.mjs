@@ -91,7 +91,7 @@ test('a close as a hold adds one hold closer, open or closed by any closer, leav
   }
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('a close accepts only the kinds owner and hold, and one naming any other kind rejects naming it and writes nothing', async () => {
   for (const kind of ['ci', 'Owner', 'admin', '', undefined]) {
     const state = stateOf();

@@ -16,6 +16,7 @@ import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { scratch } from './process-fixtures.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { chmodSync } from 'node:fs';
+import { agentFiles } from './verb-consumer.mjs';
 
 /** The stand-in agent every role in this file runs as, on the PATH each verb runs under. */
 const agent = standInAgent();
@@ -49,7 +50,7 @@ function world(t) {
   const directory = scratch(t);
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }]));
   const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, kinds };
-  const target = withOrigin(repositoryAt(join(directory, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` }), join(directory, 'origin.git'));
+  const target = withOrigin(repositoryAt(join(directory, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   const main = gitIn(target, 'rev-parse', 'HEAD').trim();
   const trunk = gitIn(target, 'symbolic-ref', '--short', 'HEAD').trim();
   gitIn(target, 'switch', '-q', '-c', LINE);

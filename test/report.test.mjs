@@ -16,6 +16,7 @@ import { readEvents, streamPath } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
+import { refusingWrites } from './notice-forge.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { repositoryIn } from './git-repository.mjs';
 import { waitFor } from './loop-world.mjs';
@@ -31,6 +32,7 @@ import { BACKSTOP, EXIT_IF_WARMING, realNow, until, warmed } from './process-fix
 import { oneTurn, steppedClock } from './loop-world.mjs';
 import { readsWith } from './loop-world.mjs';
 import { makingJudgeDirectories } from './loop-world.mjs';
+import { holdAgentFiles } from './loop-world.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
@@ -70,7 +72,7 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
   const sink = openSink({ directory, run, now: () => START + minute * 60_000 });
   const fake = createFakeBoard({ columns: Object.values(config.board.columns), items: cards.map(readyCard) });
   const settings = { ...config, concurrency };
-  const l2 = columnChanges({ config: settings, sink, items: fake.operations, reads: readsWith(oneOpenFromEveryLine) });
+  const l2 = columnChanges({ config: settings, sink, items: fake.operations, reads: readsWith(oneOpenFromEveryLine), repositoryWrites: refusingWrites(), board: fake.operations });
   const board = {
     readColumns: readColumns ?? (async () => {
       await fake.operations.readColumns();
@@ -127,6 +129,7 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
   const workspace = async (card) => {
     const path = join(directory, 'workspaces', `rigger-${card}`);
     mkdirSync(path, { recursive: true });
+    holdAgentFiles(path);
     return { path, scratch: join(outside, 'scratch', `rigger-${card}`), repository };
   };
   const running = loop({ config: settings, board, decide, facts: factsOverNothing(settings, decide), l2, sink, kill: async () => {}, workspace, judgeDirectory: makingJudgeDirectories(temporaryDirectory('rigger-judge-directories-')), removeDirectories: async () => {}, state: directory, environment: { ...process.env, PATH: agent.first() }, run })[entry]();

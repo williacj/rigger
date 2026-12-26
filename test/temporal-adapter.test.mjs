@@ -4,12 +4,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 
+import { Connection } from '@temporalio/client';
 import { NativeConnection, Runtime } from '@temporalio/worker';
 
 import { clientConnection, connectionOptions, readCredentials, workerConnection } from '../src/substrate/temporal.mjs';
+import { temporalClient } from '../src/substrate/temporal.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 const LOCAL = { address: '127.0.0.1:7233', namespace: 'widgets', tls: false };
@@ -156,4 +159,15 @@ test('the worker\'s connection opens under a runtime that sends the Service no w
   await Runtime.instance().shutdown();
   await workerConnection(LOCAL, {});
   assert.deepEqual(seen, Array(3).fill({ shutdownSignals: [], heartbeat: null }));
+});
+
+// proves R-SAFE-12
+test('the client Rigger constructs makes its workflow calls under the identity rigger-<version>-<code hash> of the bundle it is handed, not the SDK\'s default naming the host', () => {
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  // A connection that opens nothing until a call is made, so no Service is reached.
+  const client = temporalClient(Connection.lazy({ address: LOCAL.address }), { namespace: LOCAL.namespace, bundle: { code: 'abc' } });
+  // SHA-256 of "abc" (FIPS 180-4's one-block example). The workflow client's options are what its
+  // start, cancel and terminate requests carry as their identity (`@temporalio/client` 1.27.0,
+  // `lib/workflow-client.js`).
+  assert.equal(client.workflow.options.identity, `rigger-${version}-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`);
 });

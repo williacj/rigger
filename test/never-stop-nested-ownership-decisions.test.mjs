@@ -1,4 +1,4 @@
-// ABOUTME: Exercises nested ownership capture through the complete host module's registered callbacks, with in-process process answers.
+// ABOUTME: Exercises nested ownership capture through the host and controlled modules’ registered callbacks, with in-process process answers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,7 +32,14 @@ async function withOwnershipModule(t, exercise) {
   t.after(() => rmSync(root, { recursive: true }));
   const title = 'nested ownership real close: answered, live descendant';
   const entry = new URL('./never-stop.test.mjs', import.meta.url);
-  entry.searchParams.set('ownership-capture', String(++evaluation));
+  const controlled = new URL('./never-stop-controls.test.mjs', import.meta.url);
+  const fixtures = new URL('./never-stop-fixtures.mjs', import.meta.url);
+  const id = String(++evaluation);
+  const sources = new Set();
+  for (const file of [entry, controlled, fixtures]) {
+    file.searchParams.set('ownership-capture', id);
+    sources.add(file.href);
+  }
   const key = `nestedOwnershipAnswers${evaluation}`;
   const callbacks = new Map();
   const teardowns = [];
@@ -91,7 +98,7 @@ async function withOwnershipModule(t, exercise) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, key);
   const environment = new Map(['RIGGER_1194_CAPTURE', 'RIGGER_1194_RESULT', 'C615_EVIDENCE_ROOT', 'C615_SIGHTING_EVIDENCE_ROOT'].map((name) => [name, { present: Object.hasOwn(process.env, name), value: process.env[name] }]));
   let hooks;
-  let loaded = false;
+  const loaded = new Set();
   try {
     globalThis[key] = collaborators;
     delete process.env.RIGGER_1194_CAPTURE;
@@ -106,21 +113,25 @@ async function withOwnershipModule(t, exercise) {
     });
     hooks = registerHooks({
       resolve(specifier, context, next) {
-        if (context.parentURL === entry.href && urls.has(specifier)) return { url: urls.get(specifier), shortCircuit: true };
+        if (sources.has(context.parentURL)) {
+          if (urls.has(specifier)) return { url: urls.get(specifier), shortCircuit: true };
+          if (specifier === './never-stop-fixtures.mjs') return { url: fixtures.href, shortCircuit: true };
+        }
         return next(specifier, context);
       },
       load(url, context, next) {
         for (const [name, value] of urls) if (url === value) return { format: 'module', source: modules[name], shortCircuit: true };
         const result = next(url, context);
-        if (url === entry.href) {
-          assert.deepEqual(Buffer.from(result.source), readFileSync(entry), 'actual helper module bytes must remain untransformed');
-          loaded = true;
+        if (sources.has(url)) {
+          assert.deepEqual(Buffer.from(result.source), readFileSync(new URL(url)), 'actual helper module bytes must remain untransformed');
+          loaded.add(url);
         }
         return result;
       },
     });
     await import(entry.href);
-    assert.equal(loaded, true);
+    await import(controlled.href);
+    assert.deepEqual(loaded, sources, 'capture must observe all original modules');
     assert.equal(typeof callbacks.get(title), 'function', 'the original registration must be captured');
     await exercise({ root, title, callbacks, diagnostics, calls, teardowns, birth, command, fixtureCheck(value) { collaborators.fixtureCheck = value; }, holdingCheck(value) { collaborators.holdingCheck = value; }, setUUID(value) { collaborators.uuid = value; }, reset() { state = 'S'; calls.length = 0; teardowns.length = 0; diagnostics.length = 0; } });
   } finally {

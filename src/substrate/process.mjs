@@ -2517,3 +2517,35 @@ export function processTable({ host = realHost, readTimeout = READ_TIMEOUT } = {
     return [pid, { parent: Number(fields[1]), group: Number(fields[2]), exited: fields[3].startsWith('Z'), started: secondsOf(fields[4]) }];
   }));
 }
+
+/**
+ * The command line of every process of Rigger's own user, whatever directory it works in, given up
+ * on after `READ_TIMEOUT`. A caller compares these and never records one, since a command line can
+ * carry an address's user information.
+ *
+ * `ps` prints a character it holds unprintable in its place, measured with `/bin/ps` on
+ * macOS 27.2.1 (26B131) on 2026-12-24: a newline as `\012`, a tab as `\011` and U+200B as `\040^K`,
+ * while `é` in either normal form, `日本`, an emoji, U+2028 and U+2029 printed as themselves. It prints a uid
+ * as a signed number, so that of `nobody`, 4294967294, is -2. A read holding a row
+ * this cannot read, or missing this process's own, is no answer about the rest, so it fails.
+ */
+export async function commandLines(host = realHost) {
+  const printed = await run(host.ps, ['-A', '-ww', '-o', 'pid=,ruid=,command='], READ_TIMEOUT, READ_TIMEOUT, host);
+  const rows = printed.split('\n').filter(Boolean).map((line) => {
+    const row = /^\s*(\d+)\s+(-?\d+) (.*)$/s.exec(line);
+    if (!row) throw new Error('the process table held a row L0 cannot read');
+    return { pid: Number(row[1]), uid: Number(row[2]) >>> 0, line: row[3] };
+  });
+  if (!rows.some(({ pid }) => pid === host.pid())) throw new Error('the read of the process table left out this process, so it may have left out others');
+  return rows.filter(({ uid }) => uid === host.uid());
+}
+
+/**
+ * What `ps` gives as the command name of the process `pid` alone, or nothing where it lists none: on
+ * macOS argv[0] whole, since it is the last column, which tells where the program's own name ends in a
+ * command line. Measured with `/bin/ps` on macOS 27.2.1 on 2026-12-25: git at a path holding a space
+ * prints that path, and `/bin/sh` prints `/bin/sh`, whatever its arguments say.
+ */
+export async function commandName(pid, host = realHost) {
+  return (await run(host.ps, ['-ww', '-p', String(pid), '-o', 'comm='], READ_TIMEOUT, READ_TIMEOUT, host)).trimEnd();
+}

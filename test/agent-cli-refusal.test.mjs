@@ -1,6 +1,7 @@
 // ABOUTME: Tests that `npm test` puts a refusing, recording `claude` and `codex` first on the path
 // every test inherits, so that no test reaches a real agent session.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';

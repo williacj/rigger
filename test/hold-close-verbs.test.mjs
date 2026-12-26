@@ -414,7 +414,7 @@ test('no-clock run renders a failed notice containing line feed and terminal con
   assert.doesNotMatch(ran.text, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
 });
 
-// proves R-SCHED-4, R-SCHED-23
+// proves R-SCHED-172, R-SCHED-23
 test('rigger run, once the status issue a hold\'s closer names is closed by a person, removes that closer, records the issue\'s close as what reopened admission, and claims again', (t) => {
   const here = statusConsumer(t, { closers: ['hold-a1-issue-7.json'], issues: [statusIssue(7, 'a1')] });
   const closed = here.gh('api', `repos/${REPO}/issues/7`, '-X', 'PATCH', '-f', 'state=closed');

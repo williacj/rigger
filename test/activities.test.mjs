@@ -16,9 +16,11 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import { DefaultLogger } from '@temporalio/worker';
 
 import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activities.mjs';
+import { tookMove } from '../src/scheduling/activities.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { activityAwaited, workerIdentity } from '../src/substrate/temporal.mjs';
 import { judgeAnswer } from '../src/workflow/judges.mjs';
+import { judgeIdentity } from '../src/workflow/judges.mjs';
 import { CODES, coded, nextAction } from '../src/workflow/next-action.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { HEARTBEAT } from './activities-world.mjs';
@@ -61,7 +63,7 @@ test('each activity but the merge is scheduled under its class\'s limits: one at
   const { merge, ...classes } = LIMITS;
   assert.deepEqual(classes, {
     decide: { ...settles, startToCloseTimeout: 600_000 },
-    changeColumn: writes, statusNotice: writes, holdNotice: writes, escalate: writes, settleMaker: writes, settleMerge: writes,
+    changeColumn: writes, statusNotice: writes, holdNotice: writes, escalate: writes, settleMaker: writes, settleMerge: writes, settleRole: writes, settleJudge: writes,
   });
   assert.deepEqual(Object.keys(activitiesWorld().acts).sort(), Object.keys(LIMITS).sort(), 'every activity has its limits, and every limit its activity');
 });
@@ -254,7 +256,7 @@ const ANSWERED = [
   ['no-kind', 'ignore', [], { labels: [] }],
   ['several-kinds', 'refuse', 'selected by more than one kind: change, other', { kinds: { ...REVIEWED, other: REVIEWED.change } }],
   ['role-conflict', 'refuse', 'carries labels selecting different tiers for its maker role `engineer`: work:low (low), work:high (high)', { answer: nextAction({ ...READY, labels: ['type:change', 'work:low', 'work:high'] }, STEPS, undefined, { roles: { engineer: { labels: { 'work:low': 'low', 'work:high': 'high' } } } }) }],
-  ['acceptance-form', 'refuse', 'missing acceptance', { body: 'no acceptance' }],
+  ['acceptance-form', 'refuse', 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`', { body: 'no acceptance' }],
   ['line-held', 'escalate', 'the forge holds its line of work, rigger-12, so its work would not start from the beginning', { repository: { branches: ['rigger-12'] } }, { category: 'ambiguous' }],
   ['line-merged', 'move', 'the forge holds pull request #21, merged from its line of work rigger-12', review(pushed(HEAD, { merged: true })), { to: 'done' }],
   ['several-pull-requests', 'escalate', 'the forge holds more than one open pull request from its line of work rigger-12: #21, #22', review({ ...pushed(HEAD), pullRequests: [...pushed(HEAD).pullRequests, { number: 22, head: 'rigger-12', sha: HEAD }] }), { category: 'ambiguous' }],
@@ -530,7 +532,7 @@ const EFFECTS = [
   ['holdNotice', 'L2\'s hold, with a status issue open', { ...HELD, repository: { issues: [statusIssue({ body: 'Hold: `earlier`\n' })] }, beside: [{ ...PLACED, column: 'Owner' }] }, { on: 'attempts-alike', answers: { outcome: 'placed', issue: 30 }, comments: [[30, HOLD_COMMENT]] }],
   ['holdNotice', 'L2\'s hold, where the forge refuses the new issue', { ...HELD, before: async ({ args }) => { if (args.includes('POST') && args[1].endsWith('/issues')) throw new Error('HTTP 403'); } }, { on: 'attempts-alike', fails: FAILURE_TYPES.failed, events: [['notice.failed', { hold: 'abc123', step: 'open the status issue', cause: 'openIssue on repository #williacj/rigger failed: HTTP 403' }]] }],
   ['escalate', 'an escalation to the owner', { repository: { branches: ['rigger-12'] } }, { on: 'line-held', answers: { outcome: 'moved', to: 'owner' }, comments: [[12, TO_OWNER]], moves: [[12, 'Owner']], labels: [[12, 'rigger:escalated']] }],
-  ['escalate', 'an escalation to a role', { escalate: { ambiguous: 'pm' }, ...makerLeaving(0) }, { on: 'work-owed', steps: ['changeColumn', note('ambiguous'), 'settleMaker'], answers: { outcome: 'routed' }, comments: [[12, TO_ROLE]] }],
+  ['escalate', 'an escalation to a role', { escalate: { ambiguous: 'pm' }, ...makerLeaving(0) }, { on: 'work-owed', steps: ['changeColumn', note('ambiguous'), 'settleMaker'], answers: { outcome: 'routed', role: 'pm', round: 1, heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout: 14_400_000 }, comments: [[12, TO_ROLE]] }],
   ['settleMaker', 'exit 0, with one open pull request at the maker\'s head', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn', push], answers: { outcome: 'review', pull: 21, head: TIP }, moves: [[12, 'Review']] }],
   ['settleMaker', 'a fresh maker\'s exit 0, with no open pull request', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn'], answers: { outcome: 'escalate', category: 'ambiguous' }, escalates: NO_PULL }],
   ['settleMaker', 'the maker\'s valid escalation note', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn', note('recorded-decision')], answers: { outcome: 'escalate', category: 'recorded-decision' }, escalates: NOTED }],
@@ -795,4 +797,55 @@ test('an activity is awaited while its run is open and lists it, is not once the
   await assert.rejects(asked(refused(7)), { code: 7 }, 'a refusal the Service gave is a failure');
   for (const request of requests) assert.deepEqual(request, { namespace: 'n', execution: { workflowId: 'w', runId: 'r' } }, 'the Service is asked of this run');
   assert.deepEqual([...new Set(deadlines)], [1_005_000], 'each read ends 5 seconds on by the clock it was handed');
+});
+
+test('an activity that failed after the board took its move names that column\'s key in its failure, and one whose move was refused names none', async () => {
+  const columns = { ready: 'Ready', coding: 'Coding' };
+  for (const [what, thrown, to] of [
+    ['a move the board took, its record refused', Object.assign(new Error(MARKER), { code: 'EVENT_REFUSED', column: 'Coding' }), 'coding'],
+    ['a move the board refused', new Error(MARKER), undefined],
+    ['a column outside the board\'s', Object.assign(new Error(MARKER), { column: MARKER }), undefined],
+  ]) {
+    const { env } = context();
+    const { thrown: failure, stored } = await left(env, bounded('changeColumn', async () => { throw thrown; }, columns));
+    assert.equal(tookMove(failure.message), to, `${what}: ${failure.message}`);
+    assert.equal(stored.cause ?? undefined, undefined, `${what}: no cause`);
+    assert.ok(!JSON.stringify(stored).includes('planted-marker'), `${what}: ${JSON.stringify(stored)}`);
+  }
+});
+
+/** A Review card's panel of the reviewer and the architect, in that order, at `HEAD`. */
+const PAIRED = review(pushed(HEAD), { change: { ...REVIEWED.change, judges: ['reviewer', 'architect'] } });
+
+/**
+ * Judge `role`'s identity as L2 answers it for `PAIRED`, derived by hand from `rigger.config.mjs`'s
+ * roles, each on `claude` at tier `high`, and from the pull request and acceptance the card holds,
+ * with no governing comment: the fields `judgeIdentity` in `src/workflow/judges.mjs` keys on.
+ */
+const pairedIdentity = (role) => `${CARD}:${judgeIdentity({ role, provider: 'claude', tier: 'high', facts: { pull: 21, head: HEAD, revision: DIGEST } })}`;
+
+/** A no-clock run's memory, as `loop()` and both activity factories are handed it, holding `actions`. */
+const memoryHolding = (actions) => ({ actions: new Set(actions), deferred: new Set(), barred: new Set() });
+
+// The architect's ruling on #2083: where `decide` answers a judge panel, it passes L2's answer
+// through `eligible` against the no-clock memory, so the panel holds only the unmatched judges, in
+// L2's order, and an answer with none left is `ignore`.
+test('handed a memory holding the reviewer\'s identity, `decide` answers L2\'s panel of the reviewer and the architect with the architect alone', async () => {
+  const here = activitiesWorld({ ...PAIRED, memory: memoryHolding([pairedIdentity('reviewer')]) });
+  const answered = await context().env.run(here.acts.decide, { card: CARD });
+  assert.equal(answered.action, 'judge', JSON.stringify(answered));
+  assert.deepEqual(answered.judges, [{ role: 'architect', steps: [] }]);
+});
+
+test('handed a memory holding every judge identity of L2\'s panel, `decide` answers `ignore`', async () => {
+  const here = activitiesWorld({ ...PAIRED, memory: memoryHolding([pairedIdentity('reviewer'), pairedIdentity('architect')]) });
+  const answered = await context().env.run(here.acts.decide, { card: CARD });
+  assert.equal(answered.action, 'ignore', JSON.stringify(answered));
+  assert.equal(answered.judges, undefined, 'and names no judge');
+});
+
+test('handed no memory, `decide` answers L2\'s panel of the reviewer and the architect whole, in L2\'s order', async () => {
+  const here = activitiesWorld(PAIRED);
+  const answered = await context().env.run(here.acts.decide, { card: CARD });
+  assert.deepEqual(answered.judges, [{ role: 'reviewer', steps: [] }, { role: 'architect', steps: [] }]);
 });

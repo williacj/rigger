@@ -187,11 +187,29 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
   }
 
   /**
+   * Whether the closer holding `text` stands at `path`, as one read finds it: true; false where
+   * nothing is there, or another's closer is; or, where the read failed, `{ failed }`, its cause.
+   */
+  function standsAt(path, text) {
+    try {
+      const { gone, failed, content } = contentOf(path);
+      return failed === undefined ? !gone && JSON.stringify(content) === text : { failed };
+    } catch (error) {
+      return { failed: causeOf(error) };
+    }
+  }
+
+  /**
    * Closes admission as `kind` for `reason`: writes a temporary file of its own, links its closer
    * to it, and removes the temporary file, so the closer is then the file's only name. It records
-   * one `admission.close` event. A temporary file it cannot remove after the link is named in the
-   * answer and the event, and the close still stands. An id a present closer already carries is
-   * refused, and no other id is drawn.
+   * one `admission.close` event. A temporary file left after the link is named in the answer and
+   * the event, and the close still stands. An id a present closer already carries is refused, and
+   * no other id is drawn.
+   *
+   * A link whose call failed proves nothing, so the closer's name is read once: a closer found there
+   * is saved, one not there is not, and where that read fails too the close rejects with a failure
+   * of admission's own marked `unknown`. Where the sink refuses the event of a saved closer, the
+   * close rejects with a failure of admission's own carrying that closer as `closed`.
    */
   async function close({ kind, reason }) {
     if (!KINDS.includes(kind)) throw new Error(`admission closes only as owner or hold, not as ${JSON.stringify(kind)}`);
@@ -205,35 +223,39 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
     const name = `${kind}-${id}.json`;
     const path = join(dir, name);
     const temporary = join(dir, `.tmp-${id}`);
+    const text = JSON.stringify(content);
     let fd;
     try {
       fd = fs.openSync(temporary, 'wx');
     } catch (error) {
       throw new Error(`admission cannot write ${temporary}: ${causeOf(error)}`, { cause: error });
     }
-    const discard = (at, error) => {
-      try { fs.unlinkSync(temporary); } catch { /* a temporary file left is never read */ }
-      return new Error(`admission cannot close at ${at}: ${causeOf(error)}`, { cause: error });
-    };
+    let at = temporary;
+    let refused;
     try {
-      fs.writeFileSync(fd, JSON.stringify(content));
-    } catch (error) {
-      fs.closeSync(fd);
-      throw discard(temporary, error);
-    }
-    fs.closeSync(fd);
-    try {
+      try { fs.writeFileSync(fd, text); } finally { fs.closeSync(fd); }
+      at = path;
       fs.linkSync(temporary, path);
     } catch (error) {
-      throw discard(path, error);
+      refused = error;
     }
     let leftover;
     try {
       fs.unlinkSync(temporary);
     } catch {
-      leftover = temporary;
+      if (standsAt(temporary, text) !== false) leftover = temporary;
     }
-    record('admission.close', { kind, id, name, reason, ...(leftover && { leftover }) });
+    if (refused !== undefined) {
+      // Before the link was tried there was no closer to find.
+      const stands = at === path && standsAt(path, text);
+      if (stands.failed !== undefined) throw own(Object.assign(new Error(`admission cannot tell whether it closed at ${path}: its link failed (${causeOf(refused)}), and so did reading it (${stands.failed})`, { cause: refused }), { unknown: true }));
+      if (!stands) throw new Error(`admission cannot close at ${at}: ${causeOf(refused)}`, { cause: refused });
+    }
+    try {
+      record('admission.close', { kind, id, name, reason, ...(leftover && { leftover }) });
+    } catch (refusal) {
+      throw own(Object.assign(refusal, { closed: { name, path, kind, id, ...content, ...(leftover && { leftover }) } }));
+    }
     return { name, path, kind, id, ...content, ...(leftover && { leftover }) };
   }
 

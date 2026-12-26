@@ -2,6 +2,7 @@
 // that made it ends, passed or failed, after that test's own teardown, or, made at a file's top
 // level, once the file's tests have ended.
 
+import './gh-guard.mjs';
 import { after } from 'node:test';
 import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -56,7 +56,7 @@ const closersIn = (repository) => readdirSync(admissionOf(stateIn(repository))).
 /** The verb `verb` run in `repository`, its clock at `TIME`, git asked through `git`, with `options` beside. */
 const ran = (verb, repository, options = {}) => verb({ target: repository, now: () => TIME, ask: git, send: statusGh(), ...options });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('recording hands its work the run id the sink stamps on every event the work records', async () => {
   // The defect this catches is a verb handed an id other than its events' run, so a closer it
   // writes names a run no event in the stream carries.
@@ -72,7 +72,7 @@ test('recording hands its work the run id the sink stamps on every event the wor
   assert.equal(event.run, handed);
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause over an absent admission directory links one owner closer, prints it and exits 0', async () => {
   const repository = scratch();
   const { text, code } = await ran(pause, repository);
@@ -86,7 +86,7 @@ test('pause over an absent admission directory links one owner closer, prints it
   assert.ok(text.includes(REASON), text);
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause writes the reason "the owner\'s pause", the time from its clock, and the run of the events it records', async () => {
   // The defect this catches is a closer naming a run, time or reason of its own making: a run no
   // event carries, the wall clock rather than the one handed, or a reason the card did not name.
@@ -130,13 +130,13 @@ const pauseBeside = (seeded, reason) => async () => {
   assert.ok(text.includes(reason), text);
 };
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause while admission is closed by an owner closer links a second owner closer beside it, prints both and exits 0', pauseBeside('owner-a1.json', 'an earlier pause'));
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause while admission is closed by a hold closer links an owner closer beside it, prints both and exits 0', pauseBeside('hold-b2.json', 'an environment hold'));
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause beside an unreadable closer entry links its owner closer, prints it, names the unreadable path and exits 0', async () => {
   const repository = scratch();
   seed(stateIn(repository), 'not-a-closer');
@@ -194,16 +194,16 @@ const withMode = (mode) => (directory) => { mkdirSync(directory, { recursive: tr
 /** The skip for a test that relies on a mode refusing the process. */
 const modes = { skip: asRoot && 'root reads and writes past every mode' };
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause where the admission directory is not a directory adds nothing, names the cause and exits non-zero', pauseRefused((directory) => writeFileSync(directory, 'a file'), /EEXIST/));
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause where the admission directory cannot be written adds nothing, names the cause and exits non-zero', modes, pauseRefused(withMode(0o500), /EACCES/));
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause where the admission directory cannot be listed adds nothing, names the cause and exits non-zero', modes, pauseRefused(withMode(0o300), /EACCES/));
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause whose close event the sink refuses after the link leaves the closer standing, names the refusal and exits non-zero', async () => {
   // Injected: the stream turns refusing at the link, through the module's own `fs`, because the
   // sink gives no refusal on demand between a close's link and its event.
@@ -219,7 +219,7 @@ test('pause whose close event the sink refuses after the link leaves the closer 
   assert.ok(text.includes(entryIn(repository, names[0])), text);
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause whose close leaves a temporary file it could not remove keeps the closer, prints it and the leftover, and exits 0', async () => {
   // Injected: the unlink of the temporary file fails, which the file system will not do on demand
   // for one file of a directory the process can write.
@@ -245,7 +245,7 @@ const seedClosers = (repository) => {
   for (const [name, reason] of Object.entries(SEEDED)) seed(stateIn(repository), name, closerText({ reason }));
 };
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume over owner and hold closers removes every one, prints each and exits 0', async () => {
   const repository = scratch();
   seedClosers(repository);
@@ -286,13 +286,13 @@ const resumeOpen = (prepare) => async () => {
   assert.deepEqual(admissionNow(repository), before);
 };
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume over an open admission, its directory absent, changes nothing, says admission was already open and exits 0', resumeOpen(() => {}));
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume over an open admission, its directory empty, changes nothing, says admission was already open and exits 0', resumeOpen((repository) => mkdirSync(admissionOf(stateIn(repository)), { recursive: true })));
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume over an unreadable admission changes nothing, names each unreadable path and exits non-zero', async () => {
   const repository = scratch();
   seedClosers(repository);
@@ -307,7 +307,7 @@ test('resume over an unreadable admission changes nothing, names each unreadable
   assert.ok(text.includes(`${entryIn(repository, 'owner-c3.json')} (no reason, time or run)`), text);
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume whose removal fails partway names each closer left and exits non-zero, and run again removes every one and exits 0', async () => {
   // Injected: the second unlink fails, which the file system will not do on demand for one file
   // of a directory the process can write.
@@ -333,7 +333,7 @@ test('resume whose removal fails partway names each closer left and exits non-ze
   assert.ok(again.text.includes(entryIn(repository, left[0])), again.text);
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume whose open event the sink refuses after an unlink leaves the closer removed, names the refusal and exits non-zero', async () => {
   // Injected: the stream turns refusing at the unlink, through the module's own `fs`, because the
   // sink gives no refusal on demand between a removal and its event.
@@ -347,7 +347,7 @@ test('resume whose open event the sink refuses after an unlink leaves the closer
   assert.match(text, /owner-a1\.json, and the sink refused its admission\.open event/);
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume where every closer it read was already gone at its removal removes nothing, names each one gone and exits 0', async () => {
   // Injected: each closer goes between the read and the unlink, as another `resume` removing it
   // would, which no single process gives on demand.
@@ -363,7 +363,7 @@ test('resume where every closer it read was already gone at its removal removes 
   assert.doesNotMatch(text, /removed/);
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause, in a scratch repository with no rigger.config.mjs, links its closer in that repository\'s state directory and no longer answers "not yet implemented"', async () => {
   // The defect this catches is a verb still unlanded, or one that refuses or looks elsewhere for
   // want of a config it does not need.
@@ -378,7 +378,7 @@ test('pause, in a scratch repository with no rigger.config.mjs, links its closer
   assert.ok(paused.text.includes(entryIn(repository, closer)), paused.text);
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume, in a scratch repository with no rigger.config.mjs, removes the closers in that repository\'s state directory and no longer answers "not yet implemented"', async () => {
   // The same defect as the test above, for `resume`, over closers written by hand so that this
   // test reaches `resume` whatever `pause` does.
@@ -394,7 +394,7 @@ test('resume, in a scratch repository with no rigger.config.mjs, removes the clo
   for (const name of Object.keys(SEEDED)) assert.ok(resumed.text.includes(entryIn(repository, name)), resumed.text);
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('the stream holds exactly the module\'s admission events for each pause and resume, and none the verbs record themselves', async () => {
   // The defect this catches is a verb recording an admission event of its own beside the
   // module's, or none at all, so the stream says admission changed twice, or not at all.
@@ -443,7 +443,7 @@ async function startsDuring(work) {
   }
 }
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume makes no forge call but through the spawn the forge adapter is handed', async () => {
   // Every process started while `resume` runs is recorded, and every command it asks. The defect
   // this catches is a `resume` reaching for the status issue through `gh` by any path but the
@@ -555,10 +555,10 @@ const throughTheModule = (verb, prepare) => async () => {
   assert.deepEqual(direct.map(({ name, stack }) => `${name}\n${stack}`), []);
 };
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause reaches .rigger/admission/ only through src/scheduling/admission.mjs', throughTheModule(pause, seedClosers));
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume reaches .rigger/admission/ only through src/scheduling/admission.mjs', throughTheModule(resume, (repository) => { seedClosers(repository); configure(repository); }));
 
 /**
@@ -586,7 +586,7 @@ async function knownDraws(work) {
 const BYTES = '937a'.repeat(8);
 const RUNS = ['00000000-0000-4000-8000-000000000937', '00000000-0000-4000-8000-000000000938'];
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('pause draws no id of its own: its closer carries the module\'s id and the run recording drew', async () => {
   // The defect this catches is a pause that hands the module an id source or a run of its own,
   // `Math.random` or a second `randomUUID` among them, rather than the module's id and the run
@@ -602,7 +602,7 @@ test('pause draws no id of its own: its closer carries the module\'s id and the 
   assert.deepEqual(counts, { randomBytes: 1, randomUUID: 1 });
 });
 
-// proves R-SCHED-4
+// proves R-SCHED-172
 test('resume draws no id of its own: its events carry the run recording drew, and nothing else is drawn', async () => {
   const repository = scratch();
   seedClosers(repository);

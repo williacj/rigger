@@ -12,7 +12,7 @@ import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { fixture, leave, scratch, TAIL } from './process-fixtures.mjs';
 import { codexSkillAnswer, standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
+import { agentFiles, COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
 
 const bin = fileURLToPath(new URL('../src/cli/rigger.mjs', import.meta.url));
 
@@ -33,7 +33,7 @@ export function judgeVerbWorld(t, refusal) {
   const probe = ['survivor', 'timeout'].includes(refusal);
   settings.roles.reviewer = { ...settings.roles.reviewer, provider: probe ? 'codex' : 'claude' };
   const origin = join(directory, 'origin.git');
-  const files = { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, '.claude/agents/reviewer.md': '# Reviewer\n' };
+  const files = { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) };
   if (refusal === undefined) files['.claude/settings.json'] = JSON.stringify({ permissions: { allow: ['Bash(npm ci && npm test)'] } });
   const repository = repositoryAt(join(directory, 'consumer'), files);
   gitIn(repository, 'branch', '-M', 'main');

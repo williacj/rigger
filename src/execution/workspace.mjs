@@ -90,11 +90,12 @@ const scratchBase = (root, topic, card) => join(root, 'scratch', topicFor(topic,
  * naming the path, before any git call that could write, so neither it nor the branch is changed
  * (`R-WORK-13` to `R-WORK-17`; the architect's ruling 9 on #423). Before any of that, L1 asks L0 whether git
  * accepts the card's own derived name as a literal branch name. A workspace that passes is made
- * removable, as `writable` says, and removed; where nothing is at the path, a stale registration
- * there locked by `git worktree add` is unlocked, as `unlockedIfAdding` says. For a continuing
- * attempt, L1 checks that the branch is checked out nowhere else and asks L0 to verify and fetch
- * the forge head before removal. L0 then makes the workspace on the branch at main or `head`,
- * resetting the branch where it exists.
+ * removable, as `writable` says, and removed. Before that, and also where nothing is at the path, a
+ * registration there locked by `git worktree add` is unlocked, as `unlockedIfAdding` says. Before
+ * either, for a continuing attempt L1 asks L0 to verify and fetch the forge head, and for every
+ * attempt it checks that the branch is checked out in no other worktree, one `prunable` passes over
+ * aside. L0 then makes the workspace on the branch at main or `head`, resetting the branch where it
+ * exists.
  *
  * An unanswered check or make rejects with `WORKSPACE_NOT_MADE`; an answered replace-rule refusal
  * rejects with `WORKSPACE_REFUSED`. A branch checked out elsewhere rejects with
@@ -117,11 +118,11 @@ export async function makeWorkspace({ host, root, topic, card, head, repository,
     if (!isAbsolute(root)) throw Object.assign(new Error(`the root ${root} is not an absolute path, and L1 is handed the root the verb resolved`), { code: ROOT_NOT_ABSOLUTE });
     const { accepted, why } = await adapter.acceptsBranch(branch);
     if (!accepted) throw Object.assign(new Error(`card #${card}'s topic \`${topic}\` derives ${branch}, which git refuses as a branch name: ${why}`), { code: BRANCH_REFUSED });
-    if (head !== undefined) {
-      const elsewhere = (await adapter.listing()).find((each) => each.branch === branch && nearestReal(each.at) !== nearestReal(path));
-      if (elsewhere !== undefined) throw Object.assign(new Error(`${branch} is checked out at ${elsewhere.at}, not ${path}; R-WORK-25 refuses another worktree`), { code: BRANCH_ELSEWHERE });
-    }
-    return cleared({ adapter, card, branch, path, repository }, head === undefined ? undefined : () => adapter.fetchLineAt(branch, head));
+    return cleared({ adapter, card, branch, path, repository }, async () => {
+      if (head !== undefined) await adapter.fetchLineAt(branch, head);
+      const elsewhere = (await adapter.listing()).find((each) => each.branch === branch && !prunable(each) && nearestReal(each.at, () => {}) !== nearestReal(path));
+      if (elsewhere !== undefined) throw Object.assign(new Error(`${branch} is checked out at ${elsewhere.at}, not ${path}, and L1 replaces no other worktree`), { code: BRANCH_ELSEWHERE });
+    });
   });
   if (removed !== undefined) recorded(events, card, 'workspace.removed', { path: removed });
   await step(() => head === undefined ? adapter.make(path, branch) : adapter.makeAt(path, branch, head));
@@ -381,6 +382,21 @@ function nearestReal(path, unread = (error) => { throw error; }) {
     if (dirname(path) === path) throw error;
     if (error.code !== 'ENOENT') unread(error);
     return join(nearestReal(dirname(path), unread), basename(path));
+  }
+}
+
+/**
+ * Whether git's prune, which every make runs before its add, forgets the worktree git lists as
+ * `record`: its directory is gone and nobody locked it. A locked one may lie on a disk that is not
+ * mounted, and one that cannot be read is taken as there.
+ */
+function prunable({ at, locked }) {
+  if (locked !== undefined) return false;
+  try {
+    lstatSync(at);
+    return false;
+  } catch (error) {
+    return ['ENOENT', 'ENOTDIR'].includes(error.code);
   }
 }
 
@@ -928,7 +944,7 @@ export async function judgeChecked({ adapter, path, repository, only, record: re
   const lockOf = (record) => {
     if (record.locked === undefined) return;
     if (!record.detached) throw locked(record);
-    unlocking.push(record.real);
+    unlocking.push(record.at);
   };
   const holdsHanded = () => leaves(`holds the worktree L1 was handed as the repository, at ${repository}`);
   /** What git lists of the worktree at `tree`, an entry of the directory, failing where it is no detached worktree of the repository. */
@@ -1047,6 +1063,7 @@ async function cleared({ adapter, card, branch, path, repository }, beforeRemove
     throw replacementRefused(`${path} holds another worktree of the repository, at ${nested}, so L1 leaves it as it is`, 'R-WORK-17');
   }
   await beforeRemove();
+  await unlockedIfAdding(adapter, path, branch);
   writable(real);
   await adapter.remove(real);
   // A workspace named through a symbolic link leaves the link behind, pointing at nothing.
@@ -1129,11 +1146,7 @@ export async function removeCardDirectories({ host, root, topic, card, repositor
   await attempt(workspace, undefined, async (begin) => {
     const held = await adapter.registration(workspace);
     if (held?.locked !== undefined && held.locked !== ADDING) throw Object.assign(new Error(`${workspace} is locked with the reason ${JSON.stringify(held.locked)}`), { blocksDone: true });
-    const gone = await cleared({ adapter, card, branch: name, path: workspace, repository }, async () => {
-      begin();
-      if (held?.locked === ADDING) await adapter.unlock(workspace);
-    });
-    return gone;
+    return cleared({ adapter, card, branch: name, path: workspace, repository }, begin);
   });
   /** Removes each disk entry under one topic, then the topic directory once safely empty. */
   const children = async (kind, remove) => {
@@ -1227,10 +1240,11 @@ export async function removeCardDirectories({ host, root, topic, card, repositor
 }
 
 /**
- * Takes away the lock on a registration at `path`, whose directory is gone, where git lists it on
- * exactly `branch` and locked with `ADDING`, the reason `git worktree add` writes while it makes a
+ * Takes away the lock on a registration at `path`, its directory there or gone, where git lists it
+ * on exactly `branch` and locked with `ADDING`, the reason `git worktree add` writes while it makes a
  * worktree: what an engine killed during that command leaves, which fails every later attempt
- * until unlocked (the architect's ruling 9 on #423, observation 6). L0's make then prunes it.
+ * until unlocked (the architect's ruling 9 on #423, observation 6, which #2012 widens). L0's
+ * `unlock` refuses while the add that took the lock could be at work.
  * Locked on another branch, or with another reason, a person's lock, it fails the attempt naming
  * the path and the reason, and changes nothing.
  */
@@ -1239,7 +1253,7 @@ async function unlockedIfAdding(adapter, path, branch) {
   if (held?.locked === undefined) return;
   if (held.branch !== branch || held.locked !== ADDING) {
     const on = held.detached ? 'a detached HEAD' : `the branch ${held.branch}`;
-    throw new Error(`${path} is registered as a worktree whose directory is gone, on ${on}, locked with the reason ${JSON.stringify(held.locked)}, so L1 leaves its lock in place`);
+    throw new Error(`${path} is registered as a worktree on ${on}, locked with the reason ${JSON.stringify(held.locked)}, so L1 leaves its lock in place`);
   }
   await adapter.unlock(path);
 }

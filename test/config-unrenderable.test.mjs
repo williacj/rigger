@@ -1,5 +1,6 @@
 // ABOUTME: Proves a kind's maker or a judge's role that cannot be made a string earns a refusal
 // naming it, never a throw, and that every site around them answers as it did before (#1082).
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';

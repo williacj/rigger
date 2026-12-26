@@ -74,10 +74,10 @@ test('checkAcceptanceForm admits the fixed acceptance under a promotion card\'s 
   }
 });
 
-test('acceptanceItems reads the fixed acceptance\'s eleven bullets, in order', () => {
+test('acceptanceItems reads the fixed acceptance\'s bullets, in order', () => {
   const items = acceptanceItems(FIXED);
-  assert.equal(items.length, 11);
+  assert.equal(items.length, 13);
   assert.match(items[0], /^At the head, each pin line this pull request changes names/);
-  assert.match(items[10], /^The forge holds a release object for the tag/);
+  assert.match(items[12], /^The forge holds a release object for the tag/);
   assert.deepEqual(items, FIXED.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2)));
 });

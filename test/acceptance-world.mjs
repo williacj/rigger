@@ -11,15 +11,18 @@ import { gitIn, repositoryAt, withOrigin, worktreeList } from './git-repository.
 import { withFirstOnPath } from './process-fixtures.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig, agentFiles } from './verb-consumer.mjs';
 import { onClock } from './clock-report-verb-world.mjs';
+
+/** What the refusal of a card with no acceptance says, as card 2077 states it. */
+const MISSING = 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`';
 
 // C4's three items independently compare to "paint the widget" under R-CARD-32 and R-CARD-33:
 // lowercasing, deleting punctuation, and collapsing whitespace leave the title's same words.
 const SHAPES = {
-  C1: { body: 'Context.\n\n```markdown\n## Acceptance\n- The widget turns blue.\n```\n', reason: 'missing acceptance' },
-  C2: { body: '## Acceptance\n\n- [ ] The widget turns blue.\n- [x] The widget turns blue.\n- [X] The widget turns blue.\n', reason: 'missing acceptance' },
-  C3: { body: '## Acceptance\n\n```markdown\n- The widget turns blue.\n```\n', reason: 'missing acceptance' },
+  C1: { body: 'Context.\n\n```markdown\n## Acceptance\n- The widget turns blue.\n```\n', reason: MISSING },
+  C2: { body: '## Acceptance\n\n- [ ] The widget turns blue.\n- [x] The widget turns blue.\n- [X] The widget turns blue.\n', reason: MISSING },
+  C3: { body: '## Acceptance\n\n```markdown\n- The widget turns blue.\n```\n', reason: MISSING },
   C4: { body: '## Acceptance\n\n- PAINT THE WIDGET!\n* Paint, the widget.\n+ paint   the widget\n', reason: 'restated title' },
 };
 
@@ -34,7 +37,7 @@ export async function acceptanceFirst(t, verb, row, manual) {
   const root = realpathSync.native(temporaryDirectory('rigger-acceptance-', { context: t }));
   const settings = consumerConfig(1);
   settings.worktrees = { ...settings.worktrees, root: join(root, 'worktrees') };
-  const consumer = repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n` });
+  const consumer = repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) });
   gitIn(consumer, 'branch', '-M', 'main');
   withOrigin(consumer, join(root, 'origin.git'));
   const fake = installFakeGh(temporaryDirectory('rigger-acceptance-gh-', { context: t }), {

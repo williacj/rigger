@@ -19,4 +19,4 @@ In each case `rigger init` writes nothing into the repository, as `R-INIT-17` st
 | `--starter`, then an unoffered name | nothing | a starter it does not offer | `--starter`, and the unoffered name (`R-INIT-14`) | non-zero | in |
 | `--starter=`, then an unoffered name | nothing | a starter it does not offer | that starter argument, which holds the unoffered name (`R-INIT-14`) | non-zero | in |
 | `--starter engineering`, or `--starter=engineering` | — | — | — | — | out: `rigger init` is given the `engineering` starter (`R-INIT-24`) |
-| no starter argument | — | — | — | — | out: `R-INIT-22` and `R-INIT-23` |
+| no starter argument | — | — | — | — | out: `R-INIT-26` and `R-INIT-27` |

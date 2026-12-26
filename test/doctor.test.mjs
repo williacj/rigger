@@ -547,8 +547,8 @@ function holding(source) {
   return where;
 }
 
-/** The starter config `init` writes, with the board number a consumer would answer. */
-const starter = () => plan({ repo: 'acme/widgets', project: 12 }).find((file) => file.path === CONFIG).content;
+/** The starter config `init --starter engineering` writes, with the board number a consumer would answer. */
+const starter = () => plan({ starter: 'engineering', repo: 'acme/widgets', project: 12 }).find((file) => file.path === CONFIG).content;
 
 test('config validity is the validator\'s answer, read from the config the consumer holds', async () => {
   // `src/config/validate.mjs` decides what Rigger accepts, so the defect this catches is a second

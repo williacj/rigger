@@ -28,6 +28,7 @@ import { stubGh } from './stub-gh.mjs';
 import { ROUND, verdictSaying } from './home-path-cases.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { installStandInAgent } from './stub-claude.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
@@ -306,7 +307,7 @@ test('the installed rigger once, run against a fixture repository and a fake boa
     board: { ...template.board, project: 3 },
     kinds: Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }])),
   };
-  const fixture = withOrigin(repositoryAt(join(directory, 'fixture'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` }), join(directory, 'origin.git'));
+  const fixture = withOrigin(repositoryAt(join(directory, 'fixture'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   mkdirSync(join(directory, 'fake'));
   // The stand-in agent the maker runs as, beside the fake `gh`, so the narrow PATH finds it.
   const agent = installStandInAgent(join(directory, 'fake'));
@@ -479,7 +480,7 @@ for (const [row, consumer, files] of [
 ]) {
   test(`${row}: in ${consumer}, every npm, npx or node command the installed init forks is defined there or sits in a passage conditioned on the repository defining it`, () => {
     const scratch = repositoryIn(`rigger-starter-commands-${row}-`, files);
-    const init = runInstalled(['init'], scratch);
+    const init = runInstalled(['init', '--starter', 'engineering'], scratch);
     assert.equal(init.status, 0, init.stderr);
 
     const commands = commandsIn(writtenBy(scratch, Object.keys(files).map((path) => join(scratch, path))));
@@ -492,8 +493,8 @@ for (const [row, consumer, files] of [
   });
 }
 
-test('the package is version 0.2.0, the release PV-U99 rules', () => {
-  assert.equal(manifest.version, '0.2.0');
+test('the package is version 0.3.0', () => {
+  assert.equal(manifest.version, '0.3.0');
 });
 
 test('the package publishes with public access, so npx can serve the scoped name', () => {

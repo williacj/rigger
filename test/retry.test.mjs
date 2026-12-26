@@ -14,6 +14,7 @@ import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
+import { refusingWrites } from './notice-forge.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { clonedFromOrigin } from './git-repository.mjs';
 import { COLUMNS, KINDS, columnsOf, handleOn, readyCard } from './loop-world.mjs';
@@ -27,6 +28,7 @@ import { readsServing } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { makingJudgeDirectories } from './loop-world.mjs';
 import { gitUnansweredWorktreeCheck } from './process-fixtures.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 
 /** A step that runs `run` in the workspace, required unless `required` is false. */
@@ -51,7 +53,7 @@ const step = (run, required = true) => ({ run, required });
  */
 async function retryWorld(t, { card = 1, steps = [], provisioning = {}, maker, refuse = () => false, before = () => {}, altered = (answer) => answer } = {}) {
   const directory = scratch(t);
-  const { repository } = clonedFromOrigin(directory);
+  const { repository } = clonedFromOrigin(directory, agentFiles(config));
   const root = join(directory, 'worktrees');
   const state = join(directory, 'state');
   mkdirSync(state);
@@ -70,7 +72,7 @@ async function retryWorld(t, { card = 1, steps = [], provisioning = {}, maker, r
   const events = () => (existsSync(streamPath(state)) ? readEvents(state) : []);
   const fake = createFakeBoard({ columns: Object.values(COLUMNS), items: [readyCard(card)] });
   const settings = { ...config, concurrency: 1 };
-  const changes = columnChanges({ config: settings, sink, items: fake.operations, reads: readsServing(oneOpenFromEveryLine) });
+  const changes = columnChanges({ config: settings, sink, items: fake.operations, reads: readsServing(oneOpenFromEveryLine), repositoryWrites: refusingWrites(), board: fake.operations });
   const settled = [];
   const l2 = {
     claimed: changes.claimed,

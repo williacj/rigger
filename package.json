@@ -1,6 +1,6 @@
 {
   "name": "@williacj/rigger",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The engine that lets your AI agents deliver work you defined, to a standard you set, while you do something else.",
   "license": "MIT",
   "author": "CJ Williams",

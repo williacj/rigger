@@ -1,4 +1,5 @@
 // ABOUTME: Checks the diagnostic record's release interval, start load and single emission.
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
