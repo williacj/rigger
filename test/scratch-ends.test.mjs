@@ -397,15 +397,16 @@ test('L3\'s loop keeps the scratch directory where its read of the labels shows 
 // proves R-WORK-78
 test('while a maker\'s scratch directory is being removed, another pull of L3\'s loop takes its whole turn, claiming the next card and not the one whose directory it is', async () => {
   const removing = Promise.withResolvers();
-  const reached = Promise.withResolvers();
+  let reached = false;
   const built = loopEnds({ cards: [1, 2], concurrency: 2, before: async ({ card }) => {
     if (card !== 1) return;
-    reached.resolve();
+    reached = true;
     await removing.promise;
   } });
   const first = built.loop.pull(1);
-  await reached.promise;
   let second;
+  for (let turns = 0; !reached && turns < 20_000; turns += 1) await oneTurn();
+  assert.ok(reached, 'the premise: no removal of the first card\'s directory began');
   built.loop.pull().then((value) => { second = value; }, (reason) => { second = reason; });
   for (let turns = 0; second === undefined && turns < 20_000; turns += 1) await oneTurn();
   const claimed = Array.isArray(second) ? second.map(({ card }) => card) : second;
