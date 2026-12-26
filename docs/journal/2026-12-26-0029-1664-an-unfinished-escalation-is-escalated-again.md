@@ -29,7 +29,7 @@ comment, is the card's record of that timeline, not my read.
 
 ## Failing at the merge base
 
-`npm run proof:diff -- test/judge-dispatch.test.mjs --timeout 900`, at head `baf7d3c6` against base
+`npm run proof:diff -- test/judge-dispatch.test.mjs --timeout 900`, at head `0f2bc279` against base
 `14ecf576`. The report gives the file no verdict on either side, `skipped or todo named test`,
 because the file holds one `todo` diagnostic that predates this change. Each test's outcome and
 assertion are still in its `runs.base`, and these are quoted from there. 137 verdicts ran at the
@@ -47,13 +47,13 @@ base.
 | H7 | `none` | `+ [] - [ { category: 'ambiguous', reason: 'Which colour?' } ]` |
 | B2 | `B2, none` | `+ reason: 'the forge holds no pull request from its line of work rigger-7, open or merged' - reason: 'Which colour?'` |
 | B2 | `B2, two` | `+ reason: 'the forge holds more than one open pull request from its line of work rigger-7: #1007, #1008' - reason: 'Which colour?'` |
-| D4 | `the judge owed`, `every judge sound` | each: `+ [] - [ { category: 'ambiguous', reason: 'Judge reviewer failed twice at head 4444…, acceptance e832…: dispatches …` |
+| D4 (test titled `row D-4`) | `the judge owed`, `every judge sound` | each: `+ [] - [ { category: 'ambiguous', reason: 'Judge reviewer failed twice at head 4444…, acceptance e832…: dispatches …` |
 
-Row T's `row D4` subtest also fails there, on `+ [ 'reviewer' ] - []`.
+Row T's `row D-4` subtest also fails there, on `+ [ 'reviewer' ] - []`.
 
 ## Verification
 
-- `npm test` at `baf7d3c6`: 9202 tests, 9200 pass, 0 fail, 2 todo. This entry's commit changes
+- `npm test` at `0f2bc279`: 9202 tests, 9200 pass, 0 fail, 2 todo. This entry's commit changes
   neither `src/` nor `test/`.
 - `npm run test:host` at `e1b2cf02`: 3226 pass, 2 fail. One was the replay test below, changed in
   `baf7d3c6`. The other was `suite-slot.test.sh passes every check it holds`.
@@ -67,6 +67,18 @@ child.pid` in the first, and the `absent-ignore` and `absent-signal` ten-second 
 exit checks in the second. That reads as a flake, which is a judgment. It was not run at the base.
 `D33` rule 5 asks for a card. This session was refused the issue search, so none is filed from here,
 to avoid a duplicate.
+
+## Preflight
+
+`npm run preflight -- 1664` passes `matrix`, `spec-style`, `paths` and `added-timer`. It reported:
+
+- `retired ids`: test titles reading `row D4` as the retired decision. They now read `row D-4`, the
+  card's row D4.
+- `lands-in`: `test/claim-world.mjs`, `test/network-boundary.test.mjs`,
+  `test/run-decisions.test.mjs`, `test/run.test.mjs` and `test/verbs-provision.test.mjs`. These are
+  the changes under `D33` rule 3 below, which the acceptance item on existing test lines admits.
+- `clean`: the untracked `.claude-tmp/` directory, this session's sandbox scratch. It is in no
+  commit.
 
 ## Test changes
 
@@ -113,7 +125,7 @@ already gives, or a control the new rules must not break.
 | row T | a failed timeline read taken as answered, or as a reason to dispatch |
 | row C | a retry refused again not retried a second time |
 | rows D1 to D3 | a changed head, acceptance or verdict cancelling the retry |
-| row D4 | a card moved to Review by hand judged or merged over the escalation |
+| row D-4 | a card moved to Review by hand judged or merged over the escalation |
 | row M | a merged card escalated instead of moved to Done |
 | row L | a label added by hand not ending the retry |
 | rows K and K2 | an untried label write read as landed |
@@ -124,7 +136,7 @@ already gives, or a control the new rules must not break.
 ## Mutation receipts
 
 `npm run mutation:receipt` with `--test test/judge-dispatch.test.mjs --timeout 900`, each at head
-`baf7d3c6`. Each anchor was found once, and the file was restored.
+`0f2bc279`. Each anchor was found once, and the file was restored.
 
 | Source | Anchor → replacement | `--test-name-pattern` | Result |
 |---|---|---|---|
