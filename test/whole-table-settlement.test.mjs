@@ -178,6 +178,8 @@ const CASES = [
   { id: 'last reads that list no process, which no whole table does', running: [E1], last: [SILENT, SILENT], ends: false, signs: ['dispatch'], why: /first failure/, event: true },
   { id: 'C2, by the first last read', running: [E1], last: [undefined], directory: true, ends: true, signs: ['dispatch', 'directory'], why: /first failure/, event: true },
   { id: 'C2, by the second', running: [E1], last: [E2, undefined], directory: true, ends: true, signs: ['dispatch', 'directory'], why: /second failure/, event: true },
+  { id: 'C2, the other sign a process that would not end', running: [E1], last: [undefined], outlives: true, ends: false, signs: ['dispatch', 'unended'], why: /first failure/, event: true },
+  { id: 'C2, the command ended by a signal', signal: 'SIGTERM', running: [E1], last: [undefined], directory: true, ends: true, signs: ['dispatch', 'directory'], why: /first failure/, event: true },
   { id: 'no read failed', running: [undefined], last: [undefined], ends: true, signs: [], event: false },
   { id: 'B1, stopped at its time limit', expires: true, running: [undefined], last: [E1, undefined], ends: true, signs: [], event: true },
   { id: 'B2, stopped at its time limit', expires: true, running: [undefined], last: [E1, E2], ends: false, signs: ['dispatch'], why: /second failure/, event: true },
@@ -188,7 +190,7 @@ const CASES = [
 // stands; a last read not made again, or made a third time; and a leftover the kill then hides.
 // Part of R-STATE-44, which it alone does not prove.
 test('each case of a failed whole-table read leaves the signs, the event and the leftovers the card gives', { timeout: 30_000 }, async (t) => {
-  for (const { id, expires, running, last, directory, ends, signs, why, event } of CASES) await t.test(id, async (t) => {
+  for (const { id, expires, signal, running, last, directory, outlives, ends, signs, why, event } of CASES) await t.test(id, async (t) => {
     const limit = 1000 * running.length + 500;
     const world = settlingWorld(t, expires ? { timeout: limit } : {});
     const [{ escaped, finish }] = world.worlds;
@@ -198,18 +200,20 @@ test('each case of a failed whole-table read leaves the signs, the event and the
     assert.equal(world.answers.length, 0, 'the premise: each read was made as the command ran');
     const before = world.wholes.length;
     const left = world.leaves();
+    if (outlives) world.table.get(left).outlives = true;
     world.answers = [...last];
     if (directory) world.fail = lsofFails;
     if (expires) await world.advance(500);
+    else if (signal) finish(null, signal);
     else finish();
     const [{ value }] = await world.ended();
     assert.equal(value.timedOut, expires === true, 'the premise: how the command ended');
     assert.equal(world.wholes.length - before, last.length, 'the number of last reads');
     assert.ok(world.isEnded(escaped), 'a descendant an earlier read showed was left running');
     assert.equal(world.isEnded(left), ends, 'the child that left the group after the last good read');
-    const named = { dispatch: dispatchSign(), directory: { kind: 'read', directory: world.workspaces[0] } };
+    const named = { dispatch: dispatchSign(), directory: { kind: 'read', directory: world.workspaces[0] }, unended: { kind: 'unended', pid: left, name: 'controlled' } };
     const sorted = (list) => list.map((each) => JSON.stringify(each)).sort();
-    assert.deepEqual(sorted(world.signs()), sorted(signs.map((sign) => named[sign])));
+    assert.deepEqual(sorted(world.signs().map(({ cmd, started, ...sign }) => sign)), sorted(signs.map((sign) => named[sign])));
     if (why !== undefined) assert.match(entrySigns(readGroups(world.state)).find((sign) => 'dispatch' in sign).reason, why);
     assert.equal(world.unread().length, event ? 1 : 0, 'the descendants.unread events');
   });
