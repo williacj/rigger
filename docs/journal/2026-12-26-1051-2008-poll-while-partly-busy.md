@@ -183,6 +183,14 @@ to other work on the shared machine is my inference; it was not identified. The 
 unresolved, no card was filed for it either, and this card changes neither that test nor
 `src/execution/workspace.mjs`.
 
+It also refused the first push of `cb676c49`: 9690 tests, 9656 passed, 27 failed, 5 cancelled,
+2 todo, with one-minute load averages above 20 and other suite runs active on the machine. The
+failures read from its output were in `environment-retry`, `once`, `usage-limit` and
+`verbs-provision`, under `test/`, with timeouts and process-table read timeouts among them. Not
+every failure's cause was read. Those four files run by themselves then exited 0, 588 of 588.
+Load is my inference for the cause; it was not isolated, and the failure is unresolved. No card was
+filed for it. `cb676c49` differs from `8793de8d`, which passed the hook, in this entry alone.
+
 `npm test` at `fb842154` exited 0 on its second run. The commit that adds this line changes this
 entry alone.
 
