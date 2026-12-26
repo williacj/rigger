@@ -80,6 +80,36 @@ export function signedIn(said) {
   }
 }
 
+/**
+ * Whether `stdout`, the bytes a session's `stream-json` output holds, reports that a usage limit
+ * refused it: undefined where it does not, and otherwise `{ resetsAt }`, the time the limit resets
+ * as ISO 8601 in UTC, or `{}` where the CLI gave none this can read.
+ *
+ * Card #2005 records the shape, run on Claude Code 2.1.358: a line whose `type` is
+ * `rate_limit_event` holds `rate_limit_info`, whose `status` is `rejected` where the limit refused
+ * the session, with `resetsAt` in Unix seconds where it gives one. An ordinary session prints the
+ * same event with `allowed`, so the event alone means nothing, and the last status governs. Only
+ * such a line is read: what an agent wrote is a string inside an event of another type. A version
+ * that renames the event or the status answers nothing here, and its dispatch is then answered as
+ * any other non-zero exit.
+ */
+export function usageLimit(stdout) {
+  let last;
+  for (const line of stdout.toString('utf8').split('\n')) {
+    if (!line.includes('rate_limit_event')) continue;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (event?.type === 'rate_limit_event' && typeof event.rate_limit_info?.status === 'string') last = event.rate_limit_info;
+  }
+  if (last?.status !== 'rejected') return undefined;
+  const resets = typeof last.resetsAt === 'number' && last.resetsAt > 0 ? new Date(last.resetsAt * 1000) : undefined;
+  return resets === undefined || Number.isNaN(resets.getTime()) ? {} : { resetsAt: resets.toISOString() };
+}
+
 /** The directory, under a consumer's repository, Claude Code reads its assets from. */
 export const assets = '.claude';
 

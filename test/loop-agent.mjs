@@ -36,6 +36,8 @@ export function loopAgent(clock, codex, plans = {}, store) {
       if (command === 'codex') {
         const run = codex.start({ args, cwd: options.cwd, home: options.env.CODEX_HOME, pid });
         child.once('exit', () => { for (const dispose of run.cleanups?.() ?? []) dispose(); });
+        await run.completed;
+        for (const text of run.output?.() ?? []) child.stdout.write(text);
         return run.completed;
       }
       const chunks = [];

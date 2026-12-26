@@ -425,6 +425,15 @@ Clear the hold by running `rigger resume`, which also closes every open issue ca
 never lifts your own `rigger pause`: only `rigger resume` does
 ([`R-SCHED-23`](spec/requirements/R-SCHED-23.md)).
 
+A provider's usage limit also closes admission, at the first dispatch it stops
+([`R-FAIL-9`](spec/requirements/R-FAIL-9.md)). The issue then names the provider, and the time the limit
+resets or that Rigger does not know it. Rigger does not reopen admission at the reset: run `rigger resume`
+once the limit has reset.
+
+A judge the limit stopped is dispatched again after that. A maker the limit stopped may need more from
+you. Where a clock trigger keeps `rigger run` up, that run starts the maker again only
+once you move its card to Ready, or once you start `rigger run` again.
+
 ## Troubleshooting
 
 [`rigger doctor`](../README.md#install-and-usage)'s line in `README.md` names each check it runs.

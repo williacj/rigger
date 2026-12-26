@@ -153,7 +153,11 @@ function standingAnswer(card) {
   return coded('escalated', { action: 'escalate', raiser: 'loop', ...standing, pull: pull.number, head: pull.head, line });
 }
 
-/** L2 records a started judge's failure after L3 obtains the settle read under its claim. */
+/**
+ * L2 records a started judge's failure after L3 obtains the settle read under its claim. A judge its
+ * provider stopped at a usage limit, leaving no verdict L2 can read, has not failed: nothing is
+ * recorded, and it owes its marker still (`R-LOOP-50`).
+ */
 export function settledJudge(card, { judge, outcome, comments, record: history }, sink) {
   if (comments.status !== 'fulfilled') return coded('judge-ended', { action: 'ignore' }, `judge ${judge.role}'s dispatch ended, and its pull request's comments could not be read: ${comments.reason?.message}`);
   const { role, facts: { pull, head, revision: digest } } = judge;
@@ -162,7 +166,7 @@ export function settledJudge(card, { judge, outcome, comments, record: history }
   const verdict = governing.get(role);
   const readable = stateOf(verdict, judge.provider) !== 'owed';
   const result = outcome.status === 'fulfilled' ? outcome.value : outcome.reason?.result;
-  const failed = result !== undefined && (result.timedOut || !readable);
+  const failed = result !== undefined && (result.timedOut || (!readable && result.usageLimit === undefined));
   if (failed) {
     record(sink, card, 'judge.failed', { role, pull, head, digest,
       outcome: { exit: result.exit, timedOut: result.timedOut ?? false } },
