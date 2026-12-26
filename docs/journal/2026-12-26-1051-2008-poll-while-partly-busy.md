@@ -118,6 +118,14 @@ stopped, having reported failures in process-containment tests, such as `X1` of 
 This card changes no process code. Those failures were not compared with the merge base, so no
 claim is made about their cause. CI supplies the whole tier's evidence.
 
+## Preflight
+
+`npm run preflight -- 2008` at `ee937395` passed `lands-in`, `retired ids`, `matrix`,
+`spec-style`, `paths` and `added-timer`. Its `clean` check failed, listing only untracked files
+under `.claude-tmp/`: the session's own logs, reports and task outputs. Removing them needs an
+approval this unattended session could not get, so they stay in the workspace. None is in the
+head.
+
 ## Found outside this card
 
 `judgeSwept` in `src/execution/workspace.mjs` calls `worktrees({ repository, emitter })` with no
