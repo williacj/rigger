@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { boardOf, cardIn, COLUMNS, controlledWorld, handleOn, positive, settledOf, turnWait } from './loop-world.mjs';
+import { boardOf, cardIn, COLUMNS, controlledWorld, handleOn, oneTurn, positive, settledOf, turnWait } from './loop-world.mjs';
 import { START, manualClock, reportWorld } from './clock-report-world.mjs';
 import { keptUpRunVerb } from './kept-up-verb-world.mjs';
 import { BACKSTOP } from './process-fixtures.mjs';
@@ -151,7 +151,8 @@ test('the last card ending while a poll reads, with nothing left to pull, ends t
   await positive(() => built.dispatches.held() === 1);
   const release = built.fake.holdNextRead();
   const advancing = clock.advance(START + 1000);
-  await positive(() => pulls(built) === 2);
+  await oneTurn();
+  assert.equal(pulls(built), 2, 'the poll is reading');
   built.dispatches.release(1);
   await positive(() => built.l3Events().some(({ event }) => event === 'slot.release'), BACKSTOP);
   assert.equal(ended(), false, 'the run waits for the read in flight');
@@ -184,7 +185,8 @@ test('admission closed while a poll reads leaves the poll claiming nothing', asy
     await built.fake.operations.moveItem('item-2', COLUMNS.ready);
     const release = built.fake.holdNextRead();
     const advancing = clock.advance(START + 1000);
-    await positive(() => pulls(built) === 2);
+    await oneTurn();
+    assert.equal(pulls(built), 2, 'the poll is reading');
     seed(built.directory, 'owner-a1.json', closerText({ reason: 'owner paused claims' }));
     release();
     await advancing;
