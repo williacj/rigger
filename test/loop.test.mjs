@@ -368,10 +368,11 @@ test('given one pullable card and two free slots, two pull triggers fired at onc
   const built = world({ fake, items, concurrency: 2, board });
 
   const ticks = [built.loop.pull(), built.loop.pull()];
-  // Positive: until card 7 is held.
-  await positive(() => built.dispatches.holding().includes(7));
-  built.dispatches.releaseAll();
-  await Promise.all(ticks);
+  let ended = false;
+  const settled = Promise.allSettled(ticks).then((all) => { ended = true; return all; });
+  // Each maker is released as it starts, so a second dispatch of the card fails the assertion below rather than waiting for ever.
+  await positive(() => { built.dispatches.releaseAll(); return ended; });
+  for (const { status, reason } of await settled) assert.equal(status, 'fulfilled', reason?.stack);
 
   assert.deepEqual(answered, [[[7, 'Ready']], [[7, 'Ready']]]);
   assert.deepEqual(built.dispatches.started, [7]);
@@ -2390,8 +2391,8 @@ test('a claim limit that is not a positive whole number is refused naming the cl
 /**
  * Two concurrent single pulls on one `loop` handle, each with limit `limit`, over one pullable
  * card, whose first move the board takes only once both pulls have read it, and every maker
- * stand-in held. Answers what each read returned, the cards the two pulls handed the maker stand-in
- * together, and the board's writes, the last two read before any maker stand-in is released.
+ * stand-in held. Answers what each read returned, the board's writes before any maker stand-in is
+ * released, and the cards the two pulls handed the maker stand-in by the time both have settled.
  */
 async function twoClaims(limit, t) {
   const fake = boardOf([7]);
@@ -2405,11 +2406,12 @@ async function twoClaims(limit, t) {
 
   const pulls = [built.loop.pull(limit), built.loop.pull(limit)];
   await until(() => answered.length === 2 && built.dispatches.held() >= 1, t);
-  const claimed = [...built.dispatches.started];
   const writes = fake.writes();
-  built.dispatches.releaseAll();
-  await Promise.all(pulls);
-  return { answered, claimed, writes };
+  let ended = false;
+  const settled = Promise.allSettled(pulls).then((all) => { ended = true; return all; });
+  await until(() => { built.dispatches.releaseAll(); return ended; }, t);
+  for (const { status, reason } of await settled) assert.equal(status, 'fulfilled', reason?.stack);
+  return { answered, claimed: [...built.dispatches.started], writes };
 }
 
 test('given one pullable card, two concurrent `loop`\'s single pulls each with a claim limit of 1 claim it exactly once, though both reads returned it as Ready', SETTLES_WITHIN, async (t) => {

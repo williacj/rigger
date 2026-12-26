@@ -1543,8 +1543,9 @@ test('S5h: a pull that waited its turn compares with the column the read before 
   await positive(() => pre2.waiting === true);
   assert.equal(here.offered(), offered, 'R1 found card 12 in a compared column, so the skip held');
   pre2.open();
-  await positive(() => here.offered() > offered);
-  await positive(() => here.pulls(12) === 2);
+  for (let turn = 0; turn < 20_000 && here.pulls(12) < 2; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(here.pulls(12), 2, 'the pull that waited compares Coding with Ready, which R1 saw, so the skip ends');
+  assert.ok(here.offered() > offered);
 });
 
 // R-SCHED-43 row S5g where the pull fails before its last comparison (the round-7 attacker's P4):
