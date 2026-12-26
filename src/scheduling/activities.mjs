@@ -14,7 +14,7 @@ import { keepOutput } from '../execution/kept-output.mjs';
 import { roleDispatch } from '../execution/role.mjs';
 import { dispatch as dispatchOnL1, earlierAttemptsEnded, endRecordedGroups, preparationStop } from '../execution/run.mjs';
 import { stepDispatch } from '../execution/step.mjs';
-import { SCRATCH_REFUSED } from '../execution/workspace.mjs';
+import { LINE_DELETED, LINE_MOVED, SCRATCH_REFUSED } from '../execution/workspace.mjs';
 import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { judgeIdentity } from '../workflow/judges.mjs';
@@ -252,7 +252,7 @@ export const bounded = (name, act, columns) => async (input) => {
  * (`ARCHITECTURE.md`, boundary rule 2): a string of its closed set, a commit's SHA or a number. A
  * role or a step is checked against the config's names, `names.roles` and `names.steps`, as a
  * column is against `columns`, each judge of `judges` field by field, and each withheld judge of
- * `withheld` as a role. No check converts the
+ * `withheld` as a role, and `lineStop` as one of L1's codes for a line of work moved or deleted. No check converts the
  * value it reads, so a value of another type that reads as one is refused.
  */
 function storable(fields, columns, names = { roles: [], steps: [] }) {
@@ -267,7 +267,7 @@ function storable(fields, columns, names = { roles: [], steps: [] }) {
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
     heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
     role: among(names.roles), step: among(names.steps), round: numbered, prepare: (value) => value === true, judges: listOf(judge),
-    withheld: listOf(among(names.roles)),
+    withheld: listOf(among(names.roles)), lineStop: among([LINE_MOVED, LINE_DELETED]),
   };
   const held = Object.entries(fields).filter(([, value]) => value !== undefined);
   for (const [field, value] of held) {
@@ -655,6 +655,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const dispatching = ['dispatch', 'continue'].includes(next.action) && attempt !== undefined;
       const result = storable({
         action: answer.action, code: answer.code ?? null, following: answer === next ? undefined : next.action, pull: next.pull, head: next.head, to: next.to, category: next.category, ...decided,
+        // A stop for the line of work moved or deleted says so, for the engine to count (the architect's ruling on #2083).
+        lineStop: next.action === 'stop' && [LINE_MOVED, LINE_DELETED].includes(next.failure?.code) ? next.failure.code : undefined,
         ...(dispatching ? { round, prepare: attempt.workspace === undefined || undefined, step: next.step?.name, role: next.maker?.role ?? (next.step === undefined ? undefined : makerOf(item)) } : {}),
         ...(next.action === 'judge' ? { round, judges: (next.judges ?? []).map(({ role, steps = [] }) => ({ role, steps: steps.map(({ name }) => name) })) } : {}),
       }, columns, names);

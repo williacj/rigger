@@ -19,7 +19,8 @@ import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activ
 import { tookMove } from '../src/scheduling/activities.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { activityAwaited, workerIdentity } from '../src/substrate/temporal.mjs';
-import { judgeAnswer, judgeIdentity } from '../src/workflow/judges.mjs';
+import { judgeAnswer } from '../src/workflow/judges.mjs';
+import { judgeIdentity } from '../src/workflow/judges.mjs';
 import { CODES, coded, nextAction } from '../src/workflow/next-action.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { HEARTBEAT } from './activities-world.mjs';

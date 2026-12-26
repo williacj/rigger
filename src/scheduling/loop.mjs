@@ -479,15 +479,18 @@ const SETTLED_ASIDE = Object.freeze(['moved', 'kept', 'set-aside']);
  * decision carries no outcome, and only an escalation in it, or its end naming a withheld judge,
  * sets the card aside, as `judges` remembers; a panel that ended with every judge it dispatched
  * settled is not, so the next pull merges or continues the work. A hold, a move and a return are not
- * set aside.
+ * set aside. `claimed` is L2's answer the claim took at the pull: a continuation it took whose maker's
+ * settle the result carries is set aside, whatever L2 answered later in the run, as `work` keeps the
+ * continue it claimed (`ARCHITECTURE.md`, "Failure model", "a continuing attempt that did not settle").
  */
-function setAsideBy(result) {
+function setAsideBy(result, claimed) {
   if (result?.action === undefined) return true;
   const action = result.action === 'remove' ? result.following : result.action;
   if (action === 'ignore' && result.code === 'panel-ended') return result.withheld?.length > 0;
   if (ASIDE.includes(action)) return true;
   if (!['dispatch', 'continue'].includes(action) || result.outcome === undefined) return false;
-  return action === 'continue' || SETTLED_ASIDE.includes(result.outcome);
+  const began = claimed?.action === 'remove' ? claimed.following?.action : claimed?.action;
+  return action === 'continue' || began === 'continue' || SETTLED_ASIDE.includes(result.outcome);
 }
 
 /** Refuses a claim limit that is given and is not a positive whole number, naming it. */
@@ -642,6 +645,10 @@ function triggerRecord(readRecord) {
  * claim's pull request and head as `target`, and `result(card)` awaits what the latest returns.
  * `src/scheduling/claims.mjs` binds it over the Service. Where none is supplied, each claim takes v0's
  * inline path, whether or not the verb holds a Temporal client.
+ * `memory`, where supplied, is a no-clock `run`'s memory of the actions it began, `{ actions,
+ * deferred, barred }`, which the composer hands the activity factories as well, so a judge a
+ * `card-<n>` run starts is left out of later pulls (the architect's ruling on #2083). A `run` uses
+ * it in place of its own, and a loop declaring a clock trigger refuses one.
  * `drained`, where supplied, is L5's injected push step. A clock-held run calls it after a drain's
  * event is recorded, without waiting, handing it the verb's `handOver` unread.
  * `sink` is L5's, and L3 writes its own events through it under layer `L3`:
@@ -681,7 +688,10 @@ function triggerRecord(readRecord) {
  * the card through that handle on its first `hold` answer, as `holding` says. Where a hold's close
  * rejects, no pull of this loop claims a card after it, and claims already held finish.
  */
-export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs }) {
+export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory }) {
+  if (invocationMemory !== undefined && Object.keys(config.clock?.triggers ?? {}).length > 0) {
+    throw new Error('L3 was handed a no-clock memory, and the config declares a clock trigger, so a clock-held run would leave judges out by a memory none of its runs keeps: the memory is refused');
+  }
   let admissionRecord;
   let stoppedSigns = [];
   let signStop;
@@ -1602,7 +1612,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * with the merge target where L2 answered `merge`, or, for a claim the read found open, that run
    * alone; then the run's result, which is what the card answers, `{ card, ...result }`. The card is
    * set aside as `setAsideBy` says, and against the column the result names where it names one.
-   * A run that closes failed sets the card aside. Settles on `{ reached, failure }` as `work` does.
+   * A stop whose result names `lineStop`, its line of work moved or deleted, is counted as `setAside`
+ * counts it, and sets the card aside only at its second. A run that closes failed sets the card
+ * aside. Settles on `{ reached, failure }` as `work` does.
    * A dispatching claim, and one the read found open, releases its slot however it ends, and then
    * `freed` runs, unless its start was not made: its pull event refused, or its `card-<n>` start
    * rejected, which waits for the next trigger as `work` says. A merge claim holds no slot and frees none, and is set aside however it ends, as
@@ -1624,16 +1636,12 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const result = await runs.result(card.number);
       reached = { card: card.number, ...result };
       setAsides?.placed(card.number, config.board.columns[result?.to]);
-      if (setAsideBy(result)) setAsides?.add(card.number);
+      // A stop for the line of work moved or deleted is set aside only at its second, as `work` counts it ("Failure model").
+      const aside = result?.lineStop === undefined ? setAsideBy(result, claim.next) : setAsides?.lineStopped(card.number);
+      if (aside) setAsides?.add(card.number);
       // A maker the run settled ran, so a no-clock run leaves the action out of later pulls, as `attempt` does.
       if (claim.scope !== undefined && claim.next !== undefined && makerAction(claim.next) && makerAction(result) && result.outcome !== undefined) {
         claim.scope.memory.actions.add(`${card.number}:${actionIdentity(claim.next)}`);
-      }
-      // A judge the run's panel dispatched ran, so a no-clock run leaves it out of later pulls, as inline judging does; a withheld one did not.
-      if (claim.scope !== undefined && claim.next?.action === 'judge' && result?.action !== 'escalate') {
-        for (const judge of claim.next.judges ?? []) {
-          if (!(result?.withheld ?? []).includes(judge.role)) claim.scope.memory.actions.add(`${card.number}:${judgeIdentity(judge)}`);
-        }
       }
     } catch (thrown) {
       failure = thrown;
@@ -1896,7 +1904,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const failures = [];
       const reached = [];
       const notices = [];
-      const memory = kept ? undefined : { actions: new Set(), deferred: new Set(), barred: new Set() };
+      const memory = kept ? undefined : invocationMemory ?? { actions: new Set(), deferred: new Set(), barred: new Set() };
       let closed;
       const atStart = starting();
       // Report catch-ups precede the first pull; a card's I/O releases it to proceed independently.
