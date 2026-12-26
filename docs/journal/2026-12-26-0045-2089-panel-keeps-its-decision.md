@@ -55,6 +55,63 @@ Its search, the forge-call recorders in that file, has one hit, line 78, now fix
 P2 and P3 share P1's fix but not its route: each reaches the panel through `dispatched`'s timeout
 settle rather than an ordinary return, which P1 does not exercise.
 
+## Mutation receipts
+
+Each is `npm run mutation:receipt` at `f7b8213d`, `--test test/card-workflow-host.test.mjs`, in
+its own disposable tree: anchor found as often as expected, the replacement in the diff, the same
+test count unmutated, mutant and restored, and the source's hash after the run equal to its
+preimage. A `killed` row removes the behaviour; a `survived` row keeps every behaviour and
+changes a fact the named tests read.
+
+| Row | Source | Change | Pattern | Tests (unmutated, mutant, restored) | Status | Failed assertions |
+|---|---|---|---|---|---|---|
+| P1 | `src/scheduling/workflows.mjs` | throw a peer's rejection before `decide` | `^P1 to P3` | 4, 4, 4 | killed | P1, P2 and P3 each "escalated once", 0 for 1 |
+| H1 | `src/scheduling/workflows.mjs` | the hold notice before `decide`, as the base had it | `^H1 and H2` | 3, 3, 3 | killed | H1 "the refusal escalated", 0 for 1 |
+| H2 | `src/scheduling/activities.mjs` | record, then close, with no `finally` | `^H1 and H2` | 3, 3, 3 | killed | H2 "admission closed", 0 for 1 |
+| R1 | `src/scheduling/activities.mjs` | `limitHeld` call removed | `^R1:` | 1, 1, 1 | killed | R1 "admission closed", 0 for 1 |
+| C | `src/workflow/transitions.mjs` | post `unrelated` once the record holds two escalations | `^#1663 rows A` | 6, 6, 6 | killed | C "the refused retry's comment names the escalation's category"; A, E and F "the escalation's comment, naming its reason" |
+| S1 | `src/scheduling/activities.mjs` | hold reason reworded | `^H1 and H2` | 3, 3, 3 | survived | none |
+| S2 | `src/workflow/judges.mjs` | "failed twice at head" reworded, both places | `^P1 to P3` | 4, 4, 4 | survived | none |
+| S3 | `src/workflow/status-issue.mjs` | usage-limit reason reworded | `^R1:` | 1, 1, 1 | survived | none |
+
+H1 reads no fact S1 changes beyond the closer count; its refusal text is the fixture's own. Row
+C's added lines read the posted body. No rewording of that body survives, because the subtest's
+existing lines match the comment's opening sentence, which the round-3 reviewer named as
+non-blocking.
+
+## Proof against the base
+
+`npm run proof:diff -- test/card-workflow-host.test.mjs` at head `f7b8213d`, base `dc868158`,
+102 tests on each side: P1, P2, P3, H1, H2 and R1 fail at the base and pass at the head ("proves");
+their parents report no verdict at the base, a subtest's failure not being an assertion of their
+own. Row C passes at both, as a test fault's fix does: the base's code already posted the right
+body, which the base's recorder could not show. Its red was run by restoring the recorder's
+`args.slice(0, 4)`, which failed C with the body `undefined`, and the C receipt above shows the
+added lines catch a wrong body. The other 94 pass at both.
+
+## Searches for each fault class
+
+Each was run at `ff836fa3`, the code head this branch's later commits leave unchanged under `src/`
+and in the fixtures.
+
+- A failure ending the card workflow before a decision L2 already made is written:
+  `git grep -n "throw " -- src/scheduling/workflows.mjs`. Hits 38, 39, 57, 63, 64, 66 (`typed` and
+  `act`, which carry a failure or a cancellation and hold no decision), 89, 92, 99 (`dispatched`, one
+  dispatch with no peer), 151, 164, 165 (`panel`, the fix). No other instance; the routed role's
+  start-to-close at 99 is the round-3 reviewer's non-blocking observation, which ends no decision.
+- A refused record skipping a hold's admission close:
+  `git grep -n "closed(card\|closeHold(" -- src/scheduling/activities.mjs`. Hits 329
+  (`unmadeJudge`: L2's halt means no hold was recorded, so not an instance), 447 (`limitHeld`), 603
+  (`answeredHolding`, the fix) and 657 (`closeHold`'s definition).
+- A dispatch's settle with no usage-limit hold:
+  `git grep -n "usageLimitAnswer\|limitHeld(" -- src/scheduling/activities.mjs src/scheduling/workflows.mjs`.
+  Hits 23 (the import), 441 and 446 (`limitHeld`) and 711 (`settleRole`). `settleMaker` and
+  `settleJudge` have none: outside instances, which the architect's ruling 5 gives to a later card
+  for makers and judges on the card workflow.
+- The test fault `R-CARD-44` names, the forge-call recorders in `test/workers-world.mjs`:
+  `git grep -n "calls.jsonl" -- test/workers-world.mjs`. Hits 52 (its doc), 78 (the recorder, now
+  keeping the whole call) and 132 (the reader). Line 78 is the only recorder.
+
 ## Test lines changed under the card's grants
 
 - `test/workers-world.mjs:78`, the forge-call recorder, keeps the whole call.
