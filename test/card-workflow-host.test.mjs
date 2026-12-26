@@ -11,11 +11,14 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { hostname } from 'node:os';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
+import { Client } from '@temporalio/client';
 import proto from '@temporalio/proto';
 
 import rigger from '../rigger.config.mjs';
@@ -32,6 +35,7 @@ import { PASSING } from './loop-world.mjs';
 import { alive, fixture, until } from './process-fixtures.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
 import { fileNamespace, runDevServer } from './temporal-dev-server.mjs';
+import { temporalCli } from './temporal-dev-server.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { scheduledIn as scheduledOn, settleOf as settledOn, sound, trace as traceOf, workersScene } from './workers-scene.mjs';
 import { appendFileSync } from 'node:fs';
@@ -114,8 +118,8 @@ before(async () => {
   namespace = await fileNamespace(server, import.meta.url);
   connection = await clientConnection({ address: server.address, tls: false }, {});
   await connection.operatorService.addSearchAttributes({ namespace, searchAttributes: { RiggerStep: 2 } });
-  client = temporalClient(connection, { namespace, failureConverterPath: CONVERTER });
   bundle = await workflowBundle(WORKFLOWS, CONVERTER);
+  client = temporalClient(connection, { namespace, bundle, failureConverterPath: CONVERTER });
   throwingBundle = await workflowBundle(THROWING, CONVERTER);
   const bundles = realpathSync.native(temporaryDirectory('rigger-card-bundle-'));
   bundleFile = join(bundles, 'bundle.js');
@@ -929,6 +933,113 @@ test('each activity a card run schedules with one attempt is stored with its id,
   }
 });
 
+/**
+ * The identity `R-SAFE-12` admits for this file's clients and workers, derived apart from Rigger's
+ * code: `rigger-<version>-<code hash>`, the version Rigger's \`package.json\` gives and the SHA-256
+ * of the code of the bundle this file's workers load.
+ */
+const riggerIdentity = () => `rigger-${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}-${createHash('sha256').update(bundle.code).digest('hex')}`;
+
+/** The task queue the identity tests' runs are started on, which only their own worker polls. */
+const IDENTITY_QUEUE = 'identity';
+
+let identityRuns;
+
+/**
+ * The runs the identity tests read, made once: one cancelled and one terminated through the client
+ * Rigger constructs, each started through it on \`IDENTITY_QUEUE\` and taken by a worker loading
+ * \`bundle\` up to its first activity, which nothing runs. Each is \`{ what, workflowId, runId }\`,
+ * and has closed.
+ */
+const callRuns = (t) => identityRuns ??= (async () => {
+  const worked = await workerConnection({ address: server.address, tls: false }, {});
+  try {
+    const worker = await temporalWorker(worked, { namespace, taskQueue: IDENTITY_QUEUE, bundle, activities: {}, failureConverterPath: CONVERTER });
+    return await worker.runUntil(async () => {
+      const runs = [];
+      for (const [what, end] of [['cancelled', (run) => run.cancel()], ['terminated', (run) => run.terminate('the identity test ends its run')]]) {
+        const started = await client.workflow.start('card', { taskQueue: IDENTITY_QUEUE, workflowId: WORKFLOW_ID, args: [{ card: CARD, limits: ALL_LIMITS }] });
+        const run = client.workflow.getHandle(started.workflowId, started.firstExecutionRunId);
+        // The worker has written its events once the run's first activity is scheduled.
+        const scheduled = async () => (await run.fetchHistory()).events.some((each) => each.activityTaskScheduledEventAttributes);
+        while (!(await scheduled())) assert.ok(!t.signal.aborted, `the ${what} run's first activity was scheduled before the test ended`);
+        await end(run);
+        await run.result().catch(() => {});
+        runs.push({ what, workflowId: started.workflowId, runId: started.firstExecutionRunId });
+      }
+      return runs;
+    });
+  } finally {
+    await worked.close();
+  }
+})();
+
+/**
+ * The full history of the run \`runId\` of \`workflowId\` as the \`temporal\` CLI reads it, a client
+ * of its own in a process of its own: its events, each keyed by its attributes' name as the
+ * Service's API names them.
+ */
+const cliHistory = ({ workflowId, runId }) => JSON.parse(temporalCli(server.address, namespace, 'workflow', 'show', '--workflow-id', workflowId, '--run-id', runId, '--output', 'json')).events;
+
+/** The identity at each event of \`events\` that carries a non-empty one, with the event's type. */
+const identitiesIn = (events) => events.flatMap((each) => Object.entries(each).filter(([key, value]) => key.endsWith('EventAttributes') && value?.identity).map(([key, value]) => ({ event: key, identity: value.identity })));
+
+/** That every non-empty identity in \`events\` is \`expected\`, and none is or holds the test host's name. */
+function onlyRiggerIdentities(events, expected, what) {
+  const name = hostname();
+  for (const { event, identity } of identitiesIn(events)) {
+    assert.ok(!identity.includes(name), `${what}: ${event} holds an identity naming the host`);
+    assert.equal(identity, expected, `${what}: ${event} carries Rigger's identity`);
+  }
+}
+
+// Host reason: wiring; the client Rigger constructs reaches the Service, which stores the identity a start, a cancel request and a termination carry on the event each writes.
+// Ordinary decision counterpart: test/temporal-adapter.test.mjs :: the client Rigger constructs makes its workflow calls under the identity rigger-<version>-<code hash> of the bundle it is handed, not the SDK's default naming the host
+// proves R-SAFE-12
+test('a start, a cancel request and a termination through the client Rigger constructs each write their event carrying the identity rigger-<version>-<code hash> of the bundle the worker loads', SETTLES_WITHIN, async (t) => {
+  const runs = await callRuns(t);
+  const expected = riggerIdentity();
+  const held = Object.fromEntries(runs.map((run) => [run.what, cliHistory(run)]));
+  const rows = [
+    ['cancelled', 'workflowExecutionStartedEventAttributes'],
+    ['cancelled', 'workflowExecutionCancelRequestedEventAttributes'],
+    ['terminated', 'workflowExecutionStartedEventAttributes'],
+    ['terminated', 'workflowExecutionTerminatedEventAttributes'],
+  ];
+  for (const [what, attributes] of rows) {
+    const events = held[what];
+    const event = first(events, attributes);
+    assert.ok(event, `the ${what} run's history holds ${attributes}: ${events.map(({ eventType }) => eventType).join(', ')}`);
+    assert.equal(event.identity, expected, `the ${what} run's ${attributes} carries Rigger's identity`);
+  }
+});
+
+// Host reason: wiring; the Service stores the identity of each client call and of the worker on every event of a run's history.
+// Ordinary decision counterpart: test/temporal-adapter.test.mjs :: the client Rigger constructs makes its workflow calls under the identity rigger-<version>-<code hash> of the bundle it is handed, not the SDK's default naming the host
+// proves R-SAFE-12
+test('every identity in the full history of a run cancelled and of one terminated through the client Rigger constructs, the worker\'s included, is rigger-<version>-<code hash> and names no host', SETTLES_WITHIN, async (t) => {
+  const runs = await callRuns(t);
+  const expected = riggerIdentity();
+  for (const run of runs) {
+    const { what } = run;
+    const events = cliHistory(run);
+    assert.ok(identitiesIn(events).some(({ event }) => event === 'workflowTaskStartedEventAttributes'), `the ${what} run's history holds an identity the worker wrote`);
+    onlyRiggerIdentities(events, expected, `the ${what} run`);
+  }
+});
+
+// Host reason: wiring; a client the SDK constructs with no identity reaches the Service, which stores the SDK's default identity, naming the host, on the run's start.
+// Ordinary decision counterpart: its claim depends on no decision Rigger makes: the SDK's default identity and the check over a history are the test's own.
+test('a run started through a client the SDK constructs with no identity holds the host\'s name in its start\'s identity, and the check of a history\'s identities fails on it', SETTLES_WITHIN, async (t) => {
+  const bare = new Client({ connection, namespace });
+  const started = await bare.workflow.start('card', { taskQueue: `${IDENTITY_QUEUE}-default`, workflowId: `card-${CARD}-default`, args: [{ card: CARD, limits: ALL_LIMITS }] });
+  t.after(() => client.workflow.getHandle(started.workflowId, started.firstExecutionRunId).terminate('the identity test ends its run').catch(() => {}));
+  const events = cliHistory({ workflowId: started.workflowId, runId: started.firstExecutionRunId });
+  const start = first(events, 'workflowExecutionStartedEventAttributes');
+  assert.ok(start.identity.includes(hostname()), 'the start\'s identity names the host');
+  assert.throws(() => onlyRiggerIdentities(events, riggerIdentity(), 'the default client\'s run'), assert.AssertionError);
+});
+
 // Host reason: wiring; the Service's histories of this file's runs replay, in a process of their own, against the bundles that made them, in the same run.
 // Ordinary decision counterpart: test/failures.test.mjs :: each failure the activity wrapper emits passes through the failure converter with its type and wording unchanged
 test('every history this file made, the one recorded after the heartbeat settings changed among them, replays against its bundle with no non-determinism error', SETTLES_WITHIN, async () => {
@@ -1014,8 +1125,8 @@ function makerEscalated(here, { moved = true } = {}) {
 
 // Host reason: wiring; each kind of judge failure reaches L2's settle through the card workflow, real dispatches of the judge double and the Service.
 // Ordinary decision counterpart: test/judge-answer.test.mjs :: 1437 A2: zero exit without a verdict records one failure and spends no round
-// proves R-LOOP-25
-test('R-LOOP-25: a judge dispatched through the card workflow that exits non-zero, exits 0 leaving no verdict, leaves a verdict Rigger cannot read, or runs past its time has `judge.failed` recorded for its dispatch, with the exit code L1 recorded', SETTLES_WITHIN, async (t) => {
+// proves R-LOOP-50
+test('R-LOOP-50: a judge dispatched through the card workflow that exits non-zero, exits 0 leaving no verdict, leaves a verdict Rigger cannot read, or runs past its time has `judge.failed` recorded for its dispatch, with the exit code L1 recorded', SETTLES_WITHIN, async (t) => {
   for (const [row, double, roles] of [['exits non-zero', 'fail'], ['exits 0 leaving no verdict', 'pass'], ['leaves a verdict Rigger cannot read', 'garbled'], ['runs past its time', 'hang', timed('reviewer', 3_000)]]) {
     await t.test(row, async (t) => {
       const queue = `loop25-${double}`;
@@ -1563,7 +1674,7 @@ const SHORT = Object.freeze({ ...ALL_LIMITS, dispatchRole: { ...DISPATCH_LIMITS.
 
 // Host reason: a real deadline; the Service ends a judge's dispatch by its heartbeat or start-to-close timeout, on a live worker cut off from it or one killed, and the card workflow settles it as v0 does.
 // Ordinary decision counterpart: test/judge-answer.test.mjs :: 1437 A2: zero exit without a verdict records one failure and spends no round
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('a judge\'s dispatch the Service ends by a timeout is settled as v0 settles one: `judge.failed` for one that started and left no verdict, its verdict read for one that left one, and nothing for one that never started or whose engine died', SETTLES_WITHIN, async (t) => {
   for (const [row, double, failed] of [['a heartbeat timeout of a judge that started and left no verdict', 'hang', true], ['a heartbeat timeout of a judge that started and left a verdict', 'mark-hang', false]]) {
     await t.test(row, async (t) => {

@@ -20,7 +20,8 @@ const PROVIDER = /^\S+$/;
  * panel, as L2's panel function answers it: `{ role: 'owner' }` for the owner, `{ role, provider }`
  * for an agent judge, `provider` the one the config requires of it for the card, or one `{ conflict
  * }` in place of every entry, which refuses the card with its reason and reads no marker. `checks`
- * is the required contexts' state map. Each refusal names a judge or check and its reason. For one
+ * is the required contexts' state map. A panel naming no owner is refused too by the owner's marker
+ * at the round where that is not sound (`R-GATE-134`); it asks for none. Each refusal names a judge or check and its reason. For one
  * judge it is the first that applies: no fresh marker, edited, unreadable, the provider, the
  * verdict, the coverage, then each unmet item. The caller determines the judges and checks before
  * asking this pure rule.
@@ -37,7 +38,9 @@ export function gateAnswer({ comments, card, pull, head, digest, count, judges, 
 /** The refusals of each of `judges`, a panel holding no conflict, read from `comments` at the round. */
 function judgeRefusals({ comments, card, pull, head, digest, count, judges }) {
   const { governing, markers } = readMarkers(comments, { card, pull, head, digest, count });
-  const refusals = judges.flatMap(({ role: judge, provider }) => {
+  // A panel naming no owner still reads the owner's governing marker, and asks for none (`R-GATE-134`).
+  const unasked = governing.has(OWNER) && !judges.some(({ role }) => role === OWNER) ? [{ role: OWNER }] : [];
+  const refusals = [...judges, ...unasked].flatMap(({ role: judge, provider }) => {
     const read = judgeRead(governing, markers, { role: judge, provider }, { head, digest });
     if (read.marker === undefined) return [{ judge, reason: read.reason }];
     if (read.marker.verdict !== 'sound') return [{ judge, reason: `verdict ${read.marker.verdict}` }];

@@ -181,7 +181,7 @@ async function interruptedJudge(t, signal) {
 // A dead engine cannot settle its orphan judge; the next engine's recorded kill is no judge failure.
 // Host reason: OS behaviour.
 // Ordinary decision counterpart: test/once.test.mjs :: 1437 B1: cleanup spends no round and only the second judge failure escalates with both dispatches
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('1437 A9: a later start kills a dead engine judge without counting that dispatch as failed or spending a round', SETTLES_WITHIN, async (t) => {
   const built = await interruptedJudge(t, 'SIGKILL');
   built.restart();
@@ -193,7 +193,7 @@ test('1437 A9: a later start kills a dead engine judge without counting that dis
 // Exit cleanup records an L1 end, while the ending engine has no L2 judge settle to classify it.
 // Host reason: OS behaviour.
 // Ordinary decision counterpart: test/once.test.mjs :: 1437 B1: cleanup spends no round and only the second judge failure escalates with both dispatches
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('1437 A12: engine exit cleanup ends its judge without a failure event or a spent round', SETTLES_WITHIN, async (t) => {
   const built = await interruptedJudge(t, 'SIGTERM');
   assert.ok(built.events().some(({ event, dispatch }) => event === 'dispatch.end' && dispatch === built.dispatch), 'exit cleanup records the judge dispatch end');

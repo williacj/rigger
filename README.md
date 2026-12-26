@@ -200,11 +200,11 @@ evidence that would bring it back.
   and labels.
 - [`gh`](https://cli.github.com/) version 2.97.0 or later, authenticated with access to that
   repository and board.
+  A plain `gh auth login` asks for no access to boards. Add it with `gh auth refresh -s project`.
 - `curl`, which `rigger setup-gate` uses to ask GitHub to create the gate App, and to check that it is installed.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
-- A Temporal Service for Rigger to connect to: one on your Mac, Temporal Cloud, or one you host.
-  A Service on your Mac also needs the [`temporal`](https://docs.temporal.io/cli) CLI, which runs it.
+- No Temporal Service. This version runs every card without one.
 - **macOS** today. **Windows** is planned through WSL2, pending a spike; native Windows is not in
   v0.
 - Linux and WSL2 are not hosts Rigger supports. `D39` records an experimental systemd user unit
@@ -248,6 +248,19 @@ Elsewhere in this document the commands are written in short form; `rigger <verb
 How to operate Rigger is in the [guide](docs/guide.md), and where to look each fact up is in the
 [reference](docs/reference.md).
 
+### Installing the package
+
+`npx` runs Rigger without installing it. An unattended run needs an installed copy, outside every
+repository Rigger works on:
+
+```sh
+mkdir -p ~/rigger-engine && cd ~/rigger-engine
+npm init -y && npm install @williacj/rigger
+```
+
+The command is then `~/rigger-engine/node_modules/.bin/rigger`, and the templates are under
+`~/rigger-engine/node_modules/@williacj/rigger/templates/`.
+
 Unattended runs on macOS use launchd, whose assets are part of the substrate Rigger ships.
 
 ### Installing the launchd job
@@ -263,7 +276,7 @@ changes your host, so you install it yourself. In these steps, `<uid>` is what `
    |---|---|
    | `__RIGGER__` | the absolute path of an installed package's `rigger` executable. It lies outside the repository `__REPOSITORY__` names (`R-SAFE-5`). It is neither a link into a Rigger source checkout (`AGENTS.md`, "Self-hosting") nor a path in `npx`'s cache. |
    | `__REPOSITORY__` | the absolute path of the repository the engine runs against |
-   | `__PATH__` | a `PATH` that reaches `node`, `gh`, `claude` and `codex` (`ARCHITECTURE.md`, "Triggers", "The environment") |
+   | `__PATH__` | a `PATH` that reaches `node`, `git`, `gh`, each agent CLI your roles use and every program your provisioning steps run, and that includes `/usr/bin:/bin:/usr/sbin:/sbin` (`ARCHITECTURE.md`, "Triggers", "The environment") |
    | `__HOME__` | your home directory |
    | `__START_INTERVAL__` | the seconds launchd waits, after a run exits, before starting the next |
    | `__EXIT_TIMEOUT__` | the seconds launchd waits at the job's exit, at least the bound `ARCHITECTURE.md`'s "Triggers" sets; 60 is enough on every macOS Rigger supports |
@@ -303,6 +316,8 @@ good, run that `bootout`, then remove `~/Library/LaunchAgents/com.williacj.rigge
 
 ### Installing the Temporal Service job
 
+You need no Service for this version: `rigger run` and `rigger once` do not use one.
+
 Skip this where Rigger connects to Temporal Cloud or to a Service you host, which need nothing
 installed on your Mac. Where the Service runs on your Mac, a second per-user LaunchAgent keeps it
 up. It runs `temporal server start-dev` on `127.0.0.1`, with one Namespace for each repository
@@ -340,7 +355,9 @@ Rigger does not run the hooks in your repository's hook directory, `core.hooksPa
 when it makes a worktree. A hook your Git configuration names as `hook.<name>` still runs. A project
 that prepares its checkouts in a `post-checkout` hook uses a provisioning step instead.
 
-The `temporal` key says which Temporal Service Rigger connects to, and how:
+The `temporal` key is optional. In this version only `rigger doctor` connects to the Service it names.
+`rigger run` and `rigger once` connect to no Service, but refuse to start where the key is malformed
+or they cannot read the credentials it names. The key says which Service it is, and how to connect:
 
 - `address`, the Service's host and port. It is required.
 - `namespace`, your repository's own Namespace. It is required, and has no default.
