@@ -289,13 +289,13 @@ $ ./mac-run.sh e1 m1
 supervisor pid 22195 (started by mac-run.sh pid 22190)
 supervisor exited 1
 ---- supervisor log
-file:///Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.js:5
+file://~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.js:5
 const { spawn, spawnSync } = require('node:child_process');
                              ^
 
 ReferenceError: require is not defined in ES module scope, you can use import instead
-This file is being treated as an ES module because it has a '.js' file extension and '/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/package.json' contains "type": "module". To treat it as a CommonJS script, rename it to use the '.cjs' file extension.
-    at file:///Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.js:5:30
+This file is being treated as an ES module because it has a '.js' file extension and '~/GitHub/rigger-worktrees/1430-spike-engineer/package.json' contains "type": "module". To treat it as a CommonJS script, rename it to use the '.cjs' file extension.
+    at file://~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.js:5:30
     at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
     at async node:internal/modules/esm/loader:650:26
     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5)
@@ -317,22 +317,22 @@ supervisor exited 0
 2026-11-20T00:43:44.219Z BEFORE ENDING
 listing run=m1 at 2026-11-20T00:43:44.3NZ on Darwin
 PID     PPID    PGID    SID     STAT  ARGS                         CWD                                      CGROUP
-22305   22303   22294   22294   S     node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1 m1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer -
-22311   22305   22311   22311   Ss    bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
-22312   22311   22311   22311   S     fx-m1-M1 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
-22313   22311   22313   22313   Ss    fx-m1-M3 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
-22315   22311   22311   22311   S     fx-m1-M5 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22305   22303   22294   22294   S     node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1 m1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer -
+22311   22305   22311   22311   Ss    bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22312   22311   22311   22311   S     fx-m1-M1 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22313   22311   22313   22313   Ss    fx-m1-M3 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22315   22311   22311   22311   S     fx-m1-M5 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
 22316   22311   22316   22316   Ss    fx-m1-M6 300                 /                                        -
-22317   22312   22311   22311   S     fx-m1-M2 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
-22318   1       22311   22311   S     fx-m1-M4 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22317   22312   22311   22311   S     fx-m1-M2 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22318   1       22311   22311   S     fx-m1-M4 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
 count=8
 
 2026-11-20T00:43:44.659Z E1 SIGKILL sent to process group 22311
 2026-11-20T00:43:56.661Z AFTER ENDING (+12 s)
 listing run=m1 at 2026-11-20T00:43:56.3NZ on Darwin
 PID     PPID    PGID    SID     STAT  ARGS                         CWD                                      CGROUP
-22305   22303   22294   22294   S     node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1 m1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer -
-22313   1       22313   22313   Ss    fx-m1-M3 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22305   22303   22294   22294   S     node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1 m1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer -
+22313   1       22313   22313   Ss    fx-m1-M3 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
 22316   1       22316   22316   Ss    fx-m1-M6 300                 /                                        -
 count=3
 [exit 0]
@@ -362,22 +362,22 @@ supervisor exited 0
 2026-11-20T00:44:12.022Z BEFORE ENDING
 listing run=m2 at 2026-11-20T00:44:12Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-23286   23284   23280   23280   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1c m2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
-23291   23286   23291   23291   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m2
-23292   23291   23291   23291   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M1 300
-23293   23291   23293   23293   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M3 300
-23295   23291   23291   23291   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M5 300
+23286   23284   23280   23280   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1c m2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
+23291   23286   23291   23291   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m2
+23292   23291   23291   23291   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M1 300
+23293   23291   23293   23293   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M3 300
+23295   23291   23291   23291   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M5 300
 23296   23291   23296   23296   Ss    / | - | fx-m2-M6 300
-23297   23292   23291   23291   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M2 300
-23298   1       23291   23291   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M4 300
+23297   23292   23291   23291   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M2 300
+23298   1       23291   23291   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M4 300
 count=8
 
 2026-11-20T00:44:12.417Z E1c SIGKILL sent to process group 23291
-2026-11-20T00:44:12.537Z E1c census under /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 found and SIGKILLed 23293
+2026-11-20T00:44:12.537Z E1c census under ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 found and SIGKILLed 23293
 2026-11-20T00:44:24.539Z AFTER ENDING (+12 s)
 listing run=m2 at 2026-11-20T00:44:24Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-23286   23284   23280   23280   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1c m2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
+23286   23284   23280   23280   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1c m2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
 23296   1       23296   23296   Ss    / | - | fx-m2-M6 300
 count=2
 [exit 0]
@@ -404,13 +404,13 @@ supervisor pid 23758 (started by mac-run.sh pid 23756)
 2026-11-20T00:44:45Z listing +12 s after kill -9
 listing run=m3 at 2026-11-20T00:44:45Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-23765   1       23765   23765   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m3
-23766   23765   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M1 300
-23767   23765   23767   23767   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M3 300
-23769   23765   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M5 300
+23765   1       23765   23765   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m3
+23766   23765   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M1 300
+23767   23765   23767   23767   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M3 300
+23769   23765   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M5 300
 23770   23765   23770   23770   Ss    / | - | fx-m3-M6 300
-23771   23766   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M2 300
-23772   1       23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M4 300
+23771   23766   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M2 300
+23772   1       23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M4 300
 count=7
 ---- supervisor log
 2026-11-20T00:44:29.646Z supervisor pid 23758 pgid/sid see listing; mode e2
@@ -418,14 +418,14 @@ count=7
 2026-11-20T00:44:32.649Z BEFORE ENDING
 listing run=m3 at 2026-11-20T00:44:32Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-23758   23756   23734   23734   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e2 m3 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
-23765   23758   23765   23765   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m3
-23766   23765   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M1 300
-23767   23765   23767   23767   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M3 300
-23769   23765   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M5 300
+23758   23756   23734   23734   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e2 m3 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
+23765   23758   23765   23765   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m3
+23766   23765   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M1 300
+23767   23765   23767   23767   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M3 300
+23769   23765   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M5 300
 23770   23765   23770   23770   Ss    / | - | fx-m3-M6 300
-23771   23766   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M2 300
-23772   1       23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M4 300
+23771   23766   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M2 300
+23772   1       23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M4 300
 count=8
 
 2026-11-20T00:44:33.038Z waiting to be killed outright

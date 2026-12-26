@@ -111,7 +111,7 @@ that response with its command and the controlled verification receipts.
 
 The deterministic baseline ran on `CJs-Mac-mini.local` at the base above on
 2026-11-11 UTC. The command was `npm test`, under the shared slot and with
-`TMPDIR=/Users/cjwilliams/Github/rigger-worktrees/codex-1337-tmp`.
+`TMPDIR=~/Github/rigger-worktrees/codex-1337-tmp`.
 Its start/end one-minute loads were 3.94 and 7.87. The saved output was:
 
 ```text

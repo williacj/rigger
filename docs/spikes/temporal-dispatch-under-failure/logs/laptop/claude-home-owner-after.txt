@@ -25,4 +25,4 @@ ABOUTME: Spike #1429 evidence: owner's ~/.claude on the laptop, top-level entrie
 [entry withheld]
 [entry withheld]
 [entry withheld]
-ls: /Users/cjwilliams/.claude/projects/*1429-spike-engineer*: No such file or directory
+ls: ~/.claude/projects/*1429-spike-engineer*: No such file or directory

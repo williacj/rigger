@@ -32,7 +32,7 @@ The host-slot `npm test` baseline passed with tests/pass/fail = 4792/4792/0; upt
 load was 2.34 before and 6.53 after, and ps counted 571 user processes before it. The affected
 host baseline, `npm test -- --host test/workflow-files.test.mjs`, passed with tests/pass/fail =
 65/65/0; load was 5.46 before and 5.00 after, with 569 user processes before it.
-All suite runs use `/Users/cjwilliams/Github/rigger-worktrees/codex-1203-tmp` as caller TMPDIR.
+All suite runs use `~/Github/rigger-worktrees/codex-1203-tmp` as caller TMPDIR.
 Complete outputs remain there under the `1203-` filenames named below and in the PR evidence.
 
 Before writing code, I searched test sources for each Lands in path. The workflow bindings
@@ -143,7 +143,7 @@ The Mini's Homebrew default Node moved from v26.12.1 to v26.13.0 on 2026-11-05 a
 effect of M6's brew install node@24, according to the owner. The maker independently observed
 node --version = v26.13.0 today. These CI jobs instead use actions/setup-node's runner tool
 cache: each successful Mini job logs “Found in cache @
-/Users/cjwilliams/Github/rigger-action-runner/_work/_tool/node/26.13.0/arm64”. The hook is
+~/Github/rigger-action-runner/_work/_tool/node/26.13.0/arm64”. The hook is
 invoked with the runner's separate externals/node24 binary. No maker inspected or modified the
 runner installation.
 

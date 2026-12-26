@@ -41,7 +41,7 @@ In both cells, `git remote get-url --push --all rigger-data-push` exited 2 and p
 `git config --get-regexp ^remote\.rigger-data-push\.` exited 0 and printed the injected key.
 
 The complete command, exit, stdout, stderr and before/after ref records are retained in
-`/Users/cjwilliams/Github/rigger-worktrees/codex-1411-tmp/1411-measurements.log`. The script and
+`~/Github/rigger-worktrees/codex-1411-tmp/1411-measurements.log`. The script and
 all six bare repositories remain beside that log for the coordinator's cleanup.
 
 ## Verification before commit

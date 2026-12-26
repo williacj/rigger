@@ -3,6 +3,10 @@ dedicated Mac mini over SSH and inside the owner's console session, with a stub 
 
 # launchd's lost cells, re-measured on the Mac mini
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 Card [#951](https://github.com/williacj/rigger/issues/951), acceptance revision `96e138feb9c4`. It cites
 [#744's report](https://github.com/williacj/rigger/issues/744#issuecomment-6390300670) as "#744's report"
 and keeps its cell names. Every figure below was measured on the Mac mini described under "Host" on
@@ -149,11 +153,11 @@ The job is `n1-ssh` over SSH and `n1-gui` in the session. Its first `ProgramArgu
   only in their coalition ids. The lines that matter:
   ```
   	state = spawn scheduled
-  	program = /Users/cjwilliams/Library/Logs/rigger-spike-951/jobs/absent-program
+  	program = ~/Library/Logs/rigger-spike-951/jobs/absent-program
   	runs = 1
   	last exit code = 78: EX_CONFIG
   			descriptor = {
-  				"Executable" => "/Users/cjwilliams/Library/Logs/rigger-spike-951/jobs/absent-program"
+  				"Executable" => "~/Library/Logs/rigger-spike-951/jobs/absent-program"
   				"SkipImmediatePoll" => false
   	properties = runatload | penalty box | inferred program
   ```
@@ -162,7 +166,7 @@ The job is `n1-ssh` over SSH and `n1-gui` in the session. Its first `ProgramArgu
 - **The system log.** Predicate `eventMessage CONTAINS "<label>"`, with `--info --debug`, from 5 s
   before the bootstrap to 25 s after it. Over SSH that was 14:27:18 to 14:27:48 CDT (entry 064):
   ```
-  2026-10-25 14:27:23.049 E  launchd[1:160ab] [gui/501/com.williacj.rigger-spike.951.n1-ssh [4532]:] Missing executable detected. Job: 'com.williacj.rigger-spike.951.n1-ssh' Executable: '/Users/cjwilliams/Library/Logs/rigger-spike-951/jobs/absent-program'
+  2026-10-25 14:27:23.049 E  launchd[1:160ab] [gui/501/com.williacj.rigger-spike.951.n1-ssh [4532]:] Missing executable detected. Job: 'com.williacj.rigger-spike.951.n1-ssh' Executable: '~/Library/Logs/rigger-spike-951/jobs/absent-program'
   2026-10-25 14:27:23.050 I  xpcproxy[4532:160e8] (libxpc.dylib) Subscribed to event com.williacj.rigger-spike.951.n1-ssh using token 1131
   2026-10-25 14:27:23.050 Df launchd[1:16025] [gui/501 [100014]:] service inactive: com.williacj.rigger-spike.951.n1-ssh
   ```
@@ -190,7 +194,7 @@ true.
   `properties = runatload | penalty box | inferred program`. The log window, 14:25:55 to 14:27:22
   CDT (entry 058), adds at 14:27:00.835, 60.014 s after the first start:
   ```
-  2026-10-25 14:27:00.835 E  launchd[1:15ef9] [gui/501/com.williacj.rigger-spike.951.n2 [4435]:] Missing executable detected. Job: 'com.williacj.rigger-spike.951.n2' Executable: '/Users/cjwilliams/Library/Logs/rigger-spike-951/jobs/n2-program'
+  2026-10-25 14:27:00.835 E  launchd[1:15ef9] [gui/501/com.williacj.rigger-spike.951.n2 [4435]:] Missing executable detected. Job: 'com.williacj.rigger-spike.951.n2' Executable: '~/Library/Logs/rigger-spike-951/jobs/n2-program'
   ```
   It also holds a line for the `log show` call of entry 056 itself, which matched the predicate
   because its own arguments name the label. That line is the spike's, not launchd's.

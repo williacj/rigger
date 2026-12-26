@@ -3,6 +3,10 @@ LaunchAgent on this macOS host, measured with a stub and read-only probes, never
 
 # launchd as a supervisor for `rigger run`
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## The answer
 
 **A per-user LaunchAgent under `StartInterval` can supervise `rigger run`, with `RunAtLoad`, `PATH`
@@ -610,7 +614,7 @@ The `~/Library/LaunchAgents` listing after the removal, from batch4.txt, its com
 verbatim:
 
 ```
-$ ls -la /Users/cjwilliams/Library/LaunchAgents  [17:31:39Z]
+$ ls -la ~/Library/LaunchAgents  [17:31:39Z]
 total 48
 drwx------@  8 cjwilliams  staff   256 Oct 21 12:31 .
 drwx------@ 92 cjwilliams  staff  2944 Sep 18 13:16 ..
@@ -628,7 +632,7 @@ The log directory and the m2-absent directory are kept as evidence (`U51`). The 
 the owner's.
 
 ```
-/Users/cjwilliams/Library/Logs/rigger-spike-744:
+~/Library/Logs/rigger-spike-744:
 total 288
 drwxr-xr-x@ 65 cjwilliams  staff   2080 Oct 21 12:31 .
 drwx------+ 21 cjwilliams  staff    672 Oct 17 09:34 ..
@@ -696,14 +700,14 @@ drwxr--r--   4 cjwilliams  staff    128 Oct 17 09:50 m2-absent
 -rw-r--r--   1 cjwilliams  staff      0 Oct 17 09:50 n2.out
 -rw-r--r--@  1 cjwilliams  staff   6581 Oct 17 11:40 state-before-reboot.md
 
-/Users/cjwilliams/Library/Logs/rigger-spike-744/m2-absent:
+~/Library/Logs/rigger-spike-744/m2-absent:
 total 16
 drwxr--r--   4 cjwilliams  staff   128 Oct 17 09:50 .
 drwxr-xr-x@ 65 cjwilliams  staff  2080 Oct 21 12:31 ..
 -rw-r--r--   1 cjwilliams  staff    20 Oct 17 09:50 m2.err
 -rw-r--r--   1 cjwilliams  staff    20 Oct 17 09:50 m2.out
 
-/Users/cjwilliams/rigger-spike-744-qj:
+~/rigger-spike-744-qj:
 total 88
 drwxr-xr-x@  4 cjwilliams  staff    128 Oct 17 10:19 .
 drwxr-x---+ 49 cjwilliams  staff   1568 Oct 24 20:31 ..
@@ -773,9 +777,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a1.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/a1.jsonl</string>
 		<string>--cell</string>
 		<string>a1</string>
 		<string>--mode</string>
@@ -784,9 +788,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<false/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a1.err</string>
+	<string>~/Library/Logs/rigger-spike-744/a1.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a1.out</string>
+	<string>~/Library/Logs/rigger-spike-744/a1.out</string>
 	<key>StartInterval</key>
 	<integer>60</integer>
 </dict>
@@ -806,9 +810,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a2.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/a2.jsonl</string>
 		<string>--cell</string>
 		<string>a2</string>
 		<string>--mode</string>
@@ -817,9 +821,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a2.err</string>
+	<string>~/Library/Logs/rigger-spike-744/a2.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a2.out</string>
+	<string>~/Library/Logs/rigger-spike-744/a2.out</string>
 	<key>StartInterval</key>
 	<integer>60</integer>
 </dict>
@@ -839,9 +843,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a3.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/a3.jsonl</string>
 		<string>--cell</string>
 		<string>a3</string>
 		<string>--mode</string>
@@ -852,9 +856,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a3.err</string>
+	<string>~/Library/Logs/rigger-spike-744/a3.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a3.out</string>
+	<string>~/Library/Logs/rigger-spike-744/a3.out</string>
 	<key>StartInterval</key>
 	<integer>60</integer>
 </dict>
@@ -874,9 +878,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a4.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/a4.jsonl</string>
 		<string>--cell</string>
 		<string>a4</string>
 		<string>--mode</string>
@@ -885,9 +889,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a4.err</string>
+	<string>~/Library/Logs/rigger-spike-744/a4.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/a4.out</string>
+	<string>~/Library/Logs/rigger-spike-744/a4.out</string>
 	<key>StartInterval</key>
 	<integer>60</integer>
 </dict>
@@ -909,18 +913,18 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/b10.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/b10.jsonl</string>
 		<string>--cell</string>
 		<string>b10</string>
 		<string>--mode</string>
 		<string>exit0</string>
 	</array>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/b10.err</string>
+	<string>~/Library/Logs/rigger-spike-744/b10.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/b10.out</string>
+	<string>~/Library/Logs/rigger-spike-744/b10.out</string>
 </dict>
 </plist>
 ```
@@ -940,18 +944,18 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/b30.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/b30.jsonl</string>
 		<string>--cell</string>
 		<string>b30</string>
 		<string>--mode</string>
 		<string>exit0</string>
 	</array>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/b30.err</string>
+	<string>~/Library/Logs/rigger-spike-744/b30.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/b30.out</string>
+	<string>~/Library/Logs/rigger-spike-744/b30.out</string>
 	<key>ThrottleInterval</key>
 	<integer>30</integer>
 </dict>
@@ -976,18 +980,18 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/c0.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/c0.jsonl</string>
 		<string>--cell</string>
 		<string>c0</string>
 		<string>--mode</string>
 		<string>exit0</string>
 	</array>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/c0.err</string>
+	<string>~/Library/Logs/rigger-spike-744/c0.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/c0.out</string>
+	<string>~/Library/Logs/rigger-spike-744/c0.out</string>
 </dict>
 </plist>
 ```
@@ -1010,18 +1014,18 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/c1.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/c1.jsonl</string>
 		<string>--cell</string>
 		<string>c1</string>
 		<string>--mode</string>
 		<string>exit1</string>
 	</array>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/c1.err</string>
+	<string>~/Library/Logs/rigger-spike-744/c1.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/c1.out</string>
+	<string>~/Library/Logs/rigger-spike-744/c1.out</string>
 </dict>
 </plist>
 ```
@@ -1041,9 +1045,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d1.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/d1.jsonl</string>
 		<string>--cell</string>
 		<string>d1</string>
 		<string>--mode</string>
@@ -1054,9 +1058,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d1.err</string>
+	<string>~/Library/Logs/rigger-spike-744/d1.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d1.out</string>
+	<string>~/Library/Logs/rigger-spike-744/d1.out</string>
 </dict>
 </plist>
 ```
@@ -1074,9 +1078,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d2.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/d2.jsonl</string>
 		<string>--cell</string>
 		<string>d2</string>
 		<string>--mode</string>
@@ -1087,9 +1091,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d2.err</string>
+	<string>~/Library/Logs/rigger-spike-744/d2.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d2.out</string>
+	<string>~/Library/Logs/rigger-spike-744/d2.out</string>
 </dict>
 </plist>
 ```
@@ -1109,9 +1113,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d3n.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/d3n.jsonl</string>
 		<string>--cell</string>
 		<string>d3n</string>
 		<string>--mode</string>
@@ -1122,9 +1126,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d3n.err</string>
+	<string>~/Library/Logs/rigger-spike-744/d3n.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d3n.out</string>
+	<string>~/Library/Logs/rigger-spike-744/d3n.out</string>
 </dict>
 </plist>
 ```
@@ -1144,9 +1148,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d3t.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/d3t.jsonl</string>
 		<string>--cell</string>
 		<string>d3t</string>
 		<string>--mode</string>
@@ -1157,9 +1161,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d3t.err</string>
+	<string>~/Library/Logs/rigger-spike-744/d3t.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d3t.out</string>
+	<string>~/Library/Logs/rigger-spike-744/d3t.out</string>
 </dict>
 </plist>
 ```
@@ -1179,9 +1183,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d4n.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/d4n.jsonl</string>
 		<string>--cell</string>
 		<string>d4n</string>
 		<string>--mode</string>
@@ -1192,9 +1196,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d4n.err</string>
+	<string>~/Library/Logs/rigger-spike-744/d4n.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d4n.out</string>
+	<string>~/Library/Logs/rigger-spike-744/d4n.out</string>
 </dict>
 </plist>
 ```
@@ -1214,9 +1218,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d4t.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/d4t.jsonl</string>
 		<string>--cell</string>
 		<string>d4t</string>
 		<string>--mode</string>
@@ -1227,9 +1231,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d4t.err</string>
+	<string>~/Library/Logs/rigger-spike-744/d4t.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/d4t.out</string>
+	<string>~/Library/Logs/rigger-spike-744/d4t.out</string>
 </dict>
 </plist>
 ```
@@ -1247,9 +1251,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/f1.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/f1.jsonl</string>
 		<string>--cell</string>
 		<string>f1</string>
 		<string>--mode</string>
@@ -1258,9 +1262,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/f1.err</string>
+	<string>~/Library/Logs/rigger-spike-744/f1.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/f1.out</string>
+	<string>~/Library/Logs/rigger-spike-744/f1.out</string>
 </dict>
 </plist>
 ```
@@ -1276,18 +1280,18 @@ was left out, and `k` ran in batch 2.
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>HOME</key>
-		<string>/Users/cjwilliams</string>
+		<string>~</string>
 		<key>PATH</key>
-		<string>/Users/cjwilliams/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<string>~/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
 	</dict>
 	<key>Label</key>
 	<string>com.williacj.rigger-spike.744.f2</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/f2.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/f2.jsonl</string>
 		<string>--cell</string>
 		<string>f2</string>
 		<string>--mode</string>
@@ -1296,9 +1300,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/f2.err</string>
+	<string>~/Library/Logs/rigger-spike-744/f2.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/f2.out</string>
+	<string>~/Library/Logs/rigger-spike-744/f2.out</string>
 </dict>
 </plist>
 ```
@@ -1316,9 +1320,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/k.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/k.jsonl</string>
 		<string>--cell</string>
 		<string>k</string>
 		<string>--mode</string>
@@ -1327,9 +1331,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/k.err</string>
+	<string>~/Library/Logs/rigger-spike-744/k.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/k.out</string>
+	<string>~/Library/Logs/rigger-spike-744/k.out</string>
 	<key>StartInterval</key>
 	<integer>60</integer>
 </dict>
@@ -1349,9 +1353,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/l.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/l.jsonl</string>
 		<string>--cell</string>
 		<string>l</string>
 		<string>--mode</string>
@@ -1360,9 +1364,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/l.err</string>
+	<string>~/Library/Logs/rigger-spike-744/l.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/l.out</string>
+	<string>~/Library/Logs/rigger-spike-744/l.out</string>
 </dict>
 </plist>
 ```
@@ -1380,9 +1384,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/m1.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/m1.jsonl</string>
 		<string>--cell</string>
 		<string>m1</string>
 		<string>--mode</string>
@@ -1391,9 +1395,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/m1.err</string>
+	<string>~/Library/Logs/rigger-spike-744/m1.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/m1.out</string>
+	<string>~/Library/Logs/rigger-spike-744/m1.out</string>
 </dict>
 </plist>
 ```
@@ -1411,9 +1415,9 @@ was left out, and `k` ran in batch 2.
 	<key>ProgramArguments</key>
 	<array>
 		<string>/opt/homebrew/bin/node</string>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/m2.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/m2.jsonl</string>
 		<string>--cell</string>
 		<string>m2</string>
 		<string>--mode</string>
@@ -1422,9 +1426,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/m2-absent/m2.err</string>
+	<string>~/Library/Logs/rigger-spike-744/m2-absent/m2.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/m2-absent/m2.out</string>
+	<string>~/Library/Logs/rigger-spike-744/m2-absent/m2.out</string>
 </dict>
 </plist>
 ```
@@ -1441,9 +1445,9 @@ was left out, and `k` ran in batch 2.
 	<string>com.williacj.rigger-spike.744.n1</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/n1-absent.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/n1-absent.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/n1.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/n1.jsonl</string>
 		<string>--cell</string>
 		<string>n1</string>
 		<string>--mode</string>
@@ -1452,9 +1456,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/n1.err</string>
+	<string>~/Library/Logs/rigger-spike-744/n1.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/n1.out</string>
+	<string>~/Library/Logs/rigger-spike-744/n1.out</string>
 </dict>
 </plist>
 ```
@@ -1471,9 +1475,9 @@ was left out, and `k` ran in batch 2.
 	<string>com.williacj.rigger-spike.744.n2</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/cjwilliams/GitHub/rigger-worktrees/744-spike-engineer/jobs/n2-stub.mjs</string>
+		<string>~/GitHub/rigger-worktrees/744-spike-engineer/jobs/n2-stub.mjs</string>
 		<string>--log</string>
-		<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/n2.jsonl</string>
+		<string>~/Library/Logs/rigger-spike-744/n2.jsonl</string>
 		<string>--cell</string>
 		<string>n2</string>
 		<string>--mode</string>
@@ -1482,9 +1486,9 @@ was left out, and `k` ran in batch 2.
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardErrorPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/n2.err</string>
+	<string>~/Library/Logs/rigger-spike-744/n2.err</string>
 	<key>StandardOutPath</key>
-	<string>/Users/cjwilliams/Library/Logs/rigger-spike-744/n2.out</string>
+	<string>~/Library/Logs/rigger-spike-744/n2.out</string>
 	<key>StartInterval</key>
 	<integer>60</integer>
 </dict>
@@ -1574,7 +1578,7 @@ switch (mode) {
     write('env', env);
     const codexHome = process.env.CODEX_HOME ?? (process.env.HOME ? join(process.env.HOME, '.codex') : null);
     const results = [];
-    for (const [bare, absolute] of [['gh', '/opt/homebrew/bin/gh'], ['claude', '/Users/cjwilliams/.local/bin/claude'], ['codex', '/opt/homebrew/bin/codex']]) {
+    for (const [bare, absolute] of [['gh', '/opt/homebrew/bin/gh'], ['claude', '~/.local/bin/claude'], ['codex', '/opt/homebrew/bin/codex']]) {
       for (const command of [bare, absolute]) {
         if (bare === 'gh') results.push(probe(command, ['auth', 'status'], (o, e) => ({ firstLine: elide(firstLine(o + e)) })));
         if (bare === 'claude') results.push(probe(command, ['auth', 'status', '--json'], (o) => loggedIn(o)));

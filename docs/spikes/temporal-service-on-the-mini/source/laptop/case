@@ -2,8 +2,8 @@
 # ABOUTME: Drives one run of one counted case of spike #1463 from the laptop. Every host command goes through rec,
 # so the command record holds it. Usage: case <R1|U1|B1-L|B1-C|P1-pre|P1-post> <run> [args]
 set -u
-S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
-A=/Users/cjwilliams/rigger-spike-archive/1463
+S=~/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+A=~/rigger-spike-archive/1463
 R=$S/bin/rec
 : "${MINI_SSH:?}"
 kind=$1 run=$2

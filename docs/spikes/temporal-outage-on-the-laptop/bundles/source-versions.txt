@@ -1079,7 +1079,7 @@ for (const [id, cell, align = 'after'] of plan) {
     const run = attempt ? `${id}r${attempt}` : id;
     // Gate: the suite-slot lock absent and the one-minute load at or below 15, read every 30 s until both hold.
     for (;;) {
-      const lock = rec('test ! -e /Users/cjwilliams/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
+      const lock = rec('test ! -e ~/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
       const load = rec('sysctl -n vm.loadavg');
       const l1 = Number(load.out.replace(/[{}]/g, '').trim().split(/\s+/)[0]);
       if (lock.code === 0 && l1 <= 15) break;
@@ -1150,7 +1150,7 @@ for (const [id, cell, align = 'after'] of plan) {
     const run = attempt ? `${id}r${attempt}` : id;
     // Gate: the suite-slot lock absent and the one-minute load at or below 15, read every 30 s until both hold.
     for (;;) {
-      const lock = rec('test ! -e /Users/cjwilliams/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
+      const lock = rec('test ! -e ~/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
       const load = rec('sysctl -n vm.loadavg');
       const l1 = Number(load.out.replace(/[{}]/g, '').trim().split(/\s+/)[0]);
       if (lock.code === 0 && l1 <= 15) break;
@@ -1373,12 +1373,12 @@ import { spawnSync } from 'node:child_process';
 
 export const TAG = 'rgr1536';
 export const NS = 'rgr1536';
-export const WT = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer';
+export const WT = '~/GitHub/rigger-worktrees/1536-spike-engineer';
 export const S = `${WT}/spikes/1536-spike-engineer`;
 export const SRC = `${S}/src`;
 export const STATE = `${S}/state`;
 export const PUB = `${WT}/docs/spikes/temporal-outage-on-the-laptop`;
-export const ARCH = '/Users/cjwilliams/rigger-spike-archive/1536';
+export const ARCH = '~/rigger-spike-archive/1536';
 export const PROC_RECORD = `${PUB}/process-record.jsonl`;
 export const LEDGER = `${STATE}/ledger.jsonl`;
 export const SVC_PORT = 17233;
@@ -1600,7 +1600,7 @@ print('headers added:', n)
 # any is copied into the published set. Prints counts only: identities the spike set, identities it did not
 # set, and matches of the laptop's names and the numeric uid. Usage: idcheck.sh <run>...
 set -u
-ARCH=/Users/cjwilliams/rigger-spike-archive/1536
+ARCH=~/rigger-spike-archive/1536
 files=()
 for r in "$@"; do
   for f in "$ARCH/runs/$r"/*.jsonl "$ARCH/runs/$r"/*.json "$ARCH/runs/$r"/*.log "$ARCH/runs/$r"/worker-*.out "$ARCH/runs/$r"/relay.out; do
@@ -1816,11 +1816,11 @@ for name in sorted(os.listdir(src)):
 # Before each entry, every file in src/ is hashed; a file whose hash changed since the last entry is
 # copied to the published source/versions/ as <name>@<sha12>, and the entry names it.
 set -u
-WT=/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer
+WT=~/GitHub/rigger-worktrees/1536-spike-engineer
 S=$WT/spikes/1536-spike-engineer
 SRC=$S/src
 PUB=$WT/docs/spikes/temporal-outage-on-the-laptop
-ARCH=/Users/cjwilliams/rigger-spike-archive/1536
+ARCH=~/rigger-spike-archive/1536
 umask 077
 if [ ! -d "$ARCH" ]; then mkdir -p "$ARCH"; chmod 700 "$ARCH"; fi
 mkdir -p "$ARCH/out" "$PUB/outputs" "$PUB/source/versions" "$S/state"
@@ -2256,7 +2256,7 @@ async function main() {
   say('run-begin', { ...c, routing, selfEnd });
 
   // ---- pre-run checks: the suite slot, earlier workflows closed, earlier processes gone, clocks, load ----
-  const lock = rec('test ! -e /Users/cjwilliams/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
+  const lock = rec('test ! -e ~/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
   const DRY = process.env.DRY === "1"; if (DRY) say("dry-run", { note: "uncounted; lock and load are read but do not abort" });
   if (lock.code !== 0 && !DRY) { say('abort', { why: 'suite-slot lock present', entry: lock.entry }); process.exitCode = 10; return; }
   const closed = rec('node src/ctl.mjs closed-all');
@@ -2491,7 +2491,7 @@ async function main() {
   say('run-begin', { ...c, routing, selfEnd });
 
   // ---- pre-run checks: the suite slot, earlier workflows closed, earlier processes gone, clocks, load ----
-  const lock = rec('test ! -e /Users/cjwilliams/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
+  const lock = rec('test ! -e ~/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
   const DRY = process.env.DRY === "1"; if (DRY) say("dry-run", { note: "uncounted; lock and load are read but do not abort" });
   if (lock.code !== 0 && !DRY) { say('abort', { why: 'suite-slot lock present', entry: lock.entry }); process.exitCode = 10; return; }
   const closed = rec('node src/ctl.mjs closed-all');
@@ -2726,7 +2726,7 @@ async function main() {
   say('run-begin', { ...c, routing, selfEnd });
 
   // ---- pre-run checks: the suite slot, earlier workflows closed, earlier processes gone, clocks, load ----
-  const lock = rec('test ! -e /Users/cjwilliams/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
+  const lock = rec('test ! -e ~/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
   const DRY = process.env.DRY === "1"; if (DRY) say("dry-run", { note: "uncounted; lock and load are read but do not abort" });
   if (lock.code !== 0 && !DRY) { say('abort', { why: 'suite-slot lock present', entry: lock.entry }); process.exitCode = 10; return; }
   const closed = rec('node src/ctl.mjs closed-all');
@@ -2966,7 +2966,7 @@ async function main() {
   say('run-begin', { ...c, routing, selfEnd });
 
   // ---- pre-run checks: the suite slot, earlier workflows closed, earlier processes gone, clocks, load ----
-  const lock = rec('test ! -e /Users/cjwilliams/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
+  const lock = rec('test ! -e ~/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
   if (lock.code !== 0) { say('abort', { why: 'suite-slot lock present', entry: lock.entry }); process.exitCode = 10; return; }
   const closed = rec('node src/ctl.mjs closed-all');
   if (closed.code !== 0) { say('abort', { why: 'an earlier workflow is open', entry: closed.entry }); process.exitCode = 10; return; }
@@ -3200,7 +3200,7 @@ async function main() {
   say('run-begin', { ...c, routing, selfEnd });
 
   // ---- pre-run checks: the suite slot, earlier workflows closed, earlier processes gone, clocks, load ----
-  const lock = rec('test ! -e /Users/cjwilliams/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
+  const lock = rec('test ! -e ~/GitHub/rigger-worktrees/suite-slot/lock && echo suite-slot-lock-absent');
   const DRY = process.env.DRY === "1"; if (DRY) say("dry-run", { note: "uncounted; lock and load are read but do not abort" });
   if (lock.code !== 0 && !DRY) { say('abort', { why: 'suite-slot lock present', entry: lock.entry }); process.exitCode = 10; return; }
   const closed = rec('node src/ctl.mjs closed-all');
@@ -3497,7 +3497,7 @@ for r in by(['K1']):
 # tables, each figure beside the run whose logs and command-record entries it came from.
 # Usage: python3 -I tables.py <analysis.jsonl>
 import json, sys, os
-OUTD = '/Users/cjwilliams/rigger-spike-archive/1536/out'
+OUTD = '~/rigger-spike-archive/1536/out'
 def outline(entry, pick):
     try: lines = [l.rstrip() for l in open(os.path.join(OUTD, f'{entry}.txt')) if l.strip()]
     except Exception: return ''
@@ -3616,7 +3616,7 @@ for r in by(['K1']):
 # them), and prints which entries went to which private item. Usage: python3 -I withdraw.py <private-map.json>
 import json, os, re, sys
 
-PUB = '/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop'
+PUB = '~/GitHub/rigger-worktrees/1536-spike-engineer/docs/spikes/temporal-outage-on-the-laptop'
 pmap = json.load(open(sys.argv[1]))  # {"P3": {"runs": ["d001"], "extra": []}, ...}
 parent, command = {}, {}
 cur = None

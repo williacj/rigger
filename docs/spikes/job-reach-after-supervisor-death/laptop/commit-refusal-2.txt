@@ -46,7 +46,7 @@ test at test/doc-reference-check.test.mjs:81:1
   + ]
   - []
   
-      at TestContext.<anonymous> (file:///Users/cjwilliams/GitHub/rigger-worktrees/1460-spike-engineer/test/doc-reference-check.test.mjs:82:10)
+      at TestContext.<anonymous> (file://~/GitHub/rigger-worktrees/1460-spike-engineer/test/doc-reference-check.test.mjs:82:10)
       at Test.runInAsyncScope (node:async_hooks:226:14)
       at Test.run (node:internal/test_runner/test:1402:25)
       at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
@@ -64,8 +64,8 @@ test at test/doc-reference-check.test.mjs:81:1
 test at test/loop.test.mjs:5559:1
 ✖ L7: through the run verb, a clock-held run fires a pull at its slot release (9271.656125ms)
   Error: the condition () => pulls() === 2 did not hold within 5000 ms
-      at waitFor (file:///Users/cjwilliams/GitHub/rigger-worktrees/1460-spike-engineer/test/loop-world.mjs:70:40)
-      at async TestContext.<anonymous> (file:///Users/cjwilliams/GitHub/rigger-worktrees/1460-spike-engineer/test/loop.test.mjs:5567:5)
+      at waitFor (file://~/GitHub/rigger-worktrees/1460-spike-engineer/test/loop-world.mjs:70:40)
+      at async TestContext.<anonymous> (file://~/GitHub/rigger-worktrees/1460-spike-engineer/test/loop.test.mjs:5567:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
 

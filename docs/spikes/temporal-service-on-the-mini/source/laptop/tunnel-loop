@@ -1,7 +1,7 @@
 #!/bin/bash
 # ABOUTME: Keeps the laptop's SSH local forward to the mini's loopback frontend up: respawns ssh when it exits,
 # records each ssh at its start and exit, and stops when the run/tunnel.stop file exists.
-S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+S=~/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
 : "${MINI_SSH:?}"
 while [ ! -e $S/run/tunnel.stop ]; do
   ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=2 -o ServerAliveCountMax=2 -o ConnectTimeout=3 \

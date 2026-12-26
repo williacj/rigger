@@ -3,6 +3,10 @@ code change do to a card dispatched as a Temporal activity, measured on macOS, W
 
 # A card's dispatch as a Temporal activity, under failure
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## The answer
 
 A heartbeating Temporal activity notices a dead worker and starts the dispatch again. It took
@@ -391,7 +395,7 @@ Claude Code 2.1.328. The result, from
 ```text
 exit: 1
 stdout: Not logged in · Please run /login
-stderr: Permission allow rule (../../../../../rigger/.claude/settings.local.json): Write(//Users/cjwilliams/GitHub/rigger-worktrees/tq-tools/codex-session.sh) is not matched by file permission checks — only Edit(path) rules are. ...
+stderr: Permission allow rule (../../../../../rigger/.claude/settings.local.json): Write(/~/GitHub/rigger-worktrees/tq-tools/codex-session.sh) is not matched by file permission checks — only Edit(path) rules are. ...
 ```
 
 **The run did not authenticate.** A fresh `CLAUDE_CONFIG_DIR` holds no credential. A probe before
@@ -616,7 +620,7 @@ The before listing:
 **The after listing equals the before listing.** `diff` of the two files, before the evidence
 headers were added, printed nothing, and the transcript records `IDENTICAL`. The run's session
 folder appeared in the test-made home instead, at
-claude-home/projects/-Users-cjwilliams-GitHub-rigger-worktrees-1429-spike-engineer-spikes-1429-spike-engineer-app.
+claude-home/projects/-Users-example-GitHub-rigger-worktrees-1429-spike-engineer-spikes-1429-spike-engineer-app.
 
 ## Recommendation
 

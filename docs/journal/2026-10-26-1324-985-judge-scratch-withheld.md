@@ -44,7 +44,7 @@ Only lines were added to either file, so no existing line under `test/` changed.
 
 ## Red runs
 
-Measured in `/Users/cjwilliams/GitHub/rigger-worktrees/985-engineer`, with the tests still in their first file:
+Measured in `~/GitHub/rigger-worktrees/985-engineer`, with the tests still in their first file:
 
 - 18:12:41Z, `node --test test/judge-scratch-withheld.test.mjs`, before any source change: the L1 report test failed on `assert.equal(failure.missing, path)` with `actual: undefined`.
 - 18:15:22Z, same command, after the L1 change alone: the run test for "gave no answer" failed on the `judge.withheld` deep-equal with `actual: []`.

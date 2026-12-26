@@ -12,7 +12,7 @@ function recordSelf(event, detail = '') {
 function recordOther(pid, ppid, start, event, detail = '') {
   fs.appendFileSync(RECORD, ['laptop', pid, ppid, start, event, detail, utc()].join('\t') + '\n');
 }
-const LOGS = '/Users/cjwilliams/rigger-spike-archive/1463/logs';
+const LOGS = '~/rigger-spike-archive/1463/logs';
 const ADDRESS = process.env.SPIKE_ADDRESS || '127.0.0.1:17233';
 const NAMESPACE = 'spike-1463';
 const TASK_QUEUE = 'spike-1463';

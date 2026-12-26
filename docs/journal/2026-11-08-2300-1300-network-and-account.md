@@ -300,7 +300,7 @@ This extends the existing static resolver instead of adding separate process/env
 alias lists. No additional production path is changed.
 
 Private command, ref, input and output originals are retained outside scratch/temp roots in
-/Users/cjwilliams/Github/rigger-worktrees/retained-evidence/1300/engineer-round-1-20261110.
+~/Github/rigger-worktrees/retained-evidence/1300/engineer-round-1-20261110.
 The PR records completed verification and final-head mutation receipts; historical runs keep
 their original heads and failed attempts remain in the ledger.
 

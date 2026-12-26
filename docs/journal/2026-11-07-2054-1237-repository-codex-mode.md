@@ -17,7 +17,7 @@ this repository's choice. The workspace-write table is inert under danger-full-a
 The deterministic baseline ran first through the host-wide slot. Its saved output measured
 5,154 tests, all passing, at the merge base. The affected host file then exited 0 with its six
 live tests skipped. Originals are retained on the Mini under
-`/Users/cjwilliams/Library/Logs/rigger/1237-evidence`; the PR supplies the commands and summaries.
+`~/Library/Logs/rigger/1237-evidence`; the PR supplies the commands and summaries.
 
 The new diagnostic ran before the declaration changed. On 2026-11-08 at 02:52 UTC,
 `RIGGER_LIVE_CODEX=1 npm test -- --host --test-name-pattern='repository Codex declaration' test/provider-codex-live.test.mjs`

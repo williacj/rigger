@@ -12,7 +12,7 @@ test at test/ruled-out-word-check.test.mjs:131:1
   + ]
   - []
   
-      at TestContext.<anonymous> (file:///Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/test/ruled-out-word-check.test.mjs:136:10)
+      at TestContext.<anonymous> (file://~/GitHub/rigger-worktrees/1429-spike-engineer/test/ruled-out-word-check.test.mjs:136:10)
       at Test.runInAsyncScope (node:async_hooks:226:14)
       at Test.run (node:internal/test_runner/test:1402:25)
       at Test.processPendingSubtests (node:internal/test_runner/test:974:18)

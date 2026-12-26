@@ -3,6 +3,10 @@ better through `git push` or `gh api`, to a branch or to a refs/rigger/ ref, mea
 
 # Telemetry push to a data ref
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## Question and method
 
 `README.md` ("Telemetry") and `docs/v0-build-plan.md` §4 M7 promise that, once the owner turns it
@@ -140,11 +144,11 @@ transcript, 71 in all, every one with exit 0. Every one of them ran this exact c
 `<label>` and `<bytes>` varying:
 
 ```
-node /Users/cjwilliams/GitHub/rigger-worktrees/1018-spike/spikes/bin/gen-stream.mjs /Users/cjwilliams/GitHub/rigger-worktrees/1018-spike/spikes/streams/<label>.jsonl <bytes> <label>
+node ~/GitHub/rigger-worktrees/1018-spike/spikes/bin/gen-stream.mjs ~/GitHub/rigger-worktrees/1018-spike/spikes/streams/<label>.jsonl <bytes> <label>
 ```
 
 The first, #0028, is
-`node /Users/cjwilliams/GitHub/rigger-worktrees/1018-spike/spikes/bin/gen-stream.mjs /Users/cjwilliams/GitHub/rigger-worktrees/1018-spike/spikes/streams/seed.jsonl 1243 seed`.
+`node ~/GitHub/rigger-worktrees/1018-spike/spikes/bin/gen-stream.mjs ~/GitHub/rigger-worktrees/1018-spike/spikes/streams/seed.jsonl 1243 seed`.
 "Each stream's generating command" below gives each call's two varying arguments and the write
 that sent it. The generator writes JSON lines shaped like Rigger's envelope, with keys `ts`, `run`,
 `layer`, `event`, `card` and `dispatch`. Every value is invented from the label and a counter. The
@@ -152,9 +156,9 @@ last line is padded so that the file is exactly `<bytes>` long. Each write used 
 no two writes sent the same blob, except where noted.
 
 **Real size: 1,243 bytes.** That is the size of the largest Rigger events.jsonl on the host,
-`/Users/cjwilliams/GitHub/rigger-worktrees/judge-944-codex-r4/tmp/rigger-suite.ZWAFxy/admission-43FRoA/.rigger/events.jsonl`.
+`~/GitHub/rigger-worktrees/judge-944-codex-r4/tmp/rigger-suite.ZWAFxy/admission-43FRoA/.rigger/events.jsonl`.
 I read its size with `stat -f "%z %m %N"` (#0015) and never read its content. A
-`find /Users/cjwilliams /private/var/folders/86 -name events.jsonl -path "*.rigger*"` (#0016) found
+`find ~ /private/var/folders/86 -name events.jsonl -path "*.rigger*"` (#0016) found
 four Rigger streams, all left by test runs. There is no .rigger state directory anywhere else
 on the host. That fits `src/observation/sink.mjs`, whose header says "nothing emits yet". So the
 stream's present size is a test fixture's size, not a working engine's.
@@ -527,7 +531,7 @@ the file to the probe. The workflow commit (#0622) reused the seed's stream and 
 The wrapper did not record the commands I ran before it existed, nor those I ran to read the card,
 to set up the worktree or to deliver. Claude Code keeps its own record of every command this
 session ran, as JSON lines:
-`~/.claude/projects/-Users-cjwilliams-GitHub-rigger/8b20709e-597c-4245-af66-aa286847e27e/subagents/agent-a648ffe445ced5c04.jsonl`.
+`~/.claude/projects/-Users-example-GitHub-rigger/8b20709e-597c-4245-af66-aa286847e27e/subagents/agent-a648ffe445ced5c04.jsonl`.
 It is on this host only. It still grows while the session runs, and it only appends, so I hashed
 a fixed prefix. Its first 439 lines run through the round-1 pr-body-check.sh call, and their
 SHA-256 (`head -n 439 <file> | shasum -a 256`) is

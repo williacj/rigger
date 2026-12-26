@@ -3,6 +3,10 @@ the immediate double fork included, when the supervisor ends it and after the su
 
 # Ending a dispatch's whole tree on macOS as a normal user
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## The answer
 
 **Yes, at both endings, by either of two routes.** The figures come from 30 counted runs for each of 18
@@ -177,11 +181,11 @@ s004 packed this worktree's commit with `npm pack`, unpacked it into `~/rigger-1
 
 ```
 the unpacked package's src/package-commit.json: {"commit":"4330b4f25e93719aee116d23b04301c798b563a2"}
-$ ["/usr/bin/git","-C","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer","rev-parse","1f317541","v0.1.0^{commit}"]
+$ ["/usr/bin/git","-C","~/GitHub/rigger-worktrees/1501-spike-engineer","rev-parse","1f317541","v0.1.0^{commit}"]
 exit 0, pid 50626, output:
 1f3175411699244b137582e266606992c2eed599
 1f3175411699244b137582e266606992c2eed599
-$ ["/usr/bin/git","-C","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer","merge-base","--is-ancestor","1f317541","4330b4f25e93719aee116d23b04301c798b563a2"]
+$ ["/usr/bin/git","-C","~/GitHub/rigger-worktrees/1501-spike-engineer","merge-base","--is-ancestor","1f317541","4330b4f25e93719aee116d23b04301c798b563a2"]
 exit 0, pid 50648, no output
 ```
 
@@ -271,7 +275,7 @@ never signalled (`docs/spikes/macos-whole-tree-as-a-user/source/src/route.c`, li
 `docs/spikes/macos-whole-tree-as-a-user/runs/M1/`, the line whose `file` is fx1501M1n001.json:
 
 ```
-{"at":"2026-11-30T02:31:32.543Z","t_us":1796005892543295,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n001","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n001/fixture.jsonl"],"cwd":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n001/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n001/work","scratch":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M1n001/scratch","onTracked":"<function onTracked>"}}
+{"at":"2026-11-30T02:31:32.543Z","t_us":1796005892543295,"ev":"runCommand","args":{"command":"/usr/bin/perl","args":["~/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/src/fixture.pl","fx1501M1n001","~/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/record/processes.jsonl","~/GitHub/rigger-worktrees/1501-spike-engineer/spikes/1501-spike-engineer/runs/fx1501M1n001/fixture.jsonl"],"cwd":"~/rigger-1501-spike/d/fx1501M1n001/work","timeout":6000,"emitter":"<emitter>","onGroup":"<function onGroup>","track":true,"directory":"~/rigger-1501-spike/d/fx1501M1n001/work","scratch":"~/rigger-1501-spike/d/fx1501M1n001/scratch","onTracked":"<function onTracked>"}}
 ```
 
 L1's call at the packed commit, `src/execution/run.mjs` lines 138–151, passes three values:
@@ -309,7 +313,7 @@ The values:
 The first, from the fresh.jsonl in `docs/spikes/macos-whole-tree-as-a-user/runs/M2/`, the line whose `file` is fx1501M2n001.json:
 
 ```
-{"at":"2026-11-30T02:31:52.603Z","t_us":1796005912603891,"ev":"killRecordedGroup","args":{"group":8732,"started":1796005910,"tracked":[{"pid":8739,"started":1796005910},{"pid":8743,"started":1796005910}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n001/work","identity":{"device":"<device>","inode":"1363704319"},"scratch":{"path":"/Users/cjwilliams/rigger-1501-spike/d/fx1501M2n001/scratch","device":"<device>","inode":"1363704320"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
+{"at":"2026-11-30T02:31:52.603Z","t_us":1796005912603891,"ev":"killRecordedGroup","args":{"group":8732,"started":1796005910,"tracked":[{"pid":8739,"started":1796005910},{"pid":8743,"started":1796005910}],"settled":"<undefined>","unended":"<undefined>","unread":"<undefined>","onSigns":"<function onSigns>","directory":"~/rigger-1501-spike/d/fx1501M2n001/work","identity":{"device":"<device>","inode":"1363704319"},"scratch":{"path":"~/rigger-1501-spike/d/fx1501M2n001/scratch","device":"<device>","inode":"1363704320"},"host":"<undefined>","readTimeout":"<undefined>","emitter":"<emitter>"}}
 ```
 
 ## The candidates weighed, and what each needs

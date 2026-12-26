@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { O, S, log, run } from '../src/lib.mjs';
 
-const W = '/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer';
+const W = '~/GitHub/rigger-worktrees/1501-spike-engineer';
 const NPM = '/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js';
 const env = { ...process.env, NODE_OPTIONS: `--import ${S}/src/rec.mjs`, npm_config_update_notifier: 'false', npm_config_fund: 'false' };
 await run('/usr/bin/git', ['-C', W, 'rev-parse', 'HEAD']);

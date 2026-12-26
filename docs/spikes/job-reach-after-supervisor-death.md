@@ -3,6 +3,10 @@ member of the Job Object that supervisor created, by which route, and under whic
 
 # Reaching a Windows Job Object's members after its supervisor dies
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `f47f4d5f628b681169dadb9d9188942908331309`.
+
 ## The answer
 
 Yes, by two routes, each under its own condition. Every reading below comes from one elevated

@@ -3,8 +3,8 @@
 # its masked output in the private archive. Usage: rec [-p] <laptop|mini> <id> '<command>'
 # -p keeps the output private: archive only, never printed.
 set -u
-S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
-A=/Users/cjwilliams/rigger-spike-archive/1463/captures
+S=~/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+A=~/rigger-spike-archive/1463/captures
 MD='1463-spike-engineer'
 priv=0; if [ "$1" = "-p" ]; then priv=1; shift; fi
 host=$1 id=$2 cmd=$3

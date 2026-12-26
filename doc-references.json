@@ -74,8 +74,8 @@
     "retiredIdEvidence": {
       "path": "docs/spikes/existing-suite-audit.json",
       "gitMode": "100644",
-      "sha256": "fe98d55e74975c3d8ddfd9b223b48f070079d11baba44cf6003ea66f68e675b1",
-      "reason": "Owner-approved immutable historical audit; changed bytes require new approval (#1212)."
+      "sha256": "15f89ca004858d7846775ce133a8a316ba83d6c49b6c01e196376d589208e3d1",
+      "reason": "Owner-approved immutable historical audit; changed bytes require new approval (#1212). The owner approved #1894's bytes: https://github.com/williacj/rigger/issues/1542#issuecomment-8066900709."
     }
   }
 }
