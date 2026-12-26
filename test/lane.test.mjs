@@ -9,6 +9,7 @@ import {
   COLUMNS, KINDS, PASSING, boardOf, cardIn, columnsOf, handleOn, positive, readyCard, world,
 } from './loop-world.mjs';
 import { settledOf } from './loop-world.mjs';
+import { turnWait } from './loop-world.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import config from '../rigger.config.mjs';
@@ -17,6 +18,7 @@ import { factsCall } from '../src/workflow/facts.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { removeClosers } from './admission-world.mjs';
 import { manualClock, START } from './loop-clock.mjs';
+import { reportWorld } from './clock-report-world.mjs';
 
 /** The kind every card here is, judged by the reviewer alone, so a sound reviewer marker at Review answers `merge`. */
 const REVIEWED = { change: { ...KINDS.change, judges: ['reviewer'] } };
@@ -1367,4 +1369,154 @@ test('given a card returned for a conflict, the next pull has L1 make its worksp
   await next.pull().catch(() => {});
 
   assert.deepEqual(heads, [shaOf(101), shaOf(101)]);
+});
+
+/** The cards of `partlyBusy`'s world: Review card 101, answered `merge`, and Ready card 96, whose maker holds. */
+const conflictCards = () => [cardIn(101, COLUMNS.review), readyCard(96)];
+
+/**
+ * A run at two slots with a poll of 1000 ms and no clock trigger, over `conflictCards`, whose merge
+ * call, once card 96's maker holds, answers as `merge` does, handed the forge's repository and the world. `on`, handed each append the sink
+ * accepted and the world, acts at that point of the run. Answers once card 96's maker holds and card
+ * 101's merge has ended, or once the sink has refused its end.
+ */
+async function partlyBusy({ merge: call = () => ({ outcome: 'refused', reason: 'conflict' }), on = () => {}, triggers = {}, fake = boardOf(conflictCards()), ...options } = {}) {
+  const clock = manualClock();
+  let built;
+  built = reportWorld(clock, {
+    triggers, concurrency: 2, fake, kinds: REVIEWED, forge: { pullRequests: [mergeablePull(101)] },
+    appended: (attempt) => on(attempt, built), ...options,
+  });
+  // Held until card 96's maker holds, so no append of its start falls beside the merge's.
+  built.repository.answerMerge(async () => {
+    await positive(() => built.dispatches.holding().includes(96), Infinity);
+    return call(built.repository, built);
+  });
+  const stop = new AbortController();
+  const running = built.loop.run({ stop: stop.signal });
+  const ended = settledOf(running);
+  await positive(() => built.dispatches.holding().includes(96) && built.attempts.some(({ event }) => event === 'merge.end'), Infinity);
+  /** Ends the run, releasing every maker that holds, whatever the run answered. */
+  const finish = async () => {
+    stop.abort();
+    await positive(() => { built.dispatches.releaseAll(); return ended(); }, Infinity);
+    await running.catch(() => {});
+  };
+  return { built, clock, finish };
+}
+
+/** A merge refused for a conflict the forge then reads. */
+const conflicting = (repository) => {
+  repository.update(1011, { mergeable: 'conflicting' });
+  return { outcome: 'refused', reason: 'conflict' };
+};
+
+/** How many times L3 claimed card 101 in `built`. */
+const claimsOf101 = (built) => built.l3Events().filter(({ event, card }) => event === 'pull' && card === 101).length;
+
+/** Card 101's continuing maker, started at `partlyBusy`'s next poll while card 96 runs. */
+async function continuedAtNextPoll({ built, clock }) {
+  await clock.advance(START + 1000);
+  assert.equal(claimsOf101(built), 2);
+  await positive(() => built.dispatches.holding().includes(101), Infinity);
+  assert.ok(built.dispatches.heldNow(96), 'card #96 still runs');
+  assert.ok(built.decisions.some(({ card, action }) => card === 101 && action.action === 'continue'));
+}
+
+// proves R-CONFLICT-1
+test('a merge the forge refuses, whose pull request then reads as conflicting, has its maker started while the other card still runs', async () => {
+  const world = await partlyBusy({ merge: conflicting });
+  try {
+    await continuedAtNextPoll(world);
+  } finally {
+    await world.finish();
+  }
+});
+
+// proves R-CONFLICT-1
+test('a merge whose re-read in the lane answers continue has its maker started while the other card still runs', async () => {
+  const world = await partlyBusy({ on: ({ event }, built) => {
+    if (event === 'merge.start') built.repository.update(1011, { mergeable: 'conflicting' });
+  } });
+  try {
+    assert.match(endsOf(world.built)[0].reason, /L2 answered continue/);
+    await continuedAtNextPoll(world);
+  } finally {
+    await world.finish();
+  }
+});
+
+// proves R-CONFLICT-1
+test('a continuing maker that leaves the conflicted head unchanged is started no second time at that head', async () => {
+  const world = await partlyBusy({ merge: conflicting });
+  const { built, clock, finish } = world;
+  try {
+    await continuedAtNextPoll(world);
+    built.dispatches.release(101);
+    await positive(() => built.l3Events().some(({ event, card }) => event === 'slot.release' && card === 101), Infinity);
+    for (const at of [2000, 3000, 4000]) await clock.advance(START + at);
+    assert.deepEqual(built.dispatches.started.filter((card) => card === 101), [101]);
+    assert.ok(built.dispatches.heldNow(96), 'card #96 still runs');
+  } finally {
+    await finish();
+  }
+});
+
+/** Card #101's board item on the fake board `conflictCards` makes. */
+const CONFLICTED_ITEM = 'item-1';
+
+for (const { row, setup, refused } of [
+  { row: 'a refusal whose pull request does not then read as conflicting', setup: () => ({}) },
+  { row: 'a merge call that fails', setup: () => ({ merge: () => { throw new Error('the merge call failed'); } }) },
+  { row: 'a re-read in the lane that fails', setup: () => {
+    const fake = boardOf(conflictCards());
+    return { fake, board: { ...handleOn(fake), readItems: async () => { throw new Error('the lane could not read the card'); } } };
+  } },
+  { row: 'a re-read in the lane that answers neither that merge nor continue', setup: () => ({ on: ({ event }, built) => {
+    if (event === 'merge.start') built.repository.update(1011, { sha: 'f'.repeat(40) });
+  } }) },
+  { row: 'a conflict whose move to Coding the board refuses', setup: () => {
+    const fake = boardOf(conflictCards());
+    const items = { ...fake.operations, moveItem: async (id, column) => {
+      if (id === CONFLICTED_ITEM && column === COLUMNS.coding) throw new Error('the board refused the move');
+      return fake.operations.moveItem(id, column);
+    } };
+    return { fake, items, merge: conflicting };
+  } },
+  { row: 'a conflict whose move the sink refuses to record', refused: 'transition', setup: () => ({ merge: conflicting, on: ({ event }, built) => {
+    if (event === 'merge.end') built.refuseAppends('the transition was refused', 1);
+  } }) },
+  { row: 'a merge.end the sink refuses', refused: 'merge.end', setup: () => ({ merge: (repository, built) => {
+    built.refuseAppends('the merge end was refused', 1);
+    return conflicting(repository);
+  } }) },
+]) {
+  test(`after ${row}, the run's next pull does not claim the card`, async () => {
+    const world = await partlyBusy(setup());
+    const { built, clock, finish } = world;
+    try {
+      if (refused !== undefined) await positive(() => built.attempts.some(({ event, accepted }) => event === refused && !accepted), Infinity);
+      for (const at of [1000, 2000, 3000]) await clock.advance(START + at);
+      assert.ok(triggersOf(built).filter((trigger) => trigger === 'pull').length >= 4, 'the polls ran');
+      assert.equal(claimsOf101(built), 1);
+      assert.ok(built.dispatches.heldNow(96), 'card #96 still runs');
+    } finally {
+      await finish();
+    }
+  });
+}
+
+// proves R-SCHED-63
+test('a run a clock trigger keeps up leaves a card whose merge conflicted skipped at its next pull', async () => {
+  const hourly = { interval: 3_600_000, anchor: new Date(START).toISOString(), catchUp: 'skip', job: 'report' };
+  const { built, finish } = await partlyBusy({ merge: conflicting, triggers: { hourly } });
+  try {
+    assert.equal((await columnsOf(built.fake))[101], COLUMNS.coding);
+    built.dispatches.release(96);
+    await positive(() => triggersOf(built).filter((trigger) => trigger === 'pull').length === 2, Infinity);
+    await turnWait(() => built.settles());
+    assert.equal(claimsOf101(built), 1);
+  } finally {
+    await finish();
+  }
 });
