@@ -460,8 +460,13 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
 /** The actions whose claim v0's `work` ends by setting the card aside: L2's escalation, stop, set-aside, refusal and ignore. */
 const ASIDE = Object.freeze(['escalate', 'stop', 'set-aside', 'refuse', 'ignore']);
 
-/** What the maker's settle, and the escalation written after it, return as a dispatching claim's outcome where v0 sets the card aside. */
-const SETTLED_ASIDE = Object.freeze(['moved', 'routed', 'set-aside']);
+/**
+ * What the maker's settle, and the escalation after it, return as a dispatching claim's outcome where
+ * v0 sets the card aside: the settle's set-aside, the escalation written to the owner, or the settle
+ * of the role it was routed to, which moved the card or kept it where it stands. v0 remembers the
+ * escalation before routing it, so the card stays aside whatever the role's settle did.
+ */
+const SETTLED_ASIDE = Object.freeze(['moved', 'kept', 'set-aside']);
 
 /**
  * Whether the engine sets a card aside once its claim's `card-<n>` run returned `result`, as v0's
