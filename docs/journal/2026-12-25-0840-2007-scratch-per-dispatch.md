@@ -227,6 +227,38 @@ the event loop was blocked:
 A blocked engine claims no card, so another card can be claimed only during the read of the labels and the
 calls to git. Three reads of one issue through `gh` took 0.34 to 0.49 s.
 
+### The merges of #2042 and #1919, and what they resolved
+
+`d3f8bedf` merges `main` at `72950104`, with #2042. `58d6f70a` merges #1919 (PR #2091) at `39a10a4a`, which had not
+merged yet. `5fe746f9` merges `main` at `af019904`, with #1919 merged from that same commit, version 0.3.0 and
+#1912's test work, and had nothing to resolve. Resolved by hand:
+
+- **The parameters of `loop()`** in `src/scheduling/loop.mjs` take this card's `removeScratch` beside #2042's
+  `claims: runs`. That is the only line of source either merge left to resolve.
+- **Its row in `test/network-boundary.test.mjs`** pins that same line, with six mentions, as this card had it.
+- **The test matrix** was regenerated, for both merges.
+
+#1919 merged into `loop.mjs` with no conflict. The file at `5fe746f9` differs from `main`'s by this
+card's lines alone: `scratchEnded`, its call in `dispatchRole`, `latestReads`, that parameter and a comment.
+
+**A removal never runs inside a pull's turn.** A turn covers `take`: the trigger, the holds' closers, the reads
+and the claims. `dispatchRole` calls `scratchEnded` in a claim's work, which begins once `take` has answered, and
+nothing in a turn waits for a claim's work. A new test in `test/scratch-ends.test.mjs` holds one card's removal
+open while a second pull takes its whole turn and claims the next card. The first card stays claimed until its
+removal ends, so that pull does not offer it. K73 has a turn last while any claim is held, and the test fails.
+Two things remain:
+
+- The deletion itself blocks the whole process, a pull in its turn among the rest, for the times measured above.
+- A sign a dispatch's end raises is noted once its removal has ended. A pull whose turn comes before that can
+  record its trigger and read the board, but it claims nothing, because `take` reads the signs again first.
+
+**A run adopted by #2042 has its scratch directories removed as its dispatches end, by the run and not by the
+engine.** By reading: the engine only describes, starts and awaits a `card-<n>` run, and dispatches no role for it.
+The run's dispatches are `dispatchRole` activities, and `roleRun` removes the directory there, whoever awaits the
+run. K72 and the tests of every way out cover that code. No test runs an adopted run with a real scratch
+directory. Where the worker itself died, its dispatch's directory stays for #2041, as for any killed Rigger. The
+run's next dispatch gets a directory of its own.
+
 ### The merge of #2067, and what it resolved
 
 #2067 gave L3's activities one run for a maker, a judge and the role an escalation is routed to
@@ -398,8 +430,9 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
   this card Rigger refused that make. An attacker reproduced it at `26b6efc0`, six times in six with a
   link left and six in six with none. Where the old folder can be read and no link was left, `main`
   deletes the worktree already. Outside `scratch/` the make is still refused. On an architect's reading,
-  `R-WORK-17`, `R-WORK-23` and `R-WORK-32` give way there to `R-WORK-45`. That is a choice between
-  ratified requirements, so it is the owner's. The owner has been asked and has not yet answered.
+  `R-WORK-17`, `R-WORK-23` and `R-WORK-32` give way there to `R-WORK-45`. That was a choice between
+  ratified requirements, so it was the owner's. The owner accepted the limit in PV-U116
+  (https://github.com/williacj/rigger/issues/1542#issuecomment-8094912383).
 - **A path git still lists, with nothing at it, costs one more digit**, so the adapter's path is a byte
   longer there.
 - **No live check ran, so no real Codex or Claude session has used the shorter path.** The 22-byte
@@ -412,13 +445,14 @@ and those near it, were taken at `d2b67994`: K7, K24, K30, K31, K36, K37, K47, K
 K1, K2, K43, K44, K46, K51, K52, K54 and K63 to K65 were taken at `26b6efc0`, after round three, and K66 to
 K69 at `a62bd3d0`. K68 had survived at `26b6efc0`, and an attacker found that K69 did too, because no
 case reached the root through a link. One of each test does now.
-K14, K26, K27 and K70 to K72 were taken at `dbc88986`, after #2067 merged. K13, K15 to K20, K25, K28, K29 and
-K60 to K62 were taken at `4f54c987`, after #2005 merged, and the rest at
+K13, K14, K15, K16, K17, K18, K25, K26, K27, K28, K29, K60, K61, K62, K70, K71, K72 and K73 were taken at
+`5fe746f9`, after #2042 and #1919 merged. K19 and K20 were taken at `4f54c987`, after #2005 merged,
+and the rest at
 `26476599`. The lines those mutate,
 and the cases they fail on, have not changed since.
 Each anchor occurred once, the replacement was
 read back, the mutant ran as many tests as the unmutated file, and the restored source was clean and
-green. All 72 were killed by what the row describes. That is
+green. All 73 were killed by what the row describes. That is
 an assertion of the test, except K51, a failed git call, and K54 and K59, a refused make and a failed removal.  "W" is `src/execution/workspace.mjs`,
 "T" `src/substrate/worktrees.mjs`, "A" `src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`,
 "G" `src/execution/groups.mjs`, "O" `src/cli/once.mjs` and "JD" `test/judge-directory.test.mjs`.
@@ -497,6 +531,7 @@ an assertion of the test, except K51, a failed git call, and K54 and K59, a refu
 | K70 | A: a waiting settle is handed the outcome before the removal | SE, "a settle of a judge's dispatch that waits": the directory is still there |
 | K71 | A: what the labels showed is kept for one answer of L2's | SE, "a second attempt in one run": one directory is kept, not two |
 | K72 | A: a routed role's directory is left | SE, "the role a card's escalation is routed to": the directory is there |
+| K73 | L: a pull's turn lasts while any claim is held | SE, "while a maker's scratch directory is being removed": the second pull never answered |
 
 ### The defect each other added test is for
 
@@ -523,11 +558,11 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 Each added or retitled test stays green under one of these, so it does not fix that fact. The receipts of the
 mode for SD, JL and JD, and of every wording for SD and JL, were taken at `a62bd3d0` or `d2b67994`, and
 those for `test/role-dispatch.test.mjs` at `ef1e9aa3`. Those
-for SE and `once` were taken at `dbc88986`, and those for `judge-dispatch` at `4f54c987`. The others were taken at `7be1f688` or `26476599`, whose copies of those test files are the head's.
+for SE were taken at `5fe746f9`, those for `once` at `dbc88986`, and those for `judge-dispatch` at `4f54c987`. The others were taken at `7be1f688` or `26476599`, whose copies of those test files are the head's.
 
 | Fact changed | Tests, all green |
 |---|---|
-| the mode of the directory L1 makes, 0700 in place of the umask's | SD 29, SE 16, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
+| the mode of the directory L1 makes, 0700 in place of the umask's | SD 29, SE 17, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
 | how the failure of a make words the role and the card | SD 29, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
 | how the reason for the escalation label is worded | SD 29 |
 | how the reason for a mounted volume is worded | JL, "a volume mounted inside" |
@@ -544,14 +579,27 @@ its claim. At the head all of them pass.
 
 ## Runs
 
+### After #2042 and #1919 merged
+
+- **The files either merge meets**, none failed: `scratch-ends` 17, `pull-turns` 33, `claims` 28,
+  `network-boundary` 15.
+- **Host files at `5fe746f9`**, one at a time on this Mac, none failed: `judge-dispatch-host` 6, `once-host`
+  8, `escalation-once-host` 4, `escalation-directory-host` 15, `escalation-loop-host` 35,
+  `maker-dispatch` 12, `restart-kill` 23, `dispatch-activities-host` 15, `card-workflow-host` 100,
+  `activities-host` 4, `merge-activity-host` 6, `loop-host` 7, `run` 27, `hold-close-verbs` 44,
+  `printable-closer-verbs` 18, `worktrees` 68, `judge-leftovers` 61, `provider-codex-host` 3.
+- **The commit hooks** ran 5,277 tests at `d3f8bedf`, 5,581 at `58d6f70a` and 9,727 at `5fe746f9`, and none
+  failed. The whole tier runs in the push that carries this entry.
+- **`npm run preflight -- 2007`** exited 0 at `5fe746f9`.
+
 ### After #2067 merged
 
 - **Host files at `dbc88986`**, one at a time on this Mac, none failed: `dispatch-activities-host` 15,
   `card-workflow-host` 94, `activities-host` 4, `merge-activity-host` 6, `once-host` 8, `loop-host` 7,
   `in-process-fixtures-host` 23. The other host files listed below do not reach what the merge or its
   resolution changed.
-- **The commit hook** ran 7,714 tests at `dbc88986`, and none failed. The whole tier runs in the push that
-  carries this entry.
+- **The commit hook** ran 7,714 tests at `dbc88986`, and none failed. The whole tier ran in the push of
+  `e9a542df`, 9,215 tests, and none failed.
 - **`npm run preflight -- 2007`** exited 0 at `dbc88986`.
 
 ### After round three
