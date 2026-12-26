@@ -22,16 +22,18 @@ export const RELEASE_WORKFLOW = join(ROOT, '.github', 'workflows', 'release.yml'
 /** The release workflow as `parseWorkflow` reads it from the file at the head. */
 export const releaseWorkflow = () => parseWorkflow(readFileSync(RELEASE_WORKFLOW, 'utf8'));
 
-/** The promotion card's fixed acceptance, copied from card #1533's fence, each line ending in a newline. */
+/** The promotion card's fixed acceptance, copied from card #1587's fence, each line ending in a newline. */
 export const FIXED = `${[
   "## Acceptance",
   "",
-  "- At the head, each pin line this pull request changes names, by its full SHA, the commit tagged by the release this card's title names.",
+  "- At the head, each pin line this pull request changes names, by its full SHA, the commit tagged by the release this card's title names. The pins are `RIGGER_COMMIT` in `.github/workflows/rigger-gate.yml`, `SELF_HOSTING_COMMIT` in `.github/workflows/self-hosting.yml`, and `config` in `rigger.pin.json`.",
   "- At this pull request's merge base with `main`, each pin this pull request changes names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).",
   "- At this pull request's merge base with `main`, no pin this pull request leaves unchanged names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).",
-  "- `git diff --name-status` of the head against its merge base with `main` names no path other than `.github/workflows/rigger-gate.yml`, `.github/workflows/self-hosting.yml` and files added under `docs/journal/` (`D36` rule 4).",
+  "- `git diff --name-status` of the head against its merge base with `main` names no path other than `.github/workflows/rigger-gate.yml`, `.github/workflows/self-hosting.yml`, `rigger.pin.json` and files added under `docs/journal/` (`D36` rule 4; `D38` rule 5).",
   "- `git diff --name-status` of the head against its merge base with `main` names exactly one file added under `docs/journal/` (`D36` rule 4).",
+  "- `git diff --name-status` of the head against its merge base with `main` adds no `rigger.pin.json` where the merge base holds none (`D38` rule 4).",
   "- In `.github/workflows/rigger-gate.yml` and `.github/workflows/self-hosting.yml`, `git diff` of the head against its merge base with `main` changes no line but the `RIGGER_COMMIT` line and the `SELF_HOSTING_COMMIT` line.",
+  "- In `rigger.pin.json`, `git diff` of the head against its merge base with `main` changes no line but the one holding the value of `config`.",
   "- The journal entry this pull request adds records each changed pin's old value.",
   "- The journal entry this pull request adds records each changed pin's new value.",
   "- `main` reaches the commit tagged by the release this card's title names (`D36` rule 4).",

@@ -6,9 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { PIN, parsePin } from '../src/config/pin.mjs';
 import { acceptanceItems, checkAcceptanceForm } from '../src/workflow/form-check.mjs';
 import {
   FIXED, PINS, addRelease, branchExists, cardsFor, changeForge, commit, forgeState,
@@ -296,7 +298,7 @@ function checkObservations(checks) {
 // Rigger decision: R-CARD-8, checkAcceptanceForm in src/workflow/form-check.mjs admitting an acceptance that does not restate its title.
 // Deterministic counterpart: test/release-workflow-file.test.mjs :: checkAcceptanceForm admits the fixed acceptance under a promotion card's title
 // Rigger decision: R-CARD-12, acceptanceItems in src/workflow/form-check.mjs reading the items from the body's source text.
-// Deterministic counterpart: test/release-workflow-file.test.mjs :: acceptanceItems reads the fixed acceptance's eleven bullets, in order
+// Deterministic counterpart: test/release-workflow-file.test.mjs :: acceptanceItems reads the fixed acceptance's bullets, in order
 test('a promotion with both pins behind checks credentials, card, pull, pins and journal', () => {
   const both = bothBehind();
   const { run, world } = both;
@@ -379,9 +381,9 @@ test('a promotion with both pins behind checks credentials, card, pull, pins and
     observe('acceptance admission', () => {
       assert.deepEqual(checkAcceptanceForm({ number: both.card.number, title: both.card.title, body: both.card.body }), { admitted: true });
     });
-    observe('eleven ordered bullets', () => {
+    observe('thirteen ordered bullets', () => {
       const bullets = FIXED.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2));
-      assert.equal(bullets.length, 11);
+      assert.equal(bullets.length, 13);
       assert.deepEqual(acceptanceItems(both.card.body), bullets);
     });
     observe('configured topic branch', () => {
@@ -657,6 +659,284 @@ test('given main\'s pin file in a form whose value YAML may read otherwise than 
     assert.ok(failedOutput(run).includes(PINS.RIGGER_COMMIT), `${form}\n${run.log}`);
     assertNothingOpened(world, `${form}\n${run.log}`);
   }
+});
+
+// The config pin.
+
+/** The files a promotion pull request changes beside its journal entry, in git's order. */
+const pinFilesChanged = (changes) => changes.status.filter(([, path]) => !path.startsWith('docs/journal/'));
+
+/** The text of a config pin naming `commit`, on one line. */
+const configPin = (commit) => `${JSON.stringify({ config: commit })}\n`;
+
+/** Commits `text` as `main`'s config pin and publishes it. */
+function pinConfig(world, text) {
+  commit(world, 'CP', { [PIN]: text });
+  publishMain(world);
+}
+
+/** Asserts the run failed naming the config pin's file, and opened no card, pull request or branch. */
+function assertRefusedConfigPin(world, run, form) {
+  assert.equal(run.failed, true, `${form}\n${run.log}`);
+  assert.ok(failedOutput(run).includes(PIN), `${form}\n${run.log}`);
+  assertNothingOpened(world, `${form}\n${run.log}`);
+}
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('a config pin main holds behind the tagged commit moves to it with no other byte of its file changed, and one main holds at the tagged commit or off its history stays as it is', () => {
+  // Every row has the gate's pin behind, so each opens a promotion whose diff shows what the config pin did.
+  const rows = [
+    ['one line', 'P', configPin],
+    ['several lines, the value on a line after its key, and no final newline', 'O', (commit) => `{\n  "config":\n    "${commit}"\n}`],
+    ['line endings of carriage return and line feed', 'P', (commit) => `{\r\n\t"config" : "${commit}"\r\n}\r\n`],
+    // JSON takes the last of two equal keys, so the first may hold a byte that is no UTF-8.
+    ['a byte that is no UTF-8, in a value the last one overrides', 'P', (commit) => Buffer.from(`{"config":"\xff","config":"${commit}"}\n`, 'latin1')],
+    ['a regular file whose mode is executable', 'P', configPin, '100755'],
+    ['the tagged commit', 'T', configPin],
+    ['a commit after the tagged commit', 'A', configPin],
+    ['a commit beside the tagged commit, which main reaches by a merge', 'S', configPin],
+  ];
+  for (const [form, named, textFor, mode = '100644'] of rows) {
+    const world = standardWorld({ pins: { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT: 'T' } });
+    gitIn(world.source, 'checkout', '-q', '-b', 'side', world.commits.O);
+    commit(world, 'S', { 'side.md': 'beside the release\n' });
+    gitIn(world.source, 'checkout', '-q', 'main');
+    gitIn(world.source, 'merge', '-q', '--no-edit', 'side');
+    pinConfig(world, textFor(world.commits[named]));
+    if (mode === '100755') {
+      chmodSync(join(world.source, PIN), 0o755);
+      commit(world, 'X', {});
+      publishMain(world);
+    }
+    const run = runRelease(world);
+    assert.equal(run.failed, false, `${form}\n${run.log}`);
+    const [pull] = promotions(world).pulls;
+    assert.ok(pull, `${form}\n${run.log}`);
+    const changes = changesOf(world, pull);
+    const moves = ['P', 'O'].includes(named);
+    // Compared as blobs, so a changed byte shows whatever text it decodes to.
+    const expected = join(world.root, 'expected.pin');
+    writeFileSync(expected, textFor(world.commits[moves ? 'T' : named]));
+    assert.equal(gitIn(world.bare, 'rev-parse', `${changes.head}:${PIN}`), gitIn(world.bare, 'hash-object', expected), `${form}\n${changes.fileAt(changes.head, PIN)}`);
+    assert.deepEqual(pinFilesChanged(changes), [['M', PINS.RIGGER_COMMIT], ...(moves ? [['M', PIN]] : [])], form);
+    assert.equal(gitIn(world.bare, 'ls-tree', changes.head, '--', PIN).split(' ')[0], mode, form);
+  }
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('given a config pin at main whose text the pin\'s parser refuses, whose entry is no regular file, or which names no commit the run holds, the run fails naming rigger.pin.json and opens nothing, whether or not another pin is behind', () => {
+  const texts = [
+    ['an empty file', () => ''],
+    ['text that is not JSON', (commit) => `config: ${commit}\n`],
+    ['a JSON array', (commit) => `["${commit}"]\n`],
+    ['an object with no config', () => '{}\n'],
+    ['an object with a second key', (commit) => `{"config":"${commit}","also":1}\n`],
+    ['a config that is a number', () => '{"config":7}\n'],
+    ['a config of 39 digits', (commit) => configPin(commit.slice(1))],
+    ['a config of 41 digits', (commit) => configPin(`${commit}0`)],
+    ['a config holding an uppercase digit', (commit) => configPin(`A${commit.slice(1)}`)],
+  ];
+  // Each commits an entry at the pin's path that is no regular file, or a pin whose value names no
+  // commit the run holds. `valid` is a pin's text that would be read, and moved, as a regular file.
+  const link = (target) => (world) => symlinkSync(target, join(world.source, PIN));
+  const entries = [
+    ['a symbolic link to a valid pin', (world, valid) => { writeFileSync(join(world.source, 'linked.pin.json'), valid); link('linked.pin.json')(world); }, '120000'],
+    ['a symbolic link whose target is missing', link('missing.pin.json'), '120000'],
+    ['a directory', (world, valid) => { mkdirSync(join(world.source, PIN)); writeFileSync(join(world.source, PIN, PIN), valid); }, '040000'],
+    ['a submodule', (world) => { gitIn(world.source, 'clone', '-q', world.source, PIN); }, '160000'],
+  ];
+  const objects = [
+    ['a tree', (world) => gitIn(world.source, 'rev-parse', `${world.commits.P}^{tree}`).trim()],
+    ['a blob', (world) => gitIn(world.source, 'rev-parse', `${world.commits.P}:package.json`).trim()],
+    ['an annotated tag that leads to an ancestor of the tagged commit', (world) => gitIn(world.source, 'rev-parse', 'refs/tags/older').trim()],
+    ['the release\'s own annotated tag, which the run\'s fetch brings', (world) => gitIn(world.source, 'rev-parse', 'refs/tags/v0.1.1').trim()],
+    ['an object the run\'s fetch did not bring', () => 'f'.repeat(40)],
+  ];
+  for (const others of ['P', 'T']) {
+    const world = standardWorld({ pins: { RIGGER_COMMIT: others, SELF_HOSTING_COMMIT: others } });
+    // The release's tag and an older one, each annotated: a tag object leading to its commit.
+    for (const repository of [world.source, world.bare]) gitIn(repository, 'update-ref', '-d', 'refs/tags/v0.1.1');
+    gitIn(world.source, 'tag', '-a', '-m', 'the release', 'v0.1.1', world.commits.T);
+    gitIn(world.source, 'tag', '-a', '-m', 'an older commit', 'older', world.commits.P);
+    const refused = (form) => {
+      publishMain(world);
+      assertRefusedConfigPin(world, runRelease(world), `${form}, with the other pins at ${others}`);
+    };
+    for (const [form, textFor] of texts) {
+      const text = textFor(world.commits.P);
+      assert.ok(parsePin(text).problem, `the premise: parsePin refuses ${form}`);
+      commit(world, 'CP', { [PIN]: text });
+      refused(form);
+    }
+    for (const [form, objectFor] of objects) {
+      const text = configPin(objectFor(world));
+      assert.equal(parsePin(text).problem, undefined, `the premise: parsePin reads ${form}`);
+      commit(world, 'CP', { [PIN]: text });
+      refused(form);
+    }
+    for (const [form, enter, mode] of entries) {
+      rmSync(join(world.source, PIN), { recursive: true });
+      // Its removal is a commit of its own, so git reads the next entry's kind afresh.
+      commit(world, 'removed', {});
+      enter(world, configPin(world.commits.P));
+      commit(world, 'CP', {});
+      assert.equal(gitIn(world.source, 'ls-tree', 'HEAD', '--', PIN).split(' ')[0], mode, `the premise: main holds ${form}`);
+      refused(form);
+    }
+  }
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('given a config pin at main that replacing its SHA once would not move, the run fails naming rigger.pin.json and opens nothing where the pin is behind, and leaves the pin where it is not', () => {
+  const forms = [
+    ['the key config twice with the same SHA', (commit) => `{"config":"${commit}","config":"${commit}"}\n`],
+    ['the first digit of the SHA as a \\u escape', (commit) => `{"config":"\\u${commit.charCodeAt(0).toString(16).padStart(4, '0')}${commit.slice(1)}"}\n`],
+  ];
+  // Both SHAs begin with a digit from 0 to 9, whose escape ends in that digit. The escaped text then
+  // holds the whole old SHA across the escape, so a search for the SHA alone would find it.
+  const commitDigitFirst = (world, name, files) => {
+    for (let at = 0; !/^[0-9]/.test(world.commits[name] ?? ''); at += 1) commit(world, name, { ...files, 'README.md': `${name} ${at}\n` });
+  };
+  for (const [form, textFor] of forms) {
+    const world = standardWorld();
+    commitDigitFirst(world, 'C', {});
+    commitDigitFirst(world, 'U', { 'package.json': `${JSON.stringify({ name: 'widgets', version: '0.1.2' }, null, 2)}\n` });
+    gitIn(world.source, 'tag', 'v0.1.2', world.commits.U);
+    addRelease(world, { id: 1002, tag: 'v0.1.2' });
+    assert.deepEqual(parsePin(textFor(world.commits.C)), { commit: world.commits.C }, `the premise: parsePin reads ${form}`);
+    pinConfig(world, textFor(world.commits.C));
+    assertRefusedConfigPin(world, runRelease(world, { id: 1002 }), form);
+    pinConfig(world, textFor(world.commits.U));
+    const run = runRelease(world, { id: 1002 });
+    assert.equal(run.failed, false, `${form}\n${run.log}`);
+    assert.deepEqual(pinFilesChanged(changesOf(world, promotions(world, 'v0.1.2').pulls[0])), Object.values(PINS).map((file) => ['M', file]), form);
+  }
+});
+
+/**
+ * A world whose release `v0.1.2` tags a commit after `C`. The config at `C` is `pinned`, where given
+ * and absent where null, the tagged commit's names the topic rule `tagged-{number}`, and `main`'s is
+ * `live`. The config pin names `C`, or the commit `named` gives, and both workflow pins are behind.
+ */
+function pinnedConfigWorld({ pinned, live = withTopic('live-{number}'), change = () => {}, named = 'C' }) {
+  const world = standardWorld();
+  if (pinned === null) rmSync(join(world.source, 'rigger.config.mjs'));
+  commit(world, 'C', pinned === null ? {} : { 'rigger.config.mjs': pinned });
+  change(world);
+  const manifest = `${JSON.stringify({ name: 'widgets', version: '0.1.2' }, null, 2)}\n`;
+  commit(world, 'U', { 'package.json': manifest, 'rigger.config.mjs': withTopic('tagged-{number}') });
+  gitIn(world.source, 'tag', 'v0.1.2', world.commits.U);
+  commit(world, 'L', { 'rigger.config.mjs': live, ...(named === null ? {} : { [PIN]: configPin(world.commits[named]) }) });
+  publishMain(world);
+  addRelease(world, { id: 1002, tag: 'v0.1.2' });
+  return world;
+}
+
+/** The branches of the pull requests the forge holds, found by nothing the topic rule names. */
+const pullBranches = (world) => forgeState(world).pulls.map((pull) => pull.head.ref);
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('the promotion\'s branch follows the topic rule of the config in force at the main the run fetched: main\'s where it holds no config pin, and the pinned commit\'s where it holds one', () => {
+  const unpinned = pinnedConfigWorld({ pinned: withTopic('pinned-{number}'), named: null });
+  const live = runRelease(unpinned, { id: 1002 });
+  assert.deepEqual(pullBranches(unpinned), [`live-${cardsFor(unpinned, 'v0.1.2')[0]?.number}`], live.log);
+  // Main's own config is one the workflow refuses, so a run that read it beside the pinned one would fail.
+  const pinned = pinnedConfigWorld({ pinned: withTopic('pinned-{number}'), live: 'export default {};\n' });
+  const behind = runRelease(pinned, { id: 1002 });
+  assert.deepEqual(pullBranches(pinned), [`pinned-${cardsFor(pinned, 'v0.1.2')[0]?.number}`], behind.log);
+  // A config pin that is not behind still names the config in force.
+  const ahead = pinnedConfigWorld({ pinned: withTopic('pinned-{number}') });
+  commit(ahead, 'D', { 'rigger.config.mjs': withTopic('ahead-{number}') });
+  commit(ahead, 'E', { 'rigger.config.mjs': withTopic('live-{number}'), [PIN]: configPin(ahead.commits.D) });
+  publishMain(ahead);
+  const after = runRelease(ahead, { id: 1002 });
+  assert.deepEqual(pullBranches(ahead), [`ahead-${cardsFor(ahead, 'v0.1.2')[0]?.number}`], after.log);
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('given a config pin naming a commit whose rigger.config.mjs is absent, a link or outside the workflow\'s grammar, the run fails naming that file and that commit, and opens nothing', () => {
+  const relink = (world) => {
+    writeFileSync(join(world.source, 'linked.config.mjs'), withTopic('pinned-{number}'));
+    rmSync(join(world.source, 'rigger.config.mjs'));
+    symlinkSync('linked.config.mjs', join(world.source, 'rigger.config.mjs'));
+    commit(world, 'C', {});
+    rmSync(join(world.source, 'rigger.config.mjs'));
+  };
+  for (const [form, options] of [
+    ['absent', { pinned: null }],
+    ['a link to a config', { pinned: withTopic('pinned-{number}'), change: relink }],
+    ['no data literal', { pinned: `const spare = 1;\n${withTopic('pinned-{number}')}` }],
+    ['no topic rule', { pinned: 'export default {};\n' }],
+    ['a rule that names no branch', { pinned: withTopic('pinned {number}') }],
+  ]) {
+    const world = pinnedConfigWorld(options);
+    const run = runRelease(world, { id: 1002 });
+    assert.equal(run.failed, true, `${form}\n${run.log}`);
+    const error = failedOutput(run).split('\n').find((line) => line.startsWith('::error::')) ?? '';
+    assert.ok(error.includes('rigger.config.mjs') && error.includes(world.commits.C), `${form}\n${run.log}`);
+    assertNothingOpened(world, `${form}\n${run.log}`);
+  }
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('for every combination of the gate, check and config pins behind, not behind or, for the config pin, absent, the run opens one promotion moving exactly the pins behind, or none where none is', () => {
+  const [gate, check] = [PINS.RIGGER_COMMIT, PINS.SELF_HOSTING_COMMIT];
+  const rows = [
+    ['behind', 'behind', 'behind', [gate, check, PIN]],
+    ['behind', 'behind', 'not behind', [gate, check]],
+    ['behind', 'behind', 'absent', [gate, check]],
+    ['behind', 'not behind', 'behind', [gate, PIN]],
+    ['behind', 'not behind', 'not behind', [gate]],
+    ['behind', 'not behind', 'absent', [gate]],
+    ['not behind', 'behind', 'behind', [check, PIN]],
+    ['not behind', 'behind', 'not behind', [check]],
+    ['not behind', 'behind', 'absent', [check]],
+    ['not behind', 'not behind', 'behind', [PIN]],
+    ['not behind', 'not behind', 'not behind', []],
+    ['not behind', 'not behind', 'absent', []],
+  ];
+  const named = { behind: 'P', 'not behind': 'T' };
+  for (const [gateState, checkState, configState, moved] of rows) {
+    const row = `gate ${gateState}, check ${checkState}, config ${configState}`;
+    const world = standardWorld({ pins: { RIGGER_COMMIT: named[gateState], SELF_HOSTING_COMMIT: named[checkState] } });
+    if (configState !== 'absent') pinConfig(world, configPin(world.commits[named[configState]]));
+    const run = runRelease(world);
+    assert.equal(run.failed, false, `${row}\n${run.log}`);
+    if (moved.length === 0) {
+      assertNothingOpened(world, `${row}\n${run.log}`);
+      continue;
+    }
+    assertOnePromotion(world, 'v0.1.1', `${row}\n${run.log}`);
+    const changes = changesOf(world, promotions(world).pulls[0]);
+    assert.deepEqual(pinFilesChanged(changes), moved.map((file) => ['M', file]), row);
+    const { P, T } = world.commits;
+    for (const file of moved) assert.equal(changes.fileAt(changes.head, file), changes.fileAt(changes.base, file).replace(P, T), `${row}: ${file}`);
+  }
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('given the config pin moved, the promotion\'s journal entry records its old value and its new one', () => {
+  // Each pin at a commit of its own, so a value recorded for another pin is seen.
+  const world = standardWorld({ pins: { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT: 'T' } });
+  pinConfig(world, configPin(world.commits.O));
+  const run = runRelease(world);
+  const [pull] = promotions(world).pulls;
+  assert.ok(pull, run.log);
+  const changes = changesOf(world, pull);
+  assert.equal(changes.journal.length, 1, run.log);
+  // `labelledValues` reads a workflow pin's values, so the config pin is read in the gate pin's name,
+  // with the gate pin's own lines left out.
+  const entry = changes.fileAt(changes.head, changes.journal[0][1]).split('\n').filter((line) => !line.includes(PINS.RIGGER_COMMIT)).join('\n');
+  const { old, new: moved } = labelledValues(entry.replaceAll(PIN, PINS.RIGGER_COMMIT), 'RIGGER_COMMIT');
+  assert.deepEqual([...new Set(old)], [world.commits.O], entry);
+  assert.deepEqual([...new Set(moved)], [world.commits.T], entry);
 });
 
 // What opens nothing.
@@ -973,6 +1253,31 @@ test('given a merge to main sets one pin ahead of the tagged commit before the r
     const behindAtBase = Object.keys(PINS).filter((key) => behind(changes.pinAt(changes.base, key)));
     const moved = Object.keys(PINS).filter((key) => changes.pinAt(changes.base, key) !== changes.pinAt(changes.head, key));
     assert.deepEqual(moved, behindAtBase, `landing after ${landing} steps`);
+  }
+});
+
+// Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+test('given a merge to main moves the config pin between two of the release job\'s steps, the promotion is based on the main the run fetched and moves only the pins behind there', () => {
+  const steps = releaseJob(releaseWorkflow()).steps.length;
+  // The config pin behind at the main fetched, and then not; and the other way round.
+  for (const [fetched, landed, moved] of [['P', 'A', [PINS.RIGGER_COMMIT, PIN]], ['A', 'P', [PINS.RIGGER_COMMIT]]]) {
+    for (let landing = 1; landing < steps; landing += 1) {
+      const world = standardWorld({ pins: { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT: 'T' } });
+      pinConfig(world, configPin(world.commits[fetched]));
+      const main = world.commits.CP;
+      const run = startRun(world);
+      for (let done = 0; done < landing; done += 1) run.step();
+      pinConfig(world, configPin(world.commits[landed]));
+      run.finish();
+      const row = `${fetched} then ${landed}, landing after ${landing} steps\n${run.log}`;
+      const { pulls } = promotions(world);
+      assert.equal(pulls.length, 1, row);
+      const changes = changesOf(world, pulls[0]);
+      assert.equal(changes.base, main, row);
+      assert.deepEqual(pinFilesChanged(changes), moved.map((file) => ['M', file]), row);
+      assert.equal(changes.fileAt(changes.head, PIN), configPin(world.commits[moved.includes(PIN) ? 'T' : fetched]), row);
+    }
   }
 });
 
