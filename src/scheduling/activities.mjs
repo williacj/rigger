@@ -160,18 +160,32 @@ const cancels = (thrown) => thrown instanceof CancelledFailure || (typeof thrown
  * The log entry is one string, because the SDK's logger cuts long text in what it is handed beside it,
  * and it gives the message apart, because `inspect` shows an error by its stack, which need not hold it.
  */
-function leaving(name, original) {
+function leaving(name, original, columns = {}) {
   let failure;
   if (cancellationSignal().aborted && reading(() => cancels(original), false)) {
     failure = new CancelledFailure(`activity ${name} was cancelled`);
   } else {
     const type = reading(() => typeOf(original), FAILURE_TYPES.failed);
     const id = logged(`activity ${name}`, original);
-    failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}`, type, nonRetryable: true });
+    const took = reading(() => Object.keys(columns).find((key) => typeof original.column === 'string' && columns[key] === original.column), undefined);
+    failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}${took === undefined ? '' : `${TOOK}${took}`}`, type, nonRetryable: true });
   }
   failure.stack = undefined;
   return failure;
 }
+
+/** What a failure's message ends with, before a column's key, where the board took the move to that column before the activity failed. */
+const TOOK = '; the board took its move to ';
+
+/**
+ * The key of the column a failure `leaving` made names as the one the board took its activity's move
+ * to, as a change that moved the card and then failed carries its `column`; undefined where it names none.
+ */
+export const tookMove = (message) => {
+  if (typeof message !== 'string') return undefined;
+  const at = message.lastIndexOf(TOOK);
+  return at === -1 ? undefined : message.slice(at + TOOK.length);
+};
 
 /**
  * Whether the worker has told the activity running now that the Service no longer awaits it: its
@@ -222,12 +236,15 @@ const noting = (sink, refusals) => ({ ...sink, emitter: (context) => {
   } };
 } });
 
-/** The wrapper at every activity's boundary: `act`, as activity `name`, whose every throw leaves as `leaving` says. */
-export const bounded = (name, act) => async (input) => {
+/**
+ * The wrapper at every activity's boundary: `act`, as activity `name`, whose every throw leaves as
+ * `leaving` says, naming by its key in `columns` the column a move the board took went to.
+ */
+export const bounded = (name, act, columns) => async (input) => {
   try {
     return await act(input);
   } catch (original) {
-    throw leaving(name, original);
+    throw leaving(name, original, columns);
   }
 };
 
@@ -235,7 +252,8 @@ export const bounded = (name, act) => async (input) => {
  * The fields of `fields` that hold a value, each checked to be a value the Service may store
  * (`ARCHITECTURE.md`, boundary rule 2): a string of its closed set, a commit's SHA or a number. A
  * role or a step is checked against the config's names, `names.roles` and `names.steps`, as a
- * column is against `columns`, and each judge of `judges` field by field. No check converts the
+ * column is against `columns`, each judge of `judges` field by field, and each withheld judge of
+ * `withheld` as a role. No check converts the
  * value it reads, so a value of another type that reads as one is refused.
  */
 function storable(fields, columns, names = { roles: [], steps: [] }) {
@@ -250,6 +268,7 @@ function storable(fields, columns, names = { roles: [], steps: [] }) {
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
     heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
     role: among(names.roles), step: among(names.steps), round: numbered, prepare: (value) => value === true, judges: listOf(judge),
+    withheld: listOf(among(names.roles)),
   };
   const held = Object.entries(fields).filter(([, value]) => value !== undefined);
   for (const [field, value] of held) {
@@ -592,7 +611,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
   const paneled = async (card, own) => {
     const judged = Object.fromEntries(own.answer.judges.map(({ role }) => [role, { decision: own.panel[role]?.decision }]));
     const decision = own.ask({ judged });
-    const result = storable({ action: decision.action, code: decision.code ?? null, pull: decision.pull, head: decision.head, category: decision.category }, columns, names);
+    const result = storable({ action: decision.action, code: decision.code ?? null, pull: decision.pull, head: decision.head, category: decision.category, withheld: decision.withheld }, columns, names);
     recorded(card, result, decision.why);
     keep(card, own.item, decision, undefined, { judged: own.judged });
     if (decision.action === 'hold') await closed(card, decision);
@@ -918,7 +937,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       return { ended: { outcome: 'not merged', reason: thrown.message }, failure };
     }
   };
-  return Object.fromEntries(Object.keys(LIMITS).map((name) => [name, bounded(name, async (input) => storable(await acts[name](input), columns, names))]));
+  return Object.fromEntries(Object.keys(LIMITS).map((name) => [name, bounded(name, async (input) => storable(await acts[name](input), columns, names), columns)]));
 }
 
 /**
