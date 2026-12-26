@@ -48,6 +48,28 @@ left both in place. Deciding it once when `loop()` is built made `test/failed-ma
 E11 time out, because that test deletes the config's `clock` after it builds the loop and before
 `run`.
 
+## Round 1's finding
+
+Both round-1 judges at `44c8fd1b` found the same defect. When `decide` found every judge L2 owed
+already remembered, it answered `ignore` coded `judges-owed`. `setAsideBy` exempted only
+`panel-ended` among ignores, so that answer set the whole card aside, and the next pull dropped it
+before L2 could see a judge owed at a head pushed since. The fault class is "an answer the
+memory's filter makes, weighed by the engine as L2's own". Searching for it, with
+`grep -n "keptWhy\|judges-owed" src/scheduling/*.mjs`, found `keptWhy` as the only producer of
+that answer and `setAsideBy` as the only place that weighs it. `setAsideBy` now leaves an `ignore`
+coded `judges-owed` out of the set-aside. An ordinary ignore and a panel ended with a judge
+withheld are set aside as before, and the existing set-aside rows still show it.
+
+Two tests show it, each red first:
+
+- `test/claims.test.mjs`, "a no-clock card-<n> run whose panel every judge was remembered from is
+  not set aside, so the next pull claims the judge owed at a head pushed since": two starts where
+  three are owed before the fix, three after.
+- `test/card-workflow-host.test.mjs`, "a no-clock run over the production claims leaves out the
+  reviewer it ran at a head, and dispatches the reviewer owed at a head pushed after a run that
+  found it remembered". This is the reviewer's reproduction. Before the fix, `judge.failed` had
+  heads `[B]`; after it, `[B, E]`.
+
 ## The defect each added test catches
 
 | Test | Defect it catches |
@@ -91,13 +113,14 @@ No claims-path site guesses a judge's start from L2's answer any longer.
   over the real closure pass at the base and fail at the head unless the inventory changes
   (`D33` rule 3.3). They declare no requirement and check what they checked before: each
   reviewed line of the closure is inventoried, and the entry removed names a line this change
-  deleted. `npm run preflight -- 2083` reports the file under `lands-in`, as "Lands in" does not
-  list it, and this is why.
+  deleted. At `364454df`, `npm run preflight -- 2083` reported the file under `lands-in`. The
+  card's author has since added it to "Lands in", in the card's lands-in note.
 
 ## Evidence
 
-Measured on December 26 on a laptop, at head `599d094f`, whose `src/` and `test/` equal this
-pull request's, against the base `11edcc54`.
+Measured on December 26 on a laptop, at head `599d094f`, against the base `11edcc54`. These are
+historical observations: the later sections record the changes made after `599d094f` and the
+evidence for each.
 
 - `npm test`, the deterministic tier, at `037419dd`: 9198 tests, 9195 passed, 2 todo, and 1
   failed: the matrix check, before `npm run matrix` was committed at `599d094f`.

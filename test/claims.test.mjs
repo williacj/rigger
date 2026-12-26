@@ -284,6 +284,33 @@ test('a no-clock run leaves out of later pulls the judges a card-<n> run started
   }
 });
 
+// The round-1 judges' finding on PR #2097: a card-<n> run whose `decide` found every judge L2 owed
+// already started answers `ignore` coded `judges-owed`, filtering its panel to none. That is no
+// set-aside ("Failure model", "Cards this run set aside"): the next pull asks L2 again, so a judge
+// owed at a head pushed meanwhile is claimed.
+test('a no-clock card-<n> run whose panel every judge was remembered from is not set aside, so the next pull claims the judge owed at a head pushed since', async () => {
+  const memory = noClockMemory();
+  let built;
+  const double = claimsDouble({ answer: ({ claim }) => {
+    if (claim === 1) {
+      // The panel started the reviewer at the head L2 read, and a push moved it on while it ran.
+      started(memory);
+      built.repository.update(81, { sha: 'c'.repeat(40) });
+      return { action: 'ignore', code: 'panel-ended' };
+    }
+    if (claim === 2) {
+      // The push was undone before `decide` read, so the reviewer it owed was the one already
+      // started, and a later push came before the run returned.
+      built.repository.update(81, { sha: 'e'.repeat(40) });
+      return { action: 'ignore', code: 'judges-owed' };
+    }
+    return { action: 'ignore', code: null };
+  } });
+  built = controlledWorld({ cards: [cardIn(8, COLUMNS.review)], kinds: REVIEWED, forge: { pullRequests: [OWED] }, claims: double, memory });
+  await built.loop.run();
+  assert.deepEqual(double.started, [{ card: 8 }, { card: 8 }, { card: 8 }], 'the reviewer owed at the head pushed since is claimed');
+});
+
 test('a no-clock run leaves out of later pulls the maker action a card-<n> run started, and claims the card again for another maker action', async () => {
   // Card 6 stays in Ready, so L2 answers the same dispatch at the pull its freed slot fires.
   const same = claimsDouble({ answer: ({ claim }) => (claim === 1 ? { action: 'dispatch', code: 'work-owed', outcome: 'left' } : { action: 'ignore', code: null }) });

@@ -2177,3 +2177,37 @@ test('a no-clock run over the production claims, its one memory handed to the lo
   const twice = here.events().filter(({ event, code }) => event === 'decide.answered' && code === 'judge-failed-twice');
   assert.deepEqual(twice, [], 'no escalation coded judge-failed-twice');
 });
+
+// Host reason: wiring; a `card-<n>` run on the Service whose `decide` finds every judge L2 owes in the memory the `rigger` worker shares with the engine returns an ignore the engine must not set aside.
+// Ordinary decision counterpart: test/claims.test.mjs :: a no-clock card-<n> run whose panel every judge was remembered from is not set aside, so the next pull claims the judge owed at a head pushed since
+test('a no-clock run over the production claims leaves out the reviewer it ran at a head, and dispatches the reviewer owed at a head pushed after a run that found it remembered', SETTLES_WITHIN, async (t) => {
+  const memory = { actions: new Set(), deferred: new Set(), barred: new Set() };
+  const root = realpathSync.native(temporaryDirectory('rigger-card-filtered-'));
+  const kinds = kinded(['reviewer']);
+  // The engineer opens the card's pull request at TIP; the reviewer exits 0 leaving no verdict.
+  const here = await workersHere(t, root, { kinds, doubles: { engineer: 'push', reviewer: 'ran' }, memory });
+  const { claims } = await recordedClaims(t);
+  const atHead = (sha) => here.alter((repository) => { repository.pullRequests[0].sha = sha; });
+  const { start, result } = claims;
+  let claimed = 0;
+  // The second claim is taken at C, and its run reads TIP again, where the reviewer ran already;
+  // before it returns, a push moves the pull request to E.
+  claims.start = async (...given) => {
+    claimed += 1;
+    if (claimed === 2) atHead(TIP);
+    return start(...given);
+  };
+  claims.result = async (...given) => {
+    const value = await result(...given);
+    if (claimed === 1) atHead('c'.repeat(40));
+    if (claimed === 2) atHead('e'.repeat(40));
+    return value;
+  };
+  const config = { ...here.config, board: { ...here.config.board, priority: undefined } };
+  const board = readSide({ ...config.board, repo: config.repo }, { send: here.given.send, emitter: here.given.sink.emitter({ layer: 'L0' }) });
+  const unused = async () => { throw new Error('the engine made a directory on the claims path'); };
+  const engine = loop({ config, board, facts: here.given.facts, l2: {}, sink: here.given.sink, kill: async () => {}, workspace: unused, judgeDirectory: unused, removeDirectories: unused, state: here.state, readRecord: here.events, environment: {}, run: 'r-filtered', claims, memory });
+  const reached = await engine.run();
+  const heads = here.events().filter(({ event, layer }) => event === 'judge.failed' && layer === 'L2').map(({ head }) => head);
+  assert.deepEqual(heads, [TIP, 'e'.repeat(40)], `the reviewer failed once at TIP and once at E, never again at TIP: ${JSON.stringify(reached)}`);
+});

@@ -464,8 +464,9 @@ const SETTLED_ASIDE = Object.freeze(['moved', 'kept', 'set-aside']);
  * and always for a continue, as `work` sets aside a continue whose settle answered no facts. A panel's
  * decision carries no outcome, and only an escalation in it, or its end naming a withheld judge,
  * sets the card aside, as `judges` remembers; a panel that ended with every judge it dispatched
- * settled is not, so the next pull merges or continues the work. A hold, a move and a return are not
- * set aside. `claimed` is L2's answer the claim took at the pull: a continuation it took whose maker's
+ * settled is not, so the next pull merges or continues the work. Nor is an `ignore` coded
+ * `judges-owed`, `decide`'s answer where every judge L2 owed was started already, so a judge owed at
+ * a head pushed since is claimed. A hold, a move and a return are not set aside. `claimed` is L2's answer the claim took at the pull: a continuation it took whose maker's
  * settle the result carries is set aside, whatever L2 answered later in the run, as `work` keeps the
  * continue it claimed (`ARCHITECTURE.md`, "Failure model", "a continuing attempt that did not settle").
  */
@@ -473,6 +474,8 @@ function setAsideBy(result, claimed) {
   if (result?.action === undefined) return true;
   const action = result.action === 'remove' ? result.following : result.action;
   if (action === 'ignore' && result.code === 'panel-ended') return result.withheld?.length > 0;
+  // A panel `decide` filtered to none, every judge L2 owed started already, is no set-aside: the next pull asks L2 again.
+  if (action === 'ignore' && result.code === 'judges-owed') return false;
   if (ASIDE.includes(action)) return true;
   if (!['dispatch', 'continue'].includes(action) || result.outcome === undefined) return false;
   const began = claimed?.action === 'remove' ? claimed.following?.action : claimed?.action;
