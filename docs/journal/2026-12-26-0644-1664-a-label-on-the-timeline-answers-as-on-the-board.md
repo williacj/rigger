@@ -1,5 +1,5 @@
 <!-- ABOUTME: Card 1664, finished by hand: a label L2 reads from the timeline answers as the same label on the board. The invariant, what
-it showed, the read a kind's provisioning steps hid, the merge of #1919, the receipts and the runs. -->
+it showed, the read a kind's provisioning steps hid, the merge of #1919, what the retry skipped, the receipts and the runs. -->
 
 # #1664: a label on the timeline answers as on the board
 
@@ -67,7 +67,7 @@ answered judge-failure escalation is not raised again and that its earlier failu
 
 ## Receipts
 
-`npm run mutation:receipt`, each with `--count 1 --timeout 900`, at the combined commit `6da9242b`. Each anchor was found once, and each file was
+`npm run mutation:receipt`, each with `--count 1 --timeout 900`, at `99f63cf1`, whose `src/` and `test/` trees are the head's. All were run again there. Each anchor was found once, and each file was
 restored. The figures are exit status and tests, as committed, mutated and reverted. "Invariant" is the new test. The sources are under
 `src/workflow/`, and the tests are in `test/judge-dispatch.test.mjs` unless named.
 
@@ -81,17 +81,27 @@ restored. The figures are exit status and tests, as committed, mutated and rever
 | lag-events | `next-action.mjs` | as events-label | `does not show yet is dispatched nothing` | `killed`, 0/6, 1/6, 0/6: a judge failure, in Review; a maker's question, in Coding; a maker's question, in Owner with no pull request |
 | S-invariant | `next-action.mjs` | the merged refusal's wording, neutral | invariant | `survived`, 0/9, 0/9, 0/9 |
 | C | `judges.mjs` | the Owner card's retry answers nothing | `1664 row C:` | `killed`, 0/1, 1/1, 0/1 |
-| S-rows | `next-action.mjs` | a refusal's wording, neutral | every `1664` test and `label-row probe` | `survived`, 0/76, 0/76, 0/76 |
+| S-rows | `next-action.mjs` | a refusal's wording, neutral | every `1664` test and `label-row probe` | `survived`, 0/81, 0/81, 0/81 |
 | Q | `escalation.mjs` | a maker dispatched since does not end the retry | `1664 row Q` | `killed`, 0/1, 1/1, 0/1 |
 | R | `escalation.mjs` | an escalation sent to a role is always retried | `1664 row R` | `killed`, 0/3, 1/3, 0/3: one open pull request; none, the maker dispatched next opening one |
 | M | `next-action.mjs` | a merged card is retried | `1664 row M` | `killed`, 0/1, 1/1, 0/1 |
-| answered | `next-action.mjs` | an answered escalation is repeated | rows E, F, G2, E2, N2 | `killed`, 0/5, 1/5, 0/5: row E; row F; row G2; row E2 |
+| answered | `next-action.mjs` | an answered escalation is repeated | rows E, F, G2, E2, N2 | `killed`, 0/5, 1/5, 0/5: row E; row F; row G2; row E2; row N2 |
 | host-D | `next-action.mjs` | as answered | `1663 row D`, in `test/card-workflow-host.test.mjs` | `killed`, 0/1, 1/1, 0/1 |
 | steps-invariant | `facts.mjs` | `answerReading` asks without `provisioning` | invariant | `killed`, 0/9, 1/9, 0/9: review, not merged |
 | steps-kinds | `facts.mjs` | as steps-invariant | `of any kind this repository declares` | `killed`, 0/7, 1/7, 0/7: change; spec; structure; intake; spike |
 | steps-critical | `facts.mjs` | as steps-invariant | `a judge of a kind with a provisioning step` | `killed`, 0/1, 1/1, 0/1 |
 | S-steps | `next-action.mjs` | the merged refusal's wording, neutral | the two tests above | `survived`, 0/8, 0/8, 0/8 |
 | unread | `next-action.mjs` | an unfinished escalation is retried where the owner's answer could not be read | `E15 again`, in `test/answered-skip.test.mjs` | `killed`, 0/3, 1/3, 0/3: its label history shows an older answer; its label history cannot be read either |
+| first-removal | `next-action.mjs` | the retry is not carried through the removal: the finding | `only after what the ordinary answer does first`, in `test/next-action.test.mjs` | `killed`, 0/1, 1/1, 0/1 |
+| loop-removal | `next-action.mjs` | as first-removal | `has its directories removed before` | `killed`, 0/5, 1/5, 0/5: Owner, the removal succeeds; Owner, the removal fails; Review, the removal succeeds; Review, the removal fails |
+| first-inert | `next-action.mjs` | the refusal for a failed timeline read is carried through the removal too | as first-removal | `killed`, 0/1, 1/1, 0/1 |
+| first-kind | `next-action.mjs` | the retry is made for a card no one kind selects | as first-removal | `killed`, 0/1, 1/1, 0/1 |
+| first-merged | `next-action.mjs` | a merged card is retried | as first-removal | `killed`, 0/1, 1/1, 0/1 |
+| S-first | `next-action.mjs` | a refusal's wording, neutral | as first-removal | `survived`, 0/1, 0/1, 0/1 |
+| S-closed | `next-action.mjs` | a refusal's wording, neutral | as loop-removal | `survived`, 0/5, 0/5, 0/5 |
+| F-second | `next-action.mjs` | no judge is dispatched after a failure that follows the answer: the reviewer's mutation | `1664 row F:` | `killed`, 0/1, 1/1, 0/1 |
+| N2 | `next-action.mjs` | as answered | `1664 row N2:` | `killed`, 0/1, 1/1, 0/1 |
+| critical-comment | `transitions.mjs` | a critical escalation posts no comment | `a judge of a kind with a provisioning step` | `killed`, 0/1, 1/1, 0/1 |
 | P9 | `next-action.mjs` | as events-label | `row P9`, in `test/coding-line-held.test.mjs` | `survived`, 0/1, 0/1, 0/1 |
 
 The label invariant catches a board behind its issue changing a card's answer. The test of every kind catches a read skipped for a kind that declares steps. The test of the critical
@@ -100,8 +110,11 @@ ruling catches that ruling taken as answered and given to a maker.
 "row P9" is `main`'s test, not this card's. It passes with its change made, because
 the read for the owner's answers finds the label too, so nothing is claimed of it.
 
+The test of what the ordinary answer does first catches a retry made ahead of one of those steps. The test through the loop catches directories left behind by the label a
+retry adds.
+
 #1919's own receipts, the 37 its journal names, were run again at `6da9242b`: 30 `killed`, 6 neutral ones `survived`, and
-`open-run-generations` with no verdict, each as its journal gives it.
+`open-run-generations` with no verdict, each as its journal gives it. They were not repeated at `99f63cf1`, where `unread` covers the one line of theirs that moved.
 
 ## The read a kind's provisioning steps hid
 
@@ -141,8 +154,50 @@ by side. Two files conflicted: the generated test matrix, and `src/workflow/fact
 
 The code disagreed in one place no conflict showed. This card tries again an escalation whose comment or move was refused before L2 looks at a failed read of the owner's
 answers. #1919 requires that failed read to refuse the card and escalate nothing (`R-ESCALATE-33`). With the conflicts alone resolved, both subtests of its test
-"E15 again" failed, on `the run claimed 10, 11, 12`. `nextAction` now asks `unfinishedAnswer` only where `card.answered?.failed` is undefined, and all 51
-tests of `test/answered-skip.test.mjs` pass. The receipt `unread` takes the condition away again.
+"E15 again" failed, on `the run claimed 10, 11, 12`. `nextAction` now asks `unfinishedAnswer` only after it has refused a card whose `card.answered?.failed` is set, and all 51
+tests of `test/answered-skip.test.mjs` pass. The receipt `unread` lets the retry past that refusal again.
+
+## What the retry skipped
+
+At `e49d9ad4` the `architect` ruled the work sound, and the `reviewer` asked for a revision, item 5 unmet, with two findings.
+
+**A closed pull request bypassed cleanup.** `nextAction` returned the retry of an unfinished escalation before `removing`, so a card whose pull request closed
+unmerged was escalated with its directories in place, and the label then kept every later pull from removing them (`R-WORK-56`, `R-WORK-37` to `R-WORK-40`).
+
+The fault class: the early retry skips something the ordinary answer does first. The invariant: a card with an unfinished escalation gets the answer it would get
+without one, but that the escalation takes the place of the action that answer comes to. The test
+"1664: an unfinished escalation is tried again only after what the ordinary answer does first", beside the closed-removal invariant in `test/next-action.test.mjs`, asks L2 for
+the card with and without the escalation. It crosses Coding, Review and Owner; no open pull request, one and two; merged or not; none closed, one and two; the line of
+work on the forge or not; five ways of being selected; an acceptance or none; and the escalation unlabelled, uncommented, answered or unread. L2 is handed no events of a Ready card, so none is retried there.
+
+Each step the ordinary answer takes, in `answerFor`'s order, against the retry as it was:
+
+| Step | The retry at `e49d9ad4` |
+|---|---|
+| the status label, the escalation label, the hand labels | came after them |
+| a failed read of the owner's answer | not made there (`R-ESCALATE-33`) |
+| the kind that selects the card | **skipped.** A card relabelled as an epic, or that no kind selects, was escalated where it is otherwise left alone, and one two kinds select was escalated where it is otherwise refused |
+| the removal of a closed card's directories | **skipped**: the finding |
+| a merged pull request | not retried (`R-WORK-35`) |
+| a tier or provider conflict, the forge's hold, the acceptance's form | came before them, and still does. Each is a reason to refuse the work the retry is made instead of, and an Owner card with one open pull request is escalated before them too |
+| the blockers | asked of Ready cards alone |
+
+Both skipped steps now come first. For the kind this is also what an Owner card with one open pull request already got. Its escalation is tried again once one kind selects the card. The refusal for a failed read of the timeline
+is not carried through the removal, so that card stays untouched.
+
+`git grep -nE 'unfinishedAnswer\(|standingAnswer\(|pendingEscalation\(' -- src` finds each place a retry is decided. `answerFor`'s call of `unfinishedAnswer` was the instance.
+`reviewAnswer`'s call of `standingAnswer` is not one: the kind is settled before it, and its card has an open pull request, so it is owed no removal. `factsCall`'s
+call of `pendingEscalation` decides a read and no action.
+
+"1664: a card whose pull request closed unmerged has its directories removed" runs the finding through the loop, from Owner and from Review, with the removal succeeding and failing. The
+removal comes first, the original escalation follows either way, and the next invocation does nothing.
+
+**Row F checked one invocation of two.** It now checks the dispatch of the second as well. The judge the first dispatched ended with no verdict, so it is owed again.
+`rg -n '1664 row|escalatedThenQuiet|escalatesNothing|rejudged|await invocation' test/judge-dispatch.test.mjs` lists the rows and their helpers. The helpers `escalatedThenQuiet` and `rejudged` each make two
+invocations. Every row that uses neither makes its second invocation itself. F was the only one that did not.
+
+**Two remarks of the architect.** The test of the critical ruling now checks the comment on the issue too. N2 now checks that the `sound` transition
+took its card to Owner with the label off, so an escalation there no longer passes for its setup.
 
 ## What was run
 
@@ -153,7 +208,7 @@ tests of `test/answered-skip.test.mjs` pass. The receipt `unread` takes the cond
 - The hook refused the merge of #1919 once. Four tests of `test/network-boundary.test.mjs` named the two new lines above, which `bc4ae7d4` had left out of its list.
 - The whole deterministic tier by hand before the matrix was regenerated: 9217 tests, 9214 pass, 2 todo, and 1 fail, the test that the committed matrix is current.
 - A first host run at `c76675b1` was stopped part way for other work. It had found row D above, and 15 files did not finish, so it proves nothing else.
-- `npm run test:host` over 25 files at `6da9242b`: exit 0, 489 tests, 485 pass, 0 fail, 0 cancelled, 4 skipped, the four that load a real launchd job. The files are every host file that reaches the code changed:
+- `npm run test:host` over 25 files at `99f63cf1`: exit 0, 489 tests, 485 pass, 0 fail, 0 cancelled, 4 skipped, the four that load a real launchd job. The files are every host file that reaches the code changed:
 
   ```text
   escalation-directory-host  escalation-loop-host  escalation-once-host  hold-close-verbs  in-process-fixtures-host
@@ -163,11 +218,13 @@ tests of `test/answered-skip.test.mjs` pass. The receipt `unread` takes the cond
   ```
 
 - `npm run proof:diff` was tried on `test/judge-dispatch.test.mjs` and answered no verdict for the file, so none is attached. The receipts and the red run stand in its place.
-- The whole deterministic tier, at the commit that first held this text, whose `src/` and `test/` are those of `6da9242b`: 9289 tests, 9287 pass, 0 fail, 0 cancelled, 2 todo.
+- The two tests added for the retry, with the source as it was at `e49d9ad4`: both red, on an assertion, the loop's lacking `['remove', 7]` in all four subtests. With the change: pass.
+- The commit hook at `99f63cf1`: 6985 tests, 6983 pass, 0 fail, 2 todo.
+- The whole deterministic tier at `e49d9ad4`, by the push hook: 9289 tests, 9287 pass, 0 fail, 2 todo. The push of this head ran it again, and is refused on a failure.
 - `npm run matrix:check` exits 0.
-- `npm run preflight -- 1664`: every check passes but `lands-in`, which names test files `D33` rule 3 reaches. Ten are explained in the earlier entry:
+- `npm run preflight -- 1664`: every check passes but `lands-in`, which names twelve test files. `D33` rule 3 reaches eleven. Ten are explained in the earlier entry:
   `claim-world`, `environment-retry`, `home-path-cases`, `judge-directory`, `judge-world`, `network-boundary`, `once`, `run-decisions`, `run` and
   `verbs-provision`. The eleventh, `card-workflow-host`, is explained above.
-- The last merge, of `main` at `f526c90e`, brought #1919 as merged here already, and beyond it only #2081's move of the package version to 0.3.0. No
-  file under `src/` changed, so the receipts and host runs above were not repeated. The two host files that read the version were run: `package` and
-  `record-commit`, 33 tests, 33 pass, 0 fail.
+  The twelfth, `next-action`, gains one new test, and no line of it was changed.
+- The last merge, of `main` at `f526c90e`, brought #1919 as merged here already, and beyond it only #2081's move of the package version to 0.3.0.
+  `main` has since gained #1912, which changes no file under `src/` and none this card's code or tests are in, so it is not merged here.
