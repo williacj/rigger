@@ -1890,7 +1890,7 @@ test('removing a merged card clears its workspace, judge and scratch directories
   const made = await here.make(42);
   const head = here.push('head for a judge');
   const judge = await workspaceRemoval.makeJudgeDirectory({ root: here.root, topic: 'rigger-{number}', card: 42, role: 'reviewer', head, repository: here.repository, sink: here.sink });
-  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, repository: here.repository, sink: here.sink });
+  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, dispatch: 'd-5c7a7c40', repository: here.repository, sink: here.sink });
   const other = join(here.root, 'unrelated');
   mkdirSync(other);
   const before = here.events().length;
@@ -1967,8 +1967,8 @@ test('a second removal pass changes nothing and records no removal event', async
   await remove();
 
   const added = here.events().slice(afterFirst.events.length);
-  // Registration, unlockedIfAdding's registration, two family listings, and prune are git calls.
-  assert.equal(added.length, 5);
+  // Registration, unlockedIfAdding's registration, two family listings, and prune with the listing it reads first are git calls.
+  assert.equal(added.length, 6);
   const expected = added.map(({ ms }) => {
     assert.ok(typeof ms === 'number' && ms >= 0 && ms <= performance.now() - began);
     return { ts: '1970-01-01T00:00:00.000Z', run: 'r-test', layer: 'L0', card: 42, event: 'call.end', system: 'git', operation: 'worktree', outcome: 'ok', ms };
@@ -1985,7 +1985,7 @@ test('a card with no directories can be removed without an event or a failure', 
 
   assert.equal(existsSync(here.root), false);
   const events = here.events();
-  assert.equal(events.length, 5);
+  assert.equal(events.length, 6);
   assert.deepEqual(events, events.map(({ ms }) => {
     assert.ok(typeof ms === 'number' && ms >= 0 && ms <= performance.now() - began);
     return { ts: '1970-01-01T00:00:00.000Z', run: 'r-test', layer: 'L0', card: 42, event: 'call.end', system: 'git', operation: 'worktree', outcome: 'ok', ms };
@@ -2965,7 +2965,7 @@ test('closed cleanup reaches shared real Git removal for every directory class b
   const branch = branchAt(here.repository, 'rigger-42');
   const head = here.push('head for the closed card judge');
   const judge = await workspaceRemoval.makeJudgeDirectory({ root: here.root, topic: 'rigger-{number}', card: 42, role: 'reviewer', head, repository: here.repository, sink: here.sink });
-  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, repository: here.repository, sink: here.sink });
+  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, dispatch: 'd-5c7a7c40', repository: here.repository, sink: here.sink });
   writeFileSync(join(scratch, 'content'), 'closed scratch content');
   const escalation = escalationRole(here, 'architect', ['main', 'head']);
   const other = escalationRole(here, 'reviewer', ['main'], 43);
@@ -3012,7 +3012,7 @@ test('actual closed cleanup retains and names every person-locked path while rem
   const kept = escalationRole(here, 'a-kept', ['main']);
   lockWorktreeAt(here.repository, kept.trees[0], 'escalation kept by a person');
   const eligible = escalationRole(here, 'z-eligible', ['main', 'head']);
-  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, repository: here.repository, sink: here.sink });
+  const scratch = await workspaceRemoval.makeScratch({ base: made.scratch, role: 'reviewer', card: 42, dispatch: 'd-5c7a7c40', repository: here.repository, sink: here.sink });
   writeFileSync(join(scratch, 'content'), 'eligible sibling content');
   const before = { workspace: held(made.path), escalation: held(kept.path), branch: branchAt(here.repository, 'rigger-42') };
   const built = await closedRemoval(here);
@@ -3246,7 +3246,7 @@ function endedNaming(here, judge, named) {
 
 /** Each other directory a card has, made by L1 in `here`, as a name and a make that answers its path. */
 const OTHERS = [
-  ['a scratch directory', (here) => workspaceRemoval.makeScratch({ base: join(here.root, 'scratch', 'rigger-42'), role: 'architect', card: 42, repository: here.repository, sink: here.sink })],
+  ['a scratch directory', (here) => workspaceRemoval.makeScratch({ base: join(here.root, 'scratch', 'rigger-42'), role: 'architect', card: 42, dispatch: 'd-5c7a7c40', repository: here.repository, sink: here.sink })],
   ['the workspace', async (here) => (await here.make(42)).path],
   ['a second judge\'s directory', async (here) => (await reviewerIn(here, 'architect')).path],
 ];
@@ -3574,4 +3574,51 @@ test('a setting the caller\'s environment gives Git through GIT_CONFIG_COUNT sti
   const made = await here.make(42);
   assert.equal(headOf(made.path), here.main);
   assert.deepEqual(here.ran(), []);
+});
+
+/** Each place a person may link the worktree root's `scratch` to, given the directory L1 is about to replace and the root. */
+const SCRATCH_LINKS = {
+  'no link': undefined,
+  'the directory itself': ({ path }) => path,
+  'a directory above it': (made, root) => root,
+  'a directory inside it': ({ main, path }) => main ?? join(path, 'inner'),
+};
+
+// proves R-WORK-17, R-WORK-23, R-WORK-32
+test('given an unreadable worktree a person made in the directory L1 is about to replace, for a maker, a judge or an escalation, L1 refuses and changes nothing, wherever scratch is a link to and however the root is spelled', async (t) => {
+  const makes = {
+    maker: (here, { root }) => here.make(42, { root }),
+    judge: (here, options) => workspaceRemoval.makeJudgeDirectory({ ...options, head: headOf(here.repository) }),
+    escalation: (here, options) => workspaceRemoval.makeEscalationDirectory(options),
+  };
+  for (const [family, making] of Object.entries(makes)) {
+    let unlinked;
+    for (const [where, target] of Object.entries(SCRATCH_LINKS)) for (const aliased of [false, true]) {
+      const what = `${family}, ${where}${aliased ? ', the root through a link' : ''}`;
+      const here = untimedWorld(t);
+      const root = aliased ? join(here.directory, 'alias') : here.root;
+      mkdirSync(here.root, { recursive: true });
+      if (aliased) symlinkSync(here.root, root);
+      const make = () => making(here, { root, topic: 'rigger-{number}', card: 42, role: 'reviewer', repository: here.repository, sink: here.sink, record: here.events });
+      const made = await make();
+      const tree = worktreeAt(here.repository, join(made.main ?? join(made.path, 'inner'), 'theirs'), 'theirs');
+      writeFileSync(join(tree, 'uncommitted'), 'uncommitted\n');
+      if (target !== undefined) symlinkSync(target(made, here.root), join(here.root, 'scratch'));
+      const registered = worktreeList(here.repository);
+      chmodSync(tree, 0);
+      t.after(() => { if (existsSync(tree)) chmodSync(tree, 0o700); });
+
+      const [{ reason }] = await Promise.allSettled([make()]);
+
+      assert.equal(existsSync(tree) && (statSync(tree).mode & 0o777), 0, `${what}: the worktree is gone, or its mode changed`);
+      chmodSync(tree, 0o700);
+      assert.equal(worktreeList(here.repository), registered, what);
+      assert.equal(readFileSync(join(tree, 'uncommitted'), 'utf8'), 'uncommitted\n', what);
+      assert.equal(branchOf(tree), 'theirs', what);
+      unlinked ??= reason?.code;
+      assert.notEqual(unlinked, undefined, what);
+      assert.equal(reason?.code, unlinked, `${what}: ${reason?.message}`);
+      assert.ok(reason.message.includes(join(root, relative(realpathSync(root), realpathSync(made.path)))), `${what}: ${reason.message}`);
+    }
+  }
 });

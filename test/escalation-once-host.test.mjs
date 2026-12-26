@@ -82,7 +82,10 @@ test('once posts the route and dispatches the destination with real escalation a
   const role = here.agent.runs()[1];
   assert.match(role.cwd, /\/escalations\/rigger-12\/pm\/main$/);
   const root = dirname(dirname(dirname(dirname(role.cwd))));
-  assert.equal(existsSync(join(root, 'scratch', 'rigger-12', 'pm')), true);
+  const routed = here.events().find(({ layer, event, role: named }) => layer === 'L3' && event === 'dispatch' && named === 'pm');
+  const scratch = join(root, 'scratch', 'rigger-12', routed.dispatch.slice(2, 10));
+  assert.deepEqual(here.events().filter(({ event, dispatch, role: named }) => ['workspace.made', 'workspace.removed'].includes(event) && dispatch === routed.dispatch && named === 'pm').map(({ event, path }) => [event, path]), [['workspace.made', scratch], ['workspace.removed', scratch]]);
+  assert.equal(existsSync(scratch), false);
   const card = (await (await here.fake.model()).operations.readItems())[0];
   assert.equal(card.column, 'Coding');
   assert.deepEqual(card.labels, ['type:change']);

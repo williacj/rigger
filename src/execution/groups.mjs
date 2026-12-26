@@ -136,6 +136,23 @@ export function failedWriteSigns(directory, options = {}) {
   return standing.map(({ reason }) => ({ kind: 'write', path: recordPath(directory), reason }));
 }
 
+/**
+ * Why L1 cannot show dispatch `dispatch`, whose scratch directory's real path is `scratch`, ended with its
+ * processes gone, or nothing where it can: an entry of the record in `directory` names the dispatch
+ * or that directory, and is unsettled or holds a sign that stands, or a failed write left out a
+ * process of such an entry. A record that cannot be read throws, since it may hold one.
+ */
+export function dispatchHeld(directory, { dispatch, scratch }, options = {}) {
+  const names = (entry) => entry.dispatch === dispatch || entry.scratch?.path === scratch;
+  failedWriteSigns(directory, options);
+  const failed = failedWrites.get(directory)?.find(({ entry }) => names(entry));
+  if (failed !== undefined) return `L1's record of process groups could not be written with a process of the dispatch, which still stands: ${failed.reason}`;
+  const entries = readGroups(directory).filter(names);
+  if (entries.some(({ settled }) => settled !== true)) return "L1's record of process groups holds an entry for it that is not settled";
+  const signs = entrySigns(entries.map((entry) => ({ ...entry, unended: entry.unended?.length > 0 ? processSigns(entry.unended, options).unended : [] })));
+  return signs.length === 0 ? undefined : `signs of its processes stand: ${JSON.stringify(signs)}`;
+}
+
 /** Adds `entry` to the record in `directory`. */
 export const addGroup = (directory, entry) => writeGroups(directory, [...readGroups(directory), entry]);
 

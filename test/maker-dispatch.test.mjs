@@ -143,8 +143,8 @@ test('in that pull, card 2\'s maker process is not killed by card 1\'s refusal: 
 
 // Host reason: wiring.
 // Ordinary decision counterpart: test/maker-decisions.test.mjs :: given a card whose maker L3 dispatches through roleDispatch, L1 makes the maker's scratch directory after L3's dispatch event and before the maker's dispatch.start, as the event stream shows, and the dispatch L1 runs records that directory as its scratch directory
-/** The maker's scratch directory in a maker world for card `number`: `scratch/rigger-<number>/engineer` beside the workspaces. */
-const makerScratch = (built, number) => join(built.directory, 'workspaces', 'scratch', `rigger-${number}`, 'engineer');
+/** The maker's scratch directory in a maker world for card `number` and dispatch `id`: `scratch/rigger-<number>/<its id's first eight digits>` beside the workspaces. */
+const makerScratch = (built, number, id) => join(built.directory, 'workspaces', 'scratch', `rigger-${number}`, id.slice(2, 10));
 
 /** Whether `each` is L1's start of the maker's dispatch, which runs the agent CLI `claude`. */
 const isMakerStart = (each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.command === 'claude';
@@ -164,9 +164,9 @@ test('given a card whose maker L3 dispatches through roleDispatch, L1 makes the 
   const made = events.findIndex((each) => each.layer === 'L1' && each.event === 'workspace.made' && each.role === 'engineer');
   const start = events.findIndex(isMakerStart);
   assert.ok(l3 >= 0 && l3 < made && made < start, JSON.stringify(events));
-  assert.deepEqual({ card: events[made].card, path: events[made].path }, { card: 1, path: makerScratch(built, 1) });
+  assert.deepEqual({ card: events[made].card, path: events[made].path }, { card: 1, path: makerScratch(built, 1, events[l3].dispatch) });
   const maker = entries.filter((entry) => entry.dispatch === events[start].dispatch);
-  assert.deepEqual(maker.map((entry) => entry.scratch?.path), [realpathSync.native(makerScratch(built, 1))]);
+  assert.deepEqual(maker.map((entry) => entry.scratch?.path), [realpathSync.native(makerScratch(built, 1, events[l3].dispatch))]);
 });
 
 /**
@@ -412,7 +412,7 @@ test('R-SAFE-4: real Claude and Codex role dispatch preserve account access', SE
         env: engine, sink, id: `account-${provider}`, card: 1300,
       });
     }, `${provider}: the real role preparation must succeed before observing account access`);
-    const scratch = realpathSync.native(join(base, 'engineer'));
+    const scratch = realpathSync.native(join(base, 'accountc'));
     assert.equal(prepared.scratch, scratch, `${provider}: L1 made the declared scratch directory`);
     let result;
     await assert.doesNotReject(async () => {

@@ -33,7 +33,7 @@ test('given a Codex role dispatch through L1, a file the session writes under it
   const result = await throughL1({ answer: answerOf(), cwd: directory, directory, scratch: base, repository, reach: [], env: { PATH: process.env.PATH, TMPDIR: join(root, 'handed-tmp') }, sink, state });
 
   assert.equal(result.exit, 0, result.stderr.toString('utf8'));
-  assert.equal(readFileSync(join(realpathSync.native(base), 'engineer', 'tmp', 'landed-by-the-session'), 'utf8'), 'landed');
+  assert.equal(readFileSync(join(realpathSync.native(base), 'codex', 'tmp', 'landed-by-the-session'), 'utf8'), 'landed');
   assert.equal(existsSync(join(root, 'handed-tmp', 'landed-by-the-session')), false, 'the file landed under the TMPDIR the caller handed');
 });
 
@@ -56,6 +56,6 @@ test('given a Codex judge dispatch through L1 against the fake forge, the stand-
   assert.equal(result.exit, 0, result.stderr.toString('utf8'));
   const [session] = stand.sessions();
   assert.deepEqual(following(session.args, '-C'), [main]);
-  assert.deepEqual(following(session.args, '--add-dir'), [head, join(realpathSync.native(join(base, 'reviewer')), 'tmp')]);
+  assert.deepEqual(following(session.args, '--add-dir'), [head, join(realpathSync.native(join(base, 'codex')), 'tmp')]);
   assert.equal(realpathSync.native(session.cwd), realpathSync.native(main));
 });

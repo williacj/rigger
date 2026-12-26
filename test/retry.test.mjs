@@ -184,9 +184,11 @@ test('given a workspace that cannot be made on the first attempt and can on the 
   await withFirstOnPath(stand, () => built.loop.pull());
 
   const events = built.events();
+  const { dispatch: maker } = named(events, 'L3', 'dispatch').find((each) => each.role === 'engineer');
+  const scratch = join(dirname(path), 'scratch', 'rigger-1', maker.slice(2, 10));
   assert.deepEqual(built.made, [1, 1]);
   assert.deepEqual(named(events, 'L1', 'workspace.failed').map((each) => each.path), [path]);
-  assert.deepEqual(named(events, 'L1', 'workspace.made').map(({ role, path: at }) => ({ role, path: at })), [{ role: undefined, path }, { role: 'engineer', path: join(dirname(path), 'scratch', 'rigger-1', 'engineer') }]);
+  assert.deepEqual(named(events, 'L1', 'workspace.made').map(({ role, path: at }) => ({ role, path: at })), [{ role: undefined, path }, { role: 'engineer', path: scratch }]);
   assert.deepEqual(named(events, 'L3', 'dispatch').filter((each) => each.step !== undefined).map(({ step: name, attempt }) => [name, attempt]), [['a', 2]]);
   assert.deepEqual(named(events, 'L1', 'dispatch.start').map((each) => each.workspace), [path, path]);
 });

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { chmodSync, lstatSync, readlinkSync, statSync } from 'node:fs';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { renameSync, rmSync } from 'node:fs';
+import { rmdirSync } from 'node:fs';
 import { realHost } from '../src/substrate/host.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
@@ -70,6 +71,16 @@ function standIn(command, { args = [], unset = [], env = {} } = {}) {
 
 /** The scratch base of a dispatch whose directory is `directory`: `scratch/rigger-1412/` beside it. */
 const scratchOf = (directory) => join(dirname(directory), 'scratch', 'rigger-1412');
+
+/** The scratch directory under the scratch base `base` of dispatch `d-role`, whose id has no more than eight characters after its `d-`. */
+const madeIn = (base) => join(base, 'role');
+
+/** The real host under a manual clock, so the bounds on the scratch make's git arm no real timer. */
+function untimedHost() {
+  const clock = manualClock();
+  clock.pause = (delay) => clock.advance(clock.now() + delay);
+  return { ...realHost, clock };
+}
 
 /** The repository of a dispatch whose directory is `directory`: an empty git repository, `repository/`, beside it. */
 const repositoryOf = (directory) => join(dirname(directory), 'repository');
@@ -245,7 +256,7 @@ test('roleDispatch hands the adapter\'s invocation an L0 emitter under the dispa
   const handed = await roleDispatch({ answer: answerOf(), cwd, directory, scratch: scratchOf(directory), repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-probe', card: 1412, adapters: { 'stand-in': adapter } });
 
   assert.equal(handed.command, '/usr/bin/true');
-  assert.deepEqual(readEvents(state).map(({ layer, event, dispatch: id, card, role, path }) => ({ layer, event, id, card, role, path })), [{ layer: 'L0', event: 'call.end', id: 'd-probe', card: 1412, role: undefined, path: undefined }, { layer: 'L1', event: 'workspace.made', id: 'd-probe', card: 1412, role: 'engineer', path: join(scratchOf(directory), 'engineer') }, { layer: 'L0', event: 'probe.ran', id: 'd-probe', card: 1412, role: undefined, path: undefined }]);
+  assert.deepEqual(readEvents(state).map(({ layer, event, dispatch: id, card, role, path }) => ({ layer, event, id, card, role, path })), [{ layer: 'L0', event: 'call.end', id: 'd-probe', card: 1412, role: undefined, path: undefined }, { layer: 'L1', event: 'workspace.made', id: 'd-probe', card: 1412, role: 'engineer', path: join(scratchOf(directory), 'probe') }, { layer: 'L0', event: 'probe.ran', id: 'd-probe', card: 1412, role: undefined, path: undefined }]);
 });
 
 test('given a role dispatch through L1, the stand-in agent reads on its standard input exactly the role answer\'s instruction followed by its evidence', async (t) => {
@@ -612,23 +623,23 @@ const scratchEventsIn = (state) => eventsIn(state)
   .filter((event) => event.layer === 'L1' && event.event.startsWith('workspace.'))
   .map(({ event, card, role, path }) => ({ event, card, role, path }));
 
-test('roleDispatch makes <scratch>/<role> before it asks the adapter for the invocation, and hands the adapter that absolute path as scratch', async (t) => {
+test('roleDispatch makes the dispatch\'s scratch directory before it asks the adapter for the invocation, and hands the adapter that absolute path as scratch', async (t) => {
   const { directory, cwd, scratch: base, sink } = layout(t);
   const { adapter, asked } = scratchReading('/usr/bin/true');
 
-  await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
 
-  assert.deepEqual(asked, [{ scratch: join(base, 'engineer'), there: true, holds: [] }]);
+  assert.deepEqual(asked, [{ scratch: madeIn(base), there: true, holds: [] }]);
 });
 
-test('roleDispatch makes the scratch base and <scratch>/<role> where neither exists yet', async (t) => {
+test('roleDispatch makes the scratch base and the dispatch\'s scratch directory where neither exists yet', async (t) => {
   const { root, directory, cwd, sink } = layout(t);
   const base = join(root, 'worktrees', 'scratch', 'rigger-42');
   const { adapter, asked } = scratchReading('/usr/bin/true');
 
-  await roleDispatch({ answer: answerOf({ role: 'reviewer' }), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 42, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf({ role: 'reviewer' }), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 42, adapters: { 'stand-in': adapter } });
 
-  assert.deepEqual(asked, [{ scratch: join(base, 'reviewer'), there: true, holds: [] }]);
+  assert.deepEqual(asked, [{ scratch: madeIn(base), there: true, holds: [] }]);
 });
 
 test('given a scratch that is not an absolute path, roleDispatch rejects with NOT_STARTED naming scratch, and no process starts', async (t) => {
@@ -658,36 +669,16 @@ test('given no scratch at all, roleDispatch rejects with NOT_STARTED naming scra
   assert.deepEqual(asked, []);
 });
 
-test('given a directory already at <scratch>/<role> holding a file and a symbolic link to a file outside it, roleDispatch removes it first, the adapter finds it empty, and the file outside is byte-identical afterwards', async (t) => {
-  const { root, directory, cwd, scratch: base, sink } = layout(t);
-  const role = join(base, 'engineer');
-  mkdirSync(join(role, 'deep'), { recursive: true });
-  writeFileSync(join(role, 'deep', 'left.txt'), 'the first attempt\'s\n');
-  const outside = join(root, 'outside.txt');
-  writeFileSync(outside, 'not Rigger\'s\n');
-  symlinkSync(outside, join(role, 'link'));
-  symlinkSync(root, join(role, 'deep', 'up'));
-  const { adapter, asked } = scratchReading('/usr/bin/true');
-
-  await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
-
-  assert.deepEqual(asked, [{ scratch: role, there: true, holds: [] }]);
-  assert.equal(readFileSync(outside, 'utf8'), 'not Rigger\'s\n');
-  assert.ok(existsSync(join(root, 'judge', 'main')), 'the removal followed a link out of the scratch directory');
-});
-
-test('L1 records under the card the scratch directory it made, and the one it replaced, each carrying the role and the path', async (t) => {
+test('L1 records under the card the scratch directory it made for each dispatch, each at a path of its own, carrying the role and the path', async (t) => {
   const { directory, cwd, scratch: base, state, sink } = layout(t);
   const { adapter } = scratchReading('/usr/bin/true');
-  const role = join(base, 'engineer');
 
-  await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
-  await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role-2', card: 1412, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink, id: 'd-role-2', card: 1412, adapters: { 'stand-in': adapter } });
 
   assert.deepEqual(scratchEventsIn(state), [
-    { event: 'workspace.made', card: 1412, role: 'engineer', path: role },
-    { event: 'workspace.removed', card: 1412, role: 'engineer', path: role },
-    { event: 'workspace.made', card: 1412, role: 'engineer', path: role },
+    { event: 'workspace.made', card: 1412, role: 'engineer', path: madeIn(base) },
+    { event: 'workspace.made', card: 1412, role: 'engineer', path: join(base, 'role2') },
   ]);
 });
 
@@ -700,7 +691,7 @@ async function assertScratchRefused({ root, directory, cwd, state, sink }, base,
   const { command, args } = agentIn(root);
   const { adapter, asked } = scratchReading(command, { args });
   let failure;
-  await throughL1({ answer: answerOf(), cwd, directory, scratch: base, reach: [], env: {}, sink, state, adapters: { 'stand-in': adapter } })
+  await throughL1({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, reach: [], env: {}, sink, state, adapters: { 'stand-in': adapter } })
     .then(() => assert.fail('L1 settled'), (thrown) => { failure = thrown; });
   assert.equal(failure.code, code, failure.stack);
   assert.ok(namesPath(failure.message, path), `the failure does not name ${path}: ${failure.message}`);
@@ -716,21 +707,22 @@ async function assertScratchRefused({ root, directory, cwd, state, sink }, base,
 
 // proves R-FAIL-8, R-WORK-26, R-WORK-27, R-WORK-28, R-WORK-29
 test('each answered maker scratch refusal names the exact condition that rejected its path', async (t) => {
-  for (const [condition, place] of [
-    ['R-WORK-27', ({ path }) => writeFileSync(path, 'not a directory\n')],
-    ['R-WORK-28', ({ placed, path }) => worktreeAt(repositoryAt(join(placed.root, 'other-repository')), path, 'held')],
-    ['R-WORK-29', ({ placed, path }) => worktreeAt(placed.repository, path, 'held')],
+  for (const [condition, place, named] of [
+    ['R-WORK-27', ({ placed, base }) => symlinkSync(placed.directory, base), (base) => base],
+    ['R-WORK-28', ({ placed, base }) => worktreeAt(repositoryAt(join(placed.root, 'other-repository')), base, 'held'), madeIn],
+    ['R-WORK-29', ({ placed, base }) => { worktreeAt(placed.repository, base, 'held'); renameSync(join(base, '.git'), join(placed.root, 'moved-git')); }, madeIn],
   ]) {
     await t.test(condition, async (caseTest) => {
       const placed = layout(caseTest);
-      const path = join(placed.scratch, 'engineer');
-      place({ placed, path });
-      const before = contents(path);
+      const base = placed.scratch;
+      rmdirSync(base);
+      place({ placed, base });
+      const before = contents(base);
 
-      const failure = await assertScratchRefused(placed, placed.scratch, path, 'SCRATCH_REFUSED');
+      const failure = await assertScratchRefused(placed, base, named(base), 'SCRATCH_REFUSED');
 
       assert.ok(failure.message.includes(condition), failure.message);
-      assert.deepEqual(contents(path), before);
+      assert.deepEqual(contents(base), before);
     });
   }
 });
@@ -738,8 +730,9 @@ test('each answered maker scratch refusal names the exact condition that rejecte
 // proves R-FAIL-8, R-WORK-26, R-WORK-27
 test('the maker scratch refusal is reported apart from a dispatch that never started', async (t) => {
   const placed = layout(t);
-  const path = join(placed.scratch, 'engineer');
-  writeFileSync(path, 'kept\n');
+  const path = placed.scratch;
+  rmdirSync(path);
+  symlinkSync(placed.directory, path);
   const { adapter } = scratchReading('/usr/bin/true');
 
   await assert.rejects(roleDispatch({ answer: answerOf(), cwd: placed.cwd, directory: placed.directory,
@@ -747,7 +740,7 @@ test('the maker scratch refusal is reported apart from a dispatch that never sta
     id: 'maker', card: 1412, adapters: { 'stand-in': adapter } }), (error) =>
     error.code === 'SCRATCH_REFUSED' && namesPath(error.message, path)
     && error.message.includes('R-WORK-26') && error.message.includes('R-WORK-27'));
-  assert.equal(readFileSync(path, 'utf8'), 'kept\n');
+  assert.equal(readlinkSync(path), placed.directory);
 });
 
 /** Every entry under `path`, not following links, with each file's bytes and each link's target. */
@@ -778,32 +771,15 @@ test('given a symbolic link at <root>/scratch or at <root>/scratch/<topic>, role
   }
 });
 
-test('given a worktree of the repository registered at <scratch>/<role> or inside it, roleDispatch rejects with SCRATCH_REFUSED naming the path, starts no process, and that worktree\'s files and branch are unchanged', async (t) => {
-  for (const under of [[], ['deep', 'tree']]) {
-    const placed = layout(t);
-    const repository = repositoryAt(join(placed.root, 'repository'), { 'kept.txt': 'committed\n' });
-    const path = join(placed.scratch, 'engineer');
-    const tree = worktreeAt(repository, join(path, ...under), 'held');
-    writeFileSync(join(tree, 'uncommitted.txt'), 'the agent\'s\n');
-    const branch = gitIn(repository, 'rev-parse', 'refs/heads/held');
-    const before = { files: contents(tree), list: worktreeList(repository) };
-
-    await assertScratchRefused(placed, placed.scratch, path, 'SCRATCH_REFUSED');
-
-    assert.deepEqual({ files: contents(tree), list: worktreeList(repository) }, before, `${tree}: something changed`);
-    assert.equal(gitIn(repository, 'rev-parse', 'refs/heads/held'), branch);
-  }
-});
-
 // proves R-WORK-26, R-WORK-27
-test('given a file, a symbolic link to a directory, or a symbolic link to nothing at <scratch>/<role>, roleDispatch rejects with SCRATCH_REFUSED naming the path, starts no process, and the path is unchanged', async (t) => {
+test('given a symbolic link to a directory, or one to nothing, at the scratch base, roleDispatch rejects with SCRATCH_REFUSED naming the path, starts no process, and the path is unchanged', async (t) => {
   for (const put of [
-    (path) => writeFileSync(path, 'not a directory\n'),
     (path, root) => symlinkSync(join(root, 'judge'), path),
     (path, root) => symlinkSync(join(root, 'nowhere'), path),
   ]) {
     const placed = layout(t);
-    const path = join(placed.scratch, 'engineer');
+    const path = placed.scratch;
+    rmdirSync(path);
     put(path, placed.root);
     const before = [contents(placed.scratch), contents(placed.directory)];
 
@@ -813,15 +789,15 @@ test('given a file, a symbolic link to a directory, or a symbolic link to nothin
   }
 });
 
-test('given a <scratch>/<role> whose real path cannot be resolved, roleDispatch rejects with NOT_STARTED naming the path, starts no process, and changes nothing', async (t) => {
+test('given a scratch base that cannot be searched, roleDispatch rejects with NOT_STARTED naming the scratch directory, starts no process, and changes nothing', async (t) => {
   const placed = layout(t);
-  const path = join(placed.scratch, 'engineer');
+  const path = join(placed.scratch, 'earlier');
   mkdirSync(path);
   writeFileSync(join(path, 'left.txt'), 'the first attempt\'s\n');
   chmodSync(placed.scratch, 0o000);
   t.after(() => chmodSync(placed.scratch, 0o700));
 
-  await assertScratchRefused(placed, placed.scratch, path);
+  await assertScratchRefused(placed, placed.scratch, madeIn(placed.scratch));
 
   assert.equal(lstatSync(placed.scratch).mode & 0o7777, 0o000, 'the scratch base\'s mode changed');
   chmodSync(placed.scratch, 0o700);
@@ -845,34 +821,13 @@ function modes(path) {
   return { mode: held.mode, entries: Object.fromEntries(names.map((name) => [name, modes(join(path, name))])) };
 }
 
-test('given a worktree of another repository at <scratch>/<role> holding a directory of mode 000 that sorts before .git, or one holding such a worktree, roleDispatch rejects with NOT_STARTED naming the unreadable directory, and every mode and entry is unchanged', async (t) => {
-  for (const at of ['worktree holding it', 'it holding the worktree']) {
-    const placed = layout(t);
-    const repository = repositoryAt(join(placed.root, 'another-repository'), { 'kept.txt': 'committed\n' });
-    const path = join(placed.scratch, 'engineer');
-    const locked = at === 'worktree holding it' ? join(path, '.a-locked') : join(path, 'locked');
-    const tree = worktreeAt(repository, at === 'worktree holding it' ? path : join(locked, 'tree'), 'held');
-    mkdirSync(locked, { recursive: true });
-    writeFileSync(join(locked, 'inside.txt'), 'unread\n');
-    chmodSync(locked, 0o000);
-    t.after(() => chmodSync(locked, 0o700));
-    const before = { modes: modes(path), list: worktreeList(repository) };
-
-    await assertScratchRefused(placed, placed.scratch, locked);
-
-    assert.deepEqual({ modes: modes(path), list: worktreeList(repository) }, before, `${at}: something changed`);
-    chmodSync(locked, 0o700);
-    assert.equal(readFileSync(join(locked, 'inside.txt'), 'utf8'), 'unread\n');
-    assert.ok(existsSync(join(tree, 'kept.txt')), `${at}: the worktree lost its file`);
-  }
-});
-
 test('L1 records under the card a scratch directory it could not make, carrying the role, the path and why', async (t) => {
   const placed = layout(t);
-  const path = join(placed.scratch, 'engineer');
-  writeFileSync(path, 'not a directory\n');
+  const path = madeIn(placed.scratch);
+  rmdirSync(placed.scratch);
+  symlinkSync(placed.directory, placed.scratch);
 
-  const failure = await assertScratchRefused(placed, placed.scratch, path, 'SCRATCH_REFUSED');
+  const failure = await assertScratchRefused(placed, placed.scratch, placed.scratch, 'SCRATCH_REFUSED');
 
   const failed = eventsIn(placed.state).filter((event) => event.event === 'workspace.failed');
   assert.deepEqual(failed.map(({ layer, card, role, path: at }) => ({ layer, card, role, path: at })), [{ layer: 'L1', card: 1412, role: 'engineer', path }]);
@@ -892,14 +847,13 @@ const refusing = (sink, refused) => ({
   },
 });
 
-test('a refused workspace.made, workspace.removed or workspace.failed while roleDispatch makes a scratch directory rejects as a refused event naming it, and asks the adapter for no invocation', async (t) => {
-  for (const event of ['workspace.made', 'workspace.removed', 'workspace.failed']) {
+test('a refused workspace.made or workspace.failed while roleDispatch makes a scratch directory rejects as a refused event naming it, and asks the adapter for no invocation', async (t) => {
+  for (const event of ['workspace.made', 'workspace.failed']) {
     const { directory, cwd, scratch: base, sink } = layout(t);
-    if (event === 'workspace.removed') mkdirSync(join(base, 'engineer'));
-    if (event === 'workspace.failed') writeFileSync(join(base, 'engineer'), 'not a directory\n');
+    if (event === 'workspace.failed') { rmdirSync(base); symlinkSync(directory, base); }
     const { adapter, asked } = scratchReading('/usr/bin/true');
     let failure;
-    await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink: refusing(sink, event), id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } })
+    await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository: repositoryOf(directory), reach: [], env: {}, sink: refusing(sink, event), id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } })
       .then(() => assert.fail(`${event}: roleDispatch settled`), (thrown) => { failure = thrown; });
     assert.equal(failure.code, EVENT_REFUSED, `${event}: ${failure.stack}`);
     assert.ok(failure.message.includes(event), `${event}: ${failure.message}`);
@@ -916,7 +870,7 @@ test('given a role dispatch through L1 whose adapter\'s env sets a variable to a
   const result = await throughL1({ answer: answerOf(), cwd, directory, scratch: base, reach: [], env: {}, sink, state, adapters: { 'stand-in': adapter } });
 
   assert.equal(result.exit, 0, result.stderr.toString('utf8'));
-  assert.equal(seenIn(root).env.STAND_IN_HOME, join(base, 'engineer', 'home'));
+  assert.equal(seenIn(root).env.STAND_IN_HOME, join(madeIn(base), 'home'));
 });
 
 /**
@@ -978,13 +932,13 @@ test('while a role dispatch through L1 runs, its record entry carries its scratc
   const running = throughL1({ answer: answerOf(), cwd, directory, scratch: base, reach: [], env: {}, sink, state, adapters: { 'stand-in': adapter } });
   await until(() => existsSync(join(root, 'ready')), t);
   const entries = readGroups(state);
-  const held = identity(join(base, 'engineer'));
+  const held = identity(madeIn(base));
   writeFileSync(join(root, 'release'), '');
   const result = await running;
 
   assert.equal(result.exit, 0, result.stderr.toString('utf8'));
   assert.deepEqual(entries.map(({ dispatch: id, workspace, scratch: recorded }) => ({ id, workspace, scratch: recorded })), [
-    { id: 'd-role', workspace: realpathSync.native(directory), scratch: { path: realpathSync.native(join(base, 'engineer')), ...held } },
+    { id: 'd-role', workspace: realpathSync.native(directory), scratch: { path: realpathSync.native(madeIn(base)), ...held } },
   ]);
 });
 
@@ -1008,7 +962,7 @@ test('while a step\'s dispatch through L1 runs, its record entry records no scra
 test('given a role dispatch through L1 whose stand-in agent leaves a process outside its group working in the scratch directory, that process is not alive when the dispatch settles, and its kill is recorded under the dispatch\'s id and card', async (t) => {
   const { root, directory, cwd, scratch: base, state, sink } = layout(t);
   writeFileSync(join(root, 'hold'), '');
-  const { command, args } = shellAgent(root, `${leaveWorking('scratch/rigger-1412/engineer/work', 'left')}\nexit 0`);
+  const { command, args } = shellAgent(root, `${leaveWorking('scratch/rigger-1412/role/work', 'left')}\nexit 0`);
   const { adapter } = standIn(command, { args });
 
   const result = await throughL1({ answer: answerOf(), cwd, directory, scratch: base, reach: [], env: {}, sink, state, adapters: { 'stand-in': adapter } });
@@ -1020,7 +974,7 @@ test('given a role dispatch through L1 whose stand-in agent leaves a process out
   assert.deepEqual(kills.map(({ event, dispatch: id, card }) => ({ event, id, card })), [
     { event: 'survivor.killed', id: 'd-role', card: 1412 },
   ]);
-  for (const kill of kills) if (Object.hasOwn(kill, 'directory')) assert.equal(kill.directory, realpathSync.native(join(base, 'engineer')));
+  for (const kill of kills) if (Object.hasOwn(kill, 'directory')) assert.equal(kill.directory, realpathSync.native(madeIn(base)));
 });
 
 test('the Claude Code adapter answers the same invocation with a scratch directory given as without it', async (t) => {
@@ -1036,87 +990,45 @@ test('the Claude Code adapter answers the same invocation with a scratch directo
   assert.deepEqual(given, without);
 });
 
-// proves R-WORK-29
-test('given a worktree of the repository whose .git entry has been moved out of it, registered at <scratch>/<role> or inside it, roleDispatch rejects with SCRATCH_REFUSED naming the path and the worktree, starts no process, and the worktree\'s files, its registration and its branch are unchanged', async (t) => {
-  for (const under of [[], ['deep', 'tree']]) {
-    const placed = layout(t);
-    repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
-    const path = join(placed.scratch, 'engineer');
-    const tree = worktreeAt(placed.repository, join(path, ...under), 'held');
-    writeFileSync(join(tree, 'uncommitted.txt'), 'the agent\'s\n');
-    renameSync(join(tree, '.git'), join(placed.root, 'moved-git'));
-    const branch = gitIn(placed.repository, 'rev-parse', 'refs/heads/held');
-    const before = { files: contents(tree), list: worktreeList(placed.repository) };
-
-    const failure = await assertScratchRefused(placed, placed.scratch, path, 'SCRATCH_REFUSED');
-
-    assert.ok(namesPath(failure.message, tree), `the failure does not name the worktree ${tree}: ${failure.message}`);
-    assert.deepEqual({ files: contents(tree), list: worktreeList(placed.repository) }, before, `${tree}: something changed`);
-    assert.equal(gitIn(placed.repository, 'rev-parse', 'refs/heads/held'), branch);
-  }
-});
-
-test('given a worktree of the repository registered at a path whose real path cannot be resolved for a reason other than its absence, roleDispatch rejects with NOT_STARTED naming that worktree, and the directory at <scratch>/<role> is unchanged', async (t) => {
+test('given a worktree of the repository registered at a path whose real path cannot be resolved for a reason other than its absence, roleDispatch rejects with NOT_STARTED naming that worktree, and makes no scratch directory', async (t) => {
   const placed = layout(t);
   repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
   const locked = join(placed.root, 'locked');
   const tree = worktreeAt(placed.repository, join(locked, 'tree'), 'held');
   chmodSync(locked, 0o000);
   t.after(() => chmodSync(locked, 0o700));
-  const path = join(placed.scratch, 'engineer');
-  mkdirSync(path);
-  writeFileSync(join(path, 'left.txt'), 'the first attempt\'s\n');
-  const before = contents(path);
 
-  const failure = await assertScratchRefused(placed, placed.scratch, path);
+  const failure = await assertScratchRefused(placed, placed.scratch, madeIn(placed.scratch));
 
   assert.ok(namesPath(failure.message, tree), `the failure does not name the worktree ${tree}: ${failure.message}`);
-  assert.deepEqual(contents(path), before);
+  assert.deepEqual(readdirSync(placed.scratch), []);
 });
 
-test('given a worktree of the repository registered inside <scratch>/<role> whose directory is gone, roleDispatch takes it to lie nowhere, and replaces the scratch directory', async (t) => {
+test('given a worktree of the repository registered inside the dispatch\'s scratch directory\'s path whose directory is gone, roleDispatch takes it to lie nowhere, and makes the scratch directory at the next digit', async (t) => {
   const { directory, cwd, scratch: base, repository, sink } = layout(t);
   repositoryAt(repository, { 'kept.txt': 'committed\n' });
-  const path = join(base, 'engineer');
+  const path = join(base, 'roledisp');
   const tree = worktreeAt(repository, join(path, 'gone'), 'held');
   rmSync(path, { recursive: true, force: true });
-  mkdirSync(path);
   assert.ok(worktreeList(repository).includes(tree), 'git no longer lists the worktree, so the test proves nothing');
   const { adapter, asked } = scratchReading('/usr/bin/true');
 
-  await roleDispatch({ answer: answerOf(), cwd, directory, scratch: base, repository, reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository, reach: [], env: {}, sink, id: 'd-roledispatch', card: 1412, adapters: { 'stand-in': adapter } });
 
-  assert.deepEqual(asked, [{ scratch: path, there: true, holds: [] }]);
-});
-
-// proves R-WORK-28
-test('given a worktree of another repository, which the repository\'s git does not list, at <scratch>/<role>, roleDispatch rejects with SCRATCH_REFUSED naming the path, starts no process, and the worktree\'s files and branch are unchanged', async (t) => {
-  const placed = layout(t);
-  const another = repositoryAt(join(placed.root, 'another-repository'), { 'kept.txt': 'committed\n' });
-  const path = join(placed.scratch, 'engineer');
-  const tree = worktreeAt(another, path, 'held');
-  writeFileSync(join(tree, 'uncommitted.txt'), 'the agent\'s\n');
-  const branch = gitIn(another, 'rev-parse', 'refs/heads/held');
-  const before = { files: contents(tree), list: worktreeList(another) };
-  assert.equal(worktreeList(placed.repository).includes(tree), false, 'the repository\'s git lists the worktree, so the test proves nothing');
-
-  await assertScratchRefused(placed, placed.scratch, path, 'SCRATCH_REFUSED');
-
-  assert.deepEqual({ files: contents(tree), list: worktreeList(another) }, before);
-  assert.equal(gitIn(another, 'rev-parse', 'refs/heads/held'), branch);
+  assert.deepEqual(asked, [{ scratch: join(base, 'roledispa'), there: true, holds: [] }]);
 });
 
 /**
  * Asserts that a role dispatch through L1 handed the scratch base `base` rejects with SCRATCH_REFUSED
- * naming `<base>/engineer` and the worktree `tree`, and that nothing under `tree` changed, as
- * `before` held it, and no `<base>/engineer` was made.
+ * naming the dispatch's scratch directory and the worktree `tree`, and that nothing under `tree` changed, as
+ * `before` held it, and no scratch directory was made.
  */
 async function assertInsideRefused(placed, base, tree) {
   const before = contents(tree);
-  const failure = await assertScratchRefused(placed, base, join(base, 'engineer'), 'SCRATCH_REFUSED');
+  const failure = await assertScratchRefused(placed, base, madeIn(base), 'SCRATCH_REFUSED');
   assert.ok(namesPath(failure.message, tree),`the failure does not name the worktree ${tree}: ${failure.message}`);
   assert.deepEqual(contents(tree), before, `${tree}: something changed`);
-  assert.equal(existsSync(join(base, 'engineer')), false, 'L1 made the scratch directory inside the worktree');
+  assert.equal(existsSync(madeIn(base)), false, 'L1 made the scratch directory inside the worktree');
 }
 
 test('given a scratch base that is a registered worktree of the repository, holding a staged file, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and changes nothing', async (t) => {
@@ -1127,7 +1039,7 @@ test('given a scratch base that is a registered worktree of the repository, hold
   writeFileSync(join(tree, 'engineer', 'staged.txt'), 'staged\n');
   gitIn(tree, 'add', 'engineer/staged.txt');
 
-  await assertScratchRefused(placed, tree, join(tree, 'engineer'), 'SCRATCH_REFUSED').then((failure) => assert.ok(namesPath(failure.message, tree), failure.message));
+  await assertScratchRefused(placed, tree, madeIn(tree), 'SCRATCH_REFUSED').then((failure) => assert.ok(namesPath(failure.message, tree), failure.message));
 
   assert.equal(readFileSync(join(tree, 'engineer', 'staged.txt'), 'utf8'), 'staged\n');
   assert.match(gitIn(tree, 'status', '--porcelain'), /^A {2}engineer\/staged\.txt$/m);
@@ -1148,7 +1060,7 @@ test('given a scratch base lying inside the repository\'s main working tree, rol
   await assertInsideRefused(placed, join(placed.repository, 'scratch', 'rigger-1412'), placed.repository);
 });
 
-test('given a scratch base spelled through a symbolic link into a registered worktree of the repository, with <scratch>/<role> not yet made, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and leaves the worktree unchanged', async (t) => {
+test('given a scratch base spelled through a symbolic link into a registered worktree of the repository, with the scratch directory not yet made, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree, and leaves the worktree unchanged', async (t) => {
   const placed = layout(t);
   repositoryAt(placed.repository, { 'kept.txt': 'committed\n' });
   const tree = worktreeAt(placed.repository, join(placed.root, 'tree'), 'held');
@@ -1162,18 +1074,18 @@ test('given a scratch base spelled through a symbolic link into a registered wor
 
 /**
  * Asserts that a role dispatch through L1 handed the scratch base `base` rejects with SCRATCH_REFUSED
- * naming `<base>/engineer` and `named`, that every mode and entry under `kept` is unchanged, and
- * that no `<base>/engineer` was made. Hands back the failure.
+ * naming the dispatch's scratch directory and `named`, that every mode and entry under `kept` is unchanged, and
+ * that no scratch directory was made. Hands back the failure.
  */
 async function assertAncestorRefused(placed, base, named, kept) {
   const before = modes(kept);
-  const failure = await assertScratchRefused(placed, base, join(base, 'engineer'), 'SCRATCH_REFUSED');
+  const failure = await assertScratchRefused(placed, base, madeIn(base), 'SCRATCH_REFUSED');
   assert.ok(namesPath(failure.message, named), `the failure does not name ${named}: ${failure.message}`);
   assert.deepEqual(modes(kept), before, `${kept}: something changed`);
   return failure;
 }
 
-test('given a scratch base inside a linked worktree of an unrelated repository, with <scratch>/<role> not yet made, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree\'s .git, and makes nothing in that worktree', async (t) => {
+test('given a scratch base inside a linked worktree of an unrelated repository, with the scratch directory not yet made, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and the worktree\'s .git, and makes nothing in that worktree', async (t) => {
   const placed = layout(t);
   const another = repositoryAt(join(placed.root, 'another-repository'), { 'kept.txt': 'committed\n' });
   const tree = worktreeAt(another, join(placed.root, 'unrelated-tree'), 'held');
@@ -1185,7 +1097,7 @@ test('given a scratch base inside a linked worktree of an unrelated repository, 
 });
 
 // proves R-WORK-28
-test('given a .git file at an ancestor of <scratch>/<role> between it and the worktree root, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that .git, and changes nothing', async (t) => {
+test('given a .git file at an ancestor of the scratch directory between it and the worktree root, roleDispatch rejects with SCRATCH_REFUSED naming the scratch directory and that .git, and changes nothing', async (t) => {
   const placed = layout(t);
   const root = join(placed.root, 'worktrees');
   const base = join(root, 'scratch', 'rigger-1412');
@@ -1209,7 +1121,7 @@ test('given a .git directory at the worktree root itself, the parent of scratch/
   assert.equal(existsSync(join(root, 'scratch')), false, 'L1 made the scratch base');
 });
 
-test('given an ancestor of <scratch>/<role> up to the worktree root that L1 cannot read, roleDispatch rejects with NOT_STARTED naming the scratch directory and the .git it could not look for, and changes nothing', async (t) => {
+test('given an ancestor of the scratch directory up to the worktree root that L1 cannot read, roleDispatch rejects with NOT_STARTED naming the scratch directory and the .git it could not look for, and changes nothing', async (t) => {
   const placed = layout(t);
   const root = join(placed.root, 'worktrees');
   const base = join(root, 'scratch', 'rigger-1412');
@@ -1217,7 +1129,7 @@ test('given an ancestor of <scratch>/<role> up to the worktree root that L1 cann
   chmodSync(root, 0o000);
   t.after(() => chmodSync(root, 0o700));
 
-  const failure = await assertScratchRefused(placed, base, join(base, 'engineer'));
+  const failure = await assertScratchRefused(placed, base, madeIn(base));
 
   assert.ok(namesPath(failure.message, join(base, '.git')), `the failure does not name ${join(base, '.git')}: ${failure.message}`);
   assert.equal(lstatSync(root).mode & 0o7777, 0o000, 'the worktree root\'s mode changed');
@@ -1247,7 +1159,7 @@ test('given a scratch base deeper inside the repository\'s main working tree tha
   const base = join(placed.repository, 'x', 'y', 'scratch', 'rigger-1412');
   const before = modes(placed.repository);
 
-  const failure = await assertScratchRefused(placed, base, join(base, 'engineer'), 'SCRATCH_REFUSED');
+  const failure = await assertScratchRefused(placed, base, madeIn(base), 'SCRATCH_REFUSED');
 
   assert.ok(namesPath(failure.message, placed.repository), `the failure does not name the main working tree: ${failure.message}`);
   assert.deepEqual(modes(placed.repository), before, 'something changed in the main working tree');
@@ -1674,19 +1586,15 @@ test('maker judge and escalation scratch lifecycle events share their dispatch.s
     const request = { answer: answerOf({ role }), cwd: here.cwd, directory: here.directory, scratch: here.scratch,
       repository: here.repository, reach: [], env: {}, sink: here.sink, state: here.state, adapters: { 'stand-in': adapter } };
     assert.equal((await throughL1(request)).exit, 0);
-    await roleDispatch({ ...request, id: 'd-role', card: 1412 });
-    writeFileSync(join(here.scratch, role, '.git'), 'a checkout must be refused\n');
-    await assert.rejects(roleDispatch({ ...request, id: 'd-role', card: 1412 }), { code: 'SCRATCH_REFUSED' });
-    assert.equal(readFileSync(join(here.scratch, role, '.git'), 'utf8'), 'a checkout must be refused\n');
+    writeFileSync(join(here.scratch, '.git'), 'a checkout must be refused\n');
+    await assert.rejects(roleDispatch({ ...request, id: 'd-again', card: 1412 }), { code: 'SCRATCH_REFUSED' });
+    assert.equal(readFileSync(join(here.scratch, '.git'), 'utf8'), 'a checkout must be refused\n');
     const events = eventsIn(here.state);
-    const start = events.find((event) => event.event === 'dispatch.start');
-    assert.equal(start.dispatch, 'd-role');
-    const scratchEvents = events.filter((event) => event.layer === 'L1' && event.path === join(here.scratch, role));
-    assert.deepEqual(scratchEvents.map((event) => event.event), ['workspace.made', 'workspace.removed', 'workspace.made', 'workspace.failed']);
-    for (const event of scratchEvents) {
-      assert.equal(event.card, 1412);
-      assert.equal(event.dispatch, start.dispatch, `${role} ${event.event} must name its dispatch.start`);
-    }
+    assert.equal(events.find((event) => event.event === 'dispatch.start').dispatch, 'd-role');
+    assert.deepEqual(events.filter((event) => event.layer === 'L1' && event.event.startsWith('workspace.')).map(({ event, card, dispatch: id, path }) => ({ event, card, id, path })), [
+      { event: 'workspace.made', card: 1412, id: 'd-role', path: madeIn(here.scratch) },
+      { event: 'workspace.failed', card: 1412, id: 'd-again', path: join(here.scratch, 'again') },
+    ], role);
   }
 });
 

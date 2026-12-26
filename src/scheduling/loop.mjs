@@ -581,6 +581,34 @@ function triggerRecord(readRecord) {
 }
 
 /**
+ * Has L1 remove the scratch directory at `path` of dispatch `dispatch`, of role `role` for card
+ * `card`, once the dispatch has settled and before anything acts on its outcome, and answers what L1
+ * retained and what went unrecorded, as `removeScratch` does, or nothing where no directory was made
+ * (`ARCHITECTURE.md`, "A dispatch's scratch directory"). L2 reads the card's labels again first.
+ * `latest` holds what the latest such read under the claim showed, which stands where this one
+ * fails; before any, it is the pull's, which showed no escalation label. A failed read is recorded.
+ */
+export async function scratchEnded({ path, card, role, dispatch, latest, l2, removeScratch, sink }) {
+  if (path === undefined) return undefined;
+  const unrecorded = [];
+  const read = latest.begun = (latest.begun ?? 0) + 1;
+  let escalated;
+  try {
+    escalated = await l2.carriesEscalation(card, dispatch);
+    // Judges of one panel read at once, and an earlier read answered later is not the latest.
+    if (read > (latest.read ?? 0)) Object.assign(latest, { read, escalated });
+  } catch (failure) {
+    escalated = latest.escalated ?? false;
+    try {
+      sink.emitter({ layer: 'L3', card, dispatch }).emit('labels.unread', { reason: failure.message });
+    } catch (cause) {
+      unrecorded.push({ event: 'labels.unread', card, role, reason: cause.message });
+    }
+  }
+  return removeScratch({ path, card, role, dispatch, escalated, unrecorded });
+}
+
+/**
  * L3's dispatching entry point, over the board `config` names.
  *
  * `board` is L0's handle on it, the forge adapter's read side: `readColumns()` answers the
@@ -677,7 +705,7 @@ function triggerRecord(readRecord) {
  * the card through that handle on its first `hold` answer, as `holding` says. Where a hold's close
  * rejects, no pull of this loop claims a card after it, and claims already held finish.
  */
-export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory }) {
+export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch = async () => {}, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory }) {
   if (invocationMemory !== undefined && Object.keys(config.clock?.triggers ?? {}).length > 0) {
     throw new Error('L3 was handed a no-clock memory, and the config declares a clock trigger, so a clock-held run would leave judges out by a memory none of its runs keeps: the memory is refused');
   }
@@ -804,8 +832,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * start the sink refuses starts nothing, and rejects naming the card and the role. `stamp`, handed
    * the answer and the id, answers the answer `roleDispatch` is handed, so that L2's `dispatched`
    * writes a judge's id into its instruction (the architect's r2 ruling 6 on #642). The outcome
-   * carries the id as `dispatch`, as `dispatchStep`'s does. Before it settles, L3 has L2 answer for a
-   * usage limit and closes admission on its `hold`, as `limited` says.
+   * carries the id as `dispatch`, as `dispatchStep`'s does. Before anything acts on it, L1 removes
+   * the dispatch's scratch directory, as `scratchEnded` says, where the loop was handed `removeScratch`.
+   * Before it settles, L3 then has L2 answer for a usage limit and closes admission on its `hold`, as
+   * `limited` says. No failed read of the labels and no failed removal keeps the limit from L2.
    */
   const dispatchRole = async (card, answer, { cwd, directory, reach, scratch, repository, maker, judge }, fields, stamp = (given) => given, id = `d-${randomUUID()}`) => {
     if (stoppedSigns.length > 0) throw signFailure(stoppedSigns);
@@ -814,11 +844,15 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     } catch (refusal) {
       throw refusedStart(`card #${card.number}'s role \`${answer.role}\` was not started, because the event sink refused to record its start`, refusal);
     }
+    let made;
     const run = async () => {
-      const handed = await roleDispatch({ host, answer: stamp(answer, id), cwd, directory, scratch, repository, reach, maker, judge, env: environment, sink, id, card: card.number });
+      const handed = await roleDispatch({ host, state, answer: stamp(answer, id), cwd, directory, scratch, repository, reach, maker, judge, env: environment, sink, id, card: card.number });
+      made = handed.scratch;
       return dispatchOnL1({ id, card: card.number, directory: state, sink, host, readTimeout, ...handed });
     };
     const [outcome] = await Promise.allSettled([run()]);
+    if (!latestReads.has(card.number)) latestReads.set(card.number, {});
+    await scratchEnded({ path: made ?? outcome.reason?.scratch, card: card.number, role: answer.role, dispatch: id, latest: latestReads.get(card.number), l2, removeScratch, sink });
     observeSigns(outcome.value?.signs ?? outcome.reason?.signs);
     if (outcome.reason?.code === SIGN_STOPPED) throw signFailure(stoppedSigns);
     const result = outcome.status === 'fulfilled' ? outcome.value : outcome.reason?.result;
@@ -830,6 +864,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
 
   /** The facts call each claimed card was decided by at its pull, by card. */
   const asking = new Map();
+
+  /** What the latest read of each claimed card's labels showed, by card, as `scratchEnded` keeps it. */
+  const latestReads = new Map();
 
   /**
    * `card` with what L2's facts call read of the owner's answers to it at its pull, which L3 hands
@@ -1568,6 +1605,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     failure = released(release, claim, failure);
     holds.delete(card.number);
     asking.delete(card.number);
+    latestReads.delete(card.number);
     if (claimed) await freed();
     return { reached, failure };
   };

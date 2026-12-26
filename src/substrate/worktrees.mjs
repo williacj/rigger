@@ -135,9 +135,10 @@ function hookDirectoryOff(env) {
  * as `git`, for at most `timeout` milliseconds, with its kills recorded through `emitter`, and
  * under a dispatch's preparation stop `stopping` where it is given (`runUntilStopped`).
  * Removal sets `rejectFailedChecks`: a check that gives no answer then rejects, while a missing
- * .git entry or administrative directory still reads as no linked worktree.
+ * .git entry or administrative directory still reads as no linked worktree. `spared` answers
+ * whether no prune may run while git lists an unlocked worktree at a path (`pruned`).
  */
-export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, stopping }) {
+export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, stopping, spared = () => false }) {
   /** Runs git one call at a time, records its end, and hands back its result or recording refusal. */
   const call = (args) => queued(async () => {
     const began = performance.now();
@@ -150,7 +151,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       result = error.result;
     }
     const { exit, timedOut, stdout, stderr } = result ?? {};
-    const operation = args[0] === '-C' ? args[2] : args[0];
+    const operation = args.find((each, index) => !each.startsWith('-') && args[index - 1] !== '-C');
     const fields = { system: 'git', operation, ms: performance.now() - began, outcome: timedOut ? 'timed-out' : exit === 0 ? 'ok' : 'failed' };
     try {
       emitter.emit('call.end', fields);
@@ -259,13 +260,25 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
   };
 
   /**
+   * Has git forget each registration whose directory is gone. Git's prune also forgets an unlocked
+   * worktree it cannot read, whose detached commits nothing then reaches (measured with git
+   * 2.54.0), so L0 skips the prune while git lists one the caller has `spared`. Until that one is
+   * gone, a registration whose directory was deleted, or whose add was interrupted before it made
+   * one, stays, and git refuses an add at its path or on its branch.
+   */
+  const pruned = async () => {
+    if ((await listed()).some(({ at, locked }) => locked === undefined && spared(at))) return;
+    await answer(['worktree', 'prune']);
+  };
+
+  /**
    * Adds a worktree on `branch` at `commit`, resetting a local branch left by an attempt. A
    * registration whose directory was deleted must be pruned first. `-B` resets the branch where
    * it exists, and `--no-track` leaves the repository's shared config untouched. An add that
    * fails may already have moved the branch, and is not retried (#426, M3-S1).
    */
   const addAt = async (path, branch, commit) => {
-    await answer(['worktree', 'prune']);
+    await pruned();
     await answer(['worktree', 'add', '--quiet', '--no-track', '-B', branch, path, commit]);
   };
 
@@ -296,6 +309,26 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
         return [...directories, logs];
       }
       return [...directories, realpathSync.native(logs)];
+    },
+
+    /** The common git directory of the repository this adapter is over, by real path, as git answers. */
+    async commonDirectory() {
+      return realpathSync.native((await answer(['rev-parse', '--path-format=absolute', '--git-common-dir'])).replace(/\n$/, ''));
+    },
+
+    /**
+     * The git directory, `own`, and the common directory, `common`, of the checkout or git directory
+     * at `path`, by real path, as git answers. It is told that the git directory is the `.git` there,
+     * or `path` itself where it holds none, so it never looks above, and that the working tree is
+     * `path`, so no `core.worktree` plays a part (measured with git 2.54.0). Rejects where git finds
+     * no repository there, or a path holds a newline.
+     */
+    async gitPlaces(path) {
+      const named = lstatSync(join(path, '.git'), { throwIfNoEntry: false }) ? '.git' : '.';
+      const lines = (await answer(['-C', path, `--git-dir=${named}`, '--work-tree=.', 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'])).split('\n');
+      if (lines.length !== 3) throw new Error(`git's answer in ${path} is not two lines: ${JSON.stringify(lines)}`);
+      const [own, common] = lines.slice(0, 2).map((each) => realpathSync.native(each));
+      return { own, common };
     },
 
     /** Reads the checked-out `branch`'s commit at the tip of its own linked workspace `path`. */
@@ -359,7 +392,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * missing but locked worktree`.
      */
     async makeDetached(path, commit) {
-      await answer(['worktree', 'prune']);
+      await pruned();
       await answer(['worktree', 'add', '--quiet', '--detach', path, commit]);
     },
 
@@ -492,9 +525,9 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       return (await listed()).map(({ at }) => at);
     },
 
-    /** Forgets registrations whose directories are gone, leaving person-locked registrations intact. */
+    /** Forgets registrations whose directories are gone, as `pruned` says, leaving person-locked registrations intact. */
     async prune() {
-      await answer(['worktree', 'prune']);
+      await pruned();
     },
 
     /**
@@ -503,7 +536,11 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * and it does so only once the add that took it cannot be at work, since an add outlives the
      * engine that started it, and a lock removed under it costs the workspace.
      *
-     * In order: the lock's reason must be `ADDING`, as any other is a person's; no live process of
+     * `taken` is the caller's word that the worktree was in a scratch directory L1 took as an ended
+     * dispatch's. A lock of any reason, or of none, is then that dispatch's own, and goes where nothing
+     * is at the worktree's path any more.
+     *
+     * In order: the lock's reason must be `ADDING`, as any other but a `taken` one's is a person's; no live process of
      * the user's may be a `git worktree add` that could be making this directory, by the last name
      * of `path` or of the path git lists, which differ where `path` is a symbolic link; and the
      * lock must then still be there with that reason. A lock gone by then, or gone as git is asked to remove
@@ -513,11 +550,11 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * The reads wait in the one git queue, so no `git worktree add` of this module's own is live
      * while they run, and one for another card is never taken for the add that left the lock.
      */
-    async unlock(path) {
+    async unlock(path, { taken = false } = {}) {
       const lockAt = async () => {
         const held = await recordAt(path);
         if (held?.locked === undefined) return undefined;
-        if (held.locked !== ADDING) throw new Error(`${path} is locked with the reason ${JSON.stringify(held.locked)}, so L0 leaves its lock in place`);
+        if (held.locked !== ADDING && !(taken && lstatSync(held.at, { throwIfNoEntry: false }) === undefined)) throw new Error(`${path} is locked with the reason ${JSON.stringify(held.locked)}, so L0 leaves its lock in place`);
         return held;
       };
       const held = await lockAt();

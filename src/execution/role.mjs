@@ -43,10 +43,12 @@ import { workspaces } from '../substrate/worktrees.mjs';
  *
  * `scratch` is the card's scratch base, and `repository` the repository L1 made from, each of which
  * L3 hands unread from L1's make (the architect's rulings 19 and 21 on #467). Once the provider is
- * found, and before the adapter is asked for the invocation, L1 makes the role's scratch
- * directory, `<scratch>/<role>`, fresh (`makeScratch`), hands the adapter its absolute path as
- * `scratch`, and answers it as `scratch` for `dispatch`, whose census sweeps it and whose record
- * names it (ruling 20).
+ * found, and before the adapter is asked for the invocation, L1 makes the dispatch's own scratch
+ * directory under it (`makeScratch`, which reads L1's record in the state directory `state`), hands
+ * the adapter its absolute path as `scratch`, and answers
+ * it as `scratch` for `dispatch`, whose census sweeps it and whose record names it (ruling 20). A
+ * rejection once that directory exists carries its path as `scratch` too, so L3 has L1 remove it
+ * whether or not the dispatch starts (`ARCHITECTURE.md`, "A dispatch's scratch directory").
  *
  * `stopping`, the stop L1 makes for the dispatch's preparation (`preparationStop`), goes to the
  * scratch make's git reads, to the maker's git directory read and to the adapter, so a stopped
@@ -63,60 +65,64 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * ("Failure model", step 4). A sink that refused one of L1's scratch events rejects as the
  * refused event it is (`EVENT_REFUSED`).
  */
-export async function roleDispatch({ host, answer, cwd, directory, scratch, repository, reach, maker = false, judge = false, env, sink, id, card, stopping, adapters = ADAPTERS }) {
+export async function roleDispatch({ host, state, answer, cwd, directory, scratch, repository, reach, maker = false, judge = false, env, sink, id, card, stopping, adapters = ADAPTERS }) {
   const { provider } = answer;
   if (!Object.hasOwn(adapters, provider)) throw unstarted(`L0 holds no provider adapter named ${JSON.stringify(provider)}, which role ${answer.role} names`);
   if (typeof scratch !== 'string' || !isAbsolute(scratch)) throw startFailure(unstarted(`L3 handed it the scratch base ${JSON.stringify(scratch)} as scratch, which is no absolute path`), 'dispatch-location');
   if (typeof repository !== 'string' || !isAbsolute(repository)) throw startFailure(unstarted(`L3 handed it ${JSON.stringify(repository)} as repository, which is no absolute path`), 'dispatch-location');
   let made;
   try {
-    made = await makeScratch({ host, base: scratch, role: answer.role, card, dispatch: id, repository, sink, stopping });
+    made = await makeScratch({ host, state, base: scratch, role: answer.role, card, dispatch: id, repository, sink, stopping });
   } catch (cause) {
     if (cause.code === EVENT_REFUSED) throw cause;
     if (cause.code === SCRATCH_REFUSED) throw cause;
-    if (cause.code === WORKSPACE_NOT_MADE) throw Object.assign(unstarted(cause.message, cause), { missing: cause.path });
+    if (cause.code === WORKSPACE_NOT_MADE) throw Object.assign(unstarted(cause.message, cause), { missing: cause.path, ...(cause.scratch === undefined ? {} : { scratch: cause.scratch }) });
     throw unstarted(cause.message, cause);
   }
-  const environment = gitEnvironment(env);
-  let invoked;
   try {
-    if (typeof answer.agent !== 'string') throw startFailure(new TypeError('the configured agent file is no string'), 'agent-name-invalid');
-    invoked = await adapters[provider].invocation({
-      host,
-      agent: resolve(join(cwd, answer.agent)),
-      tier: answer.tier,
-      prompt: `${answer.instruction}${answer.evidence}`,
-      directory: cwd,
-      card,
-      commands: answer.check === undefined ? [] : [answer.check],
-      scratch: made,
-      reach,
-      ...(maker ? { gitDirectories: () => workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch: id }), stopping }).gitDirectories(cwd) } : {}),
-      environment,
-      emitter: sink.emitter({ layer: 'L0', card, dispatch: id }),
-      stopping,
-    });
-  } catch (cause) {
-    const failure = unstarted(`the ${provider} adapter answered no invocation for role ${answer.role}: ${cause.message}`, cause);
-    if (cause.startCause !== undefined) {
-      const { command, file, ...detail } = cause.startCause;
-      failure.startCause = { ...detail, ...(command === undefined ? {} : { provider }), ...(file === undefined ? {} : { file: answer.agent }) };
+    const environment = gitEnvironment(env);
+    let invoked;
+    try {
+      if (typeof answer.agent !== 'string') throw startFailure(new TypeError('the configured agent file is no string'), 'agent-name-invalid');
+      invoked = await adapters[provider].invocation({
+        host,
+        agent: resolve(join(cwd, answer.agent)),
+        tier: answer.tier,
+        prompt: `${answer.instruction}${answer.evidence}`,
+        directory: cwd,
+        card,
+        commands: answer.check === undefined ? [] : [answer.check],
+        scratch: made,
+        reach,
+        ...(maker ? { gitDirectories: () => workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch: id }), stopping }).gitDirectories(cwd) } : {}),
+        environment,
+        emitter: sink.emitter({ layer: 'L0', card, dispatch: id }),
+        stopping,
+      });
+    } catch (cause) {
+      const failure = unstarted(`the ${provider} adapter answered no invocation for role ${answer.role}: ${cause.message}`, cause);
+      if (cause.startCause !== undefined) {
+        const { command, file, ...detail } = cause.startCause;
+        failure.startCause = { ...detail, ...(command === undefined ? {} : { provider }), ...(file === undefined ? {} : { file: answer.agent }) };
+      }
+      if (cause.code === EVENT_REFUSED) failure.startCause = { kind: 'event-unrecorded' };
+      throw failure;
     }
-    if (cause.code === EVENT_REFUSED) failure.startCause = { kind: 'event-unrecorded' };
-    throw failure;
-  }
-  const { command, args, input, unset, env: set, folder } = invoked;
-  for (const [key, value] of Object.entries(set)) {
-    const why = unsettable(key, value, unset, [directory, made]);
-    if (why !== undefined) {
-      const { reason, ...startCause } = why;
-      throw Object.assign(unstarted(`the ${provider} adapter sets ${key}, which ${reason}`), { startCause });
+    const { command, args, input, unset, env: set, folder } = invoked;
+    for (const [key, value] of Object.entries(set)) {
+      const why = unsettable(key, value, unset, [directory, made]);
+      if (why !== undefined) {
+        const { reason, ...startCause } = why;
+        throw Object.assign(unstarted(`the ${provider} adapter sets ${key}, which ${reason}`), { startCause });
+      }
     }
+    for (const name of unset) delete environment[name];
+    Object.assign(environment, set);
+    const { usageLimit } = adapters[provider];
+    return { provider, command, args, input, cwd, workspace: directory, scratch: made, env: environment, folder, ...(usageLimit === undefined ? {} : { usageLimit }), ...(judge ? { judge: answer.role } : {}), timeout: answer.timeout, facts: answer.facts, digest: answer.digest };
+  } catch (failure) {
+    throw Object.assign(failure, { scratch: made });
   }
-  for (const name of unset) delete environment[name];
-  Object.assign(environment, set);
-  const { usageLimit } = adapters[provider];
-  return { provider, command, args, input, cwd, workspace: directory, scratch: made, env: environment, folder, ...(usageLimit === undefined ? {} : { usageLimit }), ...(judge ? { judge: answer.role } : {}), timeout: answer.timeout, facts: answer.facts, digest: answer.digest };
 }
 
 /**
