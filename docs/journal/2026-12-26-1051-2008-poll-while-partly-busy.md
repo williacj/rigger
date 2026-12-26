@@ -176,6 +176,13 @@ cancelled ones, `O11` and `O12` in `test/once.test.mjs`, timed out at 60 s. Thos
 themselves then exited 0, 239 of 239. Load is my inference for the cause; it was not isolated, and
 the failure is unresolved. No card was filed, for the reason given under "Host tier".
 
+It then refused the first push of `a62b3e4c`: 9689 tests, 9686 passed, 1 failed, 2 todo. The failed
+test, at `test/workspace.test.mjs:1237`, found a live `git worktree add` process, pid 22092, and so
+left the workspace lock in place. That file run by itself then exited 0. That the process belonged
+to other work on the shared machine is my inference; it was not identified. The failure is
+unresolved, no card was filed for it either, and this card changes neither that test nor
+`src/execution/workspace.mjs`.
+
 `npm test` at `fb842154` exited 0 on its second run. The commit that adds this line changes this
 entry alone.
 
