@@ -737,7 +737,8 @@ test('given a config pin at main whose text the pin\'s parser refuses, whose ent
     ['a config that is a number', () => '{"config":7}\n'],
     ['a config of 39 digits', (commit) => configPin(commit.slice(1))],
     ['a config of 41 digits', (commit) => configPin(`${commit}0`)],
-    ['a config holding an uppercase digit', (commit) => configPin(`A${commit.slice(1)}`)],
+    // The whole SHA in capitals: git reads it as the same commit, so only the pin's parser refuses it.
+    ['a config holding an uppercase digit', (commit) => configPin(commit.toUpperCase())],
   ];
   // Each commits an entry at the pin's path that is no regular file, or a pin whose value names no
   // commit the run holds. `valid` is a pin's text that would be read, and moved, as a regular file.
