@@ -110,6 +110,11 @@ at the head.
 `npm test` at `a2fe6c77` reported 9689 tests: 9687 passed, none failed and 2 are marked todo. The
 commit that adds this line changes this entry alone.
 
+One later run, the pre-push hook's at `cce822fb`, exited 1. The output kept from it was cut short
+and names no failing test, so the failure is unresolved and filed under no failure family. The
+hook's next run, at the same commit, reported 9689 tests with none failed, and the push went
+through.
+
 ## Host tier
 
 At `546ebd4e`, on this Mac, `npm run test:host` over the host files that drive the loop or a
