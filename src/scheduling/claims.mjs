@@ -13,13 +13,13 @@ const workflowOf = (card) => `card-${card}`;
 /**
  * The key of the column a run that closed failed last moved its card to, read from the activities
  * it completed, as `card` in `src/scheduling/workflows.mjs` names a returned run's `to`: a column
- * change's, an escalation's or a merge settle's `to`, or Review for a maker's settle answering
+ * change's, an escalation's, a routed role's settle's or a merge settle's `to`, or Review for a maker's settle answering
  * `review`. Undefined where it moved the card nowhere.
  */
 function lastPlaced(completed) {
   let to;
   for (const { name, result } of completed) {
-    if (['changeColumn', 'escalate', 'settleMerge'].includes(name) && result?.to !== undefined) to = result.to;
+    if (['changeColumn', 'escalate', 'settleMerge', 'settleRole'].includes(name) && result?.to !== undefined) to = result.to;
     if (name === 'settleMaker' && result?.outcome === 'review') to = 'review';
   }
   return to;

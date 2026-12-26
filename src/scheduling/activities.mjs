@@ -14,6 +14,7 @@ import { keepOutput } from '../execution/kept-output.mjs';
 import { roleDispatch } from '../execution/role.mjs';
 import { dispatch as dispatchOnL1, earlierAttemptsEnded, endRecordedGroups, preparationStop } from '../execution/run.mjs';
 import { stepDispatch } from '../execution/step.mjs';
+import { SCRATCH_REFUSED } from '../execution/workspace.mjs';
 import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { FAILURE_TYPES } from './failures.mjs';
@@ -58,7 +59,7 @@ const MERGE = Object.freeze({ ...SETTLES, startToCloseTimeout: 7_200_000, heartb
 
 /** The limits each activity is scheduled under, by its type name: the closed set of those names. */
 export const LIMITS = Object.freeze({
-  decide: DECIDE, changeColumn: WRITES, statusNotice: WRITES, holdNotice: WRITES, escalate: WRITES, settleMaker: WRITES, settleMerge: WRITES, merge: MERGE,
+  decide: DECIDE, changeColumn: WRITES, statusNotice: WRITES, holdNotice: WRITES, escalate: WRITES, settleMaker: WRITES, settleMerge: WRITES, settleRole: WRITES, settleJudge: WRITES, merge: MERGE,
 });
 
 /**
@@ -110,7 +111,7 @@ const ENDED = 'ACTIVITY_ENDED';
  * and of what a write's result says came of it.
  */
 export const ACTIONS = Object.freeze(['dispatch', 'judge', 'continue', 'remove', 'move', 'return', 'merge', 'escalate', 'refuse', 'ignore', 'again', 'hold', 'stop', 'settled']);
-const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left', 'merged', 'already merged', 'refused', 'not merged', 'made', 'removed', 'ran', 'ended'];
+const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review', 'escalate', 'set-aside', 'withheld', 'left', 'merged', 'already merged', 'refused', 'not merged', 'made', 'removed', 'ran', 'ended', 'unmade', 'unstarted', 'again', 'settled', 'held'];
 
 /**
  * How long before its start-to-close timeout an activity's last write reaches its own timeout. From
@@ -207,7 +208,7 @@ function logged(what, original) {
  * `sink`, whose every emitter writes each event the sink refuses to the worker's log on the host,
  * naming the event, its fields and the refusal, and then throws the refusal on as the sink did.
  */
-const reporting = (sink) => ({ ...sink, emitter: (context) => {
+export const reporting = (sink) => ({ ...sink, emitter: (context) => {
   const emitter = sink.emitter(context);
   return { ...emitter, emit: (event, fields) => {
     try {
@@ -322,6 +323,55 @@ export async function judgeSettle({ card, judge, outcome, ask, facts, readRecord
   return decision;
 }
 
+/** Whether `outcome`, a dispatch's as `Promise.allSettled` records it, never started its command, or had its scratch directory refused. */
+const unstarted = (outcome) => outcome.status === 'rejected' && [NOT_STARTED, SCRATCH_REFUSED].includes(outcome.reason?.code);
+
+/**
+ * L2's answer for judge `role` of `held`, the run's kept answer, whose directory L1 could not make,
+ * or whose dispatch never started, as `outcome` records it: handed to L2 as v0's `directories` ask
+ * hands it, with the first such failure where L2 had the judge tried once more. For a dispatch,
+ * `retried`, L2's first answer of one more try answers `again`. A hold closes admission at once,
+ * as v0's `heldJudge` closes it, and answers `held`; an escalation answers `escalate`, and any other
+ * answer `withheld`, each kept for the panel's decision. L2's halt fails with the failure.
+ */
+async function unmadeJudge(held, role, outcome, { retried = false } = {}) {
+  const ran = held.panel[role];
+  const decision = held.ask({ directories: { [role]: { ...outcome, ...(ran.firstFailure === undefined ? {} : { firstFailure: ran.firstFailure }) } } });
+  if (decision.halt) throw outcome.reason;
+  if (retried && decision.action === 'again' && ran.firstFailure === undefined) {
+    ran.firstFailure = outcome;
+    return { outcome: 'again' };
+  }
+  ran.decision = decision;
+  if (decision.action === 'hold') {
+    await held.closeHold({ ...decision, role });
+    return { outcome: 'held' };
+  }
+  return { outcome: decision.action === 'escalate' ? 'escalate' : 'withheld' };
+}
+
+/**
+ * What dispatch `outcome.dispatch` of judge `role` of `held`, the run's kept answer, comes to, its
+ * L1 outcome `outcome` and its instruction `judge`: concluded once, by whichever reaches it first of
+ * the dispatch's own return and its settle, so a completion the Service never received counts the
+ * dispatch no second time ("Redo on Temporal"). One that never started is handed to L2 at once
+ * (`unmadeJudge`); one that ran is settled through `judgeSettle`, as v0 settles each judge as its
+ * dispatch ends, whatever another judge's came to, and answers `escalate` where L2 escalates it.
+ */
+function concluded(held, role, judge, outcome) {
+  const ran = held.panel[role];
+  if (ran.concluded?.dispatch !== outcome.dispatch) ran.concluded = { dispatch: outcome.dispatch, answer: concluding(held, role, judge, outcome) };
+  return ran.concluded.answer;
+}
+
+/** Concludes dispatch `outcome.dispatch` of judge `role` of `held`, as `concluded` says. */
+async function concluding(held, role, judge, outcome) {
+  if (unstarted(outcome)) return unmadeJudge(held, role, outcome, { retried: true });
+  const ran = held.panel[role];
+  ran.decision = await held.settleJudge(judge, outcome);
+  return { outcome: ran.decision.action === 'escalate' ? 'escalate' : 'ran' };
+}
+
 /**
  * The activities `LIMITS` names, for the engine's process. A workflow hands each a card's number, or
  * ids and enums beside it, and is answered with the like. L2's whole answer stays here, for the
@@ -338,7 +388,11 @@ export async function judgeSettle({ card, judge, outcome, ask, facts, readRecord
  * - `maker(card)`, what the card's maker left: L1's `outcome`, its `dispatch` id, the `tip` L1 read
  *   or the `tipFailure` reading it, its `workspace`, and `noClock` where no clock trigger is declared;
  * - `notices`, the engine's queue of L2's notice calls, each call handed the `notice` to make it
- *   with: `hold({ card, answer, notice })` and `follow({ issue, notice })`, answering what L2 did;
+ *   with: `hold({ card, answer, closer, notice })`, `closer` the hold's as `admission` linked it,
+ *   and `follow({ issue, notice })`, answering what L2 did;
+ * - `admission`, the engine's one admission handle, whose `close({ kind, reason })` closes admission
+ *   and answers the closer it links, for a hold: `decide`, or the activity where L2 answers a judge's
+ *   hold, closes admission before it returns (`R-FAIL-8`; `ARCHITECTURE.md`, "Where each part lives");
  * - `sink`, and `now`, `pause` and `timers`, the clock: `timers`, `schedule` and `cancel`, are
  *   what a heartbeat waits on, and Node's own where none is given;
  * - `readHeartbeat()`, the live read of the heartbeat settings, which `decide` makes once for each
@@ -353,7 +407,7 @@ export async function judgeSettle({ card, judge, outcome, ask, facts, readRecord
  * `maker(card, left)` is handed what this run kept of the card's maker, `left`: its `outcome`,
  * `dispatch` id and `workspace` path, which what it answers overrides.
  */
-export function activities({ board, columns, facts, changes, send, awaited, beaten, maker, notices, sink, readHeartbeat, readRecord = () => [], makerOf = () => undefined, names = { roles: [], steps: [] }, answers = new Map(), now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
+export function activities({ board, columns, facts, changes, send, awaited, beaten, maker, notices, admission, sink, readHeartbeat, readRecord = () => [], makerOf = () => undefined, names = { roles: [], steps: [] }, answers = new Map(), now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
   if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
   if (typeof readHeartbeat !== 'function') throw new Error(`L3 was handed no read of the live heartbeat settings, so it could not decide a dispatch: readHeartbeat is ${typeof readHeartbeat}`);
   /** This run's own entry for `card`, or undefined where another run made it. */
@@ -377,11 +431,28 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     // outcomes and its maker's, and, after another try, the first attempt's failure.
     const fresh = { outcomes: [], maker: undefined };
     if (answer.action === 'continue') return { item, continuing: true, continued: answer, startHead: answer.head, startsFrom: answer.head, rulings: answer.markers ?? [], settled: false, ...fresh, ...next };
-    if (held?.attempt !== undefined && answer.action === 'again') return { ...held.attempt, settled: false, workspace: undefined, ...fresh, firstFailure: held.attempt.firstFailure ?? answer.failure, ...next };
+    if (held?.attempt !== undefined && answer.action === 'again') return { ...held.attempt, settled: false, workspace: undefined, unmade: undefined, unstarted: undefined, ...fresh, firstFailure: held.attempt.firstFailure ?? answer.failure, ...next };
     if (answer.action !== 'dispatch') return undefined;
     return held?.attempt?.settled === false ? held.attempt : { item, continuing: answer.from !== undefined, startsFrom: answer.from, rulings: [], settled: false, ...fresh, ...next };
   };
   const kept = (card) => keptIn(answers, card);
+  // Each card's close for its first hold under this run's claim, with the hold it closed for.
+  const holds = new Map();
+  /**
+   * Closes admission for L2's `hold` answer `answer` of `card` through `admission`, as v0's
+   * `holding` closes it, its reason naming the card, the judge where the hold is a judge's, and each
+   * of L2's two failures. Only the card's first hold in this run closes it; a later one answers
+   * that close.
+   */
+  const closed = (card, answer) => {
+    const run = activityInfo().workflowExecution.runId;
+    if (holds.get(card)?.run !== run) {
+      if (typeof admission?.close !== 'function') throw new Error(`L3 was handed no admission handle, so it could not close admission for card #${card}'s hold`);
+      const whose = answer.role === undefined ? `card #${card}` : `card #${card}'s judge \`${answer.role}\``;
+      holds.set(card, { run, answer, closer: admission.close({ kind: 'hold', reason: `${whose} was held after two failures the same way: ${JSON.stringify(answer.firstFailure)}, then ${JSON.stringify(answer.failure)}` }) });
+    }
+    return holds.get(card).closer;
+  };
   const itemOf = async (card) => {
     const item = (await board.readItems()).find((each) => each.number === card);
     if (item === undefined) throw new Error(`card #${card} is not on the board`);
@@ -506,13 +577,14 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    * What `decide` hands L2 of what this run kept of a card, `own`, as v0's loop hands it: the facts
    * the maker's settle answered, once; or, within an attempt, its number, the first attempt's
    * failure, the continuing answer it began from, its steps' outcomes once its workspace is made,
-   * and its maker's outcome. Nothing for a run that kept none.
+   * and its maker's outcome; or L1's failure to make its workspace, as `workspace`. Nothing for a
+   * run that kept none.
    */
   const progressOf = (own) => {
     if (own?.settle !== undefined) return { forge: own.settle };
     const attempt = own?.attempt;
     if (attempt === undefined || attempt.settled) return {};
-    const handed = { attempt: attempt.number, firstFailure: attempt.firstFailure, continuing: attempt.continued, outcomes: attempt.workspace === undefined ? undefined : attempt.outcomes, maker: attempt.maker };
+    const handed = { attempt: attempt.number, firstFailure: attempt.firstFailure, continuing: attempt.continued, outcomes: attempt.workspace === undefined ? undefined : attempt.outcomes, maker: attempt.maker, workspace: attempt.unmade };
     return Object.fromEntries(Object.entries(handed).filter(([, value]) => value !== undefined));
   };
 
@@ -528,19 +600,17 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
 
   /**
    * L2's panel decision for the judges this run kept in `own`, as v0's `judges` asks it: each judge
-   * whose dispatch returned is settled against it, and every other is handed on with the answer L2
-   * gave for it, withheld or escalating. An escalation it answers is kept for `escalate` to write.
+   * handed on with the answer L2 gave it as it settled, withheld, held or escalating. An escalation
+   * it answers is kept for `escalate` to write; a hold has admission closed, where no judge's hold
+   * closed it already.
    */
   const paneled = async (card, own) => {
-    const judged = {};
-    for (const { role } of own.answer.judges) {
-      const ran = own.panel[role];
-      judged[role] = { decision: ran?.outcome === undefined ? ran?.decision : await judgeSettle({ card, judge: ran.judge, outcome: ran.outcome, ask: own.ask, facts, readRecord }) };
-    }
+    const judged = Object.fromEntries(own.answer.judges.map(({ role }) => [role, { decision: own.panel[role]?.decision }]));
     const decision = own.ask({ judged });
     const result = storable({ action: decision.action, code: decision.code ?? null, pull: decision.pull, head: decision.head, category: decision.category, withheld: decision.withheld }, columns, names);
     recorded(card, result, decision.why);
     keep(card, own.item, decision, undefined, { judged: own.judged });
+    if (decision.action === 'hold') await closed(card, decision);
     return result;
   };
 
@@ -550,7 +620,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * handed what this run kept of the card, as v0's loop hands it: the attempt's progress, or the
      * facts the maker's settle answered, which stand where the board has not caught up with them
      * yet (the architect's ruling M2 on #1600). Once this run's judges have run, it answers L2's
-     * panel decision instead, and reads nothing for a next action.
+     * panel decision instead, and reads nothing for a next action. A hold it answers has admission
+     * closed before it returns (`R-FAIL-8`).
      */
     decide: async ({ card }) => {
       const own = ours(card);
@@ -576,7 +647,10 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       recorded(card, result, answer.why);
       // L2 is asked again from the same read to prepare a judge's dispatch, as v0's loop asks it.
       const ask = (options) => answering(item, [], { ...handed, ...options });
-      keep(card, item, next, attempt, { judged, round, ask, ...(next.action === 'judge' ? { panel: {} } : {}) });
+      // A judge's settle and a judge's hold, wherever L2 answers them in this run, go through the same read.
+      const settleJudge = (judge, outcome) => judgeSettle({ card, judge, outcome, ask, facts, readRecord });
+      keep(card, item, next, attempt, { judged, round, ask, settleJudge, closeHold: (answer) => closed(card, answer), ...(next.action === 'judge' ? { panel: {} } : {}) });
+      if (next.action === 'hold') await closed(card, next);
       return result;
     },
 
@@ -591,17 +665,71 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     /** Follows the notice on status issue `issue`. */
     statusNotice: async ({ issue }) => noticed((notice) => notices.follow({ issue, notice })),
 
-    /** Makes the notice of the hold the card was answered. */
-    holdNotice: async ({ card }) => { const { answer } = kept(card); return noticed((notice) => notices.hold({ card, answer, notice })); },
+    /** Makes the notice of the card's hold in this run, on the closer its close linked. */
+    holdNotice: async ({ card }) => {
+      kept(card);
+      const hold = holds.get(card);
+      if (hold?.run !== activityInfo().workflowExecution.runId) throw new Error(`card #${card} has no hold of this run's to give notice of`);
+      const closer = await hold.closer;
+      return noticed((notice) => notices.hold({ card, answer: hold.answer, closer, notice }));
+    },
 
-    /** Writes the card's escalation: its route to the role it goes to, or the owner's. */
+    /**
+     * Writes the card's escalation: its route to the role it goes to, or the owner's. A route
+     * answers the role, the round and the live heartbeat settings, read once for its dispatch, with
+     * the role's timeout, so the run dispatches the role under the same claim (the architect's ruling
+     * under `D18` rule 2 on #1602).
+     */
     escalate: async ({ card }) => {
       const { item, answer } = kept(card);
       const l2 = guarded();
       const routed = (answer.destination ?? 'owner') === 'owner' ? answer : await l2.routed(item, answer);
-      keep(card, item, routed);
-      if (routed.action === 'dispatch') return { outcome: 'routed' };
+      keep(card, item, routed, undefined, routed.action === 'dispatch' ? { escalation: answer } : {});
+      if (routed.action === 'dispatch') {
+        const read = await readHeartbeat();
+        return { outcome: 'routed', role: routed.role.role, round: 1, heartbeatTimeout: read.timeout, heartbeatInterval: read.interval, timeout: routed.role.timeout };
+      }
       return { outcome: 'moved', to: keyOf(await l2.escalated(item, routed)) };
+    },
+
+    /**
+     * Has L2 settle the role the card's escalation was routed to, as v0's loop settles it: what its
+     * dispatch ended with, or L1's failure to make its escalation directory, and the first such
+     * failure where the role is being tried once more. L2 answers another try, `again`; an
+     * escalation to the owner, kept for `escalate` to write; or the role handled, with the column
+     * it moved the card to.
+     */
+    settleRole: async ({ card }) => {
+      const held = kept(card);
+      if (held.escalation === undefined || held.role === undefined) throw new Error(`card #${card} has no routed role of this run's to settle`);
+      const { outcome, dispatch } = held.role;
+      const ended = await guarded().roleSettled(held.item, held.escalation, outcome, { dispatch, firstFailure: held.roleFailure });
+      if (ended?.action === 'again') {
+        held.roleFailure = outcome;
+        held.role = undefined;
+        return { outcome: 'again' };
+      }
+      if (ended?.action === 'escalate') {
+        keep(card, held.item, ended);
+        return { outcome: 'escalate' };
+      }
+      return { outcome: ended?.column === undefined ? 'kept' : 'moved', to: keyOf(ended?.column) };
+    },
+
+    /**
+     * Settles judge `judge`'s dispatch, one that ran or one the Service ended by a timeout, exactly
+     * as v0 settles a judge's dispatch ("Redo on Temporal"): it awaits L1's outcome of the dispatch
+     * in this process, L1 having ended its group, so the outcome keeps its exit code, and concludes
+     * it once (`concluded`), answering what that came to. A dispatch that never started is handed to
+     * L2 as v0's `directories` ask hands it. One this process holds no outcome of, as a dead
+     * engine's, is not settled.
+     */
+    settleJudge: async ({ card, judge: role }) => {
+      const held = kept(card);
+      const ran = held.panel?.[role];
+      if (ran?.pending === undefined) return { outcome: 'left' };
+      const { judge, outcome } = await ran.pending;
+      return concluded(held, role, judge, outcome);
     },
 
     /**
@@ -617,6 +745,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path };
       const { outcome, dispatch, tip, tipFailure, workspace, noClock } = { ...left, ...maker(card, left) };
       const l2 = guarded();
+
       const exitedZero = outcome.status === 'fulfilled' && outcome.value.exit === 0;
       const started = now();
       let settled;
@@ -634,6 +763,11 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       }
       if (settled?.action === 'escalate') keep(card, item, settled);
       if (settled?.action !== undefined) return { outcome: settled.action, category: settled.category };
+      // A maker that never started is handed back to L2 for its attempt decision, as v0's loop hands it.
+      if (unstarted(outcome)) {
+        attempt.settled = false;
+        return { outcome: 'unstarted' };
+      }
       if (settled?.open === undefined) return { outcome: 'left' };
       // The facts the settle answered stand for this run's next `decide`, whatever the board shows by then.
       held.settle = settled;
@@ -835,7 +969,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
  * a judge's as L2 prepares it, its marker naming it. L1's output is kept under that id whenever L1
  * settles with it, a cancelled dispatch's included (`R-RECORD-19`).
  */
-export function dispatchActivities({ answers, columns, state, sink: recording, environment, workspace, judgeDirectory, removeDirectories, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
+export function dispatchActivities({ answers, columns, state, sink: recording, environment, workspace, judgeDirectory, escalationDirectory, removeDirectories, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
   // Each record these activities, or L1 and L0 under them, ask for through the `sink` handed here
   // passes through this one, so each the sink refuses reaches the worker's log on the host as it is
   // refused, whatever later wraps or replaces the failure (`R-RECORD-9`). The injected `workspace`,
@@ -940,6 +1074,60 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
     return outcome;
   };
 
+  /**
+   * What L1's `make` settled with, as `Promise.allSettled` records it, where it made the directory
+   * or could not; a refused event, which is the halt, rejects as it was refused (`R-RECORD-9`).
+   */
+  const unmade = async (make) => {
+    const [made] = await Promise.allSettled([Promise.resolve().then(make)]);
+    if (made.status === 'rejected' && made.reason?.code === EVENT_REFUSED) throw made.reason;
+    return made;
+  };
+
+  /**
+   * L1's run of role `answer`, dispatch `id` of `card`, in `directories`, its preparation first, as
+   * `beating` hands `run` its `stopping` and the sink it records `through`: L1 ends what an earlier
+   * attempt left before the role's preparation starts anything (`R-STATE-51`), and L1's outcome, as
+   * `Promise.allSettled` records it, is handed to `l1` as soon as L1 settles.
+   */
+  const roleRun = async ({ id, card, held, answer, directories, place, stopping, through, l1 }) => {
+    const [settled] = await Promise.allSettled([(async () => {
+      await earlierEnded(held, { id }, through);
+      await unstopped(stopping, `dispatch ${id}'s role preparation`);
+      // Each command the preparation starts is recorded as the dispatch's group while it runs, so a stop or the card's group ending ends it.
+      const prepared = preparationStop({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout });
+      const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink: through, id, card, stopping: prepared });
+      await unstopped(stopping, `dispatch ${id}`);
+      const [ran] = await Promise.allSettled([dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout, ...handed })]);
+      // Both streams are kept under the dispatch's id whenever L1 settled with them, a cancelled dispatch's too.
+      const result = ran.status === 'fulfilled' ? ran.value : ran.reason?.result;
+      if (result !== undefined) keepOutput({ directory: state, id, card, sink: through, result });
+      if (ran.status === 'rejected') throw ran.reason;
+      return ran.value;
+    })()]);
+    l1?.resolve(settled);
+    if (settled.status === 'rejected') throw settled.reason;
+    return settled.value;
+  };
+
+  /**
+   * Dispatches the role the escalation of `held` was routed to, in the directory its preparation
+   * made, as v0's loop does: handed L2's instruction for the id L3 records, with the directory's
+   * `main` as its working directory and its `head`, where it has one, as the one it may reach. What
+   * it ended with is kept for the role's settle.
+   */
+  const routedRole = async (card, held, interval) => {
+    const place = held.roleDirectory;
+    if (held.answer.action !== 'dispatch' || held.answer.role === undefined || place === undefined) throw new Error(`card #${card} has no routed role of this run's with its directory made`);
+    const id = `d-${randomUUID()}`;
+    const answer = dispatchedEscalation(held.answer.role, id);
+    started(card, id, { role: answer.role, tier: answer.tier }, `role \`${answer.role}\``);
+    const directories = { cwd: place.main, directory: place.path, reach: place.head === undefined ? [] : [place.head] };
+    const outcome = await beating(card, { role: answer.role, round: 1 }, interval, (stopping, through) => roleRun({ id, card, held, answer, directories, place, stopping, through }));
+    held.role = { outcome, dispatch: id };
+    return { outcome: 'ran' };
+  };
+
   /** Settles where `stopping` is not aborted, and otherwise rejects as not started: a stopped dispatch starts nothing more at any await. */
   const unstopped = async (stopping, what) => {
     if (stopping.aborted) throw Object.assign(new Error(`${what} started nothing, because the dispatch was stopped first`), { code: NOT_STARTED });
@@ -955,21 +1143,44 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
   };
 
   const acts = {
-    /** Has L1 make the attempt's workspace, or judge `judge`'s directory, and keeps it for the attempt's dispatches. */
-    prepareWorkspace: async ({ card, judge }) => {
+    /**
+     * Has L1 make the attempt's workspace, judge `judge`'s directory, or, for `escalation`, the
+     * directory of the role the card's escalation was routed to, and keeps it for its dispatches.
+     * Where L1 could not make it, the failure is kept, as v0's loop keeps it: an attempt's for
+     * `decide` to hand L2, a judge's handed to L2 at once, as v0's `directories` ask hands it, and
+     * a routed role's for its settle. A refused event is the halt, and fails the activity.
+     */
+    prepareWorkspace: async ({ card, judge, escalation }) => {
       const held = kept(card);
+      if (escalation) {
+        if (held.escalation === undefined) throw new Error(`card #${card} has no routed role of this run's to make a directory for`);
+        const made = await unmade(() => escalationDirectory(card, held.answer.role.role, held.escalation.head));
+        if (made.status === 'rejected') {
+          held.role = { outcome: made };
+          return { outcome: 'unmade' };
+        }
+        held.roleDirectory = made.value;
+        return { outcome: 'made' };
+      }
       if (judge !== undefined) {
         const { head } = judgeOf(held, judge).facts;
-        panelOf(held, judge);
+        const ran = panelOf(held, judge);
+        ran.steps = [];
         await earlierEnded(held, { what: `judge ${judge}'s directory for card #${card}` });
-        const made = await judgeDirectory(card, judge, head);
+        const made = await unmade(() => judgeDirectory(card, judge, head));
+        if (made.status === 'rejected') return unmadeJudge(held, judge, made);
         // Judges' directories are made at once; each is added to the map as it stands once made.
-        held.directories = { ...held.directories, [judge]: made };
+        held.directories = { ...held.directories, [judge]: made.value };
         return { outcome: 'made' };
       }
       if (held.attempt === undefined) throw new Error(`card #${card} has no attempt of this run's to make a workspace for`);
       await earlierEnded(held, { what: `card #${card}'s workspace` });
-      held.attempt.workspace = await workspace(card, held.attempt.startsFrom);
+      const made = await unmade(() => workspace(card, held.attempt.startsFrom));
+      if (made.status === 'rejected') {
+        held.attempt.unmade = made;
+        return { outcome: 'unmade' };
+      }
+      held.attempt.workspace = made.value;
       return { outcome: 'made' };
     },
 
@@ -1002,9 +1213,17 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
       return { outcome: 'withheld' };
     },
 
-    /** Dispatches the maker `decide` answered, or judge `judge`, as v0's loop does. */
-    dispatchRole: async ({ card, judge, interval }) => {
+    /**
+     * Dispatches the maker `decide` answered, judge `judge`, or, for `escalation`, the role the card's
+     * escalation was routed to, as v0's loop does. A judge's dispatch that never started is handed
+     * to L2 at once, as v0's `directories` ask hands it, with the first such failure where L2 had it
+     * tried once more; L2's `again` answers `again`, so the run tries the judge once more. While a
+     * judge runs, L1's outcome of it is kept for the panel, so a settle of its dispatch the Service
+     * ended by a timeout awaits that outcome (`settleJudge`).
+     */
+    dispatchRole: async ({ card, judge, escalation, interval }) => {
       const held = kept(card);
+      if (escalation) return routedRole(card, held, interval);
       if (judge === undefined && held.answer.maker === undefined) throw new Error(`card #${card} was answered ${held.answer.action}, which names no maker`);
       const place = made(held, judge);
       const id = `d-${randomUUID()}`;
@@ -1020,24 +1239,22 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
       const answer = judge === undefined ? dispatchedEscalation(held.answer.maker, id) : namedIn(ready, judge);
       started(card, id, { role: answer.role, tier: answer.tier, ...(judge === undefined ? { attempt: held.attempt.number } : {}) }, `role \`${answer.role}\``);
       const directories = judge === undefined ? { cwd: place.path, directory: place.path, reach: [], maker: true } : { cwd: place.main, directory: place.path, reach: [place.head], judge: true };
-      const outcome = await beating(card, { role: answer.role, round: held.round }, interval, async (stopping, through) => {
-        // L1 ends what an earlier attempt left before the role's preparation starts anything (`R-STATE-51`).
-        await earlierEnded(held, { id }, through);
-        await unstopped(stopping, `dispatch ${id}'s role preparation`);
-        // Each command the preparation starts is recorded as the dispatch's group while it runs, so a stop or the card's group ending ends it.
-        const prepared = preparationStop({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout });
-        const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink: through, id, card, stopping: prepared });
-        await unstopped(stopping, `dispatch ${id}`);
-        const [settled] = await Promise.allSettled([dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout, ...handed })]);
-        // Both streams are kept under the dispatch's id whenever L1 settled with them, a cancelled dispatch's too.
-        const result = settled.status === 'fulfilled' ? settled.value : settled.reason?.result;
-        if (result !== undefined) keepOutput({ directory: state, id, card, sink: through, result });
-        if (settled.status === 'rejected') throw settled.reason;
-        return settled.value;
-      });
-      if (judge === undefined) held.attempt.maker = { ...outcome, dispatch: id };
-      else Object.assign(panelOf(held, judge), { judge: answer, outcome: { ...outcome, dispatch: id } });
-      return { outcome: 'ran' };
+      const ran = judge === undefined ? undefined : panelOf(held, judge);
+      const l1 = Promise.withResolvers();
+      if (ran !== undefined) ran.pending = l1.promise.then((outcome) => ({ judge: answer, outcome: { ...outcome, dispatch: id } }));
+      let outcome;
+      try {
+        outcome = await beating(card, { role: answer.role, round: held.round }, interval, (stopping, through) => roleRun({ id, card, held, answer, directories, place, stopping, through, l1 }));
+      } finally {
+        l1.resolve({ status: 'rejected', reason: Object.assign(new Error(`dispatch ${id} started nothing`), { code: NOT_STARTED }) });
+      }
+      if (judge === undefined) {
+        held.attempt.maker = { ...outcome, dispatch: id };
+        return { outcome: 'ran' };
+      }
+      // One that never started is concluded at once; one that ran, by its settle.
+      const ended = { ...outcome, dispatch: id };
+      return unstarted(ended) ? concluded(held, judge, answer, ended) : { outcome: 'ran' };
     },
 
     /** Stops each dispatch of the card running here, has L1 end every group the record names for the card, and settles once each has ended or is recorded as not ended. */

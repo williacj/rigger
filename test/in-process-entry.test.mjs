@@ -35,6 +35,26 @@ test('plan prints a card with no acceptance with missing acceptance as the reaso
   assert.deepEqual(pulled(ran.text), [12], ran.text);
 });
 
+// proves R-CARD-7
+test('plan says what an acceptance lacks where a card states one in a form Rigger does not count', async () => {
+  // The defect this catches is a refusal that leaves its reader, who did write an acceptance, not
+  // knowing what Rigger looked for.
+  const forms = [
+    '## Acceptance criteria\n\n- The widget is blue.\n',
+    '## Acceptance\n\n1. The widget is blue.\n',
+    '## Acceptance\n\n- [ ] The widget is blue.\n',
+    '## Acceptance\n\nThe widget is blue.\n',
+  ];
+  const ran = await planInProcess({ items: forms.map((body, index) => card(21 + index, 'Ready', { body })) });
+
+  assert.equal(ran.code, 0, ran.text);
+  for (const index of forms.keys()) {
+    const reason = refusalOf(ran.text, 21 + index)?.replace(/^\s*refuse\s+#\d+\s+/, '');
+    assert.equal(reason, 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`', forms[index]);
+  }
+  assert.deepEqual(pulled(ran.text), [], ran.text);
+});
+
 // proves R-CARD-8
 test('plan prints a card whose acceptance only restates its title with a restated title as the reason', async () => {
   const ran = await planInProcess({ items: [card(13, 'Ready', { title: 'Paint the widget', body: '## Acceptance\n\n- Paint the widget.\n' })] });

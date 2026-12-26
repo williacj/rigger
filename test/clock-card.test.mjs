@@ -89,7 +89,7 @@ test('a clock opening writes the marked owner card, adds it, moves it to Ready a
 // proves R-CARD-41
 test('a clock card names its configured author or owner and preserves the template form answer', async () => {
   for (const [author, authorLine] of [[undefined, '**Author:** owner'], ['owner', '**Author:** owner'], ['pm', '**Author:** pm']]) {
-    for (const [acceptance, reason] of [[TEMPLATE.acceptance, undefined], ['- <!-- pending -->', 'missing acceptance'], ['- Refresh widgets', 'restated title']]) {
+    for (const [acceptance, reason] of [[TEMPLATE.acceptance, undefined], ['- <!-- pending -->', 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`'], ['- Refresh widgets', 'restated title']]) {
       const template = { ...TEMPLATE, acceptance, ...(author === undefined ? {} : { author }) };
       const run = world({ template, authorLine });
       await assert.doesNotReject(async () => assert.equal(await run.open(), 214));
