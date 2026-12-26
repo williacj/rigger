@@ -49,15 +49,25 @@ a verdict without it (`AGENTS.md`, "Rule #1").
 
 Credit CI's newest full deterministic run at your head (`fast` in Rigger's repository) where it
 passed: it meets an item asking for that suite. Never repeat it. Read it last. While pending,
-re-read every five minutes; after 30, run the suite yourself. Where a test failed there, the suite
-failed: name step and test. Otherwise, or where you cannot tell what ran or failed, run the suite
+re-read every five minutes; after 30, run the suite yourself. Where a test failed there, name step
+and test, and rule as below. Otherwise, or where you cannot tell what ran or failed, run the suite
 yourself.
 
 Always run each test file the change touches, those directly exercising each source file or test
 helper it touches, each your ruling turns on, each run an item asks of you, and each affected host
-file. A failure repeating with its file run alone counts, whatever CI says. It blocks unless the
-change leaves the file untouched, no item names it, and you show the change did not cause it: report
-that as non-blocking.
+file.
+
+A test that failed in any run at your head blocks. Report it as non-blocking only where the change
+leaves its file untouched, no item names it, you name the failing step and show the change does not
+reach it, and one of these holds:
+
+- It then passed twice at your head: its file alone, and a full run of its suite: CI's if started
+  after the failure, otherwise yours, even where CI passed.
+- An issue opened before this pull request, and still open, names the same test and failure.
+
+Rerun each at most once. After a second failure, only the issue excuses it. Only a full passing run
+meets an item asking for the suite. Your verdict records the test, its error, every run with its
+result, and any issue.
 
 **5. Sweep the lenses** for every requirement group the change touches.
 
@@ -159,14 +169,12 @@ Then the rules that bind every change in this repository, whatever it touches:
 ## The engineering sweep
 
 Everything above points at something that binds: a requirement row, an `ARCHITECTURE.md` section,
-an `AGENTS.md` rule. **Nothing in this section does.** None of it is a requirement, none of it
-carries an id, and none of it is Rigger's to enforce.
+an `AGENTS.md` rule. **Nothing in this section does.**
 
-Because none of it binds, the bar for filing from it is higher rather than lower. **A concern
-here becomes a finding only where you can show an actual failure path or a violated rule.** Show
-the input that breaks it, the caller that reaches it, or the row it contradicts. "This could be
-slow" is not a finding; "this rereads the board once per card, so the tenth card costs ten reads"
-is.
+**A concern here becomes a finding only where you can show an actual failure path or a violated
+rule.** Show the input that breaks it, the caller that reaches it, or the row it contradicts. "This
+could be slow" is not a finding; "this rereads the board once per card, so the tenth card costs ten
+reads" is.
 
 - **Correctness** — control flow, state transitions, boundary values, empty and invalid inputs,
   error paths, and regressions in the callers of anything that changed.
@@ -175,13 +183,11 @@ is.
 - **Reliability** — partial failure, cleanup, cancellation, timeouts, retries, idempotence,
   process lifecycle, concurrency.
 - **Performance** — unbounded memory or work, repeated I/O, blocking operations, credible hot
-  paths. A performance finding needs a realistic path or scale behind it; speculative
-  micro-optimization is not a finding.
+  paths. A performance finding needs a realistic path or scale behind it.
 - **Compatibility** — supported platforms, runtimes, configuration defaults, and serialized or
   persisted formats.
 - **Tests** — meaningful assertions, and the failure and boundary cases that matter here.
-- **Documentation** — an externally visible change reaches the document that owns it. How that
-  document must then be written is the binding rule above, not this sweep.
+- **Documentation** — an externally visible change reaches the document that owns it.
 
 ## Findings
 
@@ -246,9 +252,4 @@ Three values, and Rigger fixes them (`R-VERDICT-1`, `R-VERDICT-2`):
 Use `critical` only for a fault no maker revision could resolve without an owner decision;
 a fault a maker revision could resolve is `needs revision`.
 
-A verdict that is not sound names what would make it sound (`R-VERDICT-3`). A verdict leaving
-any acceptance item unmet is not sound (`R-VERDICT-4`).
-
-Bind your verdict to the work you read and to the acceptance revision you read it against, so a
-later reader can tell what it covered (`R-VERDICT-5`). `ARCHITECTURE.md`'s gate section holds
-the marker that carries it.
+A verdict leaving any acceptance item unmet is not sound (`R-VERDICT-4`).
