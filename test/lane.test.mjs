@@ -18,6 +18,7 @@ import { nextAction } from '../src/workflow/next-action.mjs';
 import { removeClosers } from './admission-world.mjs';
 import { manualClock, START } from './loop-clock.mjs';
 import { reportWorld } from './clock-report-world.mjs';
+import { oneTurn } from './loop-world.mjs';
 
 /** The kind every card here is, judged by the reviewer alone, so a sound reviewer marker at Review answers `merge`. */
 const REVIEWED = { change: { ...KINDS.change, judges: ['reviewer'] } };
@@ -1377,9 +1378,11 @@ const conflictCards = () => [cardIn(101, COLUMNS.review), readyCard(96)];
  * A run at two slots with a poll of 1000 ms and no clock trigger, over `conflictCards`, whose merge
  * call, once card 96's maker holds, answers as `merge` does, handed the forge's repository and the world. `on`, handed each append the sink
  * accepted and the world, acts at that point of the run. Answers once card 96's maker holds and card
- * 101's merge has ended, or once the sink has refused its end.
+ * 101's merge has ended, or once the sink has refused its end. `again`, where given, has the merge
+ * call answer alike up to `calls` times, and the clock moves by `wait` ms until the merge has ended,
+ * as the lane asks again.
  */
-async function partlyBusy({ merge: call = () => ({ outcome: 'refused', reason: 'conflict' }), on = () => {}, triggers = {}, fake = boardOf(conflictCards()), ...options } = {}) {
+async function partlyBusy({ merge: call = () => ({ outcome: 'refused', reason: 'conflict' }), on = () => {}, triggers = {}, fake = boardOf(conflictCards()), again = { calls: 1, wait: 0 }, ...options } = {}) {
   const clock = manualClock();
   let built;
   built = reportWorld(clock, {
@@ -1387,13 +1390,17 @@ async function partlyBusy({ merge: call = () => ({ outcome: 'refused', reason: '
     appended: (attempt) => on(attempt, built), ...options,
   });
   // Held until card 96's maker holds, so no append of its start falls beside the merge's.
-  built.repository.answerMerge(async () => {
+  for (let asked = 0; asked < again.calls; asked += 1) built.repository.answerMerge(async () => {
     await positive(() => built.dispatches.holding().includes(96), Infinity);
     return call(built.repository, built);
   });
   const stop = new AbortController();
   const running = built.loop.run({ stop: stop.signal });
   const ended = settledOf(running);
+  while (again.wait > 0 && !built.attempts.some(({ event }) => event === 'merge.end')) {
+    await oneTurn();
+    if (built.dispatches.holding().includes(96)) await clock.advance(clock.now() + again.wait);
+  }
   await positive(() => built.dispatches.holding().includes(96) && built.attempts.some(({ event }) => event === 'merge.end'), Infinity);
   /** Ends the run, releasing every maker that holds, whatever the run answered. */
   const finish = async () => {
@@ -1499,6 +1506,49 @@ for (const { row, setup, refused } of [
       for (const at of [1000, 2000, 3000]) await clock.advance(START + at);
       assert.ok(triggersOf(built).filter((trigger) => trigger === 'pull').length >= 4, 'the polls ran');
       assert.equal(claimsOf101(built), 1);
+      assert.ok(built.dispatches.heldNow(96), 'card #96 still runs');
+    } finally {
+      await finish();
+    }
+  });
+}
+
+/** L0's handle on `fake`, whose reads of the board, once one has shown card 101, answer that card as it stood then. */
+function outOfDate(fake) {
+  const handle = handleOn(fake);
+  let shown;
+  return { ...handle, readPriority: async () => {
+    const answer = await handle.readPriority();
+    shown ??= structuredClone(answer.items.find(({ number }) => number === 101));
+    return { ...answer, items: answer.items.map((item) => (item.number === 101 ? structuredClone(shown) : item)) };
+  } };
+}
+
+/** A refusal in the forge's own words, whose cause no later pull may clear without a person. */
+const draft = () => ({ outcome: 'refused', reason: 'Pull Request is still a draft', said: 'Pull Request is still a draft' });
+
+// Each kind of refusal by the column L2's settle leaves the card in. Only a conflict leaves it in Coding.
+for (const { row, column, setup } of [
+  { row: 'a conflict', column: 'coding', setup: { merge: conflicting } },
+  { row: 'a cause only a person may clear, and the pull request then reads as conflicting', column: 'coding',
+    setup: { merge: (repository) => { conflicting(repository); return draft(); } } },
+  { row: 'a cause only a person may clear, which escalates the card', column: 'owner', setup: { merge: draft } },
+  { row: 'a cause only a person may clear, and the pull request then holds another head', column: 'review',
+    setup: { merge: (repository) => { repository.update(1011, { sha: 'f'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' }); return draft(); } } },
+  { row: 'a head that moved', column: 'review', setup: { merge: () => ({ outcome: 'refused', reason: 'head moved' }) } },
+  { row: 'mergeability still unknown after a minute', column: 'review', setup: { merge: () => ({ outcome: 'refused', reason: 'unknown' }), again: { calls: 13, wait: 5000 } } },
+  { row: "the gate's own check, sixteen times", column: 'review', setup: { merge: () => ({ outcome: 'refused', reason: 'pending', context: 'rigger/gate' }), again: { calls: 16, wait: 30_000 } } },
+]) for (const [shows, boardFor] of [['a current board', handleOn], ['an out-of-date board', outOfDate]]) {
+  test(`after a merge refused for ${row}, the next pull, reading ${shows}, ${column === 'coding' ? 'claims the card' : 'does not claim the card'}`, async () => {
+    const fake = boardOf(conflictCards());
+    const { built, clock, finish } = await partlyBusy({ fake, board: boardFor(fake), ...setup });
+    try {
+      assert.deepEqual(endsOf(built).map(({ outcome }) => outcome), ['refused']);
+      const polled = triggersOf(built).filter((trigger) => trigger === 'pull').length;
+      for (let poll = 0; poll < 3; poll += 1) await clock.advance(clock.now() + 1000);
+      assert.ok(triggersOf(built).filter((trigger) => trigger === 'pull').length > polled, 'a poll ran after the merge ended');
+      assert.equal((await columnsOf(fake))[101], COLUMNS[column]);
+      assert.equal(claimsOf101(built), column === 'coding' ? 2 : 1);
       assert.ok(built.dispatches.heldNow(96), 'card #96 still runs');
     } finally {
       await finish();

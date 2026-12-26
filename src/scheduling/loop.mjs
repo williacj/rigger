@@ -1597,10 +1597,11 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       ended = { failure };
     }
     const { number } = claim.card;
-    // L2 answers a refused merge's end with a column only where it moved the card for a conflict.
+    // L2 answers a refused merge's end with Coding only where it moved the card for a conflict, and
+    // with Owner where it escalated the card.
     const { outcome, action } = ended.reached?.merge ?? {};
     const conflicted = ended.failure === null
-      && ((outcome === 'refused' && mergeEnds.has(number)) || (outcome === 'not merged' && action === 'continue'));
+      && ((outcome === 'refused' && mergeEnds.get(number) === config.board.columns.coding) || (outcome === 'not merged' && action === 'continue'));
     setAsides?.placed(number, mergeEnds.get(number));
     // Whatever else its merge answered, the card is set aside, so this run's next pull leaves it out.
     if (!conflicted || setAsides?.clockHeld) setAsides?.add(number);
