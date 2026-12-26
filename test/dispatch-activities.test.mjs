@@ -613,3 +613,13 @@ test('an attempt\'s workspace is made from the head an answered or continuing at
     assert.deepEqual(heads, expected, what);
   }
 });
+
+test('the panel decision `decide` answers once a judge\'s required step failed names that judge as withheld, so the engine keeps the card out of later pulls as v0 does', async () => {
+  const { here } = dispatching(JUDGES, { settle: async () => ({ exit: 1, stdout: Buffer.from(''), stderr: Buffer.from('') }) });
+  const { env } = context();
+  await env.run(here.acts.decide, { card: CARD });
+  await env.run(here.dispatches.prepareWorkspace, { card: CARD, judge: 'reviewer' });
+  const step = await env.run(here.dispatches.dispatchStep, { card: CARD, judge: 'reviewer', step: 'install', interval: READ.interval });
+  assert.equal(step.outcome, 'withheld', 'L2 withheld the judge at its failed step');
+  assert.deepEqual(await env.run(here.acts.decide, { card: CARD }), { action: 'ignore', code: 'panel-ended', withheld: ['reviewer'] });
+});
