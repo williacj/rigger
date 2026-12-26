@@ -259,7 +259,7 @@ Rows 9 to 11 name the original category and reason. A tier or provider conflict,
 
 **The test.** "1664: a card is answered as the binding text gives for every combination" in `test/next-action.test.mjs` walks the table through the real `factsCall`, 13,824 rows. `ruled` works out each expected
 answer from the rules above and never asks L2. It replaces this card's earlier comparison of a card with and without its escalation, whose expected answers were L2's own and so carried the fault. At `f406e4be` 12 of its 24
-subtests fail, each first on a card two kinds select whose read failed and went unnamed. Seven of them are Owner's with one open pull request, which `main` answers so too. The architect, asking L2 his own
+subtests fail, each first on a card two kinds select whose read failed and went unnamed. Six of them are Owner's with one open pull request, which `main` answers so too. The architect, asking L2 his own
 12,960 combinations worked out from the same text, found that class and no other there, and no departure at `513d912d`. His cover three states the table leaves out: a refused routing comment, which row H7 covers here,
 a recorded escalation for the forge's hold, and a hand label.
 
