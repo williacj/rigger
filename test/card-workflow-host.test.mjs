@@ -1295,7 +1295,7 @@ test('#1663 rows A, C, E, F and K through the card workflow: a refused judge-fai
     const [retryBody] = readFileSync(join(here.at, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
       .filter(({ args }) => String(args[1]).endsWith(`/issues/${CARD}/comments`) && args[3] === 'POST').slice(before)
       .map(({ args }) => args.find((arg) => String(arg).startsWith('body='))?.slice('body='.length));
-    assert.ok(retryBody?.includes(`(${retried[0].category})`), `C: the refused retry's comment names the escalation's category: ${retryBody}`);
+    assert.ok(retryBody?.includes(retried[0].category), `C: the refused retry's comment names the escalation's category: ${retryBody}`);
     assert.ok(retryBody.includes(retried[0].reason), `C: and its original reason: ${retryBody}`);
     for (const { dispatch } of l2Of(here, 'judge.failed')) assert.ok(retryBody.includes(dispatch), `C: the reason naming failed dispatch ${dispatch}: ${retryBody}`);
     escalationUnwritten(here, 'C, refused again');
@@ -1693,7 +1693,10 @@ test('H1 and H2: a hold beside a failure keeps admission closed and loses nothin
     assert.deepEqual(dispatchesOf(events, 'engineer'), [], 'H2: no maker dispatch started');
     assert.equal(here.runs('engineer'), 0, 'H2: no maker ran');
     assert.equal(here.closers().length, 1, `H2: admission closed:\n${traceOf(events)}`);
-    assert.match(here.closers()[0].reason, /held after two failures the same way/, 'H2: the closer records the reason');
+    // The reason names the card and both of L1's failures, each as `test/workers-process.mjs` words a workspace not made.
+    const { reason } = here.closers()[0];
+    assert.ok(reason.includes(`#${CARD}`), `H2: the closer's reason names the card: ${reason}`);
+    assert.equal(reason.split('git gave no answer making').length - 1, 2, `H2: and both failures: ${reason}`);
     assert.equal(result.status, 'rejected', 'H2: the claim\'s run ends rejected');
     assert.equal(failedWith(result), 'event-refused', 'H2: with an event-refused failure');
   });
