@@ -404,6 +404,9 @@ export function readingLater(fake) {
  * `poll`, where given, declares a clock trigger that never comes due, so a run is held up and reads
  * the board each `poll` ms of `clock`, which must then be given.
  *
+ * `eventRecord`, where given, is called with the reader of the events recorded so far and answers the
+ * reader the verb would hand L2 and L3, and where none is given neither reads the event record.
+ *
  * `appended` is handed each append the sink accepted, as `attempts` records it, as the sink
  * accepts it and before the layer that made it goes on.
  *
@@ -433,7 +436,7 @@ export function world({ controlled,
   items = fake.operations, board = handleOn(fake, { columns, priority }), directory = temporaryDirectory('rigger-loop-'),
   kill = async () => {}, kinds = KINDS, provisioning = {}, forge = {}, scratch,
   workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {}, claims, poll,
-  memory,
+  memory, eventRecord,
 } = {}) {
   const phaseTrace = [{ phase: 'warm.start', at: performance.now() }];
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
@@ -541,8 +544,9 @@ export function world({ controlled,
     },
   };
   const repository = createFakeRepository({ repo: settings.repo, issues: fake.issues(), ...forge });
-  const l2 = columnChanges({ config: settings, sink, items: moving, reads: repository.operations, repositoryWrites: {
-    postComment: repository.postComment, mergePullRequest: repository.mergePullRequest,
+  const record = eventRecord?.(recorded);
+  const l2 = columnChanges({ config: settings, sink, items: moving, reads: repository.operations, answers: record, repositoryWrites: {
+    postComment: (...args) => repository.postComment(...args), mergePullRequest: repository.mergePullRequest,
     postIssueComment: (...args) => repository.postIssueComment(...args),
     addIssueLabel: async (number, label) => {
       const labels = await repository.addIssueLabel(number, label);
@@ -566,7 +570,7 @@ export function world({ controlled,
     decisions.push({ card: card.number, action, pull: pulls() });
     return action;
   };
-  const facts = factsCall({ config: settings, reads: repository.operations, decide, readsBlockers: true });
+  const facts = factsCall({ config: settings, reads: repository.operations, decide, readsBlockers: true, ...(record === undefined ? {} : { answers: { record, sink } }) });
   /** Opens a pull request from card `number`'s line of work, where none is open from it yet. */
   const openFrom = (number) => {
     const head = topicFor(worktreeTopic(settings), number);
@@ -715,7 +719,7 @@ export function world({ controlled,
     events: recorded,
     /** The events L3 recorded so far, in order. */
     l3Events: () => recorded().filter((event) => event.layer === 'L3'),
-    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims, memory }),
+    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, readRecord: record, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims, memory }),
   };
 }
 

@@ -226,7 +226,7 @@ export function judgeAnswer(card, kinds, epicLabel, { roles = {}, provisioning =
   const comments = held(card, 'comments');
   const items = acceptanceItems(card.body);
   const digest = acceptanceDigest(card.body);
-  const { governing, markers } = readMarkers(comments, { card: card.number, pull: pull.number, head: pull.head, digest, count: items.length });
+  const { governing, markers, setAside } = readMarkers(comments, { card: card.number, pull: pull.number, head: pull.head, digest, count: items.length });
   const required = requiredOf(panel);
   const owed = agents.filter((role) => stateOf(governing.get(role), required.get(role)) === 'owed');
   if (owed.length === 0) return settledPanel(card, coded('judges-settled', { action: 'ignore' }, `no judge of ${agents.join(', ')} owes a marker at head ${pull.head}`));
@@ -253,8 +253,9 @@ export function judgeAnswer(card, kinds, epicLabel, { roles = {}, provisioning =
       if (missing) withheldRoles.push(role);
       return !missing;
     })
-    .map((role) => ({ ...judgeOf(role, roles[role] ?? {}, tiers.get(role).tier, required.get(role), pull, evidence, facts, items),
-      ...(governing.has(role) ? { comment: governing.get(role).comment } : {}), steps: steps.map((name) => stepAnswer(name, provisioning)) }));
+    .map((role) => ({ ...judgeOf(role, roles[role] ?? {}, tiers.get(role).tier, required.get(role), pull, evidence, facts, items, setAside.has(role) && !governing.has(role)),
+      // The comment the judge is owed a verdict after, so a run that started it before a set-aside comment starts it again.
+      ...(governing.has(role) || setAside.has(role) ? { comment: governing.get(role)?.comment ?? setAside.get(role) } : {}), steps: steps.map((name) => stepAnswer(name, provisioning)) }));
   const withholding = withheldRoles.length > 0 ? { withheld: withheldRoles } : {};
   if (refusals.length > 0) return coded('judge-refused', { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: refusals.join('\n'), pull: pull.number, head: pull.head, from: card.forge.stage, ...withholding });
   if (Object.values(directories).some(({ reason }) => reason?.code === EVENT_REFUSED || reason?.startCause?.kind === 'event-unrecorded')) return coded('judges-owed', { action: 'judge', kind, judges, halt: true, ...withholding }, owing(owed, withheldRoles));
@@ -405,14 +406,16 @@ const requiredOf = (panel) => new Map(panel.filter((entry) => entry.provider !==
  * carrying its provider and the evidence digest, and holds the slot L3 fills with the dispatch id (`dispatched`), and
  * `check`, the one command that instruction names to check the written verdict, which the adapter grants. No
  * directory is a field of it: L1 makes the judge's directory once L2 has answered (the architect's
- * ruling 3, P8).
+ * ruling 3, P8). Where `described` says a set-aside comment owes it, the instruction also says that
+ * the description changed and how to read it, and quotes none of it (`R-EVIDENCE-4`).
  */
-function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
+function judgeOf(role, declared, tier, provider, pull, evidence, facts, items, described) {
   const digest = evidenceDigest(evidence);
   const asked = { card: facts.card, pull: pull.number, head: pull.head, digest: facts.revision, role, provider, items, evidence: digest };
   const instruction = [
     `Rigger dispatched this session, unattended, as the judge \`${role}\` of pull request #${pull.number}, at head \`${pull.head}\`.`,
     'What follows is a floor, never a limit: you may read beyond what you were given.',
+    ...(described ? [`Since the last ruling at this head, the pull request's description changed and no commit did. Read it as it stands: \`gh pr view ${pull.number} --json body\`.`] : []),
     'The pull request\'s head, with the card\'s provisioning steps run in it, is in the `head` directory beside your working directory. Build and test in the `head` directory, and never edit it.',
     `Before ruling, run \`git diff ${pull.base} ${pull.head}\` in your working directory as its own tool call, even when the evidence below includes the diff.`,
     'Run any command in `head` as one line: `cd ../head && <command>`.',
@@ -499,7 +502,7 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   const comments = held(card, 'comments');
   const items = acceptanceItems(card.body);
   const digest = acceptanceDigest(card.body);
-  const round = { card: card.number, pull: pull.number, head: pull.head, digest, count: items.length };
+  const round = { card: card.number, pull: pull.number, head: pull.head, digest, count: items.length, owner: namesOwner(panel) };
   const { governing } = readMarkers(comments, round);
   // The owner's marker is heard in Owner, and in Review by a kind that names no owner (`R-GATE-134`).
   const unasked = card.forge.stage === 'review' && !namesOwner(panel);
@@ -623,7 +626,12 @@ function ownerAnswer(card, panel, pull, comments, round, owner, items) {
     reason: markerReason(owner.marker, items),
   });
   if (state === 'insufficient') return returned(card, pull, comments, owner.marker);
-  if (state === 'revision') return continued(pull, [owner], items);
+  if (state === 'revision') {
+    // The owner's marker outlasts a set-aside comment, so what the agent judges ruled after one tells
+    // this maker from the one before it, which a run with no clock trigger remembers by its answer.
+    const { governing, setAside } = readMarkers(comments, round);
+    return continued(pull, [owner], items, setAside.size === 0 ? undefined : panel.map(({ role }) => governing.get(role)?.comment).filter((id) => id !== undefined));
+  }
   return mergeAnswer(card, panel, pull, comments, round);
 }
 

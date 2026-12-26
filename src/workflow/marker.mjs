@@ -308,6 +308,29 @@ const before = (one, other) => {
   return one.id.length !== other.id.length ? one.id.length < other.id.length : one.id < other.id;
 };
 
+/** A set-aside comment's first line: the judges' roles, the card, the pull request, the head, the acceptance digest and the maker's dispatch id. */
+const SET_ASIDE = /^Rigger sets aside the verdicts of (\S+(?:, \S+)*) on card #([1-9][0-9]*)'s pull request #([1-9][0-9]*), at head ([0-9a-f]{40}), acceptance digest ([0-9a-f]{64}), after its maker (d-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.$/;
+
+/**
+ * The set-aside comment on pull request `pull` of card `card`, whose maker `dispatch` changed the
+ * description and pushed no commit: it ends the hold of each earlier verdict of `judges`, the roles
+ * of the card's kind, at `head` and the acceptance `digest` (`R-LOOP-33`). Its second line is
+ * empty, so it parses as no marker.
+ */
+export const setAsideComment = ({ card, pull, head, digest, judges, dispatch }) => [
+  `Rigger sets aside the verdicts of ${judges.join(', ')} on card #${card}'s pull request #${pull}, at head ${head}, acceptance digest ${digest}, after its maker ${dispatch}.`,
+  '',
+  'This description changed while its maker ran, and no commit did. Each judge named above rules again.',
+  '',
+].join('\n');
+
+/** The roles and the maker's dispatch id the set-aside comment `body` names at the round given, or undefined where it is none for it. */
+function setAsideAt(body, { card, pull, head, digest }) {
+  const [, roles, ...at] = SET_ASIDE.exec(String(body).split(/\r?\n/)[0]) ?? [];
+  const dispatch = at.pop();
+  return roles !== undefined && [card, pull, head, digest].every((each, index) => String(each) === at[index]) ? { roles: roles.split(', '), dispatch } : undefined;
+}
+
 /**
  * The markers on `comments`, a pull request's comments in the shape the forge's read answers, `{
  * body, createdAt, id, author, permission, edited }`, read for card `card`'s pull request `pull`,
@@ -321,22 +344,37 @@ const before = (one, other) => {
  * block names, each read without surrounding whitespace, so whitespace that makes a field
  * unreadable does not also move the marker off its role. It also
  * answers `markers`, every readable marker counted, oldest first.
+ *
+ * A set-aside comment at `head` and `digest` ends the hold of every earlier marker of each role it
+ * names, so only one written after it governs there. One naming the owner does so only where `owner`
+ * says the card's kind names the owner as a judge (`R-GATE-134`). It answers `setAside`, the id of
+ * the latest such comment by each role it holds for, and `answeredBy`, the maker's dispatch id of
+ * each such comment, oldest first.
  */
-export function readMarkers(comments, { card, pull, head, digest, count }) {
+export function readMarkers(comments, { card, pull, head, digest, count, owner = false }) {
   const namedBy = (parsed) => parsed.marker ?? Object.fromEntries(Object.entries(parsed.fields).map(([key, value]) => [key, value.trim()]));
-  const counted = comments
-    .filter((comment) => comment.author !== null && WRITERS.includes(comment.permission))
+  const written = comments.filter((comment) => comment.author !== null && WRITERS.includes(comment.permission));
+  const oldest = (one, other) => (before(one.comment, other.comment) ? -1 : 1);
+  const counted = written
     .map((comment) => ({ comment, parsed: parseMarker(comment.body, count) }))
     .filter(({ parsed }) => parsed.state !== 'none')
     .filter(({ parsed }) => {
       const named = namedBy(parsed);
       return String(named.card) === String(card) && String(named.pull) === String(pull);
     })
-    .sort((one, other) => (before(one.comment, other.comment) ? -1 : 1));
+    .sort(oldest);
+  const asides = written.map((comment) => ({ comment, ...setAsideAt(comment.body, { card, pull, head, digest }) })).filter(({ roles }) => roles !== undefined).sort(oldest);
+  const latest = new Map(asides.flatMap(({ comment, roles }) => roles.filter((role) => role !== 'owner' || owner).map((role) => [role, comment])));
   const governing = new Map();
   for (const { comment, parsed } of counted) {
     const named = namedBy(parsed);
-    if (named.head === head && named.digest === digest) governing.set(named.role, { ...parsed, comment: comment.id, edited: comment.edited === true });
+    const aside = latest.get(named.role);
+    if (named.head === head && named.digest === digest && (aside === undefined || before(aside, comment))) governing.set(named.role, { ...parsed, comment: comment.id, edited: comment.edited === true });
   }
-  return { governing, markers: counted.filter(({ parsed }) => parsed.state === 'marker').map(({ parsed }) => parsed.marker) };
+  return {
+    governing,
+    markers: counted.filter(({ parsed }) => parsed.state === 'marker').map(({ parsed }) => parsed.marker),
+    setAside: new Map([...latest].map(([role, { id }]) => [role, id])),
+    answeredBy: asides.map(({ dispatch }) => dispatch),
+  };
 }

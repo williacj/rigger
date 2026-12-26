@@ -2134,6 +2134,11 @@ follows:
 
 - The governing marker for a role is the latest by creation time at the head and the acceptance
   digest.
+- A set-aside comment ends the hold of every earlier marker of each judge it names, at its head and
+  acceptance digest (`R-LOOP-33`). Only a marker written after it can govern there. The rule reads
+  one only from an account with write access. A set-aside comment naming the owner ends the hold of
+  an owner's marker only where the card's kind names the owner as a judge (`R-GATE-134`). It can
+  therefore turn an admission into a refusal, and never a refusal into an admission.
 - One round is one distinct pair of head and acceptance digest.
 - The rule reads only markers written by an account with write access to the repository. A
   marker on a pull request from a fork admits nothing.
@@ -3492,7 +3497,53 @@ While L2 reads a continuing attempt's pull request at a head other than the tip 
 read it again under the same claim and slot, until the bound `R-WORK-58` sets has passed. Every wait for the forge to show a write runs this way:
 L3 owns the pause, the clock and the bound, and L2 owns what each read shows.
 
-Where a continuing maker exits 0 at the head L2 gave it, L2 answers a loop-raised `ambiguous` escalation in place of the move to Review (`R-LOOP-32`). L3 hands L2 that head unread. The comparison lies within one settle, so it needs no memory.
+Where a continuing maker exits 0 at the head L2 gave it, L2 compares the pull request's body with the
+one the forge held when the maker started. L2 reads that earlier body where it composes the maker,
+and L3 hands its digest back unread at the settle, beside the head. The comparison lies within one
+settle, so it needs no memory.
+
+- **The same body.** L2 answers a loop-raised `ambiguous` escalation in place of the move to Review
+  (`R-LOOP-32`).
+- **Another body, for the first time at this head and acceptance.** L2 records `review.described`,
+  posts the set-aside comment on the pull request, and then moves the card to Review (`R-LOOP-33`).
+  Every judge is then owed a marker, by the rule under "Markers".
+- **Another body again.** L2 answers a loop-raised `ambiguous` escalation and posts no set-aside
+  comment (`R-LOOP-40`).
+
+The set-aside comment's first line names the card, the pull request, the head, the acceptance digest,
+each judge of the card's kind, and the maker's dispatch id. `src/workflow/marker.mjs` composes and
+reads it. It is a comment because the gate reads the forge and never the event record, and because a
+restart reads it again. An owner's marker on a card whose kind names no owner judge is not set aside,
+and is answered as "The gate" says (`R-LOOP-51`).
+
+L2 finds an earlier such maker by the `review.described` events and the set-aside comments at the
+same head and acceptance digest, each naming its maker's dispatch. It therefore counts a maker whose
+comment the forge refused. After an owner's answer, L2 counts one only where the event record holds
+that maker's `dispatch.end` after the first `escalation.answers` naming the answer.
+
+Where L2 cannot read the body, the comments, the issue's timeline or the event record, or the forge
+refuses the set-aside comment or does not show it yet, L3 has L2 try again under the wait `R-WORK-58`
+bounds. L2 compares the bodies no more once it has recorded `review.described` for that maker. L2 moves the card only once a read
+shows the comment. It posts no second comment while the forge has taken one and does not show it. A
+post that failed may still have landed, since L0 does not say. So after one L2 only reads, and posts
+once more at the settle's last read, where that read shows no comment. One settle therefore posts at
+most two. Where that wait runs out, the card stays in Coding, and L2 names what failed.
+
+Where the comment or the move still did not land, a later run finishes them before it dispatches any
+maker. The run whose settle ran out that wait has set the card aside, and takes it again only where an
+owner's answer or a person's move of the card ends that skip. L2 reads the Coding card's newest
+`review.described` from the events L3 hands it unread. The work is unfinished where none of these
+follows that event: a dispatch of the card's maker, a `review.escalate`, or a `transition` to Review.
+An unfinished escalation comes before it. A pull request at another head than the event names is
+answered as any other.
+
+L2 answers unfinished work with a move to Review. Where the pull request does not show the comment, L2
+posts it, reads the comments once, and moves the card only where that read shows it. Otherwise the move
+fails, the card stays in Coding, and L3 sets it aside. So one run posts one such comment while it skips
+the card.
+
+L2 compares the bodies exactly as the forge answers them. It does not ask who changed the body, since
+`R-LOOP-33` turns on the body alone.
 
 Where a maker that started a card's work from the beginning exits 0 and L2 reads no open pull request from its line of work, L2 answers a loop-raised `ambiguous` escalation in place of leaving the card in Coding. `R-LOOP-21` to `R-LOOP-24` require it. L3 hands L2 the tip L1 read of the workspace, and the workspace's path, unread. The answer lies within one settle, so it needs no memory.
 
@@ -4554,6 +4605,12 @@ read, at the time and editor of the issue's last edit, or at `opened`'s where no
 finds a change where two successive `acceptance.history` events of one card differ in `digest`. The
 edits between two column changes, other than the last, are lost, and that loss is a residual
 ("Acceptance changes and who made them").
+
+**`review.described`.** L2 records it under the card and the maker's dispatch id, before it posts a
+set-aside comment ("Failure model"). It holds `pull`, `head`, `digest` and `judges`, which are the
+pull request, the head SHA, the acceptance digest and the roles that comment names. None is ever
+absent. L2 reads it to count a maker for `R-LOOP-40`, and to finish a comment or a move that did not
+land.
 
 **`review.escalate`.** Beside the fields "Escalation rate, and why" reads, `review.escalate`
 carries one more:

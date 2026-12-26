@@ -490,6 +490,12 @@ export const GH_CASES = [
     },
   },
   {
+    name: 'a pull request\'s description',
+    run: async (ask, target) => {
+      data(await ask(graphql(repositoryQuery(target, `pullRequest(number: ${FACTS.pull.number}) { body }`))), onRepository({ pullRequest: obj({ body: str }) }));
+    },
+  },
+  {
     name: 'a pull request\'s diff over REST',
     run: async (ask, target) => {
       const answer = await ask(restGet(target, `pulls/${FACTS.pull.number}`, '-H', DIFF));

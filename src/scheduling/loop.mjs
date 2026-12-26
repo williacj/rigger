@@ -1176,7 +1176,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const makerId = `d-${randomUUID()}`;
       if (typeof l2.composed === 'function') {
         try {
-          answer = { ...answer, maker: await l2.composed(card, answer.maker, makerId, continuing?.head ?? card.head) };
+          answer = { ...answer, maker: await l2.composed(card, answer.maker, makerId, continuing?.head ?? card.head, continuing?.pull) };
         } catch (failure) {
           if (![LINE_MOVED, LINE_DELETED].includes(failure.code)) throw failure;
           answer = askAttempt([], { attempt: number, workspace: { status: 'rejected', reason: Object.assign(failure, { path }) } });
@@ -1215,12 +1215,14 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         const first = now();
         let reads = 0;
         let lastForgeHead;
+        let setAsidePosted;
         for (;;) {
           const elapsedMs = now() - first;
           reads += 1;
-          [settled] = await settling({ continuing: true, startHead: continuing?.head, rulings: continuing?.markers ?? [], expectedHead, tipFailure, lastForgeHead, last: elapsedMs >= 60_000, reads, elapsedMs });
+          [settled] = await settling({ continuing: true, startHead: continuing?.head, startBody: answer.maker.startBody, rulings: continuing?.markers ?? [], expectedHead, tipFailure, lastForgeHead, setAsidePosted, last: elapsedMs >= 60_000, reads, elapsedMs });
           if (settled.status !== 'fulfilled' || !settled.value?.waiting) break;
           lastForgeHead = settled.value.forgeHead;
+          setAsidePosted = settled.value.setAsidePosted;
           // D16 rule 3: the forge can still show the old head after a push. #664's journal/P58
           // saw old facts at about 2, 2.4, 6 and 7 seconds. #664's stream saw new facts on later
           // invocations by 103.5 and 91.7 seconds (#758); no forge lag was measured.

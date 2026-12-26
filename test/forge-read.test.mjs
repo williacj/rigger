@@ -748,6 +748,8 @@ const PRINTED_REPOSITORY = Object.fromEntries(
     ['branches', 'rigger-branches-2026-10-01.json'],
     ['head', 'rigger-pull-request-head-2026-10-01.json'],
     ['mergeable', 'rigger-pull-request-mergeable-2026-10-09.json'],
+    // Captured with gh 2.105.0 on 2026-12-26: gh api graphql -f query='query { repository(owner: "williacj", name: "rigger") { pullRequest(number: 2094) { body } } }' (#2100).
+    ['description', 'rigger-pull-request-body-2026-12-26.json'],
     ['comments', 'rigger-pull-request-comments-2026-10-09.json'],
     ['compare', 'rigger-compare-2026-10-01.json'],
     // Captured with gh 2.99.0 on 2026-10-11, for the four reads of #725.
@@ -826,6 +828,7 @@ function repositoryForge(answers = {}) {
     if (document.includes('issue(')) return answer('issue', document);
     if (document.includes('object(oid:')) return answer('file', document);
     if (document.includes('mergeable')) return answer('mergeable', document);
+    if (document.includes('{ body }')) return answer('description', document);
     if (document.includes('pullRequest(')) return answer('head', document);
     if (document.includes('visibility')) return answer('visibility', document);
     throw new Error(`the test forge does not answer ${document}`);
@@ -1291,6 +1294,7 @@ const REPOSITORY_READS = {
   readChangedPaths: { call: (reads) => reads.readChangedPaths(77, 'e'.repeat(40)), names: 'pull request #77' },
   readMergeBase: { call: (reads) => reads.readMergeBase(12), names: 'pull request #12' },
   readMergeable: { call: (reads) => reads.readMergeable(12), names: 'pull request #12' },
+  readPullRequestBody: { call: (reads) => reads.readPullRequestBody(12), names: 'pull request #12' },
   readCheckStates: { call: (reads) => reads.readCheckStates('a'.repeat(40), []), names: 'checks' },
   readEffectiveRules: { call: (reads) => reads.readEffectiveRules('main'), names: 'effective rules' },
   readComments: { call: (reads) => reads.readComments(12), names: 'pull request #12' },
@@ -1364,6 +1368,7 @@ test('every request a full repository read issues reaches the spawn through the 
     'pull requests': pulls({ number: 12 }),
     branches: { paged: { null: branchPage(['main']) } },
     head: { repository: { pullRequest: { baseRefName: 'main', headRefOid: head } } },
+    description: { repository: { pullRequest: { body: 'What and why.' } } },
     mergeable: { repository: { pullRequest: { mergeable: 'MERGEABLE' } } },
     comments: { paged: { null: commentPage([]) } },
     'repos/williacj/rigger/pulls/12': DIFF,
