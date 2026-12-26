@@ -368,6 +368,9 @@ export function columnChanges({
       note(card, 'merge.decided', { pull: next.pull, head: next.head, digest: next.digest, judges: next.verdicts });
       const answer = await repositoryFor(card).mergePullRequest(next.pull, next.head);
       if (answer.outcome !== 'refused') return answer;
+      // A refusal that names the gate's check is one for the gate, whatever it names first (`R-SCHED-171`).
+      const gate = answer.checks?.find(({ context }) => context === GATE_CONTEXT);
+      if (gate !== undefined) Object.assign(answer, gate, { reason: gate.cause });
       // A refusal without the forge's words is L0's own, so its reason is always one L0 names.
       const cause = answer.said === undefined ? answer.reason : answer.cause;
       if (cause === 'unknown') return { ...answer, unknownMergeability: true };

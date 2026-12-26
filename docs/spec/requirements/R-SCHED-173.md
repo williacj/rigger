@@ -9,6 +9,8 @@ ABOUTME: Requirement R-SCHED-173 of Rigger's requirement register, with any rows
 A refusal that names several causes is answered as if it named only the one Rigger reads from it.
 Where the forge still refuses once that one has cleared, the next refusal is answered in its turn.
 
+A refusal names a check where it holds a whole sentence of GitHub's on it, such as `Required status check "ci" is pending.`, and both of these are true. The sentence starts a line of the message or follows a full stop there. The text beside such sentences leaves no quote open on its line. Of several checks so named, Rigger reads the gate's own, and otherwise the first.
+
 | What the forge answers the merge call | What Rigger does | Scope |
 |---|---|---|
 | a refusal for any cause no row below names, one Rigger does not know included, as a 403 or a 422 whose message names no cause Rigger knows | reads the card again, and escalates it where it still answers that merge | in |
@@ -22,4 +24,4 @@ Where the forge still refuses once that one has cleared, the next refusal is ans
 | a refusal because mergeability is unknown | as `R-SCHED-26` has it | out |
 | a refusal naming the gate's own check as failing, as pending or as having no record | as `R-SCHED-171` has it, the sixteenth refusal included | out |
 | a refusal naming any other check as pending | leaves the card where it is, and a later pull reads it again | out |
-| no answer, none in time, a fault of the forge (5xx), or a limit on how many calls it takes, shown by a 429 or by a message that holds the words "rate limit" and names no cause Rigger knows | records the failure, and a later run tries again | out |
+| no answer, none in time, a fault of the forge (5xx), or a limit on how many calls it takes. A 429 shows such a limit, and so does a message that holds the words "rate limit" before its first quote mark and names no cause Rigger knows | records the failure, and a later run tries again | out |

@@ -139,10 +139,7 @@ const UNNAMED = [
   ['a longer sentence that quotes a name', 422, 'Head branch was modified "by hand" and needs an approval.'],
   ['a required workflow named with no quotes', 422, 'Required workflow has not passed: Head branch was modified'],
   ['a required workflow whose name holds an unknown mergeability as a line', 422, 'Required workflow "x\nmergeability is unknown\ny" has not passed.'],
-  // A check's sentence on a line with any other words, or around a name on two lines, is no form L0 knows.
-  ['a pending check on one line with a missing review', 405, 'At least 1 approving review is required. Required status check "ci" is pending.'],
   ['a workflow whose name in curly quotes holds a rate limit', 422, 'Required workflow \u201crate limit\u201d has not passed.'],
-  ['a workflow whose unquoted name holds a pending check', 422, 'Required workflow x. Required status check "ci" is pending. y has not passed.'],
   ['a workflow whose name in curly quotes holds a pending check', 422, 'Required workflow \u201cx. Required status check "ci" is pending. y\u201d has not passed.'],
   ['a pending check whose name is on two lines', 422, checkWords('x\ny', 'is pending')],
   ['a check whose name holds the gate\'s pending one as a line', 422, checkWords('x\nRequired status check "rigger/gate" is pending.\ny', 'is failing')],
@@ -293,6 +290,7 @@ test('a merge refused for a cause that passes without a person escalates nothing
     ['another check pending, under 422', () => refusal(422, checkWords('ci', 'is pending'))],
     ['another check pending, its name holding quotes', () => refusal(405, checkWords('test "unit"', 'is pending'))],
     ['another check pending, on a line after a missing review', () => refusal(405, `At least 1 approving review is required.\n\n${checkWords('ci', 'is pending')}`)],
+    ['another check pending, on one line with a missing review', () => refusal(405, 'At least 1 approving review is required. Required status check "ci" is pending.')],
     ['another check pending, then one failing', () => refusal(422, `${checkWords('ci', 'is pending')}\nRequired status check "lint" is failing.`)],
     ['another check pending, named for a moved head', () => refusal(405, checkWords('Head branch was modified', 'is pending'))],
   ]) {
@@ -311,6 +309,9 @@ test('a merge refused sixteen times for the gate\'s own check, failing, pending 
     ...['is failing', 'is pending', 'is expected'].map((state) => [state, checkWords('rigger/gate', state)]),
     ['a missing review named first', `${review}\n\n${checkWords('rigger/gate', 'is failing')}`],
     ['a missing review named after it', `${checkWords('rigger/gate', 'is failing')}\n\n${review}`],
+    ['a missing review named before it on one line', `${review} Required status check "rigger/gate" is pending.`],
+    ['another check named failing first', `${checkWords('ci', 'is failing')}\nRequired status check "rigger/gate" is pending.`],
+    ['another check named failing first, on one line', `${checkWords('ci', 'is failing')} Required status check "rigger/gate" is expected.`],
   ]) {
     const world = soundCard(t, { reply: () => refusal(405, message) });
     await world.start();
@@ -318,6 +319,18 @@ test('a merge refused sixteen times for the gate\'s own check, failing, pending 
     assert.equal(mergeEnd(world).outcome, 'refused', row);
     await assertUnescalated(world, row);
   }
+});
+
+// proves R-SCHED-173, R-SCHED-171
+test('a merge refused for the gate\'s own check beside a missing review, and then for the review alone, escalates the card at that second refusal', async (t) => {
+  const review = 'At least 1 approving review is required by reviewers with write access.';
+  const world = soundCard(t, { reply: (forge, here, call) => refusal(405, call === 1 ? `${review}\n\n${checkWords('rigger/gate', 'is failing')}` : review) });
+  await world.start();
+  assert.equal(world.merges(), 2, world.answer().text);
+  assert.equal((await cardOf(world)).column, 'Owner');
+  const [comment, ...more] = await escalations(world);
+  assert.deepEqual(more, []);
+  assert.ok(comment.includes(review) && !comment.includes('rigger/gate'), comment);
 });
 
 // proves R-SCHED-173

@@ -2738,16 +2738,19 @@ call. The gate's check as set by another app is not such a refusal.
 Where the forge refuses the merge call for any other cause, a person may have to clear it, and Rigger
 tells the owner (`R-SCHED-173`). The decision crosses three layers:
 
-1. **L0 tells a refusal from a failure, and passes on the forge's words.** A refusal is an answer with
-   a 4xx status, other than 408, 429 and one L0 has no name for whose message holds the words "rate
-   limit", in any letter case. L0 answers every refusal of the merge call as `refused`, with the
-   forge's message unchanged as `said`, or its HTTP status where the message is empty. Where it has
-   no name for the cause, `reason` is `said` on one line. Every other end of the call that is not a
-   merge rejects.
-2. **L2 marks a refusal that may need a person.** It marks every refusal that carries `said`, as only
-   the merge call's own does, but these: a moved head, a changed base branch, a conflict, unknown
-   mergeability, any check named as pending, and the gate's own check named as failing or with no
-   record.
+1. **L0 tells a refusal from a failure, and passes on the forge's words.** A refusal is an answer
+   with a 4xx status, other than 408, 429 and one L0 has no name for whose message holds the words
+   "rate limit", in any letter case, before its first quote mark. L0 answers every refusal of the
+   merge call as `refused`, with the forge's message unchanged as `said`, or its HTTP status where
+   the message is empty. Where it has no name for the cause, `reason` is `said` on one line. Every
+   other end of the call that is not a merge rejects. L0 reads each check named by a whole sentence
+   that starts a line of the message or follows a full stop there. It reads none where the text
+   beside those sentences leaves a quote open on its line.
+2. **L2 marks a refusal that may need a person.** It marks every refusal that carries `said`, as
+   only the merge call's own does, but these: a moved head, a changed base branch, a conflict,
+   unknown mergeability, any check named as pending, and the gate's own check named as failing or
+   with no record. Where a refusal names several checks, L2 goes by the gate's own, and otherwise by
+   the first.
 3. **L3 reads the card again, and L2 settles on that read.** Once `merge.end` is recorded, L3 reads a
    marked card from the board and has L2 run the rule again. It makes no other merge call and does
    not wait. Where L2 still answers a merge at the same pull request and head, L2's settle escalates
