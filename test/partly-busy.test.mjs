@@ -56,6 +56,11 @@ test('a card that moves to Ready while the other card runs is claimed at the nex
     assert.deepEqual(claimed(built), [1, 5]);
     await positive(() => built.dispatches.held() === 2);
     assert.deepEqual(built.dispatches.holding(), [1, 5], 'card #1 still runs');
+    const ended = settledOf(running);
+    built.dispatches.release(1);
+    await positive(() => built.l3Events().some(({ event, card }) => event === 'slot.release' && card === 1), BACKSTOP);
+    await turnWait(() => built.settles());
+    assert.equal(ended(), false, 'the run waits for card #5, which its poll claimed');
   } finally {
     await finish(built, running);
   }
