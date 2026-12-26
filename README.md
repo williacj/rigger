@@ -198,9 +198,13 @@ evidence that would bring it back.
 
 - A GitHub repository with a Projects v2 board. `rigger setup-board` creates the columns, fields
   and labels.
+- That repository, and every rule on its default branch, must allow merge commits, because Rigger
+  merges in no other way. A rule that requires a linear history forbids them.
 - [`gh`](https://cli.github.com/) version 2.97.0 or later, authenticated with access to that
   repository and board.
-  A plain `gh auth login` asks for no access to boards. Add it with `gh auth refresh -s project`.
+  A plain `gh auth login` asks for no access to boards. It may not ask for access to workflow files
+  either, which the gate's setup pushes and merges. Add both with
+  `gh auth refresh -s project,workflow`.
 - `curl`, which `rigger setup-gate` uses to ask GitHub to create the gate App, and to check that it is installed.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
@@ -208,8 +212,10 @@ evidence that would bring it back.
 - **macOS** today. **Windows** is planned through WSL2, pending a spike; native Windows is not in
   v0.
 - Linux and WSL2 are not hosts Rigger supports. `D39` records an experimental systemd user unit
-  supervising unattended runs on Linux, and on WSL2 with systemd enabled. Whole-tree containment
+  for unattended runs there, which this version does not ship. Whole-tree containment
   on Linux is unproven until [#1502](https://github.com/williacj/rigger/issues/1502) reports.
+- To try Rigger on Linux or WSL2, you also need `/usr/bin/lsof`, `/bin/ps`, `/usr/bin/awk` and
+  `/bin/bash`. Without `lsof`, Rigger starts nothing more once its first step or agent ends.
 - The owner provisions the forge settings needed by the required check; see
   [What the owner provisions](ARCHITECTURE.md#what-the-owner-provisions). Run `rigger doctor` to
   check that setup.

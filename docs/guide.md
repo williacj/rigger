@@ -136,7 +136,9 @@ nothing posts, and so blocks the pull request that would add the workflow.
    your machine.
 
    The files reach the default branch through a pull request, because the `pre-push` hook `rigger
-   init` installs refuses a push to the default branch.
+   init` installs refuses a push to the default branch. The hook also refuses every push while Git
+   does not know which branch that is. If it says so, run `git remote set-head origin -a`, then push
+   again.
 
    Start the branch and ignore the state directory:
 
@@ -287,6 +289,12 @@ epic ([`R-SCHED-11`](spec/requirements/R-SCHED-11.md)), and refuses one that two
      "Markers"](../ARCHITECTURE.md#markers) defines one;
    - **[`rigger report`](../README.md#install-and-usage)**, for the signals across cards.
 
+Rigger reads `rigger.config.mjs`, and `rigger.pin.json` where you have one, from the checkout it runs
+in, and never updates that checkout. The gate reads both from the default branch. So after a change to
+either merges, run `git pull` in the engine's checkout, with the default branch checked out. The change
+takes effect when `rigger run` next starts. Until you pull, `rigger doctor` checks the old copy and does
+not say that it is old.
+
 A maker that exits successfully without an open pull request leaves its card where it was, and
 Rigger names the card and why ([`R-WORK-18`](spec/requirements/R-WORK-18.md)). The verbs, in the
 [README's](../README.md#install-and-usage) order, are in the reference's
@@ -386,7 +394,10 @@ which the reference's [verbs](reference.md#verbs) links, not this page.
 
 On macOS, launchd supervises unattended runs: see [Installing the launchd
 job](../README.md#installing-the-launchd-job). On Linux, and on Windows under WSL2, the package ships
-no supervisor, so you start [`rigger run`](../README.md#install-and-usage) by hand.
+no supervisor, so you start [`rigger run`](../README.md#install-and-usage) by hand. With no clock
+trigger declared, it ends once the board drains, so start it again when you add cards. Under WSL2, keep
+a WSL terminal open while it runs. Windows can stop the distribution soon after the last one closes,
+which ends Rigger and its agents.
 
 ### Running under launchd
 
@@ -411,6 +422,29 @@ already running finish ([`R-SCHED-3`](spec/requirements/R-SCHED-3.md)). [`rigger
 resume`](../README.md#install-and-usage) reopens admission. [`rigger
 doctor`](../README.md#install-and-usage) and [`rigger plan`](../README.md#install-and-usage) each
 report a closed admission and name each closer.
+
+After a pause, a maker at work finishes and its judges rule, but a merge or a next round waits until you
+resume. A card can therefore stay in the `coding` or `review` column. To know that no agent is still
+running, wait until `rigger run` ends by itself, or prints a new line that begins `rigger run: admission
+is closed by`. Under launchd, look for it in both logs that [Installing the launchd
+job](../README.md#installing-the-launchd-job) names.
+
+### Upgrading Rigger
+
+1. Run `rigger pause`, and wait until no agent is running, as [Pausing and
+   resuming](#pausing-and-resuming) says. If you stop `rigger run` sooner, you end its agents and lose
+   any work they had not pushed.
+2. Stop Rigger. Unload its launchd job, as [Installing the launchd
+   job](../README.md#installing-the-launchd-job) says. If you started `rigger run` by hand and it is
+   still up, press Ctrl-C.
+3. Install the new version where your engine is installed, as [Installing the
+   package](../README.md#installing-the-package) says, naming the version you want.
+4. Run `rigger doctor` in the engine's checkout, and correct what it names.
+5. Run `rigger resume`. It also lifts a hold Rigger made and closes its status issue, so read any open
+   one first.
+6. Load the launchd job again, or start `rigger run`.
+
+Then follow the release's notes, which say how to move the gate to that release.
 
 ### The hold and its status issue
 
