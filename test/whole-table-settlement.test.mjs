@@ -220,10 +220,14 @@ test('each case of a failed whole-table read leaves the signs, the event and the
 });
 
 // The defect: a dispatch that waits on a read of its own, behind those of the dispatches ending with it.
-// The base's first kills came 5, 10 and 15 s after the ending, measured by this test's steps at af019904.
+// `base` holds when the base began each group's kill, in milliseconds after the ending, measured by
+// this test's own steps with `src/substrate/process.mjs` as b6c66d50 has it.
 // Part of R-STATE-44, which it alone does not prove.
 test('three dispatches ending together as every whole-table read hangs have each group killed at most 5 s later than one last read allowed', { timeout: 60_000 }, async (t) => {
-  for (const expires of [false, true]) await t.test(expires ? 'stopped at their time limit' : 'returned', async (t) => {
+  for (const { expires, base } of [
+    { expires: false, base: [5001, 10_015, 15_029] },
+    { expires: true, base: [5001, 10_028, 15_055] },
+  ]) await t.test(expires ? 'stopped at their time limit' : 'returned', async (t) => {
     const world = settlingWorld(t, { count: 3, ...(expires ? { timeout: 1500 } : {}) });
     for (let at = 0; at < 3; at += 1) await world.start();
     await world.advance(1000);
@@ -233,9 +237,7 @@ test('three dispatches ending together as every whole-table read hangs have each
     if (!expires) for (const each of world.worlds) each.finish();
     await world.ended();
     const kills = world.worlds.map(({ group }) => world.groupKills.get(group) - from);
-    const base = [5000, 10_000, 15_000];
-    // L0's own pauses move the fixture's clock too: at the base the kills came up to 55 ms past those times.
-    for (const [at, kill] of kills.entries()) assert.ok(kill <= base[at] + 5000 + 100, `kill ${at + 1} began ${kill} ms after the ending`);
+    for (const [at, kill] of kills.entries()) assert.ok(kill <= base[at] + 5000, `kill ${at + 1} began ${kill} ms after the ending, against ${base[at]} ms at the base`);
   });
 });
 
