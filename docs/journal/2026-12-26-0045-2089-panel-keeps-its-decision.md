@@ -92,13 +92,13 @@ lines match the comment's opening sentence, which the round-3 reviewer named as 
 
 ## Proof against the base
 
-`npm run proof:diff -- test/card-workflow-host.test.mjs` at head `f7b8213d`, base `dc868158`,
-102 tests on each side: P1, P2, P3, H1, H2 and R1 fail at the base and pass at the head ("proves");
-their parents report no verdict at the base, a subtest's failure not being an assertion of their
-own. Row C passes at both, as a test fault's fix does: the base's code already posted the right
-body, which the base's recorder could not show. Its red was run by restoring the recorder's
-`args.slice(0, 4)`, which failed C with the body `undefined`, and the C receipt above shows the
-added lines catch a wrong body. The other 94 pass at both.
+`npm run proof:diff -- test/card-workflow-host.test.mjs` at head `99be8015`, base `dc868158`,
+104 tests on each side: P1, P2, P3, H1, H2 and both R1 cases fail at the base and pass at the head
+("proves"); their three parents report no verdict at the base, a subtest's failure not being an
+assertion of their own. Row C passes at both, as a test fault's fix does: the base's code already
+posted the right body, which the base's recorder could not show. Its red was run by restoring the
+recorder's `args.slice(0, 4)`, which failed C with the body `undefined`, and the C receipt above
+shows the added lines catch a wrong body. The other 94 pass at both.
 
 ## Searches for each fault class
 
