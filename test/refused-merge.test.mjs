@@ -104,6 +104,7 @@ const NAMED = [
   ['another check with no record', 405, checkWords('ci', 'is expected')],
   ['another check failing, before a sentence that quotes a name', 405, 'Required status check "ci" is failing. Deployment to "production" is pending.'],
   ['another check failing, after a conflict the pull request does not show', 405, 'Pull Request has merge conflicts. Required status check "ci" is failing.'],
+  ['another check failing, after a rate limit', 403, 'API rate limit exceeded. Required status check "ci" is failing.'],
   ['a failing check named for a rate limit', 405, checkWords('rate limit', 'is failing')],
   ['a failing check named for a moved head', 405, checkWords('Head branch was modified', 'is failing')],
   ['a failing check named for a sentence on a moved head', 405, checkWords('lint. Head branch was modified', 'is failing')],
@@ -294,6 +295,7 @@ test('a merge refused for a cause that passes without a person escalates nothing
     ['another check pending', () => refusal(405, checkWords('ci', 'is pending'))],
     ['another check pending, before a sentence that quotes a name', () => refusal(405, 'Required status check "ci" is pending. Approval from "maintainers" is expected.')],
     ['a conflict, and another check failing', (forge, world) => { alterForge(world, { mergeable: { [PULL]: 'CONFLICTING' } }); return refusal(405, 'Pull Request has merge conflicts. Required status check "ci" is failing.'); }, { column: 'Coding' }],
+    ['another check pending, after a quoted name\'s possessive', () => refusal(405, `Required workflow "build"'s run has not passed. Required status check "ci" is pending.`)],
     ['another check pending, under 422', () => refusal(422, checkWords('ci', 'is pending'))],
     ['another check pending, on a line after a missing review', () => refusal(405, `At least 1 approving review is required.\n\n${checkWords('ci', 'is pending')}`)],
     ['another check pending, on one line with a missing review', () => refusal(405, 'At least 1 approving review is required. Required status check "ci" is pending.')],
@@ -320,6 +322,8 @@ test('a merge refused sixteen times for the gate\'s own check, failing, pending 
     ['another check named failing first, on one line', `${checkWords('ci', 'is failing')} Required status check "rigger/gate" is expected.`],
     ['a sentence that quotes a name after it', 'Required status check "rigger/gate" is failing. Required workflow "build" is failing.'],
     ['a conflict and another check named first', 'Pull Request has merge conflicts. Required status check "ci" is failing. Required status check "rigger/gate" is pending.'],
+    ['a quoted name\'s possessive before it, on one line', `Required workflow "build"'s run has not passed. Required status check "rigger/gate" is pending.`],
+    ['a quoted name\'s possessive before it', `Required workflow "build"'s run has not passed.\n\nRequired status check "rigger/gate" is failing.`],
     ['a moved head named first', 'Head branch was modified. Required status check "rigger/gate" is pending.'],
   ]) {
     const world = soundCard(t, { reply: () => refusal(405, message) });
@@ -472,24 +476,28 @@ const STATES = [['is failing', 'failing', 'wait', 'person'], ['is pending', 'pen
   ['was not set by the expected GitHub app', 'set by another app', 'person', 'person']];
 
 /** Sentences that name no check in a state L0 knows, whose quotes are closed. */
-const PROSE = ['At least 1 approving review is required.', 'Deployment to "production" is pending.', "The team's rule 'review' is failing.", '"build" is failing.', 'The merge waits on "build".', 'Required status check "lint" is stale.', 'Rule `build` is expected.', 'Approval from \u201cmaintainers\u201d is pending.'];
+const PROSE = ['At least 1 approving review is required.', 'Deployment to "production" is pending.', "The team's rule 'review' is failing.", '"build" is failing.', 'The merge waits on "build".', 'Required status check "lint" is stale.', 'Rule `build` is expected.', 'Approval from \u201cmaintainers\u201d is pending.',
+  'Check \u2018lint\u2019 is failing.', 'Required workflow "build"\'s run has not passed.', 'Rule `main`\'s review is expected.', 'The rule for \u201ccore\u201d\'s review is pending.', 'The rule (admins)\'s review is failing.'];
 
-/** Each sentence that starts a message and names a cause that needs no person, and what L2 makes of it alone. */
-const LEADS = [['Head branch was modified.', 'later'], ['Base branch was modified.', 'later'], ['Pull Request has merge conflicts.', 'later'], ['Pull request mergeability is unknown.', 'again']];
+/** Each sentence that starts a message and names another cause, or a rate limit, and what L2 makes of it alone. */
+const LEADS = [['Head branch was modified.', 'later'], ['Base branch was modified.', 'later'], ['Pull Request has merge conflicts.', 'later'], ['Pull request mergeability is unknown.', 'again'], ['API rate limit exceeded.', 'failure'],
+  ['Pull Request is still a draft.', 'person'], ['Head branch is behind.', 'person'], ['Merge commits are not allowed.', 'person'], ['Pull Request is closed.', 'person']];
 
 /** L2's answer to a merge the forge refuses with `message`, L0 reading it, and what L2 makes of it. */
 async function refusedWith(message) {
   const head = 'a'.repeat(40);
   const send = async (_, args) => (args[3] === 'GET' ? { status: 0, stdout: JSON.stringify({ head: { sha: head }, state: 'open', mergeable: true }) } : refusal(405, message));
   const l2 = columnChanges({ config: minimalConfig(), sink: { emitter: () => ({ emit: () => {} }) }, items: {}, reads: {}, board: {}, repositoryWrites: repositoryWriteSide({ repo: 'o/r' }, { send }) });
-  const answer = await l2.merge({ number: 10 }, { pull: PULL, head });
+  const answer = await l2.merge({ number: 10 }, { pull: PULL, head }).catch((failure) => ({ failure }));
+  if (answer.failure) return { answer, does: 'failure' };
   return { answer, does: answer.gateBehind ? 'wait' : answer.unknownMergeability ? 'again' : answer.mayNeedPerson ? 'person' : 'later' };
 }
 
 // proves R-SCHED-173, R-SCHED-171
 test('a refused merge is answered by the checks it names, the gate\'s own first and else the first, whatever other sentences, breaks and causes stand beside them', async () => {
-  const checks = ['ci', 'rigger/gate'].flatMap((context) => STATES.map(([words, cause, gate, other]) => ({ context, cause, text: `Required status check "${context}" ${words}.`, does: context === 'rigger/gate' ? gate : other })));
-  const named = [[], ...checks.map((check) => [check]), ...checks.flatMap((one) => checks.filter(({ context }) => context !== one.context).map((two) => [one, two]))];
+  const checks = ['ci', 'lint', 'rigger/gate'].flatMap((context) => STATES.map(([words, cause, gate, other]) => ({ context, cause, text: `Required status check "${context}" ${words}.`, does: context === 'rigger/gate' ? gate : other })));
+  const named = [[], ...checks.map((check) => [check]), ...checks.flatMap((one) => checks.filter(({ context }) => context !== one.context).map((two) => [one, two])),
+    ...checks.filter(({ context }) => context === 'rigger/gate').map((gate) => [checks.find(({ context }) => context === 'ci'), checks.find(({ context }) => context === 'lint'), gate])];
   const wrong = [];
   let tried = 0;
   for (const these of named) {
@@ -500,8 +508,8 @@ test('a refused merge is answered by the checks it names, the gate\'s own first 
       const message = [...(lead === undefined ? [] : [lead]), ...body].join(gap);
       const { answer, does } = await refusedWith(message);
       tried += 1;
-      const got = JSON.stringify([does, decides && answer.cause, decides && answer.context, (answer.checks ?? []).map(({ context, cause }) => [context, cause])]);
-      const want = JSON.stringify([decides?.does ?? alone, decides?.cause, decides?.context, these.map(({ context, cause }) => [context, cause])]);
+      const got = JSON.stringify([does, decides && answer.cause, decides && answer.reason, decides && answer.context, (answer.checks ?? []).map(({ context, cause }) => [context, cause])]);
+      const want = JSON.stringify([decides?.does ?? alone, decides?.cause, decides?.cause, decides?.context, these.map(({ context, cause }) => [context, cause])]);
       if (got !== want) wrong.push({ message, got, want });
     }
   }

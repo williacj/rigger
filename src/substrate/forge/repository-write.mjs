@@ -21,9 +21,12 @@ const CHECK_STATES = { 'is failing': 'failing', 'is pending': 'pending', 'is exp
 
 const CHECK_STATE = Object.keys(CHECK_STATES).join('|');
 
-/** Each whole quoted name of a line, and a quote left open once those are gone. An apostrophe is no quote. */
-const QUOTED = /"[^"]*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
-const UNCLOSED = /["`“‘]|(?<!\w)'/;
+/**
+ * Each whole quoted name of a line, and a quote left open once a letter stands for each of those. An
+ * apostrophe is no quote, after a word or after a quoted name.
+ */
+const QUOTED = /"[^"]*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<![\w"`”’)])'[^']*'/g;
+const UNCLOSED = /["`“‘]|(?<![\w)])'/;
 
 /**
  * A whole sentence on a required check that starts its line or follows a full stop there. A check's
@@ -39,7 +42,7 @@ const CHECK = new RegExp(`(?:^\\s*|(?<=\\.[ \\t]+))Required status check "([^"]+
 function checksNamed(message) {
   const lines = message.split(/\r?\n/);
   const beside = lines.flatMap((line) => line.replace(CHECK, '\n').split('\n'));
-  if (beside.some((text) => UNCLOSED.test(text.replace(QUOTED, '')))) return [];
+  if (beside.some((text) => UNCLOSED.test(text.replace(QUOTED, 'x')))) return [];
   return lines.flatMap((line) => [...line.matchAll(CHECK)].map(([, context, state]) => ({ cause: CHECK_STATES[state], context })));
 }
 
