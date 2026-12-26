@@ -7,7 +7,7 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { entrySigns, readGroups } from '../src/execution/groups.mjs';
-import { dispatch } from '../src/execution/run.mjs';
+import { dispatch, endRecordedGroups } from '../src/execution/run.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { signLoopWorld, trackerWorld, turn, until } from './process-fixtures.mjs';
@@ -63,12 +63,12 @@ function settlingWorld(t, { count = 1, timeout = 600_000 } = {}) {
   const runs = [];
   let settled = 0;
   world.workspaces = [];
-  world.start = async () => {
+  world.start = async (stopping) => {
     const at = runs.length;
     const workspace = join(root, `work-${at}`);
     mkdirSync(workspace);
     world.workspaces.push(workspace);
-    const running = dispatch({ id: `d-${at}`, card: 2104, directory: state, sink, command: '/controlled/command', args: [], cwd: workspace, workspace, env: {}, timeout, host, clock: clock.now });
+    const running = dispatch({ stopping, id: `d-${at}`, card: 2104, directory: state, sink, command: '/controlled/command', args: [], cwd: workspace, workspace, env: {}, timeout, host, clock: clock.now });
     running.then(() => {}, () => {}).then(() => { settled += 1; });
     runs.push(running);
     await turn(t);
@@ -382,4 +382,115 @@ test('a last whole-table read that fails as Rigger exits is not made again', { t
     assert.equal(world.wholes.length - before, returned ? 1 : 2, 'the ending the exit took over read the whole table again');
     assert.deepEqual(world.signs(), [dispatchSign()]);
   });
+});
+
+/** What `ps` answers of `model`'s group, held for `held`: one member, dead, so the sweep signals nothing and ends no command. */
+const heldGroupRead = (world, model, held) => (_tool, args) => (args.includes('-g') && args.at(-1) === 'pid=,stat=,lstart='
+  ? { hold: held, stdout: `${model.group + 1} Z ${world.table.get(model.group + 1).started}\n` } : undefined);
+
+/** Runs `world` on until `done`, a condition the test names by `what`. */
+async function runsUntil(world, t, done, what) {
+  for (let step = 0; !done(); step += 1) {
+    assert.ok(step < 1000, `fixture guard: ${what}`);
+    await turn(t);
+    if (!done()) await world.advance(5);
+  }
+}
+
+/** Lets every callback already due run, with the clock still. */
+const settles = async (t) => { for (let turns = 0; turns < 40; turns += 1) await turn(t); };
+
+// The defects: a failed read's sign dropped where only a sweep L1 makes beside the ending left another
+// sign, in either order; or kept where neither did.
+// Part of R-STATE-44, which it alone does not prove.
+test('a sweep beside the ending that leaves a sign keeps the sign of an earlier failed whole-table read, and a clean one does not', { timeout: 30_000 }, async (t) => {
+  // A sweep waits on a process that outlives its kill for longer than the last read may take, so none over before the ending leaves one.
+  // The dispatch does not wait on the card's group ending, so only what that left by then can stand beside the failure.
+  for (const [by, sweepLast, other] of [
+    ['the stop', true, 'directory'],
+    ['the stop', true, 'unended'],
+    ['the stop', true, undefined],
+    ['the stop', false, 'directory'],
+    ['the stop', false, undefined],
+    ["the card's group ending", true, undefined],
+    ["the card's group ending", false, 'directory'],
+    ["the card's group ending", false, undefined],
+  ]) await t.test(`${by}, over ${sweepLast ? 'after' : 'before'} the dispatch's own ending, leaving ${other ?? 'nothing'}`, async (t) => {
+    const stop = new AbortController();
+    const world = settlingWorld(t);
+    await world.start(stop.signal);
+    world.answers = [E1];
+    await world.advance(1000);
+    const before = world.wholes.length;
+    const [model] = world.worlds;
+    const { escaped } = model;
+    let over = by === 'the stop';
+    const sweep = () => {
+      if (by === 'the stop') stop.abort();
+      else endRecordedGroups({ directory: world.state, sink: { emitter: () => ({ emit() {} }) }, host: model.host, readTimeout: 5000, ends: () => true }).catch(() => {}).then(() => { over = true; });
+    };
+    if (other === 'unended') world.table.get(escaped).outlives = true;
+    let release;
+    if (sweepLast) {
+      world.fail = heldGroupRead(world, model, (done) => { release ??= done; });
+      sweep();
+      await turn(t);
+      assert.equal(typeof release, 'function', 'the premise: the sweep is held');
+      world.fail = () => undefined;
+      model.finish();
+      await runsUntil(world, t, () => world.unread().length === 1, 'the dispatch did not record its failed read');
+      await settles(t);
+      if (other === 'directory') world.fail = lsofFails;
+      release();
+    } else {
+      // The sweep kills the group, which ends the command, whose last read waits here for the sweep to end.
+      let directoryRead = false;
+      world.answers = [{ hold: (done) => { release = done; }, stdout: [...world.table.values()].map((row) => `${row.pid} ${row.parent} ${row.group} ${row.started}\n`).join('') }];
+      world.fail = (tool) => { if (tool !== '/controlled/lsof') return undefined; directoryRead = true; return other === 'directory' ? lsofFails(tool) : undefined; };
+      sweep();
+      await runsUntil(world, t, () => directoryRead, 'the sweep read no directory');
+      await settles(t);
+      assert.equal(typeof release, 'function', 'the premise: the last read is in flight');
+      assert.equal(world.unread().length, 0, "the premise: the dispatch's own ending is not over");
+      world.fail = () => undefined;
+      release();
+    }
+    await runsUntil(world, t, () => over, 'the sweep did not end');
+    await world.ended();
+    assert.equal(world.wholes.length - before, 1, 'the premise: one last read was made, and it succeeded');
+    const kinds = world.signs().map((sign) => ('dispatch' in sign ? 'dispatch' : 'directory' in sign ? 'directory' : sign.kind));
+    assert.deepEqual([kinds.filter((kind) => kind === 'dispatch').length, kinds.includes(other)], other === undefined ? [0, false] : [1, true], JSON.stringify(world.signs()));
+    if (other === undefined) assert.deepEqual(world.signs(), []);
+    else assert.match(entrySigns(readGroups(world.state)).find((sign) => 'dispatch' in sign).reason, /first failure/);
+  });
+});
+
+// The defect: an exit after the ending handed its signs over, but before L1 has settled them, taking the failure as settled.
+// Part of R-STATE-44, which it alone does not prove.
+test('an exit as the ending settles, with the stop still sweeping, keeps the sign of an earlier failed whole-table read once', { timeout: 20_000 }, async (t) => {
+  const stop = new AbortController();
+  const world = settlingWorld(t);
+  await world.start(stop.signal);
+  world.answers = [E1];
+  await world.advance(1000);
+  const [model] = world.worlds;
+  let release;
+  world.fail = heldGroupRead(world, model, (done) => { release ??= done; });
+  stop.abort();
+  await turn(t);
+  assert.equal(typeof release, 'function', 'the premise: the stop is still sweeping');
+  let signs;
+  const push = world.events.push.bind(world.events);
+  world.events.push = (event) => {
+    if (event.event === 'descendants.unread' && signs === undefined) {
+      signs = [];
+      queueMicrotask(() => { world.fail = () => undefined; exitCleanup(); signs = world.signs(); });
+    }
+    return push(event);
+  };
+  model.finish();
+  await until(() => world.unread().length === 1, t);
+  await settles(t);
+  assert.deepEqual(signs, [dispatchSign()]);
+  release();
 });

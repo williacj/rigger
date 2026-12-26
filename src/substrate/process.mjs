@@ -2503,6 +2503,8 @@ async function outlasts(promise, bound, host = realHost) {
  * Hands containment's signs to L1 before a sink can refuse their events. A failed read of the whole
  * table is one where no later read settled it: a read after the command returned did only where
  * the ending left no other sign, and not where the exit cleanup took the ending over (`tracking`).
+ * A sweep L1 makes beside this one can leave a sign L0 never sees, so where L0 has no other, the
+ * failure goes to L1 apart, as `answered`, for L1 to keep only where one stands (`settleGroup`).
  */
 function handSigns(call, events) {
   if (call.onSigns === undefined) return;
@@ -2510,8 +2512,12 @@ function handSigns(call, events) {
   const unread = [...(call.unreadSigns ?? []), ...events.flatMap(([event, fields]) => event === 'group.killed' ? [{ kind: 'group', group: fields.group, reason: fields.census }]
     : event === 'directory.unread' ? [fields.directory === undefined ? { kind: 'dispatch', reason: fields.census } : { kind: 'directory', directory: fields.directory, reason: fields.census }]
     : [])];
-  const stands = call.readFailure === 'failed' || (call.readFailure === 'answered' && (call.exiting || unended.length + unread.length > 0));
-  if (stands) unread.push(...events.filter(([event]) => event === 'descendants.unread').map(([, fields]) => ({ kind: 'dispatch', reason: fields.census })));
+  const failures = call.readFailure === undefined ? [] : events.filter(([event]) => event === 'descendants.unread').map(([, fields]) => ({ kind: 'dispatch', reason: fields.census }));
+  if (call.readFailure === 'answered' && !call.exiting && unended.length + unread.length === 0) {
+    if (failures.length > 0) call.onSigns(call.child.pid, { unended, unread, answered: failures });
+    return;
+  }
+  unread.push(...failures);
   if (unended.length > 0 || unread.length > 0) call.onSigns(call.child.pid, { unended, unread });
 }
 
