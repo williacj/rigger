@@ -49,7 +49,7 @@ test('a ready card no kind selects is ignored, not refused', () => {
 
 test('a ready card one kind selects and the form check refuses is refused with the form check reason', () => {
   const given = card(9, ['type:change'], 'Context, and no acceptance.');
-  assert.deepEqual(nextAction(given, KINDS), { action: 'refuse', card: 9, reason: 'missing acceptance' });
+  assert.deepEqual(nextAction(given, KINDS), { action: 'refuse', card: 9, reason: 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`' });
 });
 
 test('a ready card one kind selects whose acceptance restates its title is refused with that reason', () => {
@@ -569,12 +569,12 @@ test('closed removal preserves every nonforge refusal and converts only the forg
       const given = { ...original, labels: [...original.labels, ...labels], body: malformed ? 'No acceptance.' : PASSING };
       const next = nextAction(given, KINDS, undefined, { roles, sink: quiet });
       assert.equal(next.action, 'remove');
-      assert.deepEqual(next.following, { action: 'refuse', card: 87, reason: [...conflicts, ...(held === undefined ? [] : [held]), ...(malformed ? ['missing acceptance'] : [])].join('; and ') });
+      assert.deepEqual(next.following, { action: 'refuse', card: 87, reason: [...conflicts, ...(held === undefined ? [] : [held]), ...(malformed ? ['missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`'] : [])].join('; and ') });
     }
     const malformed = nextAction({ ...original, body: 'No acceptance.' }, KINDS, undefined, { roles, sink: quiet });
     assert.equal(malformed.action, 'remove');
     assert.deepEqual(malformed.following, held === undefined
-      ? { action: 'refuse', card: 87, reason: 'missing acceptance' }
+      ? { action: 'refuse', card: 87, reason: 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`' }
       : { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', destination: 'owner', reason: held, line: 'rigger-87' });
     const multiple = nextAction({ ...original, labels: ['type:change', 'type:spec'], body: 'No acceptance.' }, KINDS, undefined, { roles, sink: quiet });
     assert.deepEqual(multiple, { action: 'remove', following: { action: 'refuse', card: 87, reason: 'selected by more than one kind: change, spec' } });
