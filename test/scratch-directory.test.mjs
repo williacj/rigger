@@ -44,7 +44,7 @@ function world(t, { refuses = () => false, adds = [] } = {}) {
   const { host, table } = loopAgent(manualClock());
   // L0 reads every process before it removes a lock, and is answered this one and those `adds` names.
   Object.assign(host, { execFile: listingCommandLines(adds).execFile, pid: () => process.pid, uid: () => process.getuid() });
-  const make = (dispatch = ID, role = 'reviewer') => makeScratch({ host, base, role, card: 12, dispatch, repository, sink });
+  const make = (dispatch = ID, role = 'reviewer', from = base) => makeScratch({ host, base: from, role, card: 12, dispatch, repository, sink });
   const remove = (path, over = {}) => removeScratch({ host, state, path, card: 12, role: 'reviewer', dispatch: ID, escalated: false, repository, sink, record: events, ...over });
   /** The events of L1's removals, without the envelope, in order. */
   const removals = () => events().filter(({ event }) => ['workspace.left', 'workspace.removed'].includes(event)).map(({ ts, run, layer, ...rest }) => rest);
@@ -180,8 +180,9 @@ test('given a registration older than the make at or under a dispatch\'s path wh
     'not locked': {},
     'deeper in the directory': { at: (here, path) => join(path, 'deep', 'tree'), lock: LOCKS['with another reason'] },
     'in another letter case': { at: upper, lock: LOCKS['with another reason'] },
+    'with the root handed through a link': { linked: true, lock: LOCKS['with another reason'] },
   };
-  for (const [what, { at = (here, path) => path, lock = () => {} }] of Object.entries(cases)) {
+  for (const [what, { at = (here, path) => path, lock = () => {}, linked = false }] of Object.entries(cases)) {
     const here = world(t);
     const tree = at(here, join(here.base, '0a1b2c3d'));
     mkdirSync(dirname(tree), { recursive: true });
@@ -197,9 +198,13 @@ test('given a registration older than the make at or under a dispatch\'s path wh
     // A disk that tells the two letter cases apart has nothing at the lower-case path.
     const folds = existsSync(here.base.toUpperCase());
 
-    const path = await here.make(TWIN);
-    assert.equal(path, join(here.base, tree === upper(here) && !folds ? '0a1b2c3d' : '0a1b2c3d5'), what);
-    assert.deepEqual(readdirSync(here.base), [relative(here.base, path)], `${what}: the directory L1 passed over is still there`);
+    const alias = join(here.directory, 'alias');
+    if (linked) symlinkSync(here.root, alias);
+    const base = linked ? join(alias, relative(here.root, here.base)) : here.base;
+
+    const path = await here.make(TWIN, 'reviewer', base);
+    assert.equal(path, join(base, tree === upper(here) && !folds ? '0a1b2c3d' : '0a1b2c3d5'), what);
+    assert.deepEqual(readdirSync(here.base), [relative(base, path)], `${what}: the directory L1 passed over is still there`);
     assert.deepEqual(await here.remove(path, { dispatch: TWIN }), { left: [], unrecorded: [] }, what);
 
     assert.equal(worktreeList(here.repository), registered, what);
