@@ -142,6 +142,13 @@ The failures read from its output were four `1437` tests timing out at 60 s, and
 after 5000 ms". Load is my inference for the cause; it was not isolated. The failure is unresolved
 and has no card from this session.
 
+The pre-push hook then refused two pushes of the next commit, at load averages near 30. The first
+run's output was cut short. The second reported 9689 tests: 9682 passed, 3 failed, 2 cancelled and
+2 todo. Its failures were two `1437` tests timing out at 60 s, and three tests in
+`test/pull-outcomes.test.mjs` that met the same process-table read timeout or an empty report.
+`test/pull-outcomes.test.mjs`, `test/once.test.mjs` and `test/judge-dispatch.test.mjs` run by
+themselves then exited 0.
+
 Earlier, the pre-push hook's run at `cce822fb` exited 1 with its failing test not captured, and its
 next run at the same commit passed.
 
