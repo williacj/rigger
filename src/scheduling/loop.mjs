@@ -71,7 +71,7 @@ function eventsOf(unrecorded) {
 }
 
 /** L2's newly selected action, omitting only identities this no-clock invocation already remembers. */
-function eligible(card, next, memory) {
+export function eligible(card, next, memory) {
   if (memory?.barred.has(card.number) && makerAction(next)) next = { action: 'ignore' };
   if (memory !== undefined && next.action === 'judge') {
     const judges = next.judges.filter((judge) => !memory.actions.has(`${card.number}:${judgeIdentity(judge)}`) && !memory.deferred.has(`${card.number}:${judgeIdentity(judge)}`));
