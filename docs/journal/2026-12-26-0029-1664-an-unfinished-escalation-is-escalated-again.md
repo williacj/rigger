@@ -309,3 +309,10 @@ quoted under "Failing at the merge base".
 - `npm run test:host -- test/run.test.mjs test/escalation-loop-host.test.mjs test/escalation-once-host.test.mjs test/judge-dispatch-host.test.mjs test/once-host.test.mjs test/loop-host.test.mjs`
   at `f55fdb18`: 87 pass, 0 fail.
 - `npm run budget:package`: 13986 production lines against 14740.
+- `npm run preflight -- 1664` at `2fd17568`: `matrix`, `spec-style`, `retired ids`, `paths` and
+  `added-timer` pass. `clean` names only this session's untracked `.claude-tmp/`. `lands-in` names
+  these test files, each changed under `D33` rule 3 as "Test changes" and "Test changes since
+  `231fbcb5`" say: `claim-world.mjs`, `environment-retry.test.mjs`, `home-path-cases.mjs`,
+  `judge-directory.test.mjs`, `judge-world.mjs`, `network-boundary.test.mjs`, `once.test.mjs`,
+  `run-decisions.test.mjs`, `run.test.mjs` and `verbs-provision.test.mjs`. `home-path-cases.mjs`
+  gains `textFromHome`, a helper for the path assertions that expect `~`.
