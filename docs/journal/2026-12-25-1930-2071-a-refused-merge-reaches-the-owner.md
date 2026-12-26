@@ -62,6 +62,14 @@ states its first point:
 - **Any other cause that needs no person** is named only by a sentence that starts the message.
 - **Every other cause, and a rate limit,** is read from the words before the message's first quote.
 
+**Letters and spaces of any script.** In round three both judges showed that the patterns knew only ASCII ones.
+`René's` passed for an open quote, which dropped every check: a silence beside "rate limit", and the gate's
+retry lost. A no-break space between two check sentences hid the second. L0 now reads a copy of the message
+in which each letter, accent or digit of any script stands as `x`, each line break as a line feed and each
+other space as a space. Each stands at its own index, so a check's name comes from the forge's message, and
+the owner is still quoted that message unchanged. The copy folds no letter into a look-alike, so no other
+name can pass for the gate's check. Every pattern that reads the forge's words reads this copy.
+
 **What changed for another check beside a conflict or a moved head.** One that is failing is no longer
 hidden. The second read runs, and returns the card to Coding where the pull request shows the conflict. The
 owner is asked only where Rigger still answers the merge.
@@ -139,7 +147,7 @@ another pattern. Nobody has seen GitHub write such a name. Two examples, each a 
 - `“" is pending.⏎⏎"rigger/gate`, where ⏎ is a line break, reads as check `“` pending.
 
 **Marks L0 takes for a quote left open:** a leading apostrophe as in `'26`, an inch mark as in `5"`, and the
-low quote in `„x“`. An acute mark as in `´x´` is no quote to it. Beside any of the
+low quote in `„x“`. The row names such punctuation as a limit. An acute mark as in `´x´` is no quote to it. Beside any of the
 first three no check is read, so the gate's retry may be missed, or the owner asked one needless question.
 
 **A name written with no quotes** that holds "rate limit" reads as a limit, and one that holds a whole
@@ -153,6 +161,7 @@ known from their parts, and asks L0 and L2's `merge`:
 | leading causes, one to five sentences on checks and other matters, and seven separators, odd marks among them | 1,135,731 | 2,278, all with "rate limit"; 14,401 before the last rule |
 | an architect's generator, with leading causes added and no odd marks | 200,000 | none, and no other fault |
 | the same, with odd marks | 400,000 | 2,885, all with "rate limit" |
+| each of the three again, with letters of other scripts, accents, and spaces and breaks of other kinds put at random | as above | the same counts, and no other kind of miss |
 
 An earlier search put 248,214 messages in six layouts to L0, over every check name of one to four parts, and
 another some 500,000 random names. They found the names above.
@@ -160,20 +169,21 @@ another some 500,000 random names. They found the names above.
 ## The tests added, and the defect each catches
 
 All are in `test/refused-merge.test.mjs`. "Base" is each one's `proof:diff` outcome at merge base
-`11edcc54`; each passes at head `502e0742`.
+`af019904`; each passes at head `e5abf614`.
 
 | Test, by the words that tell it apart | Defect only it catches, of the added tests | Base | Receipts |
 |---|---|---|---|
-| a cause L0 names | L2 leaves a named cause unmarked, or L0 takes a check's name for a cause | fails | M1, K1, K26, K36 |
-| words Rigger does not know | L0 rejects words it has no name for, or the words decide what L2 does | fails | M1, K2, K15, K17 to K22, K24, K27, K38b |
+| a cause L0 names | L2 leaves a named cause unmarked, or L0 takes a check's name for a cause | fails | M1, K1, K26, K36, K47, K49 |
+| words Rigger does not know | L0 rejects words it has no name for, or the words decide what L2 does | fails | M1, K2, K15, K17 to K22, K24, K27, K38b, K52 |
 | the read after it answers other than that merge | the escalation ignores what the second read answered, or its head | fails | K3, K3b |
 | the read after it fails, or Rigger refuses the card | the loop reports neither the failed read nor the refusal | fails | M2, K4, K14 |
 | once the owner removes the label | an answered card's next refused merge tells nobody | fails | M1, K5 |
 | a cause that passes without a person | L2 marks a refusal that passes by itself | fails | K6, K26, K33 |
-| sixteen times for the gate's own check | the gate's refusal is taken for one that needs a person | fails | K7, K30, K31, K32, K34, K44 |
+| sixteen times for the gate's own check | the gate's refusal is taken for one that needs a person | fails | K7, K30, K31, K32, K34, K44, K47b, K49b |
 | and then for the review alone | a refusal that first named the gate's check never reaches the owner once the gate passes | fails | K35 |
 | once the pull request shows the conflict | the gate's retries go on after the read shows a conflict | passes | K39 |
 | answered by the checks it names | a neighbouring sentence, cause or break changes which check decides | fails | K37, K38, K40 to K43, K45, K46 |
+| whatever script its letters are in | a letter, accent, space or break outside ASCII changes the answer, or a name is not the forge's own | fails | K48, K50, K51, K53, K54 |
 | leaves a quote open | a check inside another name is read | fails | K23 |
 | ends in no refusal | a rate limit answered 403 is taken for a refusal | passes | K8 |
 | whose end the event sink refuses | the card escalates on a merge whose end was not recorded | passes | K9 |
@@ -185,22 +195,22 @@ The three that pass at the base pin what this change could have broken: rows the
 
 **Facts the survivors change.** M1 changes the escalation comment's wording around the forge's words,
 and M2 the wording of the failure that reports a refused card. Nothing the card, a requirement or a
-title names fixes either. Both ran the whole file, all 15 tests. The tests of K3, K6, K7, K8, K9, K11, K35 and
-K37 to K46 read neither, and no other fact free of a named behaviour: they read the card's column and labels,
-the escalations, the merge calls and the outcome of `merge.end`. K37 to K46, but for K39 and K44, read the cause and
-checks L0 answers and what L2 marks.
+title names fixes either. Both ran the whole file, all 16 tests. The tests of K3, K6, K7, K8, K9, K11, K35 and
+K37 to K54 read neither, and no other fact free of a named behaviour: they read the card's column and labels,
+the escalations, the merge calls and the outcome of `merge.end`. The tests of K37, K38,
+K40 to K43, K45, K46, K48, K50, K51, K53 and K54 read the cause and checks L0 answers and what L2 marks.
 
 ## Receipts
 
-`npm run mutation:receipt`, all at `502e0742`, after the last change to source or tests. Each anchor was found once, each
+`npm run mutation:receipt`, all at `e5abf614`, after the last change to source or tests. Each anchor was found once, each
 run was green unmutated and restored, and each `killed` is one failure in the test aimed at: an `AssertionError`, but
 for the calls K25, K28 and K29 make reject. `T`
 is `src/workflow/transitions.mjs`, `W` `src/substrate/forge/repository-write.mjs`, `L`
 `src/scheduling/lane.mjs` and `A` `src/scheduling/activities.mjs`.
 
 | Id | Source: anchor → replacement | Tests run | Status |
-| M1 | `T`: `and Rigger still finds it ready to merge. The forge said:` → `though Rigger finds nothing left to do on it. In its words:` | 15 | survived |
-| M2 | `T`: `and L2 refused the card when it read it again: ` → `and the card was then refused: ` | 15 | survived |
+| M1 | `T`: `and Rigger still finds it ready to merge. The forge said:` → `though Rigger finds nothing left to do on it. In its words:` | 16 | survived |
+| M2 | `T`: `and L2 refused the card when it read it again: ` → `and the card was then refused: ` | 16 | survived |
 | K1 | `T`: `'conflict', 'pending'];` → the same with `'behind'` added | 1 | killed |
 | K2 | `W`: the whole line that returns null for a rate limit → `if (named === null) return null;` | 1 | killed |
 | K3 | `T`: `again.pull === next.pull && again.head === next.head` → `again.pull === next.pull` | 1 | killed |
@@ -231,7 +241,7 @@ is `src/workflow/transitions.mjs`, `W` `src/substrate/forge/repository-write.mjs
 | K27 | `W`: a check's sentence starts a line or follows a full stop → stands anywhere, in "words Rigger does not know" | 1 | killed |
 | K28 | `W`: `ownWords` cuts to the message's end → to the line's, in "settle activity escalates each" | 1 | killed |
 | K29 | `W`: a `message` that is no string → read as one, in "another unnamed merge answer" | 1 | killed |
-| K30 | `W`: the message is read line by line → as one line, in "sixteen times" | 1 | killed |
+| K30 | `W`: a check's sentence may start any line → only the message, in "sixteen times" | 1 | killed |
 | K31 | `W`: the checks are read before a leading cause → after a moved head or a conflict, in "sixteen times" | 1 | killed |
 | K32 | `T`: L2 goes by the gate's own check → by the first, in "sixteen times" | 1 | killed |
 | K33 | `W`: a check on one line with another rule is read → is not, in "a cause that passes without a person" | 1 | killed |
@@ -249,6 +259,16 @@ is `src/workflow/transitions.mjs`, `W` `src/substrate/forge/repository-write.mjs
 | K44 | `W`: a letter stands for a quoted name, before a possessive → nothing does, in "sixteen times" | 1 | killed |
 | K45 | `W`: an apostrophe after a closing bracket is no quote → is one, in "answered by the checks it names" | 1 | killed |
 | K46 | `W`: an apostrophe after a quoted name opens no name → opens one, in the same test | 1 | killed |
+| K47 | `W`: a letter of any script is one → is not, in "a cause L0 names" | 1 | killed |
+| K47b | as K47, in "sixteen times" | 1 | killed |
+| K48 | `W`: a combining accent belongs to its letter → does not, in "whatever script" | 1 | killed |
+| K49 | `W`: any space is a space → only an ASCII one is, in "a cause L0 names" | 1 | killed |
+| K49b | as K49, in "sixteen times" | 1 | killed |
+| K50 | `W`: any line break is one → not a lone return or a Unicode one, in "whatever script" | 1 | killed |
+| K51 | `W`: a letter keeps its length in the copy → stands as one `x`, in the same test | 1 | killed |
+| K52 | `W`: the forge's own words are read from the copy → from the message, in "words Rigger does not know" | 1 | killed |
+| K53 | `W`: a check's name comes from the message → from the copy, in "whatever script" | 1 | killed |
+| K54 | `W`: an unread check's sentence is looked for in the copy → in the message, in the same test | 1 | killed |
 
 **K22 gave no verdict first,** at `dfd9b062`. A refusal misread as unknown mergeability was refused again at
 every call, so the test ran to its time limit. The fake forge now makes a second merge call's merge, so
@@ -308,8 +328,12 @@ requirement.
 - After round one's fix, at `dfd9b062`: the commit hook ran 5,539 tests, 5,537 passed and 0 failed, and the
   same 20 host files ran 1,125 tests, all passed, `never-stop` among them. `9fe953e3`, after it, changes one
   test's fake.
-- After the last change to source and tests, at `502e0742`, which holds main with #2061: the commit hook ran
+- After round three's first changes, at `502e0742`, which holds main with #2061: the commit hook ran
   5,232 tests, 5,230 passed and 0 failed, and the same 20 host files ran 1,201 tests, all passed.
+- After round three's last change to source, at `e648d16c`: the commit hook ran 5,575 tests, 5,573 passed and 0
+  failed, and the same 20 host files ran 1,201 tests, all passed.
+- At `e5abf614`, which holds main with #1919 and #1912: the commit hook ran 9,683 tests, 9,681 passed and 0 failed.
+  The same 20 host files ran 1,038 tests, all passed. #1912 moved some of `never-stop`'s tests off the host.
 - The commit hooks ran the deterministic files each commit reaches, and were green for each commit that
   landed. The whole tier is left to the push hook.
 - No baseline run preceded the work, though `AGENTS.md`, "Before you start", asks for one.
