@@ -75,7 +75,7 @@ export function workersWorld({ at, stage = 'ready', title = 'Add a verb', labels
   const store = forgeStore(statePath);
   const send = async (command, args, { side }) => {
     const call = { side, args, started: now() };
-    appendFileSync(join(directory, 'calls.jsonl'), `${JSON.stringify({ side, args: args.slice(0, 4), started: call.started })}\n`);
+    appendFileSync(join(directory, 'calls.jsonl'), `${JSON.stringify({ side, args, started: call.started })}\n`);
     await before(call);
     const said = await store.answer(args, { cwd: directory, now: () => '2026-12-15T10:00:00Z' });
     if (side !== 'read' && unrecorded(call)) {

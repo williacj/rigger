@@ -127,12 +127,14 @@ async function judging(card, limits, decision, { role, steps }) {
 /**
  * The panel `decision` answered, as v0's `judges` runs it: its judges tried at once, each settled
  * as its try ends. Once every one has, and only where none failed or escalated, each L2 has tried
- * once more is tried again, one at a time, until one fails. A hold any judge's try answered then has
- * its notice, admission already closed at L2's answer (`R-FAIL-8`), and a judge's failure ends the
- * run. Otherwise `decide` answers L2's panel decision, and the run ends on it, writing it first
- * where it is an escalation (the architect's ruling M6 on #1600) or a hold's notice. Where the
- * Service ended any of the judges' dispatches by its start-to-close timeout, the run then fails with
- * a typed failure, that dispatch settled first ("Redo on Temporal").
+ * once more is tried again, one at a time, until one fails. Then `decide` answers L2's panel
+ * decision, whatever any try ended with, admission already closed at any hold L2 answered
+ * (`R-FAIL-8`); an escalation it answers is written (the architect's ruling M6 on #1600), and then
+ * the notice of a hold, where any try held or L2 decided one. A judge's failure, a failed escalation
+ * write and a failed notice are kept, and the first fails the run only once all of these are done,
+ * so none drops the panel's decision (the architect's ruling on #2089). Otherwise the run ends on
+ * the decision; where the Service ended any of the judges' dispatches by its start-to-close
+ * timeout, it then fails with a typed failure, that dispatch settled first ("Redo on Temporal").
  */
 async function panel(card, limits, decision) {
   const tries = await Promise.allSettled(decision.judges.map((judge) => judging(card, limits, decision, judge)));
@@ -145,14 +147,21 @@ async function panel(card, limits, decision) {
     ended.push(tries[at].value?.ended);
     interrupted = tries[at].status === 'rejected';
   }
-  const failed = tries.find(({ status }) => status === 'rejected');
-  if (failed !== undefined && CancellationScope.current().consideredCancelled) throw new CancelledFailure(`${runOf()} was cancelled, and each of its judges' dispatches has settled`);
-  const noticed = tries.some(({ value }) => value?.outcome === 'held') ? await act('holdNotice', { card }, limits.holdNotice) : undefined;
-  if (failed !== undefined) throw failed.reason;
-  const decided = await act('decide', { card }, limits.decide);
+  const failures = tries.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
+  if (failures.length > 0 && CancellationScope.current().consideredCancelled) throw new CancelledFailure(`${runOf()} was cancelled, and each of its judges' dispatches has settled`);
+  const kept = async (step) => {
+    const [settled] = await Promise.allSettled([step()]);
+    if (settled.status === 'rejected') failures.push(settled.reason);
+    return settled.value;
+  };
+  const decided = await kept(() => act('decide', { card }, limits.decide));
   let answered = decided;
-  if (decided.action === 'escalate') answered = await escalated(card, limits, decided);
-  else if (decided.action === 'hold') answered = { ...decided, outcome: (noticed ?? await act('holdNotice', { card }, limits.holdNotice)).outcome };
+  if (decided?.action === 'escalate') answered = await kept(() => escalated(card, limits, decided));
+  if (decided?.action === 'hold' || tries.some(({ value }) => value?.outcome === 'held')) {
+    const noticed = await kept(() => act('holdNotice', { card }, limits.holdNotice));
+    if (decided?.action === 'hold' && noticed !== undefined) answered = { ...decided, outcome: noticed.outcome };
+  }
+  if (failures.length > 0) throw failures.find(isCancellation) ?? failures[0];
   if (ended.includes('START_TO_CLOSE')) throw endedBy('dispatchRole', 'START_TO_CLOSE');
   return answered;
 }

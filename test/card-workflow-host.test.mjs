@@ -1291,6 +1291,13 @@ test('#1663 rows A, C, E, F and K through the card workflow: a refused judge-fai
     assert.equal(retried.length, 2, 'C: the refused retry recorded the escalation again');
     assert.deepEqual([retried[1].category, retried[1].reason], [retried[0].category, retried[0].reason], 'C: the refused retry with the same category and reason');
     assert.equal(commentsPosted() - before, 1, 'C: the refused retry tried the escalation\'s comment, which the forge refused');
+    // The body of that refused retry's `postIssueComment`, as the forge double received it: its `body=` field, the world recording each call whole.
+    const [retryBody] = readFileSync(join(here.at, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+      .filter(({ args }) => String(args[1]).endsWith(`/issues/${CARD}/comments`) && args[3] === 'POST').slice(before)
+      .map(({ args }) => args.find((arg) => String(arg).startsWith('body='))?.slice('body='.length));
+    assert.ok(retryBody?.includes(`(${retried[0].category})`), `C: the refused retry's comment names the escalation's category: ${retryBody}`);
+    assert.ok(retryBody.includes(retried[0].reason), `C: and its original reason: ${retryBody}`);
+    for (const { dispatch } of l2Of(here, 'judge.failed')) assert.ok(retryBody.includes(dispatch), `C: the reason naming failed dispatch ${dispatch}: ${retryBody}`);
     escalationUnwritten(here, 'C, refused again');
     assert.deepEqual(dispatchesOf(again.events, 'reviewer'), [], 'C: no judge dispatched in that claim');
     here.alter((repository) => { delete repository.commentReplies; });
@@ -1385,6 +1392,72 @@ test('#1663 row J through the card workflow: a recorded judge-failure escalation
       escalationWritten(here, reason, row);
     });
   }
+});
+
+/** The failure type a claim's run ended with, as the Service holds it. */
+const failedWith = (result) => result.reason?.cause?.type;
+
+/**
+ * Asserts that `here`'s card was escalated to the owner as ambiguous once, naming judge `role` and
+ * each of its two failed dispatches the record holds, as `R-LOOP-26` has it.
+ */
+function escalatedForTwoFailures(here, role, what) {
+  const failures = l2Of(here, 'judge.failed').filter((each) => each.role === role);
+  assert.equal(failures.length, 2, `${what}: the premise: two failures of the judge`);
+  const raised = l2Of(here, 'review.escalate');
+  assert.equal(raised.length, 1, `${what}: escalated once`);
+  assert.equal(raised[0].category, 'ambiguous', `${what}: as ambiguous`);
+  assert.ok(raised[0].reason.includes(role), `${what}: naming the judge: ${raised[0].reason}`);
+  for (const { dispatch } of failures) assert.ok(raised[0].reason.includes(dispatch), `${what}: naming failed dispatch ${dispatch}: ${raised[0].reason}`);
+  assert.equal(columnOf(here), 'owner', `${what}: in the owner's column`);
+}
+
+// Host reason: wiring; a judge's second failure and a peer's refused record reach the card workflow's panel together, through real dispatches, the Service and the event record.
+// Ordinary decision counterpart: test/judge-dispatch.test.mjs :: 1437 B2: a fresh timeout invocation completes an earlier exit failure pair
+// proves R-LOOP-26
+test('P1 to P3: a judge\'s second failure beside a peer whose record the event sink refuses escalates the card as ambiguous once, naming the judge and both its failed dispatches, and the claim\'s run ends rejected with an `event-refused` failure', SETTLES_WITHIN, async (t) => {
+  await t.test('P1: the second failure an exit non-zero, beside a judge whose dispatch record is refused; a later claim dispatches no judge', async (t) => {
+    const here = await built(t, 'p1', { world: reviewing(['reviewer', 'architect']), doubles: { reviewer: 'fail', architect: 'mark' }, refuses: [{ event: 'dispatch', role: 'architect' }] });
+    const first = await here.ran(await here.claim());
+    assert.equal(l2Of(here, 'judge.failed').length, 1, `P1: the premise: the first failure:\n${traceOf(first.events)}`);
+    const { result, events } = await here.ran(await here.claim());
+    escalatedForTwoFailures(here, 'reviewer', `P1:\n${traceOf(events)}`);
+    assert.equal(result.status, 'rejected', 'P1: the claim\'s run ends rejected');
+    assert.equal(failedWith(result), 'event-refused', 'P1: with an event-refused failure');
+    const later = await here.ran(await here.claim());
+    assert.deepEqual(scheduledOn(later.events).filter(({ name }) => name === 'dispatchRole'), [], `P1: a later claim dispatches no judge:\n${traceOf(later.events)}`);
+  });
+  await t.test('P2: the second failure a heartbeat timeout the Service reports, beside a judge whose dispatch record is refused', async (t) => {
+    const here = await built(t, 'p2', { world: reviewing(['reviewer', 'architect']), doubles: { reviewer: 'hang', architect: 'mark' }, refuses: [{ event: 'dispatch', role: 'architect' }], relay: true });
+    let ran;
+    for (let claim = 1; claim <= 2; claim += 1) {
+      const handle = await here.claim();
+      await until(() => here.runs('reviewer') === claim, t);
+      await untilHistory(handle, (history) => { const [peer] = dispatchesOf(history, 'architect'); return peer !== undefined && settledOn(history, peer)?.failure !== undefined; }, t);
+      here.relay.refuse();
+      await timedOut(handle);
+      here.relay.pass();
+      ran = await here.ran(handle);
+      assert.equal(endedWith(ran.events, 'reviewer'), HEARTBEAT_TIMEOUT, `P2: the premise: the Service ended claim ${claim}'s judge by its heartbeat timeout:\n${traceOf(ran.events)}`);
+    }
+    escalatedForTwoFailures(here, 'reviewer', `P2:\n${traceOf(ran.events)}`);
+    assert.equal(ran.result.status, 'rejected', 'P2: the claim\'s run ends rejected');
+    assert.equal(failedWith(ran.result), 'event-refused', 'P2: with an event-refused failure');
+  });
+  await t.test('P3: the second failure a start-to-close timeout the Service reports, beside a judge that exits non-zero and whose `judge.failed` is refused', async (t) => {
+    const world = (timeout) => reviewing(['reviewer', 'architect'], [], { handed: { roles: { ...timed('reviewer', timeout), architect: { ...rigger.roles.architect, timeout: 600_000 } } } });
+    const here = await built(t, 'p3', { world: world(3_000), doubles: { reviewer: 'hang', architect: 'fail' } });
+    const first = await here.ran(await here.claim());
+    assert.equal(l2Of(here, 'judge.failed').filter(({ role }) => role === 'reviewer').length, 1, `P3: the premise: the first failure:\n${traceOf(first.events)}`);
+    here.rewrite({ world: world(600_000), refuses: [{ event: 'judge.failed', role: 'architect', times: 1 }] });
+    here.engine.child.kill('SIGKILL');
+    await here.restart();
+    const { result, events } = await here.ran(await here.claim({}, SHORT));
+    assert.equal(endedWith(events, 'reviewer'), START_TO_CLOSE, `P3: the premise: the Service ended the judge by its start-to-close timeout:\n${traceOf(events)}`);
+    escalatedForTwoFailures(here, 'reviewer', `P3:\n${traceOf(events)}`);
+    assert.equal(result.status, 'rejected', 'P3: the claim\'s run ends rejected');
+    assert.equal(failedWith(result), 'event-refused', 'P3: with an event-refused failure');
+  });
 });
 
 /** A world for a merge claim: the card in Review, its pull request open at `TIP` with the reviewer's sound marker, its workspace made. */
@@ -1596,6 +1669,36 @@ test('A1 to A10: an attempt the card workflow could not make takes v0\'s path, e
   });
 });
 
+// Host reason: wiring; a hold beside an escalation, and a decided hold whose record is refused, reach the admission record through the card workflow, real dispatches, the Service and the forge.
+// Ordinary decision counterpart: test/activities.test.mjs :: each Writes activity has the effect its row of the card's table gives, and no other, where L2 answers the row's case
+// proves R-FAIL-8, R-ESCALATE-12
+test('H1 and H2: a hold beside a failure keeps admission closed and loses nothing beside it', SETTLES_WITHIN, async (t) => {
+  await t.test('H1: a judge never started twice, beside a judge whose directory is refused, the hold\'s notice refused on the open status issue', async (t) => {
+    const repository = { ...pushed(), issues: [{ number: 30, title: 'Rigger closed admission', body: 'Hold: `earlier`\n', labels: ['rigger:status'] }], commentReplies: { 30: { status: '500', message: 'Server Error' } } };
+    const here = await built(t, 'h1', { world: reviewing(['reviewer', 'architect'], [], { repository }), doubles: { reviewer: 'mark', architect: 'mark' }, missing: { reviewer: 2, architect: 1 }, fails: { architect: [null, 'refused'] } });
+    const { events } = await here.ran(await here.claim());
+    assert.deepEqual(decisionsOf(here).filter((decision) => decision === 'hold'), ['hold'], `H1: the premise: the first judge held:\n${traceOf(events)}`);
+    const raised = l2Of(here, 'review.escalate');
+    assert.equal(raised.length, 1, `H1: the refusal escalated:\n${traceOf(events)}`);
+    assert.equal(raised[0].category, 'ambiguous', 'H1: as ambiguous');
+    assert.match(raised[0].reason, /refuses to replace it/, 'H1: naming the refusal');
+    assert.equal(columnOf(here), 'owner', 'H1: to the owner');
+    assert.equal(here.closers().length, 1, 'H1: admission closed, once');
+    assert.equal(here.record('notice.failed').length, 1, `H1: notice.failed recorded:\n${traceOf(events)}`);
+  });
+  await t.test('H2: a workspace not made on both attempts, the hold decided and its `decide.answered` refused', async (t) => {
+    const here = await built(t, 'h2', { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: ['not made', 'not made'] }, refuses: [{ event: 'decide.answered', action: 'hold', times: 1 }] });
+    const { result, events } = await here.ran(await here.claim());
+    assert.deepEqual(decisionsOf(here), ['again', 'hold'], `H2: the premise: L2 recorded its hold:\n${traceOf(events)}`);
+    assert.deepEqual(dispatchesOf(events, 'engineer'), [], 'H2: no maker dispatch started');
+    assert.equal(here.runs('engineer'), 0, 'H2: no maker ran');
+    assert.equal(here.closers().length, 1, `H2: admission closed:\n${traceOf(events)}`);
+    assert.match(here.closers()[0].reason, /held after two failures the same way/, 'H2: the closer records the reason');
+    assert.equal(result.status, 'rejected', 'H2: the claim\'s run ends rejected');
+    assert.equal(failedWith(result), 'event-refused', 'H2: with an event-refused failure');
+  });
+});
+
 /** The routing comment L2 writes on a card's issue as it sends its ambiguous escalation to the role `pm`, as `test/activities.test.mjs` records it. */
 const ROUTED = ['Rigger sends this card\'s ambiguous escalation to a role.', '', 'Role: pm', 'Category: ambiguous', 'Acceptance item: 1', 'the item names no verb', ''].join('\n');
 
@@ -1656,6 +1759,25 @@ test('E1 to E8: an escalation routed to a role takes v0\'s path through the card
     assert.deepEqual(dispatchesOf(events, 'routed'), [], 'E8: no role dispatched');
     assert.equal(here.runs('pm'), 0);
   });
+});
+
+/** When the usage limit the role double reports resets: its Unix seconds, 1798236000, as `date -u -r` writes them. */
+const RESETS = '2026-12-25T22:00:00.000Z';
+
+// Host reason: wiring; a routed role's dispatch stopped at its provider's usage limit reaches the admission record through the card workflow, a real dispatch, the provider adapter's read and the Service.
+// Ordinary decision counterpart: test/usage-limit.test.mjs :: the role an escalation goes to, stopped at a usage limit, closes admission, and the card still goes to the owner as R-ESCALATE-25 has it
+// proves R-FAIL-9
+test('R1: the role an escalation is routed to, exiting non-zero after its provider reports its usage limit, closes admission naming the provider and the reset time, and the card still goes to the owner', SETTLES_WITHIN, async (t) => {
+  const here = await built(t, 'r1-limited', { world: escalating(), doubles: { engineer: 'note:ambiguous', pm: 'push' } });
+  writeFileSync(join(here.root, 'pm.limited'), '');
+  const { result, events } = await here.ran(await here.claim());
+  assert.equal(result.status, 'fulfilled', `R1: the run returned:\n${traceOf(events)}`);
+  assert.equal(dispatchesOf(events, 'routed').length, 1, 'R1: the premise: the role dispatched');
+  assert.equal(columnOf(here), 'owner', 'R1: the card sent to the owner');
+  assert.equal(here.closers().length, 1, `R1: admission closed:\n${traceOf(events)}`);
+  const [{ reason }] = here.closers();
+  assert.ok(reason.includes(rigger.roles.pm.provider), `R1: the reason names the provider, ${rigger.roles.pm.provider}: ${reason}`);
+  assert.ok(reason.includes(RESETS), `R1: and the time the limit resets: ${reason}`);
 });
 
 /** Reads `handle`'s run until the Service no longer holds its dispatch of judge `role` pending, as it is once it has ended it by a timeout. */

@@ -19,7 +19,8 @@ import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substr
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { FAILURE_TYPES } from './failures.mjs';
 import { CODES } from '../workflow/next-action.mjs';
-import { REVIEW_WITHHELD, unrecordedNamed } from '../workflow/transitions.mjs';
+import { limitReason } from '../workflow/status-issue.mjs';
+import { REVIEW_WITHHELD, unrecordedNamed, usageLimitAnswer } from '../workflow/transitions.mjs';
 import { mergeWaits } from './merge-wait.mjs';
 
 /**
@@ -422,17 +423,28 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
   /**
    * Closes admission for L2's `hold` answer `answer` of `card` through `admission`, as v0's
    * `holding` closes it, its reason naming the card, the judge where the hold is a judge's, and each
-   * of L2's two failures. Only the card's first hold in this run closes it; a later one answers
-   * that close.
+   * of L2's two failures, or, for a dispatch stopped at a usage limit, what `limitReason` says. Only
+   * the card's first hold in this run closes it; a later one answers that close.
    */
   const closed = (card, answer) => {
     const run = activityInfo().workflowExecution.runId;
     if (holds.get(card)?.run !== run) {
       if (typeof admission?.close !== 'function') throw new Error(`L3 was handed no admission handle, so it could not close admission for card #${card}'s hold`);
       const whose = answer.role === undefined ? `card #${card}` : `card #${card}'s judge \`${answer.role}\``;
-      holds.set(card, { run, answer, closer: admission.close({ kind: 'hold', reason: `${whose} was held after two failures the same way: ${JSON.stringify(answer.firstFailure)}, then ${JSON.stringify(answer.failure)}` }) });
+      const reason = answer.limit !== undefined ? limitReason(answer) : `${whose} was held after two failures the same way: ${JSON.stringify(answer.firstFailure)}, then ${JSON.stringify(answer.failure)}`;
+      holds.set(card, { run, answer, closer: admission.close({ kind: 'hold', reason }) });
     }
     return holds.get(card).closer;
+  };
+  /**
+   * Closes admission where `outcome`, how the dispatch of `role` for `card`, the board's `item`,
+   * ended, was stopped by its provider at a usage limit, as L2's `usageLimitAnswer` answers it before
+   * L2 reads the forge (`R-FAIL-9`; "A provider's usage limit"). A dispatch's settle calls it first,
+   * and then goes on, as v0's `limited` has it.
+   */
+  const limitHeld = async (card, item, role, outcome) => {
+    const hold = usageLimitAnswer(item, role, outcome);
+    if (hold !== undefined) await closed(card, hold);
   };
   const itemOf = async (card) => {
     const item = (await board.readItems()).find((each) => each.number === card);
@@ -580,6 +592,19 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
   };
 
   /**
+   * Records `decide.answered` for `card` as `recorded` does, and closes admission for `hold`, L2's
+   * `hold` answer where it answered one, whether or not the sink refused that record: L2 recorded its
+   * decision already, so the hold stands (`R-FAIL-8`).
+   */
+  const answeredHolding = async (card, result, why, hold) => {
+    try {
+      recorded(card, result, why);
+    } finally {
+      if (hold !== undefined) await closed(card, hold);
+    }
+  };
+
+  /**
    * L2's panel decision for the judges this run kept in `own`, as v0's `judges` asks it: each judge
    * handed on with the answer L2 gave it as it settled, withheld, held or escalating. An escalation
    * it answers is kept for `escalate` to write; a hold has admission closed, where no judge's hold
@@ -589,9 +614,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     const judged = Object.fromEntries(own.answer.judges.map(({ role }) => [role, { decision: own.panel[role]?.decision }]));
     const decision = own.ask({ judged });
     const result = storable({ action: decision.action, code: decision.code ?? null, pull: decision.pull, head: decision.head, category: decision.category }, columns, names);
-    recorded(card, result, decision.why);
+    await answeredHolding(card, result, decision.why, decision.action === 'hold' ? decision : undefined);
     keep(card, own.item, decision, undefined, { judged: own.judged });
-    if (decision.action === 'hold') await closed(card, decision);
     return result;
   };
 
@@ -625,13 +649,12 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
         ...(dispatching ? { round, prepare: attempt.workspace === undefined || undefined, step: next.step?.name, role: next.maker?.role ?? (next.step === undefined ? undefined : makerOf(item)) } : {}),
         ...(next.action === 'judge' ? { round, judges: (next.judges ?? []).map(({ role, steps = [] }) => ({ role, steps: steps.map(({ name }) => name) })) } : {}),
       }, columns, names);
-      recorded(card, result, answer.why);
+      await answeredHolding(card, result, answer.why, next.action === 'hold' ? next : undefined);
       // L2 is asked again from the same read to prepare a judge's dispatch, as v0's loop asks it.
       const ask = (options) => answering(item, [], { ...handed, ...options });
       // A judge's settle and a judge's hold, wherever L2 answers them in this run, go through the same read.
       const settleJudge = (judge, outcome) => judgeSettle({ card, judge, outcome, ask, facts, readRecord });
       keep(card, item, next, attempt, { judged, round, ask, settleJudge, closeHold: (answer) => closed(card, answer), ...(next.action === 'judge' ? { panel: {} } : {}) });
-      if (next.action === 'hold') await closed(card, next);
       return result;
     },
 
@@ -678,12 +701,14 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * dispatch ended with, or L1's failure to make its escalation directory, and the first such
      * failure where the role is being tried once more. L2 answers another try, `again`; an
      * escalation to the owner, kept for `escalate` to write; or the role handled, with the column
-     * it moved the card to.
+     * it moved the card to. A dispatch its provider stopped at a usage limit closes admission first,
+     * as `limitHeld` says.
      */
     settleRole: async ({ card }) => {
       const held = kept(card);
       if (held.escalation === undefined || held.role === undefined) throw new Error(`card #${card} has no routed role of this run's to settle`);
       const { outcome, dispatch } = held.role;
+      await limitHeld(card, held.item, held.answer.role.role, { ...outcome, dispatch });
       const ended = await guarded().roleSettled(held.item, held.escalation, outcome, { dispatch, firstFailure: held.roleFailure });
       if (ended?.action === 'again') {
         held.roleFailure = outcome;
