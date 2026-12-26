@@ -53,6 +53,38 @@ is still given, and the run fails typed event-refused, as `loop.mjs`'s close doe
 exist). The same hold is missing from
 `settleMaker` and `settleJudge`; ruling 5 gives that to a later card, which extends `limitHeld`.
 
+## Round 2: a saved hold has its notice whatever fails after it
+
+Round 2's judges found that a saved hold could still go without its notice, and that a refused
+record could be hidden. A decided hold whose `decide.answered` was refused saved its closer, then
+failed `decide` before the workflow reached its notice step. A routed role's usage-limit hold
+saved its closer and then lost the notice when the settle's later forge read failed. Where both
+the close's record and the notice failed, the notice's failure was reported, not the earlier
+refused record.
+
+The hold's notice is now made once per hold, by whichever step asks first, and a later ask
+answers the same outcome or failure. `answeredHolding` asks for it when the decision record or the
+close failed after the closer was saved, as v0's `closing` does, and still reports the first
+failure. `settleRole` asks for it before it reads the forge. `holdNotice` asks for it otherwise.
+`escalated()` puts a hold that did not stand ahead of what failed after it, so a refused
+`admission.close` record stays event-refused. A closer saved beside a refused `admission.close`
+record is itself typed event-refused (`R-RECORD-9`); before, it was reported as a failed step
+where `decide`'s or a judge's hold ended on it.
+
+`unmadeJudge`'s close is not an instance: the H1 case added for it passed before the fix, because
+the panel's decision closes the same hold, and `answeredHolding` gives its notice when that close
+fails. Receipt N1 shows the H1 case reading that path.
+
+Each round-2 receipt is `npm run mutation:receipt` at `223f05cb`, `--test test/card-workflow-host.test.mjs`,
+under the same guards as the table below.
+
+| Row | Source | Change | Pattern | Tests (unmutated, mutant, restored) | Status | Failed assertions |
+|---|---|---|---|---|---|---|
+| N1 | `src/scheduling/activities.mjs` | no notice from `answeredHolding` | `^H1 and H2` | 6, 6, 6 | killed | "notice given of the saved hold" in the H1 case and all three H2 cases |
+| N2 | `src/scheduling/activities.mjs` | no notice before `settleRole` reads the forge | `^R1:` | 8, 8, 8 | killed | the failed-read case, "notice given of the saved hold, the read failing after it" |
+| N3 | `src/scheduling/workflows.mjs` | `escalated()` throws its last failure, not its first | `^R1:` | 8, 8, 8 | killed | the both-refused case, "reporting the earlier refused record, not the notice" |
+| N4 | `src/scheduling/activities.mjs` | a refused `admission.close` record not typed event-refused | `^H1 and H2` | 6, 6, 6 | killed | "notice given of the saved hold" in the H1 case and both H2 cases refusing the close's record |
+
 ## Merging #2042's result columns
 
 #2042 made each card-workflow result name as `to` the column it left the card in, and gave
@@ -89,6 +121,11 @@ Its search, the forge-call recorders in that file, has one hit, line 78, now fix
 | R1, the closer saved, a status issue already open | The hold's notice opens a second status issue, or none, rather than commenting on the open one. |
 | R1, the closer saved, its notice refused | A failed notice stops the card reaching the owner, or the run returns as though the notice was given. |
 | R1, the closer saved, its admission.close record refused | A saved closer is reported as not saved, or its notice is skipped. |
+| R1, the closer saved, its admission.close record and its notice refused | The notice's failure hides the earlier refused record. |
+| R1, the closer saved, the role's settle then failing to read the card's comments | A read failing after the closer was saved leaves the hold without its notice. |
+| H2, both cases, their added notice lines | A refused decision record or close record ends the run before the saved hold's notice. |
+| H2, only the hold's `admission.close` record refused | The same, and the refused record reported as a failed step. |
+| H1, a judge never started twice, its hold's `admission.close` record refused | A judge's saved hold goes without notice where its close's record is refused. |
 | R1, the admission record refusing the closer | A close that fails stops the role's settle, so the card stays in Coding; or the run returns as though the hold stood. |
 | #1663 row C, its added lines | The refused retry posts a body other than the escalation's category and reason. |
 
@@ -127,13 +164,14 @@ non-blocking.
 
 ## Proof against the base
 
-`npm run proof:diff -- test/card-workflow-host.test.mjs` at head `b863c5ed`, base `dc868158`,
-108 tests on each side: P1, P2, P3, H1, both H2 cases and all five R1 cases fail at the base and
-pass at the head ("proves"); their three parents report no verdict at the base, a subtest's
-failure not being an assertion of their own. Row C passes at both, as a test fault's fix does: the
-base's code already posted the right body, which the base's recorder could not show. Its red was
-run by restoring the recorder's `args.slice(0, 4)`, which failed C with the body `undefined`, and
-the C receipt above shows the added lines catch a wrong body. The other 94 pass at both.
+`npm run proof:diff -- test/card-workflow-host.test.mjs` at head `223f05cb`, base `af019904` (main
+as this branch last merged it), 118 tests on each side. 15 fail at the base and pass at the head
+("proves"): P1, P2, P3, both H1 cases, all three H2 cases and all seven R1 cases. Their three
+parents report no verdict at the base, a subtest's failure not being an assertion of their own.
+Row C passes at both, as a test fault's fix does: the base's code already posted the right body,
+which the base's recorder could not show. Its red was run by restoring the recorder's
+`args.slice(0, 4)`, which failed C with the body `undefined`, and the C receipt above shows the
+added lines catch a wrong body. The other 99 pass at both.
 
 ## Searches for each fault class
 
@@ -160,8 +198,17 @@ and in the fixtures.
   (`panel`), 211 (`escalated()`, the fix) and 250 (`decide`'s hold). The close at `unmadeJudge`
   records no hold, so needs no notice.
 - A saved closer reported as not saved (round 1, F2): the close sites above that catch a close's
-  failure and answer what became of it. Only 466 (`limitHeld`, the fix) does; 336 and 634 pass the
-  admission record's own failure on, which `typeOf` types event-refused where it carries `closed`.
+  failure and answer what became of it. At `b863c5ed` only 466 (`limitHeld`, the fix) did; 336 and
+  634 passed the admission record's own failure on untyped, which round 2 corrected: `closed()`
+  now types it event-refused for every site.
+- A saved hold whose step fails before its notice (round 2): `git grep -n "closed(card\|closeHold(\|notified(card)\|saved(card)" -- src/scheduling/activities.mjs`
+  at `223f05cb`. Hits 355 (`unmadeJudge`, not an instance, as above), 489 (`limitHeld`, its
+  notice at 794 in `settleRole`, the fix), 677 and 681 (`answeredHolding`, the fix), 737
+  (`closeHold`'s definition) and 757 (`holdNotice`).
+- An earlier refusal hidden by a later failure (round 2): `git grep -n "firstOf(failures)" -- src/scheduling/workflows.mjs`
+  at `223f05cb`. Hits 181 (`panel`, whose failures are its tries', then its decision's, its
+  escalation's and its notice's, in the order they happened, so not an instance) and 218
+  (`escalated()`, the fix).
 - A later failure replacing an earlier typed one (round 1, F3):
   `git grep -n "finally" -- src/scheduling/activities.mjs src/scheduling/workflows.mjs`. Hits 865,
   1088, 1104 and 1292, each a synchronous cleanup (a heartbeat stop, a flag, a listener and fence
@@ -180,3 +227,7 @@ and in the fixtures.
   `test/usage-limit.test.mjs` holds it, exits 1, and is read with the provider adapter's own
   `usageLimit`. Two lines of the fixture's option list document both.
 - Row C's subtest in `test/card-workflow-host.test.mjs` gains lines and changes none.
+- `test/workers-process.mjs` gains `refusesRead`, which refuses one forge read matching a pattern
+  once a named role was dispatched, for R1's failed-read case. `D33` rule 3.1 reaches it: R1 is a
+  test the card's acceptance names, and this is a fixture it loads. The option's parameter is
+  added to `run`'s list, its check to `before`, and one doc bullet.
