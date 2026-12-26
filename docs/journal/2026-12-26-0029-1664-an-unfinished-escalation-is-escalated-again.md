@@ -133,6 +133,86 @@ already gives, or a control the new rules must not break.
 | row N | a card never escalated escalated |
 | row N2 | a card awaiting a verdict escalated for an old, answered escalation |
 
+## The second attempt, after the rulings at `231fbcb5`
+
+Both judges returned `needs revision`. The tables and runs above are from the first attempt and
+name its heads. This section is current, and supersedes "Verification" above.
+
+### Findings and their fault classes
+
+**The missing architecture bullet.** Class: a passage of the card's prescribed text missing from the
+diff. Search: a script that applied each hunk of the card's `diff` block to
+`git show 14ecf576:ARCHITECTURE.md`, whitespace collapsed, and compared the result with the head.
+The `readIssueTimeline` bullet was missing. After the fix the script printed `equal`.
+
+**A label the board does not show yet.** Class: L2 answers a dispatch or a new escalation for a card
+after its facts call read a timeline showing the escalation label. Search:
+`grep -rn 'readIssueTimeline|timelineOf|standingEscalation|answeredEscalations|readAnswers' src --include=*.mjs`
+(with the alternatives escaped for `grep`), leaving imports, comments, definitions and the L0 read:
+
+| Hit | Ruling |
+|---|---|
+| `judges.mjs` `standingAnswer` | already withheld |
+| `next-action.mjs` `unfinishedAnswer` | instance, fixed |
+| `facts.mjs` `answerOf` | instance, older than this card, fixed: it answers `labelUnshown` |
+| `facts.mjs` `answersTo` | not one: it reads a skipped card's ordinal and answers no action |
+| `facts.mjs` `answersShown` | not one: it records answers; the card's answer comes from the hits above |
+| `transitions.mjs`, the two composition reads | left: see below |
+| `status-issue.mjs` | not one: Rigger's own status issue, not a card |
+
+The two composition reads in `transitions.mjs` run after L3 has claimed the card and L2 has decided
+the dispatch. A label shows there only if it is added during the invocation. Withholding there would
+end a claimed attempt, which this card's acceptance does not reach, so it is named here for its own
+card.
+
+**Home-directory paths.** Class, as the reviewer named it: assertions that search an escalation
+comment for an absolute temporary path without allowing for `~`. The reviewer's search,
+`rg -n '\.body\.includes\([^)]*[Pp]ath' test`, finds the two in `once.test.mjs`. It misses a path
+held inside a reason, so I also ran `npm test` with `HOME=/private/var`, which puts the suite's
+temporary directory under the home directory. It found `environment-retry.test.mjs` too: its
+assertions on `reason`, `refused.message`, and the two on `outcome.reason.message`.
+`judge-directory.test.mjs` held the one the architect saw. All are fixed. The product is unchanged.
+
+### Test changes since `231fbcb5`
+
+The old fakes recorded no timeline event when a test took the escalation label off a card, so an
+answered card looked the same as a board behind its issue.
+
+| File | Change | What it still checks |
+|---|---|---|
+| `judge-world.mjs`, `fake-repository.mjs` | a label taken off the board is taken off the issue, and its timeline lists it | `1437 B8` and `1663` rows D and I pass with no line of them changed |
+| `once.test.mjs`, `setEscalationLabel` | records the removal where the timeline lists the addition | as before |
+| `once.test.mjs`, "once and run report the ordinary Owner result…" | both verbs still report the Owner result and both paths, each over its own world; after the label is removed the card is now worked again (`R-WORK-57`) and held on the locked workspace, not escalated again | `R-WORK-56`, `R-WORK-38` |
+| `once.test.mjs`, `judge-directory.test.mjs`, `environment-retry.test.mjs` | the expected path or reason is written from `~` | the comment names the path or reason |
+
+`removeLabelByHand` in the fake repository is a `D33` rule 3 change to a fixture, not part of the
+card's grant class. No declared requirement was removed.
+
+The added test "1664: a card whose issue carries the escalation label the board does not show yet…"
+declares `R-ESCALATE-9` and `R-ESCALATE-10`. All five of its subtests fail at the merge base on an
+unwanted dispatch or escalation.
+
+| Source, at `a4bae12b` | Anchor → replacement | Result, `--test-name-pattern 'does not show yet is dispatched nothing'` |
+|---|---|---|
+| `next-action.mjs` | `return labelUnshown(card);` under `standing.labelled` → `return undefined;` | `killed` |
+| `facts.mjs` | `return { labelUnshown: true };` → `return undefined;` | `killed` |
+
+`npm run proof:diff -- test/judge-dispatch.test.mjs` at `a4bae12b` again gives the file no verdict,
+for the same `todo` diagnostic. Its base run still fails rows B1 and B2, D-4 and H1 to H7 with the
+assertions quoted above.
+
+### Verification
+
+- `npm test` at `a4bae12b`: 9208 tests, 9206 pass, 0 fail, 2 todo. This entry's commit changes
+  neither `src/` nor `test/`.
+- The same with `HOME=/private/var` at `5a994053`: 9206 pass, 0 fail.
+- `npm run test:host -- test/run.test.mjs test/escalation-loop-host.test.mjs test/escalation-once-host.test.mjs test/judge-dispatch-host.test.mjs test/once-host.test.mjs test/loop-host.test.mjs`
+  at `5a994053`: 87 pass, 0 fail.
+- `npm run budget:package`: 13986 production lines against 14740.
+- `npm run preflight -- 1664`: `lands-in` names the test files under `D33` rule 3 above and in "Test
+  changes"; `clean` named only this session's untracked scratch.
+- `suite-slot` was not rerun and stays as recorded above.
+
 ## Mutation receipts
 
 `npm run mutation:receipt` with `--test test/judge-dispatch.test.mjs --timeout 900`, each at head
