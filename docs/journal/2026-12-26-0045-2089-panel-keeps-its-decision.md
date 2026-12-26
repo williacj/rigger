@@ -81,59 +81,76 @@ settle rather than an ordinary return, which P1 does not exercise.
 
 ## Mutation receipts
 
-Each is `npm run mutation:receipt` at `2e1992f6`, `--test test/card-workflow-host.test.mjs`, in
+Each is `npm run mutation:receipt` at `b863c5ed`, `--test test/card-workflow-host.test.mjs`, in
 its own disposable tree: anchor found as often as expected, the replacement in the diff, the same
 test count unmutated, mutant and restored, and the source's hash after the run equal to its
 preimage. A `killed` row removes the behaviour; a `survived` row keeps every behaviour and
-changes a fact the named tests read.
+changes a fact the named tests read. F1, F2 and F3 are round 1's findings.
 
 | Row | Source | Change | Pattern | Tests (unmutated, mutant, restored) | Status | Failed assertions |
 |---|---|---|---|---|---|---|
-| P1 | `src/scheduling/workflows.mjs` | throw a peer's rejection before `decide` | `^P1 to P3` | 4, 4, 4 | killed | P1, P2 and P3 each "escalated once", 0 for 1 |
-| H1 | `src/scheduling/workflows.mjs` | the hold notice before `decide`, as the base had it | `^H1 and H2` | 3, 3, 3 | killed | H1 "the refusal escalated", 0 for 1 |
-| H2 | `src/scheduling/activities.mjs` | record, then close, with no `finally` | `^H1 and H2` | 3, 3, 3 | killed | H2 "admission closed", 0 for 1 |
-| R1 | `src/scheduling/activities.mjs` | the usage-limit close skipped | `^R1:` | 3, 3, 3 | killed | "the closer saved": "admission closed", 0 for 1; "the admission record refusing the closer": "the claim's run reports the closer not saved", fulfilled for rejected |
-| R1c | `src/scheduling/activities.mjs` | the close awaited before the settle, as the first cut had it | `^R1:` | 3, 3, 3 | killed | "the admission record refusing the closer": "the card still sent to the owner", coding for owner |
-| R1r | `src/scheduling/workflows.mjs` | the closer not saved never reported | `^R1:` | 3, 3, 3 | killed | "the admission record refusing the closer": "the claim's run reports the closer not saved", fulfilled for rejected |
+| P1 | `src/scheduling/workflows.mjs` | throw a peer's rejection before `decide` | `^P1 to P3` | 4, 4, 4 | killed | P1, P2 and P3 each "escalated once" |
+| H1 | `src/scheduling/workflows.mjs` | the hold notice before `decide`, as the base had it | `^H1 and H2` | 4, 4, 4 | killed | H1 "the refusal escalated" |
+| H2 | `src/scheduling/activities.mjs` | no close where the decision record was refused | `^H1 and H2` | 4, 4, 4 | killed | H2 "admission closed"; H2's second case "the hold stands, its closer saved" |
+| F3 | `src/scheduling/activities.mjs` | the close's failure thrown over the refused record, as round 1's `finally` had it | `^H1 and H2` | 4, 4, 4 | killed | H2's second case "with an event-refused failure, the decision's" (activity-failed instead) |
+| R1 | `src/scheduling/activities.mjs` | the close's failure thrown out of the settle | `^R1:` | 6, 6, 6 | killed | "the card sent to the owner", in the refused-record and not-saved cases |
+| R1c | `src/scheduling/activities.mjs` | the usage-limit close skipped | `^R1:` | 6, 6, 6 | killed | all five cases, among them "admission closed" and "the premise: the closer saved" |
+| R1r | `src/scheduling/workflows.mjs` | a hold that did not stand never reported | `^R1:` | 6, 6, 6 | killed | "the claim's run ends rejected"; "the claim's run reports the closer not saved" |
+| F1 | `src/scheduling/workflows.mjs` | no notice of a usage-limit hold | `^R1:` | 6, 6, 6 | killed | "a status issue opened for the hold"; "the open status issue told of the hold"; "notice.failed recorded"; "notice given of the saved closer" |
+| F2 | `src/scheduling/activities.mjs` | a saved closer with its record refused answered as not saved | `^R1:` | 6, 6, 6 | killed | "notice given of the saved closer" |
 | C | `src/workflow/transitions.mjs` | post `unrelated` once the record holds two escalations | `^#1663 rows A` | 6, 6, 6 | killed | C "the refused retry's comment names the escalation's category"; A, E and F "the escalation's comment, naming its reason" |
-| S1 | `src/scheduling/activities.mjs` | hold reason reworded | `^H1 and H2` | 3, 3, 3 | survived | none |
+| S1 | `src/scheduling/activities.mjs` | hold reason reworded | `^H1 and H2` | 4, 4, 4 | survived | none |
 | S2 | `src/workflow/judges.mjs` | "failed twice at head" reworded, both places | `^P1 to P3` | 4, 4, 4 | survived | none |
-| S3 | `src/workflow/status-issue.mjs` | usage-limit reason reworded | `^R1:` | 3, 3, 3 | survived | none |
+| S3 | `src/workflow/status-issue.mjs` | usage-limit reason reworded | `^R1:` | 6, 6, 6 | survived | none |
 
-H1 reads no fact S1 changes beyond the closer count; its refusal text is the fixture's own. R1's
-second case reads the typed failure's message for "usage limit", a word S3 keeps. Row C's added
-lines read the posted body. No rewording of that body survives, because the subtest's existing
-lines match the comment's opening sentence, which the round-3 reviewer named as non-blocking.
+H1 reads no fact S1 changes beyond the closer count; its refusal text is the fixture's own. R1
+reads the failure's type, and the provider and reset time in the closer and the notice, which S3
+keeps. Row C's added lines read the posted body. No rewording of that body survives, because the
+subtest's existing lines match the comment's opening sentence, which the round-3 reviewer named as
+non-blocking.
 
 ## Proof against the base
 
-`npm run proof:diff -- test/card-workflow-host.test.mjs` at head `99be8015`, base `dc868158`,
-104 tests on each side: P1, P2, P3, H1, H2 and both R1 cases fail at the base and pass at the head
-("proves"); their three parents report no verdict at the base, a subtest's failure not being an
-assertion of their own. Row C passes at both, as a test fault's fix does: the base's code already
-posted the right body, which the base's recorder could not show. Its red was run by restoring the
-recorder's `args.slice(0, 4)`, which failed C with the body `undefined`, and the C receipt above
-shows the added lines catch a wrong body. The other 94 pass at both.
+`npm run proof:diff -- test/card-workflow-host.test.mjs` at head `b863c5ed`, base `dc868158`,
+108 tests on each side: P1, P2, P3, H1, both H2 cases and all five R1 cases fail at the base and
+pass at the head ("proves"); their three parents report no verdict at the base, a subtest's
+failure not being an assertion of their own. Row C passes at both, as a test fault's fix does: the
+base's code already posted the right body, which the base's recorder could not show. Its red was
+run by restoring the recorder's `args.slice(0, 4)`, which failed C with the body `undefined`, and
+the C receipt above shows the added lines catch a wrong body. The other 94 pass at both.
 
 ## Searches for each fault class
 
-Each was run at `ff836fa3`, the code head this branch's later commits leave unchanged under `src/`
+Each was run at `b863c5ed`, the code head this branch's later commits leave unchanged under `src/`
 and in the fixtures.
 
 - A failure ending the card workflow before a decision L2 already made is written:
   `git grep -n "throw " -- src/scheduling/workflows.mjs`. Hits 38, 39, 57, 63, 64, 66 (`typed` and
   `act`, which carry a failure or a cancellation and hold no decision), 89, 92, 99 (`dispatched`, one
-  dispatch with no peer), 151, 164, 165 (`panel`, the fix). No other instance; the routed role's
+  dispatch with no peer), 172, 181, 182 (`panel`, the fix) and 213 (`escalated()`, thrown after the
+  escalation and the notice are written, the fix). No other instance; the routed role's
   start-to-close at 99 is the round-3 reviewer's non-blocking observation, which ends no decision.
 - A refused record skipping a hold's admission close:
-  `git grep -n "closed(card\|closeHold(" -- src/scheduling/activities.mjs`. Hits 329
-  (`unmadeJudge`: L2's halt means no hold was recorded, so not an instance), 447 (`limitHeld`), 603
-  (`answeredHolding`, the fix) and 657 (`closeHold`'s definition).
+  `git grep -n "closed(card\|closeHold(" -- src/scheduling/activities.mjs`. Hits 336
+  (`unmadeJudge`: L2's halt means no hold was recorded, so not an instance), 466 (`limitHeld`), 634
+  (`answeredHolding`, the fix) and 693 (`closeHold`'s definition).
 - A dispatch's settle with no usage-limit hold:
   `git grep -n "usageLimitAnswer\|limitHeld(" -- src/scheduling/activities.mjs src/scheduling/workflows.mjs`.
-  Hits 23 (the import), 441 and 446 (`limitHeld`) and 711 (`settleRole`). `settleMaker` and
+  Hits 24 (the import), 457 and 463 (`limitHeld`) and 748 (`settleRole`). `settleMaker` and
   `settleJudge` have none: outside instances, which the architect's ruling 5 gives to a later card
   for makers and judges on the card workflow.
+- A saved hold that gives no notice (round 1, F1):
+  `git grep -n "holdNotice" -- src/scheduling/workflows.mjs`. Hits 11 (the step list), 178
+  (`panel`), 211 (`escalated()`, the fix) and 250 (`decide`'s hold). The close at `unmadeJudge`
+  records no hold, so needs no notice.
+- A saved closer reported as not saved (round 1, F2): the close sites above that catch a close's
+  failure and answer what became of it. Only 466 (`limitHeld`, the fix) does; 336 and 634 pass the
+  admission record's own failure on, which `typeOf` types event-refused where it carries `closed`.
+- A later failure replacing an earlier typed one (round 1, F3):
+  `git grep -n "finally" -- src/scheduling/activities.mjs src/scheduling/workflows.mjs`. Hits 865,
+  1088, 1104 and 1292, each a synchronous cleanup (a heartbeat stop, a flag, a listener and fence
+  removal, a promise resolve) that cannot throw, so none is an instance. `answeredHolding`, which
+  round 1 wrote with a `finally`, now has none.
 - The test fault `R-CARD-44` names, the forge-call recorders in `test/workers-world.mjs`:
   `git grep -n "calls.jsonl" -- test/workers-world.mjs`. Hits 52 (its doc), 78 (the recorder, now
   keeping the whole call) and 132 (the reader). Line 78 is the only recorder.
