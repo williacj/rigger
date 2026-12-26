@@ -1652,7 +1652,8 @@ test('T8: a set-aside card a person moves to Done while a pull\'s board answer i
   for (let each = 0; each < 60; each += 1) await new Promise((resolve) => setImmediate(resolve));
   late.open();
   await busy(run, 1);
+  assert.equal(here.pulls(12), 1, 'neither pull claims card 12');
   assert.equal(here.reads().ended, 3, 'both pulls read the board');
   await here.poll();
-  assert.equal(here.pulls(12), 1);
+  assert.equal(here.pulls(12), 1, 'nor does a later one');
 });
