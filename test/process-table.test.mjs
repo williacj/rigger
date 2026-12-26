@@ -4,10 +4,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { PS } from '../src/substrate/process.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { until } from './process-fixtures.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
 
 const { 20_000: SETTLES_WITHIN } = BOUNDS;
 
@@ -57,4 +60,37 @@ test('the process table reports an unreaped command exit as a hexadecimal wait s
   assert.ok(row, 'the unreaped child was absent from its group');
   assert.equal(row[1][0], 'Z');
   assert.equal(row[2], '700', 'exit 7 must retain its POSIX wait status');
+});
+
+// The defect: a process that goes between the check of its name and the read of it taken as a failed read.
+// Part of R-STATE-44, which it alone does not prove.
+// Host reason: OS behaviour. Its claim depends on no decision Rigger makes.
+test('the Linux process table reads a process that goes as its name is read as gone, and a name it cannot read as a failure', SETTLES_WITHIN, async (t) => {
+  // proc(5): a live process has a directory named by its pid, whose `comm` holds its name and a
+  // newline (proc_pid_comm(5)), and which goes with it. Only that and the reader are stood in for.
+  for (const { name, directory, unreadable, goes, expected } of [
+    { name: 'a process whose directory goes as its name is read', directory: true, goes: true, expected: { status: 1, stdout: '', stderr: /^$/ } },
+    { name: 'a pid with no directory', expected: { status: 1, stdout: '', stderr: /^$/ } },
+    { name: 'a live process', directory: true, expected: { status: 0, stdout: 'controlled\n', stderr: /^$/ } },
+    { name: 'a name that cannot be read while the directory remains', directory: true, unreadable: true, expected: { status: 2, stdout: '', stderr: /could not be read/ } },
+  ]) await t.test(name, (t) => {
+    const root = temporaryDirectory('rigger-process-table-', { context: t });
+    const proc = join(root, 'proc');
+    const comm = join(proc, '4242', 'comm');
+    mkdirSync(proc);
+    if (directory) {
+      mkdirSync(join(proc, '4242'));
+      writeFileSync(comm, 'controlled\n');
+    }
+    if (unreadable) chmodSync(comm, 0o000);
+    const reader = join(root, 'cat');
+    writeFileSync(reader, `#!/bin/sh\n${goes ? `/bin/rm -r '${join(proc, '4242')}'\n` : ''}exec /bin/cat "$@"\n`, { mode: 0o755 });
+    const script = join(root, 'process-table.sh');
+    const text = readFileSync(new URL('../src/substrate/process-table.sh', import.meta.url), 'utf8');
+    writeFileSync(script, text.replaceAll('/bin/cat', () => reader).replaceAll('/proc', () => proc), { mode: 0o755 });
+    const read = spawnSync(script, ['-p', '4242', '-o', 'ucomm='], { encoding: 'utf8', env: { PATH: '', LC_ALL: 'C.UTF-8' } });
+    assert.equal(read.stdout, expected.stdout);
+    assert.match(read.stderr, expected.stderr);
+    assert.equal(read.status, expected.status);
+  });
 });

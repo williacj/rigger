@@ -3636,6 +3636,9 @@ table:
 - **A failed read.** A read that fails, times out or cannot be parsed leaves every tracked set
   unchanged. A process already tracked so stays tracked and is ended with its dispatch. The failed
   read fails no dispatch.
+- **What settles a failed read.** A later read of the whole table that succeeds while the dispatch's
+  command still runs settles the failure (`R-STATE-44`). A read in exit cleanup settles none
+  (`R-STATE-45`).
 
 A dispatch's tracked set is each process outside the dispatch's group whose parent is in the group
 or is tracked. L0 closes the set within one read, so a chain of descendants that one read shows is
@@ -3655,7 +3658,10 @@ integer greater than 1, as a record it cannot read (`R-STATE-11`).
 
 At a dispatch's ending, whichever ending it is, L0 contains it in this order:
 
-1. L0 takes a final read of the whole table, the last read that adds to the dispatch's set.
+1. L0 takes a final read of the whole table. Where it fails, L0 waits for one more, except in exit
+   cleanup. That one is the next whole-table read to end that began after this ending did, whichever
+   dispatch it was taken for. L0 takes one itself only where none is in flight or queued. No later
+   read adds to the dispatch's set, because step 3 ends the parents that show a descendant.
 2. L0 ends the tracked set through the directory sweep's loop. The loop confirms each process by
    its start time in place of the directory listing.
 3. L0 kills the group, as above.
@@ -3665,7 +3671,10 @@ L0 records each tracked process it ends under the dispatch and its card, as it r
 It names each by the name and command line a read of that pid gives. Where a tracked process is one
 L0 may not signal, or outlives the kill for the longer bound above, L0 records it as not ended
 (`R-STATE-19`). At the ending of a dispatch during which a tracker read failed, L0 records the
-dispatch and why. At an ending or a later start, a tracked process no read lists is already
+dispatch and why. That record is a sign unless a later read settled the failure. Once the command has
+returned, a final read that succeeds, the first or the second, settles it where the ending leaves no
+other sign. An ending that exit cleanup takes over settles nothing, whatever its final read showed.
+At an ending or a later start, a tracked process no read lists is already
 ended, and L0 records nothing for it.
 
 Past exit cleanup's budget, L0 kills the group bare, and L1 keeps the entry with its tracked set

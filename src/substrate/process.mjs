@@ -181,7 +181,7 @@ const calls = new Map();
 const trackers = new WeakMap();
 const active = (host) => [...calls.values()].filter((call) => call.host === host && call.tracking);
 function trackerOf(host) {
-  if (!trackers.has(host)) trackers.set(host, { queue: [] });
+  if (!trackers.has(host)) trackers.set(host, { queue: [], waiting: [] });
   return trackers.get(host);
 }
 
@@ -197,6 +197,18 @@ function scan(host, dispatches) {
 }
 
 /**
+ * Waits out the next whole-table read to end, for an ending whose own final read has just failed.
+ * Reads run one at a time, so the next began after that ending did, and serves it whichever
+ * dispatch it was taken for. An ending that queued its own would wait on every one queued before it.
+ */
+function nextScan(call) {
+  return new Promise((resolve) => {
+    trackerOf(call.host).waiting.push({ ending: call, resolve });
+    serviceTracker(call.host);
+  });
+}
+
+/**
  * One owner advances the tracker: at most one read is in flight and one timer pending.
  * Only a settling read arms the next period, with the last periodic start's remaining time
  * (zero when overdue). Queued first/final reads run before arming. A final read never moves
@@ -207,15 +219,19 @@ function scan(host, dispatches) {
 function serviceTracker(host) {
   const tracker = trackerOf(host);
   if (tracker.reading) return;
-  const request = tracker.queue.shift();
+  // An ending that waits on the next read has one taken for it alone only where none is queued.
+  const request = tracker.queue.shift() ?? (tracker.waiting.length > 0 ? { dispatches: [], resolve() {} } : undefined);
   if (request !== undefined) {
     tracker.reading = true;
     Promise.resolve().then(async () => {
       if (request.dispatches === undefined) tracker.began = host.clock.now();
-      const serving = [...new Set([...(request.dispatches ?? []), ...active(host)])];
+      const running = active(host);
+      // A periodic read left no dispatch to serve reads nothing, so those waiting wait on.
+      const waited = request.dispatches === undefined && running.length === 0 ? [] : tracker.waiting.splice(0);
+      const serving = [...new Set([...(request.dispatches ?? []), ...waited.map(({ ending }) => ending), ...running])];
       await reading(tracking(serving, host), host.ps, serving[0]?.readTimeout ?? READ_TIMEOUT, undefined, serving[0]?.trace, host);
       tracker.reading = false;
-      request.resolve();
+      for (const { resolve } of [request, ...waited]) resolve();
       serviceTracker(host);
     });
   } else if (tracker.timer === undefined && active(host).length > 0) {
@@ -237,7 +253,15 @@ function stopTracking(call) {
   }
 }
 
-/** One whole-table observation closes each dispatch's descendant set, retaining its first identity. */
+/**
+ * One whole-table observation closes each dispatch's descendant set, retaining its first identity.
+ *
+ * It keeps in each dispatch's `readFailure` whether a failed read of the whole table stands
+ * (`ARCHITECTURE.md`, "Failure model"): `failed`; or `answered`, where a later read succeeded once
+ * the command had returned, which settles the failure only where the ending leaves no other sign
+ * (`handSigns`); or nothing, where none failed or a later read succeeded as the command ran. A
+ * dispatch the exit cleanup has taken keeps what it had, since its reads settle nothing.
+ */
 function* tracking(dispatches, host) {
   if (dispatches.length === 0) return;
   const recipients = () => [...new Set([...dispatches, ...(host === undefined ? [] : [...calls.values()].filter((call) => call.host === host && call.tracked !== undefined && !call.trackerEnded))])];
@@ -247,7 +271,10 @@ function* tracking(dispatches, host) {
       if (!fields) throw new Error(`the tracker cannot read process ${pid}: ${row}`);
       return { pid, parent: Number(fields[1]), group: Number(fields[2]), started: secondsOf(fields[3]) };
     });
+    // The whole table always holds `ps` itself, so a read that lists nothing shows nothing, and settles nothing.
+    if (table.length === 0) return;
     for (const call of recipients()) {
+      if (call.readFailure !== undefined && !call.exiting) call.readFailure = call.child.exitCode === null && call.child.signalCode === null ? undefined : 'answered';
       // A retained pid establishes ancestry only while this read shows its original identity.
       // Its replacement cannot add children or overwrite that identity; earlier descendants stay.
       const matching = table.filter(({ pid, started }) => !call.tracked.has(pid) || call.tracked.get(pid) === started);
@@ -274,7 +301,7 @@ function* tracking(dispatches, host) {
       }
     }
   } catch (error) {
-    for (const call of recipients()) call.trackerUnread = error.message;
+    for (const call of recipients()) Object.assign(call, { trackerUnread: error.message, readFailure: 'failed' });
   }
 }
 
@@ -420,6 +447,8 @@ function cleanup(ending) {
   unreadSince = undefined;
   const ended = [];
   let began;
+  // Marked before the first read, which serves every call still held.
+  for (const call of calls.values()) if (call.host.ending === ending) call.exiting = true;
   for (const [key, call] of calls) {
     if (call.host.ending !== ending) continue;
     calls.delete(key);
@@ -1839,11 +1868,16 @@ const sweptEvents = (directory, { kills, unread, unnamed, unended, locations }, 
 /** The directories `call` sweeps: the dispatch's directory and its scratch directory, each where it holds one. */
 const sweptBy = (call) => [call.directory, call.scratch].filter((directory) => directory !== undefined);
 
-/** The final whole-table read and the tracked set's sweep precede the group's kill. */
+/**
+ * The final whole-table read and the tracked set's sweep precede the group's kill, which ends the
+ * parents that would show a descendant. So a final read that fails is followed by one more, except
+ * where the exit cleanup has taken the call.
+ */
 async function descendants(call) {
   if (call.tracked === undefined) return [];
   stopTracking(call);
   await scan(call.host, [call]);
+  if (call.readFailure === 'failed' && !call.exiting) await nextScan(call);
   call.trackerEnded = true;
   return [...(await swept(undefined, call, 'survivor.killed', call.tracked)),
     ...(call.trackerUnread === undefined ? [] : [['descendants.unread', { group: call.child.pid, census: call.trackerUnread }]])];
@@ -2465,13 +2499,19 @@ async function outlasts(promise, bound, host = realHost) {
   return outlasted;
 }
 
-/** Hands containment's signs to L1 before a sink can refuse their events. */
+/**
+ * Hands containment's signs to L1 before a sink can refuse their events. A failed read of the whole
+ * table is one where no later read settled it: a read after the command returned did only where
+ * the ending left no other sign, and not where the exit cleanup took the ending over (`tracking`).
+ */
 function handSigns(call, events) {
   if (call.onSigns === undefined) return;
   const unended = events.filter(([event]) => event.endsWith('.unended')).map(([, fields]) => ({ ...fields, ...(call.tracked?.has(fields.pid) ? { started: call.tracked.get(fields.pid) } : {}) }));
   const unread = [...(call.unreadSigns ?? []), ...events.flatMap(([event, fields]) => event === 'group.killed' ? [{ kind: 'group', group: fields.group, reason: fields.census }]
     : event === 'directory.unread' ? [fields.directory === undefined ? { kind: 'dispatch', reason: fields.census } : { kind: 'directory', directory: fields.directory, reason: fields.census }]
-    : event === 'descendants.unread' ? [{ kind: 'dispatch', reason: fields.census }] : [])];
+    : [])];
+  const stands = call.readFailure === 'failed' || (call.readFailure === 'answered' && (call.exiting || unended.length + unread.length > 0));
+  if (stands) unread.push(...events.filter(([event]) => event === 'descendants.unread').map(([, fields]) => ({ kind: 'dispatch', reason: fields.census })));
   if (unended.length > 0 || unread.length > 0) call.onSigns(call.child.pid, { unended, unread });
 }
 
