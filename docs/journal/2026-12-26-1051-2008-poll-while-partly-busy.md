@@ -66,7 +66,7 @@ A baseline run of `npm test` was not made before the work started.
 ## Mutation receipts
 
 `npm run mutation:receipt`, each with `--count 1`. `M1` to `M5`, `M10` and `M12` run
-`test/partly-busy.test.mjs` at `fb842154e4bc9ac183f98201bdf7dcfc29958241`. `M6` to `M9` and `M11`
+`test/partly-busy.test.mjs` at `da4dca89721d38ed79e703220551e3b73222a83a`. `M6` to `M9` and `M11`
 run `test/lane.test.mjs` at `546ebd4e428413d6d466df992729d3d379b48565`; neither that file nor
 `loop.mjs` has changed since.
 
@@ -96,13 +96,15 @@ and printed messages it reads are set by its own fixture or by the card's accept
 
 ## Proof at the merge base
 
-`npm run proof:diff` against the merge base, at `fb842154` for `test/partly-busy.test.mjs` and at
+`npm run proof:diff` against the merge base, at `da4dca89` for `test/partly-busy.test.mjs` and at
 `546ebd4e` for `test/lane.test.mjs`. Both files fail at the base and pass at the head.
 
-- `test/partly-busy.test.mjs`: seven tests report "proves", the two that claim `R-SCHED-6` among
-  them. Four report "passes at the base: proves nothing new": every slot full, waits its turn, no
-  `clock.poll`, and ends without waiting for the next poll. They hold behaviour the change must
-  not take away.
+- `test/partly-busy.test.mjs`: seven tests report "proves", the two that claim `R-SCHED-6` and the
+  one that claims `R-SCHED-3` among them. Four report "passes at the base: proves nothing new":
+  every slot full, waits its turn, no `clock.poll`, and ends without waiting for the next poll.
+  They hold behaviour the change must not take away. The `R-OPTION-1` test is one of them: an
+  unconfigured poll is what the base already does, and `M3` shows the test fails once a run polls
+  without one.
 - `test/lane.test.mjs`: the ten new tests of the conflict and set-aside cases report "proves", the
   `R-CONFLICT-1` three among them. The `R-SCHED-63` clock-held test passes at the base, as a guard
   on behaviour the card leaves alone. Every test the file already held passes at the base.
@@ -125,13 +127,43 @@ I judge that none is an instance:
 | Hit | Why it declares none |
 |---|---|
 | begins no pull while every slot is full; waits its turn behind a pull | they assert board reads and `trigger` events, not how many cards run (`R-SCHED-2`) |
-| with no `clock.poll` | it asserts a ready card waits for a release, which proves no occasion of `R-SCHED-6` |
+| with no `clock.poll` | judged here as no occasion of `R-SCHED-6`; `R-OPTION-1` was missed, as the next section records |
 | the last card ending while a poll reads; ends without waiting for the next poll | no requirement I found says when a run with no clock trigger ends after its last card |
 | two read failures that differ | no requirement I found says a repeated failure prints once |
 | finds nothing to pull, admission open, or closed and opened again | they assert printed lines, not that closing admission stops a claim (`R-SCHED-3`) |
 | the `lane` template: after each of seven ends, the next pull does not claim the card | the set-aside is `ARCHITECTURE.md`'s "Failure model"; `R-SCHED-63` binds only a clock-held run |
 
+## The reviewer's finding at `b8f00131`
+
+`reviewer` found that the test of a run with no `clock.poll` declared no requirement, though it
+checks the absence `R-OPTION-1` requires to be tested. It now declares `R-OPTION-1`, and the matrix
+is regenerated. The `architect` ruled that head sound.
+
+Fault class: the same as above, an added test proves a product requirement and declares none. The
+search above asked only about requirements on the card's own subject, so this time each undeclared
+hit was compared with the register, searched with:
+
+- `grep -h -i -E "^\| R-.*(poll|slot|concurren|unconfigured|configures|set aside|no work|closer|drain|prints)" docs/spec/requirements/*.md`
+- `grep -h -i -E "^\| R-.*(refus.*merge|merge.*refus|merge call|not claim|claims? no|again|repeat|admission)" docs/spec/requirements/*.md`
+
+Test hits, rerun at `da4dca89` with `rg -n -B1 "^\s*test\(" test/partly-busy.test.mjs`:
+`R-SCHED-6` at lines 48 and 71, `R-OPTION-1` at 137, `R-SCHED-3` at 194, and no declaration at 96,
+112, 155, 181, 233 and 260. `test/lane.test.mjs` is unchanged since the search above.
+
+Rows that came closest to an undeclared hit, and why none is an instance:
+
+| Row | Hit | Why it is not proved there |
+|---|---|---|
+| `R-OPTION-1` | every other added test | each runs with no clock trigger, but none asserts what that absence leaves working; the two no-`clock.poll` assertions are in the one test now declaring it |
+| `R-SCHED-2` | every slot is full; waits its turn | they count board reads and triggers, never cards running at once |
+| `R-SCHED-28`, `R-SCHED-57`, `R-SCHED-148` | the two last-card tests | they bind a clock-held run, a card waiting on checks and a blocked card, none of which these tests hold |
+| `R-SCHED-151` | finds nothing to pull | it binds `once` and a clock-held run's first poll |
+| `R-SCHED-63`, `R-LOOP-19` | the `lane` template | they bind a clock-held run's skip, and a maker that exited non-zero leaving the forge nothing |
+
 ## Deterministic tier
+
+At `da4dca89`, `npm test` exited 0: 9689 tests, 9687 passed, 0 failed, 2 todo. The runs below are
+from the earlier head.
 
 `npm test` at `fb842154` exited 0 on its second run. The commit that adds this line changes this
 entry alone.
@@ -154,11 +186,18 @@ next run at the same commit passed.
 
 ## Host tier
 
-At `fb842154`, on this Mac, `npm run test:host` over the host files that drive the loop or a verb
-exited 0: `loop-pull-host`, `loop-host`, `once-host`, `escalation-once-host`,
-`escalation-loop-host`, `loop-world-host`, `printable-closer-verbs`, `hold-close-verbs`,
-`card-workflow-host`, `restart-concurrency`, `restart-kill`, `verb-forge-kill` and
-`step-restart-kill`.
+At `da4dca89`, on this Mac, `npm run test:host` over these files exited 1, with 307 of 309 passing:
+`loop-pull-host`, `loop-host`, `once-host`, `escalation-once-host`, `escalation-loop-host`,
+`loop-world-host`, `printable-closer-verbs`, `hold-close-verbs`, `card-workflow-host`, `run`,
+`restart-concurrency`, `restart-kill`, `verb-forge-kill` and `step-restart-kill`. The two failures
+were one test and its parent, in `test/card-workflow-host.test.mjs`: "E5: a cancel while a dispatch
+is cut off past its heartbeat timeout", on "E5: closed cancelled". That file run alone then exited
+0, 100 of 100. `maker-dispatch`, `judge-leftovers` and `worktrees` exited 0, 139 of 139.
+
+The `E5` failure is unresolved. It reads as a flake: the same file at the same commit passed. Its
+cause was not isolated, and it was not compared with the merge base. It drives a Temporal workflow
+cancel, and this card changes no workflow or dispatch code. No card was filed: this unattended
+session could not list the open issues to check for one (`D33` rule 5).
 
 The whole host tier is unproved here. A run of it at `546ebd4e` did not finish within 30 minutes
 and was stopped, having reported failures in process-containment tests, such as `X1` of the exit
