@@ -20,7 +20,7 @@ import { EVENT_REFUSED, NOT_STARTED } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { ABSENT, headOf, pinning } from './config-pin-rows.mjs';
 import { answerFakeGh, seedRepositoryAt } from './fake-gh.mjs';
-import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
+import { bareCloneInto, gitIn, repositoryAt as initialize } from './git-repository.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { controlGitHost, trackerWorld } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
@@ -278,82 +278,35 @@ function uninstalledPin({ args, input }, stand) {
 
 // The bare clone must name this world's own source. Only copy repositories
 // before they have remotes, worktrees or any state belonging to a gate run.
-function gateRepositories(seeds, build = repositoryAt) {
-  const sources = new Map();
-  let config;
-  return (root, workflow) => {
-    if (!sources.has(workflow)) {
-      const repo = build(join(seeds, workflow ? 'with-gate' : 'without-gate'),
-        workflow ? { [WORKFLOW]: WORKFLOW_TEXT } : { README: 'No gate here.\n' });
-      gitIn(repo, 'branch', '-M', 'main');
-      sources.set(workflow, repo);
-    }
-    config ??= build(join(seeds, 'main'), { 'rigger.config.mjs': `export default ${JSON.stringify(minimalConfig())};\n` });
-    const source = join(root, 'source');
-    const main = join(root, 'main');
-    const options = { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true };
-    cpSync(sources.get(workflow), source, options);
-    cpSync(config, main, options);
-    return { main, origin: bareCloneInto(source, join(root, 'origin.git')) };
-  };
+const seeds = temporaryDirectory('rigger-gate-seeds-');
+const builds = [];
+const sources = new Map();
+const options = { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true };
+let config;
+
+function build(path, files) {
+  builds.push(Object.keys(files));
+  return initialize(path, files);
 }
 
-const prepareGate = gateRepositories(temporaryDirectory('rigger-gate-seeds-'));
+function copyMain(root, name) {
+  config ??= build(join(seeds, 'main'), { 'rigger.config.mjs': `export default ${JSON.stringify(minimalConfig())};\n` });
+  const main = join(root, name);
+  cpSync(config, main, options);
+  return main;
+}
 
-test('gate repositories build each shape once and isolate every checkout and origin', (t) => {
-  const root = temporaryDirectory('rigger-gate-copies-', { context: t });
-  const builds = [];
-  const prepare = gateRepositories(join(root, 'seeds'), (path, files) => {
-    builds.push(Object.keys(files));
-    return repositoryAt(path, files);
-  });
-  const checkout = (name, workflow) => {
-    const dir = join(root, name);
-    const { main, origin } = prepare(dir, workflow);
-    assert.equal(main, join(dir, 'main'));
-    assert.equal(origin, join(dir, 'origin.git'));
-    return [join(dir, 'source'), main, origin];
-  };
-  const first = checkout('first', true);
-  const other = checkout('other', true);
-  const changed = [];
-  for (const [index, dir] of first.entries()) {
-    const git = index === 2 ? dir : join(dir, '.git');
-    const head = headOf(dir);
-    for (const path of [join(git, 'config'), join(git, 'objects', head.slice(0, 2), head.slice(2))]) {
-      assert.equal(statSync(path).nlink, 1, path);
-    }
-    if (index !== 2) {
-      const file = join(dir, index === 0 ? WORKFLOW : 'rigger.config.mjs');
-      assert.equal(statSync(file).nlink, 1);
-      writeFileSync(file, 'private change');
-    }
-    gitIn(dir, 'config', '--local', 'fixture.private', 'yes');
-    gitIn(dir, 'branch', 'private-copy');
-    const object = join(root, 'private-' + index);
-    writeFileSync(object, randomUUID());
-    changed.push(gitIn(dir, 'hash-object', '-w', object).trim());
+function prepareGate(root, workflow) {
+  if (!sources.has(workflow)) {
+    const repo = build(join(seeds, workflow ? 'with-gate' : 'without-gate'),
+      workflow ? { [WORKFLOW]: WORKFLOW_TEXT } : { README: 'No gate here.\n' });
+    gitIn(repo, 'branch', '-M', 'main');
+    sources.set(workflow, repo);
   }
-  for (const [present, [source, main, origin]] of [
-    [true, other], [true, checkout('later', true)],
-    [false, checkout('missing', false)], [false, checkout('missing-again', false)],
-  ]) {
-    const path = present ? WORKFLOW : 'README';
-    const content = present ? WORKFLOW_TEXT : 'No gate here.\n';
-    assert.equal(readFileSync(join(source, path), 'utf8'), content);
-    assert.equal(gitIn(origin, 'show', 'main:' + path), content);
-    assert.equal(gitIn(origin, 'ls-tree', '--name-only', 'main', WORKFLOW).trim(), present ? WORKFLOW : '');
-    assert.equal(readFileSync(join(main, 'rigger.config.mjs'), 'utf8'), `export default ${JSON.stringify(minimalConfig())};\n`);
-    for (const [index, dir] of [source, main, origin].entries()) {
-      assert.doesNotMatch(gitIn(dir, 'config', '--local', '--list'), /fixture\.private=/);
-      assert.doesNotMatch(gitIn(dir, 'branch', '--list'), /private-copy/);
-      const objects = gitIn(dir, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname)').trim().split('\n');
-      assert.ok(objects.includes(headOf(dir)));
-      assert.ok(!objects.includes(changed[index]));
-    }
-  }
-  assert.deepEqual(builds.flat().sort(), [WORKFLOW, 'README', 'rigger.config.mjs'].sort());
-});
+  const source = join(root, 'source');
+  cpSync(sources.get(workflow), source, options);
+  return { main: copyMain(root, 'main'), origin: bareCloneInto(source, join(root, 'origin.git')) };
+}
 
 /**
  * A repository and a stand-in forge for one `rigger setup-gate` run or more: the fake gh's state,
@@ -977,7 +930,7 @@ test('a checkout holding nothing earlier runs kept finds no kept fact, which is 
     const world = gateWorld(t);
     const first = await world.run();
     assert.equal(first.code, 0, first.text);
-    const fresh = repositoryAt(join(world.root, 'fresh'), { 'rigger.config.mjs': `export default ${JSON.stringify(minimalConfig())};\n` });
+    const fresh = copyMain(world.root, 'fresh');
     const start = world.requests.length;
     const { text, code } = await setupGate({ args: [APP, world.keyPath], target: fresh, ...world.run.stand.sides, env: {}, pid: 700, host: world.world.host });
     assert.notEqual(code, 0);
@@ -1053,7 +1006,7 @@ test('across five runs on one repository, one from a checkout holding nothing ke
   state.repository.rulesets[0].name = 'renamed by a person';
   writeFileSync(world.statePath, JSON.stringify(state));
   results.push(await world.run());
-  const fresh = repositoryAt(join(world.root, 'fresh'), { 'rigger.config.mjs': `export default ${JSON.stringify(minimalConfig())};\n` });
+  const fresh = copyMain(world.root, 'fresh');
   results.push(await setupGate({ args: [APP, world.keyPath], target: fresh, ...world.run.stand.sides, env: {}, pid: 700, host: world.world.host }));
   results.push(await world.run());
   assert.deepEqual(results.map(({ code }) => code), [0, 0, 0, 1, 0], results.map(({ text }) => text).join('\n---\n'));
@@ -4073,4 +4026,54 @@ test('the canary key of the creation answer reaches the settings-write side\'s w
   assert.deepEqual(handed.get('writes.writeKey'), [[canary.text]], 'writeKey was not handed the whole key of the answer, once');
   assert.ok(!canary.lines.some((line) => done.text.includes(line)), 'the returned output holds the key');
   for (const name of ['reads', 'writes', 'app', 'receive', 'open', 'kept', 'say', 'record', 'sink.emitter', 'emitter.emit', 'host.clock.now']) assert.ok(handed.has(name), `the premise: the ${name} double was used`);
+});
+
+test('gate repositories build each shape once and isolate every checkout and origin', (t) => {
+  const root = temporaryDirectory('rigger-gate-copies-', { context: t });
+  const checkout = (name, workflow) => {
+    const dir = join(root, name);
+    const { main, origin } = prepareGate(dir, workflow);
+    assert.equal(main, join(dir, 'main'));
+    assert.equal(origin, join(dir, 'origin.git'));
+    return [join(dir, 'source'), main, origin];
+  };
+  const first = checkout('first', true);
+  const other = checkout('other', true);
+  const changed = [];
+  for (const [index, dir] of first.entries()) {
+    const git = index === 2 ? dir : join(dir, '.git');
+    const head = headOf(dir);
+    for (const path of [join(git, 'config'), join(git, 'objects', head.slice(0, 2), head.slice(2))]) {
+      assert.equal(statSync(path).nlink, 1, path);
+    }
+    if (index !== 2) {
+      const file = join(dir, index === 0 ? WORKFLOW : 'rigger.config.mjs');
+      assert.equal(statSync(file).nlink, 1);
+      writeFileSync(file, 'private change');
+    }
+    gitIn(dir, 'config', '--local', 'fixture.private', 'yes');
+    gitIn(dir, 'branch', 'private-copy');
+    const object = join(root, 'private-' + index);
+    writeFileSync(object, randomUUID());
+    changed.push(gitIn(dir, 'hash-object', '-w', object).trim());
+  }
+  for (const [present, [source, main, origin]] of [
+    [true, other], [true, checkout('later', true)],
+    [false, checkout('missing', false)], [false, checkout('missing-again', false)],
+  ]) {
+    const path = present ? WORKFLOW : 'README';
+    const content = present ? WORKFLOW_TEXT : 'No gate here.\n';
+    assert.equal(readFileSync(join(source, path), 'utf8'), content);
+    assert.equal(gitIn(origin, 'show', 'main:' + path), content);
+    assert.equal(gitIn(origin, 'ls-tree', '--name-only', 'main', WORKFLOW).trim(), present ? WORKFLOW : '');
+    assert.equal(readFileSync(join(main, 'rigger.config.mjs'), 'utf8'), `export default ${JSON.stringify(minimalConfig())};\n`);
+    for (const [index, dir] of [source, main, origin].entries()) {
+      assert.doesNotMatch(gitIn(dir, 'config', '--local', '--list'), /fixture\.private=/);
+      assert.doesNotMatch(gitIn(dir, 'branch', '--list'), /private-copy/);
+      const objects = gitIn(dir, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname)').trim().split('\n');
+      assert.ok(objects.includes(headOf(dir)));
+      assert.ok(!objects.includes(changed[index]));
+    }
+  }
+  assert.deepEqual(builds.flat().sort(), [WORKFLOW, 'README', 'rigger.config.mjs'].sort());
 });
