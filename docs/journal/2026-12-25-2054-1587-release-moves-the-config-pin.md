@@ -13,13 +13,12 @@ with no `maker:codex` label, so that config routes the maker `engineer` on `clau
 
 ## Choices the card did not make
 
-- **An escaped SHA always fails where the pin is behind.** S8 fails a text whose `config`, after one
-  replacement, is not T, and names a SHA with a digit written as a `\u` escape as a case. The two can
-  part. The escape of a digit from 0 to 9 ends in that digit, as `\u0035` ends in `5`. So a text that
-  escapes the SHA's first digit still holds the whole SHA, across the escape's end. Where T also begins
-  with such a digit, replacing the bare SHA leaves a text that does name T. The first version did that,
-  and its test failed or passed by the commits' SHAs. The run now replaces the SHA with its quotes, so
-  the named case fails for every SHA. The test makes both SHAs begin with a digit from 0 to 9.
+- **An escaped SHA always fails where the pin is behind.** The escape of a digit from 0 to 9 ends in that
+  digit, as `\u0035` ends in `5`. So a text that escapes the SHA's first digit still holds the whole SHA,
+  across the escape's end. Where T also begins with such a digit, replacing the bare SHA leaves a text that
+  does name T. The first version did that, and its test failed or passed by the commits' SHAs. The run now
+  replaces the SHA with its quotes, and the test makes both SHAs begin with a digit from 0 to 9. The
+  architect ruled the same, and the card's S8 now says it.
 - **The pin's text is read one character to a byte.** JSON takes the last of two equal keys, so a
   readable pin can hold a byte that is no UTF-8 in the first. Read as UTF-8 and written back, that byte
   would change, and S2 lets no other byte change.
@@ -51,7 +50,7 @@ with no `maker:codex` label, so that config routes the maker `engineer` on `clau
 | Test, by words of its title | Defect only it catches, of the added tests and its file's | Base | Killed | Survived |
 |---|---|---|---|---|
 | "a config pin main holds behind the tagged commit moves" (S2, S3, S4) | the move rewrites the file's form or bytes, or moves a pin off T's history | fails | K1, K2 | V1 |
-| "whose text the pin's parser refuses" (S5, S6, S7) | the run reads a link, a tag object or a malformed text as a pin | fails | K3, K4, K5 | V2 |
+| "whose text the pin's parser refuses" (S5, S6, S7) | the run reads a link, a tag object or a malformed text as a pin | fails | K3, K4, K5, K14 | V2 |
 | "replacing its SHA once would not move" (S8) | the run opens a promotion whose pin does not name T, or moves an escaped SHA | fails | K6, K7 | V1 |
 | "for every combination of the gate, check and config pins" (S1 and the twelve rows) | the config pin moves only where another pin does | fails | K8 | V1 |
 | "follows the topic rule of the config in force" (B1, B2) | a config pin that is not behind leaves `main`'s live rule naming the branch | fails | K9 | V1 |
@@ -79,9 +78,22 @@ none proves less:
 - the bullets test, now counting thirteen;
 - the count of eleven in "a promotion with both pins behind", and the title its comment names.
 
+## The architect's attack at `5584a2de`
+
+It found no fault in the workflow and one in a test. S5's uppercase case replaced the SHA's first digit
+with `A`, so it named no commit. The run then failed at the object's type, and the case passed with a
+parser that took capitals. The case now gives the whole SHA in capitals, which git reads as the same
+commit. K14 is the architect's probe, which survived then.
+
+S5's other texts were read for the same fault, a refusal a later check would make anyway:
+- 39 digits: git reads them as an abbreviation of the same commit, so only the parser refuses them.
+- A number, 41 digits, an array, no `config`, no JSON, an empty file: none gives a value git reads as a
+  commit, so no later step could move such a pin either.
+- A second key: K5 shows only the parser refuses it.
+
 ## Receipts
 
-`npm run mutation:receipt`, each at `4b0fb4cab0eb3809e55af943f6bd995feb18a924`, where `W` and `test/release-workflow-file.test.mjs` equal the
+`npm run mutation:receipt`, each at `f0c24af2850b29d926a2d7b7934ce2af0ba3b075`, where `W` and `test/release-workflow-file.test.mjs` equal the
 pull request's. Each ran green unmutated and restored its source. Every `killed` was an `AssertionError`
 in the named test. `Y` is `.github/workflows/release.yml`. The anchor count is 1 unless given.
 
@@ -101,12 +113,13 @@ in the named test. `Y` is `.github/workflows/release.yml`. The anchor count is 1
 | K10 | `Y`: before the read of the config's mode → `main`'s commit where the pinned one holds no config | 1 | killed | the absent config opened a promotion |
 | K11 | `Y`: `config rigger.pin.json "${old}" "${tagged}"` → the two values swapped | 1 | killed | the entry's values were swapped |
 | K12 | `Y`: the push step's `add -A` → after a fetch of `main` and a checkout of its `rigger.pin.json` | 1 | killed | the landed pin replaced the moved one |
+| K14 | `Y`: `/^[0-9a-f]{40}$/.test(pin.config)` → the same with the `i` flag | 1 | killed | a SHA in capitals was read |
 | K13 | `src/workflow/form-check.mjs`: `items.push(text)` → `items.unshift(text)` | 1 | killed | the bullets came back reversed |
 
 ## The run of the host file
 
 A pull request's CI does not run this file, so its whole result is here. `npm run test:host --
-test/release-workflow.test.mjs`, at commit `4b0fb4cab0eb3809e55af943f6bd995feb18a924`, exited 0:
+test/release-workflow.test.mjs`, at commit `f0c24af2850b29d926a2d7b7934ce2af0ba3b075`, exited 0:
 
 ```text
 > @williacj/rigger@0.2.0 test:host
@@ -144,50 +157,50 @@ hint: 	git rm --cached rigger.pin.json
 hint:
 hint: See "git help submodule" for more information.
 hint: Disable this message with "git config set advice.addEmbeddedRepo false"
-✔ the node recorder records, for each call form in its table of http and https get and request through node's default agent, the method node gives the request (56.441458ms)
-✔ the write gate refuses an issue opened by a step other than the one that opens the promotion card (679.5025ms)
-✔ a promotion with both pins behind checks credentials, card, pull, pins and journal (2914.323791ms)
-✔ a promotion with distinct old pins records the labelled old and new values (3136.64675ms)
-✔ a promotion's card carries the label type:promotion (2427.478291ms)
-✔ where main's config changes only its topic rule, beside comments naming other rules, the promotion's branch, and a rerun's recovery, follow the rule main exports (4261.067708ms)
-✔ given the owner closed a release's promotion pull request unmerged and main's topic rule then changed, running again opens nothing and its log names the closed pull request (3618.284416ms)
-✔ for every config main holds, a run either refuses it, naming rigger.config.mjs and opening nothing, or opens its promotion from the branch Node's import of the config names (50207.638416ms)
-✔ given main's config names no topic rule, the run fails, its log names rigger.config.mjs, and it opens nothing (1665.973208ms)
-✔ given one pin behind and the other at or ahead of the tagged commit, the pull request changes only the pin that was behind (4555.594417ms)
-✔ given main's pin file names a pin's key again, in a comment and in a job's env, the run reads and moves only the pin in the file's top-level env (2547.522417ms)
-✔ given main's pin file in a form whose value YAML may read otherwise than its pin line shows, the run fails, its log names the file, and it opens nothing (5706.262292ms)
-✔ a config pin main holds behind the tagged commit moves to it with no other byte of its file changed, and one main holds at the tagged commit or off its history stays as it is (20970.136458ms)
-✔ given a config pin at main whose text the pin's parser refuses, whose entry is no regular file, or which names no commit the run holds, the run fails naming rigger.pin.json and opens nothing, whether or not another pin is behind (34526.989708ms)
-✔ given a config pin at main that replacing its SHA once would not move, the run fails naming rigger.pin.json and opens nothing where the pin is behind, and leaves the pin where it is not (8314.405333ms)
-✔ the promotion's branch follows the topic rule of the config in force at the main the run fetched: main's where it holds no config pin, and the pinned commit's where it holds one (7861.363125ms)
-✔ given a config pin naming a commit whose rigger.config.mjs is absent, a link or outside the workflow's grammar, the run fails naming that file and that commit, and opens nothing (8843.274625ms)
-✔ for every combination of the gate, check and config pins behind, not behind or, for the config pin, absent, the run opens one promotion moving exactly the pins behind, or none where none is (25628.119791ms)
-✔ given the config pin moved, the promotion's journal entry records its old value and its new one (2688.531667ms)
-✔ given a published release and no pin behind, the run opens nothing and its log names that no pin is behind (1353.153292ms)
-✔ given a published release whose tagged commit main does not reach, the run opens nothing and its log names the tagged commit (2923.472417ms)
-✔ given a published release whose tag is not v followed by package.json's version at the tagged commit, the run opens nothing and its log names the tag and the version (1180.532333ms)
-✔ given a release event for a draft, the run opens nothing (912.084375ms)
-✔ given a release event for a prerelease, the run opens nothing (1025.07275ms)
-✔ given a prerelease edited to be neither a draft nor a prerelease, exactly one promotion card and one promotion pull request for the release are open afterwards (3063.802625ms)
-✔ given a release event for a release the forge no longer holds, deleted or unpublished, the run opens nothing (1606.679958ms)
-✔ given a pin line at main absent or naming no full 40-hex SHA, the run fails and its log names the file (2502.706125ms)
-✔ given a pin naming a commit whose ancestry the run cannot read, the run fails and its log names the pin (2005.854459ms)
-✔ given a release with an open promotion card and pull request, running again opens no second card or pull request (3449.554417ms)
-✔ given the owner closed a release's promotion pull request unmerged, running again opens nothing and its log names the closed pull request (3636.970916ms)
-✔ given the owner closed a release's promotion card and no promotion pull request exists, running again opens nothing and its log names the closed card (1797.615458ms)
-✔ given an earlier run left some but not all of its writes, running again leaves exactly one promotion card and pull request for the release (7783.351334ms)
-✔ given an open promotion card for a release whose tag contains another release's tag, a run for the other release opens that release's own card (2519.797834ms)
-✔ given a read of the release's existing promotion cards or pull requests fails, the run fails and its log names that read (4238.102709ms)
-✔ given the forge refuses minting the release App's token, the run fails and its log names the mint (4919.501792ms)
-✔ given the forge refuses the push of the promotion branch, the run fails and its log names the push (2367.240416ms)
-✔ given the forge refuses opening the promotion card, the run fails and its log names that write (2098.861334ms)
-✔ given the forge refuses opening the promotion pull request, the run fails and its log names that write (2607.429875ms)
-✔ given a merge to main sets one pin ahead of the tagged commit before the release job's first step or between two of its steps, the pull request's merge base is a main the run saw, and its diff moves exactly the pins behind there (13302.732459ms)
-✔ given a merge to main moves the config pin between two of the release job's steps, the promotion is based on the main the run fetched and moves only the pins behind there (20898.246125ms)
-✔ given an earlier release's promotion is open, a later release's run leaves the earlier card and pull request open and unchanged (4596.830792ms)
-✔ given two runs for the same release, which its one concurrency group runs one after the other in either finishing order, exactly one promotion card and pull request exist for it (8248.489708ms)
-✔ given two releases' runs overlapping, in either finishing order, each release has exactly one promotion card and pull request (9133.431917ms)
-✔ given three releases published while the first one's run is in progress, each release has exactly one promotion card once every run has ended (11438.040791ms)
+✔ the node recorder records, for each call form in its table of http and https get and request through node's default agent, the method node gives the request (63.359584ms)
+✔ the write gate refuses an issue opened by a step other than the one that opens the promotion card (594.721625ms)
+✔ a promotion with both pins behind checks credentials, card, pull, pins and journal (2720.750333ms)
+✔ a promotion with distinct old pins records the labelled old and new values (2411.301459ms)
+✔ a promotion's card carries the label type:promotion (2300.752125ms)
+✔ where main's config changes only its topic rule, beside comments naming other rules, the promotion's branch, and a rerun's recovery, follow the rule main exports (4032.056916ms)
+✔ given the owner closed a release's promotion pull request unmerged and main's topic rule then changed, running again opens nothing and its log names the closed pull request (3416.067167ms)
+✔ for every config main holds, a run either refuses it, naming rigger.config.mjs and opening nothing, or opens its promotion from the branch Node's import of the config names (49793.632916ms)
+✔ given main's config names no topic rule, the run fails, its log names rigger.config.mjs, and it opens nothing (1538.125542ms)
+✔ given one pin behind and the other at or ahead of the tagged commit, the pull request changes only the pin that was behind (5038.46225ms)
+✔ given main's pin file names a pin's key again, in a comment and in a job's env, the run reads and moves only the pin in the file's top-level env (2484.248084ms)
+✔ given main's pin file in a form whose value YAML may read otherwise than its pin line shows, the run fails, its log names the file, and it opens nothing (5356.611291ms)
+✔ a config pin main holds behind the tagged commit moves to it with no other byte of its file changed, and one main holds at the tagged commit or off its history stays as it is (19212.092041ms)
+✔ given a config pin at main whose text the pin's parser refuses, whose entry is no regular file, or which names no commit the run holds, the run fails naming rigger.pin.json and opens nothing, whether or not another pin is behind (28183.67675ms)
+✔ given a config pin at main that replacing its SHA once would not move, the run fails naming rigger.pin.json and opens nothing where the pin is behind, and leaves the pin where it is not (6227.453167ms)
+✔ the promotion's branch follows the topic rule of the config in force at the main the run fetched: main's where it holds no config pin, and the pinned commit's where it holds one (7070.118ms)
+✔ given a config pin naming a commit whose rigger.config.mjs is absent, a link or outside the workflow's grammar, the run fails naming that file and that commit, and opens nothing (7445.013417ms)
+✔ for every combination of the gate, check and config pins behind, not behind or, for the config pin, absent, the run opens one promotion moving exactly the pins behind, or none where none is (23012.21425ms)
+✔ given the config pin moved, the promotion's journal entry records its old value and its new one (2501.778541ms)
+✔ given a published release and no pin behind, the run opens nothing and its log names that no pin is behind (1749.235291ms)
+✔ given a published release whose tagged commit main does not reach, the run opens nothing and its log names the tagged commit (1584.003ms)
+✔ given a published release whose tag is not v followed by package.json's version at the tagged commit, the run opens nothing and its log names the tag and the version (1662.569542ms)
+✔ given a release event for a draft, the run opens nothing (1155.288583ms)
+✔ given a release event for a prerelease, the run opens nothing (1260.4105ms)
+✔ given a prerelease edited to be neither a draft nor a prerelease, exactly one promotion card and one promotion pull request for the release are open afterwards (3393.40875ms)
+✔ given a release event for a release the forge no longer holds, deleted or unpublished, the run opens nothing (2178.151ms)
+✔ given a pin line at main absent or naming no full 40-hex SHA, the run fails and its log names the file (3213.697917ms)
+✔ given a pin naming a commit whose ancestry the run cannot read, the run fails and its log names the pin (1573.323791ms)
+✔ given a release with an open promotion card and pull request, running again opens no second card or pull request (4216.242375ms)
+✔ given the owner closed a release's promotion pull request unmerged, running again opens nothing and its log names the closed pull request (4246.067583ms)
+✔ given the owner closed a release's promotion card and no promotion pull request exists, running again opens nothing and its log names the closed card (2237.458834ms)
+✔ given an earlier run left some but not all of its writes, running again leaves exactly one promotion card and pull request for the release (9413.8745ms)
+✔ given an open promotion card for a release whose tag contains another release's tag, a run for the other release opens that release's own card (3062.3495ms)
+✔ given a read of the release's existing promotion cards or pull requests fails, the run fails and its log names that read (5227.741958ms)
+✔ given the forge refuses minting the release App's token, the run fails and its log names the mint (4080.938916ms)
+✔ given the forge refuses the push of the promotion branch, the run fails and its log names the push (2831.493416ms)
+✔ given the forge refuses opening the promotion card, the run fails and its log names that write (2432.45775ms)
+✔ given the forge refuses opening the promotion pull request, the run fails and its log names that write (2907.6245ms)
+✔ given a merge to main sets one pin ahead of the tagged commit before the release job's first step or between two of its steps, the pull request's merge base is a main the run saw, and its diff moves exactly the pins behind there (14260.156917ms)
+✔ given a merge to main moves the config pin between two of the release job's steps, the promotion is based on the main the run fetched and moves only the pins behind there (22991.4165ms)
+✔ given an earlier release's promotion is open, a later release's run leaves the earlier card and pull request open and unchanged (5804.828ms)
+✔ given two runs for the same release, which its one concurrency group runs one after the other in either finishing order, exactly one promotion card and pull request exist for it (7825.643834ms)
+✔ given two releases' runs overlapping, in either finishing order, each release has exactly one promotion card and pull request (11058.807292ms)
+✔ given three releases published while the first one's run is in progress, each release has exactly one promotion card once every run has ended (14480.773042ms)
 ℹ tests 44
 ℹ suites 0
 ℹ pass 44
@@ -195,7 +208,7 @@ hint: Disable this message with "git config set advice.addEmbeddedRepo false"
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 311400.511375
+ℹ duration_ms 309499.373708
 temporal dev server: stopped at <address>; no process left in group <pid>, and nothing listens there
 temporal dev server: 0 test files read the run's <address>: none
 ```
@@ -206,13 +219,13 @@ temporal dev server: 0 test files read the run's <address>: none
 - A probe outside the repository ran the workflow's own parser and `parsePin` over 34 texts. They read
   the same commit or both refused, for every one. Each text the run moved then named the new commit, and
   each it did not move was unchanged.
-- The pre-merge hook ran the whole deterministic tier on the merge with `main` that is this same commit:
-  7,285 passed, 0 failed. The hook first refused that merge twice. The second refusal's output named one
-  failing test, in `test/git-environment.test.mjs`: a test here made its submodule with `gitIn`, not the
-  shared fixture's `cloneInto`. The first refusal's output was cut before the name. The clone is fixed in
-  its own commit, and every receipt, report and run here was made after it.
+- The pre-merge hook ran the whole deterministic tier on the merge with `main` at `4b0fb4ca`: 7,285
+  passed, 0 failed. After it, only the host test file above and this entry change. The hook first refused
+  that merge twice. The second refusal's output named one failing test, in
+  `test/git-environment.test.mjs`: a test here made its submodule with `gitIn`, not the shared fixture's
+  `cloneInto`. The first refusal's output was cut before the name. The clone is fixed in its own commit.
 - The other commits' hook ran the deterministic test files each touches.
-- One earlier run of the host file, before the last fixes, had 43 passes and 1 failure. It is the escaped
-  SHA under "Choices the card did not make".
+- Two earlier runs of the host file. One, before the last fixes to the workflow, had 43 passes and 1
+  failure, the escaped SHA under "Choices the card did not make". One at `4b0fb4ca` had 44 passes.
 - `npm run lint:spec-style` and `npm run check:references`: 0 findings, 0 pointers.
 - No run touched a real repository, a tag or a release. Every one used the tests' stand-in forge.
