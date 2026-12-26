@@ -474,6 +474,9 @@ test('given an optional step followed by a second selected step, where the sink 
 
 test('given a card in the coding column with no pull request, as a redo, rigger once gives it a fresh workspace, which holds no file an earlier attempt left there', async (t) => {
   const here = world(t, { items: [card(10)] });
+  // Each maker exits non-zero, so the card is not left with an escalation the next pull owes.
+  agent.plan(10, 'engineer', { exit: 7 });
+  t.after(() => agent.plan(10, 'engineer', undefined));
   const first = here.verb('once');
   assert.deepEqual(await columnsOf(here), { 10: 'Coding' }, first.said);
   writeFileSync(join(derived(here, 10), 'left-behind.txt'), 'an earlier attempt\'s file\n');

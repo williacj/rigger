@@ -138,7 +138,7 @@ async function claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, 
   return { code, out: code === 0 ? out + text + '\n' : out, err: code === 0 ? '' : text + '\n' };
 }
 
-async function claimBoard(board, { initial = onceVerb, record = 'accepting', seed, extraEnv = {}, refuse, settings, prepare = () => {} } = {}) {
+async function claimBoard(board, { initial = onceVerb, record = 'accepting', seed, extraEnv = {}, refuse, settings, prepare = () => {}, plan = {} } = {}) {
   const consumer = consumerRepository(settings);
   const dir = temporaryDirectory('rigger-once-gh-');
   const fake = forgeAt(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, ...board } });
@@ -147,7 +147,7 @@ async function claimBoard(board, { initial = onceVerb, record = 'accepting', see
   await prepare({ consumer, fake });
   const stream = join(consumer, '.rigger', 'events.jsonl');
   if (record === 'refusing') mkdirSync(stream, { recursive: true });
-  const agent = logicalAgent({}, { store: fake.store });
+  const agent = logicalAgent(plan, { store: fake.store });
   let armed = false;
   const afterAnswer = args => {
     if (record === 'refusing-after-board' && args.join(' ').includes('items(')) armed = true;

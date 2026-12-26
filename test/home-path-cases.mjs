@@ -61,6 +61,12 @@ export function fromHome(path, home) {
   return directory !== '' && path.startsWith(`${directory}/`) ? `~${path.slice(directory.length)}` : path;
 }
 
+/** `text` as Rigger writes it on the forge, each path in it under the home directory `home` written from `~`. */
+export function textFromHome(text, home) {
+  const directory = home.replace(/\/+$/, '');
+  return directory === '' ? text : text.replaceAll(`${directory}/`, '~/');
+}
+
 /** The round a verdict `verdictSaying` writes was dispatched for, as the check is given it. */
 export const ROUND = { card: 42, pull: 77, head: 'a'.repeat(40), digest: 'b'.repeat(64), count: 1, role: 'reviewer', provider: 'codex', dispatch: 'd-11111111-2222-3333-4444-555555555555', evidence: 'e'.repeat(64) };
 

@@ -459,7 +459,13 @@ trap finish EXIT
 case " $* " in
   *' --test-reporter'*) ;;
   *)
-    file_end_report=$(node -p "require('node:path').join(require('node:path').dirname(require('node:fs').realpathSync.native('test/suite-guard.cjs')), 'file-end-report.mjs')") || exit 1
+    guard=test/suite-guard.cjs
+    [ -f "$guard" ] || { echo "cannot resolve $guard" >&2; exit 1; }
+    if [ -L "$guard" ]; then
+      guard=$(/usr/bin/perl -MCwd=abs_path -e 'print abs_path(shift) // die "guard: $!"' "$guard") || exit 1
+    fi
+    reporter_dir=$(physical_directory "${guard%/*}") || exit 1
+    file_end_report=$reporter_dir/file-end-report.mjs
     set -- --test-reporter=spec --test-reporter-destination=stdout \
       "--test-reporter=$file_end_report" --test-reporter-destination=stderr "$@"
     ;;

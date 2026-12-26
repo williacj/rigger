@@ -32,6 +32,8 @@ test('W9: every other repository write marks only a made write with refused even
         }, { refuseEnd });
         const call = act(repositoryWriteSide({ repo: 'o/r' }, transport));
         if (outcome === 'ok' && !refuseEnd) assert.deepEqual(await call, expected, name);
+        // The forge's 4xx refusal of a merge is an answer, and never the made write's (`R-SCHED-173`).
+        else if (name === 'mergePullRequest' && outcome === 'refused' && !refuseEnd) assert.deepEqual(await call, { outcome: 'refused', reason: 'gh: forbidden (HTTP 403)', said: 'gh: forbidden (HTTP 403)' });
         else await assert.rejects(call, (failure) => {
           assert.equal(Object.hasOwn(failure, 'made'), outcome === 'ok' && refuseEnd, `${name}: ${outcome}`);
           if (failure.made !== undefined) {

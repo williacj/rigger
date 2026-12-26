@@ -69,6 +69,9 @@ export const unrecordedNamed = ({ unrecorded }) => `${unrecorded.length} L0 even
  */
 const madeUnrecorded = (what, failure, also = '') => new Error(`${what}, and the event sink refused to record it: ${unrecordedNamed(failure)}${also}`, { cause: failure });
 
+/** The causes of a refused merge that pass without a person, beside unknown mergeability and the gate's own check: a later pull reads the card again. */
+const PASSING = ['head moved', 'base modified', 'conflict', 'pending'];
+
 /** The changes L2's `move` answers make, each the one change from its column to the column the answer names. */
 const MOVES = ['sound', 'rejudged', 'merged', 'mergedFromOwner'];
 
@@ -291,7 +294,7 @@ export function columnChanges({
     return number;
   };
 
-  return {
+  const changed = {
     /** The fence the firing records before it opens its card. */
     clockCardNumber: () => (reads ?? cardReads()).readNewestNumber(),
     openClockCard,
@@ -356,15 +359,23 @@ export function columnChanges({
      * at the head it names through the repository-write
      * side. It marks for L3's full re-read a refusal for unknown mergeability, and one naming the
      * gate's own check as failing, pending or with no record, since the gate may not yet have ruled
-     * on the newest verdicts (`R-SCHED-171`). Other answers pass through unread, and a failed call
-     * rejects as it did.
+     * on the newest verdicts (`R-SCHED-171`). It marks as `mayNeedPerson` a refusal in the forge's
+     * own words whose cause no later pull may clear without a person (`R-SCHED-173`). It goes by the
+     * cause L0 named, and never by those words, so a refusal L0 has no name for is marked. Other answers
+     * pass through unread, and a failed call rejects as it did.
      */
     merge: async (card, next) => {
       note(card, 'merge.decided', { pull: next.pull, head: next.head, digest: next.digest, judges: next.verdicts });
       const answer = await repositoryFor(card).mergePullRequest(next.pull, next.head);
       if (answer.outcome !== 'refused') return answer;
-      if (answer.reason === 'unknown') return { ...answer, unknownMergeability: true };
-      return answer.context === GATE_CONTEXT && ['failing', 'pending', 'no record'].includes(answer.reason) ? { ...answer, gateBehind: true } : answer;
+      // A refusal that names the gate's check is one for the gate, whatever it names first (`R-SCHED-171`).
+      const gate = answer.checks?.find(({ context }) => context === GATE_CONTEXT);
+      if (gate !== undefined) Object.assign(answer, gate, { reason: gate.cause });
+      // A refusal without the forge's words is L0's own, so its reason is always one L0 names.
+      const cause = answer.said === undefined ? answer.reason : answer.cause;
+      if (cause === 'unknown') return { ...answer, unknownMergeability: true };
+      if (answer.context === GATE_CONTEXT && ['failing', 'pending', 'no record'].includes(cause)) return { ...answer, gateBehind: true };
+      return answer.said === undefined || PASSING.includes(cause) ? answer : { ...answer, mayNeedPerson: true };
     },
 
     /**
@@ -378,10 +389,22 @@ export function columnChanges({
      * naming the conflict, where its maker continues on the pull request (`R-CONFLICT-1`). Any other
      * refusal leaves the card where it is. A read that fails leaves it there too, and rejects naming
      * the card and the read. A move answers its column, as `change` does.
+     *
+     * A refusal `merge` marked `mayNeedPerson` comes with `again`, L2's answer from its rule run once
+     * more after the merge's end, `card` being the item that read answered. Where `again` is still a
+     * merge of `next`'s pull request at its head, the card escalates to the owner, quoting the
+     * forge. Where it refuses the card, nothing moves, and it rejects naming the card and that
+     * refusal. Any other `again` settles the merge as an unmarked refusal (`R-SCHED-173`).
      */
-    mergeEnded: async (card, next, answer) => {
+    mergeEnded: async (card, next, answer, again) => {
       if (['merged', 'already merged'].includes(answer.outcome)) return moved(card, { to: 'done' });
       if (answer.outcome !== 'refused' || answer.unknownMergeability || answer.gateBehind) return undefined;
+      if (answer.mayNeedPerson) {
+        if (again.action === 'refuse') throw new Error(`card #${card.number}'s merge was refused (${answer.reason}), and L2 refused the card when it read it again: ${again.reason}`);
+        if (again.action === 'merge' && again.pull === next.pull && again.head === next.head) {
+          return changed.escalated(card, ownerEscalation({ pull: next.pull, head: next.head }, { category: 'ambiguous', reason: refusedMerge(next, answer.said) }));
+        }
+      }
       let mergeable;
       try {
         mergeable = await cardReads(card.number).readMergeable(next.pull);
@@ -633,7 +656,11 @@ export function columnChanges({
       return answeredInstruction(maker, escalations);
     },
   };
+  return changed;
 }
+
+/** Why a merge of `next`'s pull request the forge refused, saying `said`, goes to the owner, and what the owner's answer does. */
+const refusedMerge = ({ pull, head }, said) => `The forge refused to merge pull request #${pull} at head ${head}, and Rigger still finds it ready to merge. The forge said:\n\n${said}\n\nRigger asks for the merge again once the owner removes the label ${FIXED_LABELS.escalated}.`;
 
 /** The selected reason and available work identifiers, as data on the card's issue, naming no home directory (`R-SAFE-13`). */
 function escalationComment(card, { category, item, reason, pull, head, line, workspace, tip, tipUnread }) {

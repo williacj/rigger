@@ -20,6 +20,7 @@ import { tookMove } from '../src/scheduling/activities.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { activityAwaited, workerIdentity } from '../src/substrate/temporal.mjs';
 import { judgeAnswer } from '../src/workflow/judges.mjs';
+import { judgeIdentity } from '../src/workflow/judges.mjs';
 import { CODES, coded, nextAction } from '../src/workflow/next-action.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { HEARTBEAT } from './activities-world.mjs';
@@ -813,4 +814,40 @@ test('an activity that failed after the board took its move names that column\'s
     assert.equal(stored.cause ?? undefined, undefined, `${what}: no cause`);
     assert.ok(!JSON.stringify(stored).includes('planted-marker'), `${what}: ${JSON.stringify(stored)}`);
   }
+});
+
+/** A Review card's panel of the reviewer and the architect, in that order, at `HEAD`. */
+const PAIRED = review(pushed(HEAD), { change: { ...REVIEWED.change, judges: ['reviewer', 'architect'] } });
+
+/**
+ * Judge `role`'s identity as L2 answers it for `PAIRED`, derived by hand from `rigger.config.mjs`'s
+ * roles, each on `claude` at tier `high`, and from the pull request and acceptance the card holds,
+ * with no governing comment: the fields `judgeIdentity` in `src/workflow/judges.mjs` keys on.
+ */
+const pairedIdentity = (role) => `${CARD}:${judgeIdentity({ role, provider: 'claude', tier: 'high', facts: { pull: 21, head: HEAD, revision: DIGEST } })}`;
+
+/** A no-clock run's memory, as `loop()` and both activity factories are handed it, holding `actions`. */
+const memoryHolding = (actions) => ({ actions: new Set(actions), deferred: new Set(), barred: new Set() });
+
+// The architect's ruling on #2083: where `decide` answers a judge panel, it passes L2's answer
+// through `eligible` against the no-clock memory, so the panel holds only the unmatched judges, in
+// L2's order, and an answer with none left is `ignore`.
+test('handed a memory holding the reviewer\'s identity, `decide` answers L2\'s panel of the reviewer and the architect with the architect alone', async () => {
+  const here = activitiesWorld({ ...PAIRED, memory: memoryHolding([pairedIdentity('reviewer')]) });
+  const answered = await context().env.run(here.acts.decide, { card: CARD });
+  assert.equal(answered.action, 'judge', JSON.stringify(answered));
+  assert.deepEqual(answered.judges, [{ role: 'architect', steps: [] }]);
+});
+
+test('handed a memory holding every judge identity of L2\'s panel, `decide` answers `ignore`', async () => {
+  const here = activitiesWorld({ ...PAIRED, memory: memoryHolding([pairedIdentity('reviewer'), pairedIdentity('architect')]) });
+  const answered = await context().env.run(here.acts.decide, { card: CARD });
+  assert.equal(answered.action, 'ignore', JSON.stringify(answered));
+  assert.equal(answered.judges, undefined, 'and names no judge');
+});
+
+test('handed no memory, `decide` answers L2\'s panel of the reviewer and the architect whole, in L2\'s order', async () => {
+  const here = activitiesWorld(PAIRED);
+  const answered = await context().env.run(here.acts.decide, { card: CARD });
+  assert.deepEqual(answered.judges, [{ role: 'reviewer', steps: [] }, { role: 'architect', steps: [] }]);
 });
