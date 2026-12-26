@@ -9,6 +9,7 @@ import { basename, join } from 'node:path';
 import { once } from '../src/cli/once.mjs';
 import { run } from '../src/cli/run.mjs';
 import { removeClosers, seed as seedCloser } from './admission-world.mjs';
+import { namesIn } from './admission-world.mjs';
 import { ANSWERED, ESCALATED, askedMarker, failedRead, issueOf, mainHead, pushLine, ruling } from './answered-escalation-world.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
@@ -419,6 +420,36 @@ test('E12: a card answered while admission is closed at the first pull after tha
   const { text } = await running;
   assert.match(text, /paused by hand/, 'a pull read admission closed');
   claimsFirst(world, [S, M, L, S]);
+});
+
+/** The line Claude Code 2.1.358 prints where a usage limit refuses its session, which then exits 1, as card #2005 records it. */
+const LIMITED = `${JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1798236000 } })}\n`;
+
+// The break: an answer read while a usage limit holds admission closed starts its card into the
+// limit, or is spent there and the card never starts again.
+// proves R-FAIL-9, R-SCHED-70
+test('E12 usage limit: a card whose escalation role met a usage limit, answered while that limit closes admission, is claimed at a later pull that finds it open', async (t) => {
+  const config = minimalConfig();
+  const [first, second] = [gate(t), gate(t)];
+  let requests = 0;
+  const world = skipWorld(t, { concurrency: 3, items: ready(L, N), config: { escalate: { ambiguous: 'pm' }, roles: { ...config.roles, pm: { ...config.roles.reviewer } } },
+    answer: async (args, forge) => { requests += 1; return forge(); },
+    acts: { [S]: { engineer: [escalates()], reviewer: [{ print: LIMITED, exit: 1 }] }, [M]: { engineer: [heldBy(first)] }, [L]: { engineer: [heldBy(second)] } } });
+  const state = join(world.consumer, '.rigger');
+  const running = world.drive();
+  await optionalUntil(() => first.reached && second.reached && world.released() === 1);
+  assert.deepEqual(world.labelled(), ['labeled'], 'the stopped role left the escalation to the owner');
+  assert.match(namesIn(state).join(), /^hold-/, 'the limit closed admission');
+  await optionalUntil(fallenQuiet(() => requests));
+  await world.unlabel(S);
+  await pullAfter(world, first, () => requests, () => world.acted().length > 0);
+  await optionalUntil(fallenQuiet(() => requests));
+  assert.deepEqual(world.pulled(), [S, M, L], 'the pull that read the answer claimed nothing past the closed admission');
+  removeClosers(state);
+  second.open();
+  await running;
+  claimsFirst(world, [S, M, L, S]);
+  assert.equal(world.started().length, 2, 'the answered card is worked again');
 });
 
 // proves R-SCHED-71
