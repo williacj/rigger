@@ -551,6 +551,63 @@ test('L2 selects closed removal only for unlabelled Review or Owner cards with c
 });
 
 
+// The invariant: a card whose escalation is unfinished is answered as the same card without one, but that the
+// escalation, tried again, takes the place of the action it would come to. So whatever the ordinary answer does
+// first still comes first: a card no one kind selects is left or refused, a merged card is not retried, and a closed
+// card's directories are removed. The break: the retry is answered before one of them, which its label then hides.
+// A Ready card is outside it, because the facts call hands L2 no events of one.
+// proves R-ESCALATE-9, R-WORK-37, R-WORK-38, R-WORK-39, R-WORK-56
+test('1664: an unfinished escalation is tried again only after what the ordinary answer does first, in every stage and state of the card\'s pull requests', () => {
+  const pulls = (first, count) => Array.from({ length: count }, (_, at) => ({ number: first + at, head: 'a'.repeat(40), base: 'main' }));
+  const reason = 'Which colour?';
+  const recordedEscalation = { layer: 'L2', event: 'review.escalate', card: 87, category: 'ambiguous', raiser: 'maker', destination: 'owner', reason };
+  const moved = { layer: 'L2', event: 'transition', card: 87, cause: 'escalated' };
+  const comment = { kind: 'comment', permission: 'write', body: `Rigger escalates card #87 to the owner (ambiguous).\n\n${reason}\n` };
+  const label = (kind) => ({ kind, label: FIXED_LABELS.escalated });
+  const read = (value) => ({ status: 'fulfilled', value });
+  const labels = { 'one kind': ['type:change'], 'no kind': ['area:other'], 'an epic': ['type:change', 'type:epic'], 'two kinds': ['type:change', 'type:spec'],
+    'two providers': ['type:change', 'maker:codex', 'maker:claude'] };
+  const unselected = ['no kind', 'an epic', 'two kinds'];
+  let removals = 0;
+  for (const stage of ['coding', 'review', 'owner']) for (const branch of [false, true]) for (const open of [0, 1, 2]) for (const merged of [0, 1]) for (const closed of [0, 1, 2]) {
+    for (const [selected, carried] of Object.entries(labels)) for (const body of [PASSING, 'No acceptance.']) {
+      const reviewed = withFacts(87, COLUMNS[stage], stage, true);
+      const base = { ...reviewed, labels: carried, body, forge: { ...reviewed.forge, branch, open: pulls(870, open), merged: pulls(880, merged), closed: pulls(890, closed) } };
+      const awaited = stage === 'owner' && open === 1;
+      const answer = (timeline, history) => nextAction({ ...base, forge: { ...base.forge, ...(timeline && { timeline }) }, ...(history && !awaited && { history }) },
+        KINDS, 'type:epic', { roles: PROVIDER_ROLES, sink: quiet });
+      const ordinary = answer(awaited ? read([]) : undefined);
+      const states = {
+        'its label refused': answer(read([comment]), [recordedEscalation, moved]),
+        ...(stage === 'review' || awaited ? {} : { 'its comment refused': answer(undefined, [recordedEscalation]) }),
+      };
+      const failed = answer({ status: 'rejected', reason: new Error('the timeline read fails') }, [recordedEscalation, moved]);
+      const answered = answer(read([comment, label('labeled'), label('unlabeled')]), [recordedEscalation, moved]);
+      const row = `${stage}, branch ${branch}, ${open} open, ${merged} merged, ${closed} closed, ${selected}, ${body === PASSING ? 'an acceptance' : 'none'}`;
+      assert.deepEqual([answered, answered.code], [ordinary, ordinary.code], `${row}: answered`);
+      const first = unselected.includes(selected) || merged > 0;
+      if (first) assert.deepEqual([failed, failed.code], [ordinary, ordinary.code], `${row}: its timeline unread`);
+      else {
+        assert.equal(failed.action, 'refuse', `${row}: its timeline unread, so nothing is removed or escalated`);
+        assert.match(failed.reason, /the timeline read fails/, row);
+      }
+      const removed = stage !== 'coding' && closed > 0 && open === 0 && merged === 0;
+      for (const [state, retried] of Object.entries(states)) {
+        if (first) {
+          assert.deepEqual([retried, retried.code], [ordinary, ordinary.code], `${row}, ${state}: as without the escalation`);
+          continue;
+        }
+        assert.equal(retried.action, removed ? 'remove' : 'escalate', `${row}, ${state}`);
+        const { action, category, reason: named } = removed ? retried.following : retried;
+        assert.deepEqual({ action, category, named }, { action: 'escalate', category: 'ambiguous', named: reason }, `${row}, ${state}: the original escalation`);
+        if (removed) removals += 1;
+      }
+    }
+  }
+  assert.ok(removals > 0, 'the premise: some rows remove the card\'s directories');
+});
+
+
 // proves R-ESCALATE-12
 test('closed removal preserves every nonforge refusal and converts only the forge refusal actually selected before bad form', () => {
   const roles = { ...PROVIDER_ROLES, engineer: { ...PROVIDER_ROLES.engineer, labels: { 'work:low': 'low', 'work:high': 'high' } } };

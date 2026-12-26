@@ -229,10 +229,6 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
   const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
     && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
-  // An unfinished escalation is retried before any dispatch, move or merge (`R-ESCALATE-9`), but not
-  // where the owner's answer could not be read, which refuses the card below (`R-ESCALATE-33`).
-  const unfinished = betweenAttempts && escalation === undefined && card.answered?.failed === undefined ? unfinishedAnswer(card) : undefined;
-  if (unfinished !== undefined) return unfinished;
   // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`),
   // and its refusal names what the forge holds too, where that refuses it whatever the answer says (`R-WORK-55`).
   // A card held back for its blockers is reported for each row that reaches it, so no refusal reason
@@ -263,6 +259,10 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   };
   const unkinded = whole && answer?.action === 'refuse' ? everyReason(card, answer, [answer.reason], kinds, roles) : answer;
   if (unkinded !== undefined) return removing(escalation === undefined ? unkinded : recoded(unkinded, { ...unkinded, ...escalation }));
+  // An unfinished escalation is retried before any dispatch, move or merge (`R-ESCALATE-9`), but only for a card
+  // one kind selects, and after a closed card's removal (`R-WORK-56`). Where its read failed, nothing is removed.
+  const unfinished = betweenAttempts && escalation === undefined ? unfinishedAnswer(card) : undefined;
+  if (unfinished !== undefined) return unfinished.action === 'escalate' ? removing(unfinished) : unfinished;
   if (continuing !== undefined) {
     const tier = roles === undefined ? undefined : tierOf(card, kinds[kind].maker, roles[kinds[kind].maker]);
     return within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker, continuing });

@@ -1606,6 +1606,40 @@ test('1664 row T: a failed read of the timeline, fallback included, escalates no
   });
 });
 
+// The break: the retry is made first, and the label it adds keeps every later pull from removing the directories.
+// proves R-ESCALATE-9, R-WORK-56
+test('1664: a card whose pull request closed unmerged has its directories removed before its unfinished escalation is tried again, whether or not the removal fails', async (t) => {
+  for (const column of [COLUMNS.owner, COLUMNS.review]) for (const fails of [false, true]) await t.test(`${column}, the removal ${fails ? 'fails' : 'succeeds'}`, async () => {
+    const built = await rowA();
+    const [escalation] = escalationsOf(built);
+    built.repository.update(1007, { closed: true });
+    await movedTo(built, column);
+    const before = { comments: naming(built, escalation), dispatches: rolesDispatched(built, 7).length };
+    const calls = [];
+    const writes = accepting(built);
+    const options = {
+      removeDirectories: async (card) => {
+        calls.push(['remove', card]);
+        if (fails) throw new Error('the removal fails');
+      },
+      writes: { ...writes, postIssueComment: async (...args) => {
+        calls.push(['comment', args[0]]);
+        return writes.postIssueComment(...args);
+      } },
+    };
+    const failure = await invocation(built, options);
+    if (fails) assert.match(messagesOf(failure), /the removal fails/);
+    else assert.equal(failure, undefined, failure && messagesOf(failure));
+    assert.deepEqual(calls, [['remove', 7], ['comment', 7]]);
+    assert.deepEqual(escalationsOf(built).slice(1).map(pair), [pair(escalation)], 'the original escalation');
+    assert.equal(naming(built, escalation), before.comments + 1, 'the issue gains a comment naming the category and reason');
+    assert.ok((await boardCard(built)).labels.includes(ESCALATED), 'the escalation label');
+    await escalatesNothing(built, { column: COLUMNS.owner, options });
+    assert.equal(calls.length, 2, 'nothing more is removed or posted');
+    assert.equal(rolesDispatched(built, 7).length, before.dispatches, 'no agent was dispatched');
+  });
+});
+
 // proves R-ESCALATE-9
 test('1664 row C: a retry whose label is refused again posts its comment, and the invocation after escalates again', SETTLES_WITHIN, async () => {
   const built = await rowA();
@@ -1725,6 +1759,10 @@ test('1664 row F: an answered escalation moved back to Review has its judge disp
   const built = await answeredFailure();
   await movedTo(built, COLUMNS.review);
   await escalatesNothing(built, { roles: ['reviewer'], column: COLUMNS.review });
+  // That judge ended with no verdict, so it is owed again, and its second failure is a new escalation.
+  const before = rolesDispatched(built, 7).length;
+  await invocation(built);
+  assert.deepEqual(rolesDispatched(built, 7).slice(before), ['reviewer'], 'the second invocation dispatches the judge again');
 });
 
 // proves R-ESCALATE-9, R-ESCALATE-11
@@ -1769,6 +1807,8 @@ test('1664 row N2: a card back in the owner\'s column awaiting a verdict after a
   await invocation(built);
   await invocation(built);
   assert.equal(await columnOf(built), COLUMNS.owner);
+  assert.equal(recorded(built, 'L2', 'transition').at(-1).cause, 'sound', 'the premise: its sound judge moved it there');
+  assert.ok(!(await boardCard(built)).labels.includes(ESCALATED), 'the premise: no escalation moved it there');
   await escalatesNothing(built, { column: COLUMNS.owner });
   await escalatesNothing(built, { column: COLUMNS.owner });
 });
@@ -1930,6 +1970,7 @@ test('1664: a judge of a kind with a provisioning step, dispatched after the own
   const raised = escalationsOf(built);
   assert.deepEqual(raised.map(({ category, destination }) => [category, destination]), [['critical', 'owner']], 'escalated to the owner as critical');
   assert.match(raised[0].reason, /Never delete the files\./);
+  assert.equal(naming(built, raised[0]), 1, 'the issue gains a comment naming the category and reason');
   assert.equal(await columnOf(built), COLUMNS.owner);
   assert.deepEqual(rolesDispatched(built, 7).filter((role) => role === 'engineer'), [], 'no maker is given the ruling');
 });
