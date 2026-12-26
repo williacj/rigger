@@ -184,16 +184,18 @@ const TOKEN = refusal(403, 'Resource not accessible by integration');
 
 // proves R-SCHED-173
 test('a refused merge escalates nothing where the read after it fails, or Rigger refuses the card on it, and what is reported names the card and why', async (t) => {
-  for (const [row, owner, read] of [
-    ['the base branch\'s effective rules answered as the merge was', false, /\/rules\/branches\//],
-    ['the board', false, /repositoryOwner\(/],
-    ['an Owner card\'s timeline', true, /timelineItems/],
+  // `why` is a fact only the failed read's report holds: the merge's own words are in the run's output anyway.
+  // A failure's line opens with the verb; `once` lists each card L2 refused below the failures too.
+  for (const [row, owner, read, said, why] of [
+    ['the base branch\'s effective rules answered as the merge was', false, /\/rules\/branches\//, TOKEN, /effective rules/],
+    ['the board', false, /repositoryOwner\(/, refusal(401, 'Bad credentials'), /Bad credentials/],
+    ['an Owner card\'s timeline', true, /timelineItems/, refusal(401, 'Bad credentials'), /Bad credentials/],
   ]) {
     let failed = 0;
     const world = soundCard(t, { owner, reply: () => TOKEN, other: (args, forge, here) => {
       if (here.merges() === 0 || failed > 0 || !args.some((arg) => read.test(arg))) return forge();
       failed += 1;
-      return TOKEN;
+      return said;
     } });
     await world.start();
     assert.equal(failed, 1, `${row}: the read after the merge failed`);
@@ -201,7 +203,7 @@ test('a refused merge escalates nothing where the read after it fails, or Rigger
     await assertUnescalated(world, row, owner ? 'Owner' : 'Review');
     const { code, text } = world.answer();
     assert.notEqual(code, 0, row);
-    assert.ok(text.split('\n').some((line) => line.includes('#10') && line.includes('Resource not accessible by integration')), `${row}: ${text}`);
+    assert.ok(text.split('\n').some((line) => line.startsWith('rigger once:') && line.includes('#10') && why.test(line)), `${row}: ${text}`);
   }
 });
 
