@@ -150,17 +150,23 @@ test('the last card ending while a poll reads, with nothing left to pull, ends t
   const ended = settledOf(running);
   await positive(() => built.dispatches.held() === 1);
   const release = built.fake.holdNextRead();
-  const advancing = clock.advance(START + 1000);
-  await oneTurn();
-  assert.equal(pulls(built), 2, 'the poll is reading');
-  built.dispatches.release(1);
-  await positive(() => built.l3Events().some(({ event }) => event === 'slot.release'), BACKSTOP);
-  assert.equal(ended(), false, 'the run waits for the read in flight');
-  release();
-  await advancing;
-  await positive(ended, BACKSTOP);
-  assert.deepEqual((await running).map(({ card }) => card), [1]);
-  assert.equal(clock.pending(), 0, 'no timer is left');
+  try {
+    const advancing = clock.advance(START + 1000);
+    await oneTurn();
+    assert.equal(pulls(built), 2, 'the poll is reading');
+    built.dispatches.release(1);
+    await positive(() => built.l3Events().some(({ event }) => event === 'slot.release'), BACKSTOP);
+    assert.equal(ended(), false, 'the run waits for the read in flight');
+    release();
+    await advancing;
+    await positive(ended, BACKSTOP);
+    assert.deepEqual((await running).map(({ card }) => card), [1]);
+    assert.equal(clock.pending(), 0, 'no timer is left');
+  } finally {
+    release();
+    built.dispatches.releaseAll();
+    await running;
+  }
 });
 
 test('the last card ending with nothing left to pull ends the run without waiting for the next poll', async () => {
@@ -180,10 +186,11 @@ test('admission closed while a poll reads leaves the poll claiming nothing', asy
   const built = polling(clock, { cards: [1, cardIn(5, COLUMNS.done)] });
   const running = built.loop.run();
   running.catch(() => {});
+  let release = () => {};
   try {
     await positive(() => built.dispatches.held() === 1);
     await built.fake.operations.moveItem('item-2', COLUMNS.ready);
-    const release = built.fake.holdNextRead();
+    release = built.fake.holdNextRead();
     const advancing = clock.advance(START + 1000);
     await oneTurn();
     assert.equal(pulls(built), 2, 'the poll is reading');
@@ -192,6 +199,7 @@ test('admission closed while a poll reads leaves the poll claiming nothing', asy
     await advancing;
     assert.deepEqual(claimed(built), [1]);
   } finally {
+    release();
     await finish(built, running).catch(() => {});
   }
 });
