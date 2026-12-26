@@ -17,6 +17,7 @@ import {
   pinFile, publishMain, pullsFor, releaseJob, releaseWorkflow, runRelease, standardWorld, startRun, substitute, topicBranch,
 } from './release-workflow-world.mjs';
 import { gitIn } from './git-repository.mjs';
+import { cloneInto } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The release's open promotion cards and the open pull requests from their branches. */
@@ -745,7 +746,7 @@ test('given a config pin at main whose text the pin\'s parser refuses, whose ent
     ['a symbolic link to a valid pin', (world, valid) => { writeFileSync(join(world.source, 'linked.pin.json'), valid); link('linked.pin.json')(world); }, '120000'],
     ['a symbolic link whose target is missing', link('missing.pin.json'), '120000'],
     ['a directory', (world, valid) => { mkdirSync(join(world.source, PIN)); writeFileSync(join(world.source, PIN, PIN), valid); }, '040000'],
-    ['a submodule', (world) => { gitIn(world.source, 'clone', '-q', world.source, PIN); }, '160000'],
+    ['a submodule', (world) => { cloneInto(world.source, join(world.source, PIN)); }, '160000'],
   ];
   const objects = [
     ['a tree', (world) => gitIn(world.source, 'rev-parse', `${world.commits.P}^{tree}`).trim()],
