@@ -529,14 +529,14 @@ test('given the board takes a claim move and the sink then refuses its transitio
   assert.match(line, /EISDIR/, 'the sink\'s own error is named');
 });
 
-test('--help\'s line for once says it claims one card, provisions its workspace and dispatches its maker', async () => {
+test('--help\'s line for once says it pulls and finishes one card, then exits', async () => {
   const { code, text } = await surface(['--help']);
   const shown = { status: code, stdout: text, stderr: text };
 
   assert.equal(shown.status, 0, shown.stderr);
   const line = shown.stdout.split('\n').find((held) => /^\s*once\b/.test(held));
   assert.ok(line, shown.stdout);
-  assert.match(line, /claim one card, provision its workspace and dispatch its maker, then exit/, line);
+  assert.match(line, /  pull and finish one card, then exit$/, line);
   assert.doesNotMatch(line, /before M4/, line);
 });
 

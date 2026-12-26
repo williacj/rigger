@@ -310,14 +310,14 @@ test('given the board takes a claim move and the sink then refuses its transitio
   assert.match(line, /EISDIR/, 'the sink\'s own error is named');
 });
 
-test('--help\'s line for run says it claims cards and dispatches their makers until the board drains, or, while a clock trigger is declared, until stopped', async () => {
+test('--help\'s line for run says it runs until the board drains, or, while a clock trigger is declared, until stopped', async () => {
   const { code, text } = await surface(['--help']);
   const shown = { status: code, stdout: text, stderr: text };
 
   assert.equal(shown.status, 0, shown.stderr);
   const line = shown.stdout.split('\n').find((held) => /^\s*run\b/.test(held));
   assert.ok(line, shown.stdout);
-  assert.match(line, /claim cards and dispatch their makers until the board drains, or, while a clock trigger is declared, until stopped/, line);
+  assert.match(line, /  run until the board drains, or, while a clock trigger is declared, until stopped$/, line);
   assert.doesNotMatch(line, /before M4/, line);
 });
 

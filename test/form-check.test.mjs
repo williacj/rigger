@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { checkAcceptanceForm } from '../src/workflow/form-check.mjs';
 
 /** The two reasons, as the owner's rulings and the card's acceptance name them. */
-const MISSING = 'missing acceptance';
+const MISSING = 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`';
 const RESTATED = 'restated title';
 
 /** The title most cases use, and an item that does not restate it. */

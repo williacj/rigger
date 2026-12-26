@@ -148,6 +148,17 @@ test("--help describes doctor in the words of the README's comment beside doctor
   assert.equal(helpSummary(shown.out, 'doctor'), usageComment(read('README.md'), manifest.name, 'doctor'));
 });
 
+test("--help describes once and run in the words of the README's comments beside them", () => {
+  // The defect this catches is `--help` saying either stops short of what the README says it does, as
+  // where it says a verb that also judges and merges ends once the maker has run.
+  const shown = rigger('--help');
+
+  assert.equal(shown.code, 0, `\`rigger --help\` failed: ${shown.err}`);
+  for (const verb of ['once', 'run']) {
+    assert.equal(helpSummary(shown.out, verb), usageComment(read('README.md'), manifest.name, verb));
+  }
+});
+
 test("--help describes setup-gate in the words of the README's comment beside setup-gate, the wait for the installation among them", () => {
   // The defect this catches is one of the two gaining what `setup-gate` does while the other keeps the
   // old line, as where only the README says the run waits for the owner to install the App.

@@ -61,7 +61,7 @@ test('each activity but the merge is scheduled under its class\'s limits: one at
   const { merge, ...classes } = LIMITS;
   assert.deepEqual(classes, {
     decide: { ...settles, startToCloseTimeout: 600_000 },
-    changeColumn: writes, statusNotice: writes, holdNotice: writes, escalate: writes, settleMaker: writes, settleMerge: writes,
+    changeColumn: writes, statusNotice: writes, holdNotice: writes, escalate: writes, settleMaker: writes, settleMerge: writes, settleRole: writes, settleJudge: writes,
   });
   assert.deepEqual(Object.keys(activitiesWorld().acts).sort(), Object.keys(LIMITS).sort(), 'every activity has its limits, and every limit its activity');
 });
@@ -254,7 +254,7 @@ const ANSWERED = [
   ['no-kind', 'ignore', [], { labels: [] }],
   ['several-kinds', 'refuse', 'selected by more than one kind: change, other', { kinds: { ...REVIEWED, other: REVIEWED.change } }],
   ['role-conflict', 'refuse', 'carries labels selecting different tiers for its maker role `engineer`: work:low (low), work:high (high)', { answer: nextAction({ ...READY, labels: ['type:change', 'work:low', 'work:high'] }, STEPS, undefined, { roles: { engineer: { labels: { 'work:low': 'low', 'work:high': 'high' } } } }) }],
-  ['acceptance-form', 'refuse', 'missing acceptance', { body: 'no acceptance' }],
+  ['acceptance-form', 'refuse', 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`', { body: 'no acceptance' }],
   ['line-held', 'escalate', 'the forge holds its line of work, rigger-12, so its work would not start from the beginning', { repository: { branches: ['rigger-12'] } }, { category: 'ambiguous' }],
   ['line-merged', 'move', 'the forge holds pull request #21, merged from its line of work rigger-12', review(pushed(HEAD, { merged: true })), { to: 'done' }],
   ['several-pull-requests', 'escalate', 'the forge holds more than one open pull request from its line of work rigger-12: #21, #22', review({ ...pushed(HEAD), pullRequests: [...pushed(HEAD).pullRequests, { number: 22, head: 'rigger-12', sha: HEAD }] }), { category: 'ambiguous' }],
@@ -530,7 +530,7 @@ const EFFECTS = [
   ['holdNotice', 'L2\'s hold, with a status issue open', { ...HELD, repository: { issues: [statusIssue({ body: 'Hold: `earlier`\n' })] }, beside: [{ ...PLACED, column: 'Owner' }] }, { on: 'attempts-alike', answers: { outcome: 'placed', issue: 30 }, comments: [[30, HOLD_COMMENT]] }],
   ['holdNotice', 'L2\'s hold, where the forge refuses the new issue', { ...HELD, before: async ({ args }) => { if (args.includes('POST') && args[1].endsWith('/issues')) throw new Error('HTTP 403'); } }, { on: 'attempts-alike', fails: FAILURE_TYPES.failed, events: [['notice.failed', { hold: 'abc123', step: 'open the status issue', cause: 'openIssue on repository #williacj/rigger failed: HTTP 403' }]] }],
   ['escalate', 'an escalation to the owner', { repository: { branches: ['rigger-12'] } }, { on: 'line-held', answers: { outcome: 'moved', to: 'owner' }, comments: [[12, TO_OWNER]], moves: [[12, 'Owner']], labels: [[12, 'rigger:escalated']] }],
-  ['escalate', 'an escalation to a role', { escalate: { ambiguous: 'pm' }, ...makerLeaving(0) }, { on: 'work-owed', steps: ['changeColumn', note('ambiguous'), 'settleMaker'], answers: { outcome: 'routed' }, comments: [[12, TO_ROLE]] }],
+  ['escalate', 'an escalation to a role', { escalate: { ambiguous: 'pm' }, ...makerLeaving(0) }, { on: 'work-owed', steps: ['changeColumn', note('ambiguous'), 'settleMaker'], answers: { outcome: 'routed', role: 'pm', round: 1, heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout: 14_400_000 }, comments: [[12, TO_ROLE]] }],
   ['settleMaker', 'exit 0, with one open pull request at the maker\'s head', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn', push], answers: { outcome: 'review', pull: 21, head: TIP }, moves: [[12, 'Review']] }],
   ['settleMaker', 'a fresh maker\'s exit 0, with no open pull request', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn'], answers: { outcome: 'escalate', category: 'ambiguous' }, escalates: NO_PULL }],
   ['settleMaker', 'the maker\'s valid escalation note', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn', note('recorded-decision')], answers: { outcome: 'escalate', category: 'recorded-decision' }, escalates: NOTED }],

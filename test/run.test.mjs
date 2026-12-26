@@ -182,14 +182,14 @@ test('the run executable, given an event stream that refuses every append after 
 });
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/run-decisions.test.mjs :: --help's line for run says it claims cards and dispatches their makers until the board drains, or, while a clock trigger is declared, until stopped
-test('--help\'s line for run says it claims cards and dispatches their makers until the board drains, or, while a clock trigger is declared, until stopped', () => {
+// Ordinary decision counterpart: test/run-decisions.test.mjs :: --help's line for run says it runs until the board drains, or, while a clock trigger is declared, until stopped
+test('--help\'s line for run says it runs until the board drains, or, while a clock trigger is declared, until stopped', () => {
   const shown = spawnSync(process.execPath, [bin, '--help'], { encoding: 'utf8' });
 
   assert.equal(shown.status, 0, shown.stderr);
   const line = shown.stdout.split('\n').find((held) => /^\s*run\b/.test(held));
   assert.ok(line, shown.stdout);
-  assert.match(line, /claim cards and dispatch their makers until the board drains, or, while a clock trigger is declared, until stopped/, line);
+  assert.match(line, /  run until the board drains, or, while a clock trigger is declared, until stopped$/, line);
   assert.doesNotMatch(line, /before M4/, line);
 });
 
