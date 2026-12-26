@@ -70,7 +70,8 @@ One commit attempt was refused by an unrelated failure. Two rows of `test/worksp
 "given a topic ps prints another way, and a live git worktree add …" failed, naming a live
 `git worktree add` that was not the test's own, while other work ran on the host. No path this change
 touches is on that route. The file then passed alone, 319 of 319, and the next attempt's whole suite
-passed.
+passed. The first push was refused by the pre-push suite over this entry's own form: `absorption-check`
+read its "Searches" section as a list of one. That section is prose now.
 
 `ARCHITECTURE.md`'s changed lines equal the revised card's diff, compared line by line by a script.
 
@@ -223,12 +224,12 @@ moved to Review, and that a person moved back to Coding" was added for it.
 
 ## Searches
 
-- `grep -rn "readMarkers(" src scripts` gives 12 calls besides the function itself. Two rule by the
-  owner's verdict, `gate.mjs:40` and `judges.mjs:506`, and both now say whether the kind names the
-  owner. `judges.mjs:632`, `823` and `835` take that second call's round. `judges.mjs:133` and `229`
-  rule by agent judges alone. `judges.mjs:713` and `verdict-check.mjs:24` read one verdict comment by
-  itself, which nothing sets aside. `transitions.mjs:235` and `291` and `next-action.mjs:337` read only
-  which makers a set-aside comment names.
+`grep -rn "readMarkers(" src scripts` gives 12 calls besides the function itself. Two rule by the
+owner's verdict, `gate.mjs:40` and `judges.mjs:506`, and both now say whether the kind names the
+owner. `judges.mjs:632`, `823` and `835` take that second call's round. `judges.mjs:133` and `229`
+rule by agent judges alone. `judges.mjs:713` and `verdict-check.mjs:24` read one verdict comment by
+itself, which nothing sets aside. `transitions.mjs:235` and `291` and `next-action.mjs:337` read only
+which makers a set-aside comment names.
 
 ## Left as the card's "Limits" say
 
