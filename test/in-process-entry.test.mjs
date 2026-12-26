@@ -52,6 +52,7 @@ test('plan says what an acceptance lacks where a card states one in a form Rigge
     const reason = refusalOf(ran.text, 21 + index)?.replace(/^\s*refuse\s+#\d+\s+/, '');
     assert.equal(reason, 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`', forms[index]);
   }
+  assert.deepEqual(pulled(ran.text), [], ran.text);
 });
 
 // proves R-CARD-8
