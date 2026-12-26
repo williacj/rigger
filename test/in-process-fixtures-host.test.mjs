@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { constants, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -230,8 +230,8 @@ test('a Node below the declared floor is told which Node Rigger needs, whatever 
   // The defect this catches is a verb module loaded ahead of the check: this copy holds no
   // `verbs.mjs`, so loading it ends in Node's own error, as it does on a Node too old for it.
   const copy = temporaryDirectory('rigger-old-node-', { context: t });
-  cpSync(fileURLToPath(new URL('../src/', import.meta.url)), join(copy, 'src'), { recursive: true });
-  rmSync(join(copy, 'src', 'cli', 'verbs.mjs'));
+  cpSync(fileURLToPath(new URL('../src/', import.meta.url)), join(copy, 'src'), { recursive: true, filter: (path) => !path.endsWith(join('cli', 'verbs.mjs')) });
+  assert.equal(existsSync(join(copy, 'src', 'cli', 'verbs.mjs')), false, 'the copy holds no verbs');
   writeFileSync(join(copy, 'package.json'), JSON.stringify({ engines: { node: '>=99' } }));
   for (const args of [['--help'], ['doctor'], []]) {
     const { code, stdout, stderr } = await entryChild(t, process.execPath, [join(copy, 'src', 'cli', 'rigger.mjs'), ...args], copy, process.env);
