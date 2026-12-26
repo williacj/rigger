@@ -276,7 +276,7 @@ function answerReading(card, config) {
   if (escalationStatus(card) !== undefined) return undefined;
   let next;
   try {
-    next = nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, sink: UNRECORDED });
+    next = nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, provisioning: config.provisioning ?? {}, sink: UNRECORDED });
   } catch {
     return undefined;
   }
@@ -295,7 +295,7 @@ const RETURNS = ['coverage-insufficient', 'coverage-returned'];
  */
 function codeOf(card, config) {
   try {
-    return nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, sink: UNRECORDED }).code;
+    return nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, provisioning: config.provisioning ?? {}, sink: UNRECORDED }).code;
   } catch {
     return undefined;
   }

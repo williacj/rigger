@@ -1354,13 +1354,14 @@ const REFUSED_WRITES = {
  * Card 7 in `column` with its issue on the forge, holding `events`, and `pulls`. A maker here opens
  * a pull request only where the test calls `openPull`, or `restore` has it open one on exiting 0.
  */
-function cardWorld({ column = COLUMNS.coding, kinds = oneJudgeKind, pulls = [], events, escalate, refuse } = {}) {
+function cardWorld({ column = COLUMNS.coding, kinds = oneJudgeKind, pulls = [], events, escalate, refuse, provisioning } = {}) {
   const issue = cardIn(7, column);
-  const built = judgeWorld({ cards: [issue], kinds, ...(refuse && { refuse }),
+  const built = judgeWorld({ cards: [issue], kinds, ...(refuse && { refuse }), ...(provisioning && { provisioning }),
     forge: { pullRequests: pulls, issues: [{ number: 7, title: issue.title, body: issue.body, labels: issue.labels, ...(events && { events }) }] } });
   const open = built.repository.open;
   built.repository.open = () => {};
   if (escalate !== undefined) built.handed.config = { ...built.handed.config, escalate };
+  if (provisioning !== undefined) built.handed.config = { ...built.handed.config, provisioning };
   return Object.assign(built, { openPull: (changes = {}) => open({ ...pullFor(7), ...changes }), restore: () => { built.repository.open = open; } });
 }
 
@@ -1537,8 +1538,8 @@ test('1664 row Q: an escalation a maker was dispatched after is not escalated ag
 });
 
 /** Card 7 in Review, one open pull request, its reviewer to fail. */
-function judged({ kinds, events, refuse } = {}) {
-  const built = cardWorld({ column: COLUMNS.review, kinds, events, refuse, pulls: [pullFor(7)] });
+function judged({ kinds, events, refuse, provisioning } = {}) {
+  const built = cardWorld({ column: COLUMNS.review, kinds, events, refuse, provisioning, pulls: [pullFor(7)] });
   built.agent.plan(7, 'reviewer', { exit: 7 });
   return built;
 }
@@ -1826,27 +1827,27 @@ import { nextAction } from '../src/workflow/next-action.mjs';
  * What L2's facts call and next action answer for card 7, a `labels` card in the column of `stage`,
  * where `labelled` says how its escalation label is known: `board`, on the board's own card;
  * `person`, on its issue's timeline alone, a person having added it; or `rigger`, there too, Rigger having added it to
- * an escalation the event record holds. `held` is the pull requests the forge holds from its line of
- * work, and `branch` whether it holds that line. Answers `{ answer, read }`, `read` whether the timeline was read.
+ * an escalation the event record holds; or `answered`, a person having added it and the owner taken it off. `held` is the pull requests the forge holds from its line of
+ * work, and `branch` whether it holds that line. `kinds` are this repository's where none are given. Answers `{ answer, read }`, `read` whether the timeline was read.
  */
-async function answeredFor({ stage, labels, held, branch, labelled }) {
-  // L2 reads no timeline before a dispatch of judges whose kind declares provisioning steps, so these kinds declare none.
-  const kinds = Object.fromEntries(Object.entries(config.kinds).map(([name, { provisioning, ...kind }]) => [name, kind]));
+async function answeredFor({ stage, labels, held, branch, labelled, kinds = config.kinds }) {
   const settings = { ...config, kinds, handLabels: ['by:hand'] };
   const reason = 'Judge reviewer failed twice.';
   const label = { kind: 'labeled', label: ESCALATED, actor: 'williacj', createdAt: '2026-12-24T19:07:51Z' };
   const escalated = { action: 'escalate', category: 'ambiguous', raiser: 'loop', destination: 'owner', reason };
   const events = labelled !== 'rigger' ? [] : [{ layer: 'L2', event: 'review.escalate', card: 7, ...escalated },
     { layer: 'L2', event: 'transition', card: 7, cause: 'escalated', from: stage, to: 'owner' }];
+  // `answered`: the label a person added, which the owner then took off.
+  const timeline = labelled === 'answered' ? [label, { ...label, kind: 'unlabeled', createdAt: '2026-12-24T20:07:51Z' }] : [label];
   let read = false;
   const reads = {
     readBranches: async (lines) => Object.fromEntries(lines.map((line) => [line, branch])), readPullRequests: async () => structuredClone(held),
     readMergeBase: async () => ({ mergeBase: BASE, head: HEAD }), readDiff: async () => DIFF, readComments: async () => [], readIssueComments: async () => [],
     readMergeable: async () => 'mergeable', readEffectiveRules: async () => [], readCheckStates: async () => ({}), readBranchHead: async () => HEAD,
-    readIssueLabelChanges: async () => [label], readIssueTimeline: async () => { read = true; return [label]; },
+    readIssueLabelChanges: async () => timeline, readIssueTimeline: async () => { read = true; return timeline; },
   };
   const card = { ...cardIn(7, COLUMNS[stage]), labels: [...labels, ...(labelled === 'board' ? [ESCALATED] : [])] };
-  const decide = (each) => nextAction(each, settings.kinds, settings.epicLabel, { roles: settings.roles, sink: { emitter: () => ({ emit: () => {} }) } });
+  const decide = (each) => nextAction(each, settings.kinds, settings.epicLabel, { roles: settings.roles, provisioning: settings.provisioning, sink: { emitter: () => ({ emit: () => {} }) } });
   const answer = (await factsCall({ config: settings, reads, decide, answers: { record: () => events } })([card]))(card);
   return { answer, read };
 }
@@ -1878,4 +1879,57 @@ test('1664: a card whose escalation label L2 reads from its issue\'s timeline is
       }
     }
   });
+});
+
+// The invariant: L2 reads the timeline before a dispatch of a card's judges whether or not its kind declares
+// provisioning steps, and answers the same either way. The break: the read is skipped for a kind that declares them.
+// proves R-ESCALATE-9, R-ESCALATE-10
+test('1664: a Review card of any kind this repository declares has its timeline read before its judges are dispatched, and is answered alike, whether or not the kind declares provisioning steps', async (t) => {
+  const pull = { number: 101, head: HEAD, base: 'main' };
+  const stepped = (provisioning) => Object.fromEntries(Object.entries(config.kinds).map(([name, { provisioning: declared, ...kind }]) => [name, provisioning === undefined ? kind : { ...kind, provisioning }]));
+  const steps = Object.keys(config.provisioning);
+  assert.ok(steps.length > 0, 'the premise: the config names steps a kind may declare');
+  const asked = ({ answer }) => [answer.action, answer.judges?.map(({ role }) => role)];
+  for (const [name, { select, judges }] of Object.entries(config.kinds)) await t.test(name, async () => {
+    const agent = judges.some((judge) => judge !== 'owner');
+    for (const labelled of ['person', 'answered']) {
+      const given = { stage: 'review', labels: select.labels, held: { open: [pull], merged: [], closed: [] }, branch: true, labelled };
+      const without = await answeredFor({ ...given, kinds: stepped(undefined) });
+      if (agent) assert.equal(without.read, true, `${labelled}: the timeline is read where the kind declares no steps`);
+      if (agent) assert.equal(without.answer.action, labelled === 'person' ? 'ignore' : 'judge', `${labelled}: the card's next action`);
+      for (const [what, kinds] of [['as this repository declares it', config.kinds], ['declaring every step', stepped(steps)]]) {
+        const answered = await answeredFor({ ...given, kinds });
+        assert.equal(answered.read, without.read, `${labelled}, ${what}: whether the timeline is read`);
+        assert.deepEqual(asked(answered), asked(without), `${labelled}, ${what}: the answer`);
+      }
+    }
+  });
+});
+
+// The break: the owner's answer is not recorded before the judge it is followed by, so the judge's later ruling
+// is taken as one the answer covers, and goes to the maker.
+// proves R-ESCALATE-6, R-ESCALATE-9
+test('1664: a judge of a kind with a provisioning step, dispatched after the owner answered, that rules a fault that must not merge has the card escalated to the owner', SETTLES_WITHIN, async () => {
+  const built = judged({ kinds: { change: { ...oneJudgeKind.change, provisioning: ['prepare'] } }, provisioning: { prepare: { run: 'true', required: true } } });
+  // An escalation this event record does not hold, as one another Rigger's record holds, so only the reading of the owner's answers reads it.
+  await built.repository.postIssueComment(7, `${OPENING} to the owner (ambiguous).\n\n${QUESTION}\n`);
+  await labelling(built, 7, ESCALATED);
+  await ownerAnswers(built);
+  assert.deepEqual(escalationsOf(built), [], 'the premise: the record holds no escalation');
+  const judge = () => recorded(built, 'L3', 'dispatch', (each) => each.role === 'reviewer' && each.step === undefined);
+  const before = judge().length;
+  // The judge the owner's answer lets go ahead writes a marker ruling a fault that must not merge.
+  const { comment } = built.repository;
+  built.repository.comment = (number, body, when) => comment(number, markerComment({ card: 7, pull: 1007, head: HEAD, body: PASSING,
+    provider: built.handed.config.roles.reviewer.provider, verdict: 'critical', toSound: 'Never delete the files.', dispatch: judge().at(-1).dispatch }).body, when);
+  built.agent.plan(7, 'reviewer', { exit: 0 });
+  const facts = factsCall({ config: built.handed.config, decide: built.handed.decide, reads: built.repository.operations, answers: { record: built.events, sink: built.handed.sink } });
+  assert.equal(await invocation(built, { facts }), undefined);
+  assert.equal(judge().length, before + 1, 'the premise: the judge was dispatched after the answer');
+  await invocation(built, { facts });
+  const raised = escalationsOf(built);
+  assert.deepEqual(raised.map(({ category, destination }) => [category, destination]), [['critical', 'owner']], 'escalated to the owner as critical');
+  assert.match(raised[0].reason, /Never delete the files\./);
+  assert.equal(await columnOf(built), COLUMNS.owner);
+  assert.deepEqual(rolesDispatched(built, 7).filter((role) => role === 'engineer'), [], 'no maker is given the ruling');
 });
