@@ -172,6 +172,51 @@ function retainedAs(here, answer, path, row, message) {
 
 const branches = (repository) => gitIn(repository, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').trim().split('\n');
 
+// proves R-WORK-45, R-WORK-78
+test('given a registration older than the make at or under a dispatch\'s path where nothing is, the dispatch gets the next digit, and its removal leaves the registration, its lock and what is staged there', async (t) => {
+  const upper = (here) => join(here.base, '0A1B2C3D');
+  const cases = {
+    ...Object.fromEntries(Object.entries(LOCKS).map(([kind, lock]) => [`locked ${kind}`, { lock }])),
+    'not locked': {},
+    'deeper in the directory': { at: (here, path) => join(path, 'deep', 'tree'), lock: LOCKS['with another reason'] },
+    'in another letter case': { at: upper, lock: LOCKS['with another reason'] },
+  };
+  for (const [what, { at = (here, path) => path, lock = () => {} }] of Object.entries(cases)) {
+    const here = world(t);
+    const tree = at(here, join(here.base, '0a1b2c3d'));
+    mkdirSync(dirname(tree), { recursive: true });
+    detachedWorktreeAt(here.repository, tree, 'HEAD');
+    lock(here.repository, tree);
+    writeFileSync(join(tree, 'pending'), 'only staged\n');
+    gitIn(tree, 'add', 'pending');
+    // A person moves the worktree out by hand, so git still lists it at the path nothing is at.
+    const aside = join(here.directory, 'aside');
+    renameSync(tree, aside);
+    rmSync(join(here.base, '0a1b2c3d'), { recursive: true, force: true });
+    const registered = worktreeList(here.repository);
+    // A disk that tells the two letter cases apart has nothing at the lower-case path.
+    const folds = existsSync(here.base.toUpperCase());
+
+    const path = await here.make(TWIN);
+    assert.equal(path, join(here.base, tree === upper(here) && !folds ? '0a1b2c3d' : '0a1b2c3d5'), what);
+    assert.deepEqual(readdirSync(here.base), [relative(here.base, path)], `${what}: the directory L1 passed over is still there`);
+    assert.deepEqual(await here.remove(path, { dispatch: TWIN }), { left: [], unrecorded: [] }, what);
+
+    assert.equal(worktreeList(here.repository), registered, what);
+    assert.equal(gitIn(aside, 'show', ':pending'), 'only staged\n', what);
+  }
+});
+
+// proves R-WORK-45
+test('given a registration at each path a dispatch\'s id names, no scratch directory is made, and the failure names the last', async (t) => {
+  const here = world(t);
+  const short = 'd-0a1b2c3d';
+  const tree = detachedWorktreeAt(here.repository, join(here.base, '0a1b2c3d'), 'HEAD');
+  renameSync(tree, join(here.directory, 'aside'));
+  await assert.rejects(here.make(short), (failure) => failure.message.includes(tree) && failure.scratch === undefined);
+  assert.deepEqual(readdirSync(here.base), []);
+});
+
 // proves R-WORK-78
 test('a worktree of the repository in the scratch directory whose .git names another worktree of it is removed with its own registration, and the other keeps its files, its registration, its lock and its commit', async (t) => {
   const here = world(t);

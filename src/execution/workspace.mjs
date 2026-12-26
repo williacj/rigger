@@ -241,7 +241,10 @@ const DIGITS = 8;
  * which L1's makes answer (`scratchBase`), and which this makes where it does not exist yet. The
  * directory's name is the first `DIGITS` hex digits of the id after its `d-`. The make fails where
  * anything is at the path, and L1 then takes one more digit, passing over each hyphen, so it changes
- * nothing an earlier dispatch left and is refused by none of it (`R-WORK-45`).
+ * nothing an earlier dispatch left and is refused by none of it (`R-WORK-45`). L1 does the same where
+ * git lists a worktree at or under the path and nothing is there, so its removal finds under the
+ * directory no registration older than the make. It asks once the directory is made, since only then
+ * does the file system give a listed path in another letter case the directory's own.
  *
  * L1 records under the card and dispatch a `workspace.made` carrying `role`, the directory's real
  * path as `path`, and its `device` and `inode`, by which its removal knows it (`removeScratch`), or a
@@ -261,18 +264,24 @@ export async function makeScratch({ host, base, role, card, dispatch, repository
       : { code: WORKSPACE_NOT_MADE };
     return Object.assign(notMade(events, `role ${role}'s scratch directory for card #${card}`, { role, path }, cause, report), made);
   });
-  await step(async () => {
+  const registered = await step(async () => {
     noCheckoutAbove(base, path);
     scratchAbove(base);
-    await unregistered({ path, at: base, there: false, scratch: dirname(base), repository, adapter: workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }), stopping }) });
+    return unregistered({ path, at: base, there: false, scratch: dirname(base), repository, adapter: workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }), stopping }) });
   });
   // No await here: no other make in this process sees a directory nothing yet names.
   const refusal = await step(async () => {
     mkdirSync(base, { recursive: true });
+    const realBase = realpathSync.native(base);
     for (let length = DIGITS; made.scratch === undefined; length += 1) {
       path = join(base, digits.slice(0, length));
       try {
         mkdirSync(path);
+        const older = registered.find((listed) => underOrAt(nearestReal(listed, () => {}), join(realBase, basename(path))));
+        if (older !== undefined) {
+          rmdirSync(path);
+          throw Object.assign(new Error(`git lists a worktree at ${older}, where nothing is`), { code: 'EEXIST' });
+        }
         made = { scratch: path };
       } catch (error) {
         if (error.code !== 'EEXIST' || length >= digits.length) throw error;
@@ -572,7 +581,7 @@ function scratchAbove(base) {
  * directory is gone lies nowhere; one L1 cannot resolve for any other reason fails, since L1 cannot
  * tell where it lies, except one `hiddenLeftover` names under `scratch`, where that is given. `at`,
  * where given, is asked about in place of `path`: the scratch base, before a dispatch's directory is
- * made under it.
+ * made under it. Answers each path git listed.
  *
  * Where it can be wrong (`D16` rule 3): this git lists only this repository's worktrees, and
  * `checkoutIn`, the second check, finds another repository's only by its `.git`. So a worktree of
@@ -580,7 +589,8 @@ function scratchAbove(base) {
  */
 async function unregistered({ path, at = path, there, scratch, repository, adapter }) {
   const real = nearestReal(at);
-  for (const listed of await adapter.registered()) {
+  const registered = await adapter.registered();
+  for (const listed of registered) {
     let tree;
     try {
       tree = realpathSync.native(listed);
@@ -592,6 +602,7 @@ async function unregistered({ path, at = path, there, scratch, repository, adapt
     if (underOrAt(real, tree)) throw replacementRefused(`${path} lies in ${listed}, a worktree git registers for the repository at ${repository}, so L1 makes and removes nothing there`, 'R-WORK-29');
     if (there && underOrAt(tree, real)) throw replacementRefused(`${path} holds ${listed}, a worktree git registers for the repository at ${repository}, so L1 leaves it as it is`, 'R-WORK-29');
   }
+  return registered;
 }
 
 /**
@@ -605,11 +616,14 @@ const LEADS_NOWHERE = ['ENOENT', 'ELOOP', 'ENOTDIR'];
  * Whether the worktree git lists at `listed` is one an earlier dispatch left under `scratch`, the
  * worktree root's directory of every card's scratch directories, where L1 cannot resolve its
  * `.git`, the path git's prune asks after. It refuses no make (`R-WORK-45`). Never where `scratch` is not given, as for a merged card's removal.
+ * `replacing` is the directory a guard asks before L1 replaces it. A worktree in that directory is
+ * no such leftover, wherever `scratch` leads through a link, since replacing would delete it.
  */
-function hiddenLeftover(listed, scratch) {
+function hiddenLeftover(listed, scratch, replacing) {
   if (scratch === undefined) return false;
   let unread;
   const at = nearestReal(join(listed, '.git'), (error) => { unread ??= error; });
+  if (replacing !== undefined && underOrAt(at, nearestReal(replacing, () => {}))) return false;
   return unread !== undefined && !LEADS_NOWHERE.includes(unread.code) && underOrAt(at, nearestReal(scratch));
 }
 
@@ -1176,7 +1190,7 @@ export async function judgeChecked({ adapter, path, repository, only, record: re
   const names = there === undefined ? [] : readOr(`${path} cannot be read`, () => readdirSync(own)).sort();
   const inside = (at) => at !== own && underOrAt(at, own);
   const handed = realpathSync.native(await adapter.topLevel());
-  listed = (await adapter.listing()).filter(({ at }) => !hiddenLeftover(at, scratch)).map((record) => {
+  listed = (await adapter.listing()).filter(({ at }) => !hiddenLeftover(at, scratch, path)).map((record) => {
     let unread;
     return { ...record, real: nearestReal(record.at, (error) => { unread ??= error; }), unread };
   });
@@ -1301,7 +1315,7 @@ async function cleared({ adapter, card, branch, path, repository, scratch }, bef
     const holding = held?.detached ? 'a detached HEAD' : `the branch ${held?.branch}`;
     throw replacementRefused(`${path} is a worktree of the repository holding ${holding}, not card #${card}'s branch ${branch}, so L1 leaves it as it is`, 'R-WORK-15');
   }
-  const nested = (await adapter.registered()).find((listed) => !hiddenLeftover(listed, scratch) && within(path, real, listed));
+  const nested = (await adapter.registered()).find((listed) => !hiddenLeftover(listed, scratch, path) && within(path, real, listed));
   if (nested !== undefined) {
     throw replacementRefused(`${path} holds another worktree of the repository, at ${nested}, so L1 leaves it as it is`, 'R-WORK-17');
   }

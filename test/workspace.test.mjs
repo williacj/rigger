@@ -3575,3 +3575,47 @@ test('a setting the caller\'s environment gives Git through GIT_CONFIG_COUNT sti
   assert.equal(headOf(made.path), here.main);
   assert.deepEqual(here.ran(), []);
 });
+
+/** Each place a person may link the worktree root's `scratch` to, given the directory L1 is about to replace and the root. */
+const SCRATCH_LINKS = {
+  'no link': undefined,
+  'the directory itself': ({ path }) => path,
+  'a directory above it': (made, root) => root,
+  'a directory inside it': ({ main, path }) => main ?? join(path, 'inner'),
+};
+
+// proves R-WORK-17, R-WORK-23, R-WORK-32
+test('given an unreadable worktree a person made in the directory L1 is about to replace, for a maker, a judge or an escalation, L1 refuses and changes nothing, wherever scratch is a link to', async (t) => {
+  const makes = {
+    maker: (here) => here.make(42),
+    judge: (here, options) => workspaceRemoval.makeJudgeDirectory({ ...options, head: headOf(here.repository) }),
+    escalation: (here, options) => workspaceRemoval.makeEscalationDirectory(options),
+  };
+  for (const [family, making] of Object.entries(makes)) {
+    let unlinked;
+    for (const [where, target] of Object.entries(SCRATCH_LINKS)) {
+      const what = `${family}, ${where}`;
+      const here = untimedWorld(t);
+      const make = () => making(here, { root: here.root, topic: 'rigger-{number}', card: 42, role: 'reviewer', repository: here.repository, sink: here.sink, record: here.events });
+      const made = await make();
+      const tree = worktreeAt(here.repository, join(made.main ?? join(made.path, 'inner'), 'theirs'), 'theirs');
+      writeFileSync(join(tree, 'uncommitted'), 'uncommitted\n');
+      if (target !== undefined) symlinkSync(target(made, here.root), join(here.root, 'scratch'));
+      const registered = worktreeList(here.repository);
+      chmodSync(tree, 0);
+      t.after(() => { if (existsSync(tree)) chmodSync(tree, 0o700); });
+
+      const [{ reason }] = await Promise.allSettled([make()]);
+
+      assert.equal(existsSync(tree) && (statSync(tree).mode & 0o777), 0, `${what}: the worktree is gone, or its mode changed`);
+      chmodSync(tree, 0o700);
+      assert.equal(worktreeList(here.repository), registered, what);
+      assert.equal(readFileSync(join(tree, 'uncommitted'), 'utf8'), 'uncommitted\n', what);
+      assert.equal(branchOf(tree), 'theirs', what);
+      unlinked ??= reason?.code;
+      assert.notEqual(unlinked, undefined, what);
+      assert.equal(reason?.code, unlinked, `${what}: ${reason?.message}`);
+      assert.ok(reason.message.includes(join(here.root, relative(realpathSync(here.root), realpathSync(made.path)))), `${what}: ${reason.message}`);
+    }
+  }
+});

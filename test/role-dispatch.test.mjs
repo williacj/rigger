@@ -1004,18 +1004,18 @@ test('given a worktree of the repository registered at a path whose real path ca
   assert.deepEqual(readdirSync(placed.scratch), []);
 });
 
-test('given a worktree of the repository registered inside the dispatch\'s scratch directory\'s path whose directory is gone, roleDispatch takes it to lie nowhere, and makes the scratch directory', async (t) => {
+test('given a worktree of the repository registered inside the dispatch\'s scratch directory\'s path whose directory is gone, roleDispatch takes it to lie nowhere, and makes the scratch directory at the next digit', async (t) => {
   const { directory, cwd, scratch: base, repository, sink } = layout(t);
   repositoryAt(repository, { 'kept.txt': 'committed\n' });
-  const path = madeIn(base);
+  const path = join(base, 'roledisp');
   const tree = worktreeAt(repository, join(path, 'gone'), 'held');
   rmSync(path, { recursive: true, force: true });
   assert.ok(worktreeList(repository).includes(tree), 'git no longer lists the worktree, so the test proves nothing');
   const { adapter, asked } = scratchReading('/usr/bin/true');
 
-  await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository, reach: [], env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': adapter } });
+  await roleDispatch({ host: untimedHost(), answer: answerOf(), cwd, directory, scratch: base, repository, reach: [], env: {}, sink, id: 'd-roledispatch', card: 1412, adapters: { 'stand-in': adapter } });
 
-  assert.deepEqual(asked, [{ scratch: path, there: true, holds: [] }]);
+  assert.deepEqual(asked, [{ scratch: join(base, 'roledispa'), there: true, holds: [] }]);
 });
 
 /**

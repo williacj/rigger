@@ -115,6 +115,11 @@ Round one changed three more:
 | `test/process-fixtures.mjs`, loaded by `test/workspace.test.mjs` | it hides rows that speak of an add | "Three test faults beside the findings", below |
 | `test/git-repository.mjs`, `test/unresolved-trees.mjs` | a lock with no reason, a commit and a leftover worktree can be made | the new tests load them, and every earlier call answers as it did |
 
+Round three changed one more. `test/role-dispatch.test.mjs`, "given a worktree of the repository registered
+inside the dispatch's scratch directory's path whose directory is gone", expected the path itself. L1 takes
+the next digit there now, and the test's id `d-role` has none, so it failed. Its id is longer now, and it
+expects the next digit. The commit hook found it.
+
 `test/worktrees.test.mjs` gains an import and a call, and no line it had is changed for that.
 
 The searches that found them, over `test/`: `makeScratch(`, `'scratch', …, 'reviewer'` and the same
@@ -221,6 +226,36 @@ the event loop was blocked:
 A blocked engine claims no card, so another card can be claimed only during the read of the labels and the
 calls to git. Three reads of one issue through `gh` took 0.34 to 0.49 s.
 
+### Round three: two ways a guard was passed
+
+Both judges found one fault each, and each could lose a person's work. An architect ruled on both. The
+card and `ARCHITECTURE.md` do not change.
+
+- **A link at `scratch` hid a person's worktree.** So that an unreadable leftover stops no make, L1 leaves
+  out of its guards a worktree it cannot read under `scratch/`. Where `scratch` was a link to the
+  directory about to be replaced, to one above it or to one inside it, that let L1 delete a worktree a
+  person had made in the directory. A worktree in the directory being replaced is no longer left out, by
+  real paths on both sides. The three uses without such a directory delete nothing on that answer.
+- **A dispatch could take over an older registration.** Where a person had moved a worktree out of a
+  scratch directory by hand, git still listed it there. A later dispatch whose id has the same eight
+  digits then got that path, and its removal unlocked and forgot the worktree, with what was staged in
+  it. Such a path now counts as taken, and L1 takes the next digit. It asks once the directory is made,
+  because a disk that folds letter case gives a listed path its real spelling only then.
+
+Three tests cover them. Two are new in SD, "given a registration older than the make" and "given a
+registration at each path". One is new in `test/workspace.test.mjs`, "given an unreadable worktree a
+person made". On the source of `9e301c04` all three failed, the last at its first linked case.
+
+**The fault class is an exception that switches off a guard, or a match by path that takes an older
+thing for the dispatch's.** The search was `grep -n "hiddenLeftover\|registered\|listing()\|taken: true"
+src/execution/workspace.mjs`, and each hit was read:
+
+- `hiddenLeftover` is asked in six places. Two are the guards above. Three are the `spared` callbacks,
+  which only skip a prune. The last is the check of the scratch base, which deletes nothing.
+- `taken: true` is passed once, by the removal after a dispatch, over the registrations at or under a
+  directory that dispatch made. None can be older than the make now.
+- The other readings of git's list refuse, or compare one path, and take nothing.
+
 ### The searches
 
 - **What the removal works out for itself.** Every `lstat`, `realpath`, `readdir`, `.git` and path
@@ -297,6 +332,10 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
 - **A very large scratch directory pauses the engine while it is removed**, by the times measured above.
   L1 deletes without giving way, so that no make in the same process comes between its last look and the
   deletion. The loop here sends no heartbeats, so nothing is ended for it.
+- **A link beyond a directory L1 cannot read is not followed.** Where a registered path passes through
+  such a directory, and a link beyond it leads into the directory about to be replaced, L1 cannot see
+  that. It takes links and moves by hand after git registered the worktree. `R-WORK-45` keeps L1 from
+  refusing the make for the directory alone.
 - **No live check ran, so no real Codex or Claude session has used the shorter path.** The 22-byte
   test measures the path the adapter hands it.
 
@@ -388,6 +427,7 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 |---|---|
 | SD, "given a worktree an earlier dispatch left where the file system will not resolve it" | one unreadable leftover refuses every later dispatch |
 | SD, "a worktree of the repository in the scratch directory whose .git names another worktree of it" | removing one worktree unregisters, unlocks or deletes another |
+| `test/workspace.test.mjs`, "given an unreadable worktree a person made" | the exception for an unreadable leftover lets a replacement delete a person's worktree |
 | SD, "a link or a file put at the scratch path" | the removal follows a link and deletes what it leads to, or takes for its own what it did not make |
 | `test/role-dispatch.test.mjs`, the makes before the adapter is asked, and where no base exists | the adapter is handed a directory that is not there |
 | the same, "L1 records under the card the scratch directory it made for each dispatch" | two dispatches share a path, or the event lacks the role |
