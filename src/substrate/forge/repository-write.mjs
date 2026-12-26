@@ -5,44 +5,79 @@ import { firstLine, readRunner, repositoryWriteRunner } from './runners.mjs';
 import { carried, written } from './write-made.mjs';
 import { sameLabel } from '../../config/validate.mjs';
 
-/** The HTTP status and message `gh api` printed for a refused write. */
+/**
+ * The HTTP status and message `gh api` printed for a refused write. Where no body gives the status,
+ * it is the one `gh` writes after the message, and never one the message itself names.
+ */
 function refusal(said) {
   let body;
   try { body = JSON.parse(said.stdout); } catch { /* gh can fail before receiving an HTTP body. */ }
   body ??= {};
-  return { status: Number(body.status ?? /HTTP (\d+)/.exec(said.stderr ?? '')?.[1]), message: body.message ?? firstLine(said) };
+  return { status: Number(body.status ?? [...(said.stderr ?? '').matchAll(/\(HTTP (\d+)\)/g)].at(-1)?.[1]), message: body.message ?? firstLine(said) };
 }
 
-/** The cause the merge API's `message` names, whatever status refused it, or null where L0 has no name for it. */
+/** What a refusal says of a required check, by the cause it is. */
+const CHECK_STATES = { 'is failing': 'failing', 'is pending': 'pending', 'is expected': 'no record', 'was not set by the expected GitHub app': 'set by another app' };
+
+/**
+ * A refusal's sentence on a required check: at the start of a line, or after another sentence that
+ * quotes nothing, so never inside a quoted name. The check's name may hold quotes, but not the start
+ * of another such sentence.
+ */
+const CHECK = new RegExp(`^(?:[^"'\`\\n]*[.:] )?Required status check "((?:(?!Required status check ").)+?)" (${Object.keys(CHECK_STATES).join('|')})\\.(?=\\s|$)`, 'm');
+
+/**
+ * The causes L0 names from a refusal's own words, in the order it looks for them, but for a check's.
+ * One that passes without a person is named only by a whole sentence that starts a line, which holds
+ * no name somebody chose.
+ */
+const BEFORE_CHECK = [
+  ['head moved', /^(?:gh: )?Head branch was modified(?=\.|\s*$)/m],
+  ['conflict', /^(?:gh: )?Pull Request has merge conflicts(?=\.|\s*$)/m],
+];
+const AFTER_CHECK = [
+  ['base modified', /^(?:gh: )?Base branch was modified(?=\.|\s*$)/m],
+  ['behind', /\bbranch is (?:out of date|behind)\b/i],
+  ['method', /\bmerge (?:commits?|methods?)\b.*\bnot allowed\b/i],
+  ['already merged', /\balready merged\b/i],
+  ['closed', /\bpull request is closed\b/i],
+  ['unknown', /^(?:gh: )?(?:the )?(?:pull request(?:'s)? )?mergeab(?:ility|le)(?: state)?(?: is)? unknown(?=\.|\s*$)/im],
+];
+
+/**
+ * A refusal's own words: each line up to its first quote, since what the forge quotes is a name
+ * somebody chose. A quote stands for the rest, so a sentence cut there never reads as a whole one.
+ */
+const ownWords = (message) => message.replace(/(?:["`]|(?<!\w)').*/g, '"');
+
+/**
+ * The cause the merge API's `message` names, with the `context` of a check, whatever status refused
+ * it, or null where L0 has no name for it.
+ */
 function mergeRefusal(message) {
-  if (/Head branch was modified/.test(message)) return { reason: 'head moved' };
-  if (/Pull Request has merge conflicts/.test(message)) return { reason: 'conflict' };
-  const check = /Required status check "([^"]+)" (is failing|is pending|is expected|was not set by the expected GitHub app)\./.exec(message);
-  if (check) {
-    const reasons = { 'is failing': 'failing', 'is pending': 'pending', 'is expected': 'no record', 'was not set by the expected GitHub app': 'set by another app' };
-    return { reason: reasons[check[2]], context: check[1] };
-  }
-  if (/Base branch was modified/.test(message)) return { reason: 'base modified' };
-  if (/out of date|behind/i.test(message)) return { reason: 'behind' };
-  if (/merge commit.*not allowed|merge method.*not allowed/i.test(message)) return { reason: 'method' };
-  if (/already merged/i.test(message)) return { reason: 'already merged' };
-  if (/closed/i.test(message)) return { reason: 'closed' };
-  if (/mergeability.*unknown|mergeable.*unknown/i.test(message)) return { reason: 'unknown' };
-  return null;
+  const words = ownWords(message);
+  const named = (causes) => causes.find(([, pattern]) => pattern.test(words))?.[0];
+  const before = named(BEFORE_CHECK);
+  if (before !== undefined) return { cause: before };
+  const check = CHECK.exec(message);
+  if (check) return { cause: CHECK_STATES[check[2]], context: check[1] };
+  const after = named(AFTER_CHECK);
+  return after === undefined ? null : { cause: after };
 }
 
 /**
  * The merge API's answer of `status` and `message` as a refusal, or null where it is a failure of the
  * call: any status but a 4xx, a 408, a 429, or a message L0 has no name for that holds the words
- * "rate limit". `said` is the forge's message unchanged, or its status where the message is empty,
- * and `reason` the cause L0 names, or `said` on one line where it has no name for it.
+ * "rate limit" outside a quoted name. `said` is the forge's message unchanged, or its status where
+ * the message is empty. `cause` is the one L0 names, and absent where it has no name for it. `reason`
+ * is for people to read: that cause, or else `said` on one line, which no code may compare.
  */
 function refusedMerge(status, message) {
   if (!(status >= 400 && status < 500) || [408, 429].includes(status)) return null;
   const named = mergeRefusal(message);
-  if (named === null && /rate limit/i.test(message)) return null;
+  if (named === null && /\brate limit\b/i.test(ownWords(message))) return null;
   const said = message.trim() === '' ? `HTTP ${status}` : message;
-  return { outcome: 'refused', ...(named ?? { reason: said.replace(/\s+/g, ' ').trim() }), said };
+  return { outcome: 'refused', reason: named?.cause ?? said.replace(/\s+/g, ' ').trim(), ...named, said };
 }
 
 /** The read gives a pull request's state and head before a merge. */

@@ -101,6 +101,13 @@ const NAMED = [
   ['another check failing', 405, checkWords('ci', 'is failing')],
   ['another check with no record', 405, checkWords('ci', 'is expected')],
   ['a failing check named for a rate limit', 405, checkWords('rate limit', 'is failing')],
+  ['a failing check named for a moved head', 405, checkWords('Head branch was modified', 'is failing')],
+  ['a failing check named for a sentence on a moved head', 405, checkWords('lint. Head branch was modified', 'is failing')],
+  ['a failing check named for a changed base', 405, checkWords('Base branch was modified', 'is failing')],
+  ['a failing check named for a conflict', 405, checkWords('Pull Request has merge conflicts', 'is failing')],
+  ['a failing check named for unknown mergeability', 405, checkWords('mergeability is unknown', 'is failing')],
+  ['a failing check named as pending', 405, checkWords('ci is pending.', 'is failing')],
+  ['a failing check whose name quotes a pending one', 405, checkWords('a "b" is pending.', 'is failing')],
 ];
 
 /** Refusals in the table's first row in words L0 has no name for. */
@@ -111,6 +118,22 @@ const UNNAMED = [
   ['unknown words under 403', 403, 'The moon is in the wrong quarter'],
   ['unknown words under 405', 405, 'The moon is in the wrong quarter'],
   ['unknown words under 422, on several lines', 422, 'The moon is wrong:\n\n- too low\n- too bright'],
+  // Each name L2 gives a cause that needs no person, as the forge's whole message.
+  ...['head moved', 'base modified', 'conflict', 'pending', 'unknown'].map((cause) => [`the bare words "${cause}"`, 422, cause]),
+  // The words of each such cause, and of a rate limit, as part of other words.
+  ['"Head branch was modified" in other words', 422, 'Head branch was modifiedly named'],
+  ['"Base branch was modified" in other words', 422, 'Base branch was modifiedly named'],
+  ['"Pull Request has merge conflicts" in other words', 422, 'Pull Request has merge conflictsolver output to approve'],
+  ['"mergeability is unknown" in other words', 422, 'Unmergeable: unknown reviewers must approve'],
+  ['"is pending" in other words', 422, 'Required status check "ci" is pending.approval'],
+  ['"rate limit" in other words', 422, 'Separate limits apply to this branch'],
+  // The same words inside a name the forge quotes, in a refusal L0 has no name for.
+  ...['Head branch was modified', 'Base branch was modified', 'Pull Request has merge conflicts', 'mergeability is unknown', 'rate limit']
+    .map((name) => [`a required workflow named "${name}"`, 422, `Required workflow "${name}" has not passed.`]),
+  ['a required workflow named in single quotes', 422, "Required workflow 'rate limit' has not passed."],
+  ['a longer sentence that quotes a name', 422, 'Head branch was modified "by hand" and needs an approval.'],
+  ['a required workflow named with no quotes', 422, 'Required workflow has not passed: Head branch was modified'],
+  ['a check whose name quotes the gate\'s pending one', 405, checkWords(checkWords('rigger/gate', 'is pending').split('\n').at(-1), 'is failing')],
 ];
 
 /** Runs each of `rows` twice and asserts the table's first row: one escalation quoting the forge, after one merge call, and no other while the label stays. */
@@ -128,6 +151,7 @@ async function assertEscalated(t, rows) {
     const escalated = world.events().filter(({ event }) => event === 'review.escalate');
     assert.deepEqual(escalated.map(({ category, raiser, pull, head, class: named }) => ({ category, raiser, pull, head, named })), [{ category: 'ambiguous', raiser: 'loop', pull: PULL, head: world.head, named: undefined }], row);
     assert.equal(mergeEnd(world).outcome, 'refused', row);
+    assert.equal(world.merges(), 1, `${row}: one merge call before the escalation`);
 
     await world.start();
     assert.equal(world.merges(), 1, `${row}: no merge call while the label stays`);
@@ -242,6 +266,8 @@ test('a merge refused for a cause that passes without a person escalates nothing
     ['mergeability unknown, then a merge', (forge, world, call) => (call === 1 ? refusal(405, 'Pull request mergeability is unknown') : forge()), { calls: 2, column: 'Done', outcome: 'merged' }],
     ['another check pending', () => refusal(405, checkWords('ci', 'is pending'))],
     ['another check pending, under 422', () => refusal(422, checkWords('ci', 'is pending'))],
+    ['another check pending, its name holding quotes', () => refusal(405, checkWords('test "unit"', 'is pending'))],
+    ['another check pending, named for a moved head', () => refusal(405, checkWords('Head branch was modified', 'is pending'))],
   ]) {
     const world = soundCard(t, { reply });
     await world.start();

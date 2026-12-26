@@ -360,16 +360,19 @@ export function columnChanges({
      * side. It marks for L3's full re-read a refusal for unknown mergeability, and one naming the
      * gate's own check as failing, pending or with no record, since the gate may not yet have ruled
      * on the newest verdicts (`R-SCHED-171`). It marks as `mayNeedPerson` a refusal in the forge's
-     * own words whose cause no later pull may clear without a person (`R-SCHED-173`). Other answers
+     * own words whose cause no later pull may clear without a person (`R-SCHED-173`). It goes by the
+     * cause L0 named, and never by those words, so a refusal L0 has no name for is marked. Other answers
      * pass through unread, and a failed call rejects as it did.
      */
     merge: async (card, next) => {
       note(card, 'merge.decided', { pull: next.pull, head: next.head, digest: next.digest, judges: next.verdicts });
       const answer = await repositoryFor(card).mergePullRequest(next.pull, next.head);
       if (answer.outcome !== 'refused') return answer;
-      if (answer.reason === 'unknown') return { ...answer, unknownMergeability: true };
-      if (answer.context === GATE_CONTEXT && ['failing', 'pending', 'no record'].includes(answer.reason)) return { ...answer, gateBehind: true };
-      return answer.said === undefined || PASSING.includes(answer.reason) ? answer : { ...answer, mayNeedPerson: true };
+      // A refusal without the forge's words is L0's own, so its reason is always one L0 names.
+      const cause = answer.said === undefined ? answer.reason : answer.cause;
+      if (cause === 'unknown') return { ...answer, unknownMergeability: true };
+      if (answer.context === GATE_CONTEXT && ['failing', 'pending', 'no record'].includes(cause)) return { ...answer, gateBehind: true };
+      return answer.said === undefined || PASSING.includes(cause) ? answer : { ...answer, mayNeedPerson: true };
     },
 
     /**
