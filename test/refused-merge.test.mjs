@@ -108,6 +108,11 @@ const NAMED = [
   ['a failing check named for unknown mergeability', 405, checkWords('mergeability is unknown', 'is failing')],
   ['a failing check named as pending', 405, checkWords('ci is pending.', 'is failing')],
   ['a failing check whose name quotes a pending one', 405, checkWords('a "b" is pending.', 'is failing')],
+  // The same words on a line of their own inside the name, or after a quote that seems to end it.
+  ...['Head branch was modified.', 'Base branch was modified.', 'Pull Request has merge conflicts', 'mergeability is unknown']
+    .map((line) => [`a failing check whose name holds "${line}" as a line`, 422, checkWords(`x\n${line}\ny`, 'is failing')]),
+  ['a failing check whose name seems to end as a pending one', 422, checkWords('ci" is pending. x', 'is failing')],
+  ['a failing check whose name seems to end as the gate\'s', 422, checkWords('rigger/gate" is pending. x', 'is failing')],
 ];
 
 /** Refusals in the table's first row in words L0 has no name for. */
@@ -133,8 +138,21 @@ const UNNAMED = [
   ['a required workflow named in single quotes', 422, "Required workflow 'rate limit' has not passed."],
   ['a longer sentence that quotes a name', 422, 'Head branch was modified "by hand" and needs an approval.'],
   ['a required workflow named with no quotes', 422, 'Required workflow has not passed: Head branch was modified'],
+  ['a required workflow whose name holds an unknown mergeability as a line', 422, 'Required workflow "x\nmergeability is unknown\ny" has not passed.'],
+  ['a check whose name holds the gate\'s pending one as a line', 422, checkWords('x\nRequired status check "rigger/gate" is pending.\ny', 'is failing')],
   ['a check whose name quotes the gate\'s pending one', 405, checkWords(checkWords('rigger/gate', 'is pending').split('\n').at(-1), 'is failing')],
 ];
+
+/**
+ * A failing check, and a required workflow, whose quoted name holds each sentence L0 names a cause or
+ * a rate limit by, set apart from the rest of the name by each break: none names that cause.
+ */
+const QUOTED = ['Head branch was modified.', 'Base branch was modified.', 'Pull Request has merge conflicts.', 'Pull request mergeability is unknown.', 'API rate limit exceeded.',
+  'Required status check "ci" is pending.', 'Required status check "rigger/gate" is failing.', 'ci" is pending.', 'rigger/gate" is pending.', 'rigger/gate" is expected.']
+  .flatMap((sentence) => [' ', '\n', '\n\n', '\r', '\r\n', '\u2028'].flatMap((gap) => [
+    [checkWords(`x${gap}${sentence}${gap}y`, 'is failing')], [checkWords(`${sentence}${gap}y`, 'is failing')], [checkWords(`x${gap}${sentence}`, 'is failing')],
+    [`Required workflow "x${gap}${sentence}${gap}y" has not passed.`],
+  ])).map(([message]) => [`the quoted name in ${JSON.stringify(message)}`, 422, message]);
 
 /** Runs each of `rows` twice and asserts the table's first row: one escalation quoting the forge, after one merge call, and no other while the label stays. */
 async function assertEscalated(t, rows) {
@@ -268,6 +286,8 @@ test('a merge refused for a cause that passes without a person escalates nothing
     ['another check pending', () => refusal(405, checkWords('ci', 'is pending'))],
     ['another check pending, under 422', () => refusal(422, checkWords('ci', 'is pending'))],
     ['another check pending, its name holding quotes', () => refusal(405, checkWords('test "unit"', 'is pending'))],
+    ['another check pending, its name on two lines', () => refusal(422, checkWords('x\ny', 'is pending'))],
+    ['another check pending, then one failing', () => refusal(422, `${checkWords('ci', 'is pending')}\nRequired status check "lint" is failing.`)],
     ['another check pending, named for a moved head', () => refusal(405, checkWords('Head branch was modified', 'is pending'))],
   ]) {
     const world = soundCard(t, { reply });
@@ -366,7 +386,7 @@ async function mergedAndSettled({ stage = 'review', reply, then = () => {}, befo
 
 // proves R-SCHED-173
 test('the merge\'s settle activity escalates each refusal a person may have to clear, quoting the forge, and neither activity\'s result holds the forge\'s words', async () => {
-  for (const [row, status, message] of [...NAMED, ...UNNAMED]) {
+  for (const [row, status, message] of [...NAMED, ...UNNAMED, ...QUOTED]) {
     const { result, settled, here, issue } = await mergedAndSettled({ reply: { status: String(status), message } });
     assert.deepEqual(result, { outcome: 'refused' }, row);
     assert.deepEqual(settled, { status: 'fulfilled', value: { outcome: 'moved', to: 'owner' } }, row);

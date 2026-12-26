@@ -494,6 +494,9 @@ test('another unnamed merge answer is refused in the forge\'s words, or by its s
   const bare = 'gh: The rule set answered (HTTP 502) (HTTP 422)';
   const { answer } = await mergeRefusedWith({ status: '422', message: '' }, { 'pulls/12/merge': { status: 1, timedOut: false, stdout: '', stderr: `${bare}\n` } });
   assert.deepEqual(answer, { outcome: 'refused', reason: bare, said: bare });
+  // A message that is no string gives no words, so gh's own line stands for it.
+  const listed = await mergeRefusedWith({ status: '422', message: { errors: [] } });
+  assert.deepEqual(listed.answer, { outcome: 'refused', reason: 'gh: Method Not Allowed (HTTP 422)', said: 'gh: Method Not Allowed (HTTP 422)' });
 });
 
 test('a nonzero gh exit rejects naming the merge call and leaves main unchanged', async () => {

@@ -13,42 +13,48 @@ function refusal(said) {
   let body;
   try { body = JSON.parse(said.stdout); } catch { /* gh can fail before receiving an HTTP body. */ }
   body ??= {};
-  return { status: Number(body.status ?? [...(said.stderr ?? '').matchAll(/\(HTTP (\d+)\)/g)].at(-1)?.[1]), message: body.message ?? firstLine(said) };
+  return { status: Number(body.status ?? [...(said.stderr ?? '').matchAll(/\(HTTP (\d+)\)/g)].at(-1)?.[1]), message: typeof body.message === 'string' ? body.message : firstLine(said) };
 }
 
 /** What a refusal says of a required check, by the cause it is. */
 const CHECK_STATES = { 'is failing': 'failing', 'is pending': 'pending', 'is expected': 'no record', 'was not set by the expected GitHub app': 'set by another app' };
 
+/** The end of a refusal's sentence on a required check, after the check's name. */
+const CHECK_END = `(?:${Object.keys(CHECK_STATES).join('|')})\\.(?=\\s|$)`;
+
 /**
- * A refusal's sentence on a required check: at the start of a line, or after another sentence that
- * quotes nothing, so never inside a quoted name. The check's name may hold quotes, but not the start
- * of another such sentence.
+ * A refusal's first sentence on a required check, its name and its state. Only words that quote
+ * nothing may stand before it, and only whole sentences on other checks, and then no quote, after it.
+ * So the sentence is never one inside a quoted name, and the name, which may hold quotes, never ends
+ * at a quote of its own. A name that holds the start of another such sentence is not read.
  */
-const CHECK = new RegExp(`^(?:[^"'\`\\n]*[.:] )?Required status check "((?:(?!Required status check ").)+?)" (${Object.keys(CHECK_STATES).join('|')})\\.(?=\\s|$)`, 'm');
+const CHECK = new RegExp(`^(?:(?:[^"'\`]|(?<=\\w)')*(?:[.:] |\\n))?Required status check "((?:(?!Required status check ")[^])+?)" `
+  + `(?=${CHECK_END}(?:\\s+Required status check "[^"]+" ${CHECK_END})*[^"]*$)(${Object.keys(CHECK_STATES).join('|')})`);
 
 /**
  * The causes L0 names from a refusal's own words, in the order it looks for them, but for a check's.
- * One that passes without a person is named only by a whole sentence that starts a line, which holds
- * no name somebody chose.
+ * One that passes without a person is named only by a whole sentence that starts the message, before
+ * any name somebody chose.
  */
 const BEFORE_CHECK = [
-  ['head moved', /^(?:gh: )?Head branch was modified(?=\.|\s*$)/m],
-  ['conflict', /^(?:gh: )?Pull Request has merge conflicts(?=\.|\s*$)/m],
+  ['head moved', /^(?:gh: )?Head branch was modified(?=\.|\s*$)/],
+  ['conflict', /^(?:gh: )?Pull Request has merge conflicts(?=\.|\s*$)/],
 ];
 const AFTER_CHECK = [
-  ['base modified', /^(?:gh: )?Base branch was modified(?=\.|\s*$)/m],
+  ['base modified', /^(?:gh: )?Base branch was modified(?=\.|\s*$)/],
   ['behind', /\bbranch is (?:out of date|behind)\b/i],
   ['method', /\bmerge (?:commits?|methods?)\b.*\bnot allowed\b/i],
   ['already merged', /\balready merged\b/i],
   ['closed', /\bpull request is closed\b/i],
-  ['unknown', /^(?:gh: )?(?:the )?(?:pull request(?:'s)? )?mergeab(?:ility|le)(?: state)?(?: is)? unknown(?=\.|\s*$)/im],
+  ['unknown', /^(?:gh: )?(?:the )?(?:pull request(?:'s)? )?mergeab(?:ility|le)(?: state)?(?: is)? unknown(?=\.|\s*$)/i],
 ];
 
 /**
- * A refusal's own words: each line up to its first quote, since what the forge quotes is a name
- * somebody chose. A quote stands for the rest, so a sentence cut there never reads as a whole one.
+ * A refusal's own words: all before its first quote, since what the forge quotes is a name somebody
+ * chose, which may hold line breaks and quotes. A quote stands for the rest, so a sentence cut there
+ * never reads as a whole one.
  */
-const ownWords = (message) => message.replace(/(?:["`]|(?<!\w)').*/g, '"');
+const ownWords = (message) => message.replace(/(?:["`]|(?<!\w)')[^]*/, '"');
 
 /**
  * The cause the merge API's `message` names, with the `context` of a check, whatever status refused
