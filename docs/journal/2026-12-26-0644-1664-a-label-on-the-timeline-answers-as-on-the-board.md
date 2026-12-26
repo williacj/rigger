@@ -6,7 +6,7 @@ it showed, the read a kind's provisioning steps hid, the merge of #1919, the rec
 Built by hand on branch `rigger-1664`, from `a663c8c8`, against acceptance digest `0f9adae9`, 11 items. The maker ran on Claude, so
 `rigger.config.mjs` routes both judges, `reviewer` and `architect`, to Codex. The first three attempts are in
 `2026-12-26-0029-1664-an-unfinished-escalation-is-escalated-again.md`. This entry answers the `architect`'s finding at `a663c8c8`, and its
-receipts and runs replace those of that entry. `main` was merged at `dc868158`, `11edcc54` and `72950104`. Only the generated test matrix
+receipts and runs replace those of that entry. `main` was merged at `dc868158`, `11edcc54`, `72950104` and `f526c90e`. Only the generated test matrix
 conflicted, once, and it was regenerated each time. #1919 was merged at its judged head, `39a10a4a`, as "The merge of #1919" says.
 
 ## The invariant
@@ -167,4 +167,7 @@ tests of `test/answered-skip.test.mjs` pass. The receipt `unread` takes the cond
 - `npm run matrix:check` exits 0.
 - `npm run preflight -- 1664`: every check passes but `lands-in`, which names test files `D33` rule 3 reaches. Ten are explained in the earlier entry:
   `claim-world`, `environment-retry`, `home-path-cases`, `judge-directory`, `judge-world`, `network-boundary`, `once`, `run-decisions`, `run` and
-  `verbs-provision`. The eleventh, `card-workflow-host`, is explained above. Until #1919 is on `main`, it names that card's paths too.
+  `verbs-provision`. The eleventh, `card-workflow-host`, is explained above.
+- The last merge, of `main` at `f526c90e`, brought #1919 as merged here already, and beyond it only #2081's move of the package version to 0.3.0. No
+  file under `src/` changed, so the receipts and host runs above were not repeated. The two host files that read the version were run: `package` and
+  `record-commit`, 33 tests, 33 pass, 0 fail.
