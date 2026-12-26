@@ -590,7 +590,8 @@ One function in `src/config/` parses the pin's text, and both of its readers imp
   `consumerConfig` as it hands the live config today.
 
 `rigger doctor`'s config check names the config it validated: the live one, or the commit the pin
-names. `rigger init` writes no pin.
+names. `rigger init` writes no pin. This repository's release workflow runs nothing from the
+repository, so it holds a parser of its own ("Promotion on a release").
 
 A provider adapter is the one place Rigger holds a fact about its agent CLI. That covers how
 `doctor` asks whether the CLI is signed in and where `init` forks its templates. Which of those
@@ -2733,7 +2734,10 @@ forks no copy. The forge runs it from the release's tagged commit, so a change t
 the first release whose tagged commit carries it. It writes to the forge with the release App's
 token alone, and posts no status. The checks rule on the pull request it opens as on any other.
 Once this repository has adopted its config pin, the pull request also moves that pin when it is
-behind (`D38` rules 5 and 6).
+behind (`D38` rules 5 and 6). The workflow names the promotion's branch by the topic rule of the
+config in force at the `main` commit it fetched (`D38` rule 2). Its own parser of the config pin
+refuses every text the one in `src/config/` refuses. It also fails where it cannot move the pin by
+replacing the SHA in the pin's text.
 
 ### The engine's merge decision
 
