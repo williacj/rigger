@@ -110,16 +110,12 @@ function record(sink, card, name, fields, what, dispatch) {
 
 /**
  * L2's answer for an Owner card its issue's timeline, the settled outcome `card.forge.timeline`,
- * keeps from any other: an escalation whose label never landed is escalated again (`R-ESCALATE-9`),
- * and a failed read is refused, naming the card and the read. Any other card is answered undefined.
- * `nextAction` has answered a card whose timeline shows the label before this loop is asked.
+ * keeps from any other: an escalation whose label never landed is escalated again (`R-ESCALATE-9`).
+ * Any other card is answered undefined. `nextAction` has answered a card whose timeline shows the
+ * label, and one whose read failed, before this loop is asked.
  */
 function standingAnswer(card) {
   const { timeline, line, open: [pull] } = card.forge;
-  if (timeline.status === 'rejected') {
-    return coded('answer-unread', { action: 'refuse', card: card.number,
-      reason: `the read of issue #${card.number}'s timeline failed, so card #${card.number} is not merged, moved or worked until a later pull reads whether an escalation of it still waits for the owner: ${timeline.reason?.message ?? timeline.reason}` });
-  }
   const standing = standingEscalation(timeline.value);
   if (standing === undefined) return undefined;
   return coded('escalated', { action: 'escalate', raiser: 'loop', ...standing, pull: pull.number, head: pull.head, line });

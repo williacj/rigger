@@ -1628,7 +1628,10 @@ test('1664: a card whose pull request closed unmerged has its directories remove
       } },
     };
     const failure = await invocation(built, options);
-    if (fails) assert.match(messagesOf(failure), /the removal fails/);
+    if (fails) {
+      assert.ok(failure !== undefined, 'the failed removal is reported');
+      assert.match(messagesOf(failure), /the removal fails/);
+    }
     else assert.equal(failure, undefined, failure && messagesOf(failure));
     assert.deepEqual(calls, [['remove', 7], ['comment', 7]]);
     assert.deepEqual(escalationsOf(built).slice(1).map(pair), [pair(escalation)], 'the original escalation');
@@ -1637,6 +1640,37 @@ test('1664: a card whose pull request closed unmerged has its directories remove
     await escalatesNothing(built, { column: COLUMNS.owner, options });
     assert.equal(calls.length, 2, 'nothing more is removed or posted');
     assert.equal(rolesDispatched(built, 7).length, before.dispatches, 'no agent was dispatched');
+  });
+});
+
+// The break: another refusal of the card, or its removal, is answered ahead of the failed read, so directories go while nobody knows whether the label stands.
+// proves R-ESCALATE-9, R-WORK-38, R-WORK-56
+test('1664: a closed card whose escalation label is in doubt keeps its directories while the timeline read fails, selected by one kind or two, and has them removed once it is read', async (t) => {
+  const kinds = { ...oneJudgeKind, spec: { ...oneJudgeKind.change, select: { labels: ['type:spec'] } } };
+  for (const labels of [['type:change'], ['type:change', 'type:spec']]) for (const column of [COLUMNS.owner, COLUMNS.review]) await t.test(`${labels.join(' and ')}, ${column}`, async () => {
+    const built = await rowA({ kinds });
+    built.repository.update(1007, { closed: true });
+    built.fake.setIssueLabels(config.repo, 7, labels);
+    await movedTo(built, column);
+    const calls = [];
+    const reading = (fails) => ({ removeDirectories: async (card) => { calls.push(['remove', card]); }, facts: factsCall({ config: built.handed.config, decide: built.handed.decide,
+      answers: { record: built.events, sink: built.handed.sink }, reads: { ...built.repository.operations,
+        readIssueTimeline: async (number) => {
+          calls.push(['read', number]);
+          if (fails) throw new Error('the timeline read fails');
+          return built.repository.operations.readIssueTimeline(number);
+        },
+        ...(fails && { readIssueLabelChanges: async () => { throw new Error('the label changes read fails'); } }) } }) });
+    await escalatesNothing(built, { column, options: reading(true) });
+    assert.deepEqual(calls, [['read', 7]], 'nothing is removed');
+    const { answer } = built.decisions.at(-1);
+    assert.equal(answer.action, 'refuse');
+    assert.match(answer.reason, labels.length === 1 ? /card #7 .*the timeline read fails$/ : /card #7 .*the timeline read fails; and .*: change, spec$/);
+    const options = reading(false);
+    calls.length = 0;
+    if (labels.length === 1) await escalatesAgain(built, escalationsOf(built)[0], options);
+    else await escalatesNothing(built, { column, options });
+    assert.deepEqual(calls, [['read', 7], ['remove', 7]], 'removed once it is read');
   });
 });
 
