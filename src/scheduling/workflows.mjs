@@ -124,6 +124,27 @@ async function judging(card, limits, decision, { role, steps }) {
   return ran.outcome === 'ran' && ran.ended === undefined ? act('settleJudge', { card, judge: role }, limits.settleJudge) : ran;
 }
 
+/** A step runner that answers what `step` answers, or keeps its failure in `failures` and answers undefined, so the steps after it still run. */
+const keeping = (failures) => async (step) => {
+  const [settled] = await Promise.allSettled([step()]);
+  if (settled.status === 'rejected') failures.push(settled.reason);
+  return settled.value;
+};
+
+/** The failure of `failures` a run ends with: a cancellation, or else the first kept. */
+const firstOf = (failures) => failures.find(isCancellation) ?? failures[0];
+
+/**
+ * The failure a run reports for `held`, what became of its routed role's usage-limit hold as its
+ * settle answered it, where the hold did not stand whole: a refused `admission.close` record is the
+ * recording halt (`R-RECORD-9`), and a closer not saved, or not known to be, a failed step.
+ */
+function unheldFailure(card, held) {
+  if (held === 'unrecorded') return ApplicationFailure.create({ type: FAILURE_TYPES.unrecorded, message: `card #${card}'s routed role was stopped at a usage limit, and the closer of its hold was saved, but the event sink refused its admission.close record`, nonRetryable: true });
+  const what = held === 'unknown' ? 'whether the closer of its hold was saved cannot be told' : 'the closer of its hold was not saved';
+  return ApplicationFailure.create({ type: FAILURE_TYPES.failed, message: `card #${card}'s routed role was stopped at a usage limit, and ${what}, so admission may be open; the worker's log holds why`, nonRetryable: true });
+}
+
 /**
  * The panel `decision` answered, as v0's `judges` runs it: its judges tried at once, each settled
  * as its try ends. Once every one has, and only where none failed or escalated, each L2 has tried
@@ -149,11 +170,7 @@ async function panel(card, limits, decision) {
   }
   const failures = tries.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
   if (failures.length > 0 && CancellationScope.current().consideredCancelled) throw new CancelledFailure(`${runOf()} was cancelled, and each of its judges' dispatches has settled`);
-  const kept = async (step) => {
-    const [settled] = await Promise.allSettled([step()]);
-    if (settled.status === 'rejected') failures.push(settled.reason);
-    return settled.value;
-  };
+  const kept = keeping(failures);
   const decided = await kept(() => act('decide', { card }, limits.decide));
   let answered = decided;
   if (decided?.action === 'escalate') answered = await kept(() => escalated(card, limits, decided));
@@ -161,7 +178,7 @@ async function panel(card, limits, decision) {
     const noticed = await kept(() => act('holdNotice', { card }, limits.holdNotice));
     if (decided?.action === 'hold' && noticed !== undefined) answered = { ...decided, outcome: noticed.outcome };
   }
-  if (failures.length > 0) throw failures.find(isCancellation) ?? failures[0];
+  if (failures.length > 0) throw firstOf(failures);
   if (ended.includes('START_TO_CLOSE')) throw endedBy('dispatchRole', 'START_TO_CLOSE');
   return answered;
 }
@@ -170,23 +187,30 @@ async function panel(card, limits, decision) {
  * Writes the escalation `decision` answered. One routed to a role has that role dispatched under the
  * same claim (the architect's ruling under `D18` rule 2 on #1602): its directory, its dispatch where
  * the directory was made, and its settle, which may try it once more or escalate it to the owner.
- * Where its settle could not save a usage limit's closer, the run fails with a typed failure saying
- * so, once the settle and any escalation it answered are written (`R-FAIL-9`).
+ * A usage limit its settle held has its notice once any escalation the settle answered is written,
+ * where its closer was saved (`R-FAIL-9`; "A provider's usage limit"). An escalation write or a
+ * notice that failed, and a hold that did not stand whole, are kept, and the first fails the run
+ * only once all of these are done.
  */
 async function escalated(card, limits, decision) {
   const written = await act('escalate', { card }, limits.escalate);
   if (written.outcome !== 'routed') return { ...decision, outcome: written.outcome };
   const step = { role: written.role, round: written.round };
-  let unheld = false;
+  let limited;
   for (;;) {
     if ((await act('prepareWorkspace', { card, escalation: true }, limits.prepareWorkspace)).outcome === 'made') {
       await dispatched(card, 'dispatchRole', { escalation: true }, limits, written, step);
     }
-    const { unheld: unsaved, ...settled } = await act('settleRole', { card }, limits.settleRole);
-    unheld ||= unsaved === true;
+    const { held, ...settled } = await act('settleRole', { card }, limits.settleRole);
+    limited ??= held;
     if (settled.outcome === 'again') continue;
-    const answered = settled.outcome !== 'escalate' ? { ...decision, ...settled } : { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
-    if (unheld) throw ApplicationFailure.create({ type: FAILURE_TYPES.failed, message: `card #${card}'s routed role was stopped at a usage limit, and the closer of its hold was not saved, so admission may be open; the worker's log holds why`, nonRetryable: true });
+    const failures = [];
+    const kept = keeping(failures);
+    let answered = { ...decision, ...settled };
+    if (settled.outcome === 'escalate') answered = { ...decision, outcome: (await kept(() => act('escalate', { card }, limits.escalate)))?.outcome };
+    if (limited === 'closed' || limited === 'unrecorded') await kept(() => act('holdNotice', { card }, limits.holdNotice));
+    if (limited !== undefined && limited !== 'closed') failures.push(unheldFailure(card, limited));
+    if (failures.length > 0) throw firstOf(failures);
     return answered;
   }
 }

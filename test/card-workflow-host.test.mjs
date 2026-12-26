@@ -1700,6 +1700,16 @@ test('H1 and H2: a hold beside a failure keeps admission closed and loses nothin
     assert.equal(result.status, 'rejected', 'H2: the claim\'s run ends rejected');
     assert.equal(failedWith(result), 'event-refused', 'H2: with an event-refused failure');
   });
+  await t.test('H2, the hold\'s `admission.close` record refused as well', async (t) => {
+    const here = await built(t, 'h2-close', { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: ['not made', 'not made'] }, refuses: [{ event: 'decide.answered', action: 'hold', times: 1 }, { event: 'admission.close', times: 1 }] });
+    const { result, events } = await here.ran(await here.claim());
+    assert.deepEqual(decisionsOf(here), ['again', 'hold'], `H2: the premise: L2 recorded its hold:\n${traceOf(events)}`);
+    assert.equal(here.record('admission.close').length, 0, 'H2: the premise: the close\'s record refused');
+    assert.deepEqual(dispatchesOf(events, 'engineer'), [], 'H2: no maker dispatch started');
+    assert.equal(here.closers().length, 1, 'H2: the hold stands, its closer saved');
+    assert.equal(result.status, 'rejected', 'H2: the claim\'s run ends rejected');
+    assert.equal(failedWith(result), 'event-refused', `H2: with an event-refused failure, the decision's: ${result.reason?.cause?.message}`);
+  });
 });
 
 /** The routing comment L2 writes on a card's issue as it sends its ambiguous escalation to the role `pm`, as `test/activities.test.mjs` records it. */
@@ -1767,36 +1777,93 @@ test('E1 to E8: an escalation routed to a role takes v0\'s path through the card
 /** When the usage limit the role double reports resets: its Unix seconds, 1798236000, as `date -u -r` writes them. */
 const RESETS = '2026-12-25T22:00:00.000Z';
 
-// Host reason: wiring; a routed role's dispatch stopped at its provider's usage limit reaches the admission record through the card workflow, a real dispatch, the provider adapter's read and the Service.
+/**
+ * The column card `CARD` stands in on `here`'s board, by its key, read from the card's own moves
+ * alone: a hold's notice moves its status issue's item as well. The card is the board's first item.
+ */
+function cardColumnOf(here) {
+  const forge = here.forge();
+  const at = forge.model.items.findIndex(({ number }) => number === CARD);
+  const moves = forge.writes.filter(({ operation, args }) => operation === 'moveItem' && args[0] === `item-${at + 1}`).map(({ args }) => args[1]);
+  return Object.keys(rigger.board.columns).find((key) => rigger.board.columns[key] === (moves.at(-1) ?? forge.model.items[at].column));
+}
+
+/** The text of each open status issue on `here`'s forge: its body and its comments. */
+const statusTexts = (here) => here.forge().repository.issues.filter(({ labels = [], state }) => labels.includes('rigger:status') && state !== 'closed')
+  .map(({ body = '', comments = [] }) => [body, ...comments.map((comment) => comment.body)].join('\n'));
+
+/** A status issue already open on the forge, as an earlier hold left it. */
+const OPEN_STATUS = Object.freeze({ number: 30, title: 'Rigger closed admission', body: 'Hold: `earlier`\n', labels: ['rigger:status'] });
+
+// Host reason: wiring; a routed role's dispatch stopped at its provider's usage limit reaches the admission record and the status issue through the card workflow, a real dispatch, the provider adapter's read and the Service.
 // Ordinary decision counterpart: test/usage-limit.test.mjs :: the role an escalation goes to, stopped at a usage limit, closes admission, and the card still goes to the owner as R-ESCALATE-25 has it
 // proves R-FAIL-9
-test('R1: the role an escalation is routed to, exiting non-zero after its provider reports its usage limit, closes admission naming the provider and the reset time, and the card still goes to the owner, whether or not the hold\'s closer is saved', SETTLES_WITHIN, async (t) => {
-  await t.test('the closer saved', async (t) => {
-    const here = await built(t, 'r1-limited', { world: escalating(), doubles: { engineer: 'note:ambiguous', pm: 'push' } });
+test('R1: the role an escalation is routed to, exiting non-zero after its provider reports its usage limit, closes admission naming the provider and the reset time, gives notice of it, and the card still goes to the owner, whatever became of the closer and the notice', SETTLES_WITHIN, async (t) => {
+  /** The R1 scene `name`, the role limited, with `more` for the world and the scene. */
+  const limited = async (t, name, { world = {}, ...more } = {}) => {
+    const here = await built(t, name, { world: escalating(world), doubles: { engineer: 'note:ambiguous', pm: 'push' }, ...more });
     writeFileSync(join(here.root, 'pm.limited'), '');
+    return here;
+  };
+  /** Asserts what every R1 case shows: the role dispatched once and the card sent to the owner. */
+  const settled = (here, events, what) => {
+    assert.equal(dispatchesOf(events, 'routed').length, 1, `${what}: the premise: the role dispatched`);
+    assert.equal(cardColumnOf(here), 'owner', `${what}: the card sent to the owner:\n${traceOf(events)}`);
+  };
+  await t.test('the closer saved, no status issue open', async (t) => {
+    const here = await limited(t, 'r1-limited');
     const { result, events } = await here.ran(await here.claim());
     assert.equal(result.status, 'fulfilled', `R1: the run returned:\n${traceOf(events)}`);
-    assert.equal(dispatchesOf(events, 'routed').length, 1, 'R1: the premise: the role dispatched');
-    assert.equal(columnOf(here), 'owner', 'R1: the card sent to the owner');
+    settled(here, events, 'R1');
     assert.equal(here.closers().length, 1, `R1: admission closed:\n${traceOf(events)}`);
     const [{ reason }] = here.closers();
     assert.ok(reason.includes(rigger.roles.pm.provider), `R1: the reason names the provider, ${rigger.roles.pm.provider}: ${reason}`);
     assert.ok(reason.includes(RESETS), `R1: and the time the limit resets: ${reason}`);
+    const texts = statusTexts(here);
+    assert.equal(texts.length, 1, `R1: a status issue opened for the hold:\n${traceOf(events)}`);
+    assert.ok(texts[0].includes(rigger.roles.pm.provider) && texts[0].includes(RESETS), `R1: naming the provider and the reset time: ${texts[0]}`);
+  });
+  await t.test('the closer saved, a status issue already open', async (t) => {
+    const here = await limited(t, 'r1-open', { world: { repository: { issues: [OPEN_STATUS] } } });
+    const { result, events } = await here.ran(await here.claim());
+    assert.equal(result.status, 'fulfilled', `R1: the run returned:\n${traceOf(events)}`);
+    settled(here, events, 'R1');
+    assert.equal(here.closers().length, 1, 'R1: admission closed');
+    const comments = (here.forge().repository.issues.find(({ number }) => number === OPEN_STATUS.number).comments ?? []).map(({ body }) => body);
+    assert.equal(comments.length, 1, `R1: the open status issue told of the hold:\n${traceOf(events)}`);
+    assert.ok(comments[0].includes(rigger.roles.pm.provider) && comments[0].includes(RESETS), `R1: naming the provider and the reset time: ${comments[0]}`);
+  });
+  await t.test('the closer saved, its notice refused', async (t) => {
+    const here = await limited(t, 'r1-notice', { world: { repository: { issues: [OPEN_STATUS], commentReplies: { [OPEN_STATUS.number]: { status: '500', message: 'Server Error' } } } } });
+    const { result, events } = await here.ran(await here.claim());
+    settled(here, events, 'R1');
+    assert.equal(here.closers().length, 1, 'R1: admission closed');
+    assert.equal(here.record('notice.failed').length, 1, `R1: notice.failed recorded:\n${traceOf(events)}`);
+    assert.equal(result.status, 'rejected', 'R1: the claim\'s run reports the notice refused');
+  });
+  await t.test('the closer saved, its admission.close record refused', async (t) => {
+    const here = await limited(t, 'r1-unrecorded', { refuses: [{ event: 'admission.close', times: 1 }] });
+    const { result, events } = await here.ran(await here.claim());
+    settled(here, events, 'R1');
+    assert.equal(here.closers().length, 1, 'R1: the premise: the closer saved');
+    assert.equal(here.record('admission.close').length, 0, 'R1: the premise: its record refused');
+    assert.equal(statusTexts(here).length, 1, `R1: notice given of the saved closer:\n${traceOf(events)}`);
+    assert.equal(result.status, 'rejected', 'R1: the claim\'s run ends rejected');
+    assert.equal(failedWith(result), 'event-refused', `R1: reporting the refused record, not an unsaved closer: ${result.reason?.cause?.message}`);
   });
   await t.test('the admission record refusing the closer', async (t) => {
-    const here = await built(t, 'r1-unsaved', { world: escalating(), doubles: { engineer: 'note:ambiguous', pm: 'push' } });
-    writeFileSync(join(here.root, 'pm.limited'), '');
+    const here = await limited(t, 'r1-unsaved');
     // The admission record's directory, which the engine can read and cannot write, so no closer is saved in it.
     const closers = join(here.at, 'state', 'admission');
     mkdirSync(closers, { recursive: true });
     assert.equal(spawnSync('/bin/chmod', ['0555', closers]).status, 0, 'the premise: the closers\' directory made read-only');
     t.after(() => spawnSync('/bin/chmod', ['0755', closers]));
     const { result, events } = await here.ran(await here.claim());
-    assert.equal(dispatchesOf(events, 'routed').length, 1, 'R1: the premise: the role dispatched');
+    settled(here, events, 'R1');
     assert.equal(here.closers().length, 0, 'R1: the premise: no closer saved');
-    assert.equal(columnOf(here), 'owner', `R1: the card still sent to the owner:\n${traceOf(events)}`);
+    assert.deepEqual(scheduledOn(events).filter(({ name }) => name === 'holdNotice'), [], 'R1: no notice of a closer not saved');
     assert.equal(result.status, 'rejected', 'R1: the claim\'s run reports the closer not saved');
-    assert.match(result.reason?.cause?.message ?? '', /usage limit/, `R1: naming the usage limit: ${result.reason?.cause?.message}`);
+    assert.equal(failedWith(result), 'activity-failed', `R1: as a failed step, not a refused record: ${result.reason?.cause?.message}`);
   });
 });
 

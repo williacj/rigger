@@ -22,8 +22,10 @@ start-to-close failure. L2 still makes the decision; the workflow only sets the 
 
 `decide` recorded `decide.answered` and closed admission after it. Where the sink refused the
 record, L2 had already recorded `attempt.decided` as hold, but admission stayed open.
-`answeredHolding` closes admission in a `finally` around the record, for `decide`'s hold and for
-the panel's. The search for the class covered every admission close in
+`answeredHolding` closes admission whether or not the record was refused, for `decide`'s hold and
+for the panel's. Where both fail, the refused record stays the failure the run reports, typed
+event-refused, and the close's failure goes to the worker's log: round 1's `finally` let the
+close's rejection replace it. The search for the class covered every admission close in
 `src/scheduling/activities.mjs`; `unmadeJudge`'s close is not an instance, because L2's own halt
 there means no hold was recorded.
 
@@ -36,10 +38,19 @@ goes on, so the card still reaches the owner as row E5 has it.
 The first cut awaited the close before the settle. The pre-round-1 attacker showed that a close
 that failed then failed `settleRole`, leaving the card in Coding where the base had sent it to the
 owner. As v0's `limited` has it, the settle now goes on whatever became of the hold: the close's
-failure is written to the worker's log, `settleRole` answers `unheld` beside its outcome (a field
-`storable` admits as `true` alone, as it does `unknown`), and `escalated()` fails the run with a
-typed failure saying the closer was not saved, once the settle and the escalation it answered are
-written. The same hold is missing from
+failure is written to the worker's log, `settleRole` answers `held` beside its outcome, and
+`escalated()` fails the run with a typed failure once the settle and the escalation it answered
+are written.
+
+Round 1's judges found two faults in that. The hold gave no notice, where L2's hold does, so
+`escalated()` now runs the `holdNotice` activity for a saved closer after the escalation, which
+opens and places the status issue or comments on the open one with the limit's reason. A notice
+that fails is kept and thrown after the escalation, as `panel()` keeps it. And a closer saved but
+whose `admission.close` record the sink refused was reported as not saved. `held` now answers one
+of `HELD`'s four values: `closed`, `unrecorded` (the closer saved, its record refused: the notice
+is still given, and the run fails typed event-refused, as `loop.mjs`'s close does), `unsaved` and
+`unknown` (each failing the run typed activity-failed, with no notice for a closer that may not
+exist). The same hold is missing from
 `settleMaker` and `settleJudge`; ruling 5 gives that to a later card, which extends `limitHeld`.
 
 ## The world now records each forge call whole
@@ -57,7 +68,11 @@ Its search, the forge-call recorders in that file, has one hit, line 78, now fix
 | P1 to P3, P3 | The same, where it is a start-to-close timeout and the peer's `judge.failed` is refused, so the start-to-close failure must still come after the escalation. |
 | H1 and H2, H1 | A failed hold notice ends the run before another judge's directory refusal escalates. |
 | H1 and H2, H2 | A refused `decide.answered` leaves L2's decided hold without admission closed. |
-| R1, the closer saved | A routed role stopped at its provider's usage limit leaves admission open. |
+| H1 and H2, the hold's `admission.close` record refused as well | The close's rejection replaces the refused decision record as the run's failure. |
+| R1, the closer saved, no status issue open | A routed role stopped at its provider's usage limit leaves admission open, or its hold gives no notice. |
+| R1, the closer saved, a status issue already open | The hold's notice opens a second status issue, or none, rather than commenting on the open one. |
+| R1, the closer saved, its notice refused | A failed notice stops the card reaching the owner, or the run returns as though the notice was given. |
+| R1, the closer saved, its admission.close record refused | A saved closer is reported as not saved, or its notice is skipped. |
 | R1, the admission record refusing the closer | A close that fails stops the role's settle, so the card stays in Coding; or the run returns as though the hold stood. |
 | #1663 row C, its added lines | The refused retry posts a body other than the escalation's category and reason. |
 
