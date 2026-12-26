@@ -165,6 +165,10 @@ Rows that came closest to an undeclared hit, and why none is an instance:
 At `da4dca89`, `npm test` exited 0: 9689 tests, 9687 passed, 0 failed, 2 todo. The runs below are
 from the earlier head.
 
+The pre-push hook refused the first push of `8793de8d`, which adds only journal lines to
+`da4dca89`. Its output was cut short, so the failing test is not known and the failure is
+unresolved. The next push of the same commit passed the hook: 9687 passed, 0 failed, 2 todo.
+
 `npm test` at `fb842154` exited 0 on its second run. The commit that adds this line changes this
 entry alone.
 
