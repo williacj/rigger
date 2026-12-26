@@ -133,6 +133,7 @@ test('a poll that comes due with a slot free, and waits its turn behind a pull t
   }
 });
 
+// proves R-OPTION-1
 test('with no clock.poll, a run begins a pull only at its start and at each slot release', async () => {
   const clock = manualClock();
   const built = controlledWorld({ cards: [1, cardIn(5, COLUMNS.done)], concurrency: 2, clock });
