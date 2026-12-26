@@ -44,7 +44,10 @@ export function lane({ board, facts, l2, record, refused, removeDirectories, clo
    *   card could not be read again, with why as `reason`.
    *
    * After a recorded `merge.end` of `merged` or `already merged` that the merge call answered, L1
-   * removes the card's directories before L2 settles it through `mergeEnded`. A merge marked made
+   * removes the card's directories before L2 settles it through `mergeEnded`. After a refusal L2
+   * marked `mayNeedPerson`, L3 reads the card once more, as it did before the merge call, and L2
+   * settles the merge on that read; where the read fails, nothing is settled and the failure names
+   * the card (`R-SCHED-173`). A merge marked made
    * is neither removed nor settled: the lane returns its failure, and the next pass reads the pull
    * request as already merged. A `merge.end` the sink refuses is the halt: nothing
    * more is done for the card, and the failure names it. Answers `{ reached, failure }`: `reached`, the card's number, `action`
@@ -116,7 +119,11 @@ export function lane({ board, facts, l2, record, refused, removeDirectories, clo
     if (answer !== undefined) {
       try {
         if (answer.outcome === 'merged' || answer.outcome === 'already merged') await removeDirectories(card.number);
-        await l2.mergeEnded(item, again, answer);
+        if (answer.mayNeedPerson) {
+          const second = await rerun(card, next);
+          if (second.failure !== null) throw second.failure;
+          await l2.mergeEnded(second.item, next, answer, second.again);
+        } else await l2.mergeEnded(item, again, answer);
       } catch (thrown) {
         return { reached, failure: beside(failure, thrown, `card #${card.number}'s merge failed, and so did L2's settle of it`) };
       }

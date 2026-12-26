@@ -798,13 +798,19 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * forge could not say whether it conflicts and `gateBehind` where it refused the merge for the
      * gate's own check, both as `merge` answered. As v0's lane does, it settles the card the merge was
      * answered for, not a later read of it: GitHub or a person may have moved the card since, and
-     * the move to Done is the record of the merge. A settle that moved the card is made once a run.
+     * the move to Done is the record of the merge. After a refusal L2 marked `mayNeedPerson`, which
+     * this run keeps, it reads the card again first and has L2 settle the merge on that read, and
+     * settles nothing where the read fails (`R-SCHED-173`). A settle that moved the card is made once
+     * a run.
      */
     settleMerge: async ({ card, pull, outcome, unknown = false, gateBehind = false }) => {
       const held = kept(card);
       if (held.answer.action !== 'merge') throw new Error(`card #${card} was answered ${held.answer.action}, so there is no merge to settle`);
       if (held.merged) return { outcome: 'kept' };
-      const column = await guarded().mergeEnded(held.item, { pull }, { outcome, unknownMergeability: unknown, gateBehind });
+      const target = { pull, head: held.answer.head };
+      const settling = held.refused === undefined ? { item: held.item } : await reread(card, target);
+      if (settling.failure) throw settling.failure;
+      const column = await guarded().mergeEnded(settling.item, target, held.refused ?? { outcome, unknownMergeability: unknown, gateBehind }, settling.again);
       held.merged = column !== undefined;
       return { outcome: column === undefined ? 'kept' : 'moved', to: keyOf(column) };
     },
@@ -910,6 +916,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
         }
         answer = called;
         ended = named(answer);
+        // The marked answer, the forge's words with it, stays in the worker for the settle.
+        if (answer.mayNeedPerson) kept(card).refused = answer;
       } catch (thrown) {
         if (thrown.made) {
           failure = new Error(`card #${card}'s merge of pull request #${target.pull} was made, and the event sink refused to record it: ${unrecordedNamed(thrown)}`, { cause: thrown });

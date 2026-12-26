@@ -945,6 +945,7 @@ test('Rigger settings allow the measured maker edit and judge comment, and no ot
     'Bash(node:*)',
     'Bash(sw_vers:*)',
     'Bash(gh issue create:*)',
+    'Bash(gh issue list:*)',
     'Bash(gh issue view:*)',
     'Bash(gh pr create:*)',
     'Bash(gh pr diff:*)',

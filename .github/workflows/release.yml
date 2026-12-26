@@ -157,17 +157,20 @@ jobs:
               process.stdout.write(value);
             ' "${repo}/$1" "$2" "${3:-}"
           }
+          # Whether a pin holding $1 is behind, in `behind`; $2 names the pin.
+          read_behind() {
+            behind=false
+            [ "$1" != "${tagged}" ] || return 0
+            if git -C "${repo}" merge-base --is-ancestor "$1" "${tagged}" 2>/dev/null; then behind=true; else
+              [ $? = 1 ] || fail "the ancestry of the pin $2, $1, could not be read"
+            fi
+          }
           : > "${dir}/moved"
           for pair in "RIGGER_COMMIT .github/workflows/rigger-gate.yml" "SELF_HOSTING_COMMIT .github/workflows/self-hosting.yml"; do
             key="${pair%% *}"
             file="${pair#* }"
             old="$(pin "${file}" "${key}" 2>/dev/null)" || fail "${file} at main ${base} holds no ${key} line naming a full 40-hex SHA"
-            behind=false
-            if [ "${old}" != "${tagged}" ]; then
-              if git -C "${repo}" merge-base --is-ancestor "${old}" "${tagged}" 2>/dev/null; then behind=true; else
-                [ $? = 1 ] || fail "the ancestry of the pin ${key} in ${file}, ${old}, could not be read"
-              fi
-            fi
+            read_behind "${old}" "${key} in ${file}"
             if [ "${behind}" = true ]; then
               pin "${file}" "${key}" "${tagged}" > /dev/null
               printf '%s\t%s\t%s\t%s\n' "${key}" "${file}" "${old}" "${tagged}" >> "${dir}/moved"
@@ -176,13 +179,65 @@ jobs:
               echo "${key} in ${file} is not behind the tagged commit: ${old}"
             fi
           done
+          # The config pin (`D38`): the one key `config` of the JSON object rigger.pin.json holds.
+          config_pin() {
+            node -e '
+              const fs = require("fs");
+              const [file, moved] = process.argv.slice(1);
+              // One character to a byte, so writing the text back changes no byte the move does not name.
+              const text = fs.readFileSync(file, "latin1");
+              // The commit the pin text names, where the text is one JSON object whose only key is `config`
+              // and its value is a full SHA; any other text fails.
+              const named = (from) => {
+                const pin = JSON.parse(from);
+                const keys = pin !== null && typeof pin === "object" && !Array.isArray(pin) ? Object.keys(pin) : [];
+                if (keys.length !== 1 || keys[0] !== "config") process.exit(1);
+                if (typeof pin.config !== "string" || !/^[0-9a-f]{40}$/.test(pin.config)) process.exit(1);
+                return pin.config;
+              };
+              const value = named(text);
+              if (moved) {
+                // One value changes in the text as it stands. A text that would not then name the new
+                // commit, such as one giving the key twice or writing a digit as an escape, fails. The
+                // quotes keep a search from finding the SHA across the end of an escape.
+                const after = text.replace(`"${value}"`, `"${moved}"`);
+                if (named(after) !== moved) process.exit(1);
+                fs.writeFileSync(file, after, "latin1");
+              }
+              process.stdout.write(value);
+            ' "${repo}/rigger.pin.json" "${1:-}"
+          }
+          entry="$(git -C "${repo}" ls-tree "${base}" -- rigger.pin.json)" || fail "whether main ${base} holds rigger.pin.json could not be read"
+          # The commit whose rigger.config.mjs is the config in force: the one main's config pin names as
+          # the run fetched it, before any move below, and main's own where it holds no pin (`D38` rule 2).
+          config_at="${base}"
+          if [ -n "${entry}" ]; then
+            case "${entry%% *}" in
+              100644|100755) ;;
+              *) fail "rigger.pin.json at main ${base} is not a regular file" ;;
+            esac
+            old="$(config_pin 2>/dev/null)" || fail "rigger.pin.json at main ${base} is not one JSON object whose only key, config, names a full 40-hex SHA"
+            # The ancestry read below would follow a tag object to its commit, and a pin names a commit.
+            [ "$(git -C "${repo}" cat-file -t "${old}" 2>/dev/null)" = commit ] || fail "rigger.pin.json at main ${base} names ${old}, which is no commit this run fetched"
+            config_at="${old}"
+            read_behind "${old}" "config in rigger.pin.json"
+            if [ "${behind}" = true ]; then
+              config_pin "${tagged}" > /dev/null || fail "rigger.pin.json at main ${base} names ${old} in a form this run cannot move by replacing the SHA once"
+              printf '%s\t%s\t%s\t%s\n' config rigger.pin.json "${old}" "${tagged}" >> "${dir}/moved"
+              echo "config in rigger.pin.json is behind the tagged commit: ${old}"
+            else
+              echo "config in rigger.pin.json is not behind the tagged commit: ${old}"
+            fi
+          else
+            echo "main ${base} holds no rigger.pin.json"
+          fi
           [ -s "${dir}/moved" ] || none "no pin is behind the tagged commit ${tagged}"
 
-          # The branch a card's pull request comes from is the one the topic rule in the config at
-          # main names for it. The config is read, never run, and is accepted only if the whole file
+          # The branch a card's pull request comes from is the one the topic rule in the config in
+          # force names for it. The config is read, never run, and is accepted only if the whole file
           # matches this grammar; any other file fails the run before any write to the forge:
-          # - the file: a regular file at main, holding no byte order mark, no NUL, no U+2028 or
-          #   U+2029, and no backslash outside a comment;
+          # - the file: a regular file at the commit it is read from, holding no byte order mark, no
+          #   NUL, no U+2028 or U+2029, and no backslash outside a comment;
           # - trivia: spaces, tabs, line feeds and carriage returns; a `//` comment to the next line
           #   feed or carriage return; a closed `/* */` comment;
           # - the module: trivia, `export default`, a value, an optional `;`, trivia, and the end;
@@ -194,8 +249,9 @@ jobs:
           #   `__proto__`;
           # - the rule: the top-level object's one `worktrees` key holds an object whose one `topic`
           #   key holds a string containing `{number}`.
-          mode="$(git -C "${repo}" ls-tree "${base}" -- rigger.config.mjs | cut -d " " -f 1)"
-          [ "${mode}" = 100644 ] || fail "rigger.config.mjs at main ${base} is not a regular file"
+          mode="$(git -C "${repo}" ls-tree "${config_at}" -- rigger.config.mjs | cut -d " " -f 1)"
+          [ "${mode}" = 100644 ] || fail "rigger.config.mjs at ${config_at} is not a regular file"
+          git -C "${repo}" show "${config_at}:rigger.config.mjs" > "${dir}/rigger.config.mjs" || fail "rigger.config.mjs at ${config_at} could not be read"
           topic="$(node -e '
             const text = require("fs").readFileSync(process.argv[1], "utf8");
             const fail = () => process.exit(1);
@@ -278,11 +334,11 @@ jobs:
             const topic = worktrees instanceof Map ? worktrees.get("topic") : undefined;
             if (typeof topic !== "string" || !topic.includes("{number}")) fail();
             process.stdout.write(topic);
-          ' "${repo}/rigger.config.mjs" 2>/dev/null)" || fail "rigger.config.mjs at main ${base} is not one data literal, in the grammar above, whose worktrees.topic is a string holding {number}"
+          ' "${dir}/rigger.config.mjs" 2>/dev/null)" || fail "rigger.config.mjs at ${config_at} is not one data literal, in the grammar above, whose worktrees.topic is a string holding {number}"
           # The rule must give a branch name for every card, before anything is written to the forge.
-          git check-ref-format "refs/heads/${topic//\{number\}/1}" || fail "rigger.config.mjs at main ${base} gives the topic rule ${topic}, which names no branch"
+          git check-ref-format "refs/heads/${topic//\{number\}/1}" || fail "rigger.config.mjs at ${config_at} gives the topic rule ${topic}, which names no branch"
           printf '%s' "${topic}" > "${dir}/topic"
-          echo "the topic rule at main is ${topic}"
+          echo "the topic rule of the config at ${config_at} is ${topic}"
 
           # The release's promotion card and pull request, where an earlier run opened them. A card
           # carries the tag as one token of its title, and no other token naming a version.
@@ -397,12 +453,14 @@ jobs:
           ACCEPTANCE: |
             ## Acceptance
 
-            - At the head, each pin line this pull request changes names, by its full SHA, the commit tagged by the release this card's title names.
+            - At the head, each pin line this pull request changes names, by its full SHA, the commit tagged by the release this card's title names. The pins are `RIGGER_COMMIT` in `.github/workflows/rigger-gate.yml`, `SELF_HOSTING_COMMIT` in `.github/workflows/self-hosting.yml`, and `config` in `rigger.pin.json`.
             - At this pull request's merge base with `main`, each pin this pull request changes names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).
             - At this pull request's merge base with `main`, no pin this pull request leaves unchanged names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).
-            - `git diff --name-status` of the head against its merge base with `main` names no path other than `.github/workflows/rigger-gate.yml`, `.github/workflows/self-hosting.yml` and files added under `docs/journal/` (`D36` rule 4).
+            - `git diff --name-status` of the head against its merge base with `main` names no path other than `.github/workflows/rigger-gate.yml`, `.github/workflows/self-hosting.yml`, `rigger.pin.json` and files added under `docs/journal/` (`D36` rule 4; `D38` rule 5).
             - `git diff --name-status` of the head against its merge base with `main` names exactly one file added under `docs/journal/` (`D36` rule 4).
+            - `git diff --name-status` of the head against its merge base with `main` adds no `rigger.pin.json` where the merge base holds none (`D38` rule 4).
             - In `.github/workflows/rigger-gate.yml` and `.github/workflows/self-hosting.yml`, `git diff` of the head against its merge base with `main` changes no line but the `RIGGER_COMMIT` line and the `SELF_HOSTING_COMMIT` line.
+            - In `rigger.pin.json`, `git diff` of the head against its merge base with `main` changes no line but the one holding the value of `config`.
             - The journal entry this pull request adds records each changed pin's old value.
             - The journal entry this pull request adds records each changed pin's new value.
             - `main` reaches the commit tagged by the release this card's title names (`D36` rule 4).
