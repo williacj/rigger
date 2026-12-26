@@ -56,6 +56,18 @@ export const escalationStatus = (card) => carries(card, FIXED_LABELS.escalated) 
 /** Why L2 refuses a Ready or Coding card whose line of work `line` the forge holds: its work would start again from the beginning over what was pushed (`R-WORK-55`). */
 export const LINE_HELD = (line) => `the forge holds its line of work, ${line}, so its work would not start from the beginning`;
 
+/** The codes of L2's refusals of a card for the forge's hold on its line of work (`R-ESCALATE-12`). */
+const LINE_REFUSALS = Object.freeze(['line-held', 'line-merged', 'several-pull-requests', 'no-pull-request']);
+
+/**
+ * L2's loop-raised escalation of `card` in place of `refusal`, its refusal for the forge's hold on
+ * its line of work, saying too whatever advice the refusal holds (`R-ESCALATE-12`). It names the
+ * pull request and its head where exactly one is open, and otherwise neither (`R-ESCALATE-7`).
+ */
+const escalatedHold = (card, refusal) => routed(recoded(refusal, { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop',
+  reason: refusal.advice === undefined ? refusal.reason : `${refusal.reason}. ${refusal.advice}`, line: card.forge.line,
+  ...(card.forge.open.length === 1 ? { pull: card.forge.open[0].number, head: card.forge.open[0].head } : {}) }));
+
 /**
  * The reason codes only a pull's answer for a blocked card carries. The pull alone applies the
  * blocker gate, so the Service never stores one (the architect's P4 on #1815).
@@ -223,9 +235,7 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
     const ordinary = given.action === 'dispatch' && card.answered?.escalations !== undefined
       ? recoded(given, { ...given, answered: card.answered.escalations.map(({ ordinal }) => ordinal), ...(card.answered.head === undefined ? {} : { head: card.answered.head }), ...(card.answered.from === undefined ? {} : { from: card.answered.from }) }) : given;
     const facts = card.forge;
-    const following = forgeRefusal && escalation === undefined
-      ? routed(recoded(ordinary, { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: ordinary.reason, line: facts.line }))
-      : ordinary;
+    const following = forgeRefusal && escalation === undefined ? escalatedHold(card, ordinary) : ordinary;
     if (!betweenAttempts || ordinary.action === 'ignore' || escalation !== undefined
         || !['review', 'owner'].includes(facts?.stage) || facts.closed.length === 0
         || facts.open.length > 0 || facts.merged.length > 0) return following;
@@ -243,7 +253,11 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   }
   const held = card.forge === undefined ? undefined : fromTheForge(card);
   if (held?.action === 'ignore' || held?.action === 'move') return escalation === undefined ? held : recoded(held, { ...held, ...escalation });
-  if (held?.action === 'judge') return routed(reviewAnswer(card, kinds, epicLabel, { roles, provisioning, sink, outcomes: judged, directories }));
+  if (held?.action === 'judge') {
+    const reviewed = reviewAnswer(card, kinds, epicLabel, { roles, provisioning, sink, outcomes: judged, directories });
+    // The review loop refuses a card for its line of work only in Coding, and that escalates as every other such refusal does.
+    return reviewed.code === 'line-held' ? escalatedHold(card, reviewed) : routed(reviewed);
+  }
   const form = checkAcceptanceForm(card);
   const makerRole = kinds[kind].maker;
   const tier = roles === undefined ? undefined : tierOf(card, makerRole, roles[makerRole]);
@@ -264,13 +278,17 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
  * L2's answer for `card`, which carries the hand labels `card.hand`, in place of `answer`, what it
  * answers but for them: in Ready, a refusal naming each in place of any answer but an ignore, and
  * in any other column in place of a maker's attempt, which `settled`, a card L2's settle moved to
- * review, never is in Ready (`R-SCHED-46`, `R-SCHED-48`). Every other answer stands (`R-SCHED-49`).
+ * review, never is in Ready (`R-SCHED-46`, `R-SCHED-48`). A Coding card's escalation for the forge's
+ * hold on its line of work is instead that refusal (`R-ESCALATE-36`). Every other answer stands (`R-SCHED-49`).
  */
 function handRefusal(card, answer, settled) {
   const ready = (settled ? 'review' : card.forge?.stage) ?? 'ready';
   // An ignore, or the escalated status a fixed label carries, governs before any hand label (`R-SCHED-44`).
   // A card no kind selects names no one who acts next where it carries a hand label (`R-SCHED-44`, `R-SCHED-155`).
   if (answer.code === 'no-kind' && !answer.escalated) return unselected(card, undefined, answer.why);
+  if (ready === 'coding' && answer.action === 'escalate' && LINE_REFUSALS.includes(answer.code)) {
+    return recoded(answer, { action: 'refuse', card: card.number, reason: answer.code === 'line-held' ? LINE_HELD(card.forge.line) : answer.reason });
+  }
   if (answer.action === 'ignore' || answer.escalated || (ready !== 'ready' && !makerAction(answer))) return answer;
   return handRefused(card);
 }

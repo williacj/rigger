@@ -585,7 +585,7 @@ function failingJudgeInvocation(t, options = {}) {
 }
 
 // A started nonzero judge must leave an observable failure, rather than disappearing between runs.
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('1437 A1: a judge exiting nonzero without a verdict records one failure at its dispatched head and acceptance', async (t) => {
   const built = failingJudgeInvocation(t);
   const round = { number: 10, pull: 11, body: consumerCard(10, 'Review').body };
@@ -1196,9 +1196,9 @@ async function heldJudge(built, options, act) {
   return running;
 }
 
-// Each "in: failed" row of R-LOOP-25's table, as row A's setup.
+// Each "in: failed" row of R-LOOP-50's table, as row A's setup.
 // proves R-ESCALATE-9
-test('1663 row A for each failure kind of R-LOOP-25: the refused escalation is escalated again, with no judge dispatched', async (t) => {
+test('1663 row A for each failure kind of R-LOOP-50: the refused escalation is escalated again, with no judge dispatched', async (t) => {
   const roles = { ...config.roles, reviewer: { ...config.roles.reviewer, timeout: 1000 } };
   const kinds = {
     'exited non-zero with no verdict': (built, options) => { built.agent.plan(7, 'reviewer', { exit: 7 }); return pulled(built, options); },

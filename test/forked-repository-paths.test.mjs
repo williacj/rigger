@@ -8,7 +8,7 @@ import { plan } from '../src/cli/init.mjs';
 
 const CONDITIONED = /\bwhere the repository defines it\b/i;
 const MEMBER = /^(?:(?:scripts|test|docs\/journal)\/.+|docs\/v0-build-plan\.md)$/;
-const consumerFiles = () => plan({ repo: 'acme/widgets', commit: 'a'.repeat(40) });
+const consumerFiles = () => plan({ starter: 'engineering', repo: 'acme/widgets', commit: 'a'.repeat(40) });
 
 /**
  * The passage units of package.test.mjs: paragraphs, list items with continuations, and table

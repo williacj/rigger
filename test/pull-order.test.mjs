@@ -148,7 +148,7 @@ test('a ready card L2 refuses appears among the refusals with L2\'s reason, and 
   const plan = await planOf(boardOf([item(32, 'Ready', 'High', { body: 'Context, and no acceptance.' }), item(33, 'Ready', 'Low')]));
 
   assert.deepEqual(pulled(plan), [33]);
-  assert.deepEqual(plan.refusals, [{ card: 32, reason: 'missing acceptance' }]);
+  assert.deepEqual(plan.refusals, [{ card: 32, reason: 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`' }]);
 });
 
 test('Ready, Coding, Review and Owner cards enter the pull order, while other columns stay out', async () => {
@@ -225,7 +225,7 @@ test('closed removal enters the existing redo priority order with its following 
   assert.deepEqual(pulled(order), [3, 4, 5, 2]);
   assert.deepEqual(order.pulls.map(({ redo }) => redo), [true, true, true, false]);
   assert.deepEqual(order.pulls.slice(0, 3).map(({ action, following }) => [action, following.action]), [['remove', 'dispatch'], ['remove', 'escalate'], ['remove', 'refuse']]);
-  assert.equal(order.pulls[2].following.reason, 'missing acceptance');
+  assert.equal(order.pulls[2].following.reason, 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`');
   assert.deepEqual(order.refusals, [], 'the following refusal belongs to the selected removal');
   assert.deepEqual(fake.writes(), []);
 });

@@ -565,7 +565,7 @@ test('a clock-held run says for its first poll what the board held as that poll 
 // proves R-SCHED-151
 test('N6: a clock-held run stopped before its first poll ends prints as it ends what that poll found, and never what the board holds, whatever a clock\'s firing printed first', async (t) => {
   const UNACCEPTED = card(8, 'Ready', { body: 'Why this matters, and nothing more.' });
-  const REFUSED = '  refuse  #8  missing acceptance';
+  const REFUSED = '  refuse  #8  missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`';
   const IDLE = 'rigger run: from board 3, no card was pullable';
   const SIGN = 'rigger run: signs of an earlier dispatch\'s process: [{"kind":"read","reason":"ps failed","dispatch":"d-earlier"}]';
   const stray = (world) => seed(join(world.consumer, '.rigger'), 'stray.json', closerText());

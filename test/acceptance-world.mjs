@@ -15,12 +15,15 @@ import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig, agentFiles } from
 import { onClock } from './clock-report-verb-world.mjs';
 import { immediateClock } from './loop-clock.mjs';
 
+/** What the refusal of a card with no acceptance says, as card 2077 states it. */
+const MISSING = 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`';
+
 // C4's three items independently compare to "paint the widget" under R-CARD-32 and R-CARD-33:
 // lowercasing, deleting punctuation, and collapsing whitespace leave the title's same words.
 const SHAPES = {
-  C1: { body: 'Context.\n\n```markdown\n## Acceptance\n- The widget turns blue.\n```\n', reason: 'missing acceptance' },
-  C2: { body: '## Acceptance\n\n- [ ] The widget turns blue.\n- [x] The widget turns blue.\n- [X] The widget turns blue.\n', reason: 'missing acceptance' },
-  C3: { body: '## Acceptance\n\n```markdown\n- The widget turns blue.\n```\n', reason: 'missing acceptance' },
+  C1: { body: 'Context.\n\n```markdown\n## Acceptance\n- The widget turns blue.\n```\n', reason: MISSING },
+  C2: { body: '## Acceptance\n\n- [ ] The widget turns blue.\n- [x] The widget turns blue.\n- [X] The widget turns blue.\n', reason: MISSING },
+  C3: { body: '## Acceptance\n\n```markdown\n- The widget turns blue.\n```\n', reason: MISSING },
   C4: { body: '## Acceptance\n\n- PAINT THE WIDGET!\n* Paint, the widget.\n+ paint   the widget\n', reason: 'restated title' },
 };
 

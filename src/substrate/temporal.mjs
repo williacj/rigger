@@ -2,8 +2,8 @@
 // `temporal` key's API key and TLS files hold at a start, the client's and the worker's connection, a client,
 // a worker with the identity it polls under and its heartbeat throttle, the one-slot `rigger-merge`
 // worker, whether the Service still awaits an activity and the last heartbeat of it it holds,
-// whether a worker's connection reaches the Service, and the Namespace's description and search
-// attributes `doctor` reads.
+// whether a worker's connection reaches the Service, a workflow run's start, standing and result, and
+// the Namespace's description and search attributes `doctor` reads.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -133,10 +133,72 @@ export const workflowBundle = (workflowsPath, failureConverterPath) => bundleWor
 /** The data converter a worker or a client loads the failure converter at `failureConverterPath` through, or none where no path is given. */
 const converting = (failureConverterPath) => (failureConverterPath === undefined ? {} : { dataConverter: { failureConverterPath } });
 
-/** A client of `namespace` through `connection`, the client's, that loads the failure converter at `failureConverterPath` where one is given. */
-export const temporalClient = (connection, { namespace, failureConverterPath }) => new Client({ connection, namespace, ...converting(failureConverterPath) });
+/**
+ * A client of `namespace` through `connection`, the client's, that calls under the identity of
+ * `bundle`, the workflow bundle the process's workers load, and loads the failure converter at
+ * `failureConverterPath` where one is given. Given none, the SDK would name the host and the
+ * process in every call's identity (`R-SAFE-12`).
+ */
+export const temporalClient = (connection, { namespace, bundle, failureConverterPath }) => new Client({ connection, namespace, identity: workerIdentity(bundle), ...converting(failureConverterPath) });
 
-/** The identity of a worker that loads `bundle`: `rigger-<version>-<code hash>`, the hash the bundle's own. */
+/**
+ * The SDK names the failures `runStanding` and `runStarted` tell apart by their class's name, which
+ * each sets as its `name`, so this module imports nothing of the client's beyond what reaches the
+ * Service.
+ */
+
+/**
+ * The standing of the latest run of workflow `workflowId`, described through `client`: `open` while
+ * it runs, `closed` once it has closed however it closed, and `absent` where the Service holds no run
+ * of it. The Service's answer enters Rigger here, so nothing else of it is handed on.
+ */
+export async function runStanding(client, workflowId) {
+  try {
+    const { status } = await client.workflow.getHandle(workflowId).describe();
+    return status.name === 'RUNNING' ? 'open' : 'closed';
+  } catch (failure) {
+    if (failure?.name === 'WorkflowNotFoundError') return 'absent';
+    throw failure;
+  }
+}
+
+/**
+ * Starts a run of workflow `workflowId`, of type `workflowType`, on `taskQueue`, handed `input`,
+ * through `client`, under the Service's default id policies: answers true where it started one, and
+ * false where the Service refused it because a run of that workflow is open.
+ */
+export async function runStarted(client, { workflowId, workflowType, taskQueue, input }) {
+  try {
+    await client.workflow.start(workflowType, { workflowId, taskQueue, args: [input] });
+    return true;
+  } catch (failure) {
+    if (failure?.name === 'WorkflowExecutionAlreadyStartedError') return false;
+    throw failure;
+  }
+}
+
+/** What the latest run of workflow `workflowId` returns, awaited through `client`, or its failure where it closed otherwise. */
+export const runResult = (client, workflowId) => client.workflow.getHandle(workflowId).result();
+
+/**
+ * Each activity the latest run of workflow `workflowId` completed, in order, as its history holds it
+ * read through `client`: `{ name, result }`, the activity's type name and its answer, a JSON payload
+ * as the SDK's default converter writes one.
+ */
+export async function runActivities(client, workflowId) {
+  const { events } = await client.workflow.getHandle(workflowId).fetchHistory();
+  const names = new Map();
+  const completed = [];
+  for (const event of events) {
+    if (event.activityTaskScheduledEventAttributes) names.set(String(event.eventId), event.activityTaskScheduledEventAttributes.activityType.name);
+    const done = event.activityTaskCompletedEventAttributes;
+    const payload = done?.result?.payloads?.[0];
+    if (done) completed.push({ name: names.get(String(done.scheduledEventId)), result: payload === undefined ? undefined : JSON.parse(Buffer.from(payload.data).toString('utf8')) });
+  }
+  return completed;
+}
+
+/** The identity of a worker or client of a process whose workers load `bundle`: `rigger-<version>-<code hash>`, the hash the bundle's own. */
 export const workerIdentity = (bundle) => `rigger-${version}-${createHash('sha256').update(bundle.code).digest('hex')}`;
 
 /**

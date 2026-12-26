@@ -2,7 +2,8 @@
 // before any await, has L2 carry each claimed answer, and drives its attempts: L1 makes the workspace,
 // L3 dispatches each step L2 names one at a time, then the maker through L1, or attempts the card again as L2
 // says, and then the judges or escalation role L2 names, under the one claim and slot; the run that fires that trigger
-// again each time a slot frees, setting aside stopped cards and withheld judges for that run; the merge claims
+// again each time a slot frees, setting aside stopped cards and withheld judges for that run, a no-clock
+// run until the owner answers the card's escalation; the merge claims
 // it hands the repo lane; the drain trigger; and L3's events.
 
 import { randomUUID } from 'node:crypto';
@@ -18,7 +19,8 @@ import { EVENT_REFUSED, NOT_STARTED, whenElapsed } from '../substrate/process.mj
 import { judgeIdentity } from '../workflow/judges.mjs';
 import { actionIdentity, makerAction } from '../workflow/next-action.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
-import { causeOf } from '../workflow/status-issue.mjs';
+import { causeOf, limitReason } from '../workflow/status-issue.mjs';
+import { usageLimitAnswer } from '../workflow/transitions.mjs';
 import { admission, admissionPath, admissions } from './admission.mjs';
 import { lane } from './lane.mjs';
 import { boardHeld, pullOrder } from './pull-order.mjs';
@@ -35,6 +37,9 @@ const noOutcome = (sentence, reason) => {
   const cause = reason;
   return new Error(`${sentence}: ${causeOf(cause)}`, { cause });
 };
+
+/** What a close that rejected with `failure`, and left no closer L3 can name, says of its closer. */
+const unsavedCloser = (failure) => (admissions(failure) && failure.unknown ? 'whether its closer was saved cannot be told' : 'its closer was not saved');
 
 /** L3 selects its notice fields while retaining the producer's made mark and refused events. */
 function noticeAnswer({ failed, issue, closed }) {
@@ -86,21 +91,32 @@ function eligible(card, next, memory) {
  * claimed from it, and keeps the compared columns as it began and the target of each run-owned change
  * accepted meanwhile. Beside it, how many times L2 stopped each card because its line of work moved
  * or was deleted since L2 read it, counted from the invocation's start or the end of the card's last
- * skip ("Failure model"). Where no clock trigger keeps the run up, `clockHeld` is false and no skip ends.
+ * skip ("Failure model"). Where no clock trigger keeps the run up, `clockHeld` is false, and a skip
+ * ends only as `answered` says, on the ordinal of the card's latest answer: the memory then also
+ * holds the ordinal it knows for each card it claimed, where L2 read one.
+ *
+ * Pulls overlap, so each read holds cards of its own. Its pull may offer a held card only once L2's
+ * read of the card's answer for that pull lifts the hold, whatever another pull read or ended. A
+ * read holds each card set aside while it is in flight, which nothing lifts, and in a no-clock run
+ * each card set aside as it began.
  */
 function setAside(clockHeld) {
   const cards = new Map();
   const compared = new Map();
   const reading = new Set();
   const lineStops = new Map();
+  // The ordinal of the latest answer the run knows for each card, which a no-clock run's skips end by.
+  const known = new Map();
   // The number of the read that last collapsed each card's compared columns.
   const collapsed = new Map();
   let reads = 0;
+  /** Whether L2 reads card `number`'s latest answer for `read`'s pull: a no-clock run set it aside before `read` began, and that pull has read no answer to it. */
+  const awaits = (number, read) => !clockHeld && read.holds.has(number) && read.number > read.holds.get(number).reads;
   return {
-    /** Begins a read of the board, answering it: its number, the compared columns as it began, and what this run changes while it is in flight. */
+    /** Begins a read of the board, answering it: its number, the compared columns as it began, what this run changes while it is in flight, the cards it holds, and the answers that lifted a hold. */
     read: () => {
       reads += 1;
-      const read = { number: reads, began: new Map(compared), changes: new Map(), ends: new Map() };
+      const read = { number: reads, began: new Map(compared), changes: new Map(), ends: new Map(), holds: new Map(clockHeld ? [] : cards), answers: new Map() };
       reading.add(read);
       return read;
     },
@@ -118,8 +134,43 @@ function setAside(clockHeld) {
         lineStops.delete(number);
       }
     },
-    /** Takes `column`, the column claiming `read` showed card `number` in, and each change `read` overlapped, as its compared columns. */
-    claimed: (number, column, read) => compared.set(number, new Set([column, ...(read?.changes.get(number) ?? [])])),
+    /**
+     * Takes `column`, the column claiming `read` showed card `number` in, and each change `read` overlapped,
+     * as its compared columns, and the latest answer L2 read at that pull, `ordinal` or the one that lifted
+     * `read`'s hold, as the latest the run knows, unless it knows a later one, which an out-of-date read missed.
+     */
+    claimed: (number, column, read, ordinal) => {
+      compared.set(number, new Set([column, ...(read?.changes.get(number) ?? [])]));
+      const learnt = [ordinal, read?.answers.get(number), known.get(number)].filter((each) => each !== undefined);
+      if (learnt.length > 0) known.set(number, Math.max(...learnt));
+    },
+    awaits,
+    /** The ordinal of the latest answer the run knows for card `number`, or nothing where it knows none. */
+    knows: (number) => known.get(number),
+    /**
+     * Takes `ordinal`, the latest answer L2 read of card `number` for `read`'s pull, answering whether it
+     * ended the card's skip. An ordinal above the one the run knew as it set the card aside lets that
+     * pull alone offer the card, and ends the skip unless another pull's read has. Then the known ordinal
+     * stays as it is, since the card may be answered again before it is set aside again. The first ordinal
+     * the run learns lifts nothing.
+     */
+    answered: (number, ordinal, read) => {
+      if (!awaits(number, read)) return false;
+      const entry = read.holds.get(number);
+      if (entry.known === undefined) {
+        entry.known = ordinal;
+        known.set(number, ordinal);
+        return false;
+      }
+      if (ordinal <= entry.known) return false;
+      read.holds.delete(number);
+      read.answers.set(number, ordinal);
+      if (cards.get(number) !== entry) return false;
+      known.set(number, ordinal);
+      cards.delete(number);
+      lineStops.delete(number);
+      return true;
+    },
     /**
      * Takes `column`, where it names one, as the target of a run-owned change of card `number` the
      * board accepted, whatever holds the card: its one compared column, and kept for each read now in flight.
@@ -129,11 +180,16 @@ function setAside(clockHeld) {
       for (const read of reading) read.changes.set(number, new Set([...(read.changes.get(number) ?? []), column]));
       compared.set(number, new Set([column]));
     },
-    /** Sets card `number` aside, against its compared columns. */
-    add: (number) => cards.set(number, { reads }),
+    /** Sets card `number` aside, against its compared columns, and holds it from each read now in flight, which may show it as it was before. */
+    add: (number) => {
+      const entry = { reads, known: known.get(number) };
+      cards.set(number, entry);
+      for (const read of reading) read.holds.set(number, entry);
+    },
     /**
-     * Whether `read` skips `item`. A card in no column stays skipped, its compared columns as they
-     * were. Otherwise, a read begun after the setting aside ends the skip only where it
+     * Whether `read` skips `item`, as it does each card it holds. In a clock-held run, a read begun
+     * after the setting aside holds none, and a card it shows in no column stays skipped, its compared
+     * columns as they were. Otherwise it ends the skip only where it
      * finds the card outside its compared columns as the read began and outside the target of each
      * run-owned change accepted while the read was in flight. A comparison that ends it records so on
      * the read, and `done` removes the skip, weighing every change the read overlapped by then, so a
@@ -141,17 +197,17 @@ function setAside(clockHeld) {
      * one compared column, unless it began before the last read to do so. No other read writes them.
      */
     skips: (item, read) => {
+      if (read.holds.has(item.number)) return true;
       const entry = cards.get(item.number);
       if (entry === undefined) return false;
       if (item.column == null) return true;
-      const after = clockHeld && read.number > entry.reads;
       const changes = read.changes.get(item.number) ?? new Set();
-      const ends = after && !read.began.get(item.number)?.has(item.column) && !changes.has(item.column);
+      const ends = !read.began.get(item.number)?.has(item.column) && !changes.has(item.column);
       if (ends) {
         read.ends.set(item.number, { entry, column: item.column });
         return false;
       }
-      if (after && changes.size === 0 && read.number > (collapsed.get(item.number) ?? 0)) {
+      if (changes.size === 0 && read.number > (collapsed.get(item.number) ?? 0)) {
         compared.set(item.number, new Set([item.column]));
         collapsed.set(item.number, read.number);
       }
@@ -177,8 +233,10 @@ function setAside(clockHeld) {
  * where it is not a function, when the handle is built, because a start that could not kill has
  * nothing to stop it recording and reading over what the dead engine left (`ARCHITECTURE.md`,
  * "Failure model").
+ *
+ * `open(card)`, where handed, is the claims dependency's describe: whether a run of `card-<n>` is open.
  */
-function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow, halted, hasSigns }) {
+function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow, halted, hasSigns, open }) {
   if (typeof kill !== 'function') throw new Error(`L3 was handed no kill of recorded process groups, so it cannot start: kill is ${typeof kill}`);
   if (typeof facts !== 'function') throw new Error(`L3 was handed no facts call of L2's, so it cannot ask L2 about a card before claiming it: the facts call is ${typeof facts}`);
   const concurrency = config.concurrency ?? DEFAULT_CONCURRENCY;
@@ -208,21 +266,43 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
   const refused = noOutcome;
 
   /**
+   * Has L2 read the owner's latest answer to each of `skipped`, the cards a no-clock run skips at the
+   * pull of `read`, and ends each skip an answer ends, as `setAside` says ("Cards this run set aside").
+   * L3 then forgets each action `memory` remembers the run having begun for the card. That pull still
+   * passes over a card whose read failed, whatever another pull reads, and L2 has it refused.
+   */
+  const endSkips = async (skipped, setAsides, read, memory) => {
+    if (skipped.length === 0 || facts.answersTo === undefined) return;
+    const ordinals = await facts.answersTo(skipped, ({ number }) => setAsides.knows(number) !== undefined);
+    for (const [number, ordinal] of ordinals) {
+      if (!setAsides.answered(number, ordinal, read)) continue;
+      for (const action of memory.actions) if (action.startsWith(`${number}:`)) memory.actions.delete(action);
+    }
+  };
+
+  /**
    * The rest of a trigger's read once `take` has recorded the trigger and `follow` has acted:
-   * reads the board, awaits L2's facts call, reads admission and takes the claims, answering as
-   * `take` does with `failures` and `notices` beside them.
+   * reads the board, has a no-clock run's skips end as `endSkips` says, awaits L2's facts call, reads
+   * admission and takes the claims, answering as `take` does with `failures` and `notices` beside them.
    */
   const claim = async (limit, setAsides, read, failures, notices, memory) => {
     const columns = await board.readColumns();
     const { items, declared } = await board.readPriority();
-    /** A board item neither claimed nor skipped by this run's memory of the cards it set aside. */
-    const available = (item) => !claims.has(item.number) && !setAsides?.skips(item, read);
+    // Each card's claim generation as this read ended, null for a card then claimed, whose item the claim outdates.
+    const readAt = new Map(items.map(({ number }) => [number, claims.has(number) ? null : generations.get(number)]));
+    /**
+     * A board item neither claimed since this read nor skipped by this run's memory of the cards it
+     * set aside. Only such a card can reach decide, even if an intervening claim already released or
+     * its start failed before this read finished.
+     */
+    const available = (item) => !claims.has(item.number) && generations.get(item.number) === readAt.get(item.number) && !setAsides?.skips(item, read);
+    // A card another pull has claimed is at work, not skipped, so this pull asks L2 for no answer to it.
+    await endSkips(items.filter(({ number }) => !claims.has(number) && setAsides?.awaits(number, read)), setAsides, read, memory);
     const offered = items.filter(available);
-    const offeredAt = new Map(offered.map(({ number }) => [number, generations.get(number)]));
     const decide = await facts(offered);
-    // Only this read's original offer at its original generation can reach decide, even if an
-    // intervening claim already released or its start failed before this read finished.
-    const unclaimed = offered.filter((item) => available(item) && generations.get(item.number) === offeredAt.get(item.number));
+    // The cards whose `card-<n>` run is open, each held by a claim this read did not take.
+    const running = open === undefined ? new Set() : await runningOf(offered);
+    const unclaimed = offered.filter((item) => available(item) && !running.has(item.number));
     // Each card's answer is kept as L2 gave it at the pull, so L3 asks nothing again to begin.
     const answers = new Map();
     const ordered = pullOrder({ items: unclaimed, columns, declared }, (card) => {
@@ -241,6 +321,16 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     // changes on the board later changes it (`R-SCHED-151`).
     const holding = () => boardHeld({ items, columns, order: ordered, answers, admission: admissionState });
     if (admissionState.state === 'closed') return { claims: [], failures, admission: admissionState, notices, board: holding() };
+    // A card whose run is open is claimed already: the engine awaits that run as its claim, which
+    // holds a slot whatever N leaves, and starts no other for it.
+    const adopted = [];
+    for (const card of offered.filter((item) => running.has(item.number) && available(item))) {
+      claims.add(card.number);
+      generations.set(card.number, (generations.get(card.number) ?? 0) + 1);
+      slots.add(card.number);
+      setAsides?.claimed(card.number, card.column, read);
+      adopted.push({ card, adopted: true, decide, order: order++ });
+    }
     const taken = [];
     for (const pull of pulls) {
       if (limit !== undefined && taken.length >= limit) break;
@@ -253,11 +343,18 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       generations.set(pull.card, (generations.get(pull.card) ?? 0) + 1);
       if (!merge) slots.add(pull.card);
       const card = unclaimed.find((item) => item.number === pull.card);
-      setAsides?.claimed(card.number, card.column, read);
+      setAsides?.claimed(card.number, card.column, read, decide.ordinals?.get(card.number));
       taken.push({ ...pull, card, next, decide, order: order++, scope: memory === undefined ? undefined : { memory }, queueDepth: pulls.length - taken.length - 1, inFlight: slots.size });
     }
-    return { claims: taken, failures, notices, ...(taken.length === 0 && { board: holding() }) };
+    return { claims: [...adopted, ...taken], failures, notices, ...(taken.length + adopted.length === 0 && { board: holding() }) };
   };
+
+  /** The numbers of `items` whose `card-<n>` run `open` finds open. */
+  const runningOf = async (items) => {
+    const found = await Promise.all(items.map((item) => open(item.number)));
+    return new Set(items.filter((_, at) => found[at] === true).map((item) => item.number));
+  };
+
 
   return {
     concurrency,
@@ -290,6 +387,9 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
      * rejects with the read's own error, and no card is claimed. It first awaits the start's kill,
      * as `killed` says. `setAsides`, a run's memory of the cards it set aside, omits each card it
      * skips, as `setAside` says, and a single pull has none. `memory` is a no-clock run's action memory.
+     * Where `open` is handed, each card offered is described through it after L2's facts call, and a
+     * card whose run is open is not decided: it is answered as a claim `adopted`, ahead of the others,
+     * holding a slot whatever N leaves and counting toward no `limit`.
      */
     take: async (limit, setAsides, poll = false, memory) => {
       await killed();
@@ -355,6 +455,39 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       }
     },
   };
+}
+
+/** The actions whose claim v0's `work` ends by setting the card aside: L2's escalation, stop, set-aside, refusal and ignore. */
+const ASIDE = Object.freeze(['escalate', 'stop', 'set-aside', 'refuse', 'ignore']);
+
+/**
+ * What the maker's settle, and the escalation after it, return as a dispatching claim's outcome where
+ * v0 sets the card aside: the settle's set-aside, the escalation written to the owner, or the settle
+ * of the role it was routed to, which moved the card or kept it where it stands. v0 remembers the
+ * escalation before routing it, so the card stays aside whatever the role's settle did.
+ */
+const SETTLED_ASIDE = Object.freeze(['moved', 'kept', 'set-aside']);
+
+/**
+ * Whether the engine sets a card aside once its claim's `card-<n>` run returned `result`, as v0's
+ * inline path sets aside the same outcome. A merge claim's result, which holds no action, is set
+ * aside, as `merged` sets aside every merge. Of the card workflow's other results, a removal is
+ * weighed by the action following it; L2's escalation, stop, set-aside, refusal or ignore is set
+ * aside, as `work` and `remember` set it aside; and the maker's settle of a dispatch or a continue
+ * carries an outcome, which sets it aside where the settle set it aside or an escalation was written,
+ * and always for a continue, as `work` sets aside a continue whose settle answered no facts. A panel's
+ * decision carries no outcome, and only an escalation in it, or its end naming a withheld judge,
+ * sets the card aside, as `judges` remembers; a panel that ended with every judge it dispatched
+ * settled is not, so the next pull merges or continues the work. A hold, a move and a return are not
+ * set aside.
+ */
+function setAsideBy(result) {
+  if (result?.action === undefined) return true;
+  const action = result.action === 'remove' ? result.following : result.action;
+  if (action === 'ignore' && result.code === 'panel-ended') return result.withheld?.length > 0;
+  if (ASIDE.includes(action)) return true;
+  if (!['dispatch', 'continue'].includes(action) || result.outcome === undefined) return false;
+  return action === 'continue' || SETTLED_ASIDE.includes(result.outcome);
 }
 
 /** Refuses a claim limit that is given and is not a positive whole number, naming it. */
@@ -504,6 +637,11 @@ function triggerRecord(readRecord) {
  * `readRecord` is the verb's read of the event record, handed down as the sink is: it answers the
  * record's events in order, and its `stream` names the stream. A start under `run` reads it once;
  * a loop handed none reads the record as holding no event.
+ * `claims`, where supplied, is the claims dependency each claim goes through: `describe(card)`
+ * answers whether a run of `card-<n>` is open, `start(card, target)` starts one, handed a merge
+ * claim's pull request and head as `target`, and `result(card)` awaits what the latest returns.
+ * `src/scheduling/claims.mjs` binds it over the Service. Where none is supplied, each claim takes v0's
+ * inline path, whether or not the verb holds a Temporal client.
  * `drained`, where supplied, is L5's injected push step. A clock-held run calls it after a drain's
  * event is recorded, without waiting, handing it the verb's `handOver` unread.
  * `sink` is L5's, and L3 writes its own events through it under layer `L3`:
@@ -543,7 +681,7 @@ function triggerRecord(readRecord) {
  * the card through that handle on its first `hold` answer, as `holding` says. Where a hold's close
  * rejects, no pull of this loop claims a card after it, and claims already held finish.
  */
-export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained }) {
+export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs }) {
   let admissionRecord;
   let stoppedSigns = [];
   let signStop;
@@ -558,7 +696,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   // L3 hands L2's facts call the event record, which L2 reads a Review card's events from at the
   // pull, as L3 hands it at a judge's settle. A facts call that is not a function is refused as handed.
   const asked = facts;
-  if (typeof asked === 'function') facts = (cards, options) => asked(cards, { record: readRecord, ...options });
+  if (typeof asked === 'function') facts = Object.assign((cards, options) => asked(cards, { record: readRecord, ...options }), { answersTo: asked.answersTo });
   const reap = typeof kill !== 'function' ? kill : async () => {
     try { await kill(); } catch (failure) {
       if (failure.signs === undefined) throw failure;
@@ -566,7 +704,12 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       throw stopped();
     }
   };
-  const { concurrency, claims, killed, record, refused, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
+  // The claim boundary (the architect's ruling on #1602, point 3): the claims dependency handed, or,
+  // until #2056 removes it, v0's inline per-card path. Only whether a dependency was handed decides.
+  const boundary = runs === undefined
+    ? { open: undefined, carryClaim: (claim, freed, setAsides) => (claim.next.action === 'merge' ? merged(claim, setAsides) : work(claim, freed, setAsides)) }
+    : { open: (card) => runs.describe(card), carryClaim: (claim, freed, setAsides) => carried(claim, freed, setAsides) };
+  const { concurrency, claims, killed, record, refused, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, open: boundary.open, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
   // The column each merge's end left its card in, by card, which `merged` takes for the run's memory.
   const mergeEnds = new Map();
   const endedAt = (card, column) => {
@@ -662,7 +805,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * start the sink refuses starts nothing, and rejects naming the card and the role. `stamp`, handed
    * the answer and the id, answers the answer `roleDispatch` is handed, so that L2's `dispatched`
    * writes a judge's id into its instruction (the architect's r2 ruling 6 on #642). The outcome
-   * carries the id as `dispatch`, as `dispatchStep`'s does.
+   * carries the id as `dispatch`, as `dispatchStep`'s does. Before it settles, L3 has L2 answer for a
+   * usage limit and closes admission on its `hold`, as `limited` says.
    */
   const dispatchRole = async (card, answer, { cwd, directory, reach, scratch, repository, maker, judge }, fields, stamp = (given) => given, id = `d-${randomUUID()}`) => {
     if (stoppedSigns.length > 0) throw signFailure(stoppedSigns);
@@ -680,7 +824,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (outcome.reason?.code === SIGN_STOPPED) throw signFailure(stoppedSigns);
     const result = outcome.status === 'fulfilled' ? outcome.value : outcome.reason?.result;
     if (result !== undefined) keepOutput({ directory: state, id, card: card.number, sink, result });
-    return { ...outcome, dispatch: id };
+    const ended = { ...outcome, dispatch: id };
+    await limited(card, answer.role, ended);
+    return ended;
   };
 
   /** The facts call each claimed card was decided by at its pull, by card. */
@@ -703,33 +849,90 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
 
   /**
    * Closes admission for L2's `hold` answer `answer`, linking the hold's closer through this loop's
-   * one admission handle, and answers `{ closer }`, or `{ failure }` where the close rejected,
-   * keeping that failure as `unsaved`. Its reason names the card, and each of L2's two failures as
-   * `JSON.stringify` writes it. Only a card's first `hold` under its claim links a closer; a later
-   * one answers that close.
+   * one admission handle, and answers `{ id, closer }`, or `{ failure }` where the closer was not saved,
+   * or admission cannot tell whether it was, keeping that failure as `unsaved`. A closer saved whose
+   * `admission.close` event the sink refused is answered as any other, that refusal beside it under
+   * `unrecorded`. Its reason names the card, and each of L2's two failures as `JSON.stringify`
+   * writes it, or, for a dispatch stopped at a usage limit, what `limitReason` says. A card's
+   * later `hold` under one claim answers the earlier close while that one `stands`.
    */
-  const holding = (answer) => {
+  const holding = async (answer) => {
+    await stands(answer.card);
     if (!holds.has(answer.card)) holds.set(answer.card, closing(answer));
     return holds.get(answer.card);
   };
 
   /**
+   * Whether an earlier hold of card `number` under its claim still answers for it: its closer is
+   * listed, or its close failed, or admission cannot be read. In the last two admission may be open,
+   * and a later usage limit under the claim is then missed. A hold whose closer a read finds gone is
+   * forgotten, and the card's next one closes admission again.
+   */
+  const stands = async (number) => {
+    for (let hold = holds.get(number); hold !== undefined; hold = holds.get(number)) {
+      const { id, failure } = await hold;
+      if (failure !== undefined) return true;
+      try {
+        const { closers = [], unreadable } = admissionRecord.read();
+        if (unreadable !== undefined || closers.some((each) => each.id === id)) return true;
+      } catch {
+        return true;
+      }
+      if (holds.get(number) === hold) holds.delete(number);
+    }
+    return false;
+  };
+
+  /**
    * Links the closer for `holding`'s first `hold` answer of a card, then, under the card's claim,
    * awaits L2's notice call for it, as `notify` says. A notice that failed is carried on the closer
-   * as `notice`, naming the step and its cause.
+   * as `notice`, naming the step and its cause. A closer the notice did not find, as
+   * where `resume` removed it, is not answered, so nothing reports it as closing admission; where
+   * admission could not be read, `unrecorded` says so.
    */
-  const closing = async ({ card, role, firstFailure, failure }) => {
+  const closing = async (answer) => {
+    const { card, role, firstFailure, failure, limit } = answer;
     const whose = role === undefined ? `card #${card}` : `card #${card}'s judge \`${role}\``;
-    const reason = `${whose} was held after two failures the same way: ${JSON.stringify(firstFailure)}, then ${JSON.stringify(failure)}`;
+    const reason = limit !== undefined ? limitReason(answer) : `${whose} was held after two failures the same way: ${JSON.stringify(firstFailure)}, then ${JSON.stringify(failure)}`;
     let closer;
+    const refused = [];
     try {
       closer = await admissionRecord.close({ kind: 'hold', reason });
     } catch (thrown) {
-      unsaved ??= thrown;
-      return { failure: thrown };
+      if (!admissions(thrown) || thrown.closed === undefined) {
+        unsaved ??= thrown;
+        return { failure: thrown };
+      }
+      closer = thrown.closed;
+      refused.push(thrown);
     }
-    const notice = await notify(closer.id, { card, firstFailure, failure });
-    return { closer: notice?.failed === undefined ? closer : { ...closer, notice: notice.failed }, unrecorded: notice?.unrecorded ?? [] };
+    const notice = await notify(closer.id, limit === undefined ? { card, firstFailure, failure } : answer);
+    const { id } = closer;
+    if (notice?.unseen) closer = undefined;
+    return { id, closer: notice?.failed === undefined ? closer : { ...closer, notice: notice.failed }, unrecorded: [...refused, ...(notice?.unrecorded ?? [])] };
+  };
+
+  /** What failed of each claimed card's hold at a usage limit, by card, which `work` reports once the claim's work ends. */
+  const limitFailures = new Map();
+
+  /**
+   * Hands L2 `outcome`, how the dispatch of `role` for `card` settled, unread, before L2 reads the
+   * forge for it, and closes admission where L2 answers `hold`, its provider having stopped it at a
+   * usage limit ("Failure model", "A provider's usage limit"). The settle goes on whatever became of
+   * that hold, so a closer not saved, a notice that failed and a step whose record the sink refused
+   * are kept for the card's own report. A card whose earlier
+   * hold `stands` links no second closer.
+   */
+  const limited = async (card, role, outcome) => {
+    const answer = usageLimitAnswer(card, role, outcome);
+    if (answer === undefined || await stands(card.number)) return;
+    const { closer, failure, unrecorded = [] } = await holding(answer);
+    const failures = [
+      ...(failure === undefined ? [] : [noOutcome(`card #${card.number} was held at a usage limit, and ${unsavedCloser(failure)}`, failure)]),
+      ...(closer?.notice === undefined ? [] : [noticeFailure({ id: closer.id, ...closer.notice })]),
+      ...unrecorded,
+    ];
+    if (failures.length > 0) limitFailures.set(card.number, [...(limitFailures.get(card.number) ?? []), ...failures]);
   };
 
   /** The tail of L3's calls to L2's notice function, which run one at a time ("Failure model"). */
@@ -737,9 +940,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
 
   /**
    * Queues a call to L2's notice function for hold `id`, handed `hold`, L2's `hold` answer, where
-   * the call is the hold's own, and answers how it ended: undefined where, as it starts, no closer
-   * carries the id or the closer names an issue; `{ gone }` where a rename found the closer gone and
-   * L3 ended the call; otherwise what L2 answered, a call that threw answering as `failed`.
+   * the call is the hold's own, and answers how it ended: undefined where, as it starts, the closer
+   * names an issue; `{ unseen }` where no closer read as the call starts carries the id, or a rename
+   * found the closer gone and L3 ended the call; otherwise what L2 answered, a call that threw answering as `failed`.
    */
   const notify = (id, hold, issueState) => {
     noticing = noticing.then(() => noticed(id, hold, issueState)).catch((thrown) => ({ failed: { step: 'notice', cause: causeOf(thrown) } }));
@@ -755,12 +958,18 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * call queued behind another that renamed the closer hands L2 nothing, and the next trigger reads
    * the issue it now names. L3 hands L2 that state; where L2 answers that the notice closed for that
    * hold, L3 removes its closer through `admission.mjs`, the event naming the issue's close as what
-   * reopened admission. A removal whose event the sink refused answers as `unrecorded`, the refusal.
+   * reopened admission. A removal whose event the sink refused answers as `unrecorded`, the refusal,
+   * as does a hold's own call that could not read admission to find its closer.
    */
   const noticed = async (id, hold, issueState) => {
-    const closers = admissionRecord.read().closers ?? [];
+    const { closers = [], unreadable } = admissionRecord.read();
     const closer = closers.find((each) => each.id === id);
-    if (closer === undefined || closer.issue !== issueState?.issue) return undefined;
+    if (closer === undefined) {
+      // Only the directory's own failure, or an entry named for this hold, leaves its closer in doubt.
+      const unread = hold !== undefined && unreadable?.some(({ path }) => path === admissionPath(state) || path.startsWith(`${admissionPath(state)}/hold-${id}`));
+      return { unseen: true, unrecorded: unread ? [new Error(`whether hold ${id} still closes admission cannot be told, and its notice was not made: ${unreadable.map(({ path, cause }) => `${path} (${cause})`).join(', ')}`)] : [] };
+    }
+    if (closer.issue !== issueState?.issue) return undefined;
     const others = closers.filter((each) => each.issue !== undefined && each.id !== id).map((each) => Number(each.issue));
     let { name } = closer;
     // Each action L3 makes whose record the sink refused, kept by L3 whatever L2 does next.
@@ -773,7 +982,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         const [outcome] = await Promise.allSettled([(async () => admissionRecord.rename(name, asked))()]);
         if (outcome.value?.gone) {
           await steps.return();
-          return { gone: true, unrecorded };
+          return { unseen: true, unrecorded };
         }
         if (outcome.status === 'fulfilled') ({ name } = outcome.value);
         // A rename made whose record the sink refused: the closer is at its new name, and the refusal is L3's to report.
@@ -852,7 +1061,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * Closes admission for L2's `hold` answer `answer` for `card`'s judge `role`, as `holding` says,
    * and answers the failure the card ends held with: it names the card, the judge, that it was held
    * and both of L2's failures, carrying them, the decision and the closer as fields, or as
-   * `unsaved` the close's failure where it rejected.
+   * `unsaved` the close's failure where the closer was not saved.
    */
   const heldJudge = async (card, role, answer) => {
     const { closer, failure: unsavedBy, unrecorded = [] } = await holding({ ...answer, role });
@@ -898,7 +1107,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * next attempt has L3 make it; one holding or stopping the card fails, naming the card and each
    * attempt's failure, in order, both in the message and as fields `card` and `attemptFailures`.
    * A hold first closes admission, and its failure carries the closer as `closer`, or, where the
-   * close rejected, fails as an AggregateError holding it beside the close's failure.
+   * closer was not saved, fails as an AggregateError holding it beside the close's failure.
    * A held or stopped card is absent from `reached`. Any other answer stops the attempts, naming the card
    * and what L2 answered. `remember` marks a card whose judges L2 withheld, or whose failed maker
    * L2 answered `set-aside`, for this run. A set-aside settle answers `reached` without asking judges.
@@ -934,9 +1143,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       }
       if (answer.action === 'hold') {
         const { closer, failure: unsavedBy, unrecorded = [] } = await holding(answer);
-        if (unsavedBy !== undefined) throw new AggregateError([ended(answer, true), unsavedBy], `card #${card.number} was held, and its closer was not saved`);
-        // A notice step L3 made for the closer whose record the sink refused stays beside the held card.
-        if (unrecorded.length > 0) throw new AggregateError([Object.assign(ended(answer, true), { closer }), ...unrecorded], `card #${card.number} was held, and a step of its notice went unrecorded`);
+        if (unsavedBy !== undefined) throw new AggregateError([ended(answer, true), unsavedBy], `card #${card.number} was held, and ${unsavedCloser(unsavedBy)}`);
+        // What the sink refused of the closer or its notice, or a closer that could not be read again, stays beside the held card.
+        if (unrecorded.length > 0) throw new AggregateError([Object.assign(ended(answer, true), { closer }), ...unrecorded], `card #${card.number} was held, and part of its hold failed`);
         throw Object.assign(ended(answer, true), { closer });
       }
       if (answer.action === 'stop') throw ended(answer, false);
@@ -1354,6 +1563,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       aside = true;
     }
     if (aside) setAsides?.add(card.number);
+    const unheld = [...(failure === null ? [] : [failure]), ...(limitFailures.get(card.number) ?? [])];
+    limitFailures.delete(card.number);
+    if (unheld.length > 0) failure = unheld.length === 1 ? unheld[0] : new AggregateError(unheld, `card #${card.number} was held at a usage limit, and ${unheld.length} failures stand beside that hold`);
     failure = released(release, claim, failure);
     holds.delete(card.number);
     asking.delete(card.number);
@@ -1383,6 +1595,63 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     mergeEnds.delete(number);
     claims.delete(number);
     return { reached: ended.reached, failure: ended.failure };
+  };
+
+  /**
+   * One claim's work through the claims dependency: its pull event, then its `card-<n>` run started
+   * with the merge target where L2 answered `merge`, or, for a claim the read found open, that run
+   * alone; then the run's result, which is what the card answers, `{ card, ...result }`. The card is
+   * set aside as `setAsideBy` says, and against the column the result names where it names one.
+   * A run that closes failed sets the card aside. Settles on `{ reached, failure }` as `work` does.
+   * A dispatching claim, and one the read found open, releases its slot however it ends, and then
+   * `freed` runs, unless its start was not made: its pull event refused, or its `card-<n>` start
+   * rejected, which waits for the next trigger as `work` says. A merge claim holds no slot and frees none, and is set aside however it ends, as
+   * `merged` says.
+   */
+  const carried = async (claim, freed, setAsides) => {
+    const { card, adopted = false } = claim;
+    const merge = claim.next?.action === 'merge';
+    let begun = adopted;
+    let reached;
+    let failure = null;
+    try {
+      if (!adopted) {
+        // The run makes the claim's column change, so `start` records the pull and is handed no answer to move the card by.
+        await start({ ...claim, next: {} });
+        await runs.start(card.number, merge ? { pull: claim.next.pull, head: claim.next.head } : {});
+        begun = true;
+      }
+      const result = await runs.result(card.number);
+      reached = { card: card.number, ...result };
+      setAsides?.placed(card.number, config.board.columns[result?.to]);
+      if (setAsideBy(result)) setAsides?.add(card.number);
+      // A maker the run settled ran, so a no-clock run leaves the action out of later pulls, as `attempt` does.
+      if (claim.scope !== undefined && claim.next !== undefined && makerAction(claim.next) && makerAction(result) && result.outcome !== undefined) {
+        claim.scope.memory.actions.add(`${card.number}:${actionIdentity(claim.next)}`);
+      }
+      // A judge the run's panel dispatched ran, so a no-clock run leaves it out of later pulls, as inline judging does; a withheld one did not.
+      if (claim.scope !== undefined && claim.next?.action === 'judge' && result?.action !== 'escalate') {
+        for (const judge of claim.next.judges ?? []) {
+          if (!(result?.withheld ?? []).includes(judge.role)) claim.scope.memory.actions.add(`${card.number}:${judgeIdentity(judge)}`);
+        }
+      }
+    } catch (thrown) {
+      failure = thrown;
+      // The run's failure names the last column it moved the card to, as a thrown change carries its `column`.
+      setAsides?.placed(card.number, config.board.columns[thrown?.to]);
+      // A run that closed failed is set aside, so the slot it frees cannot claim it again at once,
+      // as v0 sets aside a failed continue, move, return or escalation; a start not made sets
+      // nothing aside and frees no slot, as v0's does not.
+      if (begun) setAsides?.add(card.number);
+    }
+    if (merge) {
+      setAsides?.add(card.number);
+      claims.delete(card.number);
+      return { reached, failure };
+    }
+    failure = released(release, claim, failure);
+    if (begun) await freed();
+    return { reached, failure };
   };
 
   /**
@@ -1444,7 +1713,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       }
       if (recorded) drained?.();
     }
-    const worked = await Promise.allSettled(claimed.map((claim) => (claim.next.action === 'merge' ? merged(claim, setAsides) : work(claim, freed, setAsides))));
+    const worked = await Promise.allSettled(claimed.map((claim) => boundary.carryClaim(claim, freed, setAsides)));
     const ended = worked.map((result) => (result.status === 'fulfilled' ? result.value : { failure: result.reason }));
     failures.push(...ended.filter((each) => each.failure !== null).map((each) => each.failure));
     const reached = ended.map((each) => each.reached).filter((each) => each !== undefined);

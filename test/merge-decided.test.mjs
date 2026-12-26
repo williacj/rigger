@@ -37,7 +37,7 @@ function world(t, { owner = false, refuseDecision } = {}) {
   const repository = createFakeRepository({ repo: settings.repo, pullRequests: [{
     number: 70, head: 'rigger-12', sha: HEAD, mergeBase: 'b'.repeat(40), mergeable: 'mergeable',
     comments: judges.map((role) => markerComment({ card: 12, pull: 70, head: HEAD, body: BODY, role })),
-  }] });
+  }], issues: [{ number: 12 }] });
   const actual = openSink({ directory, run: 'r-merge', now: clock.now });
   t.after(() => actual.end());
   const sink = { ...actual, emitter: (context) => {

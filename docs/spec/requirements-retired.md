@@ -77,6 +77,8 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-INIT-2 | After `rigger init` with no starter named, the repository holds the core. The core is `rigger.config.mjs`, `.claude/settings.json`, `.claude/hooks/refuse-reserved-git-commands.mjs`, `.githooks/pre-push`, `.codex/config.toml`, and the agent file of each role its starter config declares. |  | 2026-12-10 | R-INIT-23 |
 | R-INIT-9 | `rigger init --starter engineering` writes each file `R-INIT-2` and `R-INIT-3` name, with its own starter config as the one they name. It also writes each skill Rigger ships. |  | 2026-12-10 | R-INIT-24 |
 | R-INIT-13 | In a repository where an earlier `rigger init` wrote the core, `rigger init --starter engineering` writes each file `R-INIT-9` names that is absent. Its output names each role its starter config declares that the repository's `rigger.config.mjs` does not. | | 2026-12-10 | R-INIT-19, R-INIT-20, R-INIT-21 |
+| R-INIT-22 | A starter config is the `rigger.config.mjs` that `rigger init` writes into a repository holding none. `rigger init` with no starter argument among its arguments writes one starter config, and each starter it offers writes its own. |  | 2026-12-25 | R-INIT-26 |
+| R-INIT-23 | After `rigger init` with no starter argument among its arguments, the repository holds the core. The core is `rigger.config.mjs`, `.claude/settings.json`, `.claude/hooks/refuse-reserved-git-commands.mjs`, `.githooks/pre-push`, `.codex/config.toml`, and the agent file of each role its starter config declares. |  | 2026-12-25 | R-INIT-27 |
 | R-GATE-22 | `rigger setup-gate`, run by a process descended from a dispatch as `R-STATE-29` defines descent, writes no setting, says it refuses because its process descends from a dispatch, and exits non-zero. The dispatched agent can still write the same settings through `gh` itself (`R-SAFE-4`). |  | 2026-12-09 | R-GATE-76 |
 | R-GATE-70 | `rigger setup-gate`, given the gate App's id and the file holding its private key, makes these settings hold on the repository the config names, and changes no other setting. What it does in each state it meets is in `### R-GATE-70 — The states setup-gate meets`: |  | 2026-12-13 | R-GATE-77 |
 | R-GATE-36 | A run of `rigger setup-gate` in which the forge refuses a read, or in which the default branch holds no gate workflow, writes no setting, names why, and exits non-zero. |  | 2026-12-13 | R-GATE-79, R-GATE-82, R-GATE-84, R-GATE-87, R-GATE-88, R-GATE-91 |
@@ -104,6 +106,8 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-GATE-68 | — `R-GATE-52` does not apply to the run. |  | 2026-12-24 | R-GATE-131 |
 | R-GATE-111 | — every setting `R-GATE-106` names for the repository's visibility holds for that App, as the forge's answers to the run show; |  | 2026-12-24 | R-GATE-126 |
 | R-WORK-71 | Once a dispatch has ended, and before Rigger acts on its outcome, Rigger removes the dispatch's scratch directory and every leftover in it, whatever role the dispatch was for. A leftover is anything under that directory, a git repository among them, that was not there when the dispatch began. Rigger removes a git checkout, or a worktree of the repository Rigger works, only where it shows that the dispatch made it. A dispatch has ended once Rigger has ended its processes, or recorded those it could not end, as `R-STATE-17`, `R-STATE-19` and `R-STATE-29` oblige. Rigger retains only what a row of `### R-WORK-71 — A dispatch's scratch directory once it ends` retains. | | 2026-12-24 | R-WORK-78 |
+| R-LOOP-25 | A judge's dispatch that started, and ended without leaving a verdict Rigger can read at the head and acceptance it was dispatched for, has failed. A judge's dispatch that ran past its time has failed, whatever it left. Either failure spends no round. Its cases are in `### R-LOOP-25 — A judge that leaves no verdict`. | | 2026-12-25 | R-LOOP-50 |
+| R-SCHED-4 | The owner closes admission, and Rigger closes it on a repeated infrastructure failure. Only the owner reopens it, and nothing else closes it. | | 2026-12-25 | R-SCHED-172 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 
@@ -1118,3 +1122,16 @@ Each row is one thing under a dispatch's scratch directory once the dispatch has
 | judges of one panel running together | in: removing one judge's scratch directory changes nothing in another's |
 | a file the session wrote outside its scratch directory | out: `R-WORK-31` bounds where it lands, and `R-WORK-71` removes nothing outside the scratch directory |
 | anything in the directory the dispatch ran in: the card's workspace, a judge's directory, or an escalation directory | out: `R-WORK-13`, `R-WORK-20`, `R-WORK-32`, `R-WORK-35` and `R-WORK-56` answer it |
+
+### R-LOOP-25 — A judge that leaves no verdict
+
+| How the judge's dispatch ended | What it left at the head and acceptance it was dispatched for | Scope |
+|---|---|---|
+| it exited non-zero | no verdict | in: failed |
+| it exited successfully | no verdict | in: failed |
+| it exited, successfully or not | a verdict Rigger cannot read | in: failed |
+| it ran past its time (`R-LOOP-15`) | anything | in: failed |
+| it exited, successfully or not | a verdict Rigger can read | out: the verdict is read as any other |
+| it exited, successfully or not | Rigger cannot read the forge to tell whether it left a verdict | out: not counted; the next read of the forge answers it |
+| it never started | — | out: `### R-FAIL-8 — Environment failures and the hold` |
+| Rigger killed it at a later start, as a process a dead engine left | — | out: not the judge's failure |
