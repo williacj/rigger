@@ -526,23 +526,31 @@ test('an exit that takes an ending over hands L1 an earlier failed whole-table r
   assert.ok(handed[0].unread.some(({ kind }) => kind === 'dispatch'), `the sign was handed over as ${JSON.stringify(handed[0])}`);
 });
 
-// The defect: an entry written for a group L1's record refused, where a settled failure is all its ending left.
+// The defects: an entry written for a group L1's record refused, where a settled failure is all its
+// ending left; or no entry, or one short of a sign, where the ending left another.
 // Part of R-STATE-44, which it alone does not prove.
-test('a dispatch whose group the record refused writes no entry for a failed last whole-table read the second settled', { timeout: 20_000 }, async (t) => {
-  for (const [last, entries] of [[[E1, undefined], 0], [[E1, E2], 1]]) await t.test(entries === 0 ? 'the second succeeds' : 'both fail', async (t) => {
+test('a dispatch that returned as the record refused its group has an entry only for the signs that stand', { timeout: 20_000 }, async (t) => {
+  for (const { id, last, other, signs } of [
+    { id: 'the second last read succeeds', last: [E1, undefined], signs: [] },
+    { id: 'it succeeds, and a directory cannot be read', last: [E1, undefined], other: 'directory', signs: ['directory', 'dispatch'] },
+    { id: 'it succeeds, and a process outlives its kill', last: [E1, undefined], other: 'unended', signs: ['dispatch', 'unended'] },
+    { id: 'both last reads fail', last: [E1, E2], signs: ['dispatch'] },
+  ]) await t.test(id, async (t) => {
     const world = settlingWorld(t);
-    const [{ host }] = world.worlds;
+    const [{ host, escaped, finish }] = world.worlds;
     const { spawn } = host;
     // The record cannot be written as the group starts, and can again once its ending reads the whole table.
     host.spawn = () => { chmodSync(world.state, 0o500); world.answers = [...last]; return spawn(); };
     const push = world.wholes.push.bind(world.wholes);
-    world.wholes.push = (at) => { chmodSync(world.state, 0o700); return push(at); };
+    world.wholes.push = (at) => { chmodSync(world.state, 0o700); finish(); return push(at); };
     t.after(() => chmodSync(world.state, 0o700));
+    if (other === 'directory') world.fail = lsofFails;
+    if (other === 'unended') world.table.get(escaped).outlives = true;
     await world.start();
     const [{ status }] = await world.ended();
     assert.equal(status, 'rejected', 'the premise: the record refused the group');
     assert.equal(world.wholes.length, 2, 'the premise: two last reads were made');
-    assert.equal(readGroups(world.state).length, entries);
-    assert.deepEqual(world.signs(), entries === 0 ? [] : [dispatchSign()]);
+    assert.deepEqual(world.signs().map((sign) => ('dispatch' in sign ? 'dispatch' : 'directory' in sign ? 'directory' : sign.kind)).sort(), signs);
+    assert.equal(readGroups(world.state).length, signs.length === 0 ? 0 : 1);
   });
 });
