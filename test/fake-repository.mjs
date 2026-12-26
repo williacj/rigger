@@ -399,6 +399,8 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
     written.push({ operation: 'addIssueLabel', number, label });
     const target = pull(number) ?? issue(number);
     if (!target) throw new Error(`the fake repository holds no issue #${number}, so addIssueLabel has nothing to write`);
+    // The forge's timeline lists a label added after the comments before it (#1876's timeline).
+    if (!(target.labels ?? []).includes(label)) recordEvent(target, 'labeled', { label, actor: 'rigger-engine' });
     const labels = target.labels ??= [];
     if (!labels.includes(label)) labels.push(label);
     return labels.map((name) => ({ name }));

@@ -1599,7 +1599,8 @@ showing which cards are skipped.
 **What a poll costs.** One idle poll is one `take`. With admission open, it makes about 3 + *a* +
 6*r* + *o* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of those, *r*
 counts the ones in Coding, Review or Owner holding exactly one open pull request. Of those, *o*
-counts the ones in Owner that show no escalation label. This figure is a judgment,
+counts the ones in Owner that show no escalation label. It also counts each card whose timeline
+step 4 of "An unfinished escalation" reads. This figure is a judgment,
 not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 
 - `readColumns` and `readPriority`, once each, with one more page of `readPriority` per 100 items;
@@ -2831,6 +2832,7 @@ comment's first line is one `escalation.mjs` fixes, and L2 finds the comment by 
 dispatches the role only after that comment is posted, so a crash between the two sends the card
 to the owner at its next note. Where the forge refuses the routing comment, L3 dispatches no role.
 The card is then an escalation whose write the forge refused, a case L3 keeps out of later pulls.
+At a later invocation L2 escalates it to the owner, as "An unfinished escalation" says.
 No code of Rigger's removes the routing comment. A person who deletes it lets the card go to a
 role again.
 
@@ -2846,13 +2848,15 @@ would otherwise be one of these:
 - a loop-raised escalation for a verdict that the work has a fault that must not merge;
 - a dispatch of the card's judges.
 
-But for the Owner card below, L2 makes it for no other action, so a card's moves and its merge cost
+But for the Owner card and the card whose escalation may be unfinished, both below, L2 makes it for
+no other action, so a card's moves and its merge cost
 no read. In a run with no clock trigger, L2's facts call also makes the read for each card the run
 skips that is in Ready, Coding, Review or Owner and shows no escalation label, whatever its next
 action. It makes the read for a skipped card that shows the label only where the run knows no
 ordinal for that card. Where that read fails, the card stays skipped, and the pull refuses it,
 naming the card and the read (`R-ESCALATE-33`). Where the read before a dispatch of the judges
-fails, L2 dispatches them anyway. Their rulings come before any answer no `escalation.answers` yet
+fails, L2 dispatches them anyway, but for a card whose escalation may be unfinished.
+Their rulings come before any answer no `escalation.answers` yet
 records. An answer already recorded keeps its place, so a judge started after it rules after it.
 
 **An escalation whose label never landed.** An Owner card that shows no escalation label and has one
@@ -2921,6 +2925,29 @@ that answer too. The residual is a card never escalated whose two reads both fai
 for a later pull, though no answer exists. What would reverse this: such waits in the event record
 often enough to cost a card's throughput, which would move the label's history into the read of
 the board.
+
+**An unfinished escalation.** An escalation to the owner is unfinished until its label has been on
+the card (`R-ESCALATE-9`). L2 decides that from the card's events, which L3 hands it unread, for a
+card that carries no escalation label and is in Coding, in Review, or in Owner without exactly one
+open pull request. The Owner card with one is decided as "An escalation whose label never landed"
+says. L2 takes the newest `review.escalate` and answers in this order:
+
+1. Where a dispatch of the card's maker follows it, L2 has gone past it, and it is not retried.
+2. Where it names a role as its destination, it is finished, unless an `escalation.route-refused`
+   follows it. That one L2 escalates to the owner, because a pull starts no escalation role.
+3. Where no `transition` with cause `escalated` follows it, its comment or its move did not land.
+   L2 escalates a card in Coding or Owner again. It escalates a card in Review again only for a
+   judge that failed twice. An escalation of a card in Coding for the forge's hold on its line of
+   work is answered afresh instead, because each pull reads the forge again.
+4. Where that `transition` follows it, only the label is in doubt, and the event record does not
+   show it. L2 reads the issue's timeline, whatever its next action. Where a change of the label
+   follows that escalation's comment, the escalation landed. Where none does, L2 escalates the card
+   again.
+
+A retry names the same category and reason, and comes before any dispatch, move or merge. A card
+whose pull request the forge holds as merged is not retried (`R-WORK-35`). Where the read in step 4
+fails, L2 takes no action on the card, names the card and the read, and reads again at a later pull.
+What would reverse that read: the event record coming to show each label Rigger added.
 
 ## Failure model
 

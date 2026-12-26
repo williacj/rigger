@@ -1276,3 +1276,499 @@ test('judgeWorld\'s teardown, over an accepted L1 dispatch.start with no end, is
   assert.deepEqual(seen, [false, true], 'whether the teardown had settled with its clock 405999 and 406000 ms on');
   assert.equal(ends, 0, 'the held dispatch ended, so the teardown did not give up');
 });
+
+// proves R-ESCALATE-9
+test('label-row probe: an escalation whose label the forge refused is escalated again at the next invocation', SETTLES_WITHIN, async () => {
+  const issue = cardIn(7, COLUMNS.review);
+  const built = judgeWorld({ cards: [issue], kinds: oneJudgeKind,
+    forge: { pullRequests: [pullFor(7)], issues: [{ number: 7, title: issue.title, body: issue.body, labels: issue.labels }] } });
+  built.agent.plan(7, 'reviewer', { exit: 7 });
+  await freshJudges(built).pull();
+  const [card] = await built.fake.operations.readItems();
+  const changes = columnChanges({ config: built.handed.config, sink: built.handed.sink, items: built.fake.operations,
+    reads: built.repository.operations, repositoryWrites: {
+      postIssueComment: built.repository.postIssueComment,
+      addIssueLabel: async () => { throw new Error('the forge refuses addIssueLabel'); },
+    } });
+  await assert.rejects(changes.escalated(card, { category: 'ambiguous', raiser: 'loop', destination: 'owner', reason: 'Judge reviewer failed twice.' }),
+    /escalation label rigger:escalated was refused/);
+  assert.equal((await built.fake.operations.readItems())[0].column, COLUMNS.owner, 'the move was made');
+  const before = rolesDispatched(built, 7).length;
+  built.agent.plan(7, 'reviewer', { exit: 7 });
+  await freshJudges(built).pull().catch(() => {});
+  assert.deepEqual({
+    escalations: recorded(built, 'L2', 'review.escalate').length,
+    judgeDispatches: rolesDispatched(built, 7).length - before,
+    column: (await built.fake.operations.readItems())[0].column,
+  }, { escalations: 2, judgeDispatches: 0, column: COLUMNS.owner },
+  'a later invocation escalates the card again (R-ESCALATE-9, the label row), and dispatches no judge');
+});
+
+import { factsCall } from '../src/workflow/facts.mjs';
+import { ROUTING_LINE } from '../src/workflow/escalation.mjs';
+import { markerComment } from './fake-repository.mjs';
+
+// The cases of #1664: an escalation the forge left partly written, or one written whole and
+// answered, and what the next invocations that reach the card do with it.
+
+const ESCALATED = 'rigger:escalated';
+const OPENING = 'Rigger escalates card #7';
+
+/** Card 7 as `built`'s board holds it. */
+const boardCard = async (built) => (await built.handed.board.readPriority()).items[0];
+const columnOf = async (built) => (await boardCard(built)).column;
+
+/** The label on the board and the issue at once, as one forge holds both. */
+async function labelling(built, number, label) {
+  await built.repository.addIssueLabel(number, label);
+  const card = await boardCard(built);
+  built.fake.setIssueLabels(config.repo, number, [...new Set([...card.labels, label])]);
+}
+
+/** Repository writes a forge accepts. */
+const accepting = (built) => ({ ...built.repository, addIssueLabel: (number, label) => labelling(built, number, label) });
+
+/** A forge refusing each comment whose text starts `opening`. */
+const refusingCommentOf = (built, opening = OPENING) => ({ ...accepting(built), postIssueComment: async (number, body) => {
+  if (body.startsWith(opening)) throw new Error('the forge refuses postIssueComment');
+  return built.repository.postIssueComment(number, body);
+} });
+
+const refusingLabel = (built) => ({ ...accepting(built), addIssueLabel: async () => { throw new Error('the forge refuses addIssueLabel'); } });
+
+/** One invocation: a fresh loop and L2 over `built`, writing through `writes` and `items`, answering its failure. */
+function invocation(built, { writes = accepting(built), items = built.fake.operations, ...options } = {}) {
+  const l2 = columnChanges({ config: built.handed.config, sink: built.handed.sink, items, reads: built.repository.operations,
+    roleReads: () => built.repository.operations, repositoryWrites: writes });
+  return pulled(built, { l2, workspaceTip: async () => HEAD, escalationDirectory: built.handed.judgeDirectory, ...options });
+}
+
+/** Each of the two writes before the label, refused alone. */
+const REFUSED_WRITES = {
+  'the comment refused': (built) => ({ writes: refusingCommentOf(built) }),
+  'the move refused': (built) => ({ items: refusingMoves(built) }),
+};
+
+/**
+ * Card 7 in `column` with its issue on the forge, holding `events`, and `pulls`. A maker here opens
+ * a pull request only where the test calls `openPull`, or `restore` has it open one on exiting 0.
+ */
+function cardWorld({ column = COLUMNS.coding, kinds = oneJudgeKind, pulls = [], events, escalate, refuse } = {}) {
+  const issue = cardIn(7, column);
+  const built = judgeWorld({ cards: [issue], kinds, ...(refuse && { refuse }),
+    forge: { pullRequests: pulls, issues: [{ number: 7, title: issue.title, body: issue.body, labels: issue.labels, ...(events && { events }) }] } });
+  const open = built.repository.open;
+  built.repository.open = () => {};
+  if (escalate !== undefined) built.handed.config = { ...built.handed.config, escalate };
+  return Object.assign(built, { openPull: (changes = {}) => open({ ...pullFor(7), ...changes }), restore: () => { built.repository.open = open; } });
+}
+
+const QUESTION = 'Which colour?';
+const note = (dispatch) => ['```rigger-escalation', 'category: ambiguous', 'item: 1', `reason: ${QUESTION}`, `dispatch: ${dispatch}`, '```'].join('\n');
+
+/** An invocation whose maker posts an escalation note, opening a pull request first where `open`, and exits `exit`. */
+async function makerEscalates(built, { exit = 0, open = () => {}, ...options } = {}) {
+  built.agent.plan(7, 'engineer', { hold: true, exit });
+  const running = invocation(built, options);
+  await waitFor(() => built.agent.held(7, 'engineer'), 20_000);
+  const { dispatch } = recorded(built, 'L3', 'dispatch', (each) => each.role === 'engineer').at(-1);
+  await built.repository.postIssueComment(7, note(dispatch));
+  open(built);
+  built.agent.release(7, 'engineer');
+  const failure = await running;
+  built.agent.plan(7, 'engineer', { exit: 7 });
+  return failure;
+}
+
+const onePull = (built) => built.openPull();
+const comments = (built) => built.repository.held().issues[0].comments ?? [];
+const escalationComments = (built) => comments(built).filter(({ body }) => body.startsWith(OPENING));
+const naming = (built, { category, reason }) => escalationComments(built)
+  .filter(({ body }) => body.includes(`(${category})`) && body.includes(reason)).length;
+const pair = ({ category, reason }) => ({ category, reason });
+
+/**
+ * One invocation, asserted to escalate the card again, all three facts: the record holds a
+ * `review.escalate` with `escalation`'s category and reason, the issue gains a comment naming them,
+ * and the card ends in Owner carrying the label. No agent is dispatched.
+ */
+async function escalatesAgain(built, escalation, options) {
+  const before = { events: escalationsOf(built).length, comments: naming(built, escalation), dispatches: rolesDispatched(built, 7).length };
+  const failure = await invocation(built, options);
+  assert.equal(failure, undefined, failure && messagesOf(failure));
+  assert.deepEqual(escalationsOf(built).slice(before.events).map(pair), [pair(escalation)]);
+  assert.equal(naming(built, escalation), before.comments + 1, 'the issue gains a comment naming the category and reason');
+  assert.equal(await columnOf(built), COLUMNS.owner);
+  assert.ok((await boardCard(built)).labels.includes(ESCALATED), 'the escalation label');
+  assert.equal(rolesDispatched(built, 7).length, before.dispatches, 'no agent was dispatched');
+}
+
+/** An invocation asserted to escalate nothing and dispatch exactly `roles`, leaving the card in `column`. */
+async function escalatesNothing(built, { roles = [], column, options } = {}) {
+  const before = { events: escalationsOf(built).length, comments: escalationComments(built).length, dispatches: rolesDispatched(built, 7).length };
+  await invocation(built, options);
+  assert.equal(escalationsOf(built).length, before.events, 'no escalation');
+  assert.equal(escalationComments(built).length, before.comments, 'no escalation comment');
+  assert.deepEqual(rolesDispatched(built, 7).slice(before.dispatches), roles);
+  assert.equal(await columnOf(built), column);
+}
+
+/** Escalated again in the next invocation, and nothing more in the one after. */
+async function escalatedThenQuiet(built, escalation = escalationsOf(built).at(-1), options = undefined) {
+  await escalatesAgain(built, escalation, options);
+  await escalatesNothing(built, { column: COLUMNS.owner });
+}
+
+/** Asserts the refused invocation left the card unlabelled in `column`. */
+async function refused(built, failure, column) {
+  assert.ok(failure !== undefined, 'the forge refused a write');
+  assert.equal(await columnOf(built), column);
+  assert.ok(!(await boardCard(built)).labels.includes(ESCALATED));
+}
+
+// proves R-ESCALATE-9
+test('1664 rows H1 and H2: a maker\'s escalation in Coding with no pull request, its comment or move refused, is escalated again, whichever way its maker exited', async (t) => {
+  for (const [name, refusing] of Object.entries(REFUSED_WRITES)) {
+    for (const exit of [0, 7]) await t.test(`${name}, exit ${exit}`, async () => {
+      const built = cardWorld();
+      await refused(built, await makerEscalates(built, { exit, ...refusing(built) }), COLUMNS.coding);
+      assert.equal(escalationsOf(built).length, 1);
+      await escalatedThenQuiet(built);
+    });
+  }
+});
+
+// proves R-ESCALATE-9
+test('1664 row H3: a maker\'s escalation in Coding with one open pull request, its comment or move refused, is escalated again with the maker\'s category and reason', async (t) => {
+  for (const [name, refusing] of Object.entries(REFUSED_WRITES)) await t.test(name, async () => {
+    const built = cardWorld();
+    await refused(built, await makerEscalates(built, { open: onePull, ...refusing(built) }), COLUMNS.coding);
+    assert.equal(escalationsOf(built)[0].raiser, 'maker');
+    await escalatedThenQuiet(built);
+  });
+});
+
+// proves R-ESCALATE-9
+test('1664 row H4: the loop\'s escalation of a maker that delivered nothing, its comment or move refused, is escalated again', async (t) => {
+  for (const [name, refusing] of Object.entries(REFUSED_WRITES)) await t.test(name, async () => {
+    const built = cardWorld();
+    await refused(built, await invocation(built, refusing(built)), COLUMNS.coding);
+    assert.match(escalationsOf(built)[0].reason, /started its work from the beginning/);
+    built.agent.plan(7, 'engineer', { exit: 7 });
+    await escalatedThenQuiet(built);
+  });
+});
+
+/** A reviewer's ruling that the pull request needs revision, which has its maker continue. */
+const revision = () => markerComment({ card: 7, pull: 1007, head: HEAD, body: PASSING, verdict: 'needs revision', items: ['unmet'], toSound: 'Print it.' });
+
+// proves R-ESCALATE-9
+test('1664 row H5: the loop\'s escalation of a continuing maker that answered nothing, its comment or move refused, is escalated again', async (t) => {
+  for (const [name, refusing] of Object.entries(REFUSED_WRITES)) await t.test(name, async () => {
+    const built = cardWorld({ pulls: [{ ...pullFor(7), comments: [revision()] }] });
+    await refused(built, await invocation(built, refusing(built)), COLUMNS.coding);
+    assert.match(escalationsOf(built)[0].reason, /answered nothing/);
+    await escalatedThenQuiet(built);
+  });
+});
+
+// proves R-ESCALATE-9
+test('1664 row H6: the loop\'s escalation after a role that exited non-zero, its comment refused, is escalated again, with a pull request open and with none', async (t) => {
+  for (const [name, open] of [['one open pull request', onePull], ['none', () => {}]]) await t.test(name, async () => {
+    const built = cardWorld({ escalate: { ambiguous: 'pm' } });
+    built.agent.plan(7, 'pm', { exit: 7 });
+    await refused(built, await makerEscalates(built, { open, writes: refusingCommentOf(built) }), COLUMNS.coding);
+    assert.deepEqual(rolesDispatched(built, 7), ['engineer', 'pm']);
+    assert.equal(escalationsOf(built).at(-1).reason, 'role pm exited 7');
+    await escalatedThenQuiet(built);
+  });
+});
+
+// proves R-ESCALATE-9
+test('1664 row H7: a maker\'s escalation whose routing comment was refused is escalated to the owner with the maker\'s category and reason, no role dispatched', async (t) => {
+  for (const [name, open] of [['one open pull request', onePull], ['none', () => {}]]) await t.test(name, async () => {
+    const built = cardWorld({ escalate: { ambiguous: 'pm' } });
+    await refused(built, await makerEscalates(built, { open, writes: refusingCommentOf(built, ROUTING_LINE) }), COLUMNS.coding);
+    assert.equal(recorded(built, 'L2', 'escalation.route-refused').length, 1);
+    assert.equal(escalationsOf(built)[0].destination, 'pm');
+    await escalatedThenQuiet(built, { category: 'ambiguous', reason: QUESTION });
+    assert.equal(escalationsOf(built).at(-1).destination, 'owner');
+    assert.deepEqual(rolesDispatched(built, 7), ['engineer']);
+  });
+});
+
+// proves R-ESCALATE-9
+test('1664 row R: an escalation a role handled is not escalated again, with a pull request open and with none', async (t) => {
+  await t.test('one open pull request', async () => {
+    const built = cardWorld({ escalate: { ambiguous: 'pm' } });
+    assert.equal(await makerEscalates(built, { open: onePull }), undefined);
+    assert.deepEqual(rolesDispatched(built, 7), ['engineer', 'pm']);
+    assert.equal(await columnOf(built), COLUMNS.review);
+    await escalatesNothing(built, { roles: ['reviewer'], column: COLUMNS.review });
+    await invocation(built);
+    assert.equal(escalationsOf(built).length, 1);
+    assert.equal(rolesDispatched(built, 7).length, 3, 'the one after dispatches no agent');
+  });
+  await t.test('none, the maker dispatched next opening one', async () => {
+    const built = cardWorld({ escalate: { ambiguous: 'pm' } });
+    assert.equal(await makerEscalates(built), undefined);
+    assert.equal(await columnOf(built), COLUMNS.coding);
+    built.restore();
+    built.agent.plan(7, 'engineer', { exit: 0 });
+    await escalatesNothing(built, { roles: ['engineer', 'reviewer'], column: COLUMNS.review });
+    await invocation(built);
+    assert.equal(escalationsOf(built).length, 1);
+    assert.equal(rolesDispatched(built, 7).length, 4, 'the one after dispatches no agent');
+  });
+});
+
+// proves R-ESCALATE-9
+test('1664 row Q: an escalation a maker was dispatched after is not escalated again', SETTLES_WITHIN, async () => {
+  const built = cardWorld();
+  await refused(built, await makerEscalates(built, { writes: refusingCommentOf(built) }), COLUMNS.coding);
+  // An earlier Rigger dispatched the maker again after the refused escalation.
+  built.handed.sink.emitter({ layer: 'L3', card: 7, dispatch: 'd-earlier' }).emit('dispatch', { role: 'engineer', tier: 'standard', attempt: 1 });
+  const before = rolesDispatched(built, 7).length;
+  await escalatesNothing(built, { roles: ['engineer'], column: COLUMNS.coding });
+  await invocation(built);
+  assert.equal(escalationsOf(built).length, 1);
+  assert.equal(rolesDispatched(built, 7).length, before + 2);
+});
+
+/** Card 7 in Review, one open pull request, its reviewer to fail. */
+function judged({ kinds, events, refuse } = {}) {
+  const built = cardWorld({ column: COLUMNS.review, kinds, events, refuse, pulls: [pullFor(7)] });
+  built.agent.plan(7, 'reviewer', { exit: 7 });
+  return built;
+}
+
+/** Two invocations in which the reviewer fails, the second's escalation written as `options` say. */
+async function failedTwice(built, options) {
+  assert.equal(await invocation(built), undefined);
+  const failure = await invocation(built, options);
+  assert.equal(escalationsOf(built).length, 1, 'the second failure was escalated');
+  built.agent.plan(7, 'reviewer', { exit: 7 });
+  return failure;
+}
+
+/** Row A: the judge-failure escalation's comment posted and its move made, its label refused. */
+async function rowA(options) {
+  const built = judged(options);
+  await refused(built, await failedTwice(built, { writes: refusingLabel(built) }), COLUMNS.owner);
+  return built;
+}
+
+// proves R-ESCALATE-9
+test('1664 row A: a judge-failure escalation whose label was refused is escalated again, and no judge is dispatched', SETTLES_WITHIN, async () => {
+  await escalatedThenQuiet(await rowA());
+});
+
+// proves R-ESCALATE-9
+test('1664 row A2: row A beside a second judge sound at the head is escalated again, and neither judge is dispatched', SETTLES_WITHIN, async () => {
+  const built = judged({ kinds: panelOf(['reviewer', 'architect']) });
+  built.repository.comment(1007, judgeVerdict(undefined, 'architect'), '2026-11-21T00:00:00Z');
+  await refused(built, await failedTwice(built, { writes: refusingLabel(built) }), COLUMNS.owner);
+  await escalatedThenQuiet(built);
+});
+
+// proves R-ESCALATE-9
+test('1664 rows B1 and B2: a maker\'s escalation whose label was refused is escalated again with one open pull request, none and two', async (t) => {
+  const rows = { 'B1, one': onePull, 'B2, none': () => {},
+    'B2, two': (built) => { built.openPull(); built.openPull({ number: 1008 }); } };
+  for (const [name, open] of Object.entries(rows)) await t.test(name, async () => {
+    const built = cardWorld();
+    await refused(built, await makerEscalates(built, { open, writes: refusingLabel(built) }), COLUMNS.owner);
+    await escalatedThenQuiet(built);
+  });
+});
+
+/** The card moved by hand to `column`. */
+async function movedTo(built, column) {
+  const [card] = await built.fake.operations.readItems();
+  await built.fake.operations.moveItem(card.id, column);
+}
+
+// proves R-ESCALATE-9
+test('1664 row T: a failed read of the timeline, fallback included, escalates nothing and names the card and the read, and a later invocation escalates again', async (t) => {
+  const failing = (built) => ({ facts: factsCall({ config: built.handed.config, decide: built.handed.decide, reads: { ...built.repository.operations,
+    readIssueTimeline: async () => { throw new Error('the timeline read fails'); },
+    readIssueLabelChanges: async () => { throw new Error('the label changes read fails'); } } }) });
+  const rows = [['row A', COLUMNS.owner, async () => {}], ['row D4', COLUMNS.review, (built) => movedTo(built, COLUMNS.review)]];
+  for (const [name, column, move] of rows) await t.test(name, async () => {
+    const built = await rowA();
+    await move(built);
+    await escalatesNothing(built, { column, options: failing(built) });
+    const refusals = built.decisions.map(({ answer }) => answer).filter((answer) => answer.action === 'refuse');
+    assert.match(refusals.at(-1)?.reason ?? '', /read of issue #7's timeline failed.*card #7/);
+    await escalatedThenQuiet(built, escalationsOf(built)[0]);
+  });
+});
+
+// proves R-ESCALATE-9
+test('1664 row C: a retry whose label is refused again posts its comment, and the invocation after escalates again', SETTLES_WITHIN, async () => {
+  const built = await rowA();
+  const [escalation] = escalationsOf(built);
+  const before = naming(built, escalation);
+  const dispatches = rolesDispatched(built, 7).length;
+  const failure = await invocation(built, { writes: refusingLabel(built) });
+  assert.match(messagesOf(failure), /refuses addIssueLabel/);
+  assert.deepEqual(escalationsOf(built).map(pair), [pair(escalation), pair(escalation)]);
+  assert.equal(naming(built, escalation), before + 1);
+  assert.equal(await columnOf(built), COLUMNS.owner);
+  assert.equal(rolesDispatched(built, 7).length, dispatches);
+  await escalatesAgain(built, escalation);
+});
+
+// proves R-ESCALATE-9
+test('1664 rows D1 to D3: row A is escalated again after the head, the acceptance or a readable verdict changed', async (t) => {
+  const changes = {
+    D1: (built) => { built.repository.update(1007, { sha: '6'.repeat(40) }); },
+    D2: (built) => {
+      const prior = built.handed.board;
+      built.handed.board = { ...prior, readPriority: async () => {
+        const read = await prior.readPriority();
+        return { ...read, items: read.items.map((card) => ({ ...card, body: card.body.replace('prints its help', 'prints its usage') })) };
+      } };
+    },
+    D3: (built) => { built.repository.comment(1007, judgeVerdict(), '2026-11-21T03:00:00Z'); },
+  };
+  for (const [name, change] of Object.entries(changes)) await t.test(name, async () => {
+    const built = await rowA();
+    change(built);
+    await escalatedThenQuiet(built);
+    assert.deepEqual(built.repository.merges(), []);
+  });
+});
+
+// proves R-ESCALATE-9
+test('1664 row D4: row A moved by hand to Review is escalated again, with the judge owed and with every agent judge sound', async (t) => {
+  for (const sound of [false, true]) await t.test(sound ? 'every judge sound' : 'the judge owed', async () => {
+    const built = await rowA();
+    await movedTo(built, COLUMNS.review);
+    if (sound) built.repository.comment(1007, judgeVerdict(), '2026-11-21T03:00:00Z');
+    await escalatedThenQuiet(built);
+    assert.deepEqual(built.repository.merges(), []);
+  });
+});
+
+// proves R-ESCALATE-9
+test('1664 row M: row A whose pull request merged is moved to Done with no escalation', SETTLES_WITHIN, async () => {
+  const built = await rowA();
+  built.repository.update(1007, { merged: true });
+  await escalatesNothing(built, { column: COLUMNS.done });
+  await escalatesNothing(built, { column: COLUMNS.done });
+});
+
+// proves R-ESCALATE-9
+test('1664 row L: row A labelled by hand is not escalated again', SETTLES_WITHIN, async () => {
+  const built = await rowA();
+  built.fake.setIssueLabels(config.repo, 7, ['type:change', ESCALATED]);
+  await escalatesNothing(built, { column: COLUMNS.owner });
+  await escalatesNothing(built, { column: COLUMNS.owner });
+});
+
+// proves R-ESCALATE-9
+test('1664 rows K and K2: an escalation whose label write was never tried is escalated again', async (t) => {
+  await t.test('K, the sink refused the move\'s transition', async () => {
+    let refusing = false;
+    const built = judged({ refuse: (each) => refusing && each.layer === 'L2' && each.event === 'transition' && each.fields.cause === 'escalated' });
+    assert.equal(await invocation(built), undefined);
+    refusing = true;
+    await refused(built, await invocation(built), COLUMNS.owner);
+    refusing = false;
+    built.agent.plan(7, 'reviewer', { exit: 7 });
+    await escalatedThenQuiet(built);
+  });
+  await t.test('K2, the engine killed before the label write', async () => {
+    const built = judged();
+    assert.equal(await invocation(built), undefined);
+    // The stopped invocation never settles: it holds at the write the engine stopped before.
+    invocation(built, { writes: { ...accepting(built), addIssueLabel: () => new Promise(() => {}) } });
+    await waitFor(() => recorded(built, 'L2', 'transition', ({ cause }) => cause === 'escalated').length === 1, 20_000);
+    built.agent.plan(7, 'reviewer', { exit: 7 });
+    await escalatedThenQuiet(built);
+  });
+});
+
+/** The owner's answer: a comment, and the label taken off the board. The seeded event takes it off the timeline. */
+async function ownerAnswers(built) {
+  await built.repository.postIssueComment(7, 'Carry on.');
+  built.fake.setIssueLabels(config.repo, 7, ['type:change']);
+}
+
+/** The owner's removal of the label, in the timeline after its `after`th comment. */
+const removedAfter = (after) => [{ kind: 'unlabeled', label: ESCALATED, actor: 'the-owner', after }];
+
+/** A judge-failure escalation written whole through `writes`, then answered. */
+async function answeredFailure({ kinds, writes = accepting } = {}) {
+  const built = judged({ kinds, events: removedAfter(2) });
+  const failure = await failedTwice(built, { writes: writes(built) });
+  assert.equal(await columnOf(built), COLUMNS.owner);
+  assert.ok((await boardCard(built)).labels.includes(ESCALATED), 'the label was made');
+  await ownerAnswers(built);
+  return Object.assign(built, { failure });
+}
+
+/** Rows E and G2: the card goes back to Review, and the invocation after dispatches its judge. */
+async function rejudged(built) {
+  await escalatesNothing(built, { column: COLUMNS.review });
+  await escalatesNothing(built, { roles: ['reviewer'], column: COLUMNS.review });
+}
+
+// proves R-ESCALATE-9, R-ESCALATE-11
+test('1664 row E: an answered escalation left in the owner\'s column goes back to Review and is not escalated again', SETTLES_WITHIN, async () => {
+  await rejudged(await answeredFailure());
+});
+
+// proves R-ESCALATE-9, R-ESCALATE-11
+test('1664 row F: an answered escalation moved back to Review has its judge dispatched and is not escalated again', SETTLES_WITHIN, async () => {
+  const built = await answeredFailure();
+  await movedTo(built, COLUMNS.review);
+  await escalatesNothing(built, { roles: ['reviewer'], column: COLUMNS.review });
+});
+
+// proves R-ESCALATE-9, R-ESCALATE-11
+test('1664 row G2: a label made but reported refused, then removed by the owner, is not escalated again', SETTLES_WITHIN, async () => {
+  const built = await answeredFailure({ writes: (built) => ({ ...accepting(built), addIssueLabel: async (number, label) => {
+    await labelling(built, number, label);
+    throw Object.assign(new Error('the forge reported the label refused'), { made: true });
+  } }) });
+  assert.ok(built.failure !== undefined, 'the label was reported refused');
+  await rejudged(built);
+});
+
+// proves R-ESCALATE-9, R-ESCALATE-11
+test('1664 row E2: a maker\'s escalation written whole and answered, its card moved back to Coding, is not escalated again', SETTLES_WITHIN, async () => {
+  const built = cardWorld({ events: removedAfter(3) });
+  assert.equal(await makerEscalates(built), undefined);
+  assert.equal(await columnOf(built), COLUMNS.owner);
+  await ownerAnswers(built);
+  await movedTo(built, COLUMNS.coding);
+  await escalatesNothing(built, { roles: ['engineer'], column: COLUMNS.coding });
+  await invocation(built);
+  assert.equal(escalationsOf(built).length, 1);
+  assert.equal(rolesDispatched(built, 7).length, 3);
+});
+
+const withOwner = panelOf(['reviewer', 'owner']);
+
+// proves R-ESCALATE-9
+test('1664 row N: a card awaiting the owner\'s verdict that was never escalated is left alone', SETTLES_WITHIN, async () => {
+  const built = judged({ kinds: withOwner });
+  built.repository.comment(1007, judgeVerdict(), '2026-11-21T00:00:00Z');
+  assert.equal(await invocation(built), undefined);
+  await escalatesNothing(built, { column: COLUMNS.owner });
+  await escalatesNothing(built, { column: COLUMNS.owner });
+});
+
+// proves R-ESCALATE-9
+test('1664 row N2: a card back in the owner\'s column awaiting a verdict after an answered escalation is left alone', SETTLES_WITHIN, async () => {
+  const built = await answeredFailure({ kinds: withOwner });
+  await movedTo(built, COLUMNS.review);
+  built.agent.plan(7, 'reviewer', { exit: 0 });
+  await invocation(built);
+  await invocation(built);
+  assert.equal(await columnOf(built), COLUMNS.owner);
+  await escalatesNothing(built, { column: COLUMNS.owner });
+  await escalatesNothing(built, { column: COLUMNS.owner });
+});

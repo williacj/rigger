@@ -7,7 +7,7 @@
 import { FIXED_LABELS, OWNER, judgeRole, roleTimeout, sameLabel, stepTimeout, workRequires, worktreeTopic } from '../config/validate.mjs';
 import { BRANCH_ELSEWHERE, BRANCH_REFUSED, FETCH_FAILED, LINE_DELETED, LINE_MOVED, ROOT_NOT_ABSOLUTE, SCRATCH_REFUSED, WORKSPACE_NOT_MADE, WORKSPACE_REFUSED, topicFor } from '../execution/workspace.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
-import { escalationDestination, escalationInstruction } from './escalation.mjs';
+import { escalationDestination, escalationInstruction, pendingEscalation, standingEscalation } from './escalation.mjs';
 import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { reviewAnswer, settledJudge } from './judges.mjs';
 import { evidenceDigest } from './marker.mjs';
@@ -215,6 +215,11 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   // Elsewhere, and for an escalated card, it refuses what L2 would answer but for it, as `handRefusal` says.
   if (given.hand?.length > 0) return handRefusal(given, nextAction({ ...given, hand: [] }, kinds, epicLabel, arguments[3]), forge !== undefined);
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
+  const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
+    && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
+  // An unfinished escalation is retried before any dispatch, move or merge (`R-ESCALATE-9`).
+  const unfinished = betweenAttempts && escalation === undefined ? unfinishedAnswer(card) : undefined;
+  if (unfinished !== undefined) return unfinished;
   // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`),
   // and its refusal names what the forge holds too, where that refuses it whatever the answer says (`R-WORK-55`).
   // A card held back for its blockers is reported for each row that reaches it, so no refusal reason
@@ -226,8 +231,6 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
     const unanswered = coded('answer-unread', { action: 'refuse', card: card.number, reason: [card.answered.failed, ...(refusing === undefined ? [] : [refusing])].join('; and ') });
     return whole ? everyReason(card, unanswered, [unanswered.reason, answer?.reason], kinds, roles) : unanswered;
   }
-  const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
-    && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
   /** Carries the ordinary answer through an eligible closed-card removal, preserving its origin. */
   const removing = (given, forgeRefusal = false) => {
     // An answered card's dispatch names the answers it carries, so a new answer makes a new action
@@ -272,6 +275,32 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   if (named.length > 0) return removing(coded(conflicts.length > 0 ? 'role-conflict' : held?.code ?? 'acceptance-form', { action: 'refuse', card: card.number, reason: named.join('; and '), ...escalation }), conflicts.length === 0 && held?.action === 'refuse');
   if (provisioning === undefined && maker === undefined) return removing(coded('work-owed', { action: 'dispatch', kind }, `the card is owed an attempt under its kind, ${kind}`));
   return removing(within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker }));
+}
+
+/**
+ * L2's answer for `card` where its newest escalation is unfinished, as `pendingEscalation` reads its
+ * events, which the facts call hands as `history` for a card with no escalation label that is in
+ * Coding, in Review, or in Owner without exactly one open pull request. A card whose pull request
+ * merged is not retried (`R-WORK-35`). Where only the label is in doubt, the issue's timeline,
+ * `card.forge.timeline`, decides, and a failed read of it is refused, naming the card and the read.
+ * Any other card is answered undefined.
+ */
+function unfinishedAnswer(card) {
+  const { forge, history } = card;
+  if (history === undefined || forge.merged.length > 0) return undefined;
+  const pending = pendingEscalation(history, forge.stage);
+  if (pending === undefined) return undefined;
+  if (pending.labelUnread) {
+    if (forge.timeline.status === 'rejected') {
+      return coded('answer-unread', { action: 'refuse', card: card.number,
+        reason: `the read of issue #${card.number}'s timeline failed, so card #${card.number} is not merged, moved or worked until a later pull reads whether its escalation's label landed: ${forge.timeline.reason?.message ?? forge.timeline.reason}` });
+    }
+    const standing = standingEscalation(forge.timeline.value);
+    if (standing === undefined || standing.labelled) return undefined;
+  }
+  const { category, reason } = pending.retry;
+  return coded(pending.judgeFailure ? 'judge-failed-twice' : 'escalated', pending.retry,
+    `card #${card.number}'s escalation in category ${category} was recorded, and it is unfinished, so it is escalated again: ${reason}`);
 }
 
 /**
