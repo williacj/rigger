@@ -21,17 +21,20 @@ const CHECK_STATES = { 'is failing': 'failing', 'is pending': 'pending', 'is exp
 
 const CHECK_STATE = Object.keys(CHECK_STATES).join('|');
 
-/**
- * The copy of `message` every pattern below reads, so that they need know only ASCII letters, spaces
- * and line feeds: a letter, an accent or a digit of any script stands there as `x`, each line break as
- * a line feed, and any other space as a space. Each stands at its own index, so a name is taken from
- * `message` itself.
- */
-const readable = (message) => message.replace(/\r\n/g, ' \n').replace(/[\v\f\r\u0085\u2028\u2029]/g, '\n').replace(/[^\S\n]/g, ' ')
-  .replace(/(?!\p{ASCII})[\p{L}\p{M}\p{N}]/gu, (letter) => 'x'.repeat(letter.length));
+/** What stands for a letter in the copy L0 reads: `\w` matches it, and no word a pattern below looks for holds it. */
+const LETTER = '_';
 
 /**
- * Each whole quoted name of a line, and a quote left open once a letter stands for each of those. An
+ * The copy of `message` every pattern below reads, so that they need know only ASCII letters, spaces
+ * and line feeds: a letter, an accent or a digit of any other script stands there as `LETTER`, which
+ * makes no word a pattern looks for, each line break as a line feed, and any other space as a space.
+ * Each stands at its own index, so a name is taken from `message` itself.
+ */
+const readable = (message) => message.replace(/\r\n/g, ' \n').replace(/[\v\f\r\u0085\u2028\u2029]/g, '\n').replace(/[^\S\n]/g, ' ')
+  .replace(/(?!\p{ASCII})[\p{L}\p{M}\p{N}]/gu, (letter) => LETTER.repeat(letter.length));
+
+/**
+ * Each whole quoted name of a line, and a quote left open once `LETTER` stands for each of those. An
  * apostrophe is no quote, after a word or after a quoted name.
  */
 const QUOTED = /"[^"]*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<![\w"`”’)])'[^']*'/g;
@@ -51,7 +54,7 @@ const CHECK = new RegExp(`(?:^ *|(?<=\\. +))Required status check "([^"\\n]+)" (
 function checksNamed(message) {
   const words = readable(message);
   const beside = words.replace(CHECK, '\n').split('\n');
-  if (beside.some((text) => UNCLOSED.test(text.replace(QUOTED, 'x')))) return [];
+  if (beside.some((text) => UNCLOSED.test(text.replace(QUOTED, LETTER)))) return [];
   return [...words.matchAll(CHECK)].map(({ 2: state, indices: [, name] }) => ({ cause: CHECK_STATES[state], context: message.slice(...name) }));
 }
 

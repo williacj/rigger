@@ -107,6 +107,8 @@ const NAMED = [
   ['another check failing, after a rate limit', 403, 'API rate limit exceeded. Required status check "ci" is failing.'],
   ['another check failing, after a rate limit and before an accented name\'s possessive', 403, 'API rate limit exceeded. Required status check "ci" is failing. Ren\u00e9\'s approval is required.'],
   ['another check pending, then the gate\'s set by another app after a no-break space', 405, 'Required status check "ci" is pending.\u00a0Required status check "rigger/gate" was not set by the expected GitHub app.'],
+  // A state is only GitHub's own words, however an accent in it is encoded.
+  ...['NFC', 'NFD'].map((form) => [`another check failing, then the gate's in words with an accent, in ${form}`, 405, 'Required status check "ci" is failing. Required status check "rigger/gate" is \u00e9pected.'.normalize(form)]),
   ['a failing check named for a rate limit', 405, checkWords('rate limit', 'is failing')],
   ['a failing check named for a moved head', 405, checkWords('Head branch was modified', 'is failing')],
   ['a failing check named for a sentence on a moved head', 405, checkWords('lint. Head branch was modified', 'is failing')],
@@ -304,6 +306,7 @@ test('a merge refused for a cause that passes without a person escalates nothing
     ['a conflict, and another check failing', (forge, world) => { alterForge(world, { mergeable: { [PULL]: 'CONFLICTING' } }); return refusal(405, 'Pull Request has merge conflicts. Required status check "ci" is failing.'); }, { column: 'Coding' }],
     ['another check pending, after a quoted name\'s possessive', () => refusal(405, `Required workflow "build"'s run has not passed. Required status check "ci" is pending.`)],
     ['another check pending, after an accented name\'s possessive', () => refusal(405, 'Jos\u00e9\'s approval is required. Required status check "ci" is pending.')],
+    ...['NFC', 'NFD'].map((form) => [`another check pending, then the gate's in words with an accent, in ${form}`, () => refusal(405, 'Required status check "ci" is pending. Required status check "rigger/gate" was not set by the \u00e9pected GitHub app.'.normalize(form))]),
     ['another check pending, under 422', () => refusal(422, checkWords('ci', 'is pending'))],
     ['another check pending, on a line after a missing review', () => refusal(405, `At least 1 approving review is required.\n\n${checkWords('ci', 'is pending')}`)],
     ['another check pending, on one line with a missing review', () => refusal(405, 'At least 1 approving review is required. Required status check "ci" is pending.')],
@@ -575,6 +578,58 @@ test('a refused merge is read the same whatever script its letters are in and wh
   assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} messages`);
   const name = 'b\u00e2timent\u00a0\u6771\u4eac';
   assert.deepEqual((await refusedWith(`Required\u00a0status check "${name}" is failing.`)).answer.checks, [{ cause: 'failing', context: name }]);
+});
+
+/** Each run of words L0 looks for in a refusal, between what may stand before and after it. */
+const LOOKED_FOR = [
+  ...STATES.map(([words]) => ['', `Required status check "ci" ${words}`, '.']),
+  ...['Head branch was modified', 'Base branch was modified', 'Pull Request has merge conflicts', 'mergeability is unknown', 'the pull request\'s mergeable state is unknown'].map((words) => ['', words, '.']),
+  ...['branch is out of date', 'branch is behind', 'already merged', 'pull request is closed', 'rate limit'].map((words) => ['The ', words, ' now.']),
+  ...['merge commit', 'merge commits', 'merge method', 'merge methods'].flatMap((words) => [['Any ', words, ' is not allowed.'], [`Any ${words} is `, 'not allowed', '.']]),
+];
+
+/** What L0 names in `message`, a check's name in one encoding, and what L2 makes of it. */
+const named = async (message) => {
+  const { answer, does } = await refusedWith(message);
+  return { does, cause: answer.cause, checks: answer.checks?.map(({ cause, context }) => [cause, context.normalize('NFC')]) };
+};
+
+// proves R-SCHED-173
+test('a refusal names a cause, a check\'s state or a rate limit only in the words Rigger looks for: no letter, accent or digit from outside ASCII stands for a letter of them, and neither does an underscore', async () => {
+  const wrong = [];
+  for (const [before, words, after] of LOOKED_FOR) {
+    const plain = await named(before + words + after);
+    assert.ok(plain.cause !== undefined || plain.does === 'failure', words);
+    const inside = words.indexOf('"') === -1 ? [0, 0] : [words.indexOf('"') + 1, words.lastIndexOf('"')];
+    for (let at = 0; at < words.length; at += 1) {
+      if (!/[a-z]/i.test(words[at]) || (at >= inside[0] && at < inside[1])) continue;
+      // In a letter's place, and after it, as an accent of its own stands.
+      for (const other of [...SCRIPTS.map((name) => name.replace('Jos', '').replace(/^e(?=.)/, '')), '\uff45', '_']) for (const from of [at, at + 1]) {
+        const message = `${before}${words.slice(0, from)}${other}${words.slice(at + 1)}${after}`;
+        const { does, cause, checks } = await named(message);
+        if (does !== 'person' || cause !== undefined || checks !== undefined) wrong.push({ message, does, cause, checks });
+      }
+    }
+  }
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} messages`);
+});
+
+// proves R-SCHED-173, R-SCHED-171
+test('a refused merge is read the same in both encodings of its accents, wherever one stands', async () => {
+  const wrong = [];
+  let differ = 0;
+  const beside = ['', ' Required status check "b\u00e2timent" is failing.', ' Required status check "rigger/gate" is pending.', ' Ren\u00e9\'s approval is required.'];
+  for (const [before, words, after] of LOOKED_FOR) for (const rest of beside) for (let at = 1; at <= words.length; at += 1) for (const next of [at, at + 1]) {
+    // An accent on the letter before `at`, and one that also takes the place of the letter there.
+    const accented = `${before}${words.slice(0, at)}\u0301${words.slice(next)}${after}${rest}`;
+    const [one, two] = [accented.normalize('NFC'), accented.normalize('NFD')];
+    if (one === two) continue;
+    differ += 1;
+    const [composed, apart] = [await named(one), await named(two)].map((answer) => JSON.stringify(answer));
+    if (composed !== apart) wrong.push({ message: one, composed, apart });
+  }
+  assert.ok(differ > 500, `${differ} messages`);
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} of ${differ}`);
 });
 
 // proves R-SCHED-173
