@@ -13,6 +13,7 @@ import config from '../rigger.config.mjs';
 import { addGroup, recordPath } from '../src/execution/groups.mjs';
 import { roleDispatch } from '../src/execution/role.mjs';
 import { removeScratch } from '../src/execution/workspace.mjs';
+import { admission } from '../src/scheduling/admission.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
 import { activitiesWorld, CARD } from './activities-world.mjs';
 import { repositoryAt } from './git-repository.mjs';
@@ -258,14 +259,14 @@ test('an event of the removal the sink refuses fails no dispatch of L3\'s activi
 });
 
 /** The loop over ready card 1, its maker's stand-in doing `plan`, with L1's real removal, and L2's label read as `reads` answers each in turn. */
-function loopEnds({ plan = { exit: 0 }, reads = [false], refuse, roles } = {}) {
+function loopEnds({ plan = { exit: 0 }, reads = [false], refuse, roles, onAppend } = {}) {
   const clock = manualClock();
   const agent = loopAgent(clock);
   agent.plan(1, 'engineer', plan);
   let read = 0;
   const removals = [];
   const built = dispatchWorld(agent, {
-    clock, refuse, ...(roles === undefined ? {} : { roles }),
+    clock, refuse, onAppend, ...(roles === undefined ? {} : { roles }),
     escalated: async () => {
       const answer = reads[Math.min(read, reads.length - 1)];
       read += 1;
@@ -339,6 +340,37 @@ test('L3\'s loop keeps the scratch directory where its read of the labels shows 
     assert.equal(built.remaining().length, kept, said);
     const events = built.events().filter(({ event }) => event === 'labels.unread');
     assert.deepEqual(events.map(({ layer, card, reason: why }) => [layer, card, why]), Array(failed).fill(['L3', 1, 'the forge gave no answer']), said);
+  }
+});
+
+// proves R-WORK-78, R-FAIL-9
+test('a maker its provider stopped at a usage limit has its scratch directory answered first and closes admission next, whatever becomes of the read of the labels and of the removal', async (t) => {
+  const print = `${JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } })}\n`;
+  const roles = { ...config.roles, engineer: { ...config.roles.engineer, provider: 'claude' } };
+  /** Puts a directory nobody can read in the scratch directory as it is made, so its removal fails. */
+  const unreadable = ({ path }) => {
+    mkdirSync(join(path, 'closed'), { mode: 0 });
+    t.after(() => chmodSync(join(path, 'closed'), 0o700));
+  };
+  const cases = {
+    'the directory is removed': { kept: 0 },
+    'the read of the labels fails': { reads: [new Error('the forge gave no answer')], kept: 0 },
+    'the card carries the escalation label': { reads: [true], kept: 1 },
+    'the removal fails': { made: unreadable, kept: 1 },
+    'the sink refuses the event of the removal': { refuse: (context, event) => event === 'workspace.removed', kept: 0 },
+  };
+  for (const [what, { kept, made = () => {}, ...options }] of Object.entries(cases)) {
+    const atClose = [];
+    const built = loopEnds({ plan: { print, exit: 1 }, roles, ...options, onAppend: (context, event, fields) => {
+      if (event === 'workspace.made' && fields.role !== undefined) made(fields);
+      if (event === 'admission.close') atClose.push(built.remaining().length);
+    } });
+    await outcomeOf(built);
+    assert.deepEqual(atClose, [kept], `${what}: admission closed before the directory was answered, or never`);
+    assert.equal(built.remaining().length, kept, what);
+    const { closers } = admission({ directory: built.directory, sink: built.sink, run: 'r-read', now: () => START }).read();
+    assert.equal(closers.length, 1, what);
+    assert.match(closers[0].reason, /usage limit/, what);
   }
 });
 
