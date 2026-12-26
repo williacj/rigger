@@ -1593,7 +1593,7 @@ test('1664 row T: a failed read of the timeline, fallback included, escalates no
   const failing = (built) => ({ facts: factsCall({ config: built.handed.config, decide: built.handed.decide, reads: { ...built.repository.operations,
     readIssueTimeline: async () => { throw new Error('the timeline read fails'); },
     readIssueLabelChanges: async () => { throw new Error('the label changes read fails'); } } }) });
-  const rows = [['row A', COLUMNS.owner, async () => {}], ['row D4', COLUMNS.review, (built) => movedTo(built, COLUMNS.review)]];
+  const rows = [['row A', COLUMNS.owner, async () => {}], ['row D-4', COLUMNS.review,(built) => movedTo(built, COLUMNS.review)]];
   for (const [name, column, move] of rows) await t.test(name, async () => {
     const built = await rowA();
     await move(built);
@@ -1641,7 +1641,7 @@ test('1664 rows D1 to D3: row A is escalated again after the head, the acceptanc
 });
 
 // proves R-ESCALATE-9
-test('1664 row D4: row A moved by hand to Review is escalated again, with the judge owed and with every agent judge sound', async (t) => {
+test('1664 row D-4: row A moved by hand to Review is escalated again, with the judge owed and with every agent judge sound', async (t) => {
   for (const sound of [false, true]) await t.test(sound ? 'every judge sound' : 'the judge owed', async () => {
     const built = await rowA();
     await movedTo(built, COLUMNS.review);
