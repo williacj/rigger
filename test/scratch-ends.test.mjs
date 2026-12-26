@@ -15,7 +15,7 @@ import { roleDispatch } from '../src/execution/role.mjs';
 import { removeScratch } from '../src/execution/workspace.mjs';
 import { admission } from '../src/scheduling/admission.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
-import { activitiesWorld, CARD } from './activities-world.mjs';
+import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { loopAgent } from './loop-agent.mjs';
 import { manualClock, START } from './loop-clock.mjs';
@@ -31,6 +31,9 @@ const INTERVAL = 7_000;
 /** A pid no command holds, for a process the session leaves running in its group. */
 const SURVIVOR = 999_100;
 
+/** L2's answer that routes the card's escalation to the pm. */
+const ROUTED = { action: 'escalate', code: 'judge-refused', category: 'ambiguous', raiser: 'maker', destination: 'pm', item: 1, reason: 'the item names no verb', why: 'the maker escalated' };
+
 /** Another dispatch's settled entry with a sign that still stands, which keeps every later command from starting. */
 const SIGN = { group: 999_001, started: 1, dispatch: 'd-another', card: 7, settled: true, unread: [{ kind: 'dispatch', reason: 'the census gave no answer' }] };
 
@@ -39,9 +42,11 @@ const SIGN = { group: 999_001, started: 1, dispatch: 'd-another', card: 7, settl
  * and removal, and a controlled host whose one command, `/bin/sh`, does what `way` says. As L3 reads
  * the card's labels, once the dispatch has settled, `atEnd` does what it says to the scratch
  * directory and answers the read. `during` is given the scratch directory while the command runs, and
- * `again` dispatches the same role for the same card once more after the first has ended.
+ * `again` dispatches the same role for the same card once more after the first has ended, and
+ * `retried` does so once L2 has decided on the first. With `routed`, the dispatch is that of the
+ * role the card's escalation was routed to.
  */
-async function activityEnds(t, way, { judge, atEnd = async () => false, refuses = () => false, during = () => {}, again = false } = {}) {
+async function activityEnds(t, way, { judge, atEnd = async () => false, refuses = () => false, during = () => {}, again = false, retried = false, routed = false } = {}) {
   const root = realpathSync.native(temporaryDirectory('rigger-ends-', { context: t }));
   const place = Object.fromEntries(['workspace', 'main', 'head'].map((name) => [name, join(root, name)]));
   for (const each of Object.values(place)) mkdirSync(each);
@@ -88,14 +93,16 @@ async function activityEnds(t, way, { judge, atEnd = async () => false, refuses 
   let state;
   const here = activitiesWorld({
     kinds: KINDS, handed: { roles: ROLES, provisioning: { install: { run: 'true', required: true, timeout: 600_000 } }, ...(judge === undefined ? { outcomes: [{ status: 'fulfilled', value: { exit: 0 } }] } : {}) }, ...(judge === undefined ? {} : { stage: 'review', repository: PUSHED }),
+    ...(routed ? { stage: 'coding', facts: async () => () => ROUTED } : {}),
     refuses: (event) => refuses(event) || (way.unmade === true && event === 'workspace.made'),
     dispatching: {
       host, contact: async () => true, after: (delay, done) => { const timer = clock.schedule(AsyncResource.bind(done), delay); return () => clock.cancel(timer); },
       workspace: async () => ({ ...made, path: place.workspace, branch: 'rigger-12' }), judgeDirectory: async () => ({ ...made, path: root, main: place.main, head: place.head }),
+      escalationDirectory: async () => ({ ...made, path: root, main: place.main }),
       // Without `judge`, L1 leaves the judge's own directory unswept. That sweep runs git on the real
       // host, whose groups this tier lets nothing signal; `test/judge-leftovers.test.mjs` has it.
       role: async (options) => ({ ...await roleDispatch({ ...options, host, adapters }), judge: undefined }),
-      l2: { carriesEscalation: async (card, dispatch) => atEnd({ card, dispatch, state, table: agent.table, path: () => join(made.scratch, readdirSync(made.scratch)[0]) }) },
+      l2: { carriesEscalation: async (card, dispatch) => atEnd({ card, dispatch, state, here, table: agent.table, path: () => join(made.scratch, readdirSync(made.scratch)[0]) }) },
       // Git runs in the removal under a clock of its own, which stands still.
       removeScratch: (ended) => removeScratch({ host: { ...host, clock: manualClock() }, state, repository: made.repository, sink: here.sink, record: here.events, ...ended }),
     },
@@ -103,9 +110,10 @@ async function activityEnds(t, way, { judge, atEnd = async () => false, refuses 
   state = join(here.directory, 'state');
   if (way.sign) addGroup(state, SIGN);
   const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map((each) => (typeof each === 'string' ? each : JSON.stringify(each))).join(' '))]));
-  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: 23_000, startToCloseTimeoutMs: 3_600_000 }, { logger });
-  const input = { card: CARD, ...(judge === undefined ? {} : { judge }) };
+  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: 23_000, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: NOW }, { logger });
+  const input = { card: CARD, ...(judge === undefined ? {} : { judge }), ...(routed ? { escalation: true } : {}) };
   await env.run(here.acts.decide, { card: CARD });
+  if (routed) await env.run(here.acts.escalate, { card: CARD });
   await env.run(here.dispatches.prepareWorkspace, input);
   // Time moves only here, a pause of L0's at a time, once the command has started, and past the
   // role's timeout only where the way is running past it.
@@ -135,11 +143,17 @@ async function activityEnds(t, way, { judge, atEnd = async () => false, refuses 
   }
   const outcome = await advancing(run);
   if (again) assert.deepEqual(await advancing(env.run(here.dispatches.dispatchRole, { ...input, interval: INTERVAL })), { outcome: 'ran' });
+  if (retried) {
+    assert.equal((await env.run(here.acts.decide, { card: CARD })).action, 'again');
+    await env.run(here.acts.decide, { card: CARD });
+    await env.run(here.dispatches.prepareWorkspace, input);
+    assert.deepEqual(await advancing(env.run(here.dispatches.dispatchRole, { ...input, interval: INTERVAL })), { outcome: 'ran' });
+  }
   const left = here.events().filter(({ event }) => event === 'workspace.left');
   return { outcome, left, log, began, here, base: made.scratch, remaining: existsSync(made.scratch) ? readdirSync(made.scratch) : undefined };
 }
 
-/** Every way out of a role's dispatch once its scratch directory exists, and how L3's activity leaves. */
+/** Every way out of a role's dispatch once its scratch directory exists, how L3's activity leaves, and how it does for a judge where L2 is asked about one that never started. */
 const WAYS = {
   'its command exits 0': [{ exit: 0 }, { value: { outcome: 'ran' } }],
   'its command exits 1': [{ exit: 1 }, { value: { outcome: 'ran' } }],
@@ -148,8 +162,8 @@ const WAYS = {
   'it is cancelled while its command runs': [{ running: 'cancel' }, { reason: 'CancelledFailure' }],
   'its card\'s groups are ended while its command runs': [{ running: 'ended' }, { reason: 'ApplicationFailure' }],
   'it is cancelled during its preparation': [{ preparing: true }, { reason: 'CancelledFailure' }],
-  'its preparation fails': [{ unprepared: true }, { value: { outcome: 'ran' } }],
-  'its command never starts': [{ absent: true }, { value: { outcome: 'ran' } }],
+  'its preparation fails': [{ unprepared: true }, { value: { outcome: 'ran' } }, { value: { outcome: 'withheld' } }],
+  'its command never starts': [{ absent: true }, { value: { outcome: 'ran' } }, { value: { outcome: 'again' } }],
   'the sink refuses the event of its directory\'s make': [{ unmade: true }, { reason: 'ApplicationFailure' }],
   'a sign naming another dispatch keeps its command from starting': [{ sign: true }, { reason: 'ApplicationFailure' }],
 };
@@ -181,12 +195,47 @@ const REASONS = {
 // proves R-WORK-78
 test('L3\'s activity has a role\'s scratch directory removed whichever way its dispatch ends, for a maker and for a judge, and settles as it would', async (t) => {
   for (const judge of [undefined, 'reviewer']) {
-    for (const [what, [way, outcome]] of Object.entries(WAYS)) {
+    for (const [what, [way, outcome, judged = outcome]] of Object.entries(WAYS)) {
       const ended = await activityEnds(t, way, { judge });
       assert.deepEqual(ended.remaining, [], `${what}: ${JSON.stringify(ended.left)}`);
-      assert.deepEqual(ended.outcome, outcome, what);
+      assert.deepEqual(ended.outcome, judge === undefined ? outcome : judged, what);
     }
   }
+});
+
+// proves R-WORK-78
+test('L3\'s activity has the scratch directory of the role a card\'s escalation is routed to removed whichever way its dispatch ends', async (t) => {
+  for (const [what, [way, outcome]] of Object.entries(WAYS)) {
+    const ended = await activityEnds(t, way, { routed: true });
+    assert.deepEqual(ended.remaining, [], `${what}: ${JSON.stringify(ended.left)}`);
+    assert.deepEqual(ended.outcome, outcome, what);
+    assert.deepEqual(ended.here.events().filter(({ event }) => event === 'workspace.removed').map(({ role }) => role), ['pm'], what);
+  }
+});
+
+// proves R-WORK-78
+test('a settle of a judge\'s dispatch that waits for its outcome acts on it only once the scratch directory is removed', async (t) => {
+  let settling;
+  const ended = await activityEnds(t, { exit: 0 }, { judge: 'reviewer', atEnd: async ({ here, path }) => {
+    const at = path();
+    settling = new MockActivityEnvironment().run(here.acts.settleJudge, { card: CARD, judge: 'reviewer' }).then((answer) => [answer.outcome, existsSync(at)]);
+    // A settle that waits for nothing has answered by then, the directory still there.
+    let turns = 0;
+    await Promise.race([settling, (async () => { while (turns < 1_000) { turns += 1; await new Promise((resolve) => { setImmediate(resolve); }); } })()]);
+    return false;
+  } });
+  const [outcome, there] = await settling;
+  assert.notEqual(outcome, 'left', 'the settle found no dispatch to wait for');
+  assert.equal(there, false);
+  assert.deepEqual([ended.remaining, ended.left], [[], []]);
+});
+
+// proves R-WORK-78
+test('L3\'s activity keeps the scratch directory of a second attempt in one run where its read of the labels fails after the first attempt\'s showed the escalation label', async (t) => {
+  const reads = [async () => true, async () => { throw new Error('the forge gave no answer'); }];
+  const ended = await activityEnds(t, { unprepared: true }, { retried: true, atEnd: () => reads.shift()() });
+  assert.deepEqual(reads, []);
+  assert.equal(ended.remaining.length, 2, JSON.stringify(ended.left));
 });
 
 // proves R-WORK-78

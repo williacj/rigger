@@ -3675,7 +3675,7 @@ test('a closed removal followed by unchanged refusal or injected ignore runs onc
       const reached = await handle.run().catch((held) => { failure = held; });
       assert.equal(calls, 1, `${action}: invocation ${invocation} repeats no unchanged cleanup`);
       assert.equal(failure, undefined, failure?.message);
-      assert.deepEqual(reached, [action === 'refuse' ? { card: number, action, reason: 'missing acceptance' } : { card: number, action }]);
+      assert.deepEqual(reached, [action === 'refuse' ? { card: number, action, reason: 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`' } : { card: number, action }]);
       assert.deepEqual(built.fake.writes(), []);
       assert.deepEqual(built.dispatches.started, []);
     }
