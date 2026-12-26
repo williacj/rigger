@@ -7,7 +7,7 @@ import { worktreeTopic } from '../config/validate.mjs';
 import { sameHandLabel } from '../config/validate.mjs';
 import { topicFor } from '../execution/workspace.mjs';
 import { answerFacts, pendingEscalation, readAnswers, standingEscalation, timelineOf } from './escalation.mjs';
-import { LINE_HELD, escalationStatus, holds, makerAction, nextAction } from './next-action.mjs';
+import { LINE_HELD, escalationStatus, makerAction, nextAction } from './next-action.mjs';
 
 /**
  * What `read` answers, or a failure naming `cards`, the numbers it was reading for, and the read's
@@ -69,30 +69,6 @@ async function blockersOf(number, reads) {
 }
 
 /**
- * The blockers reads one facts call makes over its life, whose pulls may overlap, each card's
- * ordered by when the read began, since the last read begun is the one that decides a card
- * (`R-SCHED-143`). `read` makes one, answering as `blockersOf` does. `superseding` answers the
- * blockers the last-begun read of card `number` that has answered found, where one holds the card,
- * and otherwise nothing. A read that failed found nothing, so it supersedes none.
- */
-function blockerReads() {
-  const found = new Map();
-  let begun = 0;
-  return {
-    read: async (number, reads) => {
-      const order = begun += 1;
-      const facts = await blockersOf(number, reads);
-      if (facts.blockers !== undefined && !(found.get(number)?.order > order)) found.set(number, { order, blockers: facts.blockers });
-      return facts;
-    },
-    superseding: (number) => {
-      const last = found.get(number);
-      return last?.blockers.some(holds) ? { blockers: last.blockers } : {};
-    },
-  };
-}
-
-/**
  * L2's facts call over the board `config` names, through `reads`, the forge adapter's repository
  * reads (`repositoryReads`), or, for a call over one card, through the reads `cardReads` answers for
  * its number, where it is given. `decide` is
@@ -118,11 +94,9 @@ function blockerReads() {
  * newest escalation is in doubt, it reads that card's timeline so too. A read of the branches or the pull requests that
  * fails rejects naming each card it was reading for and the read, and answers no facts at all.
  * Where `readsBlockers` holds, it reads each `ready` card's blockers too, a hand-labelled card's
- * included, as `blockersOf` answers them beside its other facts. A run makes every pull through one
- * facts call: at the pull, the first time a card is decided, a card its own read found clear takes
- * the blockers a later-begun read of an overlapping pull has found holding it. That first decision's
- * facts are the ones a claim is asked with from then on, so no later read reaches a claim
- * (`R-SCHED-143`; the architect's P4 on #1815).
+ * included, as `blockersOf` answers them beside its other facts. It keeps no read for a later call: the
+ * pull and any claim it takes are asked with the facts this call read, so no later read reaches a
+ * claim (`R-SCHED-143`; the architect's P4 on #1815).
  *
  * It answers the `decide` L3 calls at the pull, synchronously: `decide` handed each card read with
  * its facts as `forge`, `{ stage, line, branch, open, merged, closed }` with `reviewed`'s beside them where
@@ -145,7 +119,6 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
   const { columns } = config.board;
   const topic = worktreeTopic(config);
   const stages = new Map(['ready', 'coding', 'review', 'owner'].map((stage) => [columns[stage], stage]));
-  const blocking = blockerReads();
   const answersTo = async (cards, known) => {
     const ordinals = new Map();
     for (const card of answers === undefined ? [] : cards) {
@@ -182,7 +155,7 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       const line = lines.get(card.number);
       const stage = stages.get(card.column);
       const facts = await pullRequestsFrom(card.number, line, reads, stage !== 'ready');
-      const blockers = readsBlockers && stage === 'ready' ? await blocking.read(card.number, reads) : {};
+      const blockers = readsBlockers && stage === 'ready' ? await blockersOf(card.number, reads) : {};
       const [timeline] = stage === 'owner' && facts.open.length === 1 && escalationStatus(card) === undefined
         ? await readTimeline(card) : [];
       answersShown(card, timeline);
@@ -207,13 +180,15 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
       const hand = (config.handLabels ?? []).length === 0 ? [] : card.labels.filter((label) => config.handLabels.some((each) => sameHandLabel(each, label)));
       return hand.length === 0 ? card : { ...card, hand };
     };
+    /** What L2 decides `card` on but for its answers and hand labels: its forge facts and, where its escalation may be unfinished, its events in the record as `history`. */
+    const factsOf = (card) => ({ forge: held.get(card.number), ...(events !== undefined && doubted.includes(card) ? { history: historyOf(card.number) } : {}) });
     const answered = new Map();
     /** Reads the owner's answers to `card`'s escalations, where L2's next action for it, as its facts now stand, calls for them. */
     const readAnswer = async (card) => {
       // A Ready card carrying a hand label is refused or ignored before L2 selects anything for
       // it, so L2 reads none of the owner's answers to it (`R-SCHED-44`).
       if (held.get(card.number).stage === 'ready' && handed(card).hand !== undefined) return;
-      const reading = answerReading({ ...card, forge: held.get(card.number) }, config);
+      const reading = answerReading({ ...card, ...factsOf(card) }, config);
       if (reading === undefined) return;
       const facts = await answerOf({ ...card, forge: held.get(card.number) }, { sink: UNRECORDED, ...answers, reads }, reading, ordinals);
       if (facts !== undefined) answered.set(card.number, facts);
@@ -225,23 +200,12 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
     // return there once, whatever its pull request holds (`R-LOOP-45`).
     for (const card of offered) {
       const facts = held.get(card.number);
-      if (facts.comments === undefined || !RETURNS.includes(codeOf({ ...answering(card), forge: facts }, config))) continue;
+      if (facts.comments === undefined || !RETURNS.includes(codeOf({ ...answering(card), ...factsOf(card) }, config))) continue;
       [facts.issueComments] = await Promise.allSettled([(async () => reads.readIssueComments(card.number))()]);
       // A return its issue holds can leave a judge to dispatch, which the owner's answers come before (`R-ESCALATE-6`).
       if (answers !== undefined && !answered.has(card.number)) await readAnswer(card);
     }
-    const pulled = new Set();
-    /** The facts of card `number`, which its first decision, the pull's, settles for every later one. */
-    const factsAt = (number) => {
-      const facts = held.get(number);
-      if (!pulled.has(number) && facts.blockers !== undefined) held.set(number, { ...facts, ...blocking.superseding(number) });
-      pulled.add(number);
-      return held.get(number);
-    };
-    /** What the pull hands L2 of `card`: its answers and hand labels, its forge facts and, where its escalation may be unfinished, its events in the record as `history`. */
-    const handedAt = (card) => ({ ...answering(card), forge: factsAt(card.number),
-      ...(events !== undefined && doubted.includes(card) ? { history: historyOf(card.number) } : {}) });
-    return Object.assign((card, ...rest) => decide(held.has(card.number) ? handedAt(card) : card, ...rest), { answering, ordinals });
+    return Object.assign((card, ...rest) => decide(held.has(card.number) ? { ...answering(card), ...factsOf(card) } : card, ...rest), { answering, ordinals });
   }, { answersTo });
 }
 

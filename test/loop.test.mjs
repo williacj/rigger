@@ -356,25 +356,23 @@ test('given no concurrency and four cards L2 would dispatch, the most cards in f
   assert.deepEqual([...dispatches.started].sort(), [1, 2, 3, 4]);
 });
 
-test('given one pullable card and two free slots, two pull triggers whose reads the board holds unresolved hand the card to the dispatch exactly once', async () => {
+test('given one pullable card and two free slots, two pull triggers fired at once hand the card to the dispatch exactly once, though both reads show it in Ready', async () => {
   const fake = boardOf([7]);
-  const releases = [];
   const answered = [];
-  const board = handleOn(fake, {
-    beforeRead: () => releases.push(fake.holdNextRead()),
-    onRead: (items) => answered.push(items.map((item) => [item.number, item.column])),
-  });
-  const built = world({ fake, concurrency: 2, board });
+  const board = handleOn(fake, { onRead: (items) => answered.push(items.map((item) => [item.number, item.column])) });
+  // The first pull's claim moves the card only once the second pull has read the board.
+  const items = { ...fake.operations, moveItem: async (...args) => {
+    await positive(() => answered.length === 2);
+    return fake.operations.moveItem(...args);
+  } };
+  const built = world({ fake, items, concurrency: 2, board });
 
   const ticks = [built.loop.pull(), built.loop.pull()];
-  // Positive: until both reads are held.
-  await positive(() => releases.length === 2);
-  assert.equal(releases.length, 2, 'both reads are held at once');
-  releases.forEach((release) => release());
-  // Positive: until card 7 is held.
-  await positive(() => answered.length === 2 && built.dispatches.holding().includes(7));
-  built.dispatches.releaseAll();
-  await Promise.all(ticks);
+  let ended = false;
+  const settled = Promise.allSettled(ticks).then((all) => { ended = true; return all; });
+  // Each maker is released as it starts, so a second dispatch of the card fails the assertion below rather than waiting for ever.
+  await positive(() => { built.dispatches.releaseAll(); return ended; });
+  for (const { status, reason } of await settled) assert.equal(status, 'fulfilled', reason?.stack);
 
   assert.deepEqual(answered, [[[7, 'Ready']], [[7, 'Ready']]]);
   assert.deepEqual(built.dispatches.started, [7]);
@@ -1106,41 +1104,37 @@ test('from the recorded events of a concurrency 3 run over four cards, the most 
  */
 const SETTLES_WITHIN = { timeout: BACKSTOP };
 
-// A facts read must not acquire a closed card omitted from its offer or claimed since that offer.
+// A pull must not acquire a closed card another claim held as its read of the board began, whichever of its reads the claim's end falls in.
 // proves R-WORK-56
-test('a stale closed-card offer cannot decide or remove a card after a held released or refused intervening claim', async (t) => {
-  for (const race of ['held', 'released', 'refused']) {
-    const waitingFacts = Promise.withResolvers();
-    const factsEntered = Promise.withResolvers();
+test('a pull whose board read began while a claim held a closed card neither decides nor removes it, though that claim ends during the pull\'s board read or its facts call', async (t) => {
+  for (const during of ['board', 'facts']) {
+    const waiting = Promise.withResolvers();
+    const entered = Promise.withResolvers();
     const waitingRemoval = Promise.withResolvers();
     const removalEntered = Promise.withResolvers();
-    if (race !== 'held') waitingRemoval.resolve();
     const offered = [];
     const decided = [];
+    let boards = 0;
     let removals = 0;
-    let refusals = 0;
-    let refuseStart = false;
     const item = cardIn(42, COLUMNS.owner);
     const forge = { stage: 'owner', line: 'rigger-42', branch: false, open: [], merged: [], closed: [{ number: 733, head: 'a'.repeat(40), base: 'main' }] };
     const decide = (card) => nextAction({ ...card, forge }, KINDS, undefined, { roles: config.roles });
-    const heldRead = race === 'held' ? 1 : 0;
+    const hold = async () => { entered.resolve(); await waiting.promise; };
     const handle = loop({ config: { ...config, concurrency: 1 },
-      board: { readColumns: async () => COLUMNS, readPriority: async () => ({ items: [item], declared: null }) },
+      board: { readColumns: async () => COLUMNS, readPriority: async () => {
+        boards += 1;
+        if (during === 'board' && boards === 2) await hold();
+        return { items: [item], declared: null };
+      } },
       facts: async (cards) => {
         const at = offered.length;
         offered.push(cards.map(({ number }) => number));
         decided.push([]);
-        if (at === heldRead) { factsEntered.resolve(); await waitingFacts.promise; }
+        if (during === 'facts' && at === 1) await hold();
         return (card) => { decided[at].push(card.number); return decide(card); };
       }, decide,
       l2: { escalated: async () => {} },
-      sink: { emitter: ({ layer }) => ({ emit: (event) => {
-        if (layer === 'L3' && event === 'pull' && refuseStart) {
-          refuseStart = false;
-          refusals += 1;
-          throw new Error('the controlled pull record was refused');
-        }
-      } }) },
+      sink: { emitter: () => ({ emit: () => {} }) },
       kill: async () => {}, workspace: async () => { assert.fail('Owner cleanup starts no maker'); },
       judgeDirectory: async () => { assert.fail('Owner cleanup starts no judge'); },
       removeDirectories: async () => { removals += 1; removalEntered.resolve(); await waitingRemoval.promise; },
@@ -1148,30 +1142,20 @@ test('a stale closed-card offer cannot decide or remove a card after a held rele
     });
     let first;
     let stale;
-    t.after(async () => { waitingFacts.resolve(); waitingRemoval.resolve(); await Promise.allSettled([first, stale].filter(Boolean)); });
-    if (race === 'held') {
-      first = handle.pull();
-      await removalEntered.promise;
-      stale = handle.pull();
-      await factsEntered.promise;
-      waitingRemoval.resolve();
-      await first;
-    } else {
-      stale = handle.pull();
-      await factsEntered.promise;
-      refuseStart = race === 'refused';
-      first = handle.pull();
-      if (race === 'refused') await assert.rejects(first, (failure) => failure.errors.some(({ message }) => message.includes('controlled pull record was refused')));
-      else await first;
-    }
-    waitingFacts.resolve();
-    assert.deepEqual(await stale, [], `${race}: the stale snapshot takes no claim`);
-    assert.deepEqual(decided[heldRead], [], `${race}: stale cards never reach the returned decide or pull order`);
-    assert.deepEqual(offered[heldRead], race === 'held' ? [] : [42], `${race}: the original offer is established before the intervening release`);
-    assert.equal(removals, race === 'refused' ? 0 : 1, `${race}: no stale removal`);
-    assert.equal(refusals, race === 'refused' ? 1 : 0);
+    t.after(async () => { waiting.resolve(); waitingRemoval.resolve(); await Promise.allSettled([first, stale].filter(Boolean)); });
+    first = handle.pull();
+    await removalEntered.promise;
+    stale = handle.pull();
+    await entered.promise;
+    waitingRemoval.resolve();
+    await first;
+    waiting.resolve();
+    assert.deepEqual(await stale, [], `${during}: the stale snapshot takes no claim`);
+    assert.deepEqual(decided[1], [], `${during}: the card never reaches the returned decide or pull order`);
+    assert.deepEqual(offered[1], [], `${during}: nor L2's facts call`);
+    assert.equal(removals, 1, `${during}: no stale removal`);
     await handle.pull();
-    assert.equal(removals, race === 'refused' ? 1 : 2, `${race}: a fresh read may claim current facts`);
+    assert.equal(removals, 2, `${during}: a fresh read may claim current facts`);
   }
 });
 
@@ -2406,30 +2390,28 @@ test('a claim limit that is not a positive whole number is refused naming the cl
 
 /**
  * Two concurrent single pulls on one `loop` handle, each with limit `limit`, over one pullable
- * card, while the fake board holds both pulls' reads unresolved and every maker stand-in is held.
- * Answers what each read returned, the cards the two pulls handed the maker stand-in together, and
- * the board's writes, the last two read before any maker stand-in is released.
+ * card, whose first move the board takes only once both pulls have read it, and every maker
+ * stand-in held. Answers what each read returned, the board's writes before any maker stand-in is
+ * released, and the cards the two pulls handed the maker stand-in by the time both have settled.
  */
 async function twoClaims(limit, t) {
   const fake = boardOf([7]);
-  const releases = [];
   const answered = [];
-  const board = handleOn(fake, {
-    beforeRead: () => releases.push(fake.holdNextRead()),
-    onRead: (items) => answered.push(items.map((item) => [item.number, item.column])),
-  });
-  const built = world({ fake, concurrency: 2, board });
+  const board = handleOn(fake, { onRead: (items) => answered.push(items.map((item) => [item.number, item.column])) });
+  const items = { ...fake.operations, moveItem: async (...args) => {
+    await until(() => answered.length === 2, t);
+    return fake.operations.moveItem(...args);
+  } };
+  const built = world({ fake, items, concurrency: 2, board });
 
   const pulls = [built.loop.pull(limit), built.loop.pull(limit)];
-  await until(() => releases.length === 2, t);
-  assert.equal(releases.length, 2, 'both reads are held at once');
-  releases.forEach((release) => release());
   await until(() => answered.length === 2 && built.dispatches.held() >= 1, t);
-  const claimed = [...built.dispatches.started];
   const writes = fake.writes();
-  built.dispatches.releaseAll();
-  await Promise.all(pulls);
-  return { answered, claimed, writes };
+  let ended = false;
+  const settled = Promise.allSettled(pulls).then((all) => { ended = true; return all; });
+  await until(() => { built.dispatches.releaseAll(); return ended; }, t);
+  for (const { status, reason } of await settled) assert.equal(status, 'fulfilled', reason?.stack);
+  return { answered, claimed: [...built.dispatches.started], writes };
 }
 
 test('given one pullable card, two concurrent `loop`\'s single pulls each with a claim limit of 1 claim it exactly once, though both reads returned it as Ready', SETTLES_WITHIN, async (t) => {
@@ -3927,7 +3909,7 @@ test('another cards held maker does not exclude an eligible closed cleanup when 
 
 
 // proves R-WORK-56
-test('a closed cleanup rechecks claim availability after an independently delayed facts read', SETTLES_WITHIN, async (t) => {
+test('a closed cleanup is claimed once where a second pull waits on the delayed facts read of the first', SETTLES_WITHIN, async (t) => {
   const number = 200;
   const built = world({ cards: [cardIn(number, COLUMNS.owner)], forge: { pullRequests: [{ number: 733, head: `rigger-${number}`, sha: 'd6d079f3258e1b74aad7baf725895b8d74c5b315', closed: true }] } });
   const settings = { ...config, concurrency: 2, board: { ...config.board, columns: COLUMNS } };
@@ -3960,17 +3942,16 @@ test('a closed cleanup rechecks claim availability after an independently delaye
   second = handle.pull(1);
   const ended = settledOf(second);
   second.catch(() => {});
-  await waitFor(() => ended() || removals > 0);
-  assert.equal(removals, 1);
   releaseFacts();
-  await waitFor(() => firstEnded() || removals > 1);
-  assert.equal(removals, 1, 'stale facts must not enter a second removal');
-  assert.deepEqual(await first, [], 'the stale facts caller takes no second same-card claim');
+  await waitFor(() => ended() || removals > 1);
+  assert.equal(removals, 1, 'the second pull must not enter a second removal');
+  assert.deepEqual(await second, [], 'the second pull takes no second same-card claim');
   assert.equal(removals, 1);
+  assert.equal(firstEnded(), false, 'the first pull\'s claim is still at its removal');
   assert.deepEqual(cardsOf(built, 'slot.release'), []);
   assert.equal((built.repository.held().issues[0].comments ?? []).length, 0);
   releaseRemoval();
-  const reached = await second;
+  const reached = await first;
   assert.equal(reached[0].action, 'escalate');
   assert.deepEqual(cardsOf(built, 'pull'), [number]);
   assert.deepEqual(cardsOf(built, 'slot.release'), [number]);

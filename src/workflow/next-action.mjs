@@ -229,8 +229,9 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
   const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
     && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
-  // An unfinished escalation is retried before any dispatch, move or merge (`R-ESCALATE-9`).
-  const unfinished = betweenAttempts && escalation === undefined ? unfinishedAnswer(card) : undefined;
+  // An unfinished escalation is retried before any dispatch, move or merge (`R-ESCALATE-9`), but not
+  // where the owner's answer could not be read, which refuses the card below (`R-ESCALATE-33`).
+  const unfinished = betweenAttempts && escalation === undefined && card.answered?.failed === undefined ? unfinishedAnswer(card) : undefined;
   if (unfinished !== undefined) return unfinished;
   // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`),
   // and its refusal names what the forge holds too, where that refuses it whatever the answer says (`R-WORK-55`).
