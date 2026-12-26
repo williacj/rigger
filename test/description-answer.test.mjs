@@ -574,6 +574,14 @@ test('a new start over the same forge and event record finishes what a stopped e
     await pulled(built);
     assert.deepEqual([built.named('transition').filter(({ to }) => to === 'review').length, built.dispatched()], [1, ['maker']]);
   });
+  await t.test('a pull request at another head than a refused comment\'s is answered as any other', async () => {
+    const built = scene({ makers: [{ body: 'Changed.' }], ends: refusedPost });
+    await ran(built);
+    built.repository.update(PULL, { sha: NEXT_HEAD });
+    const later = restarted(built);
+    await ran(later);
+    assert.deepEqual(await holds(later), { dispatched: ['maker'], asides: 0, described: 1, escalated: 1, column: COLUMNS.owner });
+  });
   await t.test('S6 the comment landed, was reported refused, and could not be read until a later run', async () => {
     let mend = () => {};
     const built = scene({ makers: [{ body: 'Changed.' }], ends: (here) => altered(here.repository, 'postComment', async (actual, ...args) => {

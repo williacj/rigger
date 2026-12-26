@@ -236,9 +236,9 @@ export function columnChanges({
   };
 
   /**
-   * Whether an earlier maker of `card` than `round.dispatch` changed only the description at the
-   * same head and acceptance (`R-LOOP-40`), by the `review.described` events and by `commented`, the
-   * makers the set-aside comments there name. Once the owner has answered an escalation, a maker
+   * Whether an earlier maker of `card` changed only the description at the head and acceptance of
+   * `round` (`R-LOOP-40`), by the `review.described` events and by `commented`, the makers the
+   * set-aside comments there name. L2 asks before it records the settling maker's own. Once the owner has answered an escalation, a maker
    * counts only where the event record holds its `dispatch.end` after the first `escalation.answers`
    * naming the latest answer.
    */
@@ -246,7 +246,7 @@ export function columnChanges({
     const events = answers?.() ?? [];
     const recorded = events.filter((event) => event.card === card.number && event.layer === 'L2' && event.event === 'review.described'
       && ['pull', 'head', 'digest'].every((key) => event[key] === round[key])).map(({ dispatch }) => dispatch);
-    const makers = [...recorded, ...commented].filter((maker) => maker !== round.dispatch);
+    const makers = [...recorded, ...commented];
     if (makers.length === 0) return false;
     const timeline = await timelineOf(reading, card.number);
     const escalations = timeline === null ? [] : answeredEscalations(timeline);
