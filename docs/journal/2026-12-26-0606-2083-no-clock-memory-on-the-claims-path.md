@@ -65,7 +65,12 @@ No claims-path site guesses a judge's start from L2's answer any longer.
 - `test/loop-world.mjs`'s `loop()` call, a helper the named test loads, now handing `memory`
   (`D33` rule 3).
 - `test/network-boundary.test.mjs`'s inventory: the `loop()` signature line's text, and the
-  deleted judge branch's entry replaced by the one for `setAsideBy`'s new line (`D33` rule 3).
+  deleted judge branch's entry replaced by the one for `setAsideBy`'s new line. Its four tests
+  over the real closure pass at the base and fail at the head unless the inventory changes
+  (`D33` rule 3.3). They declare no requirement and check what they checked before: each
+  reviewed line of the closure is inventoried, and the entry removed names a line this change
+  deleted. `npm run preflight -- 2083` reports the file under `lands-in`, as "Lands in" does not
+  list it, and this is why.
 
 ## Evidence
 
