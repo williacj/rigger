@@ -161,10 +161,12 @@ async function panel(card, limits, decision) {
  * Writes the escalation `decision` answered. One routed to a role has that role dispatched under the
  * same claim (the architect's ruling under `D18` rule 2 on #1602): its directory, its dispatch where
  * the directory was made, and its settle, which may try it once more or escalate it to the owner.
+ * The result names as `to` the column the escalation's write, the role's settle or the final
+ * escalation moved the card to, where one did, and otherwise what `placed` names, the claim's column.
  */
-async function escalated(card, limits, decision) {
+async function escalated(card, limits, decision, placed = {}) {
   const written = await act('escalate', { card }, limits.escalate);
-  if (written.outcome !== 'routed') return { ...decision, outcome: written.outcome };
+  if (written.outcome !== 'routed') return { ...decision, ...placed, outcome: written.outcome, ...moved(written) };
   const step = { role: written.role, round: written.round };
   for (;;) {
     if ((await act('prepareWorkspace', { card, escalation: true }, limits.prepareWorkspace)).outcome === 'made') {
@@ -172,14 +174,25 @@ async function escalated(card, limits, decision) {
     }
     const settled = await act('settleRole', { card }, limits.settleRole);
     if (settled.outcome === 'again') continue;
-    if (settled.outcome !== 'escalate') return { ...decision, ...settled };
-    return { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+    if (settled.outcome !== 'escalate') return { ...decision, ...placed, outcome: settled.outcome, ...moved(settled) };
+    const owner = await act('escalate', { card }, limits.escalate);
+    return { ...decision, ...placed, outcome: owner.outcome, ...moved(owner) };
   }
 }
 
-/** A dispatching claim of `card`: `decide`, then what its answer names, until it answers something not acted on, which the run returns. */
+/** `{ to }` where `result`, an activity's, names the column it moved the card to; otherwise nothing. */
+const moved = (result) => (result?.to === undefined ? {} : { to: result.to });
+
+/**
+ * A dispatching claim of `card`: `decide`, then what its answer names, until it answers something not
+ * acted on, which the run returns. The result names as `to` the column the run left the card in: the
+ * claim's, a later settle's, escalation's or move's, as v0's loop takes each for the compared column.
+ */
 async function dispatching({ card, limits }) {
   let claimed = false;
+  // The column the claim's change, or a later settle's, left the card in, which the result names as `to` unless a later change moved it.
+  let at;
+  const placed = () => (at === undefined ? {} : { to: at });
   for (;;) {
     const decision = await act('decide', { card }, limits.decide);
     let { action } = decision;
@@ -188,7 +201,7 @@ async function dispatching({ card, limits }) {
       action = decision.following;
     }
     if (!claimed && CLAIMING.includes(action)) {
-      await act('changeColumn', { card }, limits.changeColumn);
+      at = (await act('changeColumn', { card }, limits.changeColumn)).to;
       claimed = true;
     }
     if (action === 'dispatch' || action === 'continue') {
@@ -203,19 +216,24 @@ async function dispatching({ card, limits }) {
     } else if (action === 'again') continue;
     if (action === 'dispatch' || action === 'continue' || action === 'settled') {
       const { outcome } = await act('settleMaker', { card }, limits.settleMaker);
+      // A settle answering `review` returned the card to Review (`settled` in transitions.mjs).
+      if (outcome === 'review') {
+        at = 'review';
+        continue;
+      }
       // A maker that never started is handed to L2 at the next `decide`, as v0's loop hands it.
-      if (outcome === 'review' || outcome === 'unstarted') continue;
-      if (outcome !== 'escalate') return { ...decision, outcome };
-      return escalated(card, limits, decision);
+      if (outcome === 'unstarted') continue;
+      if (outcome !== 'escalate') return { ...decision, outcome, ...placed() };
+      return escalated(card, limits, decision, placed());
     }
-    if (action === 'judge') return panel(card, limits, decision);
-    if (action === 'hold') return { ...decision, outcome: (await act('holdNotice', { card }, limits.holdNotice)).outcome };
-    if (action === 'escalate') return escalated(card, limits, decision);
+    if (action === 'judge') return { ...placed(), ...(await panel(card, limits, decision)) };
+    if (action === 'hold') return { ...decision, outcome: (await act('holdNotice', { card }, limits.holdNotice)).outcome, ...placed() };
+    if (action === 'escalate') return escalated(card, limits, decision, placed());
     if (action === 'move') {
       if (decision.to === 'done') await act('removeWorkspace', { card }, limits.removeWorkspace);
       return { ...decision, outcome: (await act('changeColumn', { card }, limits.changeColumn)).outcome };
     }
-    return decision;
+    return { ...decision, ...placed() };
   }
 }
 
