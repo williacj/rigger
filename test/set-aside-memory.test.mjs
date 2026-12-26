@@ -162,6 +162,16 @@ function world(t, { cards = [12], clockHeld = true, concurrency = 1, script = ()
       try { return await base.readPriority(); } finally { ended += 1; }
     },
   };
+  // The next answers of the board the test holds, each once the board has been read, and whether one is held now.
+  const late = [];
+  let answering = false;
+  const { readPriority } = board;
+  board.readPriority = async () => {
+    const answer = structuredClone(await readPriority());
+    const hold = late.shift();
+    if (hold !== undefined) { answering = true; await hold; answering = false; }
+    return answer;
+  };
   // How many of L3's reads handed card 12 to L2's facts call, which a skipped card never is.
   let offered = 0;
   const facts = factsCall({ config: settings, reads: repository.operations, decide });
@@ -204,6 +214,7 @@ function world(t, { cards = [12], clockHeld = true, concurrency = 1, script = ()
   const poll = () => clock.advance(clock.now() + POLL);
   return { start, poll, pulls, makers, column, move, events, repository, fake, clock, holdNextRead: (promise) => held.push(promise), reads: () => ({ begun, ended }), offered: () => offered,
     holdFacts: () => { const g = gate(); factsHolds.push(g); return g; }, answers: () => answers,
+    holdNextAnswer: (promise) => late.push(promise), answering: () => answering,
     // A person removing every label but the kind's, as the board's issue labels change, moving nothing.
     unlabel: () => fake.setIssueLabels(settings.repo, 12, ['type:change']) };
 }
@@ -226,12 +237,12 @@ test('S1 S3: a read begun before the setting aside keeps the skip, and a later r
   workspaces[13].open('refused');
   await positive(() => here.reads().begun === 2);
   workspaces[12].open('refused');
-  await positive(() => here.reads().begun === 3);
+  await positive(() => here.events().filter((event) => event.event === 'slot.release').length === 2);
   assert.equal(await here.column(12), COLUMNS.coding, 'the claim moved card 12 to Coding');
   await here.move(12, COLUMNS.ready);
   before.open();
-  await positive(() => here.reads().ended >= 2);
-  await new Promise((resolve) => setImmediate(resolve));
+  // The pull card 12's release fired takes its turn once the held one has decided.
+  await positive(() => here.reads().begun === 3);
   assert.equal(here.pulls(12), 1, 'S1: the read begun before card 12 was set aside must keep its skip, though it shows Ready');
   after.open();
   await positive(() => here.pulls(12) === 2);
@@ -453,12 +464,11 @@ test('S8c: each skip a person ends makes the next line-moved stop a first', asyn
 });
 
 
-// R-FAIL-8 rows S8b and S8c with two pulls ending one skip (the round-7 attacker's P5): a read whose
-// first comparison ended card 12's skip waits in L2's facts call, while another pull ends the same
-// skip, claims the card and counts its first line stop. The waiting read's `done` must not reset
-// that count, so the card's second line stop sets it aside: claimed exactly twice after its skip.
+// R-FAIL-8 rows S8b and S8c where a pull that ends card 12's skip waits in L2's facts call: the skip's
+// end resets the count as that pull claims the card, and nothing resets the count its line stops then
+// take, so the second sets it aside: claimed exactly twice after its skip.
 // proves R-SCHED-63
-test('S8b S8c: a pull whose read ended a skip another pull already ended resets no line-stop count taken since', async (t) => {
+test('S8b S8c: a pull that ended a skip and waited in its facts call resets no line-stop count taken since', async (t) => {
   const g13 = gate();
   const g14 = gate();
   const g12 = gate();
@@ -475,9 +485,10 @@ test('S8b S8c: a pull whose read ended a skip another pull already ended resets 
   g14.open('refused');
   await positive(() => facts.waiting === true);
   g13.open('refused');
-  await positive(() => here.pulls(12) === 3);
+  await positive(() => here.events().some((event) => event.event === 'slot.release' && event.card === 13));
+  assert.equal(here.pulls(12), 1, 'the pull card 13\'s release fired waits its turn');
   facts.open();
-  for (let each = 0; each < 5; each += 1) await new Promise((resolve) => setImmediate(resolve));
+  await positive(() => here.pulls(12) === 3);
   g12.open('moved');
   await positive(() => here.events().filter((event) => event.event === 'slot.release' && event.card === 12).length >= 3);
   for (let each = 0; each < 3; each += 1) await here.poll();
@@ -938,34 +949,6 @@ test('S9d: a no-clock run claims a line-stopped card a second time, its dispatch
       assert.equal(here.makers(), 0, `${stop}: no dispatch started`);
     });
   }
-});
-
-// R-SCHED-43 row S9e: a pull's facts call in flight, and a card it offered taken by another claim
-// meanwhile. That claim's start fails, so the card stands unclaimed and no longer set aside, and
-// only its claim generation keeps the older read from it. A fresh read reevaluates it.
-test('S9e: an older read reaches no card another claim took while its facts call was in flight', async (t) => {
-  const g13 = gate();
-  const g14 = gate();
-  let refusing = false;
-  const here = world(t, { cards: [12, 13, 14], concurrency: 2, refuseMove: (column) => refusing && column === COLUMNS.coding, script: (number, claim) => {
-    if (number === 12) return 'refused';
-    if (number === 13) return claim === 1 ? g13.promise : 'refused';
-    return claim === 1 ? g14.promise : 'refused';
-  } });
-  here.start();
-  await positive(() => here.pulls(12) === 1 && here.pulls(13) === 1 && here.pulls(14) === 1);
-  await here.move(12, COLUMNS.ready);
-  const facts = here.holdFacts();
-  g14.open('refused');
-  await positive(() => facts.waiting === true);
-  refusing = true;
-  g13.open('refused');
-  await positive(() => here.pulls(12) === 2);
-  await positive(() => here.events().some((event) => event.event === 'pull' && event.card === 12) && here.reads().ended >= 3);
-  for (let each = 0; each < 5; each += 1) await new Promise((resolve) => setImmediate(resolve));
-  facts.open();
-  for (let each = 0; each < 5; each += 1) await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(here.pulls(12), 2, 'the older read reaches neither decide nor pull order for the card the other claim took');
 });
 
 /**
@@ -1521,11 +1504,13 @@ test('S5g′: a run change accepted after the pull first compares and before it 
   }
 });
 
-// R-SCHED-43 row S5h, the attacker's P3 probe on round 7, unchanged (the architect's ruling
-// 1178#6606219866): at concurrency 2, two reads in flight at once, and the older one's collapse
-// landing after the newer one's. Only the latest-begun collapsing read writes the compared columns.
+// `R-SCHED-63` row S5h, from the attacker's P3 probe on round 7 (the architect's ruling
+// 1178#6606219866): at concurrency 2, a read shows card 12 in Ready, one of its two compared
+// columns, and another pull fires before that read's answer. The first pull's comparison makes Ready
+// the one compared column before the second pull reads, so the second, finding the card in Coding,
+// where a person moved it meanwhile, ends the skip, though Coding was a compared column as it fired.
 // proves R-SCHED-63
-test('S5h: an older read collapsing after a newer one does not end the skip at the column the newer read saw', async (t) => {
+test('S5h: a pull that waited its turn compares with the column the read before it saw, not with those compared as it fired', async (t) => {
   const here = recoveryWorld(t, { other: true, holdCard: 13 });
   // A person puts card 12 in Coding before the first read snapshots it.
   here.item().column = here.columns.coding;
@@ -1542,24 +1527,25 @@ test('S5h: an older read collapsing after a newer one does not end the skip at t
   await positive(() => snap1.snapped === true);
   assert.equal(here.pulls(12), 1, 'card 12 claimed once');
   assert.equal(here.pulls(13), 1, 'card 13 claimed, its workspace held');
-  console.log('P3 R1 snapshot taken; card 12 column', here.item().column);
   const offered = here.offered();
   // A person moves card 12 to Coding, the column its claim read showed.
   here.item().column = here.columns.coding;
-  const before = here.answered();
-  // Card 13's stop releases its slot, whose read R2 begins after R1 and answers first.
+  const pre2 = here.holdPre();
+  // Card 13's stop releases its slot, and the pull that fires waits for R1's.
   here.work.open();
-  await positive(() => here.answered() > before && here.events().some((event) => event.event === 'slot.release' && event.card === 13));
-  await new Promise((resolve) => setImmediate(resolve));
-  console.log('P3 R2 answered; offered delta', here.offered() - offered);
+  await positive(() => here.events().some((event) => event.event === 'slot.release' && event.card === 13));
+  for (let turn = 0; turn < 100; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  const overlapped = pre2.waiting === true;
   snap1.open();
-  await positive(() => here.answered() > before + 1);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(here.offered(), offered, 'R1 and R2 each found card 12 in a compared column, so the skip held');
-  // Nobody moves card 12 again: it stays in Coding, where R2, the newer read, saw it.
-  for (let each = 0; each < 3; each += 1) await here.clock.advance(here.clock.now() + POLL);
-  console.log('P3 final offered delta', here.offered() - offered, 'pulls', here.pulls(12), 'column', here.item().column);
-  assert.equal(here.offered(), offered, 'no column change since R2 found Coding, the claim read\'s own column, so no later read finding Coding may end the skip');
+  // The run's teardown waits for its reads, so a failure here opens them first.
+  if (overlapped) pre2.open();
+  assert.equal(overlapped, false, 'the pull card 13\'s stop fired has not begun its read of the board\'s cards');
+  await positive(() => pre2.waiting === true);
+  assert.equal(here.offered(), offered, 'R1 found card 12 in a compared column, so the skip held');
+  pre2.open();
+  for (let turn = 0; turn < 20_000 && here.pulls(12) < 2; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(here.pulls(12), 2, 'the pull that waited compares Coding with Ready, which R1 saw, so the skip ends');
+  assert.ok(here.offered() > offered);
 });
 
 // R-SCHED-43 row S5g where the pull fails before its last comparison (the round-7 attacker's P4):
@@ -1654,33 +1640,26 @@ test('S1 with a change in flight: a read begun before the setting aside keeps th
   }
 });
 
-// Row S1 with a skip another pull ended: a read begun before the setting aside does not claim
-// the card, though a pull whose read began after it found the card in Ready, ended the skip and had no
-// slot left for it.
-// proves R-SCHED-63
-test('S1 with the skip ended by another pull: a read begun before the setting aside does not claim the card', async (t) => {
-  const work = Object.fromEntries([10, 11, 12, 13].map((number) => [number, gate()]));
-  const here = world(t, { cards: [10, 11, 12, 13], concurrency: 2, script: async (number, claim) => (claim === 1 ? work[number].promise : 'refused') });
-  // Cards 10 and 11 rank above card 12, and wait outside Ready until its skip is to end.
-  for (const number of [10, 11]) await here.move(number, COLUMNS.done);
-  here.start();
+// A read a pull's answer came late from: with pulls overlapping, the next pull would read the card where
+// a person moved it, end the skip, and leave this one to claim it from its old view. No requirement states it.
+test('T8: a set-aside card a person moves to Done while a pull\'s board answer is late is claimed by neither that pull nor the next', async (t) => {
+  const work = { 12: gate(), 13: gate() };
+  const here = world(t, { cards: [12, 13], concurrency: 2, script: async (number, claim) => (claim === 1 ? work[number].promise : 'refused') });
+  const run = here.start();
   await positive(() => here.pulls(12) === 1 && here.pulls(13) === 1);
-  const [older, newer, last] = [gate(), gate(), gate()];
-  for (const { promise } of [older, newer, last]) here.holdNextRead(promise);
-  work[13].open('refused');
-  await positive(() => here.reads().begun === 2);
+  const late = gate();
+  here.holdNextAnswer(late.promise);
   work[12].open('refused');
-  await positive(() => here.reads().begun === 3);
-  for (const number of [10, 11, 12]) await here.move(number, COLUMNS.ready);
-  newer.open();
-  await positive(() => here.pulls(10) === 1 && here.pulls(11) === 1);
-  assert.equal(here.pulls(12), 1, 'the pull that ended the skip had no slot for card 12');
-  work[10].open('refused');
-  await positive(() => here.reads().begun === 4);
-  older.open();
-  await positive(() => here.reads().ended >= 3);
-  for (let each = 0; each < 40; each += 1) await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(here.pulls(12), 1, 'the read begun before card 12 was set aside must not claim it in the free slot');
-  last.open();
-  await positive(() => here.pulls(12) === 2);
+  await positive(() => here.answering());
+  assert.equal(await here.column(12), COLUMNS.coding, 'the read shows card 12 where the run set it aside');
+  await here.move(12, COLUMNS.done);
+  work[13].open('refused');
+  await positive(() => here.events().filter((event) => event.event === 'slot.release').length === 2);
+  for (let each = 0; each < 60; each += 1) await new Promise((resolve) => setImmediate(resolve));
+  late.open();
+  await busy(run, 1);
+  assert.equal(here.pulls(12), 1, 'neither pull claims card 12');
+  assert.equal(here.reads().ended, 3, 'both pulls read the board');
+  await here.poll();
+  assert.equal(here.pulls(12), 1, 'nor does a later one');
 });
