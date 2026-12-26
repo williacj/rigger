@@ -6,7 +6,7 @@
 import { worktreeTopic } from '../config/validate.mjs';
 import { sameHandLabel } from '../config/validate.mjs';
 import { topicFor } from '../execution/workspace.mjs';
-import { answerFacts, readAnswers, timelineOf } from './escalation.mjs';
+import { answerFacts, pendingEscalation, readAnswers, standingEscalation, timelineOf } from './escalation.mjs';
 import { LINE_HELD, escalationStatus, makerAction, nextAction } from './next-action.mjs';
 
 /**
@@ -88,7 +88,10 @@ async function blockersOf(number, reads) {
  * reads of that pull request, the facts L2's review loop reads. For such a card in the `owner` column
  * carrying no escalation label, it reads its issue's timeline once, as the settled outcome `timeline`,
  * which shows whether an escalation of it still waits for the owner (`R-ESCALATE-9`), and, where
- * `answers` is handed, records each answer it first shows. A read of the branches or the pull requests that
+ * `answers` is handed, records each answer it first shows. It reads the event record, through
+ * `record`, for each card with no escalation label in `coding`, `review`, or `owner` without exactly
+ * one open pull request, and hands L2 the card's events as `history`; where only the label of its
+ * newest escalation is in doubt, it reads that card's timeline so too. A read of the branches or the pull requests that
  * fails rejects naming each card it was reading for and the read, and answers no facts at all.
  * Where `readsBlockers` holds, it reads each `ready` card's blockers too, a hand-labelled card's
  * included, as `blockersOf` answers them beside its other facts. It keeps no read for a later call: the
@@ -143,27 +146,42 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
     const branches = offered.length === 0 ? {} : await forCards([...lines.keys()], () => reads.readBranches([...lines.values()]));
     const held = new Map();
     const ordinals = new Map();
+    // Recorded whatever the card's next action, so a judge dispatched after a later read fails still rules after the answer.
+    const answersShown = (card, timeline) => {
+      if (answers !== undefined && timeline?.status === 'fulfilled') ordinals.set(card.number, latestOrdinal(readAnswers(timeline.value, card.number, answers.record, answers.sink ?? UNRECORDED)));
+    };
+    const readTimeline = (card) => Promise.allSettled([(async () => reads.readIssueTimeline(card.number))()]);
     for (const card of offered) {
       const line = lines.get(card.number);
       const stage = stages.get(card.column);
       const facts = await pullRequestsFrom(card.number, line, reads, stage !== 'ready');
       const blockers = readsBlockers && stage === 'ready' ? await blockersOf(card.number, reads) : {};
       const [timeline] = stage === 'owner' && facts.open.length === 1 && escalationStatus(card) === undefined
-        ? await Promise.allSettled([(async () => reads.readIssueTimeline(card.number))()]) : [];
-      // Recorded whatever the card's next action, so a judge dispatched after a later read fails still rules after the answer.
-      if (answers !== undefined && timeline?.status === 'fulfilled') ordinals.set(card.number, latestOrdinal(readAnswers(timeline.value, card.number, answers.record, answers.sink ?? UNRECORDED)));
+        ? await readTimeline(card) : [];
+      answersShown(card, timeline);
       held.set(card.number, { stage, branch: branches[line] === true, ...facts, ...blockers, ...(timeline === undefined ? {} : { timeline }) });
     }
-    // A Review card's events are read for its review answer, which escalates again one the board shows unfinished.
-    const reviewing = offered.filter((card) => held.get(card.number).stage === 'review' && held.get(card.number).open.length === 1);
-    const events = record === undefined || reviewing.length === 0 ? undefined : recordFor(reviewing, record);
+    // The events of each card whose escalation may be unfinished are read for its next action, and
+    // where only its label is in doubt, its timeline ("An unfinished escalation").
+    const doubted = offered.filter((card) => {
+      const { stage, open } = held.get(card.number);
+      return escalationStatus(card) === undefined && (stage === 'coding' || stage === 'review' || (stage === 'owner' && open.length !== 1));
+    });
+    const events = record === undefined || doubted.length === 0 ? undefined : recordFor(doubted, record);
+    const historyOf = (number) => events.filter((event) => event.card === number);
+    for (const card of events === undefined ? [] : doubted) {
+      const facts = held.get(card.number);
+      if (facts.merged.length > 0 || !pendingEscalation(historyOf(card.number), facts.stage)?.labelUnread) continue;
+      [facts.timeline] = await readTimeline(card);
+      answersShown(card, facts.timeline);
+    }
     /** `card` with, as `hand`, each hand label it carries, in any letter case (`R-SCHED-50`), where the config declares any. */
     const handed = (card) => {
       const hand = (config.handLabels ?? []).length === 0 ? [] : card.labels.filter((label) => config.handLabels.some((each) => sameHandLabel(each, label)));
       return hand.length === 0 ? card : { ...card, hand };
     };
-    /** What L2 decides `card` on but for its answers and hand labels: its forge facts and, for a Review card, its events in the record as `history`. */
-    const factsOf = (card) => ({ forge: held.get(card.number), ...(events !== undefined && reviewing.includes(card) ? { history: events.filter((event) => event.card === card.number) } : {}) });
+    /** What L2 decides `card` on but for its answers and hand labels: its forge facts and, where its escalation may be unfinished, its events in the record as `history`. */
+    const factsOf = (card) => ({ forge: held.get(card.number), ...(events !== undefined && doubted.includes(card) ? { history: historyOf(card.number) } : {}) });
     const answered = new Map();
     /** Reads the owner's answers to `card`'s escalations, where L2's next action for it, as its facts now stand, calls for them. */
     const readAnswer = async (card) => {
@@ -192,16 +210,16 @@ export function factsCall({ config, reads: every, cardReads, decide, answers, re
 }
 
 /**
- * The event record's events, read once through `record` for the Review cards `cards`. A record
- * that cannot be read rejects naming each card and the stream `record.stream`, so L2 neither
- * dispatches their judges nor escalates them.
+ * The event record's events, read once through `record` for the cards `cards`, whose escalations may
+ * be unfinished. A record that cannot be read rejects naming each card and the stream
+ * `record.stream`, so L2 neither dispatches for them nor escalates them.
  */
 function recordFor(cards, record) {
   try {
     return record();
   } catch (failure) {
     const named = cards.map(({ number }) => `#${number}`).join(', ');
-    throw new Error(`L2 could not read the event record ${record.stream ?? ''} for card ${named}, so it dispatches no judge for it and escalates nothing: ${failure.message}`, { cause: failure });
+    throw new Error(`L2 could not read the event record ${record.stream ?? ''} for card ${named}, so it dispatches nothing for it and escalates nothing: ${failure.message}`, { cause: failure });
   }
 }
 
@@ -222,7 +240,7 @@ function answerReading(card, config) {
   if (escalationStatus(card) !== undefined) return undefined;
   let next;
   try {
-    next = nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, sink: UNRECORDED });
+    next = nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, provisioning: config.provisioning ?? {}, sink: UNRECORDED });
   } catch {
     return undefined;
   }
@@ -241,7 +259,7 @@ const RETURNS = ['coverage-insufficient', 'coverage-returned'];
  */
 function codeOf(card, config) {
   try {
-    return nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, sink: UNRECORDED }).code;
+    return nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, provisioning: config.provisioning ?? {}, sink: UNRECORDED }).code;
   } catch {
     return undefined;
   }
@@ -274,6 +292,9 @@ const latestOrdinal = (escalations) => escalations.at(-1)?.ordinal ?? 0;
  * though L2 read the branch, is a line deleted after Rigger read it, which waits for a later pull
  * (`R-FAIL-8`).
  *
+ * Where the timeline shows the escalation label on the issue, which the board does not show yet, it
+ * answers `{ labelUnshown: true }`, and L2 answers the card as one whose board shows it (`R-ESCALATE-10`).
+ *
  * The timeline is read as `timelineOf` reads it: where it answers that the card never held the
  * escalation label, nothing is answered. Where it rejects, and for a failed read of the line's
  * head, it answers `{ failed }`, naming the card and each read that
@@ -290,6 +311,7 @@ async function answerOf(card, { reads, record, sink }, reading, ordinals) {
   }
   const escalations = escalationsIn(timeline, card, { record, sink });
   ordinals.set(card.number, latestOrdinal(escalations));
+  if (timeline !== null && standingEscalation(timeline)?.labelled) return { labelUnshown: true };
   if (escalations.length === 0) return undefined;
   const facts = answerFacts(escalations, record(), card.number);
   const { branch, line, open, merged, closed } = card.forge;
