@@ -1,7 +1,7 @@
 // ABOUTME: Runs `npm test` with the deterministic test files the change being committed touches,
-// or says it ran none, or exits 3 where the whole tier must run. Temporary under owner ruling
-// PV-U82 (card #1816); #1820 removes it. Run as `node --experimental-vm-modules --no-warnings` from
-// the worktree's top. It exits 0 where it ran no test or a green run, and 10 where the run is red.
+// or says it ran none, or exits 3 where the whole tier must run (D46). Run as
+// `node --experimental-vm-modules --no-warnings` from the worktree's top. It exits 0 where it ran
+// no test or a green run, and 10 where the run is red.
 //
 // Every path comes from git NUL-separated and reaches npm as one argument, so no character a name
 // holds, a tab, a quote, a newline or a non-ASCII letter, changes which file runs.
