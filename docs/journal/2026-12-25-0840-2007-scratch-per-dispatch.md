@@ -376,6 +376,22 @@ of the second try, and the maker that does the card again gets the first one's n
 and `test/once.test.mjs`. Each keeps this card's path and #1664's spelling of the home directory. No line
 of source conflicted.
 
+**Where #2083 and this card meet.** #2083 merged while this round's evidence was taken, and `066d8004` merges it.
+Both sides had added parameters to `loop()` and `dispatchActivities`, and both are kept. The two also met in
+behaviour. #2083 has a no-clock run remember a judge as L1 settles it, so that the run starts it only once, even
+where the Service ends the dispatch then. This card hands L1's outcome on only after the judge's scratch
+directory is removed, and a long removal could lose that memory. The judge is now remembered before the
+removal. SE, "a no-clock run remembers a judge as its command settles", failed on the plain merge, with
+nothing remembered at the removal, for a judge that ends and for one that is cancelled.
+
+**Where #2071 and this card meet.** `a6e2e06d` merges `main` at `d35f8e46`, with #2071, #2101 and #1587. One line
+of `src/workflow/transitions.mjs` conflicted, and both sides are kept. A merge the forge refuses may now
+escalate its card. The refusal starts no command and removes nothing: L3 removes a card's directories only
+after a merge or a close. So a directory kept for the label stays through each refusal and goes with the
+merge the owner's answer leads to, which frees its name, as the table has it.
+`test/refused-merge.test.mjs`, "a scratch directory kept for the escalation label stays", shows it on real
+directories, through two refusals and the merge.
+
 **What it ended.** Round four's limit is gone: a directory a person deletes no longer costs a later dispatch
 a digit until Rigger restarts.
 
@@ -565,11 +581,12 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
 ## Mutations
 
 Each is one `npm run mutation:receipt`. Those that change what a make passes over, and
-those of L3's part, were taken again for round five at `c4638a51`: K1, K2, K13, K23, K25, K38 to K41, K63 to
-K65 and K69 to K85. The others:
+those of L3's part, were taken again for round five at `c4638a51`: K1, K2, K23, K38 to K41, K63 to
+K65, K69, K74 to K82 and K85. Those that change `src/scheduling/activities.mjs` or `src/scheduling/loop.mjs`,
+or are killed by SE, were taken at `066d8004`, after #2083 merged: K13 to K18, K25 to K29, K60 to K62, K70 to K73,
+K83, K84 and K86. K87 was taken at `a6e2e06d`. The others:
 
 - K3 to K12, K21, K22, K24, K32 to K37, K45, K47 to K50, K52 and K56 to K59 at `7e9eded7`, for round four.
-- K14 to K18, K26 to K29 and K60 to K62 at `5fe746f9`, after #2042 and #1919 merged.
 - K66 to K68 at `a62bd3d0`.
 - K19 and K20 at `4f54c987`, after #2005 merged.
 - K43, K44, K46, K51 and K54 at `26b6efc0`, after round three.
@@ -582,7 +599,7 @@ The lines those mutate,
 and the cases they fail on, have not changed since.
 Each anchor occurred once, the replacement was
 read back, the mutant ran as many tests as the unmutated file, and the restored source was clean and
-green. K41 survived once, at `7e9eded7`, as said above. All 85 were killed by what the row describes. That is
+green. K41 survived once, at `7e9eded7`, as said above. All 87 were killed by what the row describes. That is
 an assertion of the test, except K51, a failed git call, and K54 and K59, a refused make and a failed removal.  "W" is `src/execution/workspace.mjs`,
 "T" `src/substrate/worktrees.mjs`, "A" `src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`,
 "G" `src/execution/groups.mjs`, "O" `src/cli/once.mjs` and "JD" `test/judge-directory.test.mjs`.
@@ -674,6 +691,8 @@ an assertion of the test, except K51, a failed git call, and K54 and K59, a refu
 | K83 | A: the make is handed no state directory | SE, "L3's activity and L3's loop each give": the name is `0a1b2c3d`, which the record names |
 | K84 | L: the make is handed no state directory | the same test and words, for the loop |
 | K85 | W: as K77 | `test/judge-dispatch.test.mjs`, "scratch directories the escalation label kept go": the maker's name has nine digits |
+| K86 | A: a judge is not remembered before its removal | SE, "a no-clock run remembers a judge as its command settles": 0 remembered at the removal, and not 1 |
+| K87 | `src/scheduling/lane.mjs`: a merge refused for a person to clear removes the card's directories | `test/refused-merge.test.mjs`, "a scratch directory kept for the escalation label stays": the kept file was gone after refusal 1 |
 
 ### The defect each other added test is for
 
@@ -698,13 +717,13 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 ### Changes that keep every behaviour
 
 Each added or retitled test stays green under one of these, so it does not fix that fact. The receipts of the
-mode and of every wording for SD, SE, JD, `environment-retry`, `judge-dispatch` and `once` were taken at
-`c4638a51`, those for JL at `a62bd3d0` or `d2b67994`, and
+mode and of every wording for SD, JD, `environment-retry`, `judge-dispatch` and `once` were taken at
+`c4638a51`, those for SE at `066d8004`, those for JL at `a62bd3d0` or `d2b67994`, and
 those for `test/role-dispatch.test.mjs` at `ef1e9aa3`. The others were taken at `7be1f688` or `26476599`, whose copies of those test files are the head's.
 
 | Fact changed | Tests, all green |
 |---|---|
-| the mode of the directory L1 makes, 0700 in place of the umask's | SD 32, SE 18, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
+| the mode of the directory L1 makes, 0700 in place of the umask's | SD 32, SE 19, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
 | how the failure of a make words the role and the card | SD 32, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
 | how the reason for the escalation label is worded | SD 32 |
 | how the reason for a mounted volume is worded | JL, "a volume mounted inside" |
@@ -721,6 +740,17 @@ its claim. At the head all of them pass.
 
 ## Runs
 
+### After #2083 and #2071 merged
+
+- **Host files at `a6e2e06d`**, one at a time on this Mac, none failed: `judge-leftovers` 61, `worktrees`
+  68, `judge-dispatch-host` 6, `once-host` 8, `escalation-once-host` 4, `escalation-directory-host` 15,
+  `escalation-loop-host` 35, `maker-dispatch` 12, `restart-kill` 23, `dispatch-activities-host` 15,
+  `card-workflow-host` 114, `activities-host` 4, `merge-activity-host` 6, `loop-host` 7, `run` 27,
+  `hold-close-verbs` 44, `printable-closer-verbs` 18, `provider-codex-host` 3.
+- **The commit hooks** ran 9,855 tests at `066d8004` and 5,792 at `a6e2e06d`, and none failed. The whole tier runs in the push that carries
+  this entry.
+- **`npm run preflight -- 2007`** exited 0 at `a6e2e06d`.
+
 ### After round five
 
 - **Host files at `c4638a51`**, one at a time on this Mac, none failed: `judge-leftovers` 61, `worktrees`
@@ -730,7 +760,7 @@ its claim. At the head all of them pass.
   `hold-close-verbs` 44, `printable-closer-verbs` 18, `provider-codex-host` 3.
 - **The commit hooks** ran 7,600 tests at `cb2bc479`, the merge of #1664, and 7,225 at `c4638a51`, and none failed.
   The second first refused a `git worktree` call that a test of this card made for itself, and it goes
-  through the fixture now. The whole tier runs in the push that carries this entry.
+  through the fixture now.
 - **`npm run preflight -- 2007`** exited 0 at `c4638a51`.
 
 ### After round four
