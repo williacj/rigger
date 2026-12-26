@@ -490,7 +490,7 @@ const STATES = [['is failing', 'failing', 'wait', 'person'], ['is pending', 'pen
 
 /** Sentences that name no check in a state L0 knows, whose quotes are closed. */
 const PROSE = ['At least 1 approving review is required.', 'Deployment to "production" is pending.', "The team's rule 'review' is failing.", '"build" is failing.', 'The merge waits on "build".', 'Required status check "lint" is stale.', 'Rule `build` is expected.', 'Approval from \u201cmaintainers\u201d is pending.',
-  'Check \u2018lint\u2019 is failing.', 'Required workflow "build"\'s run has not passed.', 'Rule `main`\'s review is expected.', 'The rule for \u201ccore\u201d\'s review is pending.', 'The rule (admins)\'s review is failing.', 'Workflow "build"\'s rule \'a (b)\' is failing.'];
+  'Check \u2018lint\u2019 is failing.', 'Required workflow "build"\'s run has not passed.', 'Rule `main`\'s review is expected.', 'The rule for \u201ccore\u201d\'s review is pending.', 'The rule (admins)\'s review is failing.', 'Workflow "build"\'s rule \'a b!\' is failing.'];
 
 /** Sentences that leave a quote open. */
 const OPEN = ['A 5" gap is failing.', "The 'main rule is failing.", 'Rule `main is pending.', 'Rule \u201cmain is failing.', 'Rule \u2018main is pending.'];
