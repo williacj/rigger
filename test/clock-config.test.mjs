@@ -362,18 +362,21 @@ test('C22 C31: template acceptance is one string', () => {
 // A template's fragment is read under the same heading L2 will put on the opened card.
 // proves R-SCHED-40
 test('C23 C24: template acceptance follows the card form check under its Acceptance heading', () => {
-  for (const [acceptance, admitted] of [
-    ['', false], ['Only prose', false], ['- [ ] A task', false], ['- <!-- todo -->', false],
-    ['```\n- A fenced item\n```', false], ['- Audit', false], ['- AUDIT!\n- Audit', false],
-    ['- The audit writes a result.', true], ['- Audit\n- A second, substantive item.', true],
-    ['### Details\n- The audit writes `a` result.\n\n## Other\n- Audit', true],
+  for (const [acceptance, words] of [
+    ['', 'missing acceptance'], ['Only prose', 'missing acceptance'], ['- [ ] A task', 'missing acceptance'], ['- <!-- todo -->', 'missing acceptance'],
+    ['```\n- A fenced item\n```', 'missing acceptance'], ['- Audit', 'restated title'], ['- AUDIT!\n- Audit', 'restated title'],
+    ['- The audit writes a result.', undefined], ['- Audit\n- A second, substantive item.', undefined],
+    ['### Details\n- The audit writes `a` result.\n\n## Other\n- Audit', undefined],
   ]) {
     const card = { ...template(), acceptance };
     const expected = checkAcceptanceForm({ number: 1, title: card.title, body: `## Acceptance\n\n${acceptance}` });
-    assert.equal(expected.admitted, admitted, acceptance);
+    assert.equal(expected.admitted, words === undefined, acceptance);
     const answer = refusals(triggered({ ...cardTrigger(), card }));
-    assert.equal(answer.length > 0, !admitted, acceptance);
-    if (!admitted) assert.ok(answer.some((line) => line.includes('clock.triggers.daily') && line.includes(expected.reason)), inspect(answer));
+    assert.equal(answer.length > 0, words !== undefined, acceptance);
+    // The words are the whole of the refusal: a template's text has no heading for one to name.
+    if (words === undefined) continue;
+    assert.ok(expected.reason.startsWith(words), expected.reason);
+    assert.deepEqual(answer, [`\`clock.triggers.daily.card.acceptance\` ${words}`]);
   }
 });
 

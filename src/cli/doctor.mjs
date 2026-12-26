@@ -15,6 +15,7 @@ import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 import { PIN, parsePin, pinnedText, refusingImports } from '../config/pin.mjs';
 import { launchdExitTimeout, validate } from '../config/validate.mjs';
 import { CONFIG } from './init.mjs';
+import { reaches, readFloor } from './node-floor.mjs';
 import { STATE, recording } from './recording.mjs';
 import { admission } from '../scheduling/admission.mjs';
 import { repositoryReads } from '../substrate/forge/read.mjs';
@@ -168,34 +169,6 @@ export async function gitAnswer(args, { ask = asked, emitter, timeout = CALL_TIM
 }
 
 /**
- * The one form of `engines.node` this reads: a single `>=` comparator over a dotted version.
- *
- * npm owns the range language, and this reads one comparator of it rather than restating the
- * whole. Where npm's answer can differ from this one (`D16` rule 3), measured by writing the
- * range and reading what comes back rather than reasoned about:
- *
- * - every other form npm accepts — `^20`, `20.x`, `>=20 <23`, `^20 || ^22` — is unread here, and
- *   a check that cannot read its floor says so rather than answering for a comparison it never
- *   made. `test/doctor.test.mjs` measures the four above;
- * - npm reads a prerelease as below the release of the same numbers, where the comparison below
- *   drops the tag, so a Node built as `25.0.0-pre` satisfies a `>=25` floor here and would not
- *   under npm. Unmeasured against npm: no command it ships answers this question on its own, and
- *   a guess about how it would answer is what `D16` rule 3 exists to refuse.
- */
-const FLOOR = /^>=\s*(\d+(?:\.\d+)*)$/;
-
-/** Whether a dotted version reaches a floor, each segment the floor names compared in turn. */
-function reaches(running, floor) {
-  const has = running.split('-')[0].split('.').map(Number);
-  const wants = floor.split('.').map(Number);
-  for (const [index, want] of wants.entries()) {
-    const got = has[index] ?? 0;
-    if (got !== want) return got > want;
-  }
-  return true;
-}
-
-/**
  * Whether the running Node reaches the floor this package declares.
  *
  * `package.json` owns the floor: it is what npm refuses an install against, so a number typed
@@ -205,17 +178,12 @@ function reaches(running, floor) {
  */
 export function nodeVersion({ packageRoot = PACKAGE, running = process.versions.node } = {}) {
   const name = 'Node version';
-  let declared;
-  try {
-    declared = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8')).engines?.node;
-  } catch (threw) {
-    // A check that throws takes the whole report with it: the three checks below never run, and
-    // a consumer setting Rigger up sees a stack trace where a line per check belongs. Every other
-    // check here can say it could not look, and this one is no different.
-    return { name, ok: null, detail: `the floor could not be read from \`package.json\`: ${wentWrong(threw)}` };
-  }
-  const floor = typeof declared === 'string' ? declared.trim().match(FLOOR) : null;
-  if (!floor) {
+  const { declared, floor, threw } = readFloor(join(packageRoot, 'package.json'));
+  // A check that throws takes the whole report with it: the three checks below never run, and
+  // a consumer setting Rigger up sees a stack trace where a line per check belongs. Every other
+  // check here can say it could not look, and this one is no different.
+  if (threw) return { name, ok: null, detail: `the floor could not be read from \`package.json\`: ${wentWrong(threw)}` };
+  if (floor === undefined) {
     return {
       name,
       ok: null,
@@ -225,7 +193,7 @@ export function nodeVersion({ packageRoot = PACKAGE, running = process.versions.
   }
   return {
     name,
-    ok: reaches(running, floor[1]),
+    ok: reaches(running, floor),
     detail: `Node ${running} against the \`${declared}\` this package declares`,
   };
 }
