@@ -633,9 +633,17 @@ const freshMemory = () => ({ actions: new Set(), deferred: new Set(), barred: ne
 // memory once L1 settles its dispatch with a result, fulfilled or rejected carrying one, as
 // `judgeWork` records it, where the identity is `judgeIdentity` of the judge as L2 prepared it.
 test('handed a memory, a judge\'s dispatch L1 settled with a result adds that judge\'s identity to it, and nothing else', async () => {
-  for (const [what, settle] of [
+  // L1 ending the judge's group once the Service cancels the activity, as on a timeout: it settles
+  // with the result of the run it ended, and the activity then leaves as the cancellation.
+  const begun = Promise.withResolvers();
+  const ended = (options) => new Promise((resolve, reject) => {
+    begun.resolve();
+    options.stopping.addEventListener('abort', () => reject(Object.assign(new Error('the judge\'s group was ended'), { result: { exit: null, signal: 'SIGTERM', stdout: Buffer.from(''), stderr: Buffer.from('') } })), { once: true });
+  });
+  for (const [what, settle, cancelled] of [
     ['a dispatch L1 settled fulfilled', async () => ({ exit: 0, stdout: Buffer.from(''), stderr: Buffer.from('') })],
     ['a dispatch L1 rejected carrying its result', async () => { throw Object.assign(new Error('the judge ran past its time'), { result: { exit: null, timedOut: true, stdout: Buffer.from(''), stderr: Buffer.from('') } }); }],
+    ['a dispatch the Service cancelled, L1 settling with the result of the group it ended', ended, true],
   ]) {
     const memory = freshMemory();
     const prepared = [];
@@ -646,7 +654,15 @@ test('handed a memory, a judge\'s dispatch L1 settled with a result adds that ju
     const { env } = context();
     await env.run(here.acts.decide, { card: CARD });
     await env.run(here.dispatches.prepareWorkspace, { card: CARD, judge: 'reviewer' });
-    await env.run(here.dispatches.dispatchRole, { card: CARD, judge: 'reviewer', interval: READ.interval });
+    const dispatched = env.run(here.dispatches.dispatchRole, { card: CARD, judge: 'reviewer', interval: READ.interval });
+    if (cancelled) {
+      await begun.promise;
+      env.cancel();
+      const left = await dispatched.then(() => undefined, (reason) => reason);
+      assert.equal(left?.name, 'CancelledFailure', `${what}: the premise, the activity left as the cancellation`);
+    } else {
+      await dispatched;
+    }
     assert.equal(prepared.length, 1, `${what}: the reviewer was prepared once`);
     assert.deepEqual([...memory.actions], [`${CARD}:${judgeIdentity(prepared[0])}`], `${what}: the reviewer's identity, as L2 prepared it`);
     assert.deepEqual([...memory.deferred, ...memory.barred], [], `${what}: and nothing else`);

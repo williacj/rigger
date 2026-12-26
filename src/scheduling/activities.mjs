@@ -1259,6 +1259,12 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
       const ran = judge === undefined ? undefined : panelOf(held, judge);
       const l1 = Promise.withResolvers();
       if (ran !== undefined) ran.pending = l1.promise.then((outcome) => ({ judge: answer, outcome: { ...outcome, dispatch: id } }));
+      // A judge L1 settled with a result ran, so a no-clock run's later pulls and panels leave it out,
+      // as `judgeWork` remembers it (the architect's ruling on #2083). It is recorded as L1 settles,
+      // so a dispatch the Service then ends by a timeout or a cancellation is remembered too.
+      if (ran !== undefined && memory !== undefined) {
+        l1.promise.then((settled) => { if (settled.status === 'fulfilled' || settled.reason?.result !== undefined) memory.actions.add(`${card}:${judgeIdentity(answer)}`); });
+      }
       let outcome;
       try {
         outcome = await beating(card, { role: answer.role, round: held.round }, interval, (stopping, through) => roleRun({ id, card, held, answer, directories, place, stopping, through, l1 }));
@@ -1269,9 +1275,6 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
         held.attempt.maker = { ...outcome, dispatch: id };
         return { outcome: 'ran' };
       }
-      // A judge L1 settled with a result ran, so a no-clock run's later pulls and panels leave it out,
-      // as `judgeWork` remembers it (the architect's ruling on #2083).
-      if (memory !== undefined && (outcome.status === 'fulfilled' || outcome.reason?.result !== undefined)) memory.actions.add(`${card}:${judgeIdentity(answer)}`);
       // One that never started is concluded at once; one that ran, by its settle.
       const ended = { ...outcome, dispatch: id };
       return unstarted(ended) ? concluded(held, judge, answer, ended) : { outcome: 'ran' };

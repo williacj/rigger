@@ -26,6 +26,24 @@ the maker's settle outcome is set aside, whatever L2 answered after it, as `work
 continue it claimed. The round-4 reviewer on PR #2061 observed that result as
 `{ action: 'dispatch', code: 'work-owed', outcome: 'left' }`.
 
+## The attacker's finding before round 1
+
+At `364454df`, `dispatchRole` recorded a judge only after `beating` returned. On a cancellation,
+or on a heartbeat lost and waiting for the cancel, `beating` throws `CancelledFailure` after L1
+has settled, so a judge the Service ended was never remembered. `settleJudge` then concluded it
+from the pending outcome, and the next pull dispatched it again. The fault class is "a record
+made after an await the Service can end by throwing". Searching for it, with
+`grep -n "memory\." src/scheduling/activities.mjs`, found that the record line was the only write
+to the memory in the activities. `dispatchRole` now records as L1 settles, on the promise that
+also feeds `ran.pending`. A third row of the item-2 test cancels the activity once L1 has begun,
+and L1 settles with the result of the group it ended. That row failed at `364454df` with
+`memory.actions` empty, and it passes after the fix.
+
+The attacker also noted that `loop()`'s refusal repeats the clock-trigger test `run` makes. I
+left both in place. Deciding it once when `loop()` is built made `test/failed-maker.test.mjs`'s
+E11 time out, because that test deletes the config's `clock` after it builds the loop and before
+`run`.
+
 ## The defect each added test catches
 
 | Test | Defect it catches |
@@ -34,7 +52,7 @@ continue it claimed. The round-4 reviewer on PR #2061 observed that result as
 | `claims.test.mjs`, the two set-aside rows | a claimed continuation whose maker left being claimed again; a fresh dispatch that left being set aside |
 | `claims.test.mjs`, the line-stop cells | a first line stop setting the card aside; a second not setting it aside; the count not starting again when the skip ends; another stop not set aside at once |
 | `claims.test.mjs`, the clock refusal | a clock-held run accepting a no-clock memory |
-| `dispatch-activities.test.mjs`, three tests | a judge's start not recorded, recorded under another identity, or anything else recorded; a withheld or never-started judge recorded |
+| `dispatch-activities.test.mjs`, three tests | a judge's start not recorded, including one the Service cancelled after L1 settled, recorded under another identity, or anything else recorded; a withheld or never-started judge recorded |
 | `activities.test.mjs`, three tests | `decide` not filtering a remembered judge, not answering `ignore` when every judge is remembered, or filtering with no memory |
 | `card-workflow-host.test.mjs`, the memory test | the reviewer dispatched twice in one no-clock invocation over the Service, ending in `judge-failed-twice` |
 | `card-workflow-host.test.mjs`, the two line-stop tests | a line stop's result losing `lineStop` across the Service; the production claims claiming the card a third time |
