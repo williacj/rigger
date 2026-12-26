@@ -290,6 +290,61 @@ test('once the owner removes the label, the next invocation asks for the merge a
   }
 });
 
+/** Whether `args` ask to label the card's issue, read its board item with its labels, or read its issue's timeline. */
+const labelsIssue = (args) => /^repos\/[^/]+\/[^/]+\/issues\/10\/labels$/.test(args[1] ?? '');
+const readsBoard = (args) => args.some((arg) => arg.includes('fieldValues('));
+const readsTimeline = (args) => args.some((arg) => arg.includes('timelineItems'));
+
+// proves R-SCHED-173, R-ESCALATE-9, R-ESCALATE-10
+test('a refused merge\'s escalation whose label the forge refuses, or the board does not show yet, is not merged over and asks the owner nothing else, and a failed read of the timeline changes nothing', async (t) => {
+  for (const owner of [false, true]) for (const [row, { refused = false, unread = false }] of [
+    ['the label refused', { refused: true }],
+    ['the label refused, then the timeline unread', { refused: true, unread: true }],
+    ['the board behind', {}],
+    ['the board behind, then the timeline unread', { unread: true }],
+  ]) {
+    const what = `${row}, ${owner ? 'a kind the owner judges' : 'a kind the owner does not judge'}`;
+    let run = 1;
+    const seen = { refused: 0, behind: 0, unread: 0 };
+    // The forge would make a second merge, so a call that should not be made shows at once.
+    const world = soundCard(t, { owner, reply: (forge, here, call) => (call === 1 ? refusal(405, 'Pull Request is still a draft') : forge()), other: async (args, forge) => {
+      if (refused && run === 1 && labelsIssue(args)) { seen.refused += 1; return refusal(500, 'Server Error'); }
+      if (unread && run === 2 && readsTimeline(args)) { seen.unread += 1; return refusal(401, 'Bad credentials'); }
+      const answer = await forge();
+      const shown = JSON.stringify({ name: ESCALATED });
+      if (refused || run > 3 || !readsBoard(args) || !answer.stdout.includes(shown)) return answer;
+      seen.behind += 1;
+      return { ...answer, stdout: answer.stdout.replaceAll(`,${shown}`, '') };
+    } });
+    await world.start();
+    assert.equal(seen.refused, refused ? 1 : 0, what);
+    // Each comment's category and reason, which a copy of it must repeat, without the lines naming its pull request.
+    const asked = async () => (await escalations(world)).map((body) => body.split('\n\nPull request: ')[0]);
+    const [question, ...more] = await asked();
+    assert.ok(question.includes('(ambiguous)') && question.includes('Pull Request is still a draft'), what);
+    assert.deepEqual(more, [], what);
+    assert.deepEqual([(await cardOf(world)).column, (await cardOf(world)).labels.includes(ESCALATED)], ['Owner', !refused], what);
+
+    for (run = 2; run <= 3; run += 1) {
+      await world.start();
+      const doubted = unread && run === 2;
+      const text = `${what}, run ${run}: ${world.answer().text}`;
+      assert.equal(world.merges(), 1, text);
+      const card = await cardOf(world);
+      assert.deepEqual([card.column, card.labels.includes(ESCALATED)], ['Owner', !(refused && doubted)], text);
+      // A label that did not land has the escalation written again, and nothing else does.
+      assert.deepEqual(await asked(), Array(refused && !doubted ? 2 : 1).fill(question), text);
+      if (doubted) assert.ok(seen.unread > 0 && text.split('\n').some((line) => line.includes('#10') && line.includes('Bad credentials')), text);
+    }
+    assert.equal(seen.behind > 0, !refused, `${what}: the board did not show the label`);
+
+    await ownerRemovesLabel(world);
+    await world.start();
+    assert.equal(merged(world), true, `${what}: ${world.answer().text}`);
+    assert.equal(world.merges(), 2, what);
+  }
+});
+
 // proves R-SCHED-173
 test('a merge refused for a cause that passes without a person escalates nothing', async (t) => {
   for (const [row, reply, { calls = 1, column, outcome = 'refused' } = {}] of [
