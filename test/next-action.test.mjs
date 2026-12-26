@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 
 import config from '../rigger.config.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
+import { factsCall } from '../src/workflow/facts.mjs';
 import { acceptanceDigest, composeMarker } from '../src/workflow/marker.mjs';
 import { panelOf, providerOf } from '../src/workflow/next-action.mjs';
 import * as nextActionModule from '../src/workflow/next-action.mjs';
@@ -550,6 +551,137 @@ test('L2 selects closed removal only for unlabelled Review or Owner cards with c
   }
 });
 
+
+/** The board, the forge, the issue and the event record of card 87 in one row of the table below, and L2's answer to it through its facts call. */
+async function tableAnswer({ stage, open, closed, merged, branch, labels, body, label, unread, events, timeline }) {
+  const pulls = (first, count) => Array.from({ length: count }, (_, at) => ({ number: first + at, head: String(first + at).slice(-1).repeat(40), base: 'main' }));
+  const issue = [...timeline, ...(label === 'off' ? [] : [{ kind: 'labeled', label: FIXED_LABELS.escalated }])];
+  let read = false;
+  const failing = (what) => { throw new Error(`the ${what} read fails`); };
+  const held = { open: pulls(870, open), merged: pulls(880, merged), closed: pulls(890, closed) };
+  const reads = {
+    readBranches: async (lines) => Object.fromEntries(lines.map((line) => [line, branch])), readPullRequests: async () => held, readBranchHead: async () => 'f'.repeat(40),
+    readMergeBase: async () => ({ mergeBase: 'b'.repeat(40), head: held.open[0].head }), readDiff: async () => 'diff --git a/x b/x\n', readComments: async () => [], readIssueComments: async () => [],
+    readMergeable: async () => 'mergeable', readEffectiveRules: async () => [], readCheckStates: async () => ({}),
+    readIssueTimeline: async () => { read = true; return unread ? failing('timeline') : issue; },
+    readIssueLabelChanges: async () => (unread ? failing('label changes') : issue.filter(({ kind }) => kind !== 'comment')),
+  };
+  const settings = { ...config, kinds: KINDS, epicLabel: 'type:epic', roles: PROVIDER_ROLES, provisioning: {}, handLabels: [] };
+  const given = { ...cardInColumn(87, settings.board.columns[stage]), body, labels: [...labels, ...(label === 'board' ? [FIXED_LABELS.escalated] : [])] };
+  const decide = (each) => nextAction(each, settings.kinds, settings.epicLabel, { roles: settings.roles, sink: quiet });
+  const facts = await factsCall({ config: settings, reads, decide, answers: { record: () => events, sink: quiet } })([given]);
+  return { answer: facts(given), read };
+}
+
+/**
+ * What each escalation leaves in the event record and on the issue: `lost`, whether the record shows its comment or its
+ * move did not land, `doubted`, whether only its label is in doubt, and `raised`, whether its comment is on the issue
+ * with no change of the label after it.
+ */
+const ESCALATIONS = (() => {
+  const event = (fields) => ({ layer: 'L2', card: 87, ...fields });
+  const raise = (reason, fields = {}) => event({ event: 'review.escalate', category: 'ambiguous', raiser: 'maker', destination: 'owner', reason, ...fields });
+  const moved = event({ event: 'transition', cause: 'escalated' });
+  const comment = (reason) => ({ kind: 'comment', permission: 'write', body: `Rigger escalates card #87 to the owner (ambiguous).\n\n${reason}\n` });
+  const change = (kind) => ({ kind, label: FIXED_LABELS.escalated });
+  const QUESTION = 'Which colour?';
+  const at = { role: 'reviewer', head: '0'.repeat(40), digest: 'd'.repeat(64) };
+  const failure = `Judge reviewer failed twice at head ${at.head}, acceptance ${at.digest}: dispatches one and two.`;
+  const failed = event({ event: 'judge.failed', ...at });
+  return {
+    'none': { events: [], timeline: [] },
+    'unfinished, its label refused': { doubted: true, raised: true, reason: QUESTION, events: [raise(QUESTION), moved], timeline: [comment(QUESTION)] },
+    'unfinished, its move refused': { lost: true, raised: true, reason: QUESTION, events: [raise(QUESTION)], timeline: [comment(QUESTION)] },
+    'unfinished, its comment refused': { lost: true, reason: QUESTION, events: [raise(QUESTION)], timeline: [] },
+    'unfinished, a judge that failed twice, its move refused': { lost: true, raised: true, judge: true, reason: failure, events: [failed, failed, raise(failure, { raiser: 'loop' })], timeline: [comment(failure)] },
+    'finished, sent to a role': { events: [raise(QUESTION, { destination: 'pm' })], timeline: [] },
+    'finished, a maker dispatched since': { raised: true, reason: QUESTION, events: [raise(QUESTION), moved, { layer: 'L3', event: 'dispatch', card: 87, role: 'engineer', attempt: 1 }], timeline: [comment(QUESTION)] },
+    'answered': { doubted: true, answered: true, events: [raise(QUESTION), moved], timeline: [comment(QUESTION), change('labeled'), change('unlabeled')] },
+  };
+})();
+
+/**
+ * The answer the binding text gives a row, and by which rule, worked out here and never asked of L2. `UE` is
+ * `ARCHITECTURE.md`'s "An unfinished escalation", `LL` its "An escalation whose label never landed" and `AE` its "An
+ * answered escalation". `acts` is the action, `names` what its reason or its card names, `removes` whether the card's
+ * directories go first, and `reads` whether L2 reads the timeline.
+ */
+function ruled({ stage, open, closed, merged, branch, selected, label, unread, lost, doubted, raised, judge, answered, reason }) {
+  const finishing = stage !== 'coding';
+  const single = stage === 'owner' && open === 1;
+  // What L2 answers for the card but for its label and its escalation.
+  const hold = merged > 0 ? /#880, merged/ : open > 1 ? /#870, #871/ : stage === 'owner' ? /line of work rigger-87/ : /its line of work, rigger-87/;
+  const work = () => {
+    if (merged > 0) return finishing ? { rule: 'R-WORK-35', acts: 'move', to: 'done' } : { rule: 'R-WORK-55, R-ESCALATE-12', acts: 'escalate', names: hold };
+    if (open === 1) {
+      if (stage === 'review') return { rule: 'the review loop: a judge is owed', acts: 'judge' };
+      return stage === 'owner' ? { rule: 'the review loop: no agent marker governs', acts: 'move', to: 'review' } : { rule: 'R-WORK-55, R-ESCALATE-12', acts: 'escalate', names: hold };
+    }
+    if (open > 1) return stage === 'coding' && !answered ? { rule: 'R-WORK-55, R-ESCALATE-12', acts: 'escalate', names: /its line of work, rigger-87/ } : { rule: 'R-ESCALATE-12', acts: 'escalate', names: hold };
+    if (answered) return { rule: 'R-WORK-57', acts: 'dispatch' };
+    if (stage === 'owner' || branch) return { rule: 'R-ESCALATE-12', acts: 'escalate', names: hold };
+    return { rule: stage === 'review' ? 'R-WORK-24' : 'R-WORK-10', acts: 'dispatch' };
+  };
+  const retried = merged === 0 && (single ? raised === true : lost === true ? stage !== 'review' || judge === true : doubted === true && !answered);
+  const again = { rule: single ? 'LL, no change of the label' : lost ? 'UE step 3' : 'UE step 4', acts: 'escalate', category: 'ambiguous', reason };
+  const next = selected !== 'one kind' ? undefined : retried ? again : work();
+  // LL and UE step 4 read the timeline whatever the next action. AE reads it before work, a hold, a retry or a judge.
+  const whatever = single || (doubted === true && merged === 0);
+  const reads = label !== 'board' && (whatever || (next !== undefined && next.acts !== 'move'));
+  const known = label === 'board' || (label === 'timeline' && reads && !unread);
+  // R-WORK-37 to R-WORK-39: in Review or Owner, no label, one closed and none open or merged.
+  const eligible = finishing && !known && closed > 0 && open === 0 && merged === 0;
+  const answer = (given, removes = false) => ({ removes, reads, ...given });
+
+  if (known && merged === 0) return answer({ rule: 'R-ESCALATE-10', acts: 'ignore', escalated: true });
+  if (selected === 'no kind' || selected === 'an epic') return answer({ rule: 'R-SCHED-11', acts: 'ignore', escalated: known });
+  if (reads && unread && merged === 0 && whatever) return answer({ rule: single ? 'LL, the read failed' : 'UE, the read in step 4 failed', acts: 'refuse', names: selected === 'two kinds' ? /card #87 .*the timeline read fails; and .*: change, spec$/ : /card #87 .*the timeline read fails$/ });
+  if (selected === 'two kinds') return answer({ rule: 'R-SCHED-12', acts: 'refuse', names: /change, spec/, escalated: known }, eligible);
+  if (reads && unread && !whatever && next.acts !== 'judge') return answer({ rule: 'R-ESCALATE-33', acts: 'refuse', names: /card #87.*the timeline read fails/ });
+  // A labelled card is escalated no further, so what holds its merged card is refused (R-ESCALATE-10, R-WORK-35).
+  if (known && next.acts === 'escalate') return answer({ rule: 'R-ESCALATE-10, R-WORK-55', acts: 'refuse', names: next.names, escalated: true });
+  return answer({ ...next, escalated: known }, eligible);
+}
+
+// The table: every combination of a card's column, its pull requests, the kinds that select it, its escalation label,
+// the read of its issue's timeline and its escalation, each with the answer `ruled` works out from the binding text.
+// The break: a guard asked before one that should have hidden it, so a combination of two of them is answered wrongly.
+// A Ready card is outside it, because the facts call hands L2 no events of one.
+// proves R-ESCALATE-9, R-ESCALATE-10, R-ESCALATE-33, R-WORK-37, R-WORK-38, R-WORK-39, R-WORK-56
+test('1664: a card is answered as the binding text gives for every combination of its column, pull requests, kinds, escalation label, timeline read and escalation', async (t) => {
+  const kinds = { 'one kind': ['type:change'], 'two kinds': ['type:change', 'type:spec'], 'no kind': ['area:other'], 'an epic': ['type:change', 'type:epic'] };
+  const met = new Set();
+  const asserted = (expected, { answer, read }, row) => {
+    const said = `${row}: by ${expected.rule}`;
+    assert.equal(read, expected.reads, `${said}, whether the timeline is read`);
+    assert.equal(answer.action === 'remove', expected.removes, `${said}, whether its directories are removed first: ${JSON.stringify(answer)}`);
+    const next = expected.removes ? answer.following : answer;
+    assert.equal(next.action, expected.acts, `${said}: ${JSON.stringify(next)}`);
+    if (expected.to !== undefined) assert.equal(next.to, expected.to, said);
+    if (expected.names !== undefined) assert.match(next.reason, expected.names, said);
+    if (expected.reason !== undefined) assert.deepEqual([next.category, next.reason, next.destination ?? 'owner'], [expected.category, expected.reason, 'owner'], `${said}: the original escalation`);
+    if (next.action === 'refuse') assert.equal(next.card, 87, said);
+    assert.equal(next.escalated ?? false, expected.escalated ?? false, `${said}: named as escalated`);
+  };
+  for (const stage of ['coding', 'review', 'owner']) for (const [name, escalation] of Object.entries(ESCALATIONS)) await t.test(`${stage}, ${name}`, async () => {
+    for (const open of [0, 1, 2]) for (const closed of [0, 1]) for (const merged of [0, 1]) for (const branch of [false, true]) {
+      for (const [selected, labels] of Object.entries(kinds)) for (const label of ['off', 'timeline', 'board']) for (const unread of [false, true]) {
+        const row = { stage, open, closed, merged, branch, selected, label, unread, ...escalation };
+        const expected = ruled(row);
+        met.add(expected.rule);
+        const said = `${open} open, ${closed} closed, ${merged} merged, ${branch ? 'its line' : 'no line'}, ${selected}, label ${label}, ${unread ? 'unreadable' : 'readable'}`;
+        asserted(expected, await tableAnswer({ ...row, labels, body: PASSING }), said);
+        // What refuses the work itself hides neither an escalation tried again nor a failed read of its label (UE: before any dispatch, move or merge).
+        if (selected !== 'one kind' || !/^(UE|LL)/.test(expected.rule)) continue;
+        asserted(expected, await tableAnswer({ ...row, labels, body: 'No acceptance.' }), `${said}, no acceptance`);
+        asserted(expected, await tableAnswer({ ...row, labels: [...labels, 'maker:codex', 'maker:claude'], body: PASSING }), `${said}, two providers`);
+      }
+    }
+  });
+  assert.deepEqual([...met].sort(), ['LL, no change of the label', 'LL, the read failed', 'R-ESCALATE-10', 'R-ESCALATE-10, R-WORK-55', 'R-ESCALATE-12', 'R-ESCALATE-33', 'R-SCHED-11', 'R-SCHED-12',
+    'R-WORK-10', 'R-WORK-24', 'R-WORK-35', 'R-WORK-55, R-ESCALATE-12', 'R-WORK-57', 'UE step 3', 'UE step 4', 'UE, the read in step 4 failed',
+    'the review loop: a judge is owed', 'the review loop: no agent marker governs'], 'the premise: every rule answers a row');
+});
 
 // proves R-ESCALATE-12
 test('closed removal preserves every nonforge refusal and converts only the forge refusal actually selected before bad form', () => {

@@ -31,7 +31,7 @@ import { riggerStep, STEPS } from '../src/scheduling/workflows.mjs';
 import { clientConnection, temporalClient, temporalWorker, workerConnection, workflowBundle } from '../src/substrate/temporal.mjs';
 import { CARD } from './activities-world.mjs';
 import { PULL, TIP } from './card-doubles.mjs';
-import { markerComment } from './fake-repository.mjs';
+import { markerComment, recordEvent } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
 import { alive, fixture, until } from './process-fixtures.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
@@ -1611,6 +1611,7 @@ test('#1663 row D through the card workflow: a judge-failure escalation complete
   // The owner answers: the escalation's label off the card's issue, and the card moved back to Review.
   here.alter((repository, model, writes) => {
     const issue = repository.issues.find(({ number }) => number === CARD);
+    recordEvent(issue, 'unlabeled', { label: 'rigger:escalated', actor: 'the-owner' });
     issue.labels = (issue.labels ?? []).filter((label) => label !== 'rigger:escalated');
     writes.push({ operation: 'moveItem', args: ['item-1', rigger.board.columns.review] });
   });

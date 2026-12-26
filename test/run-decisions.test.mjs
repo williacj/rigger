@@ -15,8 +15,8 @@ import { forgeAt, seedRepositoryAt } from './fake-gh.mjs';
 /** The consumer's config: the template's, with its repository, its board and N filled in, and kinds listing no provisioning. */
 const config = (concurrency) => consumerConfig(concurrency);
 
-function run(board, { concurrency, record }) {
-  return claimBoard(board, { settings: config(concurrency), initial: runVerb, record });
+function run(board, { concurrency, record, plan }) {
+  return claimBoard(board, { settings: config(concurrency), initial: runVerb, record, plan });
 }
 
 // proves R-SCHED-6
@@ -224,8 +224,10 @@ test('run, given N 3, no ready card, and an unclaimed coding card and an unclaim
   assert.deepEqual(events.filter((event) => event.layer === 'L2' && event.event !== 'transition').map(({ event, card }) => ({ event, card })).sort((one, other) => one.card - other.card), [{ event: 'review.escalate', card: 50 }, { event: 'acceptance.history', card: 60 }, { event: 'review.escalate', card: 60 }]);
 });
 
+// Each first maker exits non-zero, so neither card is left with an escalation the next run owes.
+const failingMakers = { 10: { engineer: { exit: 7 } }, 20: { engineer: { exit: 7 } } };
 const replay = sharedRun(async () => {
-  const first = await run(TWO_READY, { concurrency: 3 });
+  const first = await run(TWO_READY, { concurrency: 3, plan: failingMakers });
   assert.deepEqual(await columnsOf(first), { 10: 'Coding', 20: 'Coding' }, first.err);
   const before = transitionsIn(eventsOf(first));
   assert.equal(before.length, 2, JSON.stringify(before));

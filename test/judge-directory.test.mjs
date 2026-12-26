@@ -1,6 +1,8 @@
 // ABOUTME: Tests L1's making of a judge's directory: where it lies, the detached `main` and `head`
 // worktrees it holds, the directories it replaces and the ones it leaves alone, and its events.
 
+import { homedir } from 'node:os';
+import { textFromHome } from './home-path-cases.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -769,7 +771,7 @@ test('a judge\'s directory the record shows no make of escalates the card as amb
     assert.equal(pulled.outcome.status, 'fulfilled', pulled.outcome.reason?.stack);
     assert.equal(pulled.comments.length, 1);
     assert.match(pulled.comments[0].body, /\(ambiguous\)/);
-    assert.ok(pulled.comments[0].body.includes(pulled.made.reason.message), pulled.comments[0].body);
+    assert.ok(pulled.comments[0].body.includes(textFromHome(pulled.made.reason.message, homedir())), pulled.comments[0].body);
   }
 });
 

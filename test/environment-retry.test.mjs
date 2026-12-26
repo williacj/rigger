@@ -1,5 +1,7 @@
 // ABOUTME: Tests environment retries and one-invocation admission after a maker or judge cannot start.
 
+import { homedir } from 'node:os';
+import { textFromHome } from './home-path-cases.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
@@ -62,7 +64,7 @@ test('a card-local workspace refusal escalates under its claim and records its m
   assert.deepEqual(await columnsOf(built.fake), { 7: COLUMNS.owner });
   assert.deepEqual(built.owner.held().issues[0].labels, ['type:change', 'rigger:escalated']);
   assert.equal(built.owner.held().issues[0].comments.length, 1);
-  assert.ok(built.owner.held().issues[0].comments[0].body.includes(reason));
+  assert.ok(built.owner.held().issues[0].comments[0].body.includes(textFromHome(reason, homedir())));
   assert.deepEqual(recorded(built, 'L2', 'transition').map(({ from, to }) => [from, to]), [['ready', 'coding'], ['coding', 'owner']]);
   assert.equal(recorded(built, 'L3', 'slot.release').length, 1);
 });
@@ -136,7 +138,7 @@ test('two real judge scratch refusals stay distinct from not made and produce on
   const comment = built.owner.held().issues[0].comments[0].body;
   assert.deepEqual(reached.judges.map(({ outcome }) => outcome.reason.code), ['SCRATCH_REFUSED', 'SCRATCH_REFUSED']);
   for (const role of ['reviewer', 'architect']) {
-    assert.ok(comment.includes(reached.judges.find((judge) => judge.role === role).outcome.reason.message), comment);
+    assert.ok(comment.includes(textFromHome(reached.judges.find((judge) => judge.role === role).outcome.reason.message, homedir())), comment);
     assert.equal(fs.readlinkSync(join(built.scratch, 'workspaces', 'scratch', `rigger-7-${role}`)), join(built.scratch, 'workspaces', 'judges', 'rigger-7', role));
   }
   assert.deepEqual(recorded(built, 'L2', 'judge.withheld'), []);
@@ -161,7 +163,7 @@ test('a real judge directory refused as a file is reported apart from not made a
   assert.equal(built.owner.held().issues[0].comments.length, 1);
   const refused = reached.judges.find(({ role }) => role === 'reviewer').outcome.reason;
   assert.equal(refused.code, 'WORKSPACE_REFUSED');
-  assert.ok(built.owner.held().issues[0].comments[0].body.includes(refused.message));
+  assert.ok(built.owner.held().issues[0].comments[0].body.includes(textFromHome(refused.message, homedir())));
   assert.equal(readFileSync(path, 'utf8'), 'owner file\n');
   assert.deepEqual(recorded(built, 'L2', 'judge.withheld'), []);
 });
@@ -990,7 +992,7 @@ test('each judge entry point and directory refusal retains every panel outcome b
         assert.equal(issue.comments.length, 1);
         assert.deepEqual(issue.labels, ['type:change', 'rigger:escalated']);
         for (const judge of reached.judges.filter(({ outcome }) => ['WORKSPACE_REFUSED', 'SCRATCH_REFUSED'].includes(outcome?.reason?.code))) {
-          assert.ok(issue.comments[0].body.includes(judge.outcome.reason.message), issue.comments[0].body);
+          assert.ok(issue.comments[0].body.includes(textFromHome(judge.outcome.reason.message, homedir())), issue.comments[0].body);
         }
         const architect = reached.judges[1];
         if (other === 'verdict') {
