@@ -38,6 +38,10 @@ to the memory in the activities. `dispatchRole` now records as L1 settles, on th
 also feeds `ran.pending`. A third row of the item-2 test cancels the activity once L1 has begun,
 and L1 settles with the result of the group it ended. That row failed at `364454df` with
 `memory.actions` empty, and it passes after the fix.
+At `edbab81b`, `npm run mutation:receipt` with `--count 1` reported `killed`. It replaced
+`if (settled.status === 'fulfilled' || settled.reason?.result !== undefined) memory.actions.add`
+with a condition that drops a result carrying a signal, and ran `test/dispatch-activities.test.mjs`
+with the pattern "adds that judge's identity".
 
 The attacker also noted that `loop()`'s refusal repeats the clock-trigger test `run` makes. I
 left both in place. Deciding it once when `loop()` is built made `test/failed-maker.test.mjs`'s
