@@ -62,6 +62,7 @@ of another reason and of none, over #2012's `unlock`: "so L0 leaves its lock in 
 | an event Rigger cannot record | SD and SE, "an event of the removal the sink refuses"; `test/once.test.mjs`, "once prints what a dispatch left" |
 | an obliged process | SE, "a process the session leaves running in its group" |
 | a sign | SD, "L1 retains a dispatch's scratch directory while its record" and "a process a failed write left out" |
+| a dispatch its provider stopped at a usage limit, for `R-FAIL-9` | SE, "given a maker stopped at a usage limit", three tests: the read of the labels fails, the removal fails, and the other ends |
 | the escalation label | SD, "a card carrying the escalation label"; SE, both label tests |
 | a leftover from before | SD, "a git checkout at scratch/<topic>/<role>" |
 | two dispatches of one card and role | SE, "given a judge's session that made a git repository" |
@@ -194,6 +195,32 @@ kept directory held another repository's worktree and a directory nobody can rea
 failed. The merge base leaves such a directory and settles. The check for a volume now runs second. SD,
 "the removal of a card's directories settles beside another repository's worktree", failed before that.
 
+### A usage limit, after #2005 merged
+
+#2005 has L3 close admission where a provider stopped a dispatch at a usage limit. Its text had L2 answer
+the limit before any read of the forge for that dispatch. `R-WORK-78` has the scratch directory removed
+before Rigger acts on the outcome, and L2 reads the card's labels before that removal. The two orders
+could not both hold.
+
+An architect ruled that the removal comes first, because closing admission is acting on the outcome and
+`R-FAIL-9` sets no time. The card was revised at digest `d357a444`, 25 items, with the text for
+`ARCHITECTURE.md`. Neither a failed read of the labels nor a failed removal keeps the limit from L2.
+
+The price is that admission closes later. A throwaway test timed L1's real removal with real git, three
+times on one Mac, at a one-minute load of about 28 to 40. Each cell gives the whole time, then the longest
+the event loop was blocked:
+
+| Scratch directory | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| empty | 21 ms, 12 ms | 17 ms, 2 ms | 17 ms, 2 ms |
+| 20,000 folders | 14.9 s, 14.9 s | 6.1 s, 6.1 s | 5.1 s, 5.1 s |
+| 20,000 folders, a file in each | 15.2 s, 15.1 s | 8.7 s, 8.7 s | 6.2 s, 6.2 s |
+| 20 git repositories | 1.0 s, 0.2 s | 0.7 s, 0.1 s | 0.6 s, 0.1 s |
+| 200 git repositories | 7.5 s, 1.3 s | 6.1 s, 1.0 s | 15.4 s, 6.0 s |
+
+A blocked engine claims no card, so another card can be claimed only during the read of the labels and the
+calls to git. Three reads of one issue through `gh` took 0.34 to 0.49 s.
+
 ### The searches
 
 - **What the removal works out for itself.** Every `lstat`, `realpath`, `readdir`, `.git` and path
@@ -267,18 +294,22 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
   merge base does the same, and #2041 ends it.
 - **A volume mounted there stops the removal of the card's directories** until it is unmounted, and the
   scratch directory is named.
+- **A very large scratch directory pauses the engine while it is removed**, by the times measured above.
+  L1 deletes without giving way, so that no make in the same process comes between its last look and the
+  deletion. The loop here sends no heartbeats, so nothing is ended for it.
 - **No live check ran, so no real Codex or Claude session has used the shorter path.** The 22-byte
   test measures the path the adapter hands it.
 
 ## Mutations
 
 Each is one `npm run mutation:receipt`. Those whose code round two changed,
-and those near it, were taken at `d2b67994`: K7, K24, K28, K30, K31, K36, K37, K47, K50, K53 and K55 to K59.
-K13 to K20, K25 to K27 and K29 were taken at `7be1f688`, and the rest at `26476599`. The lines those mutate,
+and those near it, were taken at `d2b67994`: K7, K24, K30, K31, K36, K37, K47, K50, K53 and K55 to K59.
+K13 to K20, K25 to K29 and K60 to K62 were taken at `4f54c987`, after #2005 merged, and the rest at
+`26476599`. The lines those mutate,
 and the cases they fail on, have not changed since.
 Each anchor occurred once, the replacement was
 read back, the mutant ran as many tests as the unmutated file, and the restored source was clean and
-green. All 59 were killed by what the row describes. That is
+green. All 62 were killed by what the row describes. That is
 an assertion of the test, except K51, a failed git call, and K54 and K59, a refused make and a failed removal.  "W" is `src/execution/workspace.mjs`,
 "T" `src/substrate/worktrees.mjs`, "A" `src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`,
 "G" `src/execution/groups.mjs`, "O" `src/cli/once.mjs` and "JD" `test/judge-directory.test.mjs`.
@@ -344,6 +375,9 @@ an assertion of the test, except K51, a failed git call, and K54 and K59, a refu
 | K57 | W: a listed path of any repository is taken | the same test: "a .git of a worktree of another repository where the repository has one", 0 !== 1 |
 | K58 | W: a checkout of the repository git does not list there is taken | the same test: "a copy of a worktree of the repository", 0 !== 1 |
 | K59 | W: a card's removal looks for a volume first | SD, "the removal of a card's directories settles": the removal fails |
+| K60 | L: the limit is answered before the removal | SE, the three tests "given a maker stopped at a usage limit": admission closed with no removal ended, 0 where 1 is expected |
+| K61 | L: a removal that keeps something fails the dispatch's settling | the same, where the removal fails and where the label keeps the directory: admission never closed |
+| K62 | L: a failed read of the labels does | the same, where the read of the labels fails: admission never closed |
 
 ### The defect each other added test is for
 
@@ -367,12 +401,12 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 ### Changes that keep every behaviour
 
 Each added or retitled test stays green under one of these, so it does not fix that fact. The receipts of the
-mode for SD, JL and JD, and of every wording for SD and JL, were taken at `d2b67994`. The others were taken
-at `7be1f688` or `26476599`, whose copies of those test files are the head's.
+mode for SD, JL and JD, and of every wording for SD and JL, were taken at `d2b67994`. Those
+for SE, `judge-dispatch` and `once` were taken at `4f54c987`. The others were taken at `7be1f688` or `26476599`, whose copies of those test files are the head's.
 
 | Fact changed | Tests, all green |
 |---|---|
-| the mode of the directory L1 makes, 0700 in place of the umask's | SD 27, SE 10, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
+| the mode of the directory L1 makes, 0700 in place of the umask's | SD 27, SE 13, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
 | how the failure of a make words the role and the card | SD 27, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
 | how the reason for the escalation label is worded | SD 27 |
 | how the reason for a mounted volume is worded | JL, "a volume mounted inside" |
@@ -388,16 +422,26 @@ its claim. At the head all of them pass.
 
 ## Runs
 
+### After #2005 merged
+
+- **Host files at `4f54c987`**, one at a time on this Mac, none failed: `judge-leftovers` 61, `worktrees`
+  68, `judge-dispatch-host` 6, `once-host` 8, `escalation-once-host` 4, `escalation-directory-host` 15,
+  `escalation-loop-host` 35, `maker-dispatch` 12, `restart-kill` 23, `dispatch-activities-host` 10,
+  `loop-host` 7, `run` 27, `hold-close-verbs` 44, `printable-closer-verbs` 18, `provider-codex-host` 3.
+- **By file there**, none failed: `scratch-ends` 13, `usage-limit` and `network-boundary`.
+- **The whole tier** runs in the push that carries this entry.
+- **`npm run preflight -- 2007`** exited 0 at `4f54c987`. The budget there is 14,174 production lines of
+  14,740. The change to `ARCHITECTURE.md` is the revised card's text word for word.
+
 ### After round two
 
 - **Host files at `d2b67994`**, one at a time on this Mac, none failed: `judge-leftovers` 61, `worktrees`
   68, `judge-dispatch-host` 6, `once-host` 8, `escalation-once-host` 4, `escalation-directory-host` 15,
   `escalation-loop-host` 35, `maker-dispatch` 12, `restart-kill` 23, `dispatch-activities-host` 10,
   `loop-host` 7, `run` 27, `hold-close-verbs` 44, `printable-closer-verbs` 18, `provider-codex-host` 3.
-- **The whole tier** runs in the push that carries this entry. The hook of `47f78cd4` ran 6,783 tests, and
-  none failed.
+- **The whole tier** ran in the push of `7796960a`, 9,053 tests, and none failed.
 - **`npm run preflight -- 2007`** exited 0 at `d2b67994`. The budget there is 14,071 production lines of
-  14,740. The change to `ARCHITECTURE.md` is still the card's text word for word.
+  14,740. The change to `ARCHITECTURE.md` was still the card's text word for word.
 
 ### After round one
 
