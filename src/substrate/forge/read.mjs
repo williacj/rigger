@@ -829,6 +829,14 @@ const REPOSITORY_READS = {
       return states[pull.mergeable];
     },
   },
+  /** Pull request `number`'s description, as the forge answers it. GitHub's schema gives it as `String!`, the empty string where it has none. */
+  readPullRequestBody: {
+    reading: (number) => `pull request #${number}'s description`,
+    read: async (board, via, number, addressed) => {
+      const query = repositoryQuery(board, `pullRequest(number: ${numbered('readPullRequestBody', board, number)}) { body }`);
+      return heldIn('readPullRequestBody', board, await asked('readPullRequestBody', board, query, via, addressed), 'pullRequest', addressed).body;
+    },
+  },
   /** Every comment on pull request `number`, oldest first, with its author, edit and permission. */
   readComments: {
     reading: (number) => `pull request #${number}'s comments`,
