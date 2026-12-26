@@ -728,16 +728,18 @@ test('a config pin main holds behind the tagged commit moves to it with no other
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
 // Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
 test('given a config pin at main whose text the pin\'s parser refuses, whose entry is no regular file, or which names no commit the run holds, the run fails naming rigger.pin.json and opens nothing, whether or not another pin is behind', () => {
+  // Where a text of a kind can name a commit, it names one the run could move the pin from, so that
+  // only the parser refuses it. Git reads 39 digits of a SHA, and 41, as the commit the SHA names.
   const texts = [
     ['an empty file', () => ''],
-    ['text that is not JSON', (commit) => `config: ${commit}\n`],
+    ['text that is not JSON', (commit) => `{config: "${commit}"}\n`],
     ['a JSON array', (commit) => `["${commit}"]\n`],
-    ['an object with no config', () => '{}\n'],
+    ['an object with no config', (commit) => `{"pin":"${commit}"}\n`],
     ['an object with a second key', (commit) => `{"config":"${commit}","also":1}\n`],
     ['a config that is a number', () => '{"config":7}\n'],
-    ['a config of 39 digits', (commit) => configPin(commit.slice(1))],
+    ['a config of 39 digits', (commit) => configPin(commit.slice(0, -1))],
     ['a config of 41 digits', (commit) => configPin(`${commit}0`)],
-    // The whole SHA in capitals: git reads it as the same commit, so only the pin's parser refuses it.
+    // The whole SHA in capitals, which git reads as the same commit.
     ['a config holding an uppercase digit', (commit) => configPin(commit.toUpperCase())],
   ];
   // Each commits an entry at the pin's path that is no regular file, or a pin whose value names no
