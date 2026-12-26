@@ -1934,6 +1934,12 @@ test('A1 to A10: an attempt the card workflow could not make takes v0\'s path, e
 // Ordinary decision counterpart: test/activities.test.mjs :: each Writes activity has the effect its row of the card's table gives, and no other, where L2 answers the row's case
 // proves R-FAIL-8, R-ESCALATE-12
 test('H1 and H2: a hold beside a failure keeps admission closed and loses nothing beside it', SETTLES_WITHIN, async (t) => {
+  /** Asserts the saved hold's notice ran as its own Writes step, once, after the last `decide` (ARCHITECTURE.md, "decide sends no status notice"). */
+  const noticedAfterDecide = (events, what) => {
+    const steps = scheduledOn(events).map(({ name }) => name);
+    assert.deepEqual(steps.filter((name) => name === 'holdNotice'), ['holdNotice'], `${what}: one holdNotice step: ${steps.join(',')}`);
+    assert.ok(steps.lastIndexOf('decide') < steps.indexOf('holdNotice'), `${what}: after decide: ${steps.join(',')}`);
+  };
   await t.test('H1: a judge never started twice, beside a judge whose directory is refused, the hold\'s notice refused on the open status issue', async (t) => {
     const repository = { ...pushed(), issues: [{ number: 30, title: 'Rigger closed admission', body: 'Hold: `earlier`\n', labels: ['rigger:status'] }], commentReplies: { 30: { status: '500', message: 'Server Error' } } };
     const here = await built(t, 'h1', { world: reviewing(['reviewer', 'architect'], [], { repository }), doubles: { reviewer: 'mark', architect: 'mark' }, missing: { reviewer: 2, architect: 1 }, fails: { architect: [null, 'refused'] } });
@@ -1971,6 +1977,7 @@ test('H1 and H2: a hold beside a failure keeps admission closed and loses nothin
     assert.equal(result.status, 'rejected', 'H2: the claim\'s run ends rejected');
     assert.equal(failedWith(result), 'event-refused', 'H2: with an event-refused failure');
     assert.equal(statusTexts(here).length, 1, `H2: notice given of the saved hold:\n${traceOf(events)}`);
+    noticedAfterDecide(events, 'H2');
   });
   await t.test('H2, the hold\'s `admission.close` record refused as well', async (t) => {
     const here = await built(t, 'h2-close', { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: ['not made', 'not made'] }, refuses: [{ event: 'decide.answered', action: 'hold', times: 1 }, { event: 'admission.close', times: 1 }] });
@@ -1982,6 +1989,7 @@ test('H1 and H2: a hold beside a failure keeps admission closed and loses nothin
     assert.equal(result.status, 'rejected', 'H2: the claim\'s run ends rejected');
     assert.equal(failedWith(result), 'event-refused', `H2: with an event-refused failure, the decision's: ${result.reason?.cause?.message}`);
     assert.equal(statusTexts(here).length, 1, `H2: notice given of the saved hold:\n${traceOf(events)}`);
+    noticedAfterDecide(events, 'H2');
   });
   await t.test('H2, only the hold\'s `admission.close` record refused', async (t) => {
     const here = await built(t, 'h2-unrecorded', { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: ['not made', 'not made'] }, refuses: [{ event: 'admission.close', times: 1 }] });
@@ -1991,6 +1999,7 @@ test('H1 and H2: a hold beside a failure keeps admission closed and loses nothin
     assert.deepEqual(dispatchesOf(events, 'engineer'), [], 'H2: no maker dispatch started');
     assert.equal(here.closers().length, 1, 'H2: the hold stands, its closer saved');
     assert.equal(statusTexts(here).length, 1, `H2: notice given of the saved hold:\n${traceOf(events)}`);
+    noticedAfterDecide(events, 'H2');
     assert.equal(result.status, 'rejected', 'H2: the claim\'s run ends rejected');
     assert.equal(failedWith(result), 'event-refused', `H2: with an event-refused failure, the close's: ${result.reason?.cause?.message}`);
   });

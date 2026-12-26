@@ -18,7 +18,7 @@ import { SCRATCH_REFUSED } from '../execution/workspace.mjs';
 import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { admissions } from './admission.mjs';
-import { FAILURE_TYPES } from './failures.mjs';
+import { FAILURE_TYPES, HOLD_SAVED } from './failures.mjs';
 import { CODES } from '../workflow/next-action.mjs';
 import { limitReason } from '../workflow/status-issue.mjs';
 import { REVIEW_WITHHELD, unrecordedNamed, usageLimitAnswer } from '../workflow/transitions.mjs';
@@ -173,7 +173,8 @@ function leaving(name, original, columns = {}) {
     const type = reading(() => typeOf(original), FAILURE_TYPES.failed);
     const id = logged(`activity ${name}`, original);
     const took = reading(() => Object.keys(columns).find((key) => typeof original.column === 'string' && columns[key] === original.column), undefined);
-    failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}${took === undefined ? '' : `${TOOK}${took}`}`, type, nonRetryable: true });
+    const held = reading(() => original.holdSaved === true, false);
+    failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}${held ? HOLD_SAVED : ''}${took === undefined ? '' : `${TOOK}${took}`}`, type, nonRetryable: true });
   }
   failure.stack = undefined;
   return failure;
@@ -678,10 +679,10 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       } catch (failure) {
         failures.push(failure);
       }
-      if (failures.length > 0 && await saved(card)) await notified(card).catch((failure) => logged(`card #${card}'s hold notice, beside its failed decision,`, failure));
     }
     for (const later of failures.slice(1)) logged(`card #${card}'s hold, beside its refused decision record,`, later);
-    if (failures.length > 0) throw failures[0];
+    // The saved hold's notice is the workflow's Writes step after `decide`, so the failure says it is owed.
+    if (failures.length > 0) throw hold !== undefined && await saved(card) ? Object.assign(new Error('the hold\'s closer was saved', { cause: failures[0] }), { holdSaved: true }) : failures[0];
   };
 
   /**

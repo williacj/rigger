@@ -10,12 +10,19 @@ import { ApplicationFailure, CancelledFailure, DefaultFailureConverter } from '@
  * - `ended`: the Service no longer awaited the activity, or its time was up, so a write was not made.
  * - `unrecorded`: the sink refused an event of these alone: one L0 records of a command, such as
  *   `call.end`; one whose refusal L2 marks as a halt, such as `attempt.failed` or
- *   `acceptance.history`; L3's `decide.answered`; or one a notice is answered as `unrecorded` for.
+ *   `acceptance.history`; L3's `decide.answered`; the `admission.close` of a hold whose closer was
+ *   saved; or one a notice is answered as `unrecorded` for.
  * - `unread`: L2 could not read whether a failed maker left work, which v0 sets the card aside for.
  * - `failed`: anything else, a refused `transition`, `review.escalate` or `notice.failed` among it,
  *   none of which v0's loop stops for.
  */
 export const FAILURE_TYPES = Object.freeze({ unrecorded: 'event-refused', ended: 'activity-ended', unread: 'maker-work-unreadable', failed: 'activity-failed' });
+
+/** What a failure's message carries where the activity failed after it saved its hold's closer, so the hold's notice is still owed. */
+export const HOLD_SAVED = '; its hold\'s closer was saved';
+
+/** Whether `failure`, an activity's, failed after it saved its hold's closer, as `HOLD_SAVED` marks it. */
+export const holdSaved = (failure) => typeof failure?.message === 'string' && failure.message.includes(HOLD_SAVED);
 
 /** The type of a failure the card workflow's own code threw, which is none of `FAILURE_TYPES`. */
 export const WORKFLOW_CODE = 'workflow-code';

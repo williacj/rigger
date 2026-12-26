@@ -5,7 +5,7 @@
 
 import { ActivityFailure, ApplicationFailure, CancellationScope, CancelledFailure, isCancellation, proxyActivities, TimeoutFailure, upsertSearchAttributes, workflowInfo } from '@temporalio/workflow';
 
-import { FAILURE_TYPES, WORKFLOW_CODE } from './failures.mjs';
+import { FAILURE_TYPES, holdSaved, WORKFLOW_CODE } from './failures.mjs';
 
 /** The activities the card workflow schedules, by type name: the closed set `RiggerStep` names. */
 export const STEPS = Object.freeze(['decide', 'changeColumn', 'statusNotice', 'holdNotice', 'escalate', 'settleMaker', 'settleMerge', 'settleRole', 'settleJudge', 'merge', 'prepareWorkspace', 'removeWorkspace', 'dispatchStep', 'dispatchRole', 'endGroups']);
@@ -135,6 +135,21 @@ const keeping = (failures) => async (step) => {
 const firstOf = (failures) => failures.find(isCancellation) ?? failures[0];
 
 /**
+ * `decide` for `card`. A decision that failed after it saved its hold's closer has the hold's notice
+ * as its own Writes step before the failure leaves, since `decide` sends none (ARCHITECTURE.md, "A
+ * hold closes admission at the decision"); a notice that fails then is the worker's to log, the
+ * decision's failure being the one reported.
+ */
+async function deciding(card, limits) {
+  try {
+    return await act('decide', { card }, limits.decide);
+  } catch (failure) {
+    if (holdSaved(failure)) await Promise.allSettled([act('holdNotice', { card }, limits.holdNotice)]);
+    throw failure;
+  }
+}
+
+/**
  * The failure a run reports for `held`, what became of its routed role's usage-limit hold as its
  * settle answered it, where the hold did not stand whole: a refused `admission.close` record is the
  * recording halt (`R-RECORD-9`), and a closer not saved, or not known to be, a failed step.
@@ -174,7 +189,8 @@ async function panel(card, limits, decision) {
   const decided = await kept(() => act('decide', { card }, limits.decide));
   let answered = decided;
   if (decided?.action === 'escalate') answered = await kept(() => escalated(card, limits, decided));
-  if (decided?.action === 'hold' || tries.some(({ value }) => value?.outcome === 'held')) {
+  // A decision that failed after saving its hold's closer still owes that hold its notice.
+  if (decided?.action === 'hold' || tries.some(({ value }) => value?.outcome === 'held') || failures.some(holdSaved)) {
     const noticed = await kept(() => act('holdNotice', { card }, limits.holdNotice));
     if (decided?.action === 'hold' && noticed !== undefined) answered = { ...decided, outcome: noticed.outcome };
   }
@@ -187,9 +203,10 @@ async function panel(card, limits, decision) {
  * Writes the escalation `decision` answered. One routed to a role has that role dispatched under the
  * same claim (the architect's ruling under `D18` rule 2 on #1602): its directory, its dispatch where
  * the directory was made, and its settle, which may try it once more or escalate it to the owner.
- * A usage limit its settle held has its notice once any escalation the settle answered is written,
- * where its closer was saved (`R-FAIL-9`; "A provider's usage limit"). An escalation write or a
- * notice that failed, and a hold that did not stand whole, are kept, and the first fails the run
+ * A usage limit its settle held, where its closer was saved, has its notice from the settle before
+ * the settle reads the forge (`R-FAIL-9`; "A provider's usage limit"); the `holdNotice` step after
+ * any escalation answers that notice's outcome or failure. A hold that did not stand whole, an
+ * escalation write and a notice that failed are kept in that order, and the first fails the run
  * only once all of these are done.
  * The result names as `to` the column the escalation's write, the role's settle or the final
  * escalation moved the card to, where one did, and otherwise what `placed` names, the claim's column.
@@ -234,7 +251,7 @@ async function dispatching({ card, limits }) {
   let at;
   const placed = () => (at === undefined ? {} : { to: at });
   for (;;) {
-    const decision = await act('decide', { card }, limits.decide);
+    const decision = await deciding(card, limits);
     let { action } = decision;
     if (action === 'remove') {
       await act('removeWorkspace', { card }, limits.removeWorkspace);
