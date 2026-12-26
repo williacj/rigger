@@ -16,6 +16,7 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import { DefaultLogger } from '@temporalio/worker';
 
 import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activities.mjs';
+import { tookMove } from '../src/scheduling/activities.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { activityAwaited, workerIdentity } from '../src/substrate/temporal.mjs';
 import { judgeAnswer } from '../src/workflow/judges.mjs';
@@ -61,7 +62,7 @@ test('each activity but the merge is scheduled under its class\'s limits: one at
   const { merge, ...classes } = LIMITS;
   assert.deepEqual(classes, {
     decide: { ...settles, startToCloseTimeout: 600_000 },
-    changeColumn: writes, statusNotice: writes, holdNotice: writes, escalate: writes, settleMaker: writes, settleMerge: writes,
+    changeColumn: writes, statusNotice: writes, holdNotice: writes, escalate: writes, settleMaker: writes, settleMerge: writes, settleRole: writes, settleJudge: writes,
   });
   assert.deepEqual(Object.keys(activitiesWorld().acts).sort(), Object.keys(LIMITS).sort(), 'every activity has its limits, and every limit its activity');
 });
@@ -530,7 +531,7 @@ const EFFECTS = [
   ['holdNotice', 'L2\'s hold, with a status issue open', { ...HELD, repository: { issues: [statusIssue({ body: 'Hold: `earlier`\n' })] }, beside: [{ ...PLACED, column: 'Owner' }] }, { on: 'attempts-alike', answers: { outcome: 'placed', issue: 30 }, comments: [[30, HOLD_COMMENT]] }],
   ['holdNotice', 'L2\'s hold, where the forge refuses the new issue', { ...HELD, before: async ({ args }) => { if (args.includes('POST') && args[1].endsWith('/issues')) throw new Error('HTTP 403'); } }, { on: 'attempts-alike', fails: FAILURE_TYPES.failed, events: [['notice.failed', { hold: 'abc123', step: 'open the status issue', cause: 'openIssue on repository #williacj/rigger failed: HTTP 403' }]] }],
   ['escalate', 'an escalation to the owner', { repository: { branches: ['rigger-12'] } }, { on: 'line-held', answers: { outcome: 'moved', to: 'owner' }, comments: [[12, TO_OWNER]], moves: [[12, 'Owner']], labels: [[12, 'rigger:escalated']] }],
-  ['escalate', 'an escalation to a role', { escalate: { ambiguous: 'pm' }, ...makerLeaving(0) }, { on: 'work-owed', steps: ['changeColumn', note('ambiguous'), 'settleMaker'], answers: { outcome: 'routed' }, comments: [[12, TO_ROLE]] }],
+  ['escalate', 'an escalation to a role', { escalate: { ambiguous: 'pm' }, ...makerLeaving(0) }, { on: 'work-owed', steps: ['changeColumn', note('ambiguous'), 'settleMaker'], answers: { outcome: 'routed', role: 'pm', round: 1, heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout: 14_400_000 }, comments: [[12, TO_ROLE]] }],
   ['settleMaker', 'exit 0, with one open pull request at the maker\'s head', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn', push], answers: { outcome: 'review', pull: 21, head: TIP }, moves: [[12, 'Review']] }],
   ['settleMaker', 'a fresh maker\'s exit 0, with no open pull request', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn'], answers: { outcome: 'escalate', category: 'ambiguous' }, escalates: NO_PULL }],
   ['settleMaker', 'the maker\'s valid escalation note', makerLeaving(0), { on: 'work-owed', steps: ['changeColumn', note('recorded-decision')], answers: { outcome: 'escalate', category: 'recorded-decision' }, escalates: NOTED }],
@@ -795,4 +796,19 @@ test('an activity is awaited while its run is open and lists it, is not once the
   await assert.rejects(asked(refused(7)), { code: 7 }, 'a refusal the Service gave is a failure');
   for (const request of requests) assert.deepEqual(request, { namespace: 'n', execution: { workflowId: 'w', runId: 'r' } }, 'the Service is asked of this run');
   assert.deepEqual([...new Set(deadlines)], [1_005_000], 'each read ends 5 seconds on by the clock it was handed');
+});
+
+test('an activity that failed after the board took its move names that column\'s key in its failure, and one whose move was refused names none', async () => {
+  const columns = { ready: 'Ready', coding: 'Coding' };
+  for (const [what, thrown, to] of [
+    ['a move the board took, its record refused', Object.assign(new Error(MARKER), { code: 'EVENT_REFUSED', column: 'Coding' }), 'coding'],
+    ['a move the board refused', new Error(MARKER), undefined],
+    ['a column outside the board\'s', Object.assign(new Error(MARKER), { column: MARKER }), undefined],
+  ]) {
+    const { env } = context();
+    const { thrown: failure, stored } = await left(env, bounded('changeColumn', async () => { throw thrown; }, columns));
+    assert.equal(tookMove(failure.message), to, `${what}: ${failure.message}`);
+    assert.equal(stored.cause ?? undefined, undefined, `${what}: no cause`);
+    assert.ok(!JSON.stringify(stored).includes('planted-marker'), `${what}: ${JSON.stringify(stored)}`);
+  }
 });

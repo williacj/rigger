@@ -91,6 +91,10 @@ export function fakeHost({
     if (target === pid) return true;
     const members = table.filter(row => target < 0 ? row.group === -target : row.pid === target);
     if (!members.length) throw failed('ESRCH');
+    // Nested cleanup checks that even an unexpected delivery error reaches
+    // the caller unchanged. The injected error is a diagnostic fault.
+    const refusal = members.find(row => row.signalError);
+    if (refusal) throw refusal.signalError;
     // EPERM is scripted. A real kernel checks credentials at delivery time.
     if (members.every(row => row.denied || (target < 0 && row.denyGroup))) throw failed('EPERM');
     for (const row of members) {
@@ -177,6 +181,10 @@ export function fakeHost({
 
   // The synchronous child and synchronous read deadline cases check spawnSync including ETIMEDOUT.
   function spawnSync(tool, args, { timeout, killSignal = 'SIGTERM' } = {}) {
+    // C615 challenges the reader with malformed results, including missing streams
+    // and throws before return. These fault injections must not acquire defaults.
+    if (answers[0] && Object.hasOwn(answers[0], 'raw')) return answers.shift().raw;
+    if (answers[0]?.thrown) throw answers.shift().thrown;
     const { status = 0, stdout = '', stderr = '', signal = null, error, elapsed = 0 } = next(tool, args);
     if (timeout > 0 && elapsed >= timeout) {
       blocked += timeout;

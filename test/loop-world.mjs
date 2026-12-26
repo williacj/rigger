@@ -397,6 +397,11 @@ export function readingLater(fake) {
  * would leave it. Both answer from memory,
  * with no process or file read.
  *
+ * `claims`, where given, is the claims dependency L3 is handed, such as the double
+ * `claimsDouble` in `test/claims-double.mjs` makes, and where none is given L3 takes v0's inline path.
+ * `poll`, where given, declares a clock trigger that never comes due, so a run is held up and reads
+ * the board each `poll` ms of `clock`, which must then be given.
+ *
  * `appended` is handed each append the sink accepted, as `attempts` records it, as the sink
  * accepts it and before the layer that made it goes on.
  *
@@ -425,7 +430,7 @@ export function world({ controlled,
   cards = [1, 2, 3, 4], columns = COLUMNS, priority, fake = boardOf(cards, columns), concurrency, fresh = true, answer = () => ({ exit: 0, output: '' }), run = 'r-test',
   items = fake.operations, board = handleOn(fake, { columns, priority }), directory = temporaryDirectory('rigger-loop-'),
   kill = async () => {}, kinds = KINDS, provisioning = {}, forge = {}, scratch,
-  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {},
+  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {}, claims, poll,
 } = {}) {
   const phaseTrace = [{ phase: 'warm.start', at: performance.now() }];
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
@@ -485,6 +490,8 @@ export function world({ controlled,
   const settings = { ...config, board: { ...config.board, columns } };
   delete settings.concurrency;
   if (concurrency !== undefined) settings.concurrency = concurrency;
+  // A trigger that never comes due within a test holds the run up, so its polls alone read the board.
+  if (poll !== undefined) settings.clock = { poll, triggers: { later: { interval: 3_600_000, anchor: new Date(clock.now()).toISOString(), catchUp: 'skip', job: 'report' } } };
   const sequence = [];
   // No stream is a stream holding no event: the sink writes the file at its first accepted append.
   const recorded = () => (existsSync(streamPath(directory)) ? readEvents(directory) : []);
@@ -660,6 +667,8 @@ export function world({ controlled,
       }
     },
   };
+  // L3's read of the state of an issue a hold's closer names, where the handle given has one.
+  if (watched.readIssueState !== undefined) board.readIssueState = (...args) => watched.readIssueState(...args);
   /** How many dispatches L1 has recorded the start of and not yet tried to record the end of. */
   const inFlight = () => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length
     - attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length;
@@ -703,7 +712,7 @@ export function world({ controlled,
     events: recorded,
     /** The events L3 recorded so far, in order. */
     l3Events: () => recorded().filter((event) => event.layer === 'L3'),
-    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, environment: { ...process.env, PATH: agent.first() }, run, clock, host }),
+    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims }),
   };
 }
 

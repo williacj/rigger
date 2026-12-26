@@ -1112,6 +1112,28 @@ permission refusal. Forge and agent doubles stay as v0 has them.
 L3 owns three trigger kinds. **Pull** fires on board occupancy: a card in Ready and a free slot.
 **Drain** fires on quiescence: nothing in flight. **Clock** fires on a schedule from config.
 
+**Pulls take turns.** Within one invocation, one pull at a time does the following, in this order:
+
+1. records its `trigger` event;
+2. acts on each hold's closer that names an issue;
+3. reads the board and awaits L2's facts call;
+4. reads admission and takes its claims.
+
+Pulls take their turns in the order they ask for them. A pull asks once any settling of a pending
+firing that it waits for has ended. Until every pull that asked before it has ended its turn, it
+begins none of these. A pull that fails ends its turn as any other does. Three things are outside
+the turn: a claim's work, a pull's settling of a pending firing, and its act on a hold's closer that
+names no issue. Each may overlap another pull's turn.
+
+The last read of a card's blockers before a pull decides on it is therefore that pull's own
+(`R-SCHED-143`). No other pull can claim a card between a pull's offer to L2 and its decision. What
+would reverse it: the event record showing free slots and claimable cards waiting on queued pulls
+for longer than the poll interval.
+
+A pull offers L2 no card that was claimed when its read of the board began. Such a card's work can
+end while that read is in flight, so the read may show the card as it was before. A later pull, of
+this run or of the next invocation, reads it afresh.
+
 Scheduled work is visible work. A clock trigger declares whether its work is a card; when it is,
 the trigger creates the card and L2 runs it like any other. A trigger declaring an internal job
 runs it in-process, with no card, as "How a clock trigger fires" sets out. `R-SCHED-5` names
@@ -1551,9 +1573,8 @@ Each read of the board ends a skip, or leaves it, as follows:
 | begun after a refused change that the forge made anyway | the read finds the card in the change's target column, so the skip ends under the two rows above |
 
 A read begun after the run set the card aside, while the board accepted no change of this run's to the
-card, that leaves the skip makes the column it shows the one compared column. A read that began
-before the last read to do so changes nothing. Before such a read, a person's move into one of the
-compared columns goes unseen.
+card, that leaves the skip makes the column it shows the one compared column. Before such a read, a
+person's move into one of the compared columns goes unseen.
 
 L3 sees only what each read shows. A card moved out of its column and back again between two of
 this run's reads therefore stays skipped, because a change undone before the next read is not
@@ -1580,9 +1601,9 @@ any pull has read the board still ends the skip.
 When an answer ends a skip, L3 also forgets each action it remembers having begun for that card, and
 its count of line-of-work stops. Deferred identities and the maker bar stay ("Failure model").
 
-Where the run knows no ordinal for a card, because the read at its claim failed, L2 reads the card's
-latest answer at the next such pull even while the card shows the escalation label. The first
-ordinal L2 reads becomes the known one and ends nothing. An answer given before that read waits for
+Where the run knows no ordinal for a card, because the read at its claim failed or L2 made none
+there, L2 reads the card's latest answer at the next such pull even while the card shows the
+escalation label. The first ordinal L2 reads becomes the known one and ends nothing. An answer given before that read waits for
 the next invocation. What would reverse it: the event record showing such waits.
 
 `loop.mjs`'s `run` keeps the memory, in place of its set of excluded card numbers. For each card it
@@ -2844,6 +2865,7 @@ would otherwise be one of these:
 - a refusal under `R-WORK-55`;
 - a loop-raised escalation because the card's rounds are spent;
 - a loop-raised escalation for a verdict that the work has a fault that must not merge;
+- a loop-raised escalation the event record shows unfinished, which L2 tries again;
 - a dispatch of the card's judges.
 
 But for the Owner card below, L2 makes it for no other action, so a card's moves and its merge cost
@@ -3329,8 +3351,6 @@ Existing direct set-asides and maker bars still take precedence. A changed ident
 An identical remembered action is omitted before pull order, without claim or refusal. For a mixed judge answer, L3 offers only unmatched judge identities, in L2's order. Other L2 actions remain eligible unless direct set-aside memory or the maker bar below excludes them.
 
 After a non-zero maker exit, L2 reads both the card's line and its open, merged and closed pull requests. It answers **absent** only when both reads succeeded and the forge holds nothing of the card's line of work: no branch of it, and no open or merged pull request from it. It answers **present** when either read establishes a branch, or an open or merged pull request. Otherwise it answers **unreadable**, without claiming absence. L3 bars every later maker for that card in this invocation, including `continue` and `remove.following`, when L2 answered absent under `R-LOOP-19`. It also defers later maker work on unreadable facts, without asserting that `R-LOOP-19` applies. `R-WORK-56` permits deferral of an eligible removal in either case.
-
-L3 increments a card's claim generation synchronously when it takes any claim, before awaiting its start. Each pull fixes its original facts-call offer and those cards' generations. After the facts call returns, only an originally offered card that remains unclaimed, is not directly set aside, and retains that generation may reach the returned `decide` or pull order. An intervening claim therefore invalidates an older read even when its maker or removal never starts. An omitted card creates no claim, refusal or queue position; a fresh read reevaluates it.
 
 Where a hold's closer could not be saved, L3 pulls no card for the rest of the invocation, and
 claims it already holds finish. The command exits non-zero, naming the failure. Without a lock, only
