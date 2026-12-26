@@ -42,6 +42,14 @@ import { Connection } from '@temporalio/client';
 import { cardClaims } from '../src/scheduling/claims.mjs';
 import { bounded } from '../src/scheduling/activities.mjs';
 import { world } from './loop-world.mjs';
+import { COLUMNS, cardIn } from './loop-world.mjs';
+import { LINE_DELETED, LINE_MOVED } from '../src/execution/workspace.mjs';
+import { rmSync } from 'node:fs';
+import { loop } from '../src/scheduling/loop.mjs';
+import { riggerWorkers } from '../src/scheduling/workers.mjs';
+import { readSide } from '../src/substrate/forge/read.mjs';
+import { activityBeat, serviceContact } from '../src/substrate/temporal.mjs';
+import { workersWorld } from './workers-world.mjs';
 import { scheduledIn as scheduledOn, settleOf as settledOn, sound, trace as traceOf, workersScene } from './workers-scene.mjs';
 import { appendFileSync } from 'node:fs';
 import { openSink, streamPath } from '../src/observation/sink.mjs';
@@ -2049,4 +2057,158 @@ test('a judge\'s dispatch the Service ends by a timeout is settled as v0 settles
     await until(() => !alive(pid), t);
     assert.deepEqual(l2Of(here, 'judge.failed'), [], 'no judge.failed');
   });
+});
+
+/**
+ * What a `card-<n>` run returns for a claim L2 stopped once its attempts were spent, its claim's move
+ * having left the card in Coding, naming as `lineStop` L1's code where the last attempt's workspace
+ * was rejected for its line of work moved or deleted: the value `test/claims.test.mjs`'s line-stop
+ * cells hand the claims double, `stopped` there.
+ */
+const lineStopped = (code) => ({ action: 'stop', code: 'attempts-spent', ...(code === undefined ? {} : { lineStop: code }), to: 'coding' });
+
+/** L1's failure to make the workspace, by the name `test/workers-process.mjs` gives it, for each code. */
+const LINE_FAILURES = { [LINE_MOVED]: 'line moved', [LINE_DELETED]: 'line deleted' };
+
+/**
+ * Card #2083's line-stop cells as one claim of each ends: the claim's workspace failures, by name as
+ * `test/workers-process.mjs` plans them, and the maker's command not found on its first dispatches.
+ * A row naming `code` runs once for each of `LINE_MOVED` and `LINE_DELETED`.
+ */
+const LINE_STOP_CLAIMS = [
+  { name: 'S1 and S2', code: true, fails: (failure) => [failure] },
+  { name: 'S3', code: true, fails: (failure) => [failure] },
+  { name: 'S4', fails: () => ['branch refused'] },
+  { name: 'S5', fails: () => ['not made'], missing: { engineer: 1 } },
+  { name: 'S6', code: true, fails: (failure) => ['not made', failure] },
+];
+
+// Host reason: wiring; L1's rejection of a workspace reaches L2's stop through the card workflow, its activities and the Service, and the stop's result is what the engine counts.
+// Ordinary decision counterpart: test/claims.test.mjs :: a card-<n> run's first stop for its line of work moved or deleted is claimed again, its second sets the card aside, the count starts again when the skip ends, and any other stop sets it aside at once
+// proves R-FAIL-8
+test('a card-<n> run whose claim ends at a line stop, a branch refused, or two environment failures returns on the dev server the result the claims double is handed for it', SETTLES_WITHIN, async (t) => {
+  for (const row of LINE_STOP_CLAIMS) {
+    for (const code of row.code ? [LINE_MOVED, LINE_DELETED] : [undefined]) {
+      await t.test(`${row.name}${code === undefined ? '' : `, ${code}`}`, async (t) => {
+        const name = `line-${row.name.split(' ')[0].toLowerCase()}${code === undefined ? '' : `-${LINE_FAILURES[code].split(' ')[1]}`}`;
+        const here = await built(t, name, { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: row.fails(LINE_FAILURES[code]) }, missing: row.missing ?? {} });
+        const { result, events } = await here.ran(await here.claim());
+        assert.equal(result.status, 'fulfilled', `the claim's run returned:\n${traceOf(events)}`);
+        assert.deepEqual(result.value, lineStopped(code), traceOf(events));
+      });
+    }
+  }
+});
+
+// Host reason: wiring; the production claims start each `card-<n>` run on the Service, and the line stop its result names reaches the engine's count through it.
+// Ordinary decision counterpart: test/claims.test.mjs :: a card-<n> run's first stop for its line of work moved or deleted is claimed again, its second sets the card aside, the count starts again when the skip ends, and any other stop sets it aside at once
+// proves R-FAIL-8
+test('a no-clock run over the production claims claims a card again after its first stop for its line of work moved or deleted, and sets it aside at its second', SETTLES_WITHIN, async (t) => {
+  for (const code of [LINE_MOVED, LINE_DELETED]) {
+    await t.test(code, async (t) => {
+      await built(t, 'rigger', { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: [LINE_FAILURES[code], LINE_FAILURES[code]] } });
+      const { claims, calls } = await recordedClaims(t);
+      const engine = world({ cards: [cardIn(CARD, COLUMNS.ready)], kinds: kinded(['reviewer']), claims });
+      const reached = await engine.loop.run();
+      // The second claim's move finds the card in Coding already, so its result names no column.
+      assert.deepEqual(reached.filter(({ card }) => card === CARD).map(({ action, lineStop }) => ({ action, lineStop })), [{ action: 'stop', lineStop: code }, { action: 'stop', lineStop: code }], 'each claim ended at a line stop');
+      assert.equal(startsIn(calls), 2, 'two card-<n> runs started, and none after the second stop');
+    });
+  }
+});
+
+/**
+ * The `rigger` and `rigger-merge` workers `src/scheduling/workers.mjs` builds, in this process, over a
+ * workers world for card `CARD` under `kinds`, its directories under `root`, each role's agent double
+ * as `doubles` names it, run by L1 as a real process, and `memory` handed to both activity
+ * factories, shut down at the test's end. Answers the world.
+ */
+async function workersHere(t, root, { kinds, doubles, memory }) {
+  const at = join(root, 'world');
+  const commands = join(root, 'doubles');
+  for (const directory of [at, commands]) mkdirSync(directory, { recursive: true });
+  for (const [role, what] of Object.entries(doubles)) fixture(commands, role, DOUBLE[what]({ board: join(at, 'board.json'), root, role }));
+  const native = await workerConnection({ address: server.address, tls: false }, {});
+  const reads = await clientConnection({ address: server.address, tls: false }, {});
+  const made = (path) => { mkdirSync(path, { recursive: true }); return path; };
+  const here = workersWorld({
+    at, kinds, maker: () => ({ tip: TIP }), readHeartbeat: async () => HEARTBEAT,
+    beaten: (activity) => activityBeat(reads, { namespace, ...activity }),
+    directories: async () => ({
+      workspace: async (card) => ({ path: made(join(root, 'workspace')), branch: `rigger-${card}` }),
+      judgeDirectory: async (card, judge) => { const path = made(join(root, 'judges', judge)); return { path, main: path, head: path }; },
+      escalationDirectory: async (card, role) => { const path = made(join(root, 'escalations', role)); return { path, main: path }; },
+      removeDirectories: async () => rmSync(join(root, 'workspace'), { recursive: true, force: true }),
+    }),
+    dispatching: {
+      contact: (limit) => serviceContact(native, { limit }),
+      role: async ({ answer, cwd }) => ({ command: '/bin/sh', args: ['-c', `exec "${join(commands, answer.role)}"`], cwd, workspace: cwd, env: {}, timeout: answer.timeout, provider: answer.provider }),
+    },
+  });
+  const workers = await riggerWorkers(native, { namespace, bundle, failureConverterPath: CONVERTER, ...here.given, memory });
+  const running = Promise.all(workers.map((worker) => worker.run()));
+  t.after(async () => {
+    for (const worker of workers) worker.shutdown();
+    await running;
+    await native.close();
+    await reads.close();
+  });
+  return here;
+}
+
+// Host reason: wiring; one memory handed to the engine's loop over the production claims and to both activity factories on the `rigger` worker records the judge the card workflow's `dispatchRole` started, and the engine's next pull reads it through the Service's runs.
+// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: handed a memory, a judge's dispatch L1 settled with a result adds that judge's identity to it, and nothing else
+test('a no-clock run over the production claims, its one memory handed to the loop and to both activity factories on the `rigger` worker, dispatches a reviewer that exits with no verdict once, recording one `judge.failed` and no `judge-failed-twice`', SETTLES_WITHIN, async (t) => {
+  const memory = { actions: new Set(), deferred: new Set(), barred: new Set() };
+  const root = realpathSync.native(temporaryDirectory('rigger-card-memory-'));
+  const kinds = kinded(['reviewer']);
+  // The engineer opens the card's pull request; the reviewer exits 0 leaving no verdict.
+  const here = await workersHere(t, root, { kinds, doubles: { engineer: 'push', reviewer: 'ran' }, memory });
+  const { claims } = await recordedClaims(t);
+  // The engine reads the forge the workers write, its board's priority undeclared, as the fake board holds no Priority field.
+  const config = { ...here.config, board: { ...here.config.board, priority: undefined } };
+  const board = readSide({ ...config.board, repo: config.repo }, { send: here.given.send, emitter: here.given.sink.emitter({ layer: 'L0' }) });
+  // The claims path makes no directory and dispatches nothing in the engine, so L1's handles here are never called.
+  const unused = async () => { throw new Error('the engine made a directory on the claims path'); };
+  const engine = loop({ config, board, facts: here.given.facts, l2: {}, sink: here.given.sink, kill: async () => {}, workspace: unused, judgeDirectory: unused, removeDirectories: unused, state: here.state, readRecord: here.events, environment: {}, run: 'r-memory', claims, memory });
+  const reached = await engine.run();
+  assert.ok(existsSync(join(root, 'reviewer.ran')), `the premise: the reviewer ran: ${JSON.stringify(reached)}`);
+  const failed = here.events().filter(({ event, layer }) => event === 'judge.failed' && layer === 'L2');
+  assert.deepEqual(failed.map(({ role }) => role), ['reviewer'], `one judge.failed for the reviewer: ${JSON.stringify(reached)}`);
+  const twice = here.events().filter(({ event, code }) => event === 'decide.answered' && code === 'judge-failed-twice');
+  assert.deepEqual(twice, [], 'no escalation coded judge-failed-twice');
+});
+
+// Host reason: wiring; a `card-<n>` run on the Service whose `decide` finds every judge L2 owes in the memory the `rigger` worker shares with the engine returns an ignore the engine must not set aside.
+// Ordinary decision counterpart: test/claims.test.mjs :: a no-clock card-<n> run whose panel every judge was remembered from is not set aside, so the next pull claims the judge owed at a head pushed since
+test('a no-clock run over the production claims leaves out the reviewer it ran at a head, and dispatches the reviewer owed at a head pushed after a run that found it remembered', SETTLES_WITHIN, async (t) => {
+  const memory = { actions: new Set(), deferred: new Set(), barred: new Set() };
+  const root = realpathSync.native(temporaryDirectory('rigger-card-filtered-'));
+  const kinds = kinded(['reviewer']);
+  // The engineer opens the card's pull request at TIP; the reviewer exits 0 leaving no verdict.
+  const here = await workersHere(t, root, { kinds, doubles: { engineer: 'push', reviewer: 'ran' }, memory });
+  const { claims } = await recordedClaims(t);
+  const atHead = (sha) => here.alter((repository) => { repository.pullRequests[0].sha = sha; });
+  const { start, result } = claims;
+  let claimed = 0;
+  // The second claim is taken at C, and its run reads TIP again, where the reviewer ran already;
+  // before it returns, a push moves the pull request to E.
+  claims.start = async (...given) => {
+    claimed += 1;
+    if (claimed === 2) atHead(TIP);
+    return start(...given);
+  };
+  claims.result = async (...given) => {
+    const value = await result(...given);
+    if (claimed === 1) atHead('c'.repeat(40));
+    if (claimed === 2) atHead('e'.repeat(40));
+    return value;
+  };
+  const config = { ...here.config, board: { ...here.config.board, priority: undefined } };
+  const board = readSide({ ...config.board, repo: config.repo }, { send: here.given.send, emitter: here.given.sink.emitter({ layer: 'L0' }) });
+  const unused = async () => { throw new Error('the engine made a directory on the claims path'); };
+  const engine = loop({ config, board, facts: here.given.facts, l2: {}, sink: here.given.sink, kill: async () => {}, workspace: unused, judgeDirectory: unused, removeDirectories: unused, state: here.state, readRecord: here.events, environment: {}, run: 'r-filtered', claims, memory });
+  const reached = await engine.run();
+  const heads = here.events().filter(({ event, layer }) => event === 'judge.failed' && layer === 'L2').map(({ head }) => head);
+  assert.deepEqual(heads, [TIP, 'e'.repeat(40)], `the reviewer failed once at TIP and once at E, never again at TIP: ${JSON.stringify(reached)}`);
 });

@@ -48,9 +48,9 @@ const UNSETTLED = { group: 999_004, started: 1, dispatch: 'd-another', card: 7 }
  * directory and answers the read. `during` is given the scratch directory while the command runs, and
  * `again` dispatches the same role for the same card once more after the first has ended, and
  * `retried` does so once L2 has decided on the first. With `routed`, the dispatch is that of the
- * role the card's escalation was routed to.
+ * role the card's escalation was routed to. `memory` is a no-clock run's, where the activities have one.
  */
-async function activityEnds(t, way, { judge, atEnd = async () => false, refuses = () => false, during = () => {}, again = false, retried = false, routed = false } = {}) {
+async function activityEnds(t, way, { judge, atEnd = async () => false, refuses = () => false, during = () => {}, again = false, retried = false, routed = false, memory } = {}) {
   const root = realpathSync.native(temporaryDirectory('rigger-ends-', { context: t }));
   const place = Object.fromEntries(['workspace', 'main', 'head'].map((name) => [name, join(root, name)]));
   for (const each of Object.values(place)) mkdirSync(each);
@@ -100,7 +100,7 @@ async function activityEnds(t, way, { judge, atEnd = async () => false, refuses 
     ...(routed ? { stage: 'coding', facts: async () => () => ROUTED } : {}),
     refuses: (event) => refuses(event) || (way.unmade === true && event === 'workspace.made'),
     dispatching: {
-      host, contact: async () => true, after: (delay, done) => { const timer = clock.schedule(AsyncResource.bind(done), delay); return () => clock.cancel(timer); },
+      ...(memory === undefined ? {} : { memory }), host, contact: async () => true, after: (delay, done) => { const timer = clock.schedule(AsyncResource.bind(done), delay); return () => clock.cancel(timer); },
       workspace: async () => ({ ...made, path: place.workspace, branch: 'rigger-12' }), judgeDirectory: async () => ({ ...made, path: root, main: place.main, head: place.head }),
       escalationDirectory: async () => ({ ...made, path: root, main: place.main }),
       // Without `judge`, L1 leaves the judge's own directory unswept. That sweep runs git on the real
@@ -484,5 +484,15 @@ test('L3\'s activity and L3\'s loop each give a dispatch no scratch path that an
     const names = events.filter(({ event, role }) => event === 'workspace.made' && role !== undefined).map(({ path }) => basename(path));
     assert.equal(names.length, 1, JSON.stringify(events));
     assert.match(names[0], /^0a1b2c3d[0-9a-f]$/);
+  }
+});
+
+// The break: the judge is remembered only once its directory is gone, so one the Service ends during a long removal is dispatched again.
+test('a no-clock run remembers a judge as its command settles, before L3 has its scratch directory removed, whether it ends or is cancelled', async (t) => {
+  for (const way of [{ exit: 0 }, { running: 'cancel' }]) {
+    const memory = { actions: new Set(), deferred: new Set(), barred: new Set() };
+    const seen = [];
+    await activityEnds(t, way, { judge: 'reviewer', memory, atEnd: async ({ path }) => { seen.push([memory.actions.size, existsSync(path())]); return false; } });
+    assert.deepEqual(seen, [[1, true]], JSON.stringify(way));
   }
 });

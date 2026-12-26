@@ -14,8 +14,10 @@ import { readGroups } from '../src/execution/groups.mjs';
 import { roleDispatch } from '../src/execution/role.mjs';
 import { dispatch as dispatchOnL1 } from '../src/execution/run.mjs';
 import { DISPATCH_LIMITS, dispatchLimits } from '../src/scheduling/activities.mjs';
+import { judgeIdentity } from '../src/workflow/judges.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { runUntilStopped } from '../src/substrate/process.mjs';
+import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
@@ -622,4 +624,80 @@ test('the panel decision `decide` answers once a judge\'s required step failed n
   const step = await env.run(here.dispatches.dispatchStep, { card: CARD, judge: 'reviewer', step: 'install', interval: READ.interval });
   assert.equal(step.outcome, 'withheld', 'L2 withheld the judge at its failed step');
   assert.deepEqual(await env.run(here.acts.decide, { card: CARD }), { action: 'ignore', code: 'panel-ended', withheld: ['reviewer'] });
+});
+
+/** A no-clock run's memory, as `loop()` and both activity factories are handed it, empty. */
+const freshMemory = () => ({ actions: new Set(), deferred: new Set(), barred: new Set() });
+
+// The architect's ruling on #2083: `dispatchRole` records a judge's identity into the no-clock
+// memory once L1 settles its dispatch with a result, fulfilled or rejected carrying one, as
+// `judgeWork` records it, where the identity is `judgeIdentity` of the judge as L2 prepared it.
+test('handed a memory, a judge\'s dispatch L1 settled with a result adds that judge\'s identity to it, and nothing else', async () => {
+  // L1 ending the judge's group once the Service cancels the activity, as on a timeout: it settles
+  // with the result of the run it ended, and the activity then leaves as the cancellation.
+  const begun = Promise.withResolvers();
+  const ended = (options) => new Promise((resolve, reject) => {
+    begun.resolve();
+    options.stopping.addEventListener('abort', () => reject(Object.assign(new Error('the judge\'s group was ended'), { result: { exit: null, signal: 'SIGTERM', stdout: Buffer.from(''), stderr: Buffer.from('') } })), { once: true });
+  });
+  for (const [what, settle, cancelled] of [
+    ['a dispatch L1 settled fulfilled', async () => ({ exit: 0, stdout: Buffer.from(''), stderr: Buffer.from('') })],
+    ['a dispatch L1 rejected carrying its result', async () => { throw Object.assign(new Error('the judge ran past its time'), { result: { exit: null, timedOut: true, stdout: Buffer.from(''), stderr: Buffer.from('') } }); }],
+    ['a dispatch the Service cancelled, L1 settling with the result of the group it ended', ended, true],
+  ]) {
+    const memory = freshMemory();
+    const prepared = [];
+    const { here } = dispatching(JUDGES, { settle, given: {
+      memory,
+      role: async ({ answer, cwd }) => { prepared.push(answer); return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout }; },
+    } });
+    const { env } = context();
+    await env.run(here.acts.decide, { card: CARD });
+    await env.run(here.dispatches.prepareWorkspace, { card: CARD, judge: 'reviewer' });
+    const dispatched = env.run(here.dispatches.dispatchRole, { card: CARD, judge: 'reviewer', interval: READ.interval });
+    if (cancelled) {
+      await begun.promise;
+      env.cancel();
+      const left = await dispatched.then(() => undefined, (reason) => reason);
+      assert.equal(left?.name, 'CancelledFailure', `${what}: the premise, the activity left as the cancellation`);
+    } else {
+      await dispatched;
+    }
+    assert.equal(prepared.length, 1, `${what}: the reviewer was prepared once`);
+    assert.deepEqual([...memory.actions], [`${CARD}:${judgeIdentity(prepared[0])}`], `${what}: the reviewer's identity, as L2 prepared it`);
+    assert.deepEqual([...memory.deferred, ...memory.barred], [], `${what}: and nothing else`);
+  }
+});
+
+/** L2's panel of the reviewer alone at `HEAD`, as `decide` reads it, with its dispatch to prepare. */
+const REVIEW_OWED = { action: 'judge', code: 'judges-owed', why: 'a review is owed', judges: [{ ...HANDED.roles.reviewer, role: 'reviewer', provider: 'codex', facts: { pull: 21, head: HEAD }, steps: [], instruction: 'dispatch: <the dispatch id>' }] };
+
+test('handed a memory, a judge L2 withholds as it prepares its dispatch adds nothing to it', async () => {
+  // L2 answers at the judge's preparation as `preparedJudge` in `src/workflow/judges.mjs` can: an
+  // escalation for a prompt still past its provider's limit, or an answer naming no such judge.
+  for (const [what, prepared] of [
+    ['an escalation for a prompt too long', { action: 'escalate', code: 'prompt-too-long', category: 'ambiguous', raiser: 'loop', pull: 21, head: HEAD, why: 'the prompt is too long' }],
+    ['an answer naming no such judge', { action: 'ignore', code: null, why: 'no judge is owed' }],
+  ]) {
+    const memory = freshMemory();
+    const { here, handed } = dispatching({ ...JUDGES, facts: async () => (item, outcomes, options = {}) => (options.judgeDispatch === undefined ? REVIEW_OWED : prepared) }, { given: { memory } });
+    const { env } = context();
+    await env.run(here.acts.decide, { card: CARD });
+    await env.run(here.dispatches.prepareWorkspace, { card: CARD, judge: 'reviewer' });
+    const ran = await env.run(here.dispatches.dispatchRole, { card: CARD, judge: 'reviewer', interval: READ.interval });
+    assert.notEqual(ran.outcome, 'ran', `${what}: the premise, a judge withheld at its preparation: ${JSON.stringify(ran)}`);
+    assert.equal(handed.length, 0, `${what}: and nothing dispatched on L1`);
+    assert.deepEqual([...memory.actions, ...memory.deferred, ...memory.barred], [], `${what}: the memory holds nothing`);
+  }
+});
+
+test('handed a memory, a judge\'s dispatch L1 reports not started adds nothing to it', async () => {
+  const memory = freshMemory();
+  const { here } = dispatching(JUDGES, { settle: async () => { throw Object.assign(new Error('the reviewer\'s command was not found'), { code: NOT_STARTED }); }, given: { memory } });
+  const { env } = context();
+  await env.run(here.acts.decide, { card: CARD });
+  await env.run(here.dispatches.prepareWorkspace, { card: CARD, judge: 'reviewer' });
+  const ran = await env.run(here.dispatches.dispatchRole, { card: CARD, judge: 'reviewer', interval: READ.interval });
+  assert.notEqual(ran.outcome, 'ran', `the premise, a dispatch that never started: ${JSON.stringify(ran)}`);
+  assert.deepEqual([...memory.actions, ...memory.deferred, ...memory.barred], [], 'the memory holds nothing');
 });

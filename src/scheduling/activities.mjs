@@ -14,13 +14,14 @@ import { keepOutput } from '../execution/kept-output.mjs';
 import { roleDispatch } from '../execution/role.mjs';
 import { dispatch as dispatchOnL1, earlierAttemptsEnded, endRecordedGroups, preparationStop } from '../execution/run.mjs';
 import { stepDispatch } from '../execution/step.mjs';
-import { SCRATCH_REFUSED } from '../execution/workspace.mjs';
+import { LINE_DELETED, LINE_MOVED, SCRATCH_REFUSED } from '../execution/workspace.mjs';
 import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
+import { judgeIdentity } from '../workflow/judges.mjs';
 import { FAILURE_TYPES } from './failures.mjs';
-import { CODES } from '../workflow/next-action.mjs';
+import { CODES, coded, recoded } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD, unrecordedNamed } from '../workflow/transitions.mjs';
-import { scratchEnded } from './loop.mjs';
+import { eligible, scratchEnded } from './loop.mjs';
 import { mergeWaits } from './merge-wait.mjs';
 
 /**
@@ -253,7 +254,7 @@ export const bounded = (name, act, columns) => async (input) => {
  * (`ARCHITECTURE.md`, boundary rule 2): a string of its closed set, a commit's SHA or a number. A
  * role or a step is checked against the config's names, `names.roles` and `names.steps`, as a
  * column is against `columns`, each judge of `judges` field by field, and each withheld judge of
- * `withheld` as a role. No check converts the
+ * `withheld` as a role, and `lineStop` as one of L1's codes for a line of work moved or deleted. No check converts the
  * value it reads, so a value of another type that reads as one is refused.
  */
 function storable(fields, columns, names = { roles: [], steps: [] }) {
@@ -268,7 +269,7 @@ function storable(fields, columns, names = { roles: [], steps: [] }) {
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
     heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
     role: among(names.roles), step: among(names.steps), round: numbered, prepare: (value) => value === true, judges: listOf(judge),
-    withheld: listOf(among(names.roles)),
+    withheld: listOf(among(names.roles)), lineStop: among([LINE_MOVED, LINE_DELETED]),
   };
   const held = Object.entries(fields).filter(([, value]) => value !== undefined);
   for (const [field, value] of held) {
@@ -285,6 +286,12 @@ const BEATS = 5;
 
 /** What `merge.end` names of L2's merge answer `answer`: its outcome, reason and context, as v0's lane names them. */
 const named = ({ outcome, reason, context }) => ({ outcome, ...(outcome === 'merged' ? {} : { reason: reason ?? (outcome === 'already merged' ? 'the forge held the pull request as merged already' : `the forge ${outcome} the merge call`) }), ...(context === undefined ? {} : { context }) });
+
+/**
+ * L2's judge answer `owed` as `eligible` kept it, `kept`, carrying L2's code and reason: the panel of
+ * its judges a no-clock run has not started, or, where it started every one, `ignore` saying so.
+ */
+const keptWhy = (kept, owed) => (kept.action === 'judge' ? recoded(owed, kept) : coded(owed.code, kept, `every judge L2 owes was started in this invocation already, so none is dispatched again: ${owed.why}`));
 
 /** What `answers`, L2's newest answer for each card, holds for `card` from the run asking now, or a throw where it holds none. */
 function keptIn(answers, card) {
@@ -405,12 +412,14 @@ async function concluding(held, role, judge, outcome) {
  *   workspace prepares for, since L3 reads no kind;
  * - `names`, the config's closed sets of role names, `roles`, and provisioning step names, `steps`,
  *   which `decide`'s result may hold;
- * - `answers`, L2's newest answer for each card, shared with `dispatchActivities`.
+ * - `answers`, L2's newest answer for each card, shared with `dispatchActivities`;
+ * - `memory`, a no-clock run's memory, shared with `loop()` and `dispatchActivities`, against
+ *   which `decide` passes a judge panel through `eligible`, or none for any other run.
  *
  * `maker(card, left)` is handed what this run kept of the card's maker, `left`: its `outcome`,
  * `dispatch` id and `workspace` path, which what it answers overrides.
  */
-export function activities({ board, columns, facts, changes, send, awaited, beaten, maker, notices, admission, sink, readHeartbeat, readRecord = () => [], makerOf = () => undefined, names = { roles: [], steps: [] }, answers = new Map(), now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
+export function activities({ board, columns, facts, changes, send, awaited, beaten, maker, notices, admission, sink, readHeartbeat, readRecord = () => [], makerOf = () => undefined, names = { roles: [], steps: [] }, answers = new Map(), memory, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
   if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
   if (typeof readHeartbeat !== 'function') throw new Error(`L3 was handed no read of the live heartbeat settings, so it could not decide a dispatch: readHeartbeat is ${typeof readHeartbeat}`);
   /** This run's own entry for `card`, or undefined where another run made it. */
@@ -633,8 +642,12 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const item = await itemOf(card);
       const answering = await facts([item]);
       const handed = progressOf(own);
-      const answer = answering(item, handed.outcomes ?? [], handed);
-      const next = answer.action === 'remove' ? answer.following : answer;
+      const said = answering(item, handed.outcomes ?? [], handed);
+      // A no-clock run's panel holds only the judges it has not started, as its pull offers them
+      // (the architect's ruling on #2083); a panel with none left is `ignore`.
+      const owed = said.action === 'remove' ? said.following : said;
+      const next = owed.action === 'judge' && memory !== undefined ? keptWhy(eligible(item, owed, memory), owed) : owed;
+      const answer = said === owed ? next : recoded(said, { ...said, following: next });
       // The live heartbeat settings are read once for a dispatch, as it is answered ("Live settings").
       const timeout = longestTimeout(next);
       const read = timeout === undefined ? undefined : await readHeartbeat();
@@ -645,6 +658,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const dispatching = ['dispatch', 'continue'].includes(next.action) && attempt !== undefined;
       const result = storable({
         action: answer.action, code: answer.code ?? null, following: answer === next ? undefined : next.action, pull: next.pull, head: next.head, to: next.to, category: next.category, ...decided,
+        // A stop for the line of work moved or deleted says so, for the engine to count (the architect's ruling on #2083).
+        lineStop: next.action === 'stop' && [LINE_MOVED, LINE_DELETED].includes(next.failure?.code) ? next.failure.code : undefined,
         ...(dispatching ? { round, prepare: attempt.workspace === undefined || undefined, step: next.step?.name, role: next.maker?.role ?? (next.step === undefined ? undefined : makerOf(item)) } : {}),
         ...(next.action === 'judge' ? { round, judges: (next.judges ?? []).map(({ role, steps = [] }) => ({ role, steps: steps.map(({ name }) => name) })) } : {}),
       }, columns, names);
@@ -973,9 +988,10 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
  * a judge's as L2 prepares it, its marker naming it. L1's output is kept under that id whenever L1
  * settles with it, a cancelled dispatch's included (`R-RECORD-19`). A role's scratch directory is
  * removed through `removeScratch`, L1's, however its dispatch settles, once `l2` has read the card's
- * labels, as `scratchEnded` says (`R-WORK-78`).
+ * labels, as `scratchEnded` says (`R-WORK-78`). `memory`, a no-clock run's memory,
+ * shared with `loop()` and `activities`, takes the identity of each judge L1 settled with a result.
  */
-export function dispatchActivities({ answers, columns, state, sink: recording, environment, workspace, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, l2, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
+export function dispatchActivities({ answers, memory, columns, state, sink: recording, environment, workspace, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, l2, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
   // Each record these activities, or L1 and L0 under them, ask for through the `sink` handed here
   // passes through this one, so each the sink refuses reaches the worker's log on the host as it is
   // refused, whatever later wraps or replaces the failure (`R-RECORD-9`). The injected `workspace`,
@@ -1095,9 +1111,10 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
    * `beating` hands `run` its `stopping` and the sink it records `through`: L1 ends what an earlier
    * attempt left before the role's preparation starts anything (`R-STATE-51`). Once L1 settles, the
    * role's scratch directory is removed, as `scratchEnded` says, and only then is L1's outcome, as
-   * `Promise.allSettled` records it, handed to `l1`, since a settle may close admission on it.
+   * `Promise.allSettled` records it, handed to `l1`, since a settle may close admission on it. `remember`
+   * is handed it before the removal, which may run on after the Service has ended the dispatch.
    */
-  const roleRun = async ({ id, card, held, answer, directories, place, stopping, through, l1 }) => {
+  const roleRun = async ({ id, card, held, answer, directories, place, stopping, through, remember, l1 }) => {
     let scratch;
     const [settled] = await Promise.allSettled([(async () => {
       await earlierEnded(held, { id }, through);
@@ -1114,6 +1131,7 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
       if (ran.status === 'rejected') throw ran.reason;
       return ran.value;
     })()]);
+    remember?.(settled);
     // Inside what `beating` runs, since it throws on a cancel once this has settled, and through
     // `sink`, since a refused event of the removal fails no dispatch (`R-WORK-78`).
     const ended = await scratchEnded({ path: scratch ?? settled.reason?.scratch, card, role: answer.role, dispatch: id, latest: held.labelReads, l2, removeScratch, sink });
@@ -1256,9 +1274,15 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
       const ran = judge === undefined ? undefined : panelOf(held, judge);
       const l1 = Promise.withResolvers();
       if (ran !== undefined) ran.pending = l1.promise.then((outcome) => ({ judge: answer, outcome: { ...outcome, dispatch: id } }));
+      // A judge L1 settled with a result ran, so a no-clock run's later pulls and panels leave it out,
+      // as `judgeWork` remembers it (the architect's ruling on #2083). It is recorded as L1 settles,
+      // so a dispatch the Service then ends by a timeout or a cancellation is remembered too.
+      const remember = (settled) => {
+        if (ran !== undefined && (settled.status === 'fulfilled' || settled.reason?.result !== undefined)) memory?.actions.add(`${card}:${judgeIdentity(answer)}`);
+      };
       let outcome;
       try {
-        outcome = await beating(card, { role: answer.role, round: held.round }, interval, (stopping, through) => roleRun({ id, card, held, answer, directories, place, stopping, through, l1 }));
+        outcome = await beating(card, { role: answer.role, round: held.round }, interval, (stopping, through) => roleRun({ id, card, held, answer, directories, place, stopping, through, remember, l1 }));
       } finally {
         l1.resolve({ status: 'rejected', reason: Object.assign(new Error(`dispatch ${id} started nothing`), { code: NOT_STARTED }) });
       }

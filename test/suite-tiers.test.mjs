@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { assertEnding } from './file-end-line.mjs';
 import { reaped } from './process-fixtures.mjs';
 import { BACKSTOP } from './process-fixtures.mjs';
 import { gitIn, repositoryAt } from './git-repository.mjs';
@@ -936,6 +937,27 @@ for (const cli of ['gh', 'claude', 'codex']) {
   });
 }
 
+// Host reason: wiring. A real runner must load the reporter through a linked guard and receive the worker's signal.
+// Rigger decision: test/file-end-report.test.mjs — a killed file is named with its signal.
+test('the suite finds its reporter beside a linked guard under a path with spaces', (t) => {
+  const { directory, environment } = isolatedHostTree(t);
+  const target = join(directory, 'physical guard');
+  mkdirSync(target);
+  const guard = join(directory, 'test/suite-guard.cjs');
+  rmSync(guard);
+  for (const name of ['suite-guard.cjs', 'suite-path.cjs', 'file-end-report.mjs']) {
+    writeFileSync(join(target, name), readFileSync(join('test', name)));
+  }
+  symlinkSync(join(target, 'suite-guard.cjs'), guard);
+  const file = join(directory, 'test/host.test.mjs');
+  writeFileSync(file, "import { test } from 'node:test';\ntest('ends', () => process.kill(process.pid, 'SIGKILL'));\n");
+  const result = spawnSync('sh', ['test/suite.sh', '--host', file], {
+    cwd: directory, env: environment, encoding: 'utf8', timeout: 60_000,
+  });
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
+  assertEnding(result.stderr, 'host.test.mjs', ['SIGKILL']);
+});
+
 // The runner itself starts Node for the reaper and the test runner. Host metadata
 // also needs the Node major. Trace only starts through PATH, leaving Node's own
 // child processes and each real fixture's exit status alone.
@@ -976,9 +998,9 @@ for (const mode of ['deterministic', 'host']) {
     const run = readFileSync(marker, 'utf8');
     assert.equal(join(run, '..'), physical);
     assert.equal(existsSync(run), false, 'the suite left its run directory');
-    // The reaper, reporter lookup and test runner each start Node. Host mode
+    // The reaper and test runner each start Node. Host mode
     // also asks for the major version. Count processes independently of argv.
-    assert.equal(readFileSync(trace, 'utf8').trim().split('\n').length, mode === 'host' ? 4 : 3);
+    assert.equal(readFileSync(trace, 'utf8').trim().split('\n').length, mode === 'host' ? 3 : 2);
   });
 
   // D29 reason: OS behaviour. Ordinary counterpart: a missing directory is a host condition.
