@@ -64,6 +64,11 @@ the answer is returned. In `decide`, the result keeps #2042's `withheld` and is 
 completed `escalate` activity in its history, so the production claims' `lastPlaced` names the
 owner's column. R1's three rejected cases now read their run through `cardClaims` and assert it.
 
+Receipt L, `npm run mutation:receipt` at `5f849973`, drops `escalate` from `lastPlaced`'s list in
+`src/scheduling/claims.mjs`, pattern `^R1:`: 6, 6, 6 tests, killed, all three rejected cases
+failing "the failed run names the owner's column as the card's". The anchor was found once, and
+the source's hash equalled its preimage before and after.
+
 ## The world now records each forge call whole
 
 `test/workers-world.mjs` kept only a call's first four arguments, so row C could count the refused
