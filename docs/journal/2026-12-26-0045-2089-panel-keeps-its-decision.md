@@ -85,6 +85,33 @@ under the same guards as the table below.
 | N3 | `src/scheduling/workflows.mjs` | `escalated()` throws its last failure, not its first | `^R1:` | 8, 8, 8 | killed | the both-refused case, "reporting the earlier refused record, not the notice" |
 | N4 | `src/scheduling/activities.mjs` | a refused `admission.close` record not typed event-refused | `^H1 and H2` | 6, 6, 6 | killed | "notice given of the saved hold" in the H1 case and both H2 cases refusing the close's record |
 
+## Round 3: the decided hold's notice is a Writes step after `decide`
+
+Round 3's architect found that round 2's fix gave a decided hold its notice inside `decide` where
+its decision or close record was refused. That ran the forge write under `decide`'s deadline and
+left no `holdNotice` step in the run's history, where `ARCHITECTURE.md` says `decide` sends no
+status notice and the hold's notice runs afterwards as a Writes activity. `decide` still closes
+admission at the decision. Failing after the hold's closer was saved, it now marks its failure
+with `HOLD_SAVED` (`src/scheduling/failures.mjs`). The workflow's `deciding` and `panel()` then
+run `holdNotice` before the failure leaves, and the failure stays event-refused. Every H2 case now
+asserts exactly one `holdNotice` step, after the last `decide`.
+
+The PM narrowed the card after round 3. Two findings went to #2109: a judge's hold whose close
+record was refused, beside a peer's escalation, and a refused close record hidden by R1's failed
+settle read. This card leaves both as they stand.
+
+Two non-blocking notes were cheap and are fixed: `escalated()`'s comment now says the R1 notice
+comes from the settle, before its read, and `failures.mjs`'s list of refused events now names a
+saved hold's `admission.close`.
+
+Each round-3 receipt is `npm run mutation:receipt` at `cf5b3c76`, `--test test/card-workflow-host.test.mjs`,
+pattern `^H1 and H2`, under the same guards as the table below.
+
+| Row | Source | Change | Tests (unmutated, mutant, restored) | Status | Failed assertions |
+|---|---|---|---|---|---|
+| W1 | `src/scheduling/workflows.mjs` | `deciding` gives no notice after a failed `decide` | 6, 6, 6 | killed | "notice given of the saved hold" in all three H2 cases |
+| W2 | `src/scheduling/activities.mjs` | the failure not marked `HOLD_SAVED` | 6, 6, 6 | killed | the same, and the H1 case refusing the close's record |
+
 ## Merging #2042's result columns
 
 #2042 made each card-workflow result name as `to` the column it left the card in, and gave
