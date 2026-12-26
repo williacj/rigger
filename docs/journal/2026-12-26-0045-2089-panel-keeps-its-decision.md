@@ -31,7 +31,15 @@ there means no hold was recorded.
 
 `settleRole` now hands the outcome to L2's `usageLimitAnswer` first, and `closed` writes
 `limitReason`'s reason for such a hold, naming the provider and the reset time. The settle then
-goes on, so the card still reaches the owner as row E5 has it. The same hold is missing from
+goes on, so the card still reaches the owner as row E5 has it.
+
+The first cut awaited the close before the settle. The pre-round-1 attacker showed that a close
+that failed then failed `settleRole`, leaving the card in Coding where the base had sent it to the
+owner. As v0's `limited` has it, the settle now goes on whatever became of the hold: the close's
+failure is written to the worker's log, `settleRole` answers `unheld` beside its outcome (a field
+`storable` admits as `true` alone, as it does `unknown`), and `escalated()` fails the run with a
+typed failure saying the closer was not saved, once the settle and the escalation it answered are
+written. The same hold is missing from
 `settleMaker` and `settleJudge`; ruling 5 gives that to a later card, which extends `limitHeld`.
 
 ## The world now records each forge call whole
@@ -49,7 +57,8 @@ Its search, the forge-call recorders in that file, has one hit, line 78, now fix
 | P1 to P3, P3 | The same, where it is a start-to-close timeout and the peer's `judge.failed` is refused, so the start-to-close failure must still come after the escalation. |
 | H1 and H2, H1 | A failed hold notice ends the run before another judge's directory refusal escalates. |
 | H1 and H2, H2 | A refused `decide.answered` leaves L2's decided hold without admission closed. |
-| R1 | A routed role stopped at its provider's usage limit leaves admission open. |
+| R1, the closer saved | A routed role stopped at its provider's usage limit leaves admission open. |
+| R1, the admission record refusing the closer | A close that fails stops the role's settle, so the card stays in Coding; or the run returns as though the hold stood. |
 | #1663 row C, its added lines | The refused retry posts a body other than the escalation's category and reason. |
 
 P2 and P3 share P1's fix but not its route: each reaches the panel through `dispatched`'s timeout
@@ -57,7 +66,7 @@ settle rather than an ordinary return, which P1 does not exercise.
 
 ## Mutation receipts
 
-Each is `npm run mutation:receipt` at `f7b8213d`, `--test test/card-workflow-host.test.mjs`, in
+Each is `npm run mutation:receipt` at `2e1992f6`, `--test test/card-workflow-host.test.mjs`, in
 its own disposable tree: anchor found as often as expected, the replacement in the diff, the same
 test count unmutated, mutant and restored, and the source's hash after the run equal to its
 preimage. A `killed` row removes the behaviour; a `survived` row keeps every behaviour and
@@ -68,16 +77,18 @@ changes a fact the named tests read.
 | P1 | `src/scheduling/workflows.mjs` | throw a peer's rejection before `decide` | `^P1 to P3` | 4, 4, 4 | killed | P1, P2 and P3 each "escalated once", 0 for 1 |
 | H1 | `src/scheduling/workflows.mjs` | the hold notice before `decide`, as the base had it | `^H1 and H2` | 3, 3, 3 | killed | H1 "the refusal escalated", 0 for 1 |
 | H2 | `src/scheduling/activities.mjs` | record, then close, with no `finally` | `^H1 and H2` | 3, 3, 3 | killed | H2 "admission closed", 0 for 1 |
-| R1 | `src/scheduling/activities.mjs` | `limitHeld` call removed | `^R1:` | 1, 1, 1 | killed | R1 "admission closed", 0 for 1 |
+| R1 | `src/scheduling/activities.mjs` | the usage-limit close skipped | `^R1:` | 3, 3, 3 | killed | "the closer saved": "admission closed", 0 for 1; "the admission record refusing the closer": "the claim's run reports the closer not saved", fulfilled for rejected |
+| R1c | `src/scheduling/activities.mjs` | the close awaited before the settle, as the first cut had it | `^R1:` | 3, 3, 3 | killed | "the admission record refusing the closer": "the card still sent to the owner", coding for owner |
+| R1r | `src/scheduling/workflows.mjs` | the closer not saved never reported | `^R1:` | 3, 3, 3 | killed | "the admission record refusing the closer": "the claim's run reports the closer not saved", fulfilled for rejected |
 | C | `src/workflow/transitions.mjs` | post `unrelated` once the record holds two escalations | `^#1663 rows A` | 6, 6, 6 | killed | C "the refused retry's comment names the escalation's category"; A, E and F "the escalation's comment, naming its reason" |
 | S1 | `src/scheduling/activities.mjs` | hold reason reworded | `^H1 and H2` | 3, 3, 3 | survived | none |
 | S2 | `src/workflow/judges.mjs` | "failed twice at head" reworded, both places | `^P1 to P3` | 4, 4, 4 | survived | none |
-| S3 | `src/workflow/status-issue.mjs` | usage-limit reason reworded | `^R1:` | 1, 1, 1 | survived | none |
+| S3 | `src/workflow/status-issue.mjs` | usage-limit reason reworded | `^R1:` | 3, 3, 3 | survived | none |
 
-H1 reads no fact S1 changes beyond the closer count; its refusal text is the fixture's own. Row
-C's added lines read the posted body. No rewording of that body survives, because the subtest's
-existing lines match the comment's opening sentence, which the round-3 reviewer named as
-non-blocking.
+H1 reads no fact S1 changes beyond the closer count; its refusal text is the fixture's own. R1's
+second case reads the typed failure's message for "usage limit", a word S3 keeps. Row C's added
+lines read the posted body. No rewording of that body survives, because the subtest's existing
+lines match the comment's opening sentence, which the round-3 reviewer named as non-blocking.
 
 ## Proof against the base
 
