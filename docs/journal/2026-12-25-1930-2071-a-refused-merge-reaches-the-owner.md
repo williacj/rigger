@@ -179,7 +179,7 @@ another some 500,000 random names. They found the names above.
 ## The tests added, and the defect each catches
 
 All are in `test/refused-merge.test.mjs`. "Base" is each one's `proof:diff` outcome at merge base
-`af019904`; each passes at head `be64844c`.
+`b6c66d50`; each passes at head `d4e7bb16`.
 
 | Test, by the words that tell it apart | Defect only it catches, of the added tests | Base | Receipts |
 |---|---|---|---|
@@ -188,6 +188,7 @@ All are in `test/refused-merge.test.mjs`. "Base" is each one's `proof:diff` outc
 | the read after it answers other than that merge | the escalation ignores what the second read answered, or its head | fails | K3, K3b |
 | the read after it fails, or Rigger refuses the card | the loop reports neither the failed read nor the refusal | fails | M2, K4, K14 |
 | once the owner removes the label | an answered card's next refused merge tells nobody | fails | M1, K5 |
+| is not merged over | the pull after a refused merge's escalation merges over it, or asks something else, where its label did not land or the board does not show it | fails | M1, K56, K57b, K58b |
 | a cause that passes without a person | L2 marks a refusal that passes by itself | fails | K6, K26, K33, K55d |
 | sixteen times for the gate's own check | the gate's refusal is taken for one that needs a person | fails | K7, K30, K31, K32, K34, K44, K47b, K49b |
 | and then for the review alone | a refusal that first named the gate's check never reaches the owner once the gate passes | fails | K35 |
@@ -207,22 +208,22 @@ The three that pass at the base pin what this change could have broken: rows the
 
 **Facts the survivors change.** M1 changes the escalation comment's wording around the forge's words,
 and M2 the wording of the failure that reports a refused card. Nothing the card, a requirement or a
-title names fixes either. Both ran the whole file, all 18 tests. The tests of K3, K6, K7, K8, K9, K11, K35 and
-K37 to K55d read neither, and no other fact free of a named behaviour: they read the card's column and labels,
+title names fixes either. Both ran the whole file, all 19 tests. The tests of K3, K6, K7, K8, K9, K11, K35 and
+K37 to K58b read neither, and no other fact free of a named behaviour: they read the card's column and labels,
 the escalations, the merge calls and the outcome of `merge.end`. The tests of K37, K38,
 K40 to K43, K45, K46, K48, K50, K51 and K53 to K55b read the cause and checks L0 answers and what L2 marks.
 
 ## Receipts
 
-`npm run mutation:receipt`, all at `be64844c`, after the last change to source or tests. Each anchor was found once, each
+`npm run mutation:receipt`, at `be64844c` or `d4e7bb16`, as "What stands from `be64844c`" says. Each anchor was found once, each
 run was green unmutated and restored, and each `killed` is one failure in the test aimed at: an `AssertionError`, but
 for the calls K25, K28 and K29 make reject. `T`
 is `src/workflow/transitions.mjs`, `W` `src/substrate/forge/repository-write.mjs`, `L`
 `src/scheduling/lane.mjs` and `A` `src/scheduling/activities.mjs`.
 
 | Id | Source: anchor → replacement | Tests run | Status |
-| M1 | `T`: `and Rigger still finds it ready to merge. The forge said:` → `though Rigger finds nothing left to do on it. In its words:` | 18 | survived |
-| M2 | `T`: `and L2 refused the card when it read it again: ` → `and the card was then refused: ` | 18 | survived |
+| M1 | `T`: `and Rigger still finds it ready to merge. The forge said:` → `though Rigger finds nothing left to do on it. In its words:` | 19 | survived |
+| M2 | `T`: `and L2 refused the card when it read it again: ` → `and the card was then refused: ` | 19 | survived |
 | K1 | `T`: `'conflict', 'pending'];` → the same with `'behind'` added | 1 | killed |
 | K2 | `W`: the whole line that returns null for a rate limit → `if (named === null) return null;` | 1 | killed |
 | K3 | `T`: `again.pull === next.pull && again.head === next.head` → `again.pull === next.pull` | 1 | killed |
@@ -285,6 +286,24 @@ is `src/workflow/transitions.mjs`, `W` `src/substrate/forge/repository-write.mjs
 | K55b | as K55, in "both encodings" | 1 | killed |
 | K55c | as K55, in "a cause L0 names" | 1 | killed |
 | K55d | as K55, in "a cause that passes without a person" | 1 | killed |
+| K56 | `src/workflow/judges.mjs`: an Owner card's unlanded escalation is made again → nothing answers it, in "is not merged over" | 1 | killed |
+| K57 | `src/workflow/next-action.mjs`: a label on the timeline the facts call read counts → does not, in the same test | 1 | survived |
+| K57b | `src/workflow/escalation.mjs`: a label the timeline shows is seen → is not, in the same test | 1 | killed |
+| K58 | `src/workflow/next-action.mjs`: a failed read of the timeline refuses the card → does not, in the same test | 1 | killed, by a crash |
+| K58b | `src/workflow/facts.mjs`: a failed read of the timeline is told to L2 → reads as an empty timeline, in the same test | 1 | killed |
+
+**K57 survived** because L2 learns of the label by two reads: the facts call's own, and the one for the owner's answers. K57b
+takes the label from both. K58's mutant asks for the entries of a read that failed, and so crashes. K58b names the defect: it merges.
+
+### What stands from `be64844c`
+
+The merge of main at `b6c66d50` brought #1664, which changes `escalation.mjs`, `facts.mjs`, `judges.mjs` and `next-action.mjs` under
+`src/workflow/`. It changes no source file a receipt above K56 mutates, and no line of the two test files they run.
+
+- **Run again at `d4e7bb16`:** the 44 receipts whose tests drive the loop or the activities, M1 and M2 among them. Each ended as before, on the same assertion.
+- **Stand:** K12, K13, K23, K25, K29, K37, K38, K40 to K43, K45, K46, K48, K50, K51, K53, K54, K55 and K55b. Their tests hand L0 a refusal,
+  or hand L2's `merge` L0's answer, and call nothing in the four files.
+- **The searches stand** for the same reason.
 
 **K22 gave no verdict first,** at `dfd9b062`. A refusal misread as unknown mergeability was refused again at
 every call, so the test ran to its time limit. The fake forge now makes a second merge call's merge, so
@@ -303,6 +322,23 @@ limit alone, where only a quoted "API rate limit exceeded." on a line of its own
 **K4 survived first,** at `e7825a30`. The merge's refusal and the second read's failure held the same
 words, so the test found them in the merge's own line. Each read now fails in words of its own, and the
 test reads the failure's line alone.
+
+## Where #1664 meets a refused merge
+
+#1664 decides what a card whose escalation is unfinished gets at the next pull. A probe ran a refused merge's escalation through it with
+each of its writes refused once, for a kind the owner judges and one the owner does not:
+
+| Refused once | The next pull |
+|---|---|
+| the label | makes no merge call. It escalates again with the same category and reason, and the label lands |
+| the move, for a card in the owner's column | the same |
+| the comment, or the move of a card in Review | asks for the merge again, and escalates only because the forge refuses again |
+
+The last row is the card's own: "A card still in Review is asked for its merge again at a later run". An Owner card whose comment was refused
+has no comment on its issue, so L2 reads it as never escalated, as `ARCHITECTURE.md`, "An escalation whose label never landed", has it.
+
+"is not merged over" holds the first row in the suite. It also holds a label the board does not show yet, and a failed read of the timeline after
+each. The probe was not kept.
 
 ## Existing tests changed
 
@@ -355,6 +391,11 @@ requirement.
   the kill", which ended 4,000.13 ms after the kill where it allows 4,000. That is #1991's failure, which
   #2000 is to settle. The test meets no refused merge, and this card changes neither it nor its worker.
   `merge-activity-host` alone, run once more, passed all 6.
+- At `d4e7bb16`, which holds main with #1664 and the test for it: the merge's commit hook ran 7,557 tests, 7,555 passed and 0 failed. The five files
+  `refused-merge`, `forge-contract`, `judge-dispatch`, `next-action` and `network-boundary` ran 401 tests, 400 passed and 0 failed, and one is a
+  `todo` main holds. The same 20 host files, with `demo`, `escalation-directory-host`, `judge-dispatch-host`, `judge-leftovers`,
+  `launchd-host`, `maker-dispatch`, `printable-closer-verbs` and `step-restart-kill`, which #1664 names, ran 1,163 tests: 1,159 passed, 0 failed
+  and 4 skipped, which load a real launchd job. #1991's failure did not recur.
 - The commit hooks ran the deterministic files each commit reaches, and were green for each commit that
   landed. The whole tier is left to the push hook.
 - No baseline run preceded the work, though `AGENTS.md`, "Before you start", asks for one.
