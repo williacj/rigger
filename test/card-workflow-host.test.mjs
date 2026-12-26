@@ -986,17 +986,30 @@ const l2Of = (here, event) => here.record(event).filter(({ layer }) => layer ===
 /** The exit code L1 recorded at the end of dispatch `id`, in `here`'s record. */
 const exitOf = (here, id) => here.record('dispatch.end').find(({ dispatch }) => dispatch === id)?.exit;
 
+/** Reads `handle`'s run's history until `holds` its events, and answers them. */
+async function untilHistory(handle, holds, { signal }) {
+  for (;;) {
+    signal.throwIfAborted();
+    const { events } = await handle.fetchHistory();
+    if (holds(events)) return events;
+  }
+}
+
 /** The roles of this repository's config, with judge `role` given `timeout`. */
 const timed = (role, timeout) => ({ ...rigger.roles, [role]: { ...rigger.roles[role], timeout } });
 
 /** A world for a judges' claim: the card in Review, its pull request open at `TIP` holding `comments`, under a kind whose panel is `judges`. */
 const reviewing = (judges = ['reviewer'], comments = [], more = {}) => ({ stage: 'review', kinds: kinded(judges), repository: pushed(comments), ...more });
 
-/** The record's events of `here` from its stream, with a `review.escalate` and its escalation's transition appended as a maker's escalation the owner then answered. */
-function makerEscalated(here) {
+/**
+ * Appends to `here`'s record a maker's escalation: its `review.escalate`, and, where `moved`, its
+ * escalation's transition, as one the owner then answered; without it, one whose write the forge
+ * refused, as L2 records the escalation before its writes (`src/workflow/transitions.mjs`).
+ */
+function makerEscalated(here, { moved = true } = {}) {
   const sink = openSink({ directory: join(here.at, 'events'), run: 'r-owner', now: Date.now });
   sink.emitter({ layer: 'L2', card: CARD }).emit('review.escalate', { category: 'ambiguous', raiser: 'maker', pull: PULL, head: TIP, reason: 'An earlier question for the owner.' });
-  sink.emitter({ layer: 'L2', card: CARD }).emit('transition', { from: 'review', to: 'owner', cause: 'escalated' });
+  if (moved) sink.emitter({ layer: 'L2', card: CARD }).emit('transition', { from: 'review', to: 'owner', cause: 'escalated' });
 }
 
 // Host reason: wiring; each kind of judge failure reaches L2's settle through the card workflow, real dispatches of the judge double and the Service.
@@ -1019,6 +1032,17 @@ test('R-LOOP-25: a judge dispatched through the card workflow that exits non-zer
       assert.deepEqual(l2Of(here, 'review.escalate'), [], `${row}: one failure escalates nothing`);
     });
   }
+  await t.test('exits non-zero, beside a judge whose start the record refused', async (t) => {
+    const here = await built(t, 'loop25-peer', { world: reviewing(['reviewer', 'architect']), doubles: { reviewer: 'fail', architect: 'mark' }, refuses: [{ event: 'dispatch', role: 'architect' }] });
+    const { result, events } = await here.ran(await here.claim());
+    assert.equal(result.status, 'rejected', `the other judge's refused record fails the run:\n${traceOf(events)}`);
+    const [peer] = dispatchesOf(events, 'architect');
+    assert.ok(settledOn(events, peer)?.failure, 'with the other judge\'s failed dispatch');
+    const failed = l2Of(here, 'judge.failed');
+    assert.equal(failed.length, 1, `one judge.failed, for the judge that exited non-zero:\n${traceOf(events)}`);
+    assert.equal(failed[0].role, 'reviewer');
+    assert.equal(failed[0].outcome.exit, exitOf(here, failed[0].dispatch), 'its outcome carries the exit code L1 recorded');
+  });
 });
 
 // Host reason: wiring; two judge failures across two claims' runs escalate through the card workflow's panel, its escalation write and the Service.
@@ -1078,15 +1102,19 @@ test('R-LOOP-28: a judge that fails twice through the card workflow, with a verd
 // Host reason: wiring; an escalation raised between two failures reaches L2's count through the card workflow across two claims' runs.
 // Ordinary decision counterpart: test/judge-dispatch.test.mjs :: 1437 B8: a recorded loop or maker escalation separates fresh judge failure invocations
 // proves R-LOOP-29
-test('R-LOOP-29 and #1663 row I: a judge that fails twice through the card workflow, with a maker\'s escalation raised between the failures, is dispatched again and not escalated', SETTLES_WITHIN, async (t) => {
-  const here = await built(t, 'loop29', { world: reviewing(), doubles: { reviewer: 'fail' } });
-  await here.ran(await here.claim());
-  makerEscalated(here);
-  const { result, events } = await here.ran(await here.claim());
-  assert.equal(result.status, 'fulfilled', `the second claim returned:\n${traceOf(events)}`);
-  assert.equal(dispatchesOf(events, 'reviewer').length, 1, 'the judge dispatched as today');
-  assert.equal(l2Of(here, 'judge.failed').length, 2, 'two failures');
-  assert.equal(l2Of(here, 'review.escalate').length, 1, 'no escalation but the maker\'s');
+test('R-LOOP-29 and #1663 row I: a judge that fails twice through the card workflow, with a maker\'s escalation raised between the failures, answered or its write refused, is dispatched again and not escalated', SETTLES_WITHIN, async (t) => {
+  for (const [row, moved] of [['R-LOOP-29: the maker\'s escalation written and answered', true], ['#1663 row I: the maker\'s escalation recorded, its write refused', false]]) {
+    await t.test(row, async (t) => {
+      const here = await built(t, moved ? 'loop29' : 'row-i', { world: reviewing(), doubles: { reviewer: 'fail' } });
+      await here.ran(await here.claim());
+      makerEscalated(here, { moved });
+      const { result, events } = await here.ran(await here.claim());
+      assert.equal(result.status, 'fulfilled', `${row}: the second claim returned:\n${traceOf(events)}`);
+      assert.equal(dispatchesOf(events, 'reviewer').length, 1, `${row}: the judge dispatched as today`);
+      assert.equal(l2Of(here, 'judge.failed').length, 2, `${row}: two failures`);
+      assert.equal(l2Of(here, 'review.escalate').length, 1, `${row}: no escalation but the maker's`);
+    });
+  }
 });
 
 /**
@@ -1142,8 +1170,16 @@ test('#1663 rows A, C, E, F and K through the card workflow: a refused judge-fai
   });
   await t.test('C', async (t) => {
     const here = await refusedEscalation(t, 'row-c');
+    // Each forge call the world made, as it records them (`test/workers-world.mjs`): the escalation's comment is a POST to the card's comments.
+    const commentsPosted = () => readFileSync(join(here.at, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+      .filter(({ args }) => String(args[1]).endsWith(`/issues/${CARD}/comments`) && args[3] === 'POST').length;
+    const before = commentsPosted();
     const again = await here.ran(await here.claim());
     assert.equal(again.result.status, 'rejected', 'C: the retried comment refused as well');
+    const retried = l2Of(here, 'review.escalate');
+    assert.equal(retried.length, 2, 'C: the refused retry recorded the escalation again');
+    assert.deepEqual([retried[1].category, retried[1].reason], [retried[0].category, retried[0].reason], 'C: the refused retry with the same category and reason');
+    assert.equal(commentsPosted() - before, 1, 'C: the refused retry tried the escalation\'s comment, which the forge refused');
     escalationUnwritten(here, 'C, refused again');
     assert.deepEqual(dispatchesOf(again.events, 'reviewer'), [], 'C: no judge dispatched in that claim');
     here.alter((repository) => { delete repository.commentReplies; });
@@ -1383,6 +1419,56 @@ test('A1 to A10: an attempt the card workflow could not make takes v0\'s path, e
       else assert.equal(preparesOf(events).length, options.fails.workspace.length, `${row}: no further attempt`);
     });
   }
+  await t.test('A3 beside a judge whose directory is refused: no second try once the panel is interrupted', async (t) => {
+    const { here, events } = await claimOf(t, 'a3-refused-peer', { world: reviewing(['reviewer', 'architect']), doubles: { reviewer: 'mark', architect: 'mark' }, missing: { reviewer: 2 }, fails: { architect: ['refused'] } });
+    assert.equal(dispatchesOf(events, 'reviewer').length, 1, `the judge not tried again:\n${traceOf(events)}`);
+    assert.deepEqual(decisionsOf(here), ['again'], 'one decision, for its one dispatch');
+    assert.equal(l2Of(here, 'review.escalate').length, 1, 'the refusal escalated');
+    assert.equal(here.closers().length, 0, 'never a hold');
+  });
+  await t.test('A3 beside a judge whose start the record refuses: no second try once the panel is interrupted', async (t) => {
+    const here = await built(t, 'a3-halted-peer', { world: reviewing(['reviewer', 'architect']), doubles: { reviewer: 'mark', architect: 'mark' }, missing: { reviewer: 2 }, refuses: [{ event: 'dispatch', role: 'architect' }] });
+    const { result, events } = await here.ran(await here.claim());
+    assert.equal(result.status, 'rejected', `the refused record fails the run:\n${traceOf(events)}`);
+    assert.equal(dispatchesOf(events, 'reviewer').length, 1, 'the judge not tried again');
+    assert.deepEqual(decisionsOf(here), ['again'], 'one decision, for its one dispatch');
+    assert.equal(here.closers().length, 0, 'admission open');
+  });
+  await t.test('A3 beside a judge still running: the second try waits for it to settle', async (t) => {
+    const here = await built(t, 'a3-running-peer', { world: reviewing(['reviewer', 'architect']), doubles: { reviewer: 'mark', architect: 'mark' }, missing: { reviewer: 2 }, holds: ['architect'] });
+    const handle = await here.claim();
+    await until(() => existsSync(join(here.root, 'architect.preparing')) && decisionsOf(here).length === 1, t);
+    // The premise: the workflow has taken the first dispatch's answer while the other judge still runs.
+    await untilHistory(handle, (history) => {
+      const [first] = dispatchesOf(history, 'reviewer');
+      const settled = first === undefined ? undefined : settledOn(history, first);
+      return settled !== undefined && history.some((event) => event.workflowTaskCompletedEventAttributes && Number(event.eventId) > settled.id);
+    }, t);
+    writeFileSync(join(here.root, 'architect.go'), '');
+    const { result, events } = await here.ran(handle);
+    assert.equal(result.status, 'fulfilled', `the run returned:\n${traceOf(events)}`);
+    const tries = dispatchesOf(events, 'reviewer');
+    const [peer] = dispatchesOf(events, 'architect');
+    assert.equal(tries.length, 2, 'the judge tried once more');
+    assert.ok(tries[1].id > settledOn(events, peer).id, `its second try scheduled only once the other judge settled:\n${traceOf(events)}`);
+    assert.deepEqual(decisionsOf(here), ['again', 'hold']);
+    assert.equal(here.closers().length, 1, 'admission closed after the second');
+  });
+  await t.test('A3 for two judges, the second\'s directory then refused: the hold closes admission beside the escalation', async (t) => {
+    const { here, events } = await claimOf(t, 'a3-hold-escalated', { world: reviewing(['reviewer', 'architect']), doubles: { reviewer: 'mark', architect: 'mark' }, missing: { reviewer: 2, architect: 1 }, fails: { architect: [null, 'refused'] } });
+    assert.ok(decisionsOf(here).includes('hold'), `the first judge held:\n${traceOf(events)}`);
+    assert.equal(l2Of(here, 'review.escalate').length, 1, 'the refusal escalated');
+    assert.equal(columnOf(here), 'owner', 'to the owner');
+    assert.equal(here.closers().length, 1, 'admission closed for the hold');
+  });
+  await t.test('A2, before the hold\'s notice runs: admission closed at the decision', async (t) => {
+    const here = await built(t, 'a2-notice-waiting', { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: ['not made', 'not made'] } });
+    // The hold's notice is scheduled on a queue no worker polls, so it never runs.
+    const handle = await here.claim({}, { ...ALL_LIMITS, holdNotice: { ...ALL_LIMITS.holdNotice, taskQueue: 'notice-waiting' } });
+    await untilHistory(handle, (history) => scheduledOn(history).some(({ name }) => name === 'holdNotice'), t);
+    assert.deepEqual(decisionsOf(here), ['again', 'hold'], 'held');
+    assert.equal(here.closers().length, 1, 'admission closed before the notice');
+  });
   await t.test('A7: the maker\'s dispatch never started, on two attempts', async (t) => {
     const { here, events, result } = await claimOf(t, 'a7', { world: ready(), doubles: { engineer: 'push' }, missing: { engineer: 2 } });
     assert.equal(dispatchesOf(events, 'engineer').length, 2, 'A7: the card tried once more');
@@ -1415,7 +1501,7 @@ test('E1 to E8: an escalation routed to a role takes v0\'s path through the card
     assert.equal(result.status, 'fulfilled', `E1: the run returned:\n${traceOf(events)}`);
     assert.equal(dispatchesOf(events, 'routed').length, 1, 'E1: the role dispatched in the claim\'s run');
     assert.equal(here.runs('pm'), 1, 'E1: the role ran');
-    const handed = here.instruction('pm');
+    const handed = here.prompt('pm');
     for (const [what, text] of [['the card', 'Add a verb'], ['its acceptance', PASSING.split('\n').find((line) => line.startsWith('- '))], ['the maker\'s reason', 'the item names no verb']]) assert.ok(handed.includes(text), `E1: the role is handed ${what}: ${handed}`);
     assert.doesNotMatch(handed, /verdict/i, 'E1: and no judge\'s verdict');
     assert.equal(columnOf(here), 'review', 'E3: the card moved to Review');
@@ -1507,6 +1593,39 @@ test('a judge\'s dispatch the Service ends by a timeout is settled as v0 settles
     assert.equal(result.reason?.cause?.type, 'activity-ended', 'the claim then ends with a typed failure');
     assert.deepEqual(l2Of(here, 'judge.failed'), [], 'no judge.failed');
     assert.ok(l2Of(here, 'marker.read').some(({ role, verdict }) => role === 'reviewer' && verdict === 'sound'), 'the verdict read');
+  });
+  await t.test('a start-to-close timeout of a judge whose dispatch never started, which L2 has tried once more', async (t) => {
+    const here = await built(t, 'timeout-start-to-close-again', { world: reviewing(['reviewer'], [], { handed: { roles: timed('reviewer', 600_000) } }), doubles: { reviewer: 'mark' }, missing: { reviewer: 1 }, holds: ['reviewer'], relay: true });
+    const handle = await here.claim({}, SHORT);
+    await until(() => existsSync(join(here.root, 'reviewer.preparing')), t);
+    here.relay.refuse();
+    writeFileSync(join(here.root, 'reviewer.go'), '');
+    // The premise: the worker settled the failed launch while the Service still awaits its dispatch.
+    await until(() => decisionsOf(here).length === 1, t);
+    await timedOut(handle);
+    here.relay.pass();
+    const { result, events } = await here.ran(handle);
+    assert.equal(endedWith(events, 'reviewer'), START_TO_CLOSE, `the Service ended it by its start-to-close timeout:\n${traceOf(events)}`);
+    assert.deepEqual(decisionsOf(here), ['again'], 'L2 had the judge tried once more');
+    assert.equal(result.reason?.cause?.type, 'activity-ended', `the claim then ends with a typed failure:\n${traceOf(events)}`);
+    assert.deepEqual(l2Of(here, 'judge.failed'), [], 'no judge.failed');
+    assert.equal(here.closers().length, 0, 'admission open');
+  });
+  await t.test('a heartbeat timeout of a judge that started and left no verdict, beside a judge whose start the record refused', async (t) => {
+    const here = await built(t, 'timeout-peer', { world: reviewing(['reviewer', 'architect']), doubles: { reviewer: 'hang', architect: 'mark' }, refuses: [{ event: 'dispatch', role: 'architect' }], relay: true });
+    const handle = await here.claim();
+    await here.pid('reviewer');
+    // The premise: the other judge's dispatch failed before the Service ends this one's.
+    await untilHistory(handle, (history) => { const [peer] = dispatchesOf(history, 'architect'); return peer !== undefined && settledOn(history, peer)?.failure !== undefined; }, t);
+    here.relay.refuse();
+    await timedOut(handle);
+    here.relay.pass();
+    const { result, events } = await here.ran(handle);
+    assert.equal(endedWith(events, 'reviewer'), HEARTBEAT_TIMEOUT, `the Service ended it by its heartbeat timeout:\n${traceOf(events)}`);
+    assert.equal(result.status, 'rejected', 'the other judge\'s refused record fails the run');
+    const failures = l2Of(here, 'judge.failed');
+    assert.equal(failures.length, 1, `judge.failed recorded for the dispatch:\n${traceOf(events)}`);
+    assert.equal(failures[0].outcome.exit, exitOf(here, failures[0].dispatch), 'its outcome carries the exit code L1 recorded');
   });
   for (const [row, how] of [['a heartbeat timeout before the judge\'s process started', 'heartbeat'], ['a start-to-close timeout before the judge\'s process started', 'start-to-close']]) {
     await t.test(row, async (t) => {

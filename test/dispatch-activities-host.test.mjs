@@ -10,6 +10,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { statSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -782,6 +784,16 @@ test('a dispatch scheduled on a queue no worker polls, whose heartbeat values ch
 });
 
 /**
+ * L1's digest of the worktree at `path`, as `src/execution/workspace.mjs` documents the identity it
+ * records of a judge's tree: SHA-256 over the tree's own device and inode, its `.git` file's device,
+ * inode and status-change time in nanoseconds, then that file's bytes.
+ */
+function treeDigestOf(path) {
+  const [own, git] = [path, join(path, '.git')].map((at) => lstatSync(at, { bigint: true }));
+  return createHash('sha256').update(`${own.dev}:${own.ino}:${git.dev}:${git.ino}:${git.ctimeNs}:`).update(readFileSync(join(path, '.git'))).digest('hex');
+}
+
+/**
  * L1's real handles over a repository cloned from its own `origin` under `directory`, built over
  * the sink `src/scheduling/workers.mjs` hands them, and the commit `head` pushed to `origin` on the
  * card's line of work, for a judge's directory to fetch.
@@ -817,7 +829,7 @@ test('under the workers `src/scheduling/workers.mjs` builds, an event the sink r
     ['a judge\'s directory', 'workspace.made', async (acts, env) => {
       await env.run(acts.decide, { card: CARD });
       return env.run(acts.prepareWorkspace, { card: CARD, judge: 'reviewer' });
-    }, { stage: 'review', kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } }, opened: true, fields: ({ root, main, head }) => ["role: 'reviewer'", `path: '${join(root, 'judges', 'rigger-12', 'reviewer')}'`, `main: '${main}'`, `head: '${head}'`] }],
+    }, { stage: 'review', kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } }, opened: true, fields: ({ root, main, head }) => ["role: 'reviewer'", `path: '${join(root, 'judges', 'rigger-12', 'reviewer')}'`, `main: '${main}'`, `head: '${head}'`, 'identities:', ...['main', 'head'].map((tree) => `${tree}: '${treeDigestOf(join(root, 'judges', 'rigger-12', 'reviewer', tree))}'`)] }],
     ['a routed role\'s escalation directory', 'workspace.made', async (acts, env) => {
       await env.run(acts.decide, { card: CARD });
       await env.run(acts.escalate, { card: CARD });

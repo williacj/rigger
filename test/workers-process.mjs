@@ -100,7 +100,8 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
       role: async ({ answer, cwd, stopping }) => {
         const count = (dispatched.get(answer.role) ?? 0) + 1;
         dispatched.set(answer.role, count);
-        writeFileSync(join(root, `${answer.role}.instruction`), answer.instruction ?? '');
+        // The whole prompt L1's role dispatch hands the provider's adapter: the instruction, then the evidence (`src/execution/role.mjs`).
+        writeFileSync(join(root, `${answer.role}.prompt`), `${answer.instruction ?? ''}${answer.evidence ?? ''}`);
         // A held role's preparation waits for the test, from the first dispatch of it on.
         if (holds.includes(answer.role) && count === 1) {
           writeFileSync(join(root, `${answer.role}.preparing`), '');

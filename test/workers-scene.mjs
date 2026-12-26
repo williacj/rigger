@@ -164,7 +164,7 @@ export async function workersScene(t, { address, namespace, client, bundle, conv
     },
     pid: async (role) => { await until(() => existsSync(join(root, `${role}.pid`)) && readFileSync(join(root, `${role}.pid`), 'utf8').endsWith('\n'), t); return Number(readFileSync(join(root, `${role}.pid`), 'utf8')); },
     runs: (role) => (existsSync(join(root, `${role}.ran`)) ? readFileSync(join(root, `${role}.ran`), 'utf8').split('\n').filter(Boolean).length : 0),
-    instruction: (role) => readFileSync(join(root, `${role}.instruction`), 'utf8'),
+    prompt: (role) => readFileSync(join(root, `${role}.prompt`), 'utf8'),
     forge: () => JSON.parse(readFileSync(join(at, 'board.json'), 'utf8')),
     alter: (edit) => { const state = JSON.parse(readFileSync(join(at, 'board.json'), 'utf8')); edit(state.repository, state.model, state.writes); writeFileSync(join(at, 'board.json'), JSON.stringify(state)); },
     events: () => (existsSync(streamPath(events)) ? readEvents(events) : []),

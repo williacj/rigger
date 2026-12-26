@@ -52,8 +52,9 @@ async function driven(steps, record, name) {
  *   and recorded in `calls.jsonl`. A write for which `unrecorded(call)` holds is made, and then
  *   rejects as L0's runner rejects a call whose `call.end` the sink refused, carrying its result
  *   (`throughL0` in `src/substrate/forge/runners.mjs`).
- * - The engine's queue of notices holds a card by closing admission in the state directory with v0's
- *   reason (`closing` in `src/scheduling/loop.mjs`), then making L2's notice for it.
+ * - The engine's admission handle is the admission record in the state directory, which closes
+ *   admission for a hold where the activities answer it; the engine's queue of notices makes L2's
+ *   notice for that hold on the closer the close linked.
  *
  * `given` is what `workerActivities` takes, `readHeartbeat`, `maker`, `beaten`, the Service's
  * record of an activity, `directories` and the Dispatch activities' own, `dispatching`, among it; the rest is read back as the test needs it.
@@ -112,12 +113,9 @@ export function workersWorld({ at, stage = 'ready', title = 'Add a verb', labels
     makerOf,
     names: configNames({ ...config, provisioning: { ...config.provisioning, ...handed.provisioning } }),
     now,
+    admission: record,
     notices: {
-      hold: async ({ card: number, answer, notice }) => {
-        const whose = answer.role === undefined ? `card #${number}` : `card #${number}'s judge \`${answer.role}\``;
-        const closer = await record.close({ kind: 'hold', reason: `${whose} was held after two failures the same way: ${JSON.stringify(answer.firstFailure)}, then ${JSON.stringify(answer.failure)}` });
-        return driven(notice({ closer, others: [], hold: answer, admission: admissionPath(state) }), record, closer.name);
-      },
+      hold: async ({ answer, closer, notice }) => driven(notice({ closer, others: [], hold: answer, admission: admissionPath(state) }), record, closer.name),
       follow: async () => { throw new Error('this world follows no status issue'); },
     },
     state,

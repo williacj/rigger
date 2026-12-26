@@ -76,8 +76,8 @@ const REDO = Object.freeze({ outcome: 'redo' });
  * the dispatch's own limit in `limits`. Where the Service ends it by a timeout in a cancelled run,
  * the dispatch's groups are ended outside the cancellation, and the run then fails as cancelled.
  * Otherwise the timeout type decides ("Redo on Temporal"): a judge's dispatch is settled first,
- * answering `settled`, or `again` where it never started and L2 has it tried once more, with the
- * timeout type as `ended`; a heartbeat timeout of a maker's dispatch is
+ * answering what its settle came to, as `judging` says, with the timeout type as `ended`; a
+ * heartbeat timeout of a maker's dispatch is
  * redone, answering `REDO`; and any other fails the run with a typed failure.
  */
 async function dispatched(card, name, input, limits, decision, step) {
@@ -93,7 +93,7 @@ async function dispatched(card, name, input, limits, decision, step) {
     }
     if (name === 'dispatchRole' && input.judge !== undefined) {
       const settled = await act('settleJudge', { card, judge: input.judge }, limits.settleJudge);
-      return { outcome: settled.outcome === 'again' ? 'again' : 'settled', ended: type };
+      return { outcome: settled.outcome, ended: type };
     }
     if (type === 'HEARTBEAT' && input.judge === undefined && input.escalation === undefined) return REDO;
     throw endedBy(name, type);
@@ -104,39 +104,56 @@ async function dispatched(card, name, input, limits, decision, step) {
 const endedBy = (name, type) => ApplicationFailure.create({ type: FAILURE_TYPES.ended, message: `activity ${name} of ${runOf()} was ended by its ${type === 'HEARTBEAT' ? 'heartbeat' : 'start-to-close'} timeout`, nonRetryable: true });
 
 /**
- * One judge `judge` of the panel `decision` answered: its directory, which L2 may withhold it for,
- * each of its steps in turn until L2 withholds it, and its dispatch, which L2 may answer with an
- * escalation and start nothing, or, where it never started, with one more try from its directory.
- * Answers what its dispatch answered, or nothing for a judge withheld before it.
+ * One try of judge `judge` of the panel `decision` answered: its directory, each of its steps in
+ * turn until L2 withholds it, its dispatch, and that dispatch's settle. Answers what the try came
+ * to, as its last activity answered it: `again` where its dispatch never started and L2 has it
+ * tried once more, `held`, `escalate`, `withheld`, `ran` for one settled, or `left` for one this
+ * process holds no outcome of, with `ended`, the timeout type,
+ * where the Service ended its dispatch by one.
  */
 async function judging(card, limits, decision, { role, steps }) {
   const step = { role, round: decision.round };
-  for (;;) {
-    if ((await act('prepareWorkspace', { card, judge: role }, limits.prepareWorkspace)).outcome !== 'made') return undefined;
-    for (const name of steps) {
-      if ((await dispatched(card, 'dispatchStep', { judge: role, step: name }, limits, decision, step)).outcome === 'withheld') return undefined;
-    }
-    const ran = await dispatched(card, 'dispatchRole', { judge: role }, limits, decision, step);
-    if (ran.outcome !== 'again') return ran;
+  const prepared = await act('prepareWorkspace', { card, judge: role }, limits.prepareWorkspace);
+  if (prepared.outcome !== 'made') return prepared;
+  for (const name of steps) {
+    const ran = await dispatched(card, 'dispatchStep', { judge: role, step: name }, limits, decision, step);
+    if (ran.outcome === 'withheld') return ran;
   }
+  const ran = await dispatched(card, 'dispatchRole', { judge: role }, limits, decision, step);
+  // A dispatch the Service ended by a timeout was settled already.
+  return ran.outcome === 'ran' && ran.ended === undefined ? act('settleJudge', { card, judge: role }, limits.settleJudge) : ran;
 }
 
 /**
- * The panel `decision` answered, its judges at once, each settled before the run goes on. Then
- * `decide` answers L2's panel decision, and the run ends on it, writing it first where it is an
- * escalation (the architect's ruling M6 on #1600) or a hold's notice. Where the Service ended a
- * judge's dispatch by its start-to-close timeout, the run then fails with a typed failure, that
- * dispatch settled first ("Redo on Temporal").
+ * The panel `decision` answered, as v0's `judges` runs it: its judges tried at once, each settled
+ * as its try ends. Once every one has, and only where none failed or escalated, each L2 has tried
+ * once more is tried again, one at a time, until one fails. A hold any judge's try answered then has
+ * its notice, admission already closed at L2's answer (`R-FAIL-8`), and a judge's failure ends the
+ * run. Otherwise `decide` answers L2's panel decision, and the run ends on it, writing it first
+ * where it is an escalation (the architect's ruling M6 on #1600) or a hold's notice. Where the
+ * Service ended any of the judges' dispatches by its start-to-close timeout, the run then fails with
+ * a typed failure, that dispatch settled first ("Redo on Temporal").
  */
 async function panel(card, limits, decision) {
-  const ran = await Promise.allSettled(decision.judges.map((judge) => judging(card, limits, decision, judge)));
-  const failed = ran.find(({ status }) => status === 'rejected');
-  if (failed !== undefined) throw CancellationScope.current().consideredCancelled ? new CancelledFailure(`${runOf()} was cancelled, and each of its judges' dispatches has settled`) : failed.reason;
+  const tries = await Promise.allSettled(decision.judges.map((judge) => judging(card, limits, decision, judge)));
+  const ended = tries.map(({ value }) => value?.ended);
+  let interrupted = tries.some(({ status, value }) => status === 'rejected' || value.outcome === 'escalate');
+  for (const [at, first] of tries.entries()) {
+    if (interrupted) break;
+    if (first.value.outcome !== 'again') continue;
+    [tries[at]] = await Promise.allSettled([judging(card, limits, decision, decision.judges[at])]);
+    ended.push(tries[at].value?.ended);
+    interrupted = tries[at].status === 'rejected';
+  }
+  const failed = tries.find(({ status }) => status === 'rejected');
+  if (failed !== undefined && CancellationScope.current().consideredCancelled) throw new CancelledFailure(`${runOf()} was cancelled, and each of its judges' dispatches has settled`);
+  const noticed = tries.some(({ value }) => value?.outcome === 'held') ? await act('holdNotice', { card }, limits.holdNotice) : undefined;
+  if (failed !== undefined) throw failed.reason;
   const decided = await act('decide', { card }, limits.decide);
   let answered = decided;
   if (decided.action === 'escalate') answered = await escalated(card, limits, decided);
-  else if (decided.action === 'hold') answered = { ...decided, outcome: (await act('holdNotice', { card }, limits.holdNotice)).outcome };
-  if (ran.some(({ value }) => value?.ended === 'START_TO_CLOSE')) throw endedBy('dispatchRole', 'START_TO_CLOSE');
+  else if (decided.action === 'hold') answered = { ...decided, outcome: (noticed ?? await act('holdNotice', { card }, limits.holdNotice)).outcome };
+  if (ended.includes('START_TO_CLOSE')) throw endedBy('dispatchRole', 'START_TO_CLOSE');
   return answered;
 }
 
