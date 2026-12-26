@@ -274,7 +274,14 @@ follows depends on which one:
 - A routed role's fails its run.
 - Another card's dispatch still running in the process is stopped, and then follows its own line above.
 
-Nothing was redesigned for it, at the coordinator's direction. No verb starts these workers yet: `riggerWorkers` is called only by tests at `dbc88986`.
+**A git call that hangs in the removal can end a dispatch too.** The read of the labels and the removal fall
+in the five minutes a dispatch has beyond its role's own timeout (`BEYOND` in `src/scheduling/activities.mjs`),
+and one git call may take all five. Where a role ran its whole timeout and git then hangs, the Service can end
+the dispatch by its start-to-close timeout. The run then fails, a judge's once it is settled, though `R-WORK-78`
+has a failed removal fail no dispatch. An attacker found this by reading the code, and no run has shown it.
+The comment on `BEYOND` now lists both steps. The limit itself is unchanged.
+
+Nothing was redesigned for either, at the coordinator's direction. No verb starts these workers yet: `riggerWorkers` is called only by tests at `dbc88986`.
 
 ### Round three: two ways a guard was passed
 

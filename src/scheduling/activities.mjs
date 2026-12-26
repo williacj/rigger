@@ -67,8 +67,10 @@ export const LIMITS = Object.freeze({
  * How much longer than its step's or role's own timeout a dispatch may run, in milliseconds. A
  * judgment: before its command starts, L1 ends what an earlier attempt left (`R-STATE-51`) and makes
  * a role's scratch directory; after its timeout, L0 ends the group, its census and its sweep, whose
- * reads `EXIT_BOUND` bounds, and L1 sweeps a judge's leftovers. Five minutes holds all of them, and a
- * dead worker's dispatch is ended sooner, by its heartbeat timeout.
+ * reads `EXIT_BOUND` bounds, L1 sweeps a judge's leftovers, L2 reads the card's labels, and L1 removes
+ * the role's scratch directory. Five minutes holds all of them unless a git call of the removal hangs,
+ * since one may take the whole five by itself. A dead worker's dispatch is ended sooner, by its
+ * heartbeat timeout.
  */
 const BEYOND = 300_000;
 
