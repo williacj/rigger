@@ -276,7 +276,7 @@ test('a hold\'s closer naming an open issue its notice reached keeps admission c
   assert.deepEqual(ran.writes, [['moveItem', 'item-12']]);
 });
 
-// proves R-SCHED-4, R-SCHED-23
+// proves R-SCHED-172, R-SCHED-23
 test('a close of the status issue after the hold\'s notice reached it, made while it carried the label, is the notice closed for that hold, whoever made it, even reopened since', async () => {
   // The owner, another account with write or triage access, a bot, a deleted account, a closing
   // keyword in a merged pull request (its merger's account), and a board workflow's automation.
