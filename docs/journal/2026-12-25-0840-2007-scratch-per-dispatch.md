@@ -72,7 +72,8 @@ of another reason and of none, over #2012's `unlock`: "so L0 leaves its lock in 
 
 SE runs the whole table through `src/scheduling/activities.mjs`: 11 ways out, each with no reason to
 keep the directory for a maker and a judge, then each with every one of 7 reasons. Each case checks
-what stays, the row named, and the outcome the activity settles with.
+what stays, the row named, and the outcome the activity settles with. The 11 run for a routed role too, with
+no reason to keep the directory.
 
 | Ways out | Reasons to keep it |
 |---|---|
@@ -226,6 +227,55 @@ the event loop was blocked:
 A blocked engine claims no card, so another card can be claimed only during the read of the labels and the
 calls to git. Three reads of one issue through `gh` took 0.34 to 0.49 s.
 
+### The merge of #2067, and what it resolved
+
+#2067 gave L3's activities one run for a maker, a judge and the role an escalation is routed to
+(`roleRun` in `src/scheduling/activities.mjs`), and a settle that waits for a judge's outcome. It
+conflicted with this card there and in the generated test matrix, which was regenerated. The merge is
+`dbc88986`. What was resolved by hand:
+
+- **The signature of `dispatchActivities`** takes #2067's `escalationDirectory` beside this card's
+  `removeScratch` and `l2`.
+- **The body of `dispatchRole`** is #2067's. This card's removal moved into `roleRun`, inside what
+  `beating` runs, so heartbeats go on around it and a cancel still throws only once it has ended.
+- **The removal comes before the outcome is handed to a waiting settle.** #2067 handed it over as soon as
+  L1 settled. That settle can close admission, so it now gets the outcome after the labels are read and
+  the directory is removed.
+- **A routed role's scratch directory is removed too**, since `roleRun` runs that role.
+- **What the latest read of the labels showed has a name of its own, `labelReads`, and is kept for the
+  whole run.** Both sides had used `held.escalation`, #2067 for the answer that routed a role. The text
+  merged with no conflict there. It also mends a defect of this card's: `decide` replaced what it was kept
+  in, so a second attempt whose read failed forgot that the first had seen the escalation label, and
+  deleted the directory. The card has L3 keep it for the claim.
+
+Three tests are added in `test/scratch-ends.test.mjs`, for the routed role, the waiting settle and the
+second attempt; K70 to K72 show each fail without its line. The recorded defect behind them is the merge
+itself. One table there now gives a judge that never started the outcome #2067 answers for it, `withheld`
+or `again`, in place of `ran`.
+
+**A large removal can starve #2067's heartbeats.** L1 deletes without giving way, so no heartbeat of any
+dispatch in the process leaves meanwhile. A throwaway script timed the longest gap between ticks of a timer
+during L1's real removal, at `dbc88986`, three runs each on one Mac at a one-minute load of about 12 to 25:
+
+| Folders in the scratch directory | Longest gap |
+|---|---|
+| 2,000, a file in each | 0.6 to 0.7 s |
+| 20,000, a file in each | 4.7 to 5.1 s |
+| 50,000, a file in each | 11.7 to 12.0 s |
+| 50,000, empty | 8.6 to 9.1 s |
+
+By default a heartbeat is due every 48 seconds under a timeout of 60, which leaves 12. The shortest timeout
+the config admits, 10 seconds, leaves 2 at the default interval. By reading the code, not by a run against
+the Service, a gap longer than that can have the Service end a dispatch by its heartbeat timeout, and what
+follows depends on which one:
+
+- A maker's is decided again, though its command may have finished, so its work may be paid for twice.
+- A judge's is settled with the outcome L1 had, so nothing is lost.
+- A routed role's fails its run.
+- Another card's dispatch still running in the process is stopped, and then follows its own line above.
+
+Nothing was redesigned for it, at the coordinator's direction. No verb starts these workers yet: `riggerWorkers` is called only by tests at `dbc88986`.
+
 ### Round three: two ways a guard was passed
 
 Both judges found one fault each, and each could lose a person's work. An architect ruled on both. The
@@ -331,7 +381,8 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
   scratch directory is named.
 - **A very large scratch directory pauses the engine while it is removed**, by the times measured above.
   L1 deletes without giving way, so that no make in the same process comes between its last look and the
-  deletion. The loop here sends no heartbeats, so nothing is ended for it.
+  deletion. The loop sends no heartbeats, so nothing is ended for it. The Temporal activities do, and a
+  removal of about 50,000 folders can cost a dispatch its heartbeat ("The merge of #2067", above).
 - **Rigger can delete a person's worktree it refused to touch before.** A person can move a worktree made
   under `scratch/` by hand into a directory Rigger later replaces. Where Rigger cannot read the folder it
   was moved from, git still lists the worktree at the old place, and Rigger cannot tell that it is gone
@@ -354,12 +405,13 @@ and those near it, were taken at `d2b67994`: K7, K24, K30, K31, K36, K37, K47, K
 K1, K2, K43, K44, K46, K51, K52, K54 and K63 to K65 were taken at `26b6efc0`, after round three, and K66 to
 K69 at `a62bd3d0`. K68 had survived at `26b6efc0`, and an attacker found that K69 did too, because no
 case reached the root through a link. One of each test does now.
-K13 to K20, K25 to K29 and K60 to K62 were taken at `4f54c987`, after #2005 merged, and the rest at
+K14, K26, K27 and K70 to K72 were taken at `dbc88986`, after #2067 merged. K13, K15 to K20, K25, K28, K29 and
+K60 to K62 were taken at `4f54c987`, after #2005 merged, and the rest at
 `26476599`. The lines those mutate,
 and the cases they fail on, have not changed since.
 Each anchor occurred once, the replacement was
 read back, the mutant ran as many tests as the unmutated file, and the restored source was clean and
-green. All 69 were killed by what the row describes. That is
+green. All 72 were killed by what the row describes. That is
 an assertion of the test, except K51, a failed git call, and K54 and K59, a refused make and a failed removal.  "W" is `src/execution/workspace.mjs`,
 "T" `src/substrate/worktrees.mjs`, "A" `src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`,
 "G" `src/execution/groups.mjs`, "O" `src/cli/once.mjs` and "JD" `test/judge-directory.test.mjs`.
@@ -435,6 +487,9 @@ an assertion of the test, except K51, a failed git call, and K54 and K59, a refu
 | K67 | W: a maker's guard has it as before | `test/workspace.test.mjs`, "given an unreadable worktree a person made": the maker's is gone |
 | K68 | W: the directory being replaced is compared by the path handed in | `test/workspace.test.mjs`, "given an unreadable worktree a person made": the maker's is gone, with the root through a link |
 | K69 | W: a make compares the path under the base as handed in | SD, "given a registration older than the make": the same, for the root handed through a link |
+| K70 | A: a waiting settle is handed the outcome before the removal | SE, "a settle of a judge's dispatch that waits": the directory is still there |
+| K71 | A: what the labels showed is kept for one answer of L2's | SE, "a second attempt in one run": one directory is kept, not two |
+| K72 | A: a routed role's directory is left | SE, "the role a card's escalation is routed to": the directory is there |
 
 ### The defect each other added test is for
 
@@ -461,11 +516,11 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 Each added or retitled test stays green under one of these, so it does not fix that fact. The receipts of the
 mode for SD, JL and JD, and of every wording for SD and JL, were taken at `a62bd3d0` or `d2b67994`, and
 those for `test/role-dispatch.test.mjs` at `ef1e9aa3`. Those
-for SE, `judge-dispatch` and `once` were taken at `4f54c987`. The others were taken at `7be1f688` or `26476599`, whose copies of those test files are the head's.
+for SE and `once` were taken at `dbc88986`, and those for `judge-dispatch` at `4f54c987`. The others were taken at `7be1f688` or `26476599`, whose copies of those test files are the head's.
 
 | Fact changed | Tests, all green |
 |---|---|
-| the mode of the directory L1 makes, 0700 in place of the umask's | SD 29, SE 13, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
+| the mode of the directory L1 makes, 0700 in place of the umask's | SD 29, SE 16, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
 | how the failure of a make words the role and the card | SD 29, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
 | how the reason for the escalation label is worded | SD 29 |
 | how the reason for a mounted volume is worded | JL, "a volume mounted inside" |
@@ -482,14 +537,24 @@ its claim. At the head all of them pass.
 
 ## Runs
 
+### After #2067 merged
+
+- **Host files at `dbc88986`**, one at a time on this Mac, none failed: `dispatch-activities-host` 15,
+  `card-workflow-host` 94, `activities-host` 4, `merge-activity-host` 6, `once-host` 8, `loop-host` 7,
+  `in-process-fixtures-host` 23. The other host files listed below do not reach what the merge or its
+  resolution changed.
+- **The commit hook** ran 7,714 tests at `dbc88986`, and none failed. The whole tier runs in the push that
+  carries this entry.
+- **`npm run preflight -- 2007`** exited 0 at `dbc88986`.
+
 ### After round three
 
 - **Host files at `a62bd3d0`**, one at a time on this Mac, none failed: `judge-leftovers` 61, `worktrees`
   68, `judge-dispatch-host` 6, `once-host` 8, `escalation-once-host` 4, `escalation-directory-host` 15,
   `escalation-loop-host` 35, `maker-dispatch` 12, `restart-kill` 23, `dispatch-activities-host` 10,
   `loop-host` 7, `run` 27, `hold-close-verbs` 44, `printable-closer-verbs` 18, `provider-codex-host` 3.
-- **The commit hook** ran 7,048 tests at `26b6efc0`, and none failed. The whole tier runs in the push that carries
-  this entry.
+- **The commit hook** ran 7,048 tests at `26b6efc0`, and none failed. The whole tier ran in the push of `84aece53`,
+  9,205 tests, and none failed.
 - **`npm run preflight -- 2007`** exited 0 at `a62bd3d0`. The budget there is 14,183 production lines of
   14,740.
 
