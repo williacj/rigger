@@ -3,11 +3,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, realpathSync } from 'node:fs';
+import { chmodSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { entrySigns, readGroups } from '../src/execution/groups.mjs';
 import { dispatch, endRecordedGroups } from '../src/execution/run.mjs';
+import { runCommand } from '../src/substrate/process.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { signLoopWorld, trackerWorld, turn, until } from './process-fixtures.mjs';
@@ -493,4 +494,55 @@ test('an exit as the ending settles, with the stop still sweeping, keeps the sig
   await settles(t);
   assert.deepEqual(signs, [dispatchSign()]);
   release();
+});
+
+// The defect: L0 handing over, at an exit, a failed read as one another sign must stand beside.
+// Part of R-STATE-44, which it alone does not prove.
+test('an exit that takes an ending over hands L1 an earlier failed whole-table read as a sign that stands', { timeout: 20_000 }, async (t) => {
+  const clock = manualClock(0);
+  const model = trackerWorld(clock);
+  const answers = [];
+  let holds = false;
+  let release;
+  model.inject((_tool, args) => {
+    if (isWhole(args)) return answers.shift();
+    return holds && args.includes('-g') ? { hold(done) { release = done; } } : undefined;
+  });
+  const handed = [];
+  const running = runCommand({ command: '/controlled/command', args: [], cwd: '/', env: {}, timeout: 60_000, track: true, host: model.host, emitter: model.emitter, onSigns: (_group, signs) => handed.push(signs) });
+  await turn(t);
+  answers.push(E1);
+  clock.advance(1000);
+  await turn(t);
+  assert.equal(answers.length, 0, 'the premise: a read failed as the command ran');
+  holds = true;
+  model.finish();
+  await until(() => release !== undefined, t);
+  holds = false;
+  exitCleanup();
+  release();
+  await running;
+  assert.equal(handed.length, 1);
+  assert.ok(handed[0].unread.some(({ kind }) => kind === 'dispatch'), `the sign was handed over as ${JSON.stringify(handed[0])}`);
+});
+
+// The defect: an entry written for a group L1's record refused, where a settled failure is all its ending left.
+// Part of R-STATE-44, which it alone does not prove.
+test('a dispatch whose group the record refused writes no entry for a failed last whole-table read the second settled', { timeout: 20_000 }, async (t) => {
+  for (const [last, entries] of [[[E1, undefined], 0], [[E1, E2], 1]]) await t.test(entries === 0 ? 'the second succeeds' : 'both fail', async (t) => {
+    const world = settlingWorld(t);
+    const [{ host }] = world.worlds;
+    const { spawn } = host;
+    // The record cannot be written as the group starts, and can again once its ending reads the whole table.
+    host.spawn = () => { chmodSync(world.state, 0o500); world.answers = [...last]; return spawn(); };
+    const push = world.wholes.push.bind(world.wholes);
+    world.wholes.push = (at) => { chmodSync(world.state, 0o700); return push(at); };
+    t.after(() => chmodSync(world.state, 0o700));
+    await world.start();
+    const [{ status }] = await world.ended();
+    assert.equal(status, 'rejected', 'the premise: the record refused the group');
+    assert.equal(world.wholes.length, 2, 'the premise: two last reads were made');
+    assert.equal(readGroups(world.state).length, entries);
+    assert.deepEqual(world.signs(), entries === 0 ? [] : [dispatchSign()]);
+  });
 });
