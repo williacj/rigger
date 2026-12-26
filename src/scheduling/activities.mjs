@@ -1104,7 +1104,7 @@ export function dispatchActivities({ answers, columns, state, sink: recording, e
       await unstopped(stopping, `dispatch ${id}'s role preparation`);
       // Each command the preparation starts is recorded as the dispatch's group while it runs, so a stop or the card's group ending ends it.
       const prepared = preparationStop({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout });
-      const handed = await role({ answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink: through, id, card, stopping: prepared });
+      const handed = await role({ state, answer, ...directories, scratch: place.scratch, repository: place.repository, env: environment, sink: through, id, card, stopping: prepared });
       scratch = handed.scratch;
       await unstopped(stopping, `dispatch ${id}`);
       const [ran] = await Promise.allSettled([dispatch({ id, card, attemptId: attemptKey(held), stopping, directory: state, sink: through, host, readTimeout, ...handed })]);

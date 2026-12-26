@@ -228,10 +228,28 @@ async function makeDetachedDirectory({ host, root, topic, card, role, head, repo
 
 /**
  * The newest make of a scratch directory in this process at each real path: its dispatch, and the
- * directory's device and inode. It holds what a refused event does not, until the removal. Until then
- * no other dispatch's make takes the path, whether or not the directory is still there.
+ * directory's device and inode, which a refused event does not hold. `ended` is set once that
+ * dispatch's removal has ended, whatever it kept.
  */
 const newestMakes = new Map();
+
+/**
+ * Whether anything may still use the scratch path whose real path is `real`, though nothing may be
+ * there now: the dispatch this process made a directory there for last, until its removal has ended;
+ * and whatever L1's record of process groups in `state` names by that dispatch or by the path, an
+ * unsettled entry or a standing sign, whichever Rigger recorded it. Where the record cannot be read,
+ * a path this process made a directory at stays in use. No command could start at any other then, as
+ * L1 starts none while it cannot read the record.
+ */
+function stillUsed(real, { state, host }) {
+  const made = newestMakes.get(real);
+  if (made !== undefined && !made.ended) return true;
+  try {
+    return dispatchHeld(state, { dispatch: made?.dispatch, scratch: real }, { host }) !== undefined;
+  } catch {
+    return made !== undefined;
+  }
+}
 
 /** How many hex digits of a dispatch's id name its scratch directory where nothing is at that path. */
 const DIGITS = 8;
@@ -246,8 +264,9 @@ const DIGITS = 8;
  * git lists a worktree at or under the path and nothing is there, so its removal finds under the
  * directory no registration older than the make. It asks once the directory is made, since only then
  * does the file system give a listed path in another letter case the directory's own. And it does the
- * same where another dispatch's directory was made at the path in this process and is gone from there
- * before its removal, since that dispatch may still run with the path as its `TMPDIR`.
+ * same where what ran with the path as its `TMPDIR` may still run, the directory gone from there or
+ * not, as this process and the record in the state directory `state` show (`stillUsed`). So the path is
+ * free again as soon as nothing can use it and nothing is there, whoever cleared it.
  *
  * L1 records under the card and dispatch a `workspace.made` carrying `role`, the directory's real
  * path as `path`, and its `device` and `inode`, by which its removal knows it (`removeScratch`), or a
@@ -256,7 +275,7 @@ const DIGITS = 8;
  * Each names the path and why. A refused sink event rejects with `EVENT_REFUSED`, as in
  * `makeWorkspace`. A failure once the directory exists carries its path as `scratch`.
  */
-export async function makeScratch({ host, base, role, card, dispatch, repository, sink, stopping }) {
+export async function makeScratch({ host, state, base, role, card, dispatch, repository, sink, stopping }) {
   const events = sink.emitter({ layer: 'L1', card, dispatch });
   const digits = dispatch.replace(/^d-/, '').replaceAll('-', '');
   let path = join(base, digits.slice(0, DIGITS));
@@ -279,7 +298,7 @@ export async function makeScratch({ host, base, role, card, dispatch, repository
     for (let length = DIGITS; made.scratch === undefined; length += 1) {
       path = join(base, digits.slice(0, length));
       try {
-        if (newestMakes.has(join(realBase, basename(path)))) throw Object.assign(new Error(`${path} was made for a role whose scratch directory is not removed yet`), { code: 'EEXIST' });
+        if (stillUsed(join(realBase, basename(path)), { state, host })) throw Object.assign(new Error(`an earlier dispatch's processes may still use ${path}`), { code: 'EEXIST' });
         mkdirSync(path);
         const older = registered.find((listed) => underOrAt(nearestReal(listed, () => {}), join(realBase, basename(path))));
         if (older !== undefined) {
@@ -379,7 +398,6 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
     const remaining = [];
     removeAdded(path, '', new Set(), true, remaining);
     for (const each of remaining) retained(each.path, each.reason);
-    if (!present(path) && newestMakes.get(real)?.dispatch === dispatch) newestMakes.delete(real);
     for (const { at, locked } of registered) {
       if (present(at)) continue;
       try {
@@ -393,6 +411,8 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
   } catch (failure) {
     retained(path, failure.message, failure.row);
   }
+  // By dispatch and not by path, since the path may lead elsewhere by now.
+  for (const made of newestMakes.values()) if (made.dispatch === dispatch) made.ended = true;
   return { left, unrecorded };
 }
 

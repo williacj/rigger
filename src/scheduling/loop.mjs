@@ -833,7 +833,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     }
     let made;
     const run = async () => {
-      const handed = await roleDispatch({ host, answer: stamp(answer, id), cwd, directory, scratch, repository, reach, maker, judge, env: environment, sink, id, card: card.number });
+      const handed = await roleDispatch({ host, state, answer: stamp(answer, id), cwd, directory, scratch, repository, reach, maker, judge, env: environment, sink, id, card: card.number });
       made = handed.scratch;
       return dispatchOnL1({ id, card: card.number, directory: state, sink, host, readTimeout, ...handed });
     };

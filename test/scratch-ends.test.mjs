@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
 
@@ -20,7 +20,7 @@ import { repositoryAt } from './git-repository.mjs';
 import { loopAgent } from './loop-agent.mjs';
 import { manualClock, START } from './loop-clock.mjs';
 import { oneTurn } from './loop-world.mjs';
-import { dispatchWorld } from './maker-world.mjs';
+import { dispatchWorld, sharingDigits } from './maker-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 const KINDS = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'owner'], provisioning: ['install'] } };
@@ -37,6 +37,9 @@ const ROUTED = { action: 'escalate', code: 'judge-refused', category: 'ambiguous
 
 /** Another dispatch's settled entry with a sign that still stands, which keeps every later command from starting. */
 const SIGN = { group: 999_001, started: 1, dispatch: 'd-another', card: 7, settled: true, unread: [{ kind: 'dispatch', reason: 'the census gave no answer' }] };
+
+/** Another dispatch's entry with no sign, its processes not shown gone. */
+const UNSETTLED = { group: 999_004, started: 1, dispatch: 'd-another', card: 7 };
 
 /**
  * A maker's dispatch, or judge `reviewer`'s, through L3's activity, L1's real preparation, dispatch
@@ -110,6 +113,7 @@ async function activityEnds(t, way, { judge, atEnd = async () => false, refuses 
   });
   state = join(here.directory, 'state');
   if (way.sign) addGroup(state, SIGN);
+  if (way.named) addGroup(state, { ...UNSETTLED, scratch: { path: join(made.scratch, way.named) } });
   const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map((each) => (typeof each === 'string' ? each : JSON.stringify(each))).join(' '))]));
   const env = new MockActivityEnvironment({ heartbeatTimeoutMs: 23_000, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: NOW }, { logger });
   const input = { card: CARD, ...(judge === undefined ? {} : { judge }), ...(routed ? { escalation: true } : {}) };
@@ -466,4 +470,19 @@ test('L2 reads a card\'s labels anew under the dispatch, and answers no label wh
   assert.equal(await answering({ number: 12, labels: ['type:change'] }).carriesEscalation(12, 'd-1'), false);
   await assert.rejects(answering(null).carriesEscalation(12, 'd-1'), /#12/);
   assert.deepEqual(asked, Array(3).fill([12, 'd-1', 12]));
+});
+
+// The break: L3 hands the make no state directory, so L1 cannot see what its record names.
+// proves R-WORK-45
+test('L3\'s activity and L3\'s loop each give a dispatch no scratch path that an unsettled entry of L1\'s record names, though nothing is there', async (t) => {
+  sharingDigits(t, '0a1b2c3d');
+  const ended = await activityEnds(t, { exit: 0, named: '0a1b2c3d' });
+  const built = loopEnds();
+  addGroup(built.directory, { ...UNSETTLED, scratch: { path: join(realpathSync.native(built.directory), 'workspaces', 'scratch', 'rigger-1', '0a1b2c3d') } });
+  await outcomeOf(built);
+  for (const events of [ended.here.events(), built.events()]) {
+    const names = events.filter(({ event, role }) => event === 'workspace.made' && role !== undefined).map(({ path }) => basename(path));
+    assert.equal(names.length, 1, JSON.stringify(events));
+    assert.match(names[0], /^0a1b2c3d[0-9a-f]$/);
+  }
 });

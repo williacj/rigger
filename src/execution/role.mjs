@@ -44,7 +44,8 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * `scratch` is the card's scratch base, and `repository` the repository L1 made from, each of which
  * L3 hands unread from L1's make (the architect's rulings 19 and 21 on #467). Once the provider is
  * found, and before the adapter is asked for the invocation, L1 makes the dispatch's own scratch
- * directory under it (`makeScratch`), hands the adapter its absolute path as `scratch`, and answers
+ * directory under it (`makeScratch`, which reads L1's record in the state directory `state`), hands
+ * the adapter its absolute path as `scratch`, and answers
  * it as `scratch` for `dispatch`, whose census sweeps it and whose record names it (ruling 20). A
  * rejection once that directory exists carries its path as `scratch` too, so L3 has L1 remove it
  * whether or not the dispatch starts (`ARCHITECTURE.md`, "A dispatch's scratch directory").
@@ -64,14 +65,14 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * ("Failure model", step 4). A sink that refused one of L1's scratch events rejects as the
  * refused event it is (`EVENT_REFUSED`).
  */
-export async function roleDispatch({ host, answer, cwd, directory, scratch, repository, reach, maker = false, judge = false, env, sink, id, card, stopping, adapters = ADAPTERS }) {
+export async function roleDispatch({ host, state, answer, cwd, directory, scratch, repository, reach, maker = false, judge = false, env, sink, id, card, stopping, adapters = ADAPTERS }) {
   const { provider } = answer;
   if (!Object.hasOwn(adapters, provider)) throw unstarted(`L0 holds no provider adapter named ${JSON.stringify(provider)}, which role ${answer.role} names`);
   if (typeof scratch !== 'string' || !isAbsolute(scratch)) throw startFailure(unstarted(`L3 handed it the scratch base ${JSON.stringify(scratch)} as scratch, which is no absolute path`), 'dispatch-location');
   if (typeof repository !== 'string' || !isAbsolute(repository)) throw startFailure(unstarted(`L3 handed it ${JSON.stringify(repository)} as repository, which is no absolute path`), 'dispatch-location');
   let made;
   try {
-    made = await makeScratch({ host, base: scratch, role: answer.role, card, dispatch: id, repository, sink, stopping });
+    made = await makeScratch({ host, state, base: scratch, role: answer.role, card, dispatch: id, repository, sink, stopping });
   } catch (cause) {
     if (cause.code === EVENT_REFUSED) throw cause;
     if (cause.code === SCRATCH_REFUSED) throw cause;

@@ -11,7 +11,7 @@ import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { makeScratch, removeCardDirectories, removeScratch } from '../src/execution/workspace.mjs';
 import { writeGroups, recordPath } from '../src/execution/groups.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
-import { bareCloneInto, cloneInto, committedAt, detachedWorktreeAt, gitIn, lockWorktreeAt, repositoryAt, worktreeAt, worktreeList } from './git-repository.mjs';
+import { bareCloneInto, cloneInto, committedAt, detachedWorktreeAt, gitIn, lockWorktreeAt, removeWorktreeAt, repositoryAt, unlockWorktreeAt, worktreeAt, worktreeList } from './git-repository.mjs';
 import { loopAgent } from './loop-agent.mjs';
 import { manualClock } from './loop-clock.mjs';
 import { controlledLayout, keeping } from './provider-codex-fixtures.mjs';
@@ -44,7 +44,7 @@ function world(t, { refuses = () => false, adds = [] } = {}) {
   const { host, table } = loopAgent(manualClock());
   // L0 reads every process before it removes a lock, and is answered this one and those `adds` names.
   Object.assign(host, { execFile: listingCommandLines(adds).execFile, pid: () => process.pid, uid: () => process.getuid() });
-  const make = (dispatch = ID, role = 'reviewer', from = base) => makeScratch({ host, base: from, role, card: 12, dispatch, repository, sink });
+  const make = (dispatch = ID, role = 'reviewer', from = base) => makeScratch({ host, state, base: from, role, card: 12, dispatch, repository, sink });
   const remove = (path, over = {}) => removeScratch({ host, state, path, card: 12, role: 'reviewer', dispatch: ID, escalated: false, repository, sink, record: events, ...over });
   /** The events of L1's removals, without the envelope, in order. */
   const removals = () => events().filter(({ event }) => ['workspace.left', 'workspace.removed'].includes(event)).map(({ ts, run, layer, ...rest }) => rest);
@@ -139,15 +139,20 @@ test('a make that fails once the directory exists, its event refused among them,
 });
 
 test('for each role the config names, the TMPDIR the Codex adapter sets is 22 bytes longer than the worktree root\'s real path and the topic together', async (t) => {
-  for (const role of Object.keys(rigger.roles)) {
+  for (const role of Object.keys(rigger.roles)) for (const cleared of [false, true]) {
     const here = world(t);
     const linked = join(here.directory, 'a-longer-spelling-of-the-root');
     symlinkSync(here.root, linked);
-    const scratch = await makeScratch({ host: here.host, base: join(linked, 'scratch', 'rigger-12'), role, card: 12, dispatch: ID, repository: here.repository, sink: here.sink });
+    // An escalation kept an earlier dispatch's directory, and the card's removal then took it.
+    if (cleared) {
+      await here.remove(await here.make(TWIN), { dispatch: TWIN, escalated: true });
+      await cardRemoved(here);
+    }
+    const scratch = await makeScratch({ host: here.host, state: here.state, base: join(linked, 'scratch', 'rigger-12'), role, card: 12, dispatch: ID, repository: here.repository, sink: here.sink });
     const { agent, directory, host, onPath } = controlledLayout(t);
     onPath({ skills: [] });
     const { env } = await ADAPTERS.codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch, emitter: keeping(), host });
-    assert.equal(Buffer.byteLength(env.TMPDIR), Buffer.byteLength(here.root) + Buffer.byteLength('rigger-12') + 22, `${role}: ${env.TMPDIR}`);
+    assert.equal(Buffer.byteLength(env.TMPDIR), Buffer.byteLength(here.root) + Buffer.byteLength('rigger-12') + 22, `${role}${cleared ? ', once an earlier directory was cleared' : ''}: ${env.TMPDIR}`);
   }
 });
 
@@ -231,6 +236,130 @@ test('given two dispatches whose ids share their first digits, and the first one
 
     const later = 'd-0a1b2c3d-6e5f-4a6b-8c7d-9e0f1a2b3c4d';
     assert.equal(await here.make(later, 'reviewer', base), first, 'the path is free once the first one\'s removal has ended');
+  }
+});
+
+/** A card's directories removed, as after its merge or for its closed pull request. */
+const cardRemoved = (here) => removeCardDirectories({ host: here.host, root: here.root, topic: 'rigger-{number}', card: 12, repository: here.repository, sink: here.sink, record: here.events });
+
+/** The record's one entry, naming `path` as dispatch `ID`'s scratch directory. */
+const recordedAs = (here, path, over) => writeGroups(here.state, [{ group: 4242, started: 1, dispatch: ID, card: 12, scratch: { path }, ...over }]);
+const UNREAD = [{ kind: 'dispatch', reason: 'the census gave no answer' }];
+
+/**
+ * The life of a scratch directory's name: each way the directory comes to be gone, given its path,
+ * and at each step whether the name is free for the next dispatch whose id has the same digits.
+ */
+const GONE = {
+  'its own removal, whole': [
+    [(here, path) => here.remove(path), true],
+  ],
+  'another process, while its dispatch runs, and then its own removal': [
+    [(here, path) => renameSync(path, join(here.directory, 'aside')), false],
+    [(here, path) => here.remove(path), true],
+  ],
+  'the card\'s removal, while its dispatch runs, and then its own removal': [
+    [cardRemoved, false],
+    [(here, path) => here.remove(path), true],
+  ],
+  'its own removal, partway, and then the card\'s': [
+    [async (here, path) => { chmodSync(here.base, 0o500); const { left } = await here.remove(path); chmodSync(here.base, 0o700); assert.equal(left.length, 1); }, false],
+    [cardRemoved, true],
+  ],
+  'a person, once the escalation label kept it': [
+    [(here, path) => here.remove(path, { escalated: true }), false],
+    [(here, path) => rmSync(path, { recursive: true }), true],
+  ],
+  'the card\'s removal, once the escalation label kept it': [
+    [(here, path) => here.remove(path, { escalated: true }), false],
+    [cardRemoved, true],
+  ],
+  'a person, once a checkout from elsewhere kept it': [
+    [async (here, path) => { worktreeAt(repositoryAt(join(here.directory, 'theirs'), { a: 'a\n' }), join(path, 'tree'), 'theirs'); assert.equal((await here.remove(path)).left.length, 1); }, false],
+    [cardRemoved, false],
+    [(here, path) => rmSync(path, { recursive: true }), true],
+  ],
+  'the card\'s removal, once an unsettled entry kept it': [
+    [async (here, path) => { recordedAs(here, path); assert.equal((await here.remove(path)).left.length, 1); }, false],
+    [cardRemoved, false],
+    [(here) => writeGroups(here.state, []), true],
+  ],
+  'the card\'s removal, once a sign kept it': [
+    [async (here, path) => { recordedAs(here, path, { settled: true, unread: UNREAD }); assert.equal((await here.remove(path)).left.length, 1); }, false],
+    [cardRemoved, false],
+    [(here) => writeGroups(here.state, []), true],
+  ],
+  'the card\'s removal, once a sign naming its dispatch alone kept it': [
+    [async (here, path) => { recordedAs(here, path, { scratch: undefined, settled: true, unread: UNREAD }); assert.equal((await here.remove(path)).left.length, 1); }, false],
+    [cardRemoved, false],
+    [(here) => writeGroups(here.state, []), true],
+  ],
+  'the card\'s removal, once a record nothing can read kept it': [
+    [async (here, path) => { mkdirSync(here.state, { recursive: true }); writeFileSync(recordPath(here.state), '{'); assert.equal((await here.remove(path)).left.length, 1); }, false],
+    [cardRemoved, false],
+    [(here) => writeFileSync(recordPath(here.state), '[]'), true],
+  ],
+  'its own removal, git still listing a worktree there': [
+    [async (here, path) => {
+      const tree = detachedWorktreeAt(here.repository, join(path, 'tree'), 'HEAD');
+      renameSync(tree, join(here.directory, 'aside'));
+      LOCKS['with another reason'](here.repository, tree);
+      await here.remove(path);
+      assert.equal(existsSync(path), false);
+      assert.ok(worktreeList(here.repository).includes(tree), 'git lists it no more');
+    }, false],
+    [(here, path) => { unlockWorktreeAt(here.repository, join(path, 'tree')); removeWorktreeAt(here.repository, join(path, 'tree')); }, true],
+  ],
+  'its own removal, once its scratch base was moved behind a link and back': [
+    [async (here, path) => {
+      const moved = join(here.directory, 'moved');
+      renameSync(here.base, moved);
+      symlinkSync(moved, here.base);
+      assert.equal((await here.remove(path)).left.length, 1);
+      rmSync(here.base);
+      renameSync(moved, here.base);
+    }, false],
+    [cardRemoved, true],
+  ],
+};
+
+// The break: a name is held for as long as Rigger runs, or is free while what ran there may still use it.
+// proves R-WORK-45, R-WORK-78
+test('a scratch directory\'s name goes to no other dispatch while its own, a process, a sign or a registration can still use the path, and goes to the next one as soon as none can and nothing is there, however the directory went', async (t) => {
+  for (const [how, steps] of Object.entries(GONE)) for (const linked of [false, true]) {
+    const here = world(t);
+    const alias = join(here.directory, 'alias');
+    symlinkSync(here.root, alias);
+    const base = linked ? join(alias, relative(here.root, here.base)) : here.base;
+    const path = join(here.base, '0a1b2c3d');
+    assert.equal(await here.make(ID, 'reviewer', base), join(base, '0a1b2c3d'));
+    for (const [at, [step, free]] of steps.entries()) {
+      await step(here, path);
+      const row = `${how}, step ${at + 1}${linked ? ', the root handed through a link' : ''}`;
+      const next = await here.make(TWIN, 'architect', base);
+      assert.equal(relative(base, next) === '0a1b2c3d', free, `${row}: ${next}`);
+      assert.deepEqual(readdirSync(next), [], row);
+      const { left } = await here.remove(next, { dispatch: TWIN, role: 'architect' });
+      // A record nothing can read keeps every directory, so this one goes by hand.
+      if (left.length > 0) rmSync(next, { recursive: true });
+    }
+  }
+});
+
+// proves R-WORK-45
+test('once Rigger starts again, a name is free where nothing is at the path and L1\'s record names nothing there, and otherwise goes to no other dispatch', async (t) => {
+  // A path no make of this process took stands for one an earlier Rigger made.
+  const cases = {
+    'the directory is gone and nothing is recorded': [() => {}, true],
+    'the directory is there': [(here, path) => mkdirSync(path, { recursive: true }), false],
+    'an unsettled entry names the path': [(here, path) => recordedAs(here, path), false],
+    'a standing sign names the path': [(here, path) => recordedAs(here, path, { settled: true, unread: UNREAD }), false],
+    'an entry names another path': [(here) => recordedAs(here, join(here.base, '9f8e7d6c')), true],
+  };
+  for (const [what, [before, free]] of Object.entries(cases)) {
+    const here = world(t);
+    before(here, join(here.base, '0a1b2c3d'));
+    assert.equal(relative(here.base, await here.make(TWIN)), free ? '0a1b2c3d' : '0a1b2c3d5', what);
   }
 });
 

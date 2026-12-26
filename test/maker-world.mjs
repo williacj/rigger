@@ -1,5 +1,7 @@
 // ABOUTME: Drive maker dispatch through the real loop using a supplied agent and board answers.
+import crypto from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import config from '../rigger.config.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
@@ -15,6 +17,14 @@ import { refusingWrites } from './notice-forge.mjs';
 
 /** The value of the variable set only in the environment a world's loop is handed. */
 export const MARK = 'set-only-in-the-loop-environment';
+
+/** Has every dispatch id made until test `t` ends share its first eight hex digits, `digits`. */
+export function sharingDigits(t, digits) {
+  const { randomUUID } = crypto;
+  crypto.randomUUID = () => `${digits}${randomUUID().slice(8)}`;
+  syncBuiltinESMExports();
+  t.after(() => { crypto.randomUUID = randomUUID; syncBuiltinESMExports(); });
+}
 
 /** The card number a line of work under the default topic rule names, or NaN for any other branch. */
 const cardOf = (branch) => Number(/^rigger-(\d+)$/.exec(branch)?.[1]);

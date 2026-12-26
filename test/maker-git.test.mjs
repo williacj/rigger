@@ -340,9 +340,10 @@ test('a Claude maker invocation is byte-identical to an unmarked dispatch and ne
 
   const unmarked = await roleDispatch(given);
   // The first dispatch ends as Rigger ends one, or the second would be made beside its directory.
-  const ended = await removeScratch({ host: realHost, state: join(root, 'state'), path: unmarked.scratch, card: given.card, role: given.answer.role, dispatch: given.id, escalated: false, repository: given.repository, sink: given.sink, record: () => events });
+  const state = join(root, 'state');
+  const ended = await removeScratch({ host: realHost, state, path: unmarked.scratch, card: given.card, role: given.answer.role, dispatch: given.id, escalated: false, repository: given.repository, sink: given.sink, record: () => events });
   assert.deepEqual(ended, { left: [], unrecorded: [] });
-  const maker = await roleDispatch({ ...given, maker: true });
+  const maker = await roleDispatch({ ...given, state, maker: true });
 
   assert.deepEqual(maker, unmarked);
   assert.deepEqual(events.filter((event) => event.operation === 'rev-parse'), []);
