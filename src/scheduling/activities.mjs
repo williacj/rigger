@@ -18,7 +18,7 @@ import { SCRATCH_REFUSED } from '../execution/workspace.mjs';
 import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { admissions } from './admission.mjs';
-import { FAILURE_TYPES, HOLD_SAVED } from './failures.mjs';
+import { FAILURE_TYPES } from './failures.mjs';
 import { CODES } from '../workflow/next-action.mjs';
 import { limitReason } from '../workflow/status-issue.mjs';
 import { REVIEW_WITHHELD, unrecordedNamed, usageLimitAnswer } from '../workflow/transitions.mjs';
@@ -182,6 +182,13 @@ function leaving(name, original, columns = {}) {
 
 /** What a failure's message ends with, before a column's key, where the board took the move to that column before the activity failed. */
 const TOOK = '; the board took its move to ';
+
+/**
+ * What a failure's message carries where the activity failed after it saved its hold's closer, so
+ * the hold's notice is still owed: the card workflow, which cannot load this module, reads it by
+ * `holdSaved` in `src/scheduling/workflows.mjs`.
+ */
+export const HOLD_SAVED = '; its hold\'s closer was saved';
 
 /**
  * The key of the column a failure `leaving` made names as the one the board took its activity's move

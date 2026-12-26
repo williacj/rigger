@@ -5,7 +5,7 @@
 
 import { ActivityFailure, ApplicationFailure, CancellationScope, CancelledFailure, isCancellation, proxyActivities, TimeoutFailure, upsertSearchAttributes, workflowInfo } from '@temporalio/workflow';
 
-import { FAILURE_TYPES, holdSaved, WORKFLOW_CODE } from './failures.mjs';
+import { FAILURE_TYPES, WORKFLOW_CODE } from './failures.mjs';
 
 /** The activities the card workflow schedules, by type name: the closed set `RiggerStep` names. */
 export const STEPS = Object.freeze(['decide', 'changeColumn', 'statusNotice', 'holdNotice', 'escalate', 'settleMaker', 'settleMerge', 'settleRole', 'settleJudge', 'merge', 'prepareWorkspace', 'removeWorkspace', 'dispatchStep', 'dispatchRole', 'endGroups']);
@@ -133,6 +133,9 @@ const keeping = (failures) => async (step) => {
 
 /** The failure of `failures` a run ends with: a cancellation, or else the first kept. */
 const firstOf = (failures) => failures.find(isCancellation) ?? failures[0];
+
+/** Whether `failure`, an activity's, failed after it saved its hold's closer, as `HOLD_SAVED` in `src/scheduling/activities.mjs` marks it. */
+export const holdSaved = (failure) => typeof failure?.message === 'string' && failure.message.includes('; its hold\'s closer was saved');
 
 /**
  * `decide` for `card`. A decision that failed after it saved its hold's closer has the hold's notice

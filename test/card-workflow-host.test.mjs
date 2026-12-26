@@ -24,10 +24,10 @@ import { ApplicationFailure } from '@temporalio/common';
 
 import rigger from '../rigger.config.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
-import { ACTIONS, configNames, DISPATCH_LIMITS, LIMITS } from '../src/scheduling/activities.mjs';
+import { ACTIONS, configNames, DISPATCH_LIMITS, HOLD_SAVED, LIMITS } from '../src/scheduling/activities.mjs';
 import { CATEGORIES } from '../src/config/validate.mjs';
 import { CODES } from '../src/workflow/next-action.mjs';
-import { riggerStep, STEPS } from '../src/scheduling/workflows.mjs';
+import { holdSaved, riggerStep, STEPS } from '../src/scheduling/workflows.mjs';
 import { clientConnection, temporalClient, temporalWorker, workerConnection, workflowBundle } from '../src/substrate/temporal.mjs';
 import { CARD } from './activities-world.mjs';
 import { PULL, TIP } from './card-doubles.mjs';
@@ -1937,6 +1937,7 @@ test('A1 to A10: an attempt the card workflow could not make takes v0\'s path, e
 test('H1 and H2: a hold beside a failure keeps admission closed and loses nothing beside it', SETTLES_WITHIN, async (t) => {
   /** Asserts the saved hold's notice ran as its own Writes step, once, after the last `decide` (ARCHITECTURE.md, "decide sends no status notice"). */
   const noticedAfterDecide = (events, what) => {
+    assert.ok(holdSaved({ message: `activity decide failed${HOLD_SAVED}` }), `${what}: the premise: the workflow reads the activities' mark`);
     const steps = scheduledOn(events).map(({ name }) => name);
     assert.deepEqual(steps.filter((name) => name === 'holdNotice'), ['holdNotice'], `${what}: one holdNotice step: ${steps.join(',')}`);
     assert.ok(steps.lastIndexOf('decide') < steps.indexOf('holdNotice'), `${what}: after decide: ${steps.join(',')}`);
