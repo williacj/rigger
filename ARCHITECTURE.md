@@ -1608,7 +1608,8 @@ not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 - one read of each such card's pull requests;
 - for each card *r* counts, `readMergeBase`, `readDiff`, `readComments`, `readMergeable` and
   `readEffectiveRules`, then `readCheckStates`;
-- for each card *o* counts, `readIssueTimeline` ("An escalation whose label never landed").
+- for each card *o* counts, `readIssueTimeline` ("An escalation whose label never landed" and "An
+  unfinished escalation").
 
 Apart from those pages of `readPriority`, the figure counts each read as one call, however many
 requests it sends. A further page, and the read of a comment author's permission, are such requests.
