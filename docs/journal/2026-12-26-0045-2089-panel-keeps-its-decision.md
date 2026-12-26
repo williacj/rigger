@@ -100,11 +100,13 @@ The PM narrowed the card after round 3. Two findings went to #2109: a judge's ho
 record was refused, beside a peer's escalation, and a refused close record hidden by R1's failed
 settle read. This card leaves both as they stand.
 
-Two non-blocking notes were cheap and are fixed: `escalated()`'s comment now says the R1 notice
-comes from the settle, before its read, and `failures.mjs`'s list of refused events now names a
-saved hold's `admission.close`.
+Of the two cheap non-blocking notes, `escalated()`'s comment is fixed: it now says the R1 notice
+comes from the settle, before its read. `src/scheduling/failures.mjs` is outside the card's "Lands
+in", so its list of refused events is left as main has it, and the `HOLD_SAVED` mark sits beside
+`TOOK` in `activities.mjs`. The workflow cannot load that module, so it reads the mark with its
+own `holdSaved`, which H2 checks against the activities' constant.
 
-Each round-3 receipt is `npm run mutation:receipt` at `cf5b3c76`, `--test test/card-workflow-host.test.mjs`,
+Each round-3 receipt is `npm run mutation:receipt` at `cf5b3c76`, before the mark moved out of `failures.mjs` in `2f26e80b` with no change of behaviour, `--test test/card-workflow-host.test.mjs`,
 pattern `^H1 and H2`, under the same guards as the table below.
 
 | Row | Source | Change | Tests (unmutated, mutant, restored) | Status | Failed assertions |
