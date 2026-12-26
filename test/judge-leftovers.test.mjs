@@ -1333,8 +1333,10 @@ test('a volume mounted inside a dispatch\'s scratch directory, or at its path, k
 
     const failure = await removeCardDirectories({ ...held, root: join(directory, 'worktrees'), topic: 'rigger-{number}', record: () => readEvents(state) }).catch((cause) => cause);
     assert.equal(existsSync(join(volume, 'kept.txt')), true, `${name}: the removal of the card's directories took the file on the volume`);
-    assert.ok(failure.errors.some((each) => each.message.includes(volume)), `${name}: ${failure}`);
-    assert.ok(readEvents(state).some((each) => each.event === 'workspace.left' && each.path === path && each.reason.includes(volume) && each.row === undefined), name);
+    // A repository beside the volume refuses the removal by itself, which settles.
+    if (late) assert.equal(failure, undefined, `${name}: ${failure}`);
+    else assert.ok(failure.errors.some((each) => each.message.includes(volume)), `${name}: ${failure}`);
+    assert.ok(readEvents(state).some((each) => each.event === 'workspace.left' && each.path === path && each.reason.includes(late ? join(path, 'own') : volume) && each.row === undefined), name);
     detach();
     assert.equal(readFileSync(beside, 'utf8'), 'the session\'s\n', `${name}: the session's own file is gone`);
   }

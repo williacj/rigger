@@ -170,22 +170,29 @@ architect ruled for the whole class, and the card was revised at digest `afdb06a
   registration. Anything else: kept.
 - **A case neither judge had.** A worktree of the repository whose own config names a tree elsewhere was
   kept, and stayed registered, because `isWorktree` asks git for the top. L1 no longer calls it here.
-- **Tests, in SD.** "A removal takes each leftover" has 18 cases of a repository: six places for the tree,
-  each said in the config, in an included file and in a worktree's config. It has six of a worktree of the
+- **Tests, in SD.** "A removal takes each leftover" has 12 cases of a repository: six places for the tree,
+  each said in the config and in a worktree's config. It has six of a worktree of the
   repository, a bare repository, and a repository holding a deleted submodule's git directory. Each
   compares every file outside before and after. "A checkout whose git directory lies outside" has four
   more cases, three of them at a path git lists as a worktree, and each stays.
 - **A listed worktree whose `.git` names another worktree of the repository is removed.** All three
   conditions hold of it. The other one keeps its files, its registration, its lock and its commit: SD, "a
   worktree of the repository in the scratch directory whose .git names another worktree of it".
-- **Thirteen of those cases failed on the source of `c6e66c28`**, and pass now. Git 2.54.0 takes no
-  notice of a `core.worktree` in an included file as it looks for the tree, so those six passed before too.
+- **Thirteen of those cases failed on the source of `c6e66c28`**, and pass now. Six
+  more, with the setting in an included file, passed before too: git 2.54.0 takes no notice of it there.
+  They tested nothing, so they are gone.
 - **The search.** `--show-prefix`, `--show-toplevel` and `isWorktree` over `src/`: the first is gone. The
   other two are left in L0's `isWorktree` and `topLevel` and in `src/cli/doctor.mjs`, whose callers ask
   about a judge's directory, a workspace or the main checkout. The card leaves `isWorktree` to them. Over `test/`, the oracle of the 20
   ways used `--show-prefix`, and no longer does.
 - **A claim was wrong.** `test/judge-directory.test.mjs`, "given a worktree outside every scratch directory",
   claimed `R-WORK-13`, whose condition is a directory at the path. The test deletes it. It claims none now.
+
+An architect attacked that change at `47f78cd4` and found one fault, in the row above on a card's
+removal. Its check for a volume ran before its check for a checkout, and read every directory. Where the
+kept directory held another repository's worktree and a directory nobody can read, the removal then
+failed. The merge base leaves such a directory and settles. The check for a volume now runs second. SD,
+"the removal of a card's directories settles beside another repository's worktree", failed before that.
 
 ### The searches
 
@@ -246,6 +253,13 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
   same engine cannot come between.
 - **A `.git` that links to a file, whose text is overwritten in place while git is asked, is missed.** L1
   compares the link and not the file it leads to. A `.git` or a `commondir` overwritten itself is caught.
+- **A worktree copied into the directory can take the original's registration.** Where a session copies one
+  and runs `git worktree repair` in the copy, git lists the copy. L1 then removes it. The original keeps
+  its files, and git no longer works there.
+- **A submodule checked out in a worktree of the repository keeps the directory**, since its git directory
+  is outside. It stops no later dispatch, and is named.
+- **A card's removal does not see a checkout whose `.git` is spelled `.GIT`**, on a disk that takes the two
+  for one. The merge base does not either, and #2041's draft covers it. As a dispatch ends, it is seen.
 - **A checkout outside the directory loses its repository, where that repository lay inside**, whatever
   ties the two. Its files stay, and L1 does not look for one. The card has a repository the session made deleted.
 - **While one card has a leftover L1 cannot read, removing another card's directories fails.** Its checks
@@ -325,6 +339,7 @@ an assertion of the test, except K51, a failed git call, and K54, a refused make
 | K55 | W: a card's removal compares no devices | JL, the same test: "the removal of the card's directories took the file on the volume" |
 | K56 | W: a listed path that names the repository's own git directory is taken | @K56@ |
 | K57 | W: a listed path of any repository is taken | @K57@ |
+| K59 | W: a card's removal looks for a volume first | @K59@ |
 | K58 | W: a checkout of the repository git does not list there is taken | @K58@ |
 
 ### The defect each other added test is for

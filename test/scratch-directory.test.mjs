@@ -204,10 +204,9 @@ const TREES = {
   'one that does not exist': (tree) => join(tree, 'nowhere', 'at', 'all'),
 };
 
-/** Each way a checkout says so, given its setting: the repository's config, a file it includes, and a worktree's own config. */
+/** Each way a checkout says so that git heeds: the repository's config, and a worktree's own. Git 2.54.0 heeds no `core.worktree` of an included file. */
 const SAYS = {
   'its config': (tree, value) => gitIn(tree, 'config', 'core.worktree', value),
-  'a file its config includes': (tree, value) => { const file = join(tree, '.git', 'included'); gitIn(tree, 'config', '--file', file, 'core.worktree', value); gitIn(tree, 'config', 'include.path', file); },
   'its worktree config': (tree, value) => { gitIn(tree, 'config', 'extensions.worktreeConfig', 'true'); gitIn(tree, 'config', '--worktree', 'core.worktree', value); },
 };
 
@@ -728,6 +727,20 @@ test('the removal of a merged card\'s directories leaves git listing a worktree 
   await removeCardDirectories({ host: here.host, root: here.root, topic: 'rigger-{number}', card: 13, repository: here.repository, sink: here.sink, record: here.events });
   chmodSync(shut, 0o700);
   assert.ok(worktreeList(here.repository).includes(`worktree ${tree}\n`));
+});
+
+// proves R-WORK-28
+test('the removal of a card\'s directories settles beside another repository\'s worktree in its scratch directory, leaving it, though a directory there cannot be read', async (t) => {
+  const here = world(t);
+  const path = await here.make();
+  const theirs = worktreeAt(repositoryAt(join(here.directory, 'other'), { a: 'a\n' }), join(path, 'tree'), 'theirs');
+  writeFileSync(join(theirs, 'uncommitted'), 'uncommitted\n');
+  mkdirSync(join(path, 'zz')); // Read after the worktree, which alone refuses the removal.
+  chmodSync(join(path, 'zz'), 0);
+  t.after(() => chmodSync(join(path, 'zz'), 0o700));
+  await removeCardDirectories({ host: here.host, root: here.root, topic: 'rigger-{number}', card: 12, repository: here.repository, sink: here.sink, record: here.events });
+  assert.equal(readFileSync(join(theirs, 'uncommitted'), 'utf8'), 'uncommitted\n');
+  assert.ok(here.removals().some((each) => each.event === 'workspace.left' && each.path === path && each.reason.includes(theirs)), JSON.stringify(here.removals()));
 });
 
 test('removing a card\'s directories names the role of each scratch directory from the event of its make, an old one\'s from its name, and none where neither gives it', async (t) => {
