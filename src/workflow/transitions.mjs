@@ -260,15 +260,15 @@ export function columnChanges({
    * description of its pull request, `facts` holding what the settle's read showed. `startBody` is the
    * digest `composed` answered before the maker started. `setAsidePosted` is what the last such answer
    * of this settle held: undefined until `review.described` is recorded for the maker, then whether
-   * the forge took the set-aside comment, so neither the descriptions are compared nor the comment
-   * posted again. It answers one of:
+   * the forge took the set-aside comment, so neither the descriptions are compared nor a comment the
+   * forge took is posted again. `last` is whether this is the settle's last read. It answers one of:
    * - `{ same: true }`, where the description is the one the maker started from (`R-LOOP-36`);
    * - `{ repeated: true }`, where an earlier maker did the same here (`R-LOOP-40`);
    * - `{ waits, setAsidePosted }`, where a read failed, or the forge refused the comment or does not
    *   show it yet, `waits` saying which;
    * - `{ comments }`, the settled read that shows the set-aside comment L2 posted (`R-LOOP-33`).
    */
-  const description = async (card, reading, { facts, head, startBody, dispatch, setAsidePosted }) => {
+  const description = async (card, reading, { facts, head, startBody, dispatch, setAsidePosted, last }) => {
     const pull = facts.open[0].number;
     const round = { card: card.number, pull, head, digest: acceptanceDigest(card.body), dispatch };
     const waits = (why, failure, posted = setAsidePosted) => {
@@ -296,17 +296,19 @@ export function columnChanges({
       posted = false;
     }
     if (unshown(comments, round) === undefined) return { comments };
-    if (!posted) {
+    // L0 does not say whether a post that failed landed, so only the last read of the settle tries one again.
+    if (!posted && (setAsidePosted === undefined || last)) {
       try {
         await postSetAside(card, aside);
       } catch (refusal) {
         if (refusal.made) throw refusal;
         return waits(refusal.message, refusal, false);
       }
+      posted = true;
     }
     const [shown] = await Promise.allSettled([reading.readComments(pull)]);
     const hidden = unshown(shown, round);
-    return hidden === undefined ? { comments: shown } : waits(hidden, shown.reason, true);
+    return hidden === undefined ? { comments: shown } : waits(hidden, shown.reason, posted);
   };
 
   /** Records the destination and evidence before either escalation write. */
@@ -698,7 +700,7 @@ export function columnChanges({
         withheld(card, `card #${card.number}'s maker exited 0 at head ${expectedHead}, but the forge last showed pull request #${open[0].number} at head ${open[0].head}`, facts, observed, { dispatch });
       }
       if (startHead !== undefined && expectedHead === startHead) {
-        const described = await description(card, reading, { facts, head: startHead, startBody, dispatch, setAsidePosted });
+        const described = await description(card, reading, { facts, head: startHead, startBody, dispatch, setAsidePosted, last });
         if (described.waits !== undefined) {
           if (!last) return { waiting: true, forgeHead: open[0].head, setAsidePosted: described.setAsidePosted };
           withheld(card, described.waits, facts, observed, { dispatch });

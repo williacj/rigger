@@ -269,7 +269,7 @@ test('a commit, a failed exit or the maker\'s own escalation is answered as it i
 });
 
 // proves R-LOOP-39
-test('D12: a description that cannot be read before the maker starts starts none, and a later pull that reads it starts one', async () => {
+test('D12: a description that cannot be read before the maker starts starts none, and a later run that reads it starts one', async () => {
   const built = scene({ makers: [{ body: 'Changed.' }] });
   const mend = altered(built.repository.operations, 'readPullRequestBody', async () => { throw new Error('the forge is down'); });
   const output = await ran(built);
@@ -296,6 +296,8 @@ const down = (built, ...reads) => {
   return () => mends.forEach((mend) => mend());
 };
 const hiding = (wrap) => (built) => altered(built.repository.operations, 'readComments', async (actual, number) => wrap(await actual(number)));
+const HIDDEN = hiding((comments) => comments.filter((comment) => !isAside(comment)));
+const landsRefused = (built) => altered(built.repository, 'postComment', async (actual, ...args) => { await actual(...args); throw new Error('the forge timed out'); });
 
 /** Each fault at the settle: how it begins, answering its end, what the output names, and what a new run does after it outlasts the bound. */
 const RESTARTS_THE_MAKER = { dispatched: ['maker', 'maker'], asides: 0, described: 0, escalated: 1, column: COLUMNS.owner };
@@ -303,13 +305,17 @@ const FINISHES = { dispatched: ['maker', 'reviewer'], asides: 1, described: 1, e
 const FAULTS = [
   { name: 'D13 the description cannot be read', begin: (built) => down(built, 'readPullRequestBody'), names: /pull request #961's description could not be read after its maker exited: the forge is down/, later: RESTARTS_THE_MAKER },
   { name: 'D14 the forge refuses the comment', begin: refusedPost, names: /set-aside comment on pull request #961 was refused: the forge refuses the comment/, unposted: true, later: FINISHES },
-  { name: 'D15 reads do not show the comment', begin: hiding((comments) => comments.filter((comment) => !isAside(comment))), names: /pull request #961 does not show its set-aside comment yet/, later: FINISHES, hidden: true },
+  { name: 'D15 reads do not show the comment', begin: HIDDEN, names: /pull request #961 does not show its set-aside comment yet/, later: FINISHES, hidden: true },
   { name: 'D16 the comments cannot be read', begin: (built) => down(built, 'readComments'), names: /pull request #961's comments could not be read: the forge is down/, later: RESTARTS_THE_MAKER },
   { name: 'D16 the comments cannot be read once it is posted', begin: hiding((comments) => { if (comments.some(isAside)) throw new Error('the forge is down'); return comments; }),
     names: /pull request #961's comments could not be read: the forge is down/, later: FINISHES },
   { name: 'D16 the timeline cannot be read', prepare: answeredBefore, begin: (built) => down(built, 'readIssueTimeline', 'readIssueLabelChanges'), names: /whether an earlier maker of card #96 changed only the description could not be read: .*the forge is down/, later: RESTARTS_THE_MAKER },
   { name: 'D16 the event record cannot be read', begin: (built) => { built.unreadable = true; return () => { built.unreadable = false; }; }, names: /changed only the description could not be read: the event record is unreadable/, later: RESTARTS_THE_MAKER },
-  { name: 'S6 the comment landed and was reported refused', begin: (built) => altered(built.repository, 'postComment', async (actual, ...args) => { await actual(...args); throw new Error('the forge timed out'); }), brief: true, later: FINISHES },
+  { name: 'S6 the comment landed and was reported refused', begin: landsRefused, brief: true, later: FINISHES },
+  { name: 'S6 with D15 each comment landed, was reported refused, and reads do not show it', begin: (built) => {
+    const mends = [landsRefused(built), HIDDEN(built)];
+    return () => mends.forEach((mend) => mend());
+  }, names: /set-aside comment on pull request #961 was refused: the forge timed out/, later: { ...FINISHES, asides: 2 } },
 ];
 
 /** A scene whose maker changes the description as `fault` begins, answering it with `mend`, the fault's end. */
@@ -331,14 +337,14 @@ test('a fault at the settle that ends within the minute sends the judges back af
     const built = await faulted(fault, { begun: (here, mend) => here.clock.after(waits, mend) });
     await pulled(built);
     assert.deepEqual(await holds(built), beside(fault, FINISHES));
-    assert.deepEqual(built.clock.pauses, Array(fault.brief ? 1 : waits).fill(5_000));
+    assert.deepEqual(built.clock.pauses, Array(fault.unposted ? 12 : fault.brief ? 1 : waits).fill(5_000));
   });
 });
 
 // proves R-LOOP-33
 test('once the event is recorded, no later read of the settle compares the descriptions or posts again, though the forge shows another head or the old description between', async () => {
   const built = scene({ makers: [{ body: 'Changed.' }], ends: (here) => {
-    const show = hiding((comments) => comments.filter((comment) => !isAside(comment)))(here);
+    const show = HIDDEN(here);
     here.clock.after(1, () => {
       here.repository.update(PULL, { body: 'As opened.' });
       const settle = altered(here.repository.operations, 'readPullRequests', async (actual, ...args) => {
@@ -358,8 +364,8 @@ test('a fault at the settle that outlasts the minute leaves the card in Coding n
     const built = await faulted(fault);
     const output = await ran(built);
     const { described, ...stopped } = await holds(built);
-    assert.deepEqual(stopped, { dispatched: ['maker'], asides: fault.later === FINISHES && !fault.unposted ? 1 : 0, escalated: 0, column: COLUMNS.coding });
-    assert.equal(described, beside(fault, { described: fault.later === FINISHES ? 1 : 0 }).described);
+    assert.deepEqual(stopped, { dispatched: ['maker'], asides: fault.unposted ? 0 : fault.later.asides, escalated: 0, column: COLUMNS.coding });
+    assert.equal(described, beside(fault, { described: fault.later.described }).described);
     assert.match(output, fault.names);
     assert.equal(built.clock.pauses.length, 12, 'thirteen reads, the last at sixty seconds');
     built.mend();
@@ -412,7 +418,7 @@ test('a run a clock trigger keeps up sends the judges back, and after a lasting 
   for (const fault of FAULTS.filter(({ brief }) => !brief)) await t.test(fault.name, async () => {
     const built = await faulted(fault, { build: keepingUp });
     const { described, ...state } = await keptThrough(built, 20);
-    assert.deepEqual(state, { dispatched: ['maker'], asides: fault.later === FINISHES && !fault.unposted ? 1 : 0, escalated: 0, column: COLUMNS.coding, ended: false });
+    assert.deepEqual(state, { dispatched: ['maker'], asides: fault.unposted ? 0 : fault.later.asides, escalated: 0, column: COLUMNS.coding, ended: false });
   });
 });
 
@@ -454,8 +460,9 @@ test('pulls that read one set-aside comment before any judge has ruled dispatch 
 
 /** Starts `built` and answers once `reached` holds, leaving the run where it hangs, as a stopped engine leaves its work. */
 async function stoppedOnce(built, reached) {
-  built.loop.run().catch(() => {});
-  await positive(reached);
+  const ended = settledOf(built.loop.run());
+  await positive(() => reached() || ended());
+  assert.ok(reached(), 'the run reached the step this row stops it at');
 }
 
 /** Has `holder[name]` do what `first` says and then never answer, as a call an engine stopped in; answers whether it was reached. */

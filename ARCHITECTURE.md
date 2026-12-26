@@ -3483,8 +3483,10 @@ that maker's `dispatch.end` after the first `escalation.answers` naming the answ
 Where L2 cannot read the body, the comments, the issue's timeline or the event record, or the forge
 refuses the set-aside comment or does not show it yet, L3 has L2 try again under the wait `R-WORK-58`
 bounds. L2 compares the bodies no more once it has recorded `review.described` for that maker. L2 moves the card only once a read
-shows the comment. It posts no second comment while the forge has taken one and does not show it. At
-the last read, the card stays in Coding, and L2 names what failed.
+shows the comment. It posts no second comment while the forge has taken one and does not show it. A
+post that failed may still have landed, since L0 does not say. So after one L2 only reads, and posts
+once more at the settle's last read, where that read shows no comment. One settle therefore posts at
+most two. Where that wait runs out, the card stays in Coding, and L2 names what failed.
 
 Where the comment or the move still did not land, a later run finishes them before it dispatches any
 maker. The run whose settle ran out that wait has set the card aside, and takes it again only where an
