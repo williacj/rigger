@@ -189,6 +189,7 @@ test('the last card ending with nothing left to pull ends the run without waitin
   assert.equal(clock.pending(), 0, 'no timer is left');
 });
 
+// proves R-SCHED-3
 test('admission closed while a poll reads leaves the poll claiming nothing', async () => {
   const clock = manualClock();
   const built = polling(clock, { cards: [1, cardIn(5, COLUMNS.done)] });
