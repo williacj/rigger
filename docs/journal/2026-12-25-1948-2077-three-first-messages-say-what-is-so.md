@@ -43,6 +43,11 @@ rigger: this is Node 20.20.2, and Rigger needs Node 24 or later.
 
 The same install on Node 26.15.1 printed the help and exited 0.
 
+**The lower bound is Node 14.13.1.** An older Node cannot load the check, so it prints an error of its
+own. Both judges showed it in round one, and the card now says so. From 14.8.0 to 14.13.0 it is a failure
+to resolve a `node:` import. The oldest Node I ran is 16.20.2. I ran no Node 14. Where a comment in `src/`
+or a test's title here says "an older Node", it means one from 14.13.1 up.
+
 ## The tests added, and the defect each catches
 
 A renamed test counts as added. No added test but the plan's claims a requirement: the card says none
@@ -54,7 +59,7 @@ names the other two parts.
 | `node-floor`: the entry and the floor reader statically import nothing an older Node may lack | a static import is added to either, so an old Node ends in that import's error | K2 | S1 |
 | `in-process-fixtures-host`: a Node below the floor is told which Node Rigger needs | the verbs load ahead of the check, or the line, stream or status is wrong | K3 | none, as below |
 | `cli`: `--help` describes `once` and `run` in the README's words | the help and the README part | K4a, K5a | S2a |
-| `in-process-entry`: plan says what an acceptance lacks | the refusal leaves a card's author not knowing what Rigger looked for | K6 | S3 |
+| `in-process-entry`: plan says what an acceptance lacks | the refusal leaves a card's author not knowing what Rigger looked for, or a refused card is pulled too | K6, K8 | S3 |
 | `once`: `--help`'s line for `once`, renamed | the help and the README are both changed to say less than `once` does | K4b | S2b |
 | `once-host`: the same line, renamed | the same, as the real command prints it | K4c | S2c |
 | `run-decisions`: `--help`'s line for `run`, renamed | the help and the README are both changed to say less than `run` does | K5b | S2d |
@@ -151,3 +156,23 @@ tests: 3254 passed, 0 failed and 121 skipped. The skipped tests are those a run 
 
 Deterministic tier, whole, in the push hook at `f5cb80de`: 9006 tests, 9004 passed, 0 failed, 0 skipped,
 2 todo.
+
+## Round one, answered
+
+**The plan's test left a refused card free to be a pull.** The reviewer's finding. The four-form test now
+also asserts that the plan pulls none of its cards. The reviewer searched for the class, a plan test
+claiming `R-CARD-7` that checks only the refusal, and found this one instance.
+
+The branch then held `origin/main` at `14ecf576`, merged at `bc161413` with no conflict. These runs are at
+`22c1eedb`, which holds the merge and the new assertion:
+
+| Run | Result |
+|---|---|
+| K8, the reviewer's mutation, over the four-form test: L3 puts each refused card in the pulls as well | killed: the plan printed `pull` lines for 21 to 24, and the assertion wanted none |
+| K6 and S3 again, over the changed test | killed and survived, as before |
+| K4b, K4c, S2b and S2c again, whose files the merge changed | killed, killed, survived and survived, as before |
+| `npm run proof:diff -- test/in-process-entry.test.mjs` | the new test fails at the merge base and passes at the head |
+| `npm run test:host` over `in-process-fixtures-host`, `once-host`, `run`, `hold-close-verbs` and `card-workflow-host` | exit 0: 132 tests, 132 passed, 0 failed, 0 skipped |
+
+`npm test` over the files the merge touches ran in the merge commit's hook at `bc161413`: 7289 tests, 7287
+passed, 0 failed.
