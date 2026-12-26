@@ -667,6 +667,8 @@ export function world({ controlled,
       }
     },
   };
+  // L3's read of the state of an issue a hold's closer names, where the handle given has one.
+  if (watched.readIssueState !== undefined) board.readIssueState = (...args) => watched.readIssueState(...args);
   /** How many dispatches L1 has recorded the start of and not yet tried to record the end of. */
   const inFlight = () => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length
     - attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length;

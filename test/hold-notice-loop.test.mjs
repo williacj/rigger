@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, readdirSync } from 'node:fs';
+import { renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,7 +19,6 @@ import { fromHome } from './home-path-cases.mjs';
 import { forge } from './notice-forge.mjs';
 import { KINDS, boardOf, handleOn } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { untilBackstop } from './process-fixtures.mjs';
 import { refusedCall, unrecordedKill } from './write-made-fixtures.mjs';
 
 /** The run id the loops here are built under. */
@@ -631,56 +631,36 @@ test('a close made while the issue carried the label, then the label removed, st
 });
 
 // proves R-SCHED-23
-test('a state read stays bound to the issue it was read for: a trigger queued behind a notice call that renamed the closer hands L2 nothing, and the replacement\'s close then reopens admission', async () => {
-  // The architect's round-1 probe on #1079: two triggers read #12 as deleted; the first call opens
-  // and attaches #14, which a person then closes; the second must not follow #14 with #12's state.
+test('a state read stays bound to the issue it was read for: where another process renames the closer to a replacement meanwhile, the pull hands L2 nothing, and the replacement\'s close then reopens admission', async () => {
+  // The architect's round-1 probe on #1079: a pull reads #12 as deleted, and by then the closer names #14,
+  // which a person then closes; the pull must not follow #14 with #12's state.
   const world = forge({ issues: CARDS(), pulls: [13] });
-  const states = { 12: 'none' };
+  const states = { 12: 'none', 14: 'closed' };
   const { board, asked } = stateBoard([], states);
   const handed = handles({ cards: [], board });
   const notice = changesOver(world, handed.sink).notice;
-  let entered;
-  const firstEntered = new Promise((resolve) => { entered = resolve; });
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const readLabelled = world.reads.readLabelledIssues;
-  let firstRead = true;
-  world.reads.readLabelledIssues = async (...args) => {
-    if (firstRead) {
-      firstRead = false;
-      entered();
-      await gate;
-    }
-    return readLabelled(...args);
-  };
   let calls = 0;
-  handed.l2.notice = async function* followed(input) {
-    const value = yield* notice(input);
-    calls += 1;
-    if (calls === 1) {
-      // A person closes the replacement as soon as its notice reaches it.
-      await world.writes.closeIssue(value.issue);
-      states[value.issue] = 'closed';
-    }
-    return value;
+  handed.l2.notice = (input) => { calls += 1; return notice(input); };
+  const read = board.readIssueState;
+  board.readIssueState = async (number) => {
+    const answer = await read(number);
+    if (number === 12) renameSync(join(handed.state, 'admission', 'hold-a1-issue-12.json'), join(handed.state, 'admission', 'hold-a1-issue-14.json'));
+    return answer;
   };
   seed(handed.state, 'hold-a1-issue-12.json');
   const built = loop(handed);
-  const one = built.pull();
-  await firstEntered;
-  const two = built.pull();
-  // A condition, not elapsed time, establishes the second trigger's read of #12.
-  await untilBackstop(() => asked.length >= 2);
-  release();
-  await Promise.all([one, two]);
+  await built.pull();
 
-  const opened = world.issues.filter(({ title }) => title === 'Rigger closed admission').map(({ number }) => number);
-  assert.deepEqual(opened, [14], 'the stale state of #12 opened a second issue');
+  assert.equal(calls, 0, 'the pull handed L2 a state read for another issue');
+  assert.deepEqual(world.issues.filter(({ title }) => title === 'Rigger closed admission'), [], 'the stale state of #12 opened a second issue');
   assert.deepEqual(namesIn(handed.state), ['hold-a1-issue-14.json']);
-  assert.equal(calls, 1, 'the second trigger handed L2 a state read for another issue');
+  world.issues.push({ number: 14, title: 'Rigger closed admission', body: 'Why.\n\nHold: `a1`\n', author: 'rigger-bot', state: 'closed', labels: [], comments: [], timeline: [
+    { kind: 'labeled', createdAt: '2026-10-01T10:00:00Z', actor: 'rigger-bot', label: 'rigger:status' },
+    { kind: 'closed', createdAt: '2026-10-01T11:00:00Z', actor: 'williacj' },
+  ] });
   await built.pull();
   assert.deepEqual(namesIn(handed.state), [], 'the close of the replacement must reopen admission');
-  assert.deepEqual(asked, [12, 12, 14]);
+  assert.deepEqual(asked, [12, 14]);
 });
 
 // proves R-SCHED-23
