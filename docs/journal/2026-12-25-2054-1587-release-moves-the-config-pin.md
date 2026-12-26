@@ -219,8 +219,10 @@ temporal dev server: 0 test files read the run's <address>: none
 - A probe outside the repository ran the workflow's own parser and `parsePin` over 34 texts. They read
   the same commit or both refused, for every one. Each text the run moved then named the new commit, and
   each it did not move was unchanged.
-- The pre-merge hook ran the whole deterministic tier on the merge with `main` at `4b0fb4ca`: 7,285
-  passed, 0 failed. After it, only the host test file above and this entry change. The hook first refused
+- The pre-push hook ran the whole deterministic tier at `7489b0d4`: 9,147 passed, 0 failed, and 2 marked
+  todo. The two are `test/loop-world.mjs`'s teardown cases, which their enclosing tests expect to give up.
+- The pre-merge hook ran the deterministic test files the merge with `main` at `4b0fb4ca` touches, not the
+  whole tier: 7,285 passed, 0 failed. The hook first refused
   that merge twice. The second refusal's output named one failing test, in
   `test/git-environment.test.mjs`: a test here made its submodule with `gitIn`, not the shared fixture's
   `cloneInto`. The first refusal's output was cut before the name. The clone is fixed in its own commit.
