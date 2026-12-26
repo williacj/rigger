@@ -29,6 +29,18 @@ so `rigger.config.mjs` routes the maker `engineer` on `claude` and the judges `r
 head under 409 alone. The table's rows go by the cause and not the status, so a pending check refused
 under 422 would have escalated.
 
+## When the owner may get a card that would have cleared by itself
+
+An independent architect reproduced these three at `dd91ccf1` with scripted refusals. No row of the
+card names their cause, so each counts as words Rigger does not know, and they stay as they are.
+
+- **A merge already in progress,** refused under 405, as may follow a server error on the first merge
+  call.
+- **"Pull Request is not mergeable" while the second read is old** and still says the pull request can
+  merge. Once the owner removed the label, the card went to Coding.
+- **GitHub's old abuse wording** under 403, "abuse detection mechanism", which does not hold the words
+  "rate limit".
+
 ## The tests added, and the defect each catches
 
 All are in `test/refused-merge.test.mjs`. "Base" is each one's `proof:diff` outcome at merge base
