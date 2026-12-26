@@ -1504,7 +1504,7 @@ test('S5g′: a run change accepted after the pull first compares and before it 
   }
 });
 
-// R-SCHED-43 row S5h, from the attacker's P3 probe on round 7 (the architect's ruling
+// `R-SCHED-63` row S5h, from the attacker's P3 probe on round 7 (the architect's ruling
 // 1178#6606219866): at concurrency 2, a read shows card 12 in Ready, one of its two compared
 // columns, and another pull fires before that read's answer. The first pull's comparison makes Ready
 // the one compared column before the second pull reads, so the second, finding the card in Coding,
