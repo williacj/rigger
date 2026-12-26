@@ -879,6 +879,7 @@ async function escalatedOnce(built, { fail = (each, options) => { built.agent.pl
 
 /** Asserts row A's board: the comment refused, the card in Review with no escalation label. */
 async function commentRefused(built, failure) {
+  assert.ok(failure !== undefined, 'the refused comment was never attempted: the invocation reported no failure');
   assert.match(messagesOf(failure), /refuses postIssueComment/);
   const [card] = (await built.handed.board.readPriority()).items;
   assert.equal(card.column, COLUMNS.review);
@@ -1611,8 +1612,9 @@ test('1664 row C: a retry whose label is refused again posts its comment, and th
   const before = naming(built, escalation);
   const dispatches = rolesDispatched(built, 7).length;
   const failure = await invocation(built, { writes: refusingLabel(built) });
+  assert.deepEqual(escalationsOf(built).map(pair), [pair(escalation), pair(escalation)], 'the card was not escalated again');
+  assert.ok(failure !== undefined, 'the retried label write met the refusing forge');
   assert.match(messagesOf(failure), /refuses addIssueLabel/);
-  assert.deepEqual(escalationsOf(built).map(pair), [pair(escalation), pair(escalation)]);
   assert.equal(naming(built, escalation), before + 1);
   assert.equal(await columnOf(built), COLUMNS.owner);
   assert.equal(rolesDispatched(built, 7).length, dispatches);
