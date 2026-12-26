@@ -231,3 +231,81 @@ it changes is the wording of the failed-read refusal, which row T reads: the car
 the card and the read, not these words. The other added tests read no unfixed fact: each reads the
 recorded category and reason, the column, the label, the comments' category and reason, and the roles
 dispatched, all of which the card's table fixes.
+
+## The third attempt, after the ruling at `cfb73f5a`
+
+The `architect` returned `needs revision` and the `reviewer` `sound`. This section holds the current
+test change, runs and receipts. The route is unchanged.
+
+### The finding and its fault class
+
+With the Owner card's retry removed, row C threw a `TypeError` while formatting the failure it
+expected. So it never reached an assertion about the behaviour it declares. Class, as the
+`architect` named it: formatting an absent escalation outcome before an assertion establishes its
+presence.
+
+The `architect`'s search, `rg -n 'messagesOf\(' test/judge-dispatch.test.mjs`, at `cfb73f5a`:
+
+| Hit | Ruling |
+|---|---|
+| 855, the helper's definition | not one: it formats what its caller hands it |
+| 882, `commentRefused` | instance, fixed: an added line asserts the failure is there first |
+| 1028 | not one: `assert.ok(retried)` precedes it |
+| 1166 | not one: `assert.ok(next !== undefined)` precedes it |
+| 1398 | not one: it formats only where `failure` is set |
+| 1614, row C | instance, fixed |
+
+Across the whole of `test/`,
+`git grep -nE 'messagesOf\(|messagesIn\(|\.errors \?\? |\.error\.errors|failure\.errors\.flatMap' -- test`
+and
+`git grep -nE '(messages|reasonsOf|said|relayMessages|leavesOf|leaves|messagesOf)\(.*escalat|escalat.*(messages|reasonsOf|said|relayMessages|leavesOf|leaves|messagesOf)\(' -- test`
+find no other instance on an escalation's outcome:
+
+| Hits | Ruling |
+|---|---|
+| `judge-dispatch.test.mjs` 812 and 822 | not one: `assert.ok` precedes each |
+| `judge-dispatch.test.mjs` 467 to 520, `mixed-judges.test.mjs` | not one: each failure comes from a rejection that fails the test where there is none, and none is an escalation's |
+| `loop.test.mjs` 4222 and 6034 | not one: each runs inside `assert.rejects` |
+| `returned-acceptance.test.mjs` 259 | not one: its `said` reads the forge's writes, not a failure |
+| `hold-notice-loop.test.mjs`, `hold-close-verbs.test.mjs` `relayMessages`, `loop-world.test.mjs` `reasonsOf` | not one: each helper answers an empty list for an absent failure, and none is an escalation's |
+| the other hits of the first search | not one: none formats an escalation's outcome |
+
+Row C now asserts the second recorded `review.escalate` before it reads the failure. No line present
+at the merge base changed.
+
+### The other class search
+
+`git grep -nE '\.body\.includes\([^)]*[Pp]ath' -- test` finds `once.test.mjs` 1741 and 1787. Both
+expect the path from `~`, so neither is an instance.
+
+### Receipts
+
+`npm run mutation:receipt` with `--test test/judge-dispatch.test.mjs --timeout 900`, each at
+`f55fdb18`. Each replaced one occurrence of its anchor, and the original run passed. The source is
+under `src/workflow/`.
+
+| Source | Anchor → replacement | `--test-name-pattern` | Result |
+|---|---|---|---|
+| `judges.mjs` | `return coded('escalated', { action: 'escalate', raiser: 'loop', ...standing, …});` → `return undefined;` | `1664 row C:` | `killed`, an assertion: `the card was not escalated again` |
+| `next-action.mjs` | `is not merged, moved or worked until` → `is neither merged, moved nor worked until` | `1664\|label-row probe` | `survived`, 59 verdicts in each run |
+| `escalation.mjs` | `if (since.some(makerDispatched)) return undefined;` → `if (false) return undefined;` | `1664 row Q` | `killed`: `no escalation 2 !== 1` |
+| `escalation.mjs` | step 2's `return since.some(…'escalation.route-refused') ? { retry } : undefined;` → `return { retry };` | `1664 row R` | `killed`: both subtests, `no escalation 2 !== 1` |
+| `next-action.mjs` | `if (history === undefined \|\| forge.merged.length > 0) return undefined;` → `if (history === undefined) return undefined;` | `1664 row M` | `killed`: `'Owner' !== 'Done'` |
+| `next-action.mjs` | `if (standing === undefined) return undefined;` → the same guard returning an `escalated` answer with reason `repeated an answered escalation` | `1664 row (E\|F\|G2\|E2\|N2)` | `killed`: rows E, F, G2 and E2, `no escalation 2 !== 1` |
+| `next-action.mjs` | `if (standing.labelled) return labelUnshown(card);` → `if (standing.labelled) return undefined;` | `does not show yet is dispatched nothing` | `killed`, on an unwanted dispatch or escalation |
+| `facts.mjs` | `return { labelUnshown: true };` → `return undefined;` | `does not show yet is dispatched nothing` | `killed`, on an unwanted dispatch or escalation |
+
+The `survived` receipt's changed fact and the reading of the other added tests are as "Mutation
+receipts" says.
+
+`npm run proof:diff -- test/judge-dispatch.test.mjs` at `f55fdb18` again gives the file no verdict,
+for the same `todo` diagnostic. Its base run fails rows B2, D-4 and H1 to H7 on the assertions
+quoted under "Failing at the merge base".
+
+### Verification
+
+- `npm test` at `f55fdb18`: 9208 tests, 9206 pass, 0 fail, 2 todo. This entry's commit changes
+  neither `src/` nor `test/`.
+- `npm run test:host -- test/run.test.mjs test/escalation-loop-host.test.mjs test/escalation-once-host.test.mjs test/judge-dispatch-host.test.mjs test/once-host.test.mjs test/loop-host.test.mjs`
+  at `f55fdb18`: 87 pass, 0 fail.
+- `npm run budget:package`: 13986 production lines against 14740.
