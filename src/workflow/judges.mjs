@@ -108,14 +108,11 @@ function record(sink, card, name, fields, what, dispatch) {
   }
 }
 
-/** L2's answer for `card`, whose issue carries the escalation label before the board shows it: no action (`R-ESCALATE-10`). */
-export const labelUnshown = (card) => coded('escalated', { action: 'ignore', escalated: true }, `issue #${card.number} carries the escalation label, which the board does not show yet`);
-
 /**
  * L2's answer for an Owner card its issue's timeline, the settled outcome `card.forge.timeline`,
- * keeps from any other: an escalation whose label never landed is escalated again (`R-ESCALATE-9`), one
- * whose label the board does not show yet is ignored (`R-ESCALATE-10`), and a failed read is refused,
- * naming the card and the read. Any other card is answered undefined.
+ * keeps from any other: an escalation whose label never landed is escalated again (`R-ESCALATE-9`),
+ * and a failed read is refused, naming the card and the read. Any other card is answered undefined.
+ * `nextAction` has answered a card whose timeline shows the label before this loop is asked.
  */
 function standingAnswer(card) {
   const { timeline, line, open: [pull] } = card.forge;
@@ -125,7 +122,6 @@ function standingAnswer(card) {
   }
   const standing = standingEscalation(timeline.value);
   if (standing === undefined) return undefined;
-  if (standing.labelled) return labelUnshown(card);
   return coded('escalated', { action: 'escalate', raiser: 'loop', ...standing, pull: pull.number, head: pull.head, line });
 }
 

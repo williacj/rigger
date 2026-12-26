@@ -1819,3 +1819,63 @@ test('1664: a card whose issue carries the escalation label the board does not s
     await escalatesNothing(built, { column, options });
   });
 });
+
+import { nextAction } from '../src/workflow/next-action.mjs';
+
+/**
+ * What L2's facts call and next action answer for card 7, a `labels` card in the column of `stage`,
+ * where `labelled` says how its escalation label is known: `board`, on the board's own card;
+ * `person`, on its issue's timeline alone, a person having added it; or `rigger`, there too, Rigger having added it to
+ * an escalation the event record holds. `held` is the pull requests the forge holds from its line of
+ * work, and `branch` whether it holds that line. Answers `{ answer, read }`, `read` whether the timeline was read.
+ */
+async function answeredFor({ stage, labels, held, branch, labelled }) {
+  // L2 reads no timeline before a dispatch of judges whose kind declares provisioning steps, so these kinds declare none.
+  const kinds = Object.fromEntries(Object.entries(config.kinds).map(([name, { provisioning, ...kind }]) => [name, kind]));
+  const settings = { ...config, kinds, handLabels: ['by:hand'] };
+  const reason = 'Judge reviewer failed twice.';
+  const label = { kind: 'labeled', label: ESCALATED, actor: 'williacj', createdAt: '2026-12-24T19:07:51Z' };
+  const escalated = { action: 'escalate', category: 'ambiguous', raiser: 'loop', destination: 'owner', reason };
+  const events = labelled !== 'rigger' ? [] : [{ layer: 'L2', event: 'review.escalate', card: 7, ...escalated },
+    { layer: 'L2', event: 'transition', card: 7, cause: 'escalated', from: stage, to: 'owner' }];
+  let read = false;
+  const reads = {
+    readBranches: async (lines) => Object.fromEntries(lines.map((line) => [line, branch])), readPullRequests: async () => structuredClone(held),
+    readMergeBase: async () => ({ mergeBase: BASE, head: HEAD }), readDiff: async () => DIFF, readComments: async () => [], readIssueComments: async () => [],
+    readMergeable: async () => 'mergeable', readEffectiveRules: async () => [], readCheckStates: async () => ({}), readBranchHead: async () => HEAD,
+    readIssueLabelChanges: async () => [label], readIssueTimeline: async () => { read = true; return [label]; },
+  };
+  const card = { ...cardIn(7, COLUMNS[stage]), labels: [...labels, ...(labelled === 'board' ? [ESCALATED] : [])] };
+  const decide = (each) => nextAction(each, settings.kinds, settings.epicLabel, { roles: settings.roles, sink: { emitter: () => ({ emit: () => {} }) } });
+  const answer = (await factsCall({ config: settings, reads, decide, answers: { record: () => events } })([card]))(card);
+  return { answer, read };
+}
+
+// The invariant: an escalation label L2 reads from the issue's timeline gives the card the answer the same
+// label on the board gives it. The break: a board behind its issue hides a merged card's refusal, or has
+// the card's kinds answered ahead of the label.
+// proves R-ESCALATE-9, R-ESCALATE-10, R-WORK-55
+test('1664: a card whose escalation label L2 reads from its issue\'s timeline is answered as one whose board shows it, in every stage, merged or not, with its pull requests open, closed or absent', async (t) => {
+  const pull = (number) => ({ number, head: HEAD, base: 'main' });
+  const cards = { 'one kind': ['type:change'], 'two kinds': ['type:change', 'type:spec'], 'no kind': ['area:other'], 'an epic': ['type:change', 'type:epic'], 'a hand label': ['type:change', 'by:hand'] };
+  for (const stage of ['ready', 'coding', 'review', 'owner']) for (const merged of [0, 1]) await t.test(`${stage}, ${merged === 0 ? 'not merged' : 'merged'}`, async () => {
+    for (const open of [0, 1, 2]) for (const closed of [0, 1]) for (const branch of [false, true]) for (const [name, labels] of Object.entries(cards)) {
+      const held = { open: [101, 102].slice(0, open).map(pull), merged: [103].slice(0, merged).map(pull), closed: [104].slice(0, closed).map(pull) };
+      const row = `${open} open, ${closed} closed, ${branch ? 'its line' : 'no line'}, ${name}`;
+      const { answer: shown } = await answeredFor({ stage, labels, held, branch, labelled: 'board' });
+      for (const labelled of ['person', 'rigger']) {
+        const { answer, read } = await answeredFor({ stage, labels, held, branch, labelled });
+        // A merged card bound for Done costs no timeline read, but in Owner beside an open pull request.
+        if (name === 'one kind') assert.equal(read, merged === 0 || ['ready', 'coding'].includes(stage) || (stage === 'owner' && open === 1), `${row}, ${labelled}: whether the timeline is read`);
+        if (!read) continue;
+        assert.deepEqual([answer, answer.code], [shown, shown.code], `${row}, ${labelled}: as with the label on the board`);
+        if (merged === 0) assert.deepEqual(answer, { action: 'ignore', escalated: true }, row);
+        else if (name === 'one kind' && stage === 'owner') assert.deepEqual(answer, { action: 'move', to: 'done', escalated: true }, row);
+        else if (name === 'one kind') {
+          assert.deepEqual([answer.action, answer.card, answer.escalated], ['refuse', 7, true], row);
+          assert.match(answer.reason, /#103, merged/, row);
+        }
+      }
+    }
+  });
+});

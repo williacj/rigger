@@ -329,7 +329,7 @@ const latestOrdinal = (escalations) => escalations.at(-1)?.ordinal ?? 0;
  * (`R-FAIL-8`).
  *
  * Where the timeline shows the escalation label on the issue, which the board does not show yet, it
- * answers `{ labelUnshown: true }`, and L2 takes no action on the card (`R-ESCALATE-10`).
+ * answers `{ labelUnshown: true }`, and L2 answers the card as one whose board shows it (`R-ESCALATE-10`).
  *
  * The timeline is read as `timelineOf` reads it: where it answers that the card never held the
  * escalation label, nothing is answered. Where it rejects, and for a failed read of the line's
