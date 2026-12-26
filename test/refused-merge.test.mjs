@@ -139,7 +139,8 @@ const UNNAMED = [
 /** Runs each of `rows` twice and asserts the table's first row: one escalation quoting the forge, after one merge call, and no other while the label stays. */
 async function assertEscalated(t, rows) {
   for (const [row, status, message] of rows) {
-    const world = soundCard(t, { reply: () => refusal(status, message) });
+    // The forge would make a second merge, so a call that should not be made shows at once.
+    const world = soundCard(t, { reply: (forge, here, call) => (call === 1 ? refusal(status, message) : forge()) });
     await world.start();
 
     const card = await cardOf(world);
