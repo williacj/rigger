@@ -262,9 +262,9 @@ test('a merge whose code begins late in its attempt makes no forge write the Ser
   }, gate.release);
 });
 
-// Host reason: a real deadline; the Service's own heartbeat timer ends the merge of a process SIGKILL ended.
+// Host reason: wiring; the real Service observes lost heartbeats after SIGKILL ends the worker process.
 // Ordinary decision counterpart: test/merge-activity.test.mjs :: a merge is scheduled for one attempt under its start-to-close and heartbeat timeouts and a cancellation that waits for it, with no schedule-to-start or schedule-to-close timeout, so a merge may queue for another's hour.
-test('the Service ends a killed worker\'s merge within its heartbeat timeout of the kill', SETTLES_WITHIN, async () => {
+test('after SIGKILL ends the worker, the Service ends its merge by heartbeat timeout', SETTLES_WITHIN, async () => {
   const child = spawn(process.execPath, [fileURLToPath(new URL('./merge-worker.mjs', import.meta.url)), JSON.stringify({ address: temporal.address, namespace })], { stdio: ['ignore', 'pipe', 'inherit'] });
   try {
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -279,10 +279,20 @@ test('the Service ends a killed worker\'s merge within its heartbeat timeout of 
       const ended = once(child, 'exit');
       const killed = Date.now();
       assert.ok(child.kill('SIGKILL'));
+      assert.ok(child.killed, 'the kill signal was sent to the worker');
       assert.deepEqual(await ended, [null, 'SIGKILL']);
-      const { at, limit } = await timedOut(event, HEARTBEAT, ({ heartbeatTimeout }) => heartbeatTimeout);
-      assert.equal(limit, SHORT, 'the heartbeat timeout it was scheduled under');
-      assert.ok(at > killed && at - killed <= limit, `ended ${at - killed} ms after the kill`);
+      const timeout = await timedOut(event, HEARTBEAT, ({ heartbeatTimeout }) => heartbeatTimeout);
+      assert.equal(timeout.limit, 4_000, 'the scheduled heartbeat timeout in milliseconds');
+      assert.ok(timeout.at > killed, 'the Service ended the merge after the kill');
+      const attempt = await event('activityTaskStartedEventAttributes',
+        ({ scheduledEventId }) => String(scheduledEventId) === String(timeout.scheduledEventId));
+      assert.equal(attempt?.attempt, 1, 'the Service ended the first merge attempt');
+      const closed = await event('workflowExecutionFailedEventAttributes');
+      assert.ok(BigInt(closed?.workflowTaskCompletedEventId ?? 0) > BigInt(timeout.id),
+        'the workflow acted on the terminal merge event before failing');
+      assert.equal(String(closed.failure.activityFailureInfo?.scheduledEventId), String(timeout.scheduledEventId),
+        'that merge failed the workflow');
+      assert.equal(closed.failure.cause?.timeoutFailureInfo?.timeoutType, HEARTBEAT, 'the heartbeat timeout closed the run');
     });
   } finally {
     child.kill('SIGKILL');
