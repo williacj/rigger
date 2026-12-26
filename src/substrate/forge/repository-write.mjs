@@ -21,14 +21,24 @@ const CHECK_STATES = { 'is failing': 'failing', 'is pending': 'pending', 'is exp
 
 const CHECK_STATE = Object.keys(CHECK_STATES).join('|');
 
-/**
- * The whole of a refusal over required checks: GitHub's heading or none, then one sentence or more,
- * each on a check, and nothing else. L0 reads the first. It names a check from no other form, so a
- * sentence inside a name, however the name is written, is never read as the forge's. A check's name
- * may hold quotes, but not a line break or the start of another such sentence.
- */
-const CHECKS = new RegExp(`^(?:Repository rule violations found\\s+)?Required status check "((?:(?!Required status check ").)+?)" (${CHECK_STATE})\\.`
+/** A line of a refusal that holds whole sentences on required checks and nothing else: the first one's name and state. */
+const CHECK_LINE = new RegExp(`^\\s*Required status check "((?:(?!Required status check ").)+?)" (${CHECK_STATE})\\.`
   + `(?:\\s+Required status check "(?:(?!").)+" (?:${CHECK_STATE})\\.)*\\s*$`);
+
+/** Each whole quoted name of a line, and a quote left open once those are gone. An apostrophe is no quote. */
+const QUOTED = /"[^"]*"|`[^`]*`|“[^”]*”|‘[^’]*’|(?<!\w)'[^']*'/g;
+const UNCLOSED = /["`“‘]|(?<!\w)'/;
+
+/**
+ * The first check a refusal names, as `CHECK_LINE` matched it, or null. A line of check sentences
+ * counts whatever rule another line names (`R-SCHED-171`), unless that other line leaves a quote
+ * open, or starts as a sentence on a check, since a name's own line may then stand between them.
+ */
+function checkNamed(message) {
+  const lines = message.split(/[\n\r\u2028\u2029]/).map((line) => ({ line, check: CHECK_LINE.exec(line) }));
+  const open = ({ line, check }) => check === null && (/^\s*Required status check "/.test(line) || UNCLOSED.test(line.replace(QUOTED, '')));
+  return lines.some(open) ? null : lines.find(({ check }) => check !== null)?.check ?? null;
+}
 
 /**
  * The causes L0 names from a refusal's own words, in the order it looks for them, but for a check's.
@@ -53,7 +63,7 @@ const AFTER_CHECK = [
  * chose, which may hold line breaks and quotes. A quote stands for the rest, so a sentence cut there
  * never reads as a whole one.
  */
-const ownWords = (message) => message.replace(/(?:["`]|(?<!\w)')[^]*/, '"');
+const ownWords = (message) => message.replace(/(?:["`“‘]|(?<!\w)')[^]*/, '"');
 
 /**
  * The cause the merge API's `message` names, with the `context` of a check, whatever status refused
@@ -64,7 +74,7 @@ function mergeRefusal(message) {
   const named = (causes) => causes.find(([, pattern]) => pattern.test(words))?.[0];
   const before = named(BEFORE_CHECK);
   if (before !== undefined) return { cause: before };
-  const check = CHECKS.exec(message);
+  const check = checkNamed(message);
   if (check) return { cause: CHECK_STATES[check[2]], context: check[1] };
   const after = named(AFTER_CHECK);
   return after === undefined ? null : { cause: after };

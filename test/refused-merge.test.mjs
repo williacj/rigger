@@ -139,9 +139,9 @@ const UNNAMED = [
   ['a longer sentence that quotes a name', 422, 'Head branch was modified "by hand" and needs an approval.'],
   ['a required workflow named with no quotes', 422, 'Required workflow has not passed: Head branch was modified'],
   ['a required workflow whose name holds an unknown mergeability as a line', 422, 'Required workflow "x\nmergeability is unknown\ny" has not passed.'],
-  // A check's sentence beside any other words, or around a name on two lines, is no form L0 knows.
-  ['a pending check beside a missing review', 405, 'At least 1 approving review is required. Required status check "ci" is pending.'],
-  ['the gate\'s check failing beside a missing review', 405, `At least 1 approving review is required.\n\n${checkWords('rigger/gate', 'is failing')}`],
+  // A check's sentence on a line with any other words, or around a name on two lines, is no form L0 knows.
+  ['a pending check on one line with a missing review', 405, 'At least 1 approving review is required. Required status check "ci" is pending.'],
+  ['a workflow whose name in curly quotes holds a rate limit', 422, 'Required workflow \u201crate limit\u201d has not passed.'],
   ['a workflow whose unquoted name holds a pending check', 422, 'Required workflow x. Required status check "ci" is pending. y has not passed.'],
   ['a workflow whose name in curly quotes holds a pending check', 422, 'Required workflow \u201cx. Required status check "ci" is pending. y\u201d has not passed.'],
   ['a pending check whose name is on two lines', 422, checkWords('x\ny', 'is pending')],
@@ -157,7 +157,7 @@ const QUOTED = ['Head branch was modified.', 'Base branch was modified.', 'Pull 
   'Required status check "ci" is pending.', 'Required status check "rigger/gate" is failing.', 'ci" is pending.', 'rigger/gate" is pending.', 'rigger/gate" is expected.']
   .flatMap((sentence) => [' ', '\n', '\n\n', '\r', '\r\n', '\u2028'].flatMap((gap) => [
     [checkWords(`x${gap}${sentence}${gap}y`, 'is failing')], [checkWords(`${sentence}${gap}y`, 'is failing')], [checkWords(`x${gap}${sentence}`, 'is failing')],
-    [`Required workflow "x${gap}${sentence}${gap}y" has not passed.`],
+    ...['""', '\u201c\u201d', '\u2018\u2019', "''", '``'].map(([open, close]) => [`Required workflow ${open}x${gap}${sentence}${gap}y${close} has not passed.`]),
   ])).map(([message]) => [`the quoted name in ${JSON.stringify(message)}`, 422, message]);
 
 /** Runs each of `rows` twice and asserts the table's first row: one escalation quoting the forge, after one merge call, and no other while the label stays. */
@@ -292,6 +292,7 @@ test('a merge refused for a cause that passes without a person escalates nothing
     ['another check pending', () => refusal(405, checkWords('ci', 'is pending'))],
     ['another check pending, under 422', () => refusal(422, checkWords('ci', 'is pending'))],
     ['another check pending, its name holding quotes', () => refusal(405, checkWords('test "unit"', 'is pending'))],
+    ['another check pending, on a line after a missing review', () => refusal(405, `At least 1 approving review is required.\n\n${checkWords('ci', 'is pending')}`)],
     ['another check pending, then one failing', () => refusal(422, `${checkWords('ci', 'is pending')}\nRequired status check "lint" is failing.`)],
     ['another check pending, named for a moved head', () => refusal(405, checkWords('Head branch was modified', 'is pending'))],
   ]) {
@@ -305,12 +306,17 @@ test('a merge refused for a cause that passes without a person escalates nothing
 
 // proves R-SCHED-173, R-SCHED-171
 test('a merge refused sixteen times for the gate\'s own check, failing, pending or with no record, escalates nothing', async (t) => {
-  for (const state of ['is failing', 'is pending', 'is expected']) {
-    const world = soundCard(t, { reply: () => refusal(405, checkWords('rigger/gate', state)) });
+  const review = 'At least 1 approving review is required by reviewers with write access.';
+  for (const [row, message] of [
+    ...['is failing', 'is pending', 'is expected'].map((state) => [state, checkWords('rigger/gate', state)]),
+    ['a missing review named first', `${review}\n\n${checkWords('rigger/gate', 'is failing')}`],
+    ['a missing review named after it', `${checkWords('rigger/gate', 'is failing')}\n\n${review}`],
+  ]) {
+    const world = soundCard(t, { reply: () => refusal(405, message) });
     await world.start();
-    assert.equal(world.merges(), 16, state);
-    assert.equal(mergeEnd(world).outcome, 'refused', state);
-    await assertUnescalated(world, state);
+    assert.equal(world.merges(), 16, row);
+    assert.equal(mergeEnd(world).outcome, 'refused', row);
+    await assertUnescalated(world, row);
   }
 });
 
