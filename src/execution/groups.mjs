@@ -137,7 +137,7 @@ export function failedWriteSigns(directory, options = {}) {
 }
 
 /**
- * Why L1 cannot show dispatch `dispatch`, whose scratch directory is `scratch`, ended with its
+ * Why L1 cannot show dispatch `dispatch`, whose scratch directory's real path is `scratch`, ended with its
  * processes gone, or nothing where it can: an entry of the record in `directory` names the dispatch
  * or that directory, and is unsettled or holds a sign that stands, or a failed write left out a
  * process of such an entry. A record that cannot be read throws, since it may hold one.

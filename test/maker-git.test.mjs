@@ -39,6 +39,7 @@ import { manualClock } from './clock-report-world.mjs';
 import { ADDING } from '../src/substrate/worktrees.mjs';
 import { detachedWorktreeAt, worktreeList } from './git-repository.mjs';
 import { listingCommandLines } from './process-fixtures.mjs';
+import { removeScratch } from '../src/execution/workspace.mjs';
 
 /** Real git exits naturally; the documented ps contract answers that its group is then absent. */
 function processTable(t) {
@@ -338,7 +339,9 @@ test('a Claude maker invocation is byte-identical to an unmarked dispatch and ne
   const given = { ...request, answer: { ...request.answer, provider: 'claude' }, env: { HOME: root } };
 
   const unmarked = await roleDispatch(given);
-  rmSync(unmarked.scratch, { recursive: true });
+  // The first dispatch ends as Rigger ends one, or the second would be made beside its directory.
+  const ended = await removeScratch({ host: realHost, state: join(root, 'state'), path: unmarked.scratch, card: given.card, role: given.answer.role, dispatch: given.id, escalated: false, repository: given.repository, sink: given.sink, record: () => events });
+  assert.deepEqual(ended, { left: [], unrecorded: [] });
   const maker = await roleDispatch({ ...given, maker: true });
 
   assert.deepEqual(maker, unmarked);

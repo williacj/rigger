@@ -228,7 +228,8 @@ async function makeDetachedDirectory({ host, root, topic, card, role, head, repo
 
 /**
  * The newest make of a scratch directory in this process at each real path: its dispatch, and the
- * directory's device and inode. It holds what a refused event does not, until the removal.
+ * directory's device and inode. It holds what a refused event does not, until the removal. Until then
+ * no other dispatch's make takes the path, whether or not the directory is still there.
  */
 const newestMakes = new Map();
 
@@ -244,7 +245,9 @@ const DIGITS = 8;
  * nothing an earlier dispatch left and is refused by none of it (`R-WORK-45`). L1 does the same where
  * git lists a worktree at or under the path and nothing is there, so its removal finds under the
  * directory no registration older than the make. It asks once the directory is made, since only then
- * does the file system give a listed path in another letter case the directory's own.
+ * does the file system give a listed path in another letter case the directory's own. And it does the
+ * same where another dispatch's directory was made at the path in this process and is gone from there
+ * before its removal, since that dispatch may still run with the path as its `TMPDIR`.
  *
  * L1 records under the card and dispatch a `workspace.made` carrying `role`, the directory's real
  * path as `path`, and its `device` and `inode`, by which its removal knows it (`removeScratch`), or a
@@ -276,6 +279,7 @@ export async function makeScratch({ host, base, role, card, dispatch, repository
     for (let length = DIGITS; made.scratch === undefined; length += 1) {
       path = join(base, digits.slice(0, length));
       try {
+        if (newestMakes.has(join(realBase, basename(path)))) throw Object.assign(new Error(`${path} was made for a role whose scratch directory is not removed yet`), { code: 'EEXIST' });
         mkdirSync(path);
         const older = registered.find((listed) => underOrAt(nearestReal(listed, () => {}), join(realBase, basename(path))));
         if (older !== undefined) {
@@ -347,7 +351,7 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
   try {
     let held;
     try {
-      held = dispatchHeld(state, { dispatch, scratch: path }, { host, readTimeout });
+      held = dispatchHeld(state, { dispatch, scratch: join(nearestReal(dirname(path), () => {}), basename(path)) }, { host, readTimeout });
     } catch (error) {
       throw retains('sign', error.message);
     }

@@ -212,6 +212,28 @@ test('given a registration older than the make at or under a dispatch\'s path wh
   }
 });
 
+// proves R-WORK-45, R-WORK-78
+test('given two dispatches whose ids share their first digits, and the first one\'s directory moved away before its removal, the second gets the next digit, and neither removal touches the other\'s', async (t) => {
+  for (const linked of [false, true]) {
+    const here = world(t);
+    const alias = join(here.directory, 'alias');
+    symlinkSync(here.root, alias);
+    const base = linked ? join(alias, relative(here.root, here.base)) : here.base;
+    const first = await here.make(ID, 'reviewer', base);
+    renameSync(first, join(here.directory, 'aside'));
+
+    const second = await here.make(TWIN, 'architect', base);
+    assert.equal(second, join(base, '0a1b2c3d5'));
+    writeFileSync(join(second, 'verdict'), 'sound\n');
+    assert.deepEqual(await here.remove(first), { left: [], unrecorded: [] });
+    assert.equal(readFileSync(join(second, 'verdict'), 'utf8'), 'sound\n');
+    assert.deepEqual(await here.remove(second, { dispatch: TWIN, role: 'architect' }), { left: [], unrecorded: [] });
+
+    const later = 'd-0a1b2c3d-6e5f-4a6b-8c7d-9e0f1a2b3c4d';
+    assert.equal(await here.make(later, 'reviewer', base), first, 'the path is free once the first one\'s removal has ended');
+  }
+});
+
 // proves R-WORK-45
 test('given a registration at each path a dispatch\'s id names, no scratch directory is made, and the failure names the last', async (t) => {
   const here = world(t);
@@ -538,20 +560,15 @@ const UNSHOWN = {
     renameSync(join(here.directory, 'theirs'), path);
     return { here, path };
   }],
-  'another dispatch\'s make at the path, once the first directory was gone': [false, async (t) => {
+  'another process\'s make at the path for another dispatch, once the first directory was gone': [false, async (t) => {
     const here = world(t);
     const path = await here.make();
-    rmSync(path, { recursive: true });
-    assert.equal(await here.make(TWIN, 'architect'), path);
-    return { here, path };
-  }],
-  'another dispatch\'s make at the path, whose event was refused': [false, async (t) => {
-    let refusing = false;
-    const here = world(t, { refuses: (event) => refusing && event === 'workspace.made' });
-    const path = await here.make();
-    rmSync(path, { recursive: true });
-    refusing = true;
-    assert.equal(await here.make(TWIN, 'architect').catch((failure) => failure.scratch), path);
+    // Both exist at once, so their inodes differ.
+    mkdirSync(join(here.directory, 'theirs'));
+    renameSync(path, join(here.directory, 'ours'));
+    renameSync(join(here.directory, 'theirs'), path);
+    const { dev, ino } = lstatSync(path, { bigint: true });
+    here.sink.emitter({ layer: 'L1', card: 12, dispatch: TWIN }).emit('workspace.made', { role: 'architect', path, device: String(dev), inode: String(ino) });
     return { here, path };
   }],
 };
@@ -618,6 +635,7 @@ test('L1 retains a dispatch\'s scratch directory while its record of process gro
   const cases = {
     'an unsettled entry of the dispatch': [entry({})],
     'an unsettled entry naming the directory': (path) => [entry({ dispatch: TWIN, scratch: { path } })],
+    'a settled entry naming the directory, whose read failed': (path) => [entry({ dispatch: TWIN, scratch: { path }, settled: true, unread })],
     'a settled entry whose read failed': [entry({ settled: true, unread })],
     'a settled entry whose group could not be read': [entry({ settled: true, unread: [{ kind: 'group', group: 4242, reason: 'no answer' }] })],
     'a settled entry whose process still stands': [entry({ settled: true, unended: [{ pid: 4243, started: 1 }] })],
@@ -632,6 +650,17 @@ test('L1 retains a dispatch\'s scratch directory while its record of process gro
     here.host.spawnSync = () => ({ status: 1, stdout: '', stderr: 'no answer' });
     retainedAs(here, await here.remove(path), path, 'sign', what);
     assert.deepEqual(contents(path), before, what);
+  }
+  // The record names a directory by its real path, whatever link the root is handed through.
+  for (const over of [{}, { settled: true, unread }]) {
+    const here = world(t);
+    const alias = join(here.directory, 'alias');
+    symlinkSync(here.root, alias);
+    const path = await here.make(ID, 'reviewer', join(alias, relative(here.root, here.base)));
+    writeFileSync(join(path, 'witness'), 'witness\n');
+    writeGroups(here.state, [entry({ dispatch: TWIN, scratch: { path: join(here.base, '0a1b2c3d') }, ...over })]);
+    retainedAs(here, await here.remove(path), path, 'sign', 'an entry naming the directory by its real path');
+    assert.equal(readFileSync(join(path, 'witness'), 'utf8'), 'witness\n');
   }
   const damaged = world(t);
   const path = await damaged.make();
