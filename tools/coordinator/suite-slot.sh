@@ -59,7 +59,17 @@ epoch() {
 }
 # pstart <pid>: the process's start in seconds since the epoch, whatever the host's timezone.
 pstart() { local s; s=$(LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null) && [ -n "$s" ] && epoch $s; }
-field() { printf '%s\n' "$2" | sed -n "s/^$1=//p"; }
+# Emit every matching value in record order, including duplicates and empty lines.
+field() {
+  # Bash 3.2 writes a here-string to disk. A lock must be readable even on a full volume.
+  local line rest="$2"
+  while :; do
+    line=${rest%%$'\n'*}
+    case "$line" in "$1="*) printf '%s\n' "${line#*=}" ;; esac
+    [[ "$rest" == *$'\n'* ]] || break
+    rest=${rest#*$'\n'}
+  done
+}
 # gone <pid or -pgid>: true only on ESRCH, so "not permitted" or any other failure means present.
 gone() { perl -e 'exit(kill(0, $ARGV[0]) ? 1 : $!{ESRCH} ? 0 : 1)' -- "$1"; }
 load() {

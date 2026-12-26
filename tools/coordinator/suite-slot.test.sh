@@ -498,7 +498,25 @@ lock_is() { mkdir -p "$SUITE_SLOT_DIR"; printf '%s' "${1:+$1
 ticket() { mkdir -p "$SUITE_SLOT_DIR/queue"; printf '%s\n' "$2" > "$SUITE_SLOT_DIR/queue/$1"; }
 sleeper; LIVE=$SP; GONE=$(dead_pid)
 setup status-live; lock_is "$(holder live "$LIVE" "$(real_lstart "$LIVE")")"
-status_is live-holder "holder=1 waiters=0 load=5"
+# Observe the real parser without changing what any sed invocation returns.
+mkdir "$T/bin-fields" || exit 1
+cat > "$T/bin-fields/sed" <<'SED'
+#!/bin/bash
+# ABOUTME: Record a parser launch while forwarding the same arguments and input.
+printf '%s\n' "$*" >> "$FIELD_TRACE"
+exec /usr/bin/sed "$@"
+SED
+chmod +x "$T/bin-fields/sed" || exit 1
+FIELD_TRACE="$T/parsers" PATH="$T/bin-fields:$PATH" status_is live-holder "holder=1 waiters=0 load=5"
+check "status: live holder needs no sed process" [ ! -e "$T/parsers" ]
+setup status-fields
+start=$(epoch_of "$LIVE") || exit 1
+lock_is "$(printf 'otherpid=%s\n pid=%s\npid=\nlabel=pid=%s' "$LIVE" "$LIVE" "$LIVE")"
+status_is empty-pid "holder=0 waiters=0 load=5"
+lock_is "$(printf 'pid=%s\nstart=%s\nstart=%s' "$LIVE" "$start" "$start")"
+status_is repeated-start "holder=0 waiters=0 load=5"
+lock_is "$(printf 'pid=%s\nstart=%s \n' "$LIVE" "$start")"
+status_is padded-start "holder=0 waiters=0 load=5"
 setup status-gone; lock_is "$(holder gone "$GONE" "Thu Jan  1 00:00:00 1970")"
 status_is gone-holder "holder=0 waiters=0 load=5"
 setup status-reused
