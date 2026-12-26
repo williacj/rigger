@@ -272,11 +272,14 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
 
 ## Mutations
 
-Each is one `npm run mutation:receipt` at `26476599`. #1993 changed `loop.mjs`, `transitions.mjs` and
-`once.mjs`, so K13 to K20 and K25 to K29 were taken again at `7be1f688`, with the same results. Each anchor occurred once, the replacement was
+Each is one `npm run mutation:receipt`. Those whose code round two changed,
+and those near it, were taken at `d2b67994`: K7, K24, K28, K30, K31, K36, K37, K47, K50, K53 and K55 to K59.
+K13 to K20, K25 to K27 and K29 were taken at `7be1f688`, and the rest at `26476599`. The lines those mutate,
+and the cases they fail on, have not changed since.
+Each anchor occurred once, the replacement was
 read back, the mutant ran as many tests as the unmutated file, and the restored source was clean and
-green. All 55 were killed by what the row describes. That is
-an assertion of the test, except K51, a failed git call, and K54, a refused make.  "W" is `src/execution/workspace.mjs`,
+green. All 59 were killed by what the row describes. That is
+an assertion of the test, except K51, a failed git call, and K54 and K59, a refused make and a failed removal.  "W" is `src/execution/workspace.mjs`,
 "T" `src/substrate/worktrees.mjs`, "A" `src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`,
 "G" `src/execution/groups.mjs`, "O" `src/cli/once.mjs` and "JD" `test/judge-directory.test.mjs`.
 
@@ -318,7 +321,7 @@ an assertion of the test, except K51, a failed git call, and K54, a refused make
 | K34 | the same: a live add is not looked for where the worktree was taken | SD, "a locked worktree in the scratch directory that a live git worktree add": nothing is retained |
 | K35 | the same: any lock goes once the path is empty | SD, "L0 removes a lock of another reason, or of none": a missing rejection, "nobody took it" |
 | K36 | W: the common directory is not looked at | SD, "L1 deletes a checkout": "a git directory inside whose commondir leads outside", 0 !== 1 |
-| K37 | T: git is not told the tree | @K37@ |
+| K37 | T: git is not told the tree | SD, "a removal takes each leftover": "a repository whose tree is one that does not exist, by its config", the directory is retained |
 | K38 | W: whose directory it is is not looked at | SD, "a git checkout in a directory L1 cannot show": "a newer make at the path naming another dispatch", 0 !== 1 |
 | K39 | W: a newer event naming another dispatch is passed over | the same test and case, 0 !== 1 |
 | K40 | W: device and inode are not compared with the make's | the same test: "another directory put at the path", 0 !== 1 |
@@ -337,10 +340,10 @@ an assertion of the test, except K51, a failed git call, and K54, a refused make
 | K53 | W: there is no second reading | JL, "a volume mounted inside": "once git was asked about a repository there: the file on the volume is gone" |
 | K54 | W: K46's change, for a maker | JD, "given a worktree outside every scratch directory": the workspace is refused |
 | K55 | W: a card's removal compares no devices | JL, the same test: "the removal of the card's directories took the file on the volume" |
-| K56 | W: a listed path that names the repository's own git directory is taken | @K56@ |
-| K57 | W: a listed path of any repository is taken | @K57@ |
-| K59 | W: a card's removal looks for a volume first | @K59@ |
-| K58 | W: a checkout of the repository git does not list there is taken | @K58@ |
+| K56 | W: a listed path that names the repository's own git directory is taken | SD, "a checkout whose git directory lies outside": "a .git naming the repository itself where it has a worktree", 0 !== 1 |
+| K57 | W: a listed path of any repository is taken | the same test: "a .git of a worktree of another repository where the repository has one", 0 !== 1 |
+| K58 | W: a checkout of the repository git does not list there is taken | the same test: "a copy of a worktree of the repository", 0 !== 1 |
+| K59 | W: a card's removal looks for a volume first | SD, "the removal of a card's directories settles": the removal fails |
 
 ### The defect each other added test is for
 
@@ -363,17 +366,17 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 
 ### Changes that keep every behaviour
 
-Each added or retitled test stays green under one of these, so it does not fix that fact. All 18 receipts were
-taken at `26476599`, whose copies of these test files are the head's. SE's, `once`'s and JL's were taken
-again at `7be1f688`.
+Each added or retitled test stays green under one of these, so it does not fix that fact. The receipts of the
+mode for SD, JL and JD, and of every wording for SD and JL, were taken at `d2b67994`. The others were taken
+at `7be1f688` or `26476599`, whose copies of those test files are the head's.
 
 | Fact changed | Tests, all green |
 |---|---|
-| the mode of the directory L1 makes, 0700 in place of the umask's | SD 25, SE 10, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
-| how the failure of a make words the role and the card | SD 25, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
-| how the reason for the escalation label is worded | SD 25 |
+| the mode of the directory L1 makes, 0700 in place of the umask's | SD 27, SE 10, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
+| how the failure of a make words the role and the card | SD 27, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
+| how the reason for the escalation label is worded | SD 27 |
 | how the reason for a mounted volume is worded | JL, "a volume mounted inside" |
-| how the refusal of a lock is worded | SD 25 |
+| how the refusal of a lock is worded | SD 27 |
 | how an unanswered issue is worded | SE, "L2 reads a card's labels anew" |
 
 ### `proof:diff`
@@ -384,6 +387,17 @@ failed an assertion. The new test of JL fails an assertion at the base, so the r
 its claim. At the head all of them pass.
 
 ## Runs
+
+### After round two
+
+- **Host files at `d2b67994`**, one at a time on this Mac, none failed: `judge-leftovers` 61, `worktrees`
+  68, `judge-dispatch-host` 6, `once-host` 8, `escalation-once-host` 4, `escalation-directory-host` 15,
+  `escalation-loop-host` 35, `maker-dispatch` 12, `restart-kill` 23, `dispatch-activities-host` 10,
+  `loop-host` 7, `run` 27, `hold-close-verbs` 44, `printable-closer-verbs` 18, `provider-codex-host` 3.
+- **The whole tier** runs in the push that carries this entry. The hook of `47f78cd4` ran 6,783 tests, and
+  none failed.
+- **`npm run preflight -- 2007`** exited 0 at `d2b67994`. The budget there is 14,071 production lines of
+  14,740. The change to `ARCHITECTURE.md` is still the card's text word for word.
 
 ### After round one
 
