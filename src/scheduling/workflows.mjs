@@ -170,19 +170,24 @@ async function panel(card, limits, decision) {
  * Writes the escalation `decision` answered. One routed to a role has that role dispatched under the
  * same claim (the architect's ruling under `D18` rule 2 on #1602): its directory, its dispatch where
  * the directory was made, and its settle, which may try it once more or escalate it to the owner.
+ * Where its settle could not save a usage limit's closer, the run fails with a typed failure saying
+ * so, once the settle and any escalation it answered are written (`R-FAIL-9`).
  */
 async function escalated(card, limits, decision) {
   const written = await act('escalate', { card }, limits.escalate);
   if (written.outcome !== 'routed') return { ...decision, outcome: written.outcome };
   const step = { role: written.role, round: written.round };
+  let unheld = false;
   for (;;) {
     if ((await act('prepareWorkspace', { card, escalation: true }, limits.prepareWorkspace)).outcome === 'made') {
       await dispatched(card, 'dispatchRole', { escalation: true }, limits, written, step);
     }
-    const settled = await act('settleRole', { card }, limits.settleRole);
+    const { unheld: unsaved, ...settled } = await act('settleRole', { card }, limits.settleRole);
+    unheld ||= unsaved === true;
     if (settled.outcome === 'again') continue;
-    if (settled.outcome !== 'escalate') return { ...decision, ...settled };
-    return { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+    const answered = settled.outcome !== 'escalate' ? { ...decision, ...settled } : { ...decision, outcome: (await act('escalate', { card }, limits.escalate)).outcome };
+    if (unheld) throw ApplicationFailure.create({ type: FAILURE_TYPES.failed, message: `card #${card}'s routed role was stopped at a usage limit, and the closer of its hold was not saved, so admission may be open; the worker's log holds why`, nonRetryable: true });
+    return answered;
   }
 }
 

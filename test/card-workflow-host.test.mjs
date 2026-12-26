@@ -1770,17 +1770,34 @@ const RESETS = '2026-12-25T22:00:00.000Z';
 // Host reason: wiring; a routed role's dispatch stopped at its provider's usage limit reaches the admission record through the card workflow, a real dispatch, the provider adapter's read and the Service.
 // Ordinary decision counterpart: test/usage-limit.test.mjs :: the role an escalation goes to, stopped at a usage limit, closes admission, and the card still goes to the owner as R-ESCALATE-25 has it
 // proves R-FAIL-9
-test('R1: the role an escalation is routed to, exiting non-zero after its provider reports its usage limit, closes admission naming the provider and the reset time, and the card still goes to the owner', SETTLES_WITHIN, async (t) => {
-  const here = await built(t, 'r1-limited', { world: escalating(), doubles: { engineer: 'note:ambiguous', pm: 'push' } });
-  writeFileSync(join(here.root, 'pm.limited'), '');
-  const { result, events } = await here.ran(await here.claim());
-  assert.equal(result.status, 'fulfilled', `R1: the run returned:\n${traceOf(events)}`);
-  assert.equal(dispatchesOf(events, 'routed').length, 1, 'R1: the premise: the role dispatched');
-  assert.equal(columnOf(here), 'owner', 'R1: the card sent to the owner');
-  assert.equal(here.closers().length, 1, `R1: admission closed:\n${traceOf(events)}`);
-  const [{ reason }] = here.closers();
-  assert.ok(reason.includes(rigger.roles.pm.provider), `R1: the reason names the provider, ${rigger.roles.pm.provider}: ${reason}`);
-  assert.ok(reason.includes(RESETS), `R1: and the time the limit resets: ${reason}`);
+test('R1: the role an escalation is routed to, exiting non-zero after its provider reports its usage limit, closes admission naming the provider and the reset time, and the card still goes to the owner, whether or not the hold\'s closer is saved', SETTLES_WITHIN, async (t) => {
+  await t.test('the closer saved', async (t) => {
+    const here = await built(t, 'r1-limited', { world: escalating(), doubles: { engineer: 'note:ambiguous', pm: 'push' } });
+    writeFileSync(join(here.root, 'pm.limited'), '');
+    const { result, events } = await here.ran(await here.claim());
+    assert.equal(result.status, 'fulfilled', `R1: the run returned:\n${traceOf(events)}`);
+    assert.equal(dispatchesOf(events, 'routed').length, 1, 'R1: the premise: the role dispatched');
+    assert.equal(columnOf(here), 'owner', 'R1: the card sent to the owner');
+    assert.equal(here.closers().length, 1, `R1: admission closed:\n${traceOf(events)}`);
+    const [{ reason }] = here.closers();
+    assert.ok(reason.includes(rigger.roles.pm.provider), `R1: the reason names the provider, ${rigger.roles.pm.provider}: ${reason}`);
+    assert.ok(reason.includes(RESETS), `R1: and the time the limit resets: ${reason}`);
+  });
+  await t.test('the admission record refusing the closer', async (t) => {
+    const here = await built(t, 'r1-unsaved', { world: escalating(), doubles: { engineer: 'note:ambiguous', pm: 'push' } });
+    writeFileSync(join(here.root, 'pm.limited'), '');
+    // The admission record's directory, which the engine can read and cannot write, so no closer is saved in it.
+    const closers = join(here.at, 'state', 'admission');
+    mkdirSync(closers, { recursive: true });
+    assert.equal(spawnSync('/bin/chmod', ['0555', closers]).status, 0, 'the premise: the closers\' directory made read-only');
+    t.after(() => spawnSync('/bin/chmod', ['0755', closers]));
+    const { result, events } = await here.ran(await here.claim());
+    assert.equal(dispatchesOf(events, 'routed').length, 1, 'R1: the premise: the role dispatched');
+    assert.equal(here.closers().length, 0, 'R1: the premise: no closer saved');
+    assert.equal(columnOf(here), 'owner', `R1: the card still sent to the owner:\n${traceOf(events)}`);
+    assert.equal(result.status, 'rejected', 'R1: the claim\'s run reports the closer not saved');
+    assert.match(result.reason?.cause?.message ?? '', /usage limit/, `R1: naming the usage limit: ${result.reason?.cause?.message}`);
+  });
 });
 
 /** Reads `handle`'s run until the Service no longer holds its dispatch of judge `role` pending, as it is once it has ended it by a timeout. */

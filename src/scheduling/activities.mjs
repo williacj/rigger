@@ -244,7 +244,7 @@ function storable(fields, columns, names = { roles: [], steps: [] }) {
     && Object.keys(value).sort().join() === 'role,steps' && among(names.roles)(value.role) && listOf(among(names.steps))(value.steps);
   const admits = {
     action: among(ACTIONS), following: among(ACTIONS), code: among(CODES), to: among(Object.keys(columns)),
-    category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered, unknown: (value) => value === true, gateBehind: (value) => value === true,
+    category: among(CATEGORIES), outcome: among(OUTCOMES), pull: numbered, issue: numbered, unknown: (value) => value === true, gateBehind: (value) => value === true, unheld: (value) => value === true,
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
     heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
     role: among(names.roles), step: among(names.steps), round: numbered, prepare: (value) => value === true, judges: listOf(judge),
@@ -440,7 +440,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    * Closes admission where `outcome`, how the dispatch of `role` for `card`, the board's `item`,
    * ended, was stopped by its provider at a usage limit, as L2's `usageLimitAnswer` answers it before
    * L2 reads the forge (`R-FAIL-9`; "A provider's usage limit"). A dispatch's settle calls it first,
-   * and then goes on, as v0's `limited` has it.
+   * and then goes on whatever it came to, as v0's `limited` has it.
    */
   const limitHeld = async (card, item, role, outcome) => {
     const hold = usageLimitAnswer(item, role, outcome);
@@ -702,24 +702,27 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * failure where the role is being tried once more. L2 answers another try, `again`; an
      * escalation to the owner, kept for `escalate` to write; or the role handled, with the column
      * it moved the card to. A dispatch its provider stopped at a usage limit closes admission first,
-     * as `limitHeld` says.
+     * as `limitHeld` says; where that close fails, the settle goes on and answers `unheld` beside
+     * its outcome, the failure written to the worker's log.
      */
     settleRole: async ({ card }) => {
       const held = kept(card);
       if (held.escalation === undefined || held.role === undefined) throw new Error(`card #${card} has no routed role of this run's to settle`);
       const { outcome, dispatch } = held.role;
-      await limitHeld(card, held.item, held.answer.role.role, { ...outcome, dispatch });
+      // The settle goes on whatever became of a usage limit's hold, as v0's `limited` has it; a closer not saved is logged and answered as `unheld`.
+      const [limit] = await Promise.allSettled([limitHeld(card, held.item, held.answer.role.role, { ...outcome, dispatch })]);
+      const unheld = limit.status === 'rejected' ? (logged(`card #${card}'s usage-limit hold`, limit.reason), { unheld: true }) : {};
       const ended = await guarded().roleSettled(held.item, held.escalation, outcome, { dispatch, firstFailure: held.roleFailure });
       if (ended?.action === 'again') {
         held.roleFailure = outcome;
         held.role = undefined;
-        return { outcome: 'again' };
+        return { outcome: 'again', ...unheld };
       }
       if (ended?.action === 'escalate') {
         keep(card, held.item, ended);
-        return { outcome: 'escalate' };
+        return { outcome: 'escalate', ...unheld };
       }
-      return { outcome: ended?.column === undefined ? 'kept' : 'moved', to: keyOf(ended?.column) };
+      return { outcome: ended?.column === undefined ? 'kept' : 'moved', to: keyOf(ended?.column), ...unheld };
     },
 
     /**
