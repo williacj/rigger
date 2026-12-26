@@ -10,9 +10,11 @@ function cleanup(reads) {
   const table = [{ pid: group, group, state: 'S', command: 'worker task', name: 'worker' }];
   const { host, signals } = fakeHost({ table, reads });
   const order = [];
+  let readsBeforeDelivery = 0;
   const observed = {
     ...host,
     spawnSync(tool, args, options) {
+      if (!signals.some(([, name]) => name !== 0)) readsBeforeDelivery++;
       if (args.includes('pid=,stat=,xstat=')) order.push('confirmation');
       return host.spawnSync(tool, args, options);
     },
@@ -24,13 +26,14 @@ function cleanup(reads) {
   const result = containNow(group, { host: observed, readTimeout: 1000 });
   assert.deepEqual(signals.filter(([, name]) => name !== 0), [[-413, 'SIGKILL']]);
   assert.deepEqual(table, []);
-  return { result, order, signals };
+  return { result, order, signals, readsBeforeDelivery };
 }
 
 // proves R-STATE-19
 test('exit cleanup records the unreadable census against the group before any further look', () => {
-  const { result, order } = cleanup([{ status: 1, stderr: 'forced failure\n' }]);
+  const { result, order, readsBeforeDelivery } = cleanup([{ status: 1, stderr: 'forced failure\n' }]);
   assert.deepEqual(result.kills, [['group.killed', { group: 413, census: 'the process-table read failed: forced failure' }]]);
+  assert.equal(readsBeforeDelivery, 1);
   assert.deepEqual(order, [[-413, 'SIGKILL']]);
 });
 
