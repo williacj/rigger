@@ -212,6 +212,10 @@ under `.claude-tmp/`: the session's own logs, reports and task outputs. Removing
 approval this unattended session could not get, so they stay in the workspace. None is in the
 head.
 
+At `d7d32dd9` it gave the same result: `clean` failed on untracked `.claude-tmp/` files, this
+session's receipt outputs among them, and `lands-in`, `retired ids`, `matrix`, `spec-style`,
+`paths` and `added-timer` passed.
+
 ## Found outside this card
 
 `judgeSwept` in `src/execution/workspace.mjs` calls `worktrees({ repository, emitter })` with no
