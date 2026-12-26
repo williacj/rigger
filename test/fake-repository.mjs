@@ -28,9 +28,13 @@ export function markerComment({ card, pull, head, body, role = 'reviewer', provi
  * was closed without a merge, and `headRepositoryDeleted` whether the repository its head is in was
  * deleted, which GitHub answers as a head repository of null
  * (https://docs.github.com/en/graphql/reference/objects#pullrequest). The line-of-work read
- * includes closed pulls and excludes a deleted head repository.
+ * includes closed pulls and excludes a deleted head repository. `files` are the entries of the
+ * forge's list of its changed files, as `changedFilesOf` answers them, none where none are given;
+ * `changedFiles` is the count the forge answers for them, `changedCountOf`'s where not given, and
+ * null where it answers none. `declinedErrors` are the errors of a declined diff's answer, the one
+ * saying the diff is too large where not given.
  */
-const PULL_FACTS = ['number', 'head', 'sha', 'base', 'merged', 'diff', 'declined', 'mergeBase', 'comments', 'from', 'title', 'body', 'mergeable', 'checks', 'closed', 'headRepositoryDeleted', 'labels'];
+const PULL_FACTS = ['number', 'head', 'sha', 'base', 'merged', 'diff', 'declined', 'mergeBase', 'comments', 'from', 'title', 'body', 'mergeable', 'checks', 'closed', 'headRepositoryDeleted', 'labels', 'files', 'changedFiles', 'declinedErrors'];
 
 /**
  * Everything the fake holds of one issue: its `number`, its `title`, `Card <number>` where none is
@@ -130,8 +134,27 @@ function heldPull(pull) {
   for (const fact of ['number', 'head', 'sha']) {
     if (pull[fact] === undefined) throw new Error(`the fake repository holds every pull request with its ${fact}, and was given one without`);
   }
-  return { base: 'main', merged: false, diff: '', declined: null, mergeBase: null, comments: [], from: null, title: '', body: '', closed: false, headRepositoryDeleted: false, ...pull };
+  return { base: 'main', merged: false, diff: '', declined: null, mergeBase: null, comments: [], from: null, title: '', body: '', closed: false, headRepositoryDeleted: false, files: [], ...pull };
 }
+
+/** The most entries GitHub's list of a pull request's changed files answers, with no error past it. */
+const LISTED_AT_MOST = 3000;
+
+/** The commit the fake names in a removed file's `contents_url`, which is not the pull request's head. */
+const REMOVED_AT = '0'.repeat(40);
+
+/**
+ * The entries of pull request `pull`'s list of changed files in repository `repo`, each as it was
+ * given, with the `contents_url` GitHub answers where none was given: its `ref` is the head, or
+ * another commit for a removed file (measured on #2062, #2017 and #1558, card #1569).
+ */
+export const changedFilesOf = (pull, repo) => pull.files.slice(0, LISTED_AT_MOST).map((entry) => ('contents_url' in entry ? entry : {
+  ...entry,
+  contents_url: `https://api.github.com/repos/${repo}/contents/${encodeURIComponent(entry.filename)}?ref=${entry.status === 'removed' ? REMOVED_AT : pull.sha}`,
+}));
+
+/** The count of changed files the forge answers for `pull`: each name once, past the list's cap too. */
+export const changedCountOf = (pull) => (pull.changedFiles === undefined ? new Set((pull.files ?? []).map((entry) => entry.filename)).size : pull.changedFiles);
 
 /** An issue as the fake holds it, with every fact it was not given at its default. */
 function heldIssue(issue) {
@@ -243,6 +266,13 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
       const { declined, diff } = known('readDiff', number);
       if (declined) throw new Error(`the forge declines to serve pull request #${number}'s diff: ${declined}`);
       return diff;
+    },
+    readChangedPaths: async (number) => {
+      const found = known('readChangedPaths', number);
+      const listed = changedFilesOf(found, repo);
+      const named = new Set(listed.map((entry) => entry.filename)).size;
+      if (named !== changedCountOf(found)) throw new Error(`the fake repository's list names ${named} changed files of pull request #${number}, and its count is ${changedCountOf(found)}`);
+      return [...new Set(listed.flatMap((entry) => [entry.filename, entry.previous_filename].filter(Boolean)))];
     },
     readMergeBase: async (number) => {
       const { base, sha, mergeBase } = known('readMergeBase', number);

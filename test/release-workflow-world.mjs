@@ -35,7 +35,7 @@ export const FIXED = `${[
   "- The journal entry this pull request adds records each changed pin's old value.",
   "- The journal entry this pull request adds records each changed pin's new value.",
   "- `main` reaches the commit tagged by the release this card's title names (`D36` rule 4).",
-  "- The tag of the release this card's title names is `v` followed by the `version` in `package.json` at its tagged commit (`D34` rules 2 and 3).",
+  "- The tag of the release this card's title names is `v` followed by the `version` in `package.json` at its tagged commit (`D44` rules 2 and 3).",
   "- The forge holds a release object for the tag this card's title names that is neither a draft nor a prerelease (`D36` rule 1).",
 ].join('\n')}\n`;
 

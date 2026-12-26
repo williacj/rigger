@@ -2,7 +2,7 @@
 // dependency: a claim of card `n` starts `card-<n>`, finds a claim by describing it, and awaits its result.
 
 import { DISPATCH_LIMITS, LIMITS, tookMove } from './activities.mjs';
-import { runActivities, runResult, runStanding, runStarted, temporalClient, workerIdentity } from '../substrate/temporal.mjs';
+import { runActivities, runResult, runStanding, runStarted, temporalClient } from '../substrate/temporal.mjs';
 
 /** Every activity's limits, by name, as the card workflow is handed them. */
 const ALL_LIMITS = Object.freeze({ ...LIMITS, ...DISPATCH_LIMITS });
@@ -39,7 +39,7 @@ function lastPlaced(completed) {
  *   failing activity's included where the board took its move before it failed.
  */
 export function cardClaims(connection, { namespace, bundle, failureConverterPath }) {
-  const client = temporalClient(connection, { namespace, failureConverterPath, identity: workerIdentity(bundle) });
+  const client = temporalClient(connection, { namespace, bundle, failureConverterPath });
   return {
     describe: async (card) => (await runStanding(client, workflowOf(card))) === 'open',
     start: async (card, target = {}) => { await runStarted(client, { workflowId: workflowOf(card), workflowType: 'card', taskQueue: 'rigger', input: { card, limits: ALL_LIMITS, ...target } }); },

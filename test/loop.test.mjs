@@ -2971,8 +2971,8 @@ test('across a `loop`\'s single pull the sink refused and a later one it accepte
   built.dispatches.releaseAll();
   await next;
 
-  // The accepted pull's own events, and no other: R-SCHED-4 has only the owner and a repeated
-  // infrastructure failure change admission, and the halt is neither.
+  // The accepted pull's own events, and no other: R-SCHED-172 names what changes
+  // admission, and the halt is not among it.
   const pulled = new Set(['L3 trigger', 'L3 pull', 'L2 transition', 'L3 slot.release', 'L3 dispatch', 'L1 workspace.made', 'L1 dispatch.start', 'L1 dispatch.end']);
   pulled.add('L0 call.end');
   pulled.add('L2 acceptance.history');

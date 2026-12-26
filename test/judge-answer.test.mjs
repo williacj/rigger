@@ -1624,7 +1624,7 @@ function judgeSettle({ exit = 0, timedOut = false, comments = [], beforeComments
 }
 
 // A successful exit without a marker must not silently retry forever.
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('1437 A2: zero exit without a verdict records one failure and spends no round', () => {
   const settled = judgeSettle();
   assert.deepEqual(settled.events.filter(({ event }) => event === 'judge.failed').map(({ role, head, digest, outcome }) => ({ role, head, digest, outcome })), [
@@ -1634,7 +1634,7 @@ test('1437 A2: zero exit without a verdict records one failure and spends no rou
 });
 
 // Exit code alone must not turn a readable verdict into a failure.
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('1437 A6: a readable verdict after either exit records no failure and counts only its distinct pair', () => {
   for (const exit of [0, 7]) {
     for (const held of [false, true]) {
@@ -1649,7 +1649,7 @@ test('1437 A6: a readable verdict after either exit records no failure and count
 });
 
 // A readable verdict does not excuse the dispatch's timeout, and must follow its failure event.
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('1437 A5: timeout with a readable verdict records the failure before the marker and counts its pair once', () => {
   for (const held of [false, true]) {
     const prior = held ? [markerOf({ role: 'reviewer' })] : [];
@@ -1664,7 +1664,7 @@ test('1437 A5: timeout with a readable verdict records the failure before the ma
 });
 
 // An unavailable forge is not evidence that the judge left no verdict, even after a timeout.
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('1437 A7: a failed marker read counts no failure or round', () => {
   for (const timedOut of [false, true]) {
     let settled;
@@ -1675,7 +1675,7 @@ test('1437 A7: a failed marker read counts no failure or round', () => {
 });
 
 // Invalid, stale and wrong-provider comments cannot supply a readable verdict at the dispatched pair.
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('1437 A3 A4 A8 A10 A11: each remaining settled outcome records only the specified failure and rounds', async (t) => {
   const cases = [
     { row: 'A3', comments: [unreadableOf('reviewer', 'm7')], failure: true },
@@ -1797,7 +1797,7 @@ test('1437 C4: paths evidence still beyond L withholds the judge and names its r
 });
 
 // A conservative byte bound does not promise provider acceptance below it; L1's refusal is still work failure.
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('1437 C6: a provider refusal within its declared limit records one judge failure', () => {
   const selected = judge(preparedPrompt(card()), 'reviewer');
   assert.equal(selected.provider, 'codex');
@@ -1809,7 +1809,7 @@ test('1437 C6: a provider refusal within its declared limit records one judge fa
 });
 
 // L1 retains the command result when its groups-file removal fails after the command ended.
-// proves R-LOOP-25
+// proves R-LOOP-50
 test('1437 A1 result: a completed nonzero judge still fails when L1 also reports its groups record refusal', () => {
   const settled = judgeSettle({ status: 'record-refused', exit: 7 });
   const failures = settled.events.filter(({ event }) => event === 'judge.failed');

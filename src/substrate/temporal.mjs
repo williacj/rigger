@@ -134,11 +134,12 @@ export const workflowBundle = (workflowsPath, failureConverterPath) => bundleWor
 const converting = (failureConverterPath) => (failureConverterPath === undefined ? {} : { dataConverter: { failureConverterPath } });
 
 /**
- * A client of `namespace` through `connection`, the client's, that loads the failure converter at
- * `failureConverterPath` where one is given, under `identity` where one is given, and otherwise the
- * SDK's, which names the host.
+ * A client of `namespace` through `connection`, the client's, that calls under the identity of
+ * `bundle`, the workflow bundle the process's workers load, and loads the failure converter at
+ * `failureConverterPath` where one is given. Given none, the SDK would name the host and the
+ * process in every call's identity (`R-SAFE-12`).
  */
-export const temporalClient = (connection, { namespace, failureConverterPath, identity }) => new Client({ connection, namespace, ...(identity === undefined ? {} : { identity }), ...converting(failureConverterPath) });
+export const temporalClient = (connection, { namespace, bundle, failureConverterPath }) => new Client({ connection, namespace, identity: workerIdentity(bundle), ...converting(failureConverterPath) });
 
 /**
  * The SDK names the failures `runStanding` and `runStarted` tell apart by their class's name, which
@@ -197,7 +198,7 @@ export async function runActivities(client, workflowId) {
   return completed;
 }
 
-/** The identity of a worker that loads `bundle`: `rigger-<version>-<code hash>`, the hash the bundle's own. */
+/** The identity of a worker or client of a process whose workers load `bundle`: `rigger-<version>-<code hash>`, the hash the bundle's own. */
 export const workerIdentity = (bundle) => `rigger-${version}-${createHash('sha256').update(bundle.code).digest('hex')}`;
 
 /**
