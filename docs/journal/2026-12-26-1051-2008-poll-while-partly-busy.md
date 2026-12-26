@@ -65,9 +65,10 @@ A baseline run of `npm test` was not made before the work started.
 
 ## Mutation receipts
 
-`npm run mutation:receipt` at `546ebd4e428413d6d466df992729d3d379b48565`, each with `--count 1`.
-`M1` to `M5` and `M10` run `test/partly-busy.test.mjs`; `M6` to `M9` and `M11` run
-`test/lane.test.mjs`.
+`npm run mutation:receipt`, each with `--count 1`. `M1` to `M5`, `M10` and `M12` run
+`test/partly-busy.test.mjs` at `fb842154e4bc9ac183f98201bdf7dcfc29958241`. `M6` to `M9` and `M11`
+run `test/lane.test.mjs` at `546ebd4e428413d6d466df992729d3d379b48565`; neither that file nor
+`loop.mjs` has changed since.
 
 | Receipt | Replacement in `src/scheduling/loop.mjs` | Result | Test that failed |
 |---|---|---|---|
@@ -82,6 +83,7 @@ A baseline run of `npm test` was not made before the work started.
 | M9 | any re-read action is a conflict | killed | answers neither |
 | M10 | a poll sets the run's closed admission | killed | closed and opened again |
 | M11 | `eligible` ignores the action memory for a maker | survived | none |
+| M12 | drop the closed-admission return | killed | admission closed while a poll reads |
 
 `M11` survives because two layers each stop a second start at an unchanged head: the action
 memory, and the run's set-aside of a `continue` that did not settle. One replacement cannot drop
@@ -94,8 +96,8 @@ and printed messages it reads are set by its own fixture or by the card's accept
 
 ## Proof at the merge base
 
-`npm run proof:diff` at `546ebd4e`, against the merge base. Both files fail at the base and pass
-at the head.
+`npm run proof:diff` against the merge base, at `fb842154` for `test/partly-busy.test.mjs` and at
+`546ebd4e` for `test/lane.test.mjs`. Both files fail at the base and pass at the head.
 
 - `test/partly-busy.test.mjs`: seven tests report "proves", the two that claim `R-SCHED-6` among
   them. Four report "passes at the base: proves nothing new": every slot full, waits its turn, no
@@ -105,28 +107,56 @@ at the head.
   `R-CONFLICT-1` three among them. The `R-SCHED-63` clock-held test passes at the base, as a guard
   on behaviour the card leaves alone. Every test the file already held passes at the base.
 
+## The judges' finding at `df503cf9`
+
+`reviewer` and `architect` each found that the test of admission closing during a poll's read
+declared no requirement. It now declares `R-SCHED-3`, and the matrix is regenerated.
+
+Fault class: an added test proves a product requirement and declares none. Searched at
+`fb842154` over every added test, not only that one:
+
+- `rg -n -B1 '^\s*test\(' test/partly-busy.test.mjs`
+- `git diff -U1 af019904 HEAD -- test/lane.test.mjs | rg -B1 '^\+\s*test\('`
+
+Declared hits: in `partly-busy`, the two `R-SCHED-6` tests and the `R-SCHED-3` test; in `lane`,
+the three `R-CONFLICT-1` tests and the `R-SCHED-63` test. The other hits have no declaration, and
+I judge that none is an instance:
+
+| Hit | Why it declares none |
+|---|---|
+| begins no pull while every slot is full; waits its turn behind a pull | they assert board reads and `trigger` events, not how many cards run (`R-SCHED-2`) |
+| with no `clock.poll` | it asserts a ready card waits for a release, which proves no occasion of `R-SCHED-6` |
+| the last card ending while a poll reads; ends without waiting for the next poll | no requirement I found says when a run with no clock trigger ends after its last card |
+| two read failures that differ | no requirement I found says a repeated failure prints once |
+| finds nothing to pull, admission open, or closed and opened again | they assert printed lines, not that closing admission stops a claim (`R-SCHED-3`) |
+| the `lane` template: after each of seven ends, the next pull does not claim the card | the set-aside is `ARCHITECTURE.md`'s "Failure model"; `R-SCHED-63` binds only a clock-held run |
+
 ## Deterministic tier
 
-`npm test` at `a2fe6c77` reported 9689 tests: 9687 passed, none failed and 2 are marked todo. The
-commit that adds this line changes this entry alone.
+`npm test` at `fb842154` exited 0 on its second run. The commit that adds this line changes this
+entry alone.
 
-One later run, the pre-push hook's at `cce822fb`, exited 1. The output kept from it was cut short
-and names no failing test, so the failure is unresolved and filed under no failure family. The
-hook's next run, at the same commit, reported 9689 tests with none failed, and the push went
-through.
+The first run at that commit exited 1, with one-minute load averages above 11 on a shared machine.
+The failures read from its output were four `1437` tests timing out at 60 s, and four tests in
+`test/verbs-provision.test.mjs` where `rigger run` exited 1 on "the process-table read timed out
+after 5000 ms". Load is my inference for the cause; it was not isolated. The failure is unresolved
+and has no card from this session.
+
+Earlier, the pre-push hook's run at `cce822fb` exited 1 with its failing test not captured, and its
+next run at the same commit passed.
 
 ## Host tier
 
-At `546ebd4e`, on this Mac, `npm run test:host` over the host files that drive the loop or a
-verb passed 282 of 282: 130 in `loop-pull-host`, `loop-host`, `once-host`, `escalation-once-host`,
-`escalation-loop-host`, `loop-world-host`, `printable-closer-verbs` and `hold-close-verbs`, and 152
-in `card-workflow-host`, `restart-concurrency`, `restart-kill`, `verb-forge-kill` and
+At `fb842154`, on this Mac, `npm run test:host` over the host files that drive the loop or a verb
+exited 0: `loop-pull-host`, `loop-host`, `once-host`, `escalation-once-host`,
+`escalation-loop-host`, `loop-world-host`, `printable-closer-verbs`, `hold-close-verbs`,
+`card-workflow-host`, `restart-concurrency`, `restart-kill`, `verb-forge-kill` and
 `step-restart-kill`.
 
-The whole host tier is unproved here. A run of it did not finish within 30 minutes and was
-stopped, having reported failures in process-containment tests, such as `X1` of the exit cleanup.
-This card changes no process code. Those failures were not compared with the merge base, so no
-claim is made about their cause. CI supplies the whole tier's evidence.
+The whole host tier is unproved here. A run of it at `546ebd4e` did not finish within 30 minutes
+and was stopped, having reported failures in process-containment tests, such as `X1` of the exit
+cleanup. This card changes no process code. Those failures were not compared with the merge base,
+so no claim is made about their cause. CI supplies the whole tier's evidence.
 
 ## Preflight
 
