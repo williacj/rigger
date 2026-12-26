@@ -147,6 +147,7 @@ const originalConverting = [
 const expectedLists = {
   host: [...originalHost, 'test/suite-tiers.test.mjs'].sort(),
   awaiting: originalHost.filter(file => ![
+    'test/never-stop.test.mjs',
     'test/process-adapter.test.mjs',
     'test/read-deadline.test.mjs',
   ].includes(file)),
