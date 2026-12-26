@@ -53,6 +53,17 @@ is still given, and the run fails typed event-refused, as `loop.mjs`'s close doe
 exist). The same hold is missing from
 `settleMaker` and `settleJudge`; ruling 5 gives that to a later card, which extends `limitHeld`.
 
+## Merging #2042's result columns
+
+#2042 made each card-workflow result name as `to` the column it left the card in, and gave
+`escalated()` the claim's `placed`. Both met this card's changes in two places. In `escalated()`,
+the answer is #2042's, `{ ...decision, ...placed, outcome, ...moved(...) }`, from the settle or the
+owner's escalation, and this card's kept failures, hold notice and `held` failure follow it before
+the answer is returned. In `decide`, the result keeps #2042's `withheld` and is written through
+`answeredHolding`. A run that fails after the owner's escalation still has that escalation's
+completed `escalate` activity in its history, so the production claims' `lastPlaced` names the
+owner's column. R1's three rejected cases now read their run through `cardClaims` and assert it.
+
 ## The world now records each forge call whole
 
 `test/workers-world.mjs` kept only a call's first four arguments, so row C could count the refused
