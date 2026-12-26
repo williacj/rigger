@@ -112,6 +112,7 @@ const NAMED = [
   ...['Head branch was modified.', 'Base branch was modified.', 'Pull Request has merge conflicts', 'mergeability is unknown']
     .map((line) => [`a failing check whose name holds "${line}" as a line`, 422, checkWords(`x\n${line}\ny`, 'is failing')]),
   ['a failing check whose name seems to end as a pending one', 422, checkWords('ci" is pending. x', 'is failing')],
+  ['a failing check whose name seems to end as a pending one and to start again', 422, checkWords('ci" is pending. "x', 'is failing')],
   ['a failing check whose name seems to end as the gate\'s', 422, checkWords('rigger/gate" is pending. x', 'is failing')],
 ];
 
@@ -141,6 +142,7 @@ const UNNAMED = [
   ['a required workflow whose name holds an unknown mergeability as a line', 422, 'Required workflow "x\nmergeability is unknown\ny" has not passed.'],
   ['a workflow whose name in curly quotes holds a rate limit', 422, 'Required workflow \u201crate limit\u201d has not passed.'],
   ['a workflow whose name in curly quotes holds a pending check', 422, 'Required workflow \u201cx. Required status check "ci" is pending. y\u201d has not passed.'],
+  ['a pending check\'s sentence after a colon', 422, 'Merging is blocked: Required status check "ci" is pending.'],
   ['a pending check whose name is on two lines', 422, checkWords('x\ny', 'is pending')],
   ['a check whose name holds the gate\'s pending one as a line', 422, checkWords('x\nRequired status check "rigger/gate" is pending.\ny', 'is failing')],
   ['a check whose name quotes the gate\'s pending one', 405, checkWords(checkWords('rigger/gate', 'is pending').split('\n').at(-1), 'is failing')],
