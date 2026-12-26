@@ -2,7 +2,7 @@
 import { parse } from 'acorn';
 
 const key = node => node.computed ? node.property.value : node.property.name;
-const pair = () => new Set(['now', 'pause']);
+const pair = () => new Map([['now', new Map()], ['pause', new Map()]]);
 const both = keys => keys.has('now') && keys.has('pause');
 
 // Track the statically named capabilities of each object. An alias shares writes,
@@ -13,39 +13,44 @@ export function buildsClock(source) {
   let found = false;
 
   function fields(node, scope) {
-    if (!node) return new Set();
+    if (!node) return new Map();
     switch (node.type) {
-      case 'Identifier': return scope.get(node.name) ?? new Set();
-      case 'MemberExpression': return key(node) === 'clock' ? pair() : new Set();
+      case 'Identifier': return scope.get(node.name) ?? new Map();
+      case 'MemberExpression': {
+        const name = key(node);
+        const object = fields(node.object, scope);
+        return object.get(name) ?? (name === 'clock' ? pair() : new Map());
+      }
       case 'CallExpression':
         if (['manualClock', 'controlledClock', 'clockWith', 'immediateClock'].includes(node.callee.name)) return pair();
         if (node.callee.object?.name === 'Object' && key(node.callee) === 'assign') {
           const [target, ...parts] = node.arguments;
           const result = fields(target, scope);
-          for (const part of parts) for (const name of fields(part, scope)) result.add(name);
+          for (const part of parts) for (const [name, value] of fields(part, scope)) result.set(name, value);
           if (both(result)) found = true;
           return result;
         }
         break;
       case 'ObjectExpression': {
-        const result = new Set();
+        const result = new Map();
         for (const property of node.properties) {
           if (property.type === 'SpreadElement') {
             const source = property.argument;
             const known = fields(source, scope);
-            if (source.name === 'clock' && node.properties.some(p => ['now', 'pause'].includes(p.key?.name ?? p.key?.value))) {
-              for (const name of pair()) result.add(name);
+            if (source.name === 'clock' && !scope.has(source.name) && node.properties.some(p => ['now', 'pause'].includes(p.key?.name ?? p.key?.value))) {
+              for (const [name, value] of pair()) result.set(name, value);
             }
-            for (const name of known) result.add(name);
+            for (const [name, value] of known) result.set(name, value);
           } else if (property.value.type !== 'Literal') {
-            result.add(property.key.value ?? (!property.computed && property.key.name));
+            const name = property.key.value ?? (!property.computed && property.key.name);
+            if (typeof name === 'string') result.set(name, fields(property.value, scope));
           }
         }
         if (both(result)) found = true;
         return result;
       }
     }
-    return new Set();
+    return new Map();
   }
 
   function visit(node, scope) {
@@ -59,10 +64,10 @@ export function buildsClock(source) {
     if (node.type === 'AssignmentExpression') {
       const { left, right } = node;
       if (left.type === 'Identifier') scope.set(left.name, fields(right, scope));
-      if (left.type === 'MemberExpression' && ['now', 'pause'].includes(key(left))) {
+      if (left.type === 'MemberExpression' && typeof key(left) === 'string') {
         const target = fields(left.object, scope);
-        target.add(key(left));
-        if (both(target)) found = true;
+        target.set(key(left), fields(right, scope));
+        if (['now', 'pause'].includes(key(left)) && both(target)) found = true;
       }
     }
     // The exit harness also writes JavaScript workers from raw templates.

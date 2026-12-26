@@ -29,6 +29,9 @@ test('a loop pause releases on its own deadline, independently of immediate paus
 // interpreting prose, CLI verb tables or unrelated options as clocks.
 test('clock construction guard follows spreads, methods and later writes within each scope', () => {
   for (const source of [
+    'const box = { timing: { now } }; box.timing.pause = wait;',
+    'const box = {}; box.timing = { now }; const copy = { ...box }; copy.timing.pause = wait;',
+    'const box = { inner: { timing: { pause } } }; Object.assign(box.inner.timing, { now });',
     'use({ nested: { now, pause } });',
     "const x = { 'now': read, pause() {} };",
     'const a = { now }; const b = { ...a, pause };',
@@ -45,11 +48,15 @@ test('clock construction guard follows spreads, methods and later writes within 
   ]) assert.equal(buildsClock(source), true, source);
 
   for (const source of [
+    'const options = { clock: { poll: 2 } }; const copy = { ...options.clock, now };',
+    'const options = { timing: { now } }; options.timing = {}; options.timing.pause = wait;',
+    'const clock = { poll: 2 }; const copy = { ...clock, pause };',
     '// const x = { now, pause };',
     'const text = "clock: {now,pause}";',
     'const verbs = { pause, resume }; const sink = { now };',
     'function f() { const x = { now }; } function g() { const x = { pause }; }',
     'const flags = { now: true, pause: false };',
+    'const clock = manualClock(); clock.schedule = schedule;',
     'const x = manualClock(); x.pause(1); use({ clock: x });',
     'function settings(clock) { return { ...clock, poll: 2 }; }',
     'const manual = {}; use({ ...manual, pause });',

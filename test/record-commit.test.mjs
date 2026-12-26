@@ -88,7 +88,7 @@ test('the script writes no commit, and removes a record already there, where a p
     },
     deleted: (root) => rmSync(join(root, 'src/module.mjs')),
     untracked: (root) => writeFileSync(join(root, 'src/new.mjs'), 'export const three = 3;\n'),
-    manifest: (root) => writeFileSync(join(root, 'package.json'), manifest.replace('"version": "0.2.0"', '"version": "0.2.1"')),
+    manifest: (root) => writeFileSync(join(root, 'package.json'), manifest.replace('"version": "0.3.0"', '"version": "0.3.1"')),
   };
   for (const [name, change] of Object.entries(changes)) {
     const root = packageAt();

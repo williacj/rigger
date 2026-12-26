@@ -7,13 +7,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { EventEmitter, getEventListeners, once } from 'node:events';
+import { getEventListeners, once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-
 import { KILL_BOUND, LSOF, PS, UNREAPED_BOUND, identityOf, killRecordedGroup, runCommand } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { TAIL, alive, fixture, holding, leave, processState, read, shellQuote, startGroup, tailIn, until } from './process-fixtures.mjs';
@@ -22,48 +21,82 @@ import { BACKSTOP } from './process-fixtures.mjs';
 import { ended } from './process-fixtures.mjs';
 import { gone } from './process-fixtures.mjs';
 import { warmed } from './process-fixtures.mjs';
-import { signalStandIn } from './signal-stand-in.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { listingFields, listingOf } from './listing-stand-in.mjs';
 import { sightingPs } from './census-sightings.mjs';
 import { prepareSighting } from './census-sightings.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { startOf } from './process-fixtures.mjs';
-import { chmodSync, closeSync, cpSync, lstatSync, openSync, readdirSync } from 'node:fs';
+import { closeSync, cpSync, lstatSync, openSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { unlinkSync } from 'node:fs';
-import { symlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { running } from './process-fixtures.mjs';
 import { appendFileSync } from 'node:fs';
 import { removeTemporaryDirectory } from './temporary-directory.mjs';
-import { dirname } from 'node:path';
-import { constants as traceFiles, fstatSync } from 'node:fs';
-
-// Bounds on the tests alone, so that a call which never settles fails here rather than holding
-// the suite: nothing waits on them when the call settles. The longer is for a call that waits out
-// `KILL_BOUND`.
-const { 20_000: SETTLES_WITHIN, 60_000: OUTLASTS_KILL_BOUND } = BOUNDS;
+import {
+  SETTLES_WITHIN,
+  OUTLASTS_KILL_BOUND,
+  CLEANUP_BOUND,
+  exitForcings,
+  exitAnswerRequired,
+  exitResults,
+  exitCutoffs,
+  pidIn,
+  holdingTwo,
+  standIn,
+  CALLER,
+  sightingEvidenceRoot,
+  sightingAttempts,
+  sightingTrace,
+  sightingObservation,
+  sightingFiles,
+  retainSighting,
+  eligibleSightingAttempt,
+  linesOf,
+  cleanedUp,
+  groupKills,
+  shown,
+  assertExitTargetsEnded,
+  reapingCommand,
+  censusExit,
+  exitSummary,
+  exitCutoff,
+  sightingReads,
+  completePreparedSightingReads,
+  answeredSightingRead,
+  assertPostKillOmission,
+  assertPreparedCache,
+  syntheticPreparationDirectory,
+  prepareNameBytes,
+  assertPublishedNonce,
+  checkForcedFailure,
+  nestedRunControls,
+  nestedPs,
+  nestedProcessIdentity,
+  nestedObservationState,
+  nestedMatchClass,
+  endNestedDescendant,
+  ownedNestedRun,
+  answeredRun,
+  assertSupportedEvents,
+  finishDirectoryFixture,
+  assertRepeatedStateRead,
+  listingRun,
+  steps,
+  publicationRun,
+  teardownCellsRun,
+  zombieJoiner,
+  joining,
+  joinedLate,
+  controlledNestedChild,
+  ownershipEntries,
+  nestedEvidenceStatus,
+} from './never-stop-fixtures.mjs';
 
 /** A timeout no command here reaches. */
 const UNREACHED = 15_000;
-
-/** The exit cleanup's own bound in these tests: the read timeout its caller gives the call. */
-const CLEANUP_BOUND = 1_000;
-
-/**
- * The exit cells whose ordinary test may take a traced real-deadline cutoff in place of its
- * answered scenario, as owner ruling O268 allows, and the state that carries that branch: forcing
- * for a controlled cell, the controlled tests that require an answered confirmation, each exit's
- * classification, and the result of each exit that took the cutoff.
- */
-const CUTOFF_CELLS = ['U1', 'U2', 'C1', 'C2', 'B', 'A', 'X'];
-const exitForcings = new WeakMap();
-const exitAnswerRequired = new WeakSet();
-const exitResults = new WeakMap();
-const exitCutoffs = new Set();
 
 /**
  * The read timeout the C615 Mac directory control's caller alone gives its call, in place of
@@ -73,23 +106,8 @@ const exitCutoffs = new Set();
  */
 const DIRECTORY_CALLER_BOUND = 5_000;
 
-/** The pid a fixture in `directory` wrote to `<name>.pid`, or nothing before it has. */
-const pidIn = (directory, name) => (existsSync(join(directory, `${name}.pid`)) ? Number(read(directory, `${name}.pid`)) : undefined);
-
 /** A command that leaves two `tail`s in its group, `one` and `two`, and exits 0. */
 const leavingTwo = (directory) => fixture(directory, 'command', [leave(TAIL, 'one'), leave(TAIL, 'two')].join('\n'));
-
-/**
- * A command that writes its pid, its group's id, to `$here/group.pid`, leaves two `tail`s in its
- * group, `one` and `two`, marks `$here/up`, and runs until the test writes `release`, or until killed.
- */
-const holdingTwo = (directory) => fixture(directory, 'command', [
-  'echo $$ > "$here/group.pid"',
-  leave(TAIL, 'one'),
-  leave(TAIL, 'two'),
-  ': > "$here/up"',
-  'while [ ! -f "$here/release" ]; do :; done',
-].join('\n'));
 
 /** A command that marks `$here/up` and runs until the test writes `release`, or until killed. */
 const holdingNone = (directory) => fixture(directory, 'command', ': > "$here/up"\nwhile [ ! -f "$here/release" ]; do :; done');
@@ -111,29 +129,6 @@ const cuttingTwo = (directory) => fixture(directory, 'ps', [
 
 /** A `ps` stand-in that fails every read as `ps` fails given what it cannot read, but a read of a start time. */
 const failing = (directory) => fixture(directory, 'ps', ("case \"$*\" in *lstart=*) exec " + shellQuote(PS) + " \"$@\" ;; esac\necho \"ps: failing on purpose\" >&2\nexit 2"));
-
-/**
- * A signal call for a test in `directory`: `signalStandIn`'s, with the pid `$here/<refused>.pid`
- * names refused, the one `$here/<unkept>.pid` names unkept, and the one `$here/<flickers>.pid` names
- * flickering, each once it is there, the time of
- * its first kill of a group in `first.at`, and `killedAt(target)`, when it first sent `target` the
- * kill, or nothing where it never did.
- */
-function standIn(directory, { refused, unkept, flickers, outlasts, pairs = [] } = {}) {
-  const first = {};
-  const kills = new Map();
-  const kill = signalStandIn({ pairs, refused: () => refused && pidIn(directory, refused), unkept: () => unkept && pidIn(directory, unkept), flickers: () => flickers && pidIn(directory, flickers), outlasts: () => outlasts && pidIn(directory, outlasts) });
-  return {
-    pairs,
-    first,
-    killedAt: (target) => kills.get(target),
-    kill: (target, name) => {
-      if (name === 'SIGKILL' && !kills.has(target)) kills.set(target, Date.now());
-      if (target < 0 && name === 'SIGKILL') first.at ??= Date.now();
-      return kill(target, name);
-    },
-  };
-}
 
 /** When `pairs`, the signals a caller sent, as `[target, signal, time]`, first sent the kill to `target`. */
 const killedIn = (pairs, target) => pairs.find(([to, name]) => to === target && name === 'SIGKILL')?.[2];
@@ -161,272 +156,6 @@ async function startKilled(started, options) {
   const events = [];
   await killRecordedGroup({ group: started.group, started: started.started, emitter: { emit: (event, fields) => events.push({ event, ...fields }) }, ...hostOptions(options) });
   return { events, settled: Date.now() };
-}
-
-/**
- * A Node process of its own, whose arguments are a scratch directory and a JSON object of options:
- * it starts `$here/command` through L0's adapter with the `ps` stand-in `ps` names where it names
- * one, the `lsof` stand-in `lsof` names where it names one, read timeout `readTimeout`, dispatch
- * directory `directory` where given, and `signalStandIn`'s
- * signal call refusing `refused` and leaving `unkept`, as `standIn` does. It appends each `L0`
- * event, and each signal sent, to `events` and `pairs` as lines of JSON. Where `hangAfter` names a
- * pid file, or `group` for `group.pid`'s group, it marks `hang` as it first sends that target the
- * kill, so that `hanging`'s reads hang from then on. `flickers` names a pid file whose pid
- * flickers, as `signalStandIn` has it. The step it hands the adapter for the exit writes how the
- * command ended to `ending` as JSON. It waits until the command
- * marks `up`, then exits 0 while the call is still running, so its exit cleanup ends the group.
- */
-const CALLER = [
-  `import { runCommand } from ${JSON.stringify(new URL('../src/substrate/process.mjs', import.meta.url).href)};`,
-  `import { realHost } from ${JSON.stringify(new URL('../src/substrate/host.mjs', import.meta.url).href)};`,
-  `import { signalStandIn } from ${JSON.stringify(new URL('./signal-stand-in.mjs', import.meta.url).href)};`,
-  `import { prepareSighting } from ${JSON.stringify(new URL('./census-sightings.mjs', import.meta.url).href)};`,
-  "import { appendFileSync, existsSync, readFileSync } from 'node:fs';",
-  "import { mkdirSync as sightingMkdir, writeFileSync as sightingWrite } from 'node:fs';",
-  "import { createHash as sightingHash } from 'node:crypto';",
-  "import child from 'node:child_process';",
-  "import { syncBuiltinESMExports as syncPostKillBuiltinESMExports } from 'node:module';",
-  "import { join } from 'node:path';",
-  'const here = process.argv[2];',
-  'const options = JSON.parse(process.argv[3]);',
-  "if (process.env.C615_SIGHTING_EVIDENCE_ROOT && options.ps === 'ps-sighted') {",
-  "  const reads = join(here, 'sighting-reads'); sightingMkdir(reads, { mode: 0o700 });",
-  "  const attempt = readFileSync(join(here, 'sighting-attempt'), 'utf8');",
-  "  const originalRead = child.spawnSync; let serial = 0;",
-  "  const note = (row) => { try { appendFileSync(join(reads, 'trace.jsonl'), JSON.stringify({ attempt, ...row }) + '\\n'); } catch {} };",
-  "  const encode = (value) => typeof value === 'number' && !Number.isFinite(value) ? { type: 'number', value: String(value) } : value === undefined ? { type: 'undefined' } : value;",
-  "  const stream = (result, name, id) => { const present = Object.hasOwn(result, name); const value = result[name]; const type = !present ? 'absent' : value === null ? 'null' : typeof value; if (type !== 'string') return { present, type, file: null }; const file = `${id}.${name}.utf8`; const bytes = Buffer.from(value, 'utf8'); sightingWrite(join(reads, file), bytes, { flag: 'wx', mode: 0o600 }); return { present, type, file, bytes: bytes.length, sha256: sightingHash('sha256').update(bytes).digest('hex') }; };",
-  "  child.spawnSync = function observedSighting(tool, argv, settings) {",
-  "    if (tool !== join(here, 'ps-sighted')) return originalRead.apply(this, arguments);",
-  "    const id = `r${String(++serial).padStart(6, '0')}`; const startedNs = process.hrtime.bigint().toString();",
-  "    try { note({ kind: 'start', id, startedNs, tool, argv, options: Object.fromEntries(Object.entries(settings ?? {}).map(([key, value]) => [key, encode(value)])), remainingMs: settings?.timeout, callerExitMarked: existsSync(join(here, 'exiting')) }); } catch { note({ kind: 'observer-error', id, stage: 'start' }); }",
-  "    let result; try { result = originalRead.apply(this, arguments); } catch (error) { note({ kind: 'threw', id, endedNs: process.hrtime.bigint().toString(), error: { name: error.name, message: error.message, code: error.code ?? null } }); throw error; }",
-  "    try { note({ kind: 'end', id, endedNs: process.hrtime.bigint().toString(), status: encode(result.status), signal: encode(result.signal), error: result.error ? { name: result.error.name, message: result.error.message, code: result.error.code ?? null, errno: result.error.errno ?? null, syscall: result.error.syscall ?? null, path: result.error.path ?? null, spawnargs: result.error.spawnargs ?? null } : null, returnedStreams: result.error || result.signal ? 'partial-possible' : 'settled-return', stdout: stream(result, 'stdout', id), stderr: stream(result, 'stderr', id) }); } catch (error) { note({ kind: 'observer-error', id, stage: 'return', code: error.code ?? error.name }); }",
-  "    return result;",
-  "  };",
-  "  syncPostKillBuiltinESMExports();",
-  "}",
-  "globalThis.trace = (operation, fields = {}) => { if (options.postKillTrace) appendFileSync(join(here, 'post-kill-trace'), `${JSON.stringify({ at: new Date().getTime(), operation, ...fields })}\\n`); };",
-  "if (options.postKillTrace) {",
-  "  const originalRead = child.spawnSync;",
-  "  child.spawnSync = function observedRead(tool, argv, settings) {",
-  "    const named = existsSync(join(here, 'hang')) && (tool === join(here, options.ps) || tool === join(here, options.lsof));",
-  "    const which = tool === join(here, options.ps) ? 'ps' : 'lsof';",
-  "    if (named) trace('read-start', { tool: which, argv, timeout: settings?.timeout });",
-  "    try {",
-  "      const result = originalRead.apply(this, arguments);",
-  "      if (named) trace('read-end', { tool: which, argv, status: result.status, signal: result.signal, stdout: result.stdout, stderr: result.stderr, error: result.error?.code ?? null });",
-  "      return result;",
-  "    } catch (error) {",
-  "      if (named) trace('read-threw', { tool: which, argv, code: error.code ?? null });",
-  "      throw error;",
-  "    }",
-  "  };",
-  "  syncPostKillBuiltinESMExports();",
-  "}",
-  "if (options.postKillCut) { const realNow = Date.now; let held; Date.now = () => { if (!existsSync(join(here, 'hang'))) return realNow(); held ??= realNow(); const caller = new Error().stack?.split('\\n').find((line) => line.includes('at readingNow (') || line.includes('at reaped (')) ?? ''; if (caller.includes('at readingNow (') && existsSync(join(here, 'clock-cut'))) { appendFileSync(join(here, 'clock-jumps'), 'J'); return held + 20_000; } return held; }; }",
-  "if (options.postKillTerminal) { const realNow = Date.now; let held; Date.now = () => { if (!existsSync(join(here, 'hang'))) return realNow(); held ??= realNow(); const caller = new Error().stack?.split('\\n').find((line) => line.includes('at readingNow (') || line.includes('at reaped (')) ?? ''; if (caller.includes('at reaped (') && existsSync(join(here, 'clock-cut'))) { appendFileSync(join(here, 'clock-terminal'), 'T'); trace('terminal-live', { logical: held + options.readTimeout }); return held + options.readTimeout; } return held; }; }",
-  "if (options.postKillTrace) {",
-  "  const underlyingNow = Date.now; let began; let killedAt; let held;",
-  "  Date.now = () => {",
-  "    const stack = new Error().stack?.split('\\n') ?? [];",
-  "    const plainFailures = !options.postKillCut && !options.postKillTerminal;",
-  "    if (plainFailures && existsSync(join(here, 'hang'))) held ??= underlyingNow();",
-  "    const afterLaterFailure = plainFailures && held !== undefined && existsSync(join(here, 'state-count')) && Number(readFileSync(join(here, 'state-count'), 'utf8')) >= 2 && stack[2]?.includes('at readingNow (');",
-  "    const now = afterLaterFailure ? held + 20_000 : held ?? underlyingNow();",
-  "    if (afterLaterFailure) appendFileSync(join(here, 'clock-jumps'), 'J');",
-  "    if (stack[2]?.includes('at sweptNow (') && began === undefined) { began = now; trace('census-bound', { logical: now, remaining: options.readTimeout }); }",
-  "    if (stack[2]?.includes('at sweeping (') && existsSync(join(here, 'hang')) && killedAt === undefined) { killedAt = now; trace('kill-clock', { logical: now }); }",
-  "    if (stack[2]?.includes('at readingNow (') && existsSync(join(here, 'hang'))) { const wait = existsSync(join(here, 'post-kill-listing')); trace('read-boundary', { logical: now, phase: wait ? 'wait' : 'census', remaining: (wait ? killedAt : began) + options.readTimeout - now }); }",
-  "    return now;",
-  "  };",
-  "}",
-  "if (options.censusElapsed) { const realNow = Date.now; Date.now = () => { const caller = new Error().stack?.split('\\n')[2] ?? ''; if (!globalThis.censusCut && caller.includes('at sweptNow (')) { globalThis.censusCut = true; appendFileSync(join(here, 'census-clock-cut'), 'C'); return realNow() - options.censusElapsed; } return realNow(); }; }",
-  "const pidIn = (name) => (name && existsSync(join(here, `${name}.pid`)) ? Number(readFileSync(join(here, `${name}.pid`), 'utf8')) : undefined);",
-  'const signalled = signalStandIn({ refused: () => pidIn(options.refused), unkept: () => pidIn(options.unkept), flickers: () => pidIn(options.flickers), outlasts: () => pidIn(options.outlasts) });',
-  "const hangs = () => (options.hangAfter === 'group' ? -pidIn('group') : pidIn(options.hangAfter));",
-  "const kill = (target, name) => { appendFileSync(join(here, 'pairs'), `${JSON.stringify([target, name, Date.now()])}\\n`); if (name === 'SIGKILL' && options.hangAfter && target === hangs()) { appendFileSync(join(here, 'hang'), ''); trace('named-kill', { target }); } if (options.postKillTrace) { try { const answer = signalled(target, name); if (name === 0) trace('signal-0', { target, answer: 'yes' }); return answer; } catch (error) { if (name === 0) trace('signal-0', { target, answer: error.code ?? error.message }); throw error; } } return signalled(target, name); };",
-  "const emitter = { emit: (event, fields) => { appendFileSync(join(here, 'events'), `${JSON.stringify({ event, ...fields })}\\n`); trace('event', { event, ...fields }); } };",
-  "const onExit = (group, ending) => appendFileSync(join(here, 'ending'), JSON.stringify(ending));",
-  "if (options.ps === 'ps-sighted') {",
-  "  const exitTrace = join(here, 'exit-trace.jsonl');",
-  "  const exitPlan = existsSync(join(here, 'exit-forcing.json')) ? JSON.parse(readFileSync(join(here, 'exit-forcing.json'), 'utf8')) : { signals: [] };",
-  "  let exitSeq = 0;",
-  "  const exitNote = (row) => appendFileSync(exitTrace, JSON.stringify({ seq: ++exitSeq, ns: process.hrtime.bigint().toString(), ...row }) + '\\n');",
-  "  const exitFrames = ['within', 'readingNow', 'runNow', 'census', 'beforeKill', 'emptied'];",
-  "  const exitCounts = new Map(); let exitStep = 0; const exitClock = Date.now;",
-  "  Date.now = () => {",
-  "    const caller = new Error().stack?.split('\\n')[2] ?? '';",
-  "    const frame = exitFrames.find((name) => caller.includes(`at ${name} (`));",
-  "    if (frame === undefined) return exitClock();",
-  "    if (frame === 'within') exitStep += 1;",
-  "    const key = `${exitStep}:${frame}`; const nth = (exitCounts.get(key) ?? 0) + 1; exitCounts.set(key, nth);",
-  "    const at = exitClock();",
-  "    exitNote({ kind: 'clock', step: exitStep, frame, nth, at });",
-  "    return at;",
-  "  };",
-  "  const exitSpawn = child.spawnSync;",
-  "  child.spawnSync = function exitObservedRead(tool, argv, settings) {",
-  "    if (tool !== join(here, 'ps-sighted')) return exitSpawn.apply(this, arguments);",
-  "    exitNote({ kind: 'spawn', argv, timeout: settings?.timeout ?? null });",
-  "    let result;",
-  "    try { result = exitSpawn.apply(this, arguments); } catch (error) { exitNote({ kind: 'threw', code: error.code ?? null, message: error.message }); throw error; }",
-  "    exitNote({ kind: 'returned', status: result.status, signal: result.signal, error: result.error?.code ?? null, stdout: typeof result.stdout === 'string' ? result.stdout : null, stderr: typeof result.stderr === 'string' ? result.stderr : null });",
-  "    return result;",
-  "  };",
-  "  syncPostKillBuiltinESMExports();",
-  "  const exitSignal = process.kill; const exitSignals = new Map();",
-  "  process.kill = function exitObservedSignal(target, name) {",
-  "    const key = `${exitStep}:${target}:${name}`; const nth = (exitSignals.get(key) ?? 0) + 1; exitSignals.set(key, nth);",
-  "    const fault = exitPlan.signals.find((rule) => rule.step === exitStep && rule.name === name && rule.nth === nth && target === -Number(readFileSync(join(here, 'group.pid'), 'utf8')));",
-  "    try {",
-  "      if (fault) throw Object.assign(new Error(`kill ${fault.code}`), { code: fault.code, syscall: 'kill' });",
-  "      const answer = exitSignal.apply(process, arguments);",
-  "      exitNote({ kind: 'signal', target, name, ok: true });",
-  "      return answer;",
-  "    } catch (error) { exitNote({ kind: 'signal', target, name, ok: false, code: error.code ?? null, message: error.message, forced: Boolean(fault) }); throw error; }",
-  "  };",
-  "}",
-  "runCommand({ command: join(here, 'command'), args: [], cwd: here, env: {}, timeout: 600_000, emitter, host: { ...realHost, signal: kill, ps: options.ps ? join(here, options.ps) : realHost.ps, lsof: options.lsof ? join(here, options.lsof) : realHost.lsof }, onExit, readTimeout: options.readTimeout, directory: options.directory });",
-  "while (!existsSync(join(here, 'up'))) await new Promise((resolve) => setImmediate(resolve));",
-  "prepareSighting(here);",
-  "appendFileSync(join(here, 'exiting'), String(Date.now()));",
-  'process.exit(0);',
-].join('\n');
-
-const sightingEvidenceRoot = () => process.env.C615_SIGHTING_EVIDENCE_ROOT ?? process.env.C615_EVIDENCE_ROOT;
-
-const sightingAttempts = new Map();
-const sightingRootFaults = new Map();
-
-const sightingSource = createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex');
-
-/** One private writer namespace; fixture teardown never owns this external record. */
-function sightingTrace(t, observation, family) {
-  const path = process.env.RIGGER_1194_CAPTURE || join(observation.target, 'trace.jsonl');
-  const identity = {
-    source: sightingSource, run: createHash('sha256').update(observation.root).digest('hex'),
-    result: process.env.RIGGER_1194_RESULT || observation.id, context: observation.id,
-    family, caseName: t.name, writer: process.pid,
-  };
-  const explicitLocation = path !== join(observation.target, 'trace.jsonl');
-  const traceLocator = `attempt-${identity.context}/${explicitLocation ? 'trace-location.json' : 'trace.jsonl'}`;
-  const directory = (path) => {
-    const entry = lstatSync(path);
-    assert.ok(entry.isDirectory() && !entry.isSymbolicLink() && entry.uid === process.getuid()
-      && (entry.mode & 0o077) === 0 && (entry.mode & 0o300) === 0o300
-      && realpathSync.native(path) === resolve(path));
-  };
-  const failure = (reason) => t.diagnostic(JSON.stringify({ event: 'never-stop.evidence.failure', context: identity.context, reason }));
-  try {
-    for (const parent of [observation.root, observation.target, dirname(path)]) directory(parent);
-    assert.ok(resolve(path).startsWith(`${observation.root}/`));
-    const fd = openSync(path, traceFiles.O_CREAT | traceFiles.O_EXCL | traceFiles.O_WRONLY | traceFiles.O_NOFOLLOW, 0o600);
-    closeSync(fd);
-    if (explicitLocation) writeFileSync(join(observation.target, 'trace-location.json'), JSON.stringify({
-      schema: 1, source: identity.source, context: identity.context, trace: resolve(path),
-      inventory: join(observation.target, 'trace-inventory.json'),
-    }) + '\n', { flag: 'wx', mode: 0o600 });
-  } catch {
-    failure('enrollment');
-    throw new Error('never-stop evidence enrollment refused');
-  }
-  const access = (flags, action) => {
-    directory(dirname(path));
-    const fd = openSync(path, flags | traceFiles.O_NOFOLLOW);
-    try {
-      const entry = fstatSync(fd);
-      assert.ok(entry.isFile() && entry.uid === process.getuid() && (entry.mode & 0o077) === 0);
-      return action(fd);
-    } finally { closeSync(fd); }
-  };
-  let sequence = 0;
-  let serial = 0;
-  let lastRead = 0;
-  let finished = false;
-  const pending = new Set();
-  const retentions = [];
-  const retaining = new Set();
-  const written = [];
-  const errors = [];
-  const fail = (reason) => { errors.push(reason); failure(reason); };
-  const check = () => { if (errors.length) throw new Error('never-stop evidence failure: ' + errors[0]); };
-  const record = (event, payload = {}) => {
-    if (finished) { failure('closed-write'); throw new Error('never-stop evidence failure: closed-write'); }
-    if (errors.length) return false;
-    const line = JSON.stringify({ ...identity, sequence: ++sequence, event, payload }) + '\n';
-    try { access(traceFiles.O_WRONLY | traceFiles.O_APPEND, (fd) => appendFileSync(fd, line)); }
-    catch { fail('write'); return false; }
-    written.push(line);
-    if (event === 'retention.start') retaining.add(payload.phase);
-    if (event === 'retention') { retentions.push(payload); retaining.delete(payload.phase); }
-    const bounded = (value, choices) => choices.includes(value) ? value : 'unknown';
-    const classification = event === 'attempt.finish' ? {
-      evidenceAvailability: bounded(payload.availability, ['returned', 'partial-or-unresolved', 'unreturned', 'evidence-failure']),
-    } : event === 'retention' ? {
-      retainedReads: bounded(payload.reads, ['settled-returned-originals', 'partial-or-unresolved', 'no-observed-spawn-reason-unknown']),
-      retainedCopy: bounded(payload.copy, ['byte-complete-at-snapshot', 'partial-or-changed', 'partial']),
-      lostOriginals: Array.isArray(payload.producedThenLost) ? payload.producedThenLost.length : null,
-      retainedOriginalStates: [...new Set((Array.isArray(payload.expected) ? payload.expected : []).map(({ state }) => bounded(state,
-        ['produced', 'produced-empty', 'not-present-at-snapshot', 'produced-then-lost', 'unknown-source-inventory', 'unknown-copy-inventory'])))].sort(),
-    } : {};
-    t.diagnostic(JSON.stringify({ event: 'never-stop.evidence', source: identity.source, run: identity.run,
-      result: createHash('sha256').update(identity.result).digest('hex'), context: identity.context,
-      caseName: identity.caseName, family, writer: identity.writer, sequence, phase: event,
-      ...classification,
-      readId: Number.isSafeInteger(payload.readId) ? payload.readId : null,
-      bytes: Buffer.byteLength(line), sha256: createHash('sha256').update(line).digest('hex'),
-      locator: traceLocator, availability: 'private-local-provider-raw-unconfirmed' }));
-    if (event === 'retention' && payload.errors?.length) fail('retention');
-    return true;
-  };
-  const aborted = () => record('context.abort', { pending: [...pending], state: 'aborted' });
-  const trace = {
-    path, identity, record, check,
-    get lastRead() { return lastRead; },
-    tool(extra = {}) {
-      let readId;
-      return {
-        ...extra,
-        onStart(input) { readId = ++serial; pending.add(readId); record('ps.start', { readId, ...input }); check(); extra.onStart?.(input); },
-        onSpawn(child) { record('ps.spawn', { readId, pid: child.pid ?? null }); extra.onSpawn?.(child); },
-        onClose(observation) {
-          if (!Number.isSafeInteger(readId) || !pending.has(readId)) { fail('read-correlation'); return; }
-          record('ps.returned', { readId, observation: { ...observation, error: observation.error ? { name: observation.error.name, message: observation.error.message, code: observation.error.code } : null } });
-          pending.delete(readId); lastRead = readId; extra.onClose?.(observation);
-        },
-      };
-    },
-    finish() {
-      if (finished) return;
-      let bytes;
-      try {
-        try { bytes = access(traceFiles.O_RDONLY, (fd) => readFileSync(fd)); }
-        catch { fail('read'); }
-        if (bytes && !bytes.equals(Buffer.from(written.join('')))) fail('trace-bytes');
-        if (retaining.size) fail('retention-unreturned');
-        const availability = errors.length ? 'evidence-failure' : pending.size ? 'unreturned'
-          : retentions.some(({ reads, copy, producedThenLost }) => reads !== 'settled-returned-originals' || copy !== 'byte-complete-at-snapshot' || producedThenLost?.length) ? 'partial-or-unresolved' : 'returned';
-        record('attempt.finish', { availability, pending: [...pending] });
-        if (!errors.length) bytes = access(traceFiles.O_RDONLY, (fd) => readFileSync(fd));
-        try {
-          directory(observation.target);
-          writeFileSync(join(observation.target, 'trace-inventory.json'), JSON.stringify({ ...identity,
-            availability: errors.length ? 'evidence-failure' : availability, pending: [...pending], retentions,
-            closed: true, otherContexts: 'uninspected', errors,
-            bytes: bytes?.length ?? null, sha256: bytes ? createHash('sha256').update(bytes).digest('hex') : null,
-          }) + '\n', { flag: 'wx', mode: 0o600 });
-        } catch { fail('inventory'); }
-      } finally { t.signal.removeEventListener('abort', aborted); finished = true; }
-      check();
-    },
-  };
-  observation.trace = trace;
-  record('attempt.start', { censusOriginals: family === 'census' ? observation.id : null });
-  check();
-  t.signal.addEventListener('abort', aborted, { once: true });
-  if (family === 'nested') t.after(() => t.after(() => trace.finish()));
-  return trace;
 }
 
 /** Ordinary nested callers enroll under the suite's existing validated private root. */
@@ -597,225 +326,17 @@ test('never-stop recorder keeps cancellation evidence after fixture cleanup', SE
     'cancelled child retention must survive ordinary fixture cleanup');
 });
 
-/** Forces a named validator read to fail only for one test-selected root. */
-function selectedRootRead(requested, stage, read) {
-  if (sightingRootFaults.get(requested) === `${stage}-error`) throw new Error(`forced ${stage} failure`);
-  return read();
-}
-
-/** Retains one conditional exit-sighting attempt outside the suite scratch. */
-function sightingObservation(directory, options, requested = sightingEvidenceRoot()) {
-  if (!requested || options.ps !== 'ps-sighted') return null;
-  const entry = selectedRootRead(requested, 'lstat', () => lstatSync(requested));
-  assert.ok(entry.isDirectory() && !entry.isSymbolicLink(), 'the sighting evidence root is unsafe');
-  const root = selectedRootRead(requested, 'realpath', () => realpathSync.native(requested));
-  const checkout = selectedRootRead(requested, 'checkout', () => realpathSync.native(process.cwd()));
-  const scratch = selectedRootRead(requested, 'scratch', () => realpathSync.native(process.env.TMPDIR));
-  assert.ok(root !== checkout && !root.startsWith(`${checkout}/`) && root !== scratch && !root.startsWith(`${scratch}/`) && (lstatSync(root).mode & 0o077) === 0, 'the sighting evidence root must be private and outside checkout and suite scratch');
-  const id = randomUUID();
-  const target = join(root, `attempt-${id}`);
-  mkdirSync(target, { mode: 0o700 });
-  writeFileSync(join(directory, 'sighting-attempt'), id, { flag: 'wx', mode: 0o600 });
-  const observation = { id, root, target, stderr: [], exit: { state: 'not-observed' }, close: { state: 'not-observed' }, finalSnapshot: false };
-  sightingAttempts.set(directory, observation);
-  return observation;
-}
-
-/** Inventories every regular original without following a link. */
-function sightingFiles(directory) {
-  const files = [];
-  const visit = (path, prefix = '') => {
-    for (const entry of readdirSync(path, { withFileTypes: true })) {
-      const name = `${prefix}${entry.name}`;
-      const file = join(path, entry.name);
-      assert.ok(!entry.isSymbolicLink(), 'the sighting snapshot contains a link');
-      if (entry.isDirectory()) visit(file, `${name}/`);
-      else {
-        assert.ok(entry.isFile(), 'the sighting snapshot contains a special file');
-        const bytes = readFileSync(file);
-        files.push({ name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
-      }
-    }
-  };
-  visit(directory);
-  return files.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** Copies produced bytes even when the caller or an outer read is unresolved. */
-function retainSighting(observation, directory, phase) {
-  observation.trace?.record('retention.start', { phase });
-  const output = join(observation.target, phase);
-  mkdirSync(output, { mode: 0o700 });
-  const report = { attempt: observation.id, phase, callerPid: observation.callerPid ?? null, exit: observation.exit, close: observation.close, finalizer: 'pending', source: [], copied: [], producedThenLost: [], expected: [], copy: 'partial', reads: 'unknown', writer: 'unknown', errors: [] };
-  const stderrBytes = Buffer.concat(observation.stderr);
-  report.stderr = { state: observation.close.state === 'closed' ? stderrBytes.length ? 'produced' : 'produced-empty' : 'partial-produced', bytes: stderrBytes.length, sha256: createHash('sha256').update(stderrBytes).digest('hex') };
-  try { writeFileSync(join(output, 'caller.stderr'), stderrBytes, { flag: 'wx', mode: 0o600 }); }
-  catch (error) { report.stderr.state = 'produced-then-lost'; report.errors.push({ stage: 'stderr', code: error.code ?? error.name }); }
-  try { report.source = sightingFiles(directory); }
-  catch (error) { report.errors.push({ stage: 'source-inventory', code: error.code ?? error.name }); }
-  try { cpSync(directory, join(output, 'fixture'), { recursive: true, force: false, errorOnExist: true }); privateSightingCopy(join(output, 'fixture')); }
-  catch (error) { report.errors.push({ stage: 'fixture-copy', code: error.code ?? error.name }); }
-  try { report.copied = sightingFiles(join(output, 'fixture')); }
-  catch (error) { report.errors.push({ stage: 'copy-inventory', code: error.code ?? error.name }); }
-  if (!report.errors.length && JSON.stringify(report.source) === JSON.stringify(report.copied)) report.copy = 'byte-complete-at-snapshot';
-  else report.copy = 'partial-or-changed';
-  try {
-    const trace = join(output, 'fixture', 'sighting-reads', 'trace.jsonl');
-    if (existsSync(trace)) {
-      const records = readFileSync(trace, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
-      const starts = records.filter((row) => row.kind === 'start');
-      const ends = records.filter((row) => row.kind === 'end' || row.kind === 'threw');
-      const settled = records.every((row) => ['start', 'end', 'threw'].includes(row.kind)) && starts.length === ends.length && starts.every((start) => ends.filter((end) => end.id === start.id).length === 1);
-      const streams = ends.filter((row) => row.kind === 'end').flatMap((row) => [row.stdout, row.stderr]).filter((value) => value?.type === 'string');
-      const complete = streams.every((value) => {
-        const found = report.copied.find((row) => row.name === `sighting-reads/${value.file}`);
-        return found && found.bytes === value.bytes && found.sha256 === value.sha256;
-      });
-      report.reads = !starts.length ? 'no-observed-spawn-reason-unknown' : settled && complete ? 'settled-returned-originals' : 'partial-or-unresolved';
-      report.writer = observation.close.state === 'closed' && starts.length > 0 && settled && complete ? 'caller-and-observed-reads-settled-other-writers-unconfirmed' : 'unknown';
-    } else report.reads = 'no-observed-spawn-reason-unknown';
-  } catch (error) { report.errors.push({ stage: 'read-trace', code: error.code ?? error.name }); }
-  if (!report.errors.some((error) => error.stage === 'source-inventory' || error.stage === 'copy-inventory')) report.producedThenLost = report.source.filter((row) => !report.copied.some((copy) => copy.name === row.name));
-  report.expected = ['sighting-attempt', 'caller.mjs', 'command', 'ps-sighted', 'sighting-reads/trace.jsonl', 'sighted-ps.log', 'sighted-live', 'pairs', 'events', 'ending', 'exiting'].map((name) => {
-    const source = report.source.find((row) => row.name === name);
-    const copied = report.copied.find((row) => row.name === name);
-    const state = report.errors.some((error) => error.stage === 'source-inventory') ? 'unknown-source-inventory'
-      : !source ? 'not-present-at-snapshot'
-        : report.errors.some((error) => error.stage === 'copy-inventory') ? 'unknown-copy-inventory'
-          : !copied ? 'produced-then-lost' : copied.bytes ? 'produced' : 'produced-empty';
-    return { name, state };
-  });
-  writeFileSync(join(output, 'inventory.json'), JSON.stringify(report) + '\n', { flag: 'wx', mode: 0o600 });
-  observation.trace?.record('retention', { phase, inventory: `${phase}/inventory.json`, reads: report.reads, copy: report.copy, expected: report.expected, producedThenLost: report.producedThenLost, errors: report.errors });
-  return report;
-}
-
-/** Retained originals are data; no retained executable or link gains authority. */
-function privateSightingCopy(directory) {
-  chmodSync(directory, 0o700);
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    assert.ok(!entry.isSymbolicLink());
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) privateSightingCopy(path);
-    else { assert.ok(entry.isFile()); chmodSync(path, 0o600); }
-  }
-}
-
-/** Admits a prepared attempt only after its retained copy and finalizer are both closed. */
-function eligibleSightingAttempt(root) {
-  const report = JSON.parse(readFileSync(join(root, 'settled', 'inventory.json'), 'utf8'));
-  assert.equal(report.exit?.state, 'observed', 'the exit caller never settled');
-  assert.equal(report.close?.state, 'closed', 'the exit caller never closed');
-  assert.equal(report.copy, 'byte-complete-at-snapshot', 'the private fixture copy was incomplete');
-  assert.equal(report.reads, 'settled-returned-originals', 'an observed outer read did not settle with originals');
-  assert.deepEqual(report.errors, [], 'private retention reported an error');
-  assert.deepEqual(report.producedThenLost, [], 'a produced original was lost');
-  assert.deepEqual(report.copied, report.source, 'the private copy differed from its source inventory');
-  for (const { name } of report.copied) {
-    assert.ok((lstatSync(join(root, 'settled', 'fixture', name)).mode & 0o400) !== 0,
-      `retained original ${name} is not owner-readable`);
-  }
-  assert.deepEqual(sightingFiles(join(root, 'settled', 'fixture')), report.copied,
-    'a retained original is missing or differs from its frozen inventory');
-  const finalizer = JSON.parse(readFileSync(join(root, 'finalizer.json'), 'utf8'));
-  assert.equal(finalizer.attempt, report.attempt, 'the finalizer names another attempt');
-  assert.equal(finalizer.state, 'pass', 'the fixture finalizer did not pass');
-  assert.equal(finalizer.scratch, 'removed', 'fixture scratch remained at finalization');
-  assert.ok(Array.isArray(finalizer.identities) && finalizer.identities.length > 0,
-    'the finalizer contains no observed identities');
-  for (const identity of finalizer.identities) {
-    assert.ok(Number.isSafeInteger(identity.pid) && identity.pid > 0, 'the finalizer identity has no recorded PID');
-    assert.equal(identity.disposition, 'absent', `identity ${identity.pid} remains live, zombie, unsafe or unconfirmed`);
-  }
-  return true;
-}
-
-/** Records a final returned process-table answer for each identity named by the retained fixture. */
-function finalizedSightingIdentities(observation) {
-  const copied = join(observation.target, 'settled', 'fixture');
-  const identities = [
-    { source: 'caller', pid: observation.callerPid },
-    ...['group', 'one', 'two'].map((source) => ({
-      source,
-      pid: existsSync(join(copied, `${source}.pid`)) ? Number(readFileSync(join(copied, `${source}.pid`), 'utf8').trim()) : null,
-    })),
-  ];
-  const originals = join(observation.target, 'finalizer-reads');
-  mkdirSync(originals, { mode: 0o700 });
-  return identities.map(({ source, pid }) => {
-    if (!Number.isSafeInteger(pid) || pid <= 0) return { source, pid, disposition: 'unconfirmed' };
-    const args = ['-p', String(pid), '-o', 'pid=,stat='];
-    const answer = spawnSync(PS, args, { env: process.env, timeout: 500, maxBuffer: 1024 * 1024 });
-    const stdout = answer.stdout ?? Buffer.alloc(0);
-    const stderr = answer.stderr ?? Buffer.alloc(0);
-    const base = `finalizer-reads/${source}`;
-    writeFileSync(join(observation.target, `${base}.stdout`), stdout, { flag: 'wx', mode: 0o600 });
-    writeFileSync(join(observation.target, `${base}.stderr`), stderr, { flag: 'wx', mode: 0o600 });
-    const original = `${base}.json`;
-    const record = {
-      tool: PS, args, status: answer.status, signal: answer.signal,
-      error: answer.error ? { code: answer.error.code ?? answer.error.name, message: answer.error.message } : null,
-      stdout: { file: `${base}.stdout`, bytes: stdout.length, sha256: createHash('sha256').update(stdout).digest('hex'), produced: answer.stdout !== null },
-      stderr: { file: `${base}.stderr`, bytes: stderr.length, sha256: createHash('sha256').update(stderr).digest('hex'), produced: answer.stderr !== null },
-    };
-    writeFileSync(join(observation.target, original), JSON.stringify(record) + '\n', { flag: 'wx', mode: 0o600 });
-    const disposition = !answer.error && !answer.signal && answer.status === 1 && stdout.length === 0 && stderr.length === 0
-      ? 'absent' : answer.error || answer.signal ? 'unconfirmed' : /\bZ/.test(stdout.toString('utf8')) ? 'zombie' : 'live';
-    return { source, pid, disposition, original };
-  });
-}
-
-/** Lines of JSON a caller in `directory` appended to `name`, each parsed, or none. */
-const linesOf = (directory, name) => (existsSync(join(directory, name)) ? readFileSync(join(directory, name), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
-
-/**
- * Runs `CALLER` in `directory` under `options`, and settles once it has ended, on its exit status,
- * its events, the signals it sent, and when it began to exit and when it had ended.
- */
-async function cleanedUp(directory, options) {
-  const observation = sightingAttempts.get(directory) ?? sightingObservation(directory, options);
-  observation?.trace?.record('caller.start');
-  observation?.trace?.check();
-  const caller = join(directory, 'caller.mjs');
-  writeFileSync(caller, CALLER);
-  const run = spawn(process.execPath, [caller, directory, JSON.stringify({ readTimeout: CLEANUP_BOUND, ...options })], { stdio: ['ignore', 'ignore', 'pipe'], ...(observation ? { env: { ...process.env, C615_SIGHTING_EVIDENCE_ROOT: observation.root } } : {}) });
-  if (observation) observation.callerPid = run.pid ?? null;
-  observation?.trace?.record('caller.spawn', { pid: run.pid ?? null });
-  let stderr = '';
-  run.stderr.on('data', (chunk) => { stderr += chunk; });
-  if (observation) {
-    run.stderr.on('data', (chunk) => { observation.stderr.push(Buffer.from(chunk)); });
-    run.once('exit', (code, signal) => { observation.exit = { state: 'observed', code, signal }; observation.trace?.record('caller.exit', observation.exit); });
-    run.once('error', (error) => { observation.exit = { state: 'error', code: error.code ?? error.name }; observation.trace?.record('caller.error', observation.exit); });
-    observation.closed = new Promise((resolveClose) => run.once('close', (code, signal) => { observation.close = { state: 'closed', code, signal }; observation.trace?.record('caller.close', observation.close); resolveClose(); }));
-  }
-  try {
-  const [status] = await once(run, 'exit');
-  const ended = Date.now();
-  return { status, stderr, events: linesOf(directory, 'events'), pairs: linesOf(directory, 'pairs'), exiting: Number(read(directory, 'exiting')), ended };
-  } finally {
-    if (observation) {
-      let timer;
-      await Promise.race([observation.closed, new Promise((resolveClose) => { timer = setTimeout(resolveClose, 2_000); })]);
-      clearTimeout(timer);
-      try { const retained = retainSighting(observation, directory, 'settled'); observation.finalSnapshot = true; observation.snapshotResult = retained.copy; observation.snapshotReport = retained; }
-      catch (error) { observation.snapshotError = error.code ?? error.name; }
-    }
-  }
-}
-
 /** The `[target, signal]` of each pair in `pairs` that sends `SIGSTOP` to a process group. */
 const groupStops = (pairs) => pairs.filter(([target, name]) => target < 0 && name === 'SIGSTOP');
-
-/** How many of `pairs` send `SIGKILL` to the group `group`. */
-const groupKills = (pairs, group) => pairs.filter(([target, name]) => target === -group && name === 'SIGKILL').length;
-
-/** Each event's name, pid, name and command line, and reason where it has one. */
-const shown = (events) => events.map(({ event, pid, name, cmd, reason }) => ({ event, pid, name, cmd, ...(reason === undefined ? {} : { reason }) }));
 
 /** What a `tail` following `$here/hold` in `directory` is recorded as: its name and command line. */
 const tailOf = (directory) => ({ name: 'tail', cmd: `/usr/bin/tail -f ${directory}/hold` });
 
+// Host reason: OS behaviour. Observe real group signals at all three entry points.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup records both original and newly confirmed survivors
+// Subtest: call names both the original and newly confirmed survivor without stopping the group
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a recorded leader and a member first seen at confirmation are both named without stopping the group
+// Subtest: exit names both the original and newly confirmed survivor without stopping the group
 // proves R-STATE-18
 test('L0 sends SIGSTOP to no process group on the call\'s containment, a start\'s kill of a recorded group, or the exit cleanup', SETTLES_WITHIN, async (t) => {
   const call = holding(t);
@@ -841,6 +362,9 @@ test('L0 sends SIGSTOP to no process group on the call\'s containment, a start\'
 /** Each of `events` by its name and pid, and by its name and command line where it carries them, ordered by pid. */
 const byPid = (events) => events.map(({ event, pid, name, cmd }) => ({ event, pid, name, cmd })).sort((one, other) => (one.pid ?? 0) - (other.pid ?? 0));
 
+// Host reason: OS behaviour. Confirm both live identities and their termination during call cleanup.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup records both original and newly confirmed survivors
+// Subtest: call names both the original and newly confirmed survivor without stopping the group
 // proves R-STATE-12, R-STATE-7
 test('on the call\'s containment, a survivor the census named, and one only the read just before the kill found, are each recorded by name and command line', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -851,6 +375,8 @@ test('on the call\'s containment, a survivor the census named, and one only the 
   assertExitTargetsEnded(['one', 'two'].map((name) => pidIn(directory, name)));
 });
 
+// Host reason: OS behaviour. Confirm both live identities and their termination during start cleanup.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a recorded leader and a member first seen at confirmation are both named without stopping the group
 // proves R-STATE-12, R-STATE-10
 test('on a start\'s kill of a recorded group, a member the census named, and one only the read just before the kill found, are each recorded by name and command line', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -867,30 +393,9 @@ test('on a start\'s kill of a recorded group, a member the census named, and one
   assertExitTargetsEnded([started.leader, started.member]);
 });
 
-/** Requires positive absence or one successful exact-PID zombie state; unknown reads reject. */
-function assertExitTargetsEnded(pids, {
-  signal = (pid) => process.kill(pid, 0),
-  states = (pid) => spawnSync(PS, ['-p', String(pid), '-o', 'pid=,stat='], { encoding: 'utf8', env: process.env }),
-} = {}) {
-  for (const pid of pids) {
-    try { signal(pid); }
-    catch (error) { if (error.code === 'ESRCH') continue; throw error; }
-    const answer = states(pid);
-    const detail = `PID ${pid} has an unconfirmed state read: ${JSON.stringify({ status: answer?.status, signal: answer?.signal, error: answer?.error?.code ?? answer?.error?.message, stdout: answer?.stdout, stderr: answer?.stderr })}`;
-    assert.ok(answer && !answer.error && answer.signal === null
-      && typeof answer.stdout === 'string' && answer.stderr === '', detail);
-    if (answer.status === 1 && answer.stdout === '') {
-      try { signal(pid); }
-      catch (error) { if (error.code === 'ESRCH') continue; throw error; }
-      assert.fail(detail + '; signal zero still reaches it after the empty read');
-    }
-    // Exactly one integer PID and one nonempty stat field; no extra rows or columns qualify.
-    const row = /^[ \t]*(\d+)[ \t]+(\S+)[ \t]*\n?$/.exec(answer.stdout);
-    assert.ok(answer.status === 0 && row && row[0] === answer.stdout && Number(row[1]) === pid, detail);
-    assert.ok(row[2].startsWith('Z'), `PID ${pid} is still running or stopped: ${JSON.stringify(row[2])}`);
-  }
-}
-
+// Host reason: OS behaviour. Confirm both live identities and their termination during exit cleanup.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup records both original and newly confirmed survivors
+// Subtest: exit names both the original and newly confirmed survivor without stopping the group
 // proves R-STATE-12, R-STATE-9
 test('on the exit cleanup, a survivor the census named, and one only the read just before the kill found, are each recorded by name and command line', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -906,6 +411,8 @@ test('on the exit cleanup, a survivor the census named, and one only the read ju
   assertExitTargetsEnded(pids);
 });
 
+// Host reason: Real deadline. OS behaviour. Check the test oracle against a zombie held by its reaper. No Rigger decision governs the oracle. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: exit cleanup ended oracle rejects unconfirmed state reads
 test('exit cleanup ended oracle accepts an actual held zombie', SETTLES_WITHIN, async (t) => {
   exitAnswerRequired.add(t);
   const { directory, events, two, trace } = await censusExit(t, 'B', 'zombie');
@@ -922,6 +429,8 @@ test('exit cleanup ended oracle accepts an actual held zombie', SETTLES_WITHIN, 
   assertExitTargetsEnded([pidIn(directory, 'one'), two]);
 });
 
+// Host reason: OS behaviour. Check the test oracle against a running tail. No Rigger decision governs the oracle.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: exit cleanup ended oracle rejects unconfirmed state reads
 test('exit cleanup ended oracle rejects an actual running tail', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const pid = await tailIn(t, directory, join(directory, 'running'));
@@ -936,6 +445,8 @@ test('exit cleanup ended oracle rejects an actual running tail', SETTLES_WITHIN,
   assert.throws(() => assertExitTargetsEnded([pid]), new RegExp(`PID ${pid} is still running or stopped`));
 });
 
+// Host reason: OS behaviour. Check the test oracle against a stopped tail. No Rigger decision governs the oracle.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: exit cleanup ended oracle rejects unconfirmed state reads
 test('exit cleanup ended oracle rejects an actual stopped tail', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   let pid;
@@ -958,6 +469,8 @@ test('exit cleanup ended oracle rejects an actual stopped tail', SETTLES_WITHIN,
   assert.throws(() => assertExitTargetsEnded([pid]), new RegExp(`PID ${pid} is still running or stopped`));
 });
 
+// Host reason: OS behaviour. Check the test oracle against a child after reaping. No Rigger decision governs the oracle.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: exit cleanup ended oracle rejects unconfirmed state reads
 test('exit cleanup ended oracle accepts an actual reaped owned child without a state read', SETTLES_WITHIN, async (t) => {
   const child = spawn('/usr/bin/true', [], { env: process.env, stdio: 'ignore' });
   const pid = child.pid;
@@ -970,58 +483,6 @@ test('exit cleanup ended oracle accepts an actual reaped owned child without a s
   t.diagnostic(JSON.stringify({ reapedOwnedChild: pid, code, signal }));
   assertExitTargetsEnded([pid], { states: () => assert.fail('a positively absent child needs no state read') });
 });
-
-test('exit cleanup ended oracle requires later ESRCH after a clean empty state answer', () => {
-  const order = [];
-  assertExitTargetsEnded([401], {
-    signal: () => { order.push('signal'); if (order.length === 3) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' }); },
-    states: () => { order.push('read'); return { status: 1, signal: null, stdout: '', stderr: '' }; },
-  });
-  assert.deepEqual(order, ['signal', 'read', 'signal']);
-});
-
-test('exit cleanup ended oracle rejects a clean empty read while signal zero still reaches the PID', () => {
-  const order = [];
-  assert.throws(() => assertExitTargetsEnded([401], {
-    signal: () => { order.push('signal'); },
-    states: () => { order.push('read'); return { status: 1, signal: null, stdout: '', stderr: '' }; },
-  }), /PID 401.*unconfirmed.*signal zero still reaches/);
-  assert.deepEqual(order, ['signal', 'read', 'signal']);
-});
-
-test('exit cleanup ended oracle rejects unconfirmed state reads', () => {
-  // Literals vary the raw spawnSync result contract observed in the real PS controls above.
-  const valid = { status: 0, signal: null, stdout: '401 Z\n', stderr: '' };
-  const cases = [
-    ['error despite a valid zombie row', { ...valid, error: Object.assign(new Error('read failed'), { code: 'EIO' }) }],
-    ['timeout', { status: null, signal: 'SIGTERM', stdout: '', stderr: '', error: Object.assign(new Error('read timed out'), { code: 'ETIMEDOUT' }) }],
-    ['signalled', { ...valid, signal: 'SIGTERM' }],
-    ['failed status', { ...valid, status: 2 }],
-    ['diagnostic standard error', { ...valid, stderr: 'ps: diagnostic\n' }],
-    ['empty successful read', { ...valid, stdout: '' }],
-    ['wrong PID', { ...valid, stdout: '402 Z\n' }],
-    ['multiple PID rows', { ...valid, stdout: '401 Z\n402 Z\n' }],
-    ['malformed row', { ...valid, stdout: 'not a process row\n' }],
-    ['split row fields', { ...valid, stdout: '401\nZ\n' }],
-    ['extra column', { ...valid, stdout: '401 Z extra\n' }],
-    ['missing output', { ...valid, stdout: null }],
-    ['nonempty absence answer', { ...valid, status: 1 }],
-    ['missing result', null],
-  ];
-  for (const [name, answer] of cases) {
-    assert.throws(() => assertExitTargetsEnded([401], { signal: () => {}, states: () => answer }), /PID 401.*unconfirmed/, name);
-  }
-});
-
-test('exit cleanup ended oracle preserves non-ESRCH signal errors without reading states', () => {
-  const refused = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
-  assert.throws(() => assertExitTargetsEnded([401], {
-    signal: () => { throw refused; },
-    states: () => assert.fail('a refused signal must not be called absence'),
-  }), (error) => error === refused);
-});
-
-
 
 /**
  * A `ps` stand-in that cuts the process `$here/two.pid` names out of every read until `$here/hang`
@@ -1044,38 +505,6 @@ function markingKill(directory, signals) {
   };
 }
 
-/** A parent outside the group that reaps its joined child once a state read releases it. */
-function reapingJoiner(directory) {
-  const program = join(directory, 'reaping-joiner');
-  writeFileSync(program, [
-    'my ($here, $group) = @ARGV;',
-    'setpgrp(0, 0) or die "leave: $!";',
-    'my $child = fork() // die "fork: $!";',
-    'if ($child == 0) {',
-    '  setpgrp(0, $group) or die "join: $!";',
-    '  open my $pid, ">", "$here/two.pid.tmp" or die; print $pid $$; close $pid;',
-    '  rename "$here/two.pid.tmp", "$here/two.pid" or die;',
-    '  1 until -e "$here/release-two";',
-    '  exit 0;',
-    '}',
-    'waitpid($child, 0);',
-    'open my $mark, ">", "$here/reaped-two" or die; close $mark;',
-  ].join(' '));
-  return program;
-}
-
-/** Starts a member whose parent can prove reaping before L0's confirming read and kill. */
-function reapingCommand(directory, hold) {
-  const joiner = reapingJoiner(directory);
-  return fixture(directory, 'command', [
-    ...(hold ? ['echo $$ > "$here/group.pid"'] : []),
-    leave(TAIL, 'one'),
-    '/usr/bin/perl "' + joiner + '" "$here" $$ >/dev/null 2>&1 &',
-    'while [ ! -f "$here/two.pid" ]; do :; done',
-    ...(hold ? [': > "$here/up"', 'while [ ! -f "$here/release" ]; do :; done'] : []),
-  ].join('\n'));
-}
-
 /** Runs one controlled census sighting through the call's containment and returns its trace. */
 async function censusCall(t, cell, afterKill = 'omit') {
   const directory = holding(t);
@@ -1096,846 +525,6 @@ async function censusCall(t, cell, afterKill = 'omit') {
   t.diagnostic(JSON.stringify({ cell: `${cell}-call-${afterKill}`, group, members: [pidIn(directory, 'one'), two], mark, trace, kills: signals.pairs, events }));
   if (afterKill === 'omit' && cell !== 'X') assertPostKillOmission(trace, group, two, 'call');
   return { directory, events, group, two, trace };
-}
-
-/** Runs the same stand-in through synchronous exit containment. */
-async function censusExit(t, cell, afterKill = 'omit') {
-  const prepared = ['B', 'A', 'U2'].includes(cell);
-  let selectedRoot;
-  let directory;
-  let enrolled;
-  try {
-    selectedRoot = sightingEvidenceRoot();
-    if (prepared) assert.ok(selectedRoot, 'prepared sighting needs private returned-read originals');
-    directory = holding(t);
-    if (prepared) sightingObservation(directory, { ps: 'ps-sighted' }, selectedRoot);
-    enrolled = sightingAttempts.get(directory) ?? sightingObservation(directory, { ps: 'ps-sighted' }, selectedRoot);
-  } catch (error) {
-    t.diagnostic(JSON.stringify({ event: 'never-stop.evidence.failure', reason: 'enrollment' }));
-    throw error;
-  }
-  if (!enrolled) { t.diagnostic(JSON.stringify({ event: 'never-stop.evidence.failure', reason: 'enrollment' })); throw new Error('never-stop evidence enrollment refused'); }
-  const traceRecord = sightingTrace(t, enrolled, 'census');
-  traceRecord.record('fixture.start', { cell, afterKill, forcing: exitForcings.get(t) ?? null });
-  if (selectedRoot) {
-    t.signal.addEventListener('abort', () => {
-      const observation = sightingAttempts.get(directory);
-      if (observation && !observation.finalSnapshot) {
-        try { retainSighting(observation, directory, 'unsettled'); }
-        catch (error) { observation.snapshotError = error.code ?? error.name; }
-      }
-    }, { once: true });
-    t.after(() => {
-      const unfinished = sightingAttempts.get(directory);
-      if (unfinished && !unfinished.finalSnapshot) {
-        try { const retained = retainSighting(unfinished, directory, 'teardown'); unfinished.finalSnapshot = true; unfinished.snapshotResult = retained.copy; unfinished.snapshotReport = retained; }
-        catch (error) { unfinished.snapshotError = error.code ?? error.name; }
-      }
-      t.after(() => {
-        const observation = sightingAttempts.get(directory);
-        if (!observation) return;
-        const scratch = existsSync(directory) ? 'present' : 'removed';
-        const identities = finalizedSightingIdentities(observation);
-        const state = scratch === 'removed' && observation.snapshotResult === 'byte-complete-at-snapshot'
-          && !observation.snapshotError && identities.every(({ disposition }) => disposition === 'absent') ? 'pass' : 'fail';
-        writeFileSync(join(observation.target, 'finalizer.json'), JSON.stringify({ attempt: observation.id, state, scratch,
-          snapshot: observation.snapshotResult ?? 'unresolved', snapshotError: observation.snapshotError ?? null,
-          identities }) + '\n', { flag: 'wx', mode: 0o600 });
-        sightingAttempts.delete(directory);
-        traceRecord.record('fixture.finalized', { state, scratch });
-        traceRecord.finish();
-      });
-    });
-  }
-  if (cell === 'X') reapingCommand(directory, true);
-  else if (afterKill === 'zombie') joinedLate(directory);
-  else holdingTwo(directory);
-  sightingPs(directory, { cell, afterKill, prepared });
-  const forcing = exitForcings.get(t);
-  if (forcing) forceExit(directory, forcing);
-  const { status, stderr, events, pairs } = await cleanedUp(directory, { ps: 'ps-sighted', hangAfter: 'group' });
-  if (CUTOFF_CELLS.includes(cell)) {
-    const exit = exitSighting(directory, pidIn(directory, 'group'));
-    traceRecord.record('census.returned', { branch: exit.branch, C: exit.C, N: exit.N, F: exit.F, statuses: exit.statuses });
-    exitResults.set(t, { exit, events, directory });
-    t.diagnostic(JSON.stringify({ exitSighting: exitSummary(exit) }));
-    if (exitAnswerRequired.has(t) || process.env.EXIT_SIGHTING_REQUIRES === 'answered') {
-      assert.equal(exit.branch, 'answered', `the controlled answered exit took the ${exit.branch} branch`);
-      assert.equal(exit.partialCensus, false, 'the controlled answered exit returned a partial census, which carries no cache proof');
-    }
-    assert.ok(exit.branch === 'answered' || exit.branch === 'cutoff', `the exit took the ${exit.branch} branch, which earns neither the answered scenario nor the cutoff: ${JSON.stringify(exitSummary(exit))}`);
-    if (exit.branch === 'answered') {
-      const two = pidIn(directory, 'two');
-      assert.ok(exit.probes.some(({ target, argv, end, start }) => target === two && argv === `-p ${two} -o stat=` && end >= start), `no real per-pid probe of the member was recorded for the answered confirmation: ${JSON.stringify(exit.probes)}`);
-    }
-    if (exit.branch === 'cutoff') return exitCutoff(directory, exit, { prepared, status, stderr, events });
-  }
-  if (prepared) {
-    const observation = sightingAttempts.get(directory);
-    const retained = observation?.snapshotReport;
-    assert.equal(retained?.close.state, 'closed', 'the exit caller did not close before private retention');
-    assert.equal(retained.copy, 'byte-complete-at-snapshot', 'the private fixture copy was incomplete');
-    assert.equal(retained.reads, 'settled-returned-originals', 'an outer read original was missing or unresolved');
-    assert.deepEqual(retained.errors, [], 'private retention reported an error');
-    if (!(cell === 'A' && exitResults.get(t)?.exit.partialCensus)) assertPreparedCache(join(observation.target, 'settled', 'fixture'), cell);
-    else t.diagnostic(JSON.stringify({ exitSighting: 'partial census: O270 C3 window, no prepared-cache proof claimed' }));
-  }
-  const group = pidIn(directory, 'group');
-  const two = pidIn(directory, 'two');
-  const trace = read(directory, 'sighted-ps.log');
-  assert.equal(status, 0, stderr);
-  assert.ok(existsSync(join(directory, 'sighted-first-stat')), 'the first census state read did not happen');
-  if (prepared && !existsSync(join(directory, 'sighted-live'))) {
-    const probe = join(directory, 'sighted-state-probe');
-    const answer = existsSync(probe) ? readFileSync(probe, 'utf8') : '';
-    const result = /^PER-PID \d+ status=(\d+) stat=([A-Za-z+<> ]*)\n$/.exec(answer);
-    const state = result?.[2].trim();
-    t.diagnostic(JSON.stringify({ sightingState: state === undefined ? 'unavailable'
-      : state === '' ? 'empty' : state.startsWith('Z') ? 'zombie' : 'nonzombie',
-      sightingStatus: result ? Number(result[1]) : null }));
-  }
-  if (cell !== 'X') assert.ok(existsSync(join(directory, 'sighted-live')), 'the last read before the kill did not find the member alive');
-  assert.ok(groupKills(pairs, group) > 0, 'no group kill was sent');
-  if (prepared) {
-    const beforeRows = sightingReads(trace).filter(({ args, rows }) => args === `-g ${group} -o pid=,stat=` && rows.includes('PHASE before-kill'));
-    assert.ok(beforeRows.length > 0, 'no answered before-kill outer read reached');
-    const beforeReads = beforeRows.map((_, occurrence) => answeredSightingRead(directory, trace, ['-g', String(group), '-o', 'pid=,stat='], 'before-kill', occurrence));
-    const postKill = sightingReads(trace).filter(({ args, rows }) => args === `-g ${group} -o pid=,stat=,xstat=` && rows.includes('PHASE after-kill'));
-    assert.ok(postKill.length > 0, 'no answered post-kill outer read reached');
-    const shown = new RegExp(`^\\s*${two} Z`, 'm');
-    let previous = beforeReads.at(-1).end;
-    let sawZombie = false;
-    for (let occurrence = 0; occurrence < postKill.length; occurrence++) {
-      const after = answeredSightingRead(directory, trace, ['-g', String(group), '-o', 'pid=,stat=,xstat='], 'after-kill', occurrence);
-      assert.ok(BigInt(after.start.startedNs) > BigInt(previous.endedNs), 'a post-kill outer read preceded its prior answer');
-      if (afterKill === 'zombie') {
-        const target = new RegExp(`^\\s*${two}(?:\\s|$)`, 'm').test(after.stdout);
-        if (target) assert.match(after.stdout, shown, 'an answered post-kill read showed a non-zombie member');
-        sawZombie ||= target;
-      } else assert.doesNotMatch(after.stdout, new RegExp(`^\\s*${two}(?:\\s|$)`, 'm'), 'an answered post-kill read named the omitted member');
-      previous = after.end;
-    }
-    if (afterKill === 'zombie') assert.ok(sawZombie, 'no answered post-kill read showed the zombie');
-  }
-  const mark = cell === 'X' ? 'reaped-two:' + existsSync(join(directory, 'reaped-two'))
-    : afterKill === 'zombie' ? 'state:' + processState(two)
-      : 'live-before-kill:' + existsSync(join(directory, 'sighted-live'));
-  t.diagnostic(JSON.stringify({ cell: `${cell}-exit-${afterKill}`, group, members: [pidIn(directory, 'one'), two], mark, trace, kills: pairs, events }));
-  if (afterKill === 'omit' && cell !== 'X') assertPostKillOmission(trace, group, two, 'exit');
-  return { directory, events, group, two, trace };
-}
-
-/**
- * The lines `forceExit` puts at the head of an exit cell's `ps` stand-in, below its warming exit.
- * Each pre-kill read is counted by kind, and a `force.<kind>.<n>` file in the cell's directory
- * makes the nth read of that kind hang until L0 kills it, answer with no rows, fail with standard
- * error, answer with no rows and status 1 (an empty answer `runOnce` also accepts), answer as the
- * stand-in does without the group leader, end the target and wait until it is
- * reaped or (its parent stopped) a zombie before answering, stop X0's reaping parent before the
- * X-reap read waits on it, or answer as the stand-in does and then fail or hang. Every forced read
- * is logged to `forced`.
- */
-const EXIT_FORCING = [
-  'case "$*" in',
-  '  "-ww -g "*" -o pid=,stat=") force_kind=state ;;',
-  '  "-ww -g "*" -o pid=,command=") force_kind=command ;;',
-  '  "-p "*" -o ucomm=") force_kind=name ;;',
-  '  "-g "*" -o pid=,stat=") force_kind=confirm ;;',
-  '  "-p "*" -o pid=,stat=") force_kind=fallback ;;',
-  '  *) force_kind=other ;;',
-  'esac',
-  'if [ -z "$EXIT_FORCE_PASS" ] && [ ! -f "$here/hang" ]; then',
-  '  force_n=$(( $(/bin/cat "$here/force-count.$force_kind" 2>/dev/null || echo 0) + 1 ))',
-  '  printf "%s" "$force_n" > "$here/force-count.$force_kind"',
-  '  if [ -f "$here/force.$force_kind.$force_n" ]; then',
-  '    force_action=$(/bin/cat "$here/force.$force_kind.$force_n")',
-  '    printf "%s %s %s\\n" "$force_kind" "$force_n" "$force_action" >> "$here/forced"',
-  '    case "$force_action" in',
-  '      hang) exec /usr/bin/tail -f /dev/null ;;',
-  '      empty) exit 0 ;;',
-  '      empty-status-1) exit 1 ;;',
-  '      fail) printf "forced failure\\n" >&2; exit 2 ;;',
-  '      omit-leader) force_answer=$(EXIT_FORCE_PASS=1 "$0" "$@") || exit $?; printf "%s\\n" "$force_answer" | /usr/bin/awk -v pid="$(/bin/cat "$here/group.pid")" \'$1 != pid\'; exit 0 ;;',
-  '      end-target-absent) force_target=$(/bin/cat "$here/two.pid"); /bin/kill -9 "$force_target" 2> /dev/null; while /bin/ps -p "$force_target" > /dev/null 2>&1; do :; done; printf "target %s absent\\n" "$force_target" >> "$here/forced"; EXIT_FORCE_PASS=1 exec "$0" "$@" ;;',
-  '      end-target-zombie) force_target=$(/bin/cat "$here/two.pid"); force_parent=$(/bin/ps -o ppid= -p "$force_target" | /usr/bin/tr -d " "); /bin/kill -STOP "$force_parent"; /bin/kill -9 "$force_target" 2> /dev/null; until /bin/ps -p "$force_target" -o stat= | /usr/bin/grep -q "^Z"; do :; done; printf "target %s %s parent %s stopped\\n" "$force_target" "$(/bin/ps -p "$force_target" -o stat= | /usr/bin/tr -d " ")" "$force_parent" >> "$here/forced"; force_answer=$(EXIT_FORCE_PASS=1 "$0" "$@"); force_status=$?; /bin/kill -CONT "$force_parent"; printf "%s\\n" "$force_answer"; exit $force_status ;;',
-  '      hold-reaper) force_parent=$(/bin/ps -o ppid= -p "$(/bin/cat "$here/two.pid")" | /usr/bin/tr -d " "); printf "%s" "$force_parent" > "$here/held-reaper"; /bin/kill -STOP "$force_parent"; printf "reaper %s stopped\\n" "$force_parent" >> "$here/forced"; EXIT_FORCE_PASS=1 exec "$0" "$@" ;;',
-  '      answer-then-fail) EXIT_FORCE_PASS=1 "$0" "$@" > /dev/null; printf "forced failure\\n" >&2; exit 2 ;;',
-  '      answer-then-hang) EXIT_FORCE_PASS=1 "$0" "$@" > /dev/null; exec /usr/bin/tail -f /dev/null ;;',
-  '    esac',
-  '  fi',
-  'fi',
-];
-
-/**
- * Puts `forcing` in place for the exit cell in `directory`: `reads` names the stand-in reads to
- * force, as `EXIT_FORCING` does; `signals` has the `nth` signal `name` to the group in L0's `step`th
- * bounded step throw `code`; `probe` makes the confirming read's real per-pid probe `fail` with no
- * state, or `hang` until its read is ended (`sightingPs`). Each changes what L0 or the stand-in is
- * given; the exit trace records it. No forcing moves a clock.
- */
-function forceExit(directory, { reads = [], signals = [], probe }) {
-  const path = join(directory, 'ps-sighted');
-  const lines = readFileSync(path, 'utf8').split('\n');
-  lines.splice(3, 0, ...EXIT_FORCING);
-  writeFileSync(path, lines.join('\n'), { mode: 0o755 });
-  warmed(path);
-  for (const { kind, nth, action } of reads) writeFileSync(join(directory, `force.${kind}.${nth}`), action);
-  writeFileSync(join(directory, 'exit-forcing.json'), JSON.stringify({ signals }));
-  if (probe !== undefined) writeFileSync(join(directory, `probe-${probe}`), probe === 'hang' ? PROBE_HELD : '');
-}
-
-/**
- * The `probe-hang` program the stand-in runs in place of its own per-pid probe (`sightingPs`): it
- * fills a FIFO until a write would block, then starts the real `/bin/ps -p <target> -o stat=` with
- * its output into that FIFO, so the real probe runs and cannot hand its answer back. It records the
- * probe's pid and executable once the exec has happened, waits for the stand-in to be ended by L0,
- * then ends the probe, removes the FIFO and records how the probe ended. Its arguments are the target, the stand-in's pid and
- * the cell's directory. The FIFO and its record, `<directory>.probe-held`, sit beside the directory
- * rather than in it, since the program outlives the read L0 ends and the directory's retained copy.
- */
-const PROBE_HELD = [
-  'use strict; use Fcntl;',
-  'my ($target, $standin, $here) = @ARGV;',
-  'my $fifo = "$here.probe-fifo";',
-  'open(my $log, ">>", "$here.probe-held") or die "log: $!"; $log->autoflush(1);',
-  'system("/usr/bin/mkfifo", $fifo) == 0 or die "mkfifo: $?";',
-  'open(my $hold, "+<", $fifo) or die "hold: $!";',
-  'my $flags = fcntl($hold, F_GETFL, 0) or die "flags: $!";',
-  'fcntl($hold, F_SETFL, $flags | O_NONBLOCK) or die "nonblock: $!";',
-  'my $filled = 0;',
-  'while (defined(my $wrote = syswrite($hold, "x" x 4096))) { $filled += $wrote; }',
-  '$!{EAGAIN} or die "fill: $!";',
-  'my $probe = fork() // die "fork: $!";',
-  'if ($probe == 0) { open(STDOUT, ">", $fifo) or die "probe output: $!"; exec("/bin/ps", "-p", $target, "-o", "stat=") or die "exec: $!"; }',
-  'my $comm = "";',
-  'while (kill(0, $standin) && $comm !~ m{(^|/)ps$}) { $comm = `/bin/ps -o comm= -p $probe`; chomp $comm; }',
-  'print $log "started $probe $comm filled=$filled\n";',
-  '1 while kill(0, $standin);',
-  'my $before = `/bin/ps -o stat= -p $probe`; $before =~ s/\\s+//g;',
-  'kill("KILL", $probe); waitpid($probe, 0);',
-  'close($hold); unlink($fifo) or die "unlink: $!";',
-  'print $log "cut $probe before=$before signal=" . ($? & 127) . " exit=" . ($? >> 8) . "\n";',
-].join('\n');
-
-/** L0's words for a read it gave up on, or could not use, in an exit cleanup bounded at `CLEANUP_BOUND`. */
-const EXIT_WORDS = {
-  late: `the reads of the process table did not finish within ${CLEANUP_BOUND} ms`,
-  timeout: `the process-table read timed out after ${CLEANUP_BOUND} ms`,
-  refused: `the process-table read timed out after ${CLEANUP_BOUND} ms earlier in the exit cleanup, which does not wait on it again`,
-  spent: `the reads of the group just before its kill listed no process for ${CLEANUP_BOUND} ms while signal 0 still reached it`,
-  confirmFailed: 'the read of the group just before its kill failed while signal 0 still reached it: ',
-  fallbackAnswered: ', so the kill of the group may have ended a process the census had not named',
-  fallbackFailed: ", and the read of the census's processes by pid failed too: ",
-};
-
-/** The rows of a returned read by pid, as L0 reads them, or the failure L0 makes of one it cannot. */
-function exitRows(printed) {
-  const rows = new Map();
-  for (const line of printed.split('\n').filter(Boolean)) {
-    const row = /^\s*(\d+) (.*)$/.exec(line);
-    if (!row) throw new Error(`the process table held a row the census cannot read: ${JSON.stringify(line)}`);
-    rows.set(Number(row[1]), row[2]);
-  }
-  return rows;
-}
-
-/**
- * The exit trace's rows as an ordered timeline: each read L0 asked for, with the time it asked, and
- * what the stand-in returned where L0 started one, beside the clock calls and signals.
- */
-function exitTimeline(directory) {
-  const items = [];
-  let asking;
-  let current;
-  for (const row of linesOf(directory, 'exit-trace.jsonl')) {
-    if (row.kind === 'clock' && row.frame === 'readingNow') {
-      if (asking) items.push({ ...asking, kind: 'reading' });
-      asking = row;
-      continue;
-    }
-    if (row.kind === 'clock' && row.frame === 'runNow' && asking) {
-      current = { kind: 'request', seq: asking.seq, step: asking.step, at: asking.at, spawned: false };
-      items.push(current);
-      asking = undefined;
-      continue;
-    }
-    if (asking) {
-      items.push({ ...asking, kind: 'reading' });
-      asking = undefined;
-    }
-    if (row.kind === 'spawn') Object.assign(current, { spawned: true, argv: row.argv, timeout: row.timeout });
-    else if (row.kind === 'returned') Object.assign(current, { status: row.status, signal: row.signal, error: row.error, stdout: row.stdout, stderr: row.stderr });
-    else if (row.kind === 'threw') Object.assign(current, { threw: row.code, message: row.message });
-    else if (row.kind !== 'clock' || row.frame !== 'runNow') items.push(row);
-  }
-  if (asking) items.push({ ...asking, kind: 'reading' });
-  return items;
-}
-
-/** What one read gave L0: an answer, or the failure L0 makes of it, with `deadline` its read deadline. */
-function exitOutcome(request, deadline, tool) {
-  if (!request.spawned) return deadline - request.at <= 0 ? { kind: 'late', message: EXIT_WORDS.late } : { kind: 'refused', message: EXIT_WORDS.refused };
-  if (request.error === 'ETIMEDOUT') return { kind: 'timeout', message: EXIT_WORDS.timeout };
-  if (request.threw !== undefined || request.error) return { kind: 'failed', message: request.message ?? String(request.error) };
-  if (request.stderr) return { kind: 'failed', message: `the process-table read failed: ${request.stderr.trim()}` };
-  if (request.status !== 0 && !(request.status === 1 && request.stdout === '')) return { kind: 'failed', message: `${tool} ${request.argv.join(' ')} ended with ${request.status ?? request.signal}` };
-  // A name read's whole output is one process's name, which `namesOf` takes as printed.
-  if (request.argv.at(-1) === 'ucomm=') return { kind: 'answered', printed: request.stdout, status: request.status };
-  try { return { kind: 'answered', rows: exitRows(request.stdout), status: request.status }; }
-  catch (error) { return { kind: 'failed', message: error.message }; }
-}
-
-/** Whether signal `name` to `target` reached it, from the first such record in `items`, as `answers` counts one. */
-function exitAnswers(items, target) {
-  const record = items.find((item) => item.kind === 'signal' && item.target === target && item.name === 0);
-  if (record === undefined) return undefined;
-  return record.ok || record.code === 'EPERM';
-}
-
-/**
- * Classifies the exit cleanup of the cell in `directory`, whose group is `group`, from L0's own
- * received originals in the exit trace: how the census ended (C), the `unseen` it kept (N), each
- * returned-empty confirmation (E), how the confirmation loop ended (F), its fallback (B), the kill
- * and the first read after it (K), and the complete reason L0 must give the group's kill. The
- * branch is `answered` only where a confirming read with rows reached L0; `cutoff` only where the
- * real deadline left no such answer; anything else is `diagnostic`, and a trace that cannot be
- * read in source order is `unknown`.
- */
-function exitSighting(directory, group) {
-  const tool = join(directory, 'ps-sighted');
-  const items = exitTimeline(directory);
-  const result = { group, branch: 'unknown', C: undefined, N: 'N0', n: 0, statuses: [], F: undefined, B: undefined, reason: undefined, named: [], identities: new Map(), kill: undefined, postKill: undefined, cut: undefined, why: [] };
-  const fail = (why) => { result.why.push(why); return result; };
-  const withins = items.filter((item) => item.kind === 'clock' && item.frame === 'within');
-  if (withins.length === 0) return fail('no bounded step was traced');
-  const censusDeadline = withins[0].at + CLEANUP_BOUND;
-  result.censusDeadline = censusDeadline;
-  const killAt = items.findIndex((item) => item.kind === 'signal' && item.target === -group && item.name === 'SIGKILL');
-  const beforeKill = killAt < 0 ? items : items.slice(0, killAt);
-  const confirmAt = withins.length > 1 ? items.indexOf(withins[1]) : -1;
-  const censusEnd = confirmAt >= 0 ? confirmAt : (() => { const reading = beforeKill.findIndex((item, index) => index > items.indexOf(withins[0]) && item.kind === 'reading'); return reading < 0 ? beforeKill.length : reading; })();
-  const censusItems = items.slice(items.indexOf(withins[0]) + 1, censusEnd);
-  // Every name and command line a returned read gave L0, by pid.
-  for (const item of items) {
-    if (item.kind !== 'request' || !item.spawned || item.error || item.stderr || (item.status !== 0 && item.status !== 1)) continue;
-    const args = item.argv.join(' ');
-    const known = (pid) => result.identities.get(pid) ?? result.identities.set(pid, { names: new Set(), commands: new Set() }).get(pid);
-    if (/^-p \d+ -o ucomm=$/.test(args)) {
-      const name = (item.stdout ?? '').replace(/ *\n$/, '');
-      if (name !== '') known(Number(item.argv[1])).names.add(name);
-    } else if (args.endsWith('-o pid=,command=')) {
-      let rows;
-      try { rows = exitRows(item.stdout ?? ''); } catch { continue; }
-      for (const [pid, cmd] of rows) known(pid).commands.add(cmd);
-    }
-  }
-  // The census, replayed in source order over the reads it made.
-  const live = (state) => !state.startsWith('Z');
-  const sightings = new Map();
-  let last;
-  let unseen;
-  let round = { position: 'before' };
-  let thrown;
-  let returnedBy;
-  let timedOut = false;
-  const censusRequests = censusItems.filter((item) => item.kind === 'request');
-  result.stateReads = 0;
-  // Each completed census round in order: `changed`, `settled`, or the anomalous N1/N2 it kept.
-  result.rounds = [];
-  for (const request of censusRequests) {
-    const outcome = exitOutcome(request, censusDeadline, tool);
-    request.outcome = outcome.kind;
-    if (outcome.kind === 'timeout') timedOut = true;
-    if (outcome.kind !== 'answered') {
-      result.censusCut = { step: 'census', request: request.seq, kind: outcome.kind, at: request.at, deadline: censusDeadline, remaining: censusDeadline - request.at, timeout: request.timeout ?? null };
-      result.cut = result.censusCut;
-      if (last !== undefined && (outcome.kind === 'late' || outcome.kind === 'timeout')) returnedBy = outcome.kind === 'late' ? 'C3' : 'C4';
-      else thrown = { kind: outcome.kind, message: unseen ? `the census's reads ${unseen}: ${outcome.message}` : outcome.message };
-      break;
-    }
-    const { rows } = outcome;
-    if (round.position === 'before' || round.position === 'after') result.stateReads += 1;
-    if (round.position === 'before') round = { position: 'lines', before: rows, names: new Map(), pending: [...rows].filter(([, state]) => live(state)).map(([pid]) => pid) };
-    else if (round.position === 'lines') { round.lines = rows; round.position = round.pending.length ? 'names' : 'commands'; }
-    else if (round.position === 'names') {
-      const pid = round.pending.shift();
-      const name = request.stdout.replace(/ *\n$/, '');
-      if (name !== '') round.names.set(pid, name);
-      if (round.pending.length === 0) round.position = 'commands';
-    } else if (round.position === 'commands') { round.commands = rows; round.position = 'after'; }
-    else {
-      const { before, lines, names, commands } = round;
-      const after = rows;
-      for (const pid of new Set([...before.keys(), ...lines.keys(), ...commands.keys(), ...after.keys()])) {
-        if (!sightings.has(pid)) sightings.set(pid, undefined);
-        if (names.has(pid) && commands.has(pid)) sightings.set(pid, { pid, name: names.get(pid), cmd: commands.get(pid) });
-      }
-      const following = censusItems.slice(censusItems.indexOf(request) + 1);
-      const nextRequest = following.findIndex((item) => item.kind === 'request');
-      const between = nextRequest < 0 ? following : following.slice(0, nextRequest);
-      unseen = after.size === 0 && exitAnswers(between, -group) ? 'named no process of the group while it still had one'
-        : !after.has(group) && exitAnswers(between, group) ? `left out the group's leader, ${group}, while signal 0 still reached its pid`
-          : undefined;
-      if (unseen === undefined) {
-        const living = [...after].filter(([, state]) => live(state)).map(([pid]) => pid);
-        last = living.filter((pid) => names.has(pid) && commands.has(pid)).map((pid) => ({ pid, name: names.get(pid), cmd: commands.get(pid) }));
-        // As `census` settles a round: no unknown state, the same pids, and every live one named alike.
-        const settled = [before, after].every((states) => [...states.values()].every((state) => !state.startsWith('?')))
-          && before.size === after.size && [...before.keys()].every((pid) => after.has(pid))
-          && living.every((pid) => names.has(pid) && commands.has(pid) && lines.get(pid) === commands.get(pid));
-        result.rounds.push(settled ? 'settled' : 'changed');
-      }
-      result.N = unseen === undefined ? 'N0' : unseen.startsWith('named') ? 'N1' : 'N2';
-      if (unseen !== undefined) result.rounds.push(result.N);
-      round = { position: 'before' };
-    }
-  }
-  if (thrown !== undefined) {
-    if (confirmAt >= 0) return fail('a read the census could not keep was followed by the confirmation step');
-    const cutoff = thrown.kind === 'late' || thrown.kind === 'timeout';
-    result.C = cutoff ? (unseen ? 'C2u' : 'C2') : last !== undefined ? 'C5' : 'C1';
-    result.reason = thrown.message;
-    result.unnamed = true;
-    result.branch = cutoff ? 'cutoff' : 'diagnostic';
-  } else {
-    if (confirmAt < 0) return fail('the census returned no traced end');
-    result.C = returnedBy ?? 'C0';
-    if (last === undefined) return fail('the census returned without a completed round');
-    const known = [...new Map([...sightings.values()].filter(Boolean).concat(last).map((member) => [member.pid, member])).values()];
-    const decision = withins[1].at + CLEANUP_BOUND;
-    const readDeadline = decision + CLEANUP_BOUND;
-    result.decisionDeadline = decision;
-    result.readDeadline = readDeadline;
-    const loop = beforeKill.slice(confirmAt + 1);
-    const emptiedAt = loop.findIndex((item) => item.kind === 'reading');
-    const steps = emptiedAt < 0 ? loop : loop.slice(0, emptiedAt);
-    let at = 0;
-    let why;
-    const next = (predicate) => { while (at < steps.length && !predicate(steps[at])) at++; return steps[at++]; };
-    for (;;) {
-      const occupied = next((item) => (item.kind === 'signal' && item.target === -group && item.name === 0) || item.kind === 'request');
-      if (occupied?.kind !== 'signal') return fail('the confirmation step made no occupancy check');
-      if (!occupied.ok && occupied.code === 'ESRCH') { result.F = `F0${result.n ? 'e' : 'z'}`; break; }
-      if (!occupied.ok && occupied.code !== 'EPERM') {
-        result.F = `F6${result.n ? 'e' : 'z'}`;
-        result.reason = occupied.message ?? `kill ${occupied.code}`;
-        result.unnamed = true;
-        break;
-      }
-      const check = next((item) => (item.kind === 'clock' && item.frame === 'beforeKill') || item.kind === 'request');
-      if (check?.kind !== 'clock') return fail('the confirmation step made no deadline check');
-      if (check.at >= decision) {
-        result.F = `F1${result.n ? 'e' : 'z'}`;
-        result.spentAt = check.at;
-        result.confirmCut = { step: 'confirm', kind: 'spent', at: check.at, deadline: decision, remaining: decision - check.at, timeout: null };
-        result.cut = result.confirmCut;
-        why = EXIT_WORDS.spent;
-        break;
-      }
-      const request = next((item) => item.kind === 'request');
-      if (request === undefined) return fail('the confirmation step asked for no read before its deadline');
-      const outcome = exitOutcome(request, readDeadline, tool);
-      request.outcome = outcome.kind;
-      if (outcome.kind === 'answered' && outcome.rows.size > 0) { result.F = `F3${result.n ? 'e' : 'z'}`; break; }
-      if (outcome.kind === 'answered') { result.n += 1; result.statuses.push(outcome.status); continue; }
-      if (outcome.kind === 'refused' && !timedOut) return fail('a confirming read was refused with no earlier timeout');
-      if (outcome.kind === 'timeout') timedOut = true;
-      result.confirmCut = { step: 'confirm', request: request.seq, kind: outcome.kind, at: request.at, deadline: readDeadline, remaining: readDeadline - request.at, timeout: request.timeout ?? null };
-      result.cut = result.confirmCut;
-      result.F = { late: `F5L${result.C === 'C4' ? '4' : result.n ? 'e' : 'z'}`, timeout: `F5T${result.n ? 'e' : 'z'}`, refused: 'F2z', failed: `F4${result.n ? 'e' : 'z'}` }[outcome.kind];
-      why = EXIT_WORDS.confirmFailed + outcome.message;
-      break;
-    }
-    if (why !== undefined) {
-      if (sightings.size === 0) {
-        result.B = 'B0';
-        result.reason = why + EXIT_WORDS.fallbackAnswered;
-      } else {
-        const request = next((item) => item.kind === 'request');
-        if (request === undefined) return fail('no read of the census sightings by pid followed the confirmation');
-        const outcome = exitOutcome(request, readDeadline, tool);
-        request.outcome = outcome.kind;
-        if (outcome.kind === 'refused' && !timedOut) return fail('the read by pid was refused with no earlier timeout');
-        if (outcome.kind === 'answered') {
-          result.B = outcome.rows.size > 0 ? 'B1' : 'B2';
-          const after = steps.slice(at);
-          result.named = known.filter(({ pid }) => (outcome.rows.has(pid) ? live(outcome.rows.get(pid)) : exitAnswers(after, pid))).map(({ pid }) => pid);
-          result.reason = why + EXIT_WORDS.fallbackAnswered;
-        } else {
-          if (outcome.kind === 'timeout') timedOut = true;
-          result.B = { failed: 'B3', late: 'B4', timeout: 'B5', refused: 'B6' }[outcome.kind];
-          result.reason = why + EXIT_WORDS.fallbackFailed + outcome.message;
-          result.unnamed = true;
-        }
-      }
-    }
-    const cutoff = /^F(1|2|5)/.test(result.F) && (result.F !== 'F2z' || result.C === 'C4');
-    result.branch = result.F.startsWith('F3') ? 'answered' : cutoff ? 'cutoff' : 'diagnostic';
-  }
-  const kill = killAt < 0 ? undefined : items[killAt];
-  result.kill = kill === undefined ? { sent: false } : { sent: true, ok: kill.ok, code: kill.code ?? null };
-  // The stand-in's own record of each real per-pid probe it ran inside a confirming read, and of
-  // when each marker was written; neither is an answer L0 received.
-  const probeLog = existsSync(join(directory, 'probe-log')) ? readFileSync(join(directory, 'probe-log'), 'utf8').split('\n').filter(Boolean) : [];
-  result.probes = probeLog.map((line) => /^PROBE pid=(\d+) argv=(-p (\d+) -o stat=) start=(\S+) end=(\S+) status=(\d+) stat=(.*) stderr=(.*) member-before=(\S+) member-after=(\S+)$/.exec(line)).filter(Boolean)
-    .map(([, standIn, argv, target, start, end, status, stat, stderr, before, after]) => ({ standIn: Number(standIn), argv, target: Number(target), start: Number(start), end: Number(end), status: Number(status), stat: stat.trim(), stderr, before, after }));
-  result.markers = probeLog.map((line) => /^MARKER (\S+) (\S+)$/.exec(line)).filter(Boolean).map(([, name, at]) => ({ name, at: Number(at) }));
-  result.kills = items.filter((item) => item.kind === 'signal' && item.target === -group && item.name === 'SIGKILL').map(({ ok, code }) => ({ ok, code: code ?? null }));
-  // O270's ordinary-A0 window: round 1 completed, a later census read cut before it started, fewer
-  // than three state reads returned, and a confirming answer with rows still reached L0.
-  result.partialCensus = result.C === 'C3' && result.censusCut?.kind === 'late' && result.stateReads < 3 && /^F3/.test(result.F ?? '');
-  if (kill !== undefined) {
-    const readings = items.slice(0, killAt).filter((item) => item.kind === 'reading');
-    const deadline = readings.length ? readings.at(-1).at + CLEANUP_BOUND : undefined;
-    const first = items.slice(killAt + 1).find((item) => item.kind === 'request');
-    result.postKill = first === undefined ? { kind: 'none' } : { ...exitOutcome(first, deadline ?? Infinity, tool), argv: first.argv ?? null, rows: undefined, timedOutBefore: timedOut };
-    // The members L0 could not end, as `emptied` decides them from its reads of the group after the
-    // kill: each member the last answered read found alive, where a later read was cut by the bound
-    // (late, or timed out). An answer with none alive ends the reads; a failed one is read again.
-    let living;
-    result.unended = [];
-    for (const request of items.slice(killAt + 1).filter((item) => item.kind === 'request' && item.argv?.join(' ') === `-g ${group} -o pid=,stat=,xstat=`)) {
-      const outcome = exitOutcome(request, deadline ?? Infinity, tool);
-      if (outcome.kind === 'answered') {
-        living = [...outcome.rows].filter(([, state]) => live(state)).map(([pid]) => pid);
-        if (living.length === 0) break;
-      } else if (outcome.kind === 'late' || outcome.kind === 'timeout') {
-        result.unended = living ?? [];
-        break;
-      }
-    }
-  }
-  return result;
-}
-
-/** What `exitSighting` found, as one JSON-ready record for a diagnostic. */
-const exitSummary = (exit) => ({ ...exit, identities: Object.fromEntries([...exit.identities].map(([pid, { names, commands }]) => [pid, { names: [...names], commands: [...commands] }])) });
-
-/**
- * The traced real-deadline cutoff of an exit cell: the exit caller ended, its private retention is
- * whole, the census or confirmation was cut at its real bound with no confirming answer, L0 sent
- * the group's kill and it reached the group, and L0 recorded exactly one kill of the group with
- * the complete reason its branch gives, and named no process by an identity no read returned.
- */
-function exitCutoff(directory, exit, { prepared, status, stderr, events }) {
-  assert.equal(status, 0, stderr);
-  if (prepared) {
-    const retained = sightingAttempts.get(directory)?.snapshotReport;
-    assert.equal(retained?.close.state, 'closed', 'the exit caller did not close before private retention');
-    assert.equal(retained.copy, 'byte-complete-at-snapshot', 'the private fixture copy was incomplete');
-    assert.deepEqual(retained.errors, [], 'private retention reported an error');
-  }
-  const observation = sightingAttempts.get(directory);
-  if (observation?.snapshotReport) {
-    // Every read the stand-in started has a settled original, and no other does: a read L0 cut
-    // before it started, or refused, has none, and a timed-out one keeps its partial original.
-    assert.equal(observation.snapshotReport.reads, 'settled-returned-originals', 'an outer read original was missing or unresolved');
-    const retained = linesOf(join(observation.target, 'settled', 'fixture'), 'sighting-reads/trace.jsonl');
-    const starts = retained.filter(({ kind }) => kind === 'start');
-    const ends = retained.filter(({ kind }) => kind === 'end' || kind === 'threw');
-    const spawned = exitTimeline(directory).filter((item) => item.kind === 'request' && item.spawned);
-    assert.deepEqual(starts.map(({ argv }) => argv.join(' ')), spawned.map(({ argv }) => argv.join(' ')), 'the retained originals differ from the reads L0 started');
-    assert.deepEqual(ends.map(({ id }) => id), starts.map(({ id }) => id), 'a started read has no retained end');
-    assert.deepEqual(ends.map(({ error }) => error?.code === 'ETIMEDOUT'), spawned.map(({ error }) => error === 'ETIMEDOUT'), 'a timed-out read was retained as answered, or the reverse');
-  }
-  const { group } = exit;
-  // The decisive real deadline of each bounded step that cut: the census step for C2, C2u, C3 and
-  // C4, the confirmation step for F1, F2 and F5. A C4 census timeout stays asserted after its
-  // refused confirmation.
-  const deadlineCut = (cut, step, bound) => {
-    assert.ok(cut, `the ${step} step names no read or deadline that its real bound cut`);
-    assert.equal(cut.step, step);
-    assert.equal(cut.deadline - cut.remaining, cut.at, `the ${step} cut's remaining time is not measured from its deadline`);
-    if (cut.kind === 'timeout') assert.ok(cut.timeout > 0 && cut.timeout === cut.remaining && cut.timeout <= bound, `the timed-out ${step} read was not bounded by its real deadline: ${JSON.stringify(cut)}`);
-    else if (cut.kind === 'late' || cut.kind === 'spent') assert.ok(cut.remaining <= 0, `the ${step} read cut before it started, or the spent deadline, had time left: ${JSON.stringify(cut)}`);
-    else if (cut.kind === 'refused') assert.ok(cut.remaining > 0 && cut.timeout === null, `the refused ${step} read had no time left or started: ${JSON.stringify(cut)}`);
-    else assert.fail(`the ${step} cut is a ${cut.kind}, not a real-deadline cut: ${JSON.stringify(cut)}`);
-  };
-  if (['C2', 'C2u', 'C3', 'C4'].includes(exit.C)) {
-    deadlineCut(exit.censusCut, 'census', CLEANUP_BOUND);
-    assert.equal(exit.censusCut.deadline, exit.censusDeadline, 'the census cut is not at the census step\'s 1,000 ms deadline');
-    if (exit.C === 'C4') assert.equal(exit.censusCut.kind, 'timeout', 'a C4 return was not cut by a started census timeout');
-    if (exit.C === 'C3') assert.equal(exit.censusCut.kind, 'late', 'a C3 return was not cut before its read started');
-  }
-  if (exit.F !== undefined) {
-    deadlineCut(exit.confirmCut, 'confirm', 2 * CLEANUP_BOUND);
-    if (/^F1/.test(exit.F)) assert.ok(exit.spentAt >= exit.decisionDeadline, 'the confirmation deadline was not spent');
-    if (exit.F === 'F2z') assert.equal(exit.censusCut?.kind, 'timeout', 'a refused confirmation followed no census timeout');
-  }
-  assert.deepEqual(exit.kill, { sent: true, ok: true, code: null }, 'the group kill was not sent, or did not reach the group');
-  const kills = events.filter(({ event, group: id }) => event === 'group.killed' && id === group);
-  assert.equal(kills.length, 1, `the group kill was not recorded once: ${JSON.stringify(events)}`);
-  assert.equal(kills[0].census, exit.reason, 'the group kill does not carry the reason its cutoff branch gives');
-  // Every event, exactly, against the multiset the exit's reads support: each supported event is
-  // its kind and its whole field set, each field with the values a read gave L0 for it, so an event
-  // with a field added, changed or missing, or one more event of any kind, matches none.
-  const unendedPids = new Set(exit.unended ?? []);
-  const named = (pid) => exit.identities.get(pid) ?? { names: new Set(), commands: new Set() };
-  // A member's name and command line, where a read returned one, as `described` and the census give them.
-  const identified = (pid, required) => {
-    const { names, commands } = named(pid);
-    return { ...(required || names.size ? { name: [...names] } : {}), ...(required || commands.size ? { cmd: [...commands] } : {}) };
-  };
-  const supported = [
-    { event: 'group.killed', group: [group], census: [exit.reason] },
-    ...(exit.unnamed ? [] : exit.named.filter((pid) => !unendedPids.has(pid)).map((pid) => ({ event: 'survivor.killed', pid: [pid], ...identified(pid, true) }))),
-    ...[...unendedPids].map((pid) => ({ event: 'survivor.unended', pid: [pid], ...identified(pid, false), reason: [`still alive when the exit cleanup's read bound of ${CLEANUP_BOUND} ms ran out`] })),
-  ];
-  const fits = (record, spec) => {
-    const keys = Object.keys(record).sort();
-    const wanted = Object.keys(spec).sort();
-    return JSON.stringify(keys) === JSON.stringify(wanted) && record.event === spec.event && wanted.filter((key) => key !== 'event').every((key) => spec[key].includes(record[key]));
-  };
-  const unmatched = [...supported];
-  const unsupported = events.filter((record) => {
-    const at = unmatched.findIndex((spec) => fits(record, spec));
-    if (at < 0) return true;
-    unmatched.splice(at, 1);
-    return false;
-  });
-  assert.deepEqual({ unsupported, unmatched }, { unsupported: [], unmatched: [] }, `the exit's events differ from those its reads support: ${JSON.stringify(events)}`);
-  for (const record of events.filter(({ pid }) => pid !== undefined)) {
-    if (record.name === undefined && record.cmd === undefined) continue;
-    const returned = exit.identities.get(record.pid);
-    assert.ok(returned?.names.has(record.name) && returned.commands.has(record.cmd), `an identity no read returned was recorded: ${JSON.stringify(record)}`);
-  }
-  const ended = events.filter(({ event }) => event === 'survivor.killed').map(({ pid }) => pid).sort();
-  const unended = new Set(events.filter(({ event }) => event === 'survivor.unended').map(({ pid }) => pid));
-  assert.deepEqual(ended, exit.unnamed ? [] : exit.named.filter((pid) => !unended.has(pid)).sort(), 'the named kills differ from what the read by pid returned');
-  if (exit.postKill?.timedOutBefore) assert.notEqual(exit.postKill.kind, 'answered', 'a post-kill read answered through a ps already timed out');
-  const trace = existsSync(join(directory, 'sighted-ps.log')) ? read(directory, 'sighted-ps.log') : '';
-  const result = { directory, events, group, two: pidIn(directory, 'two'), trace, exit };
-  exitCutoffs.add(directory);
-  exitCutoffs.add(events);
-  return result;
-}
-
-/** Confirms a refused prepared root leaves no fixture scratch or caller process to account for. */
-async function deniedPreparedRoot(t, explicit, suite) {
-  const prior = {
-    explicit: process.env.C615_SIGHTING_EVIDENCE_ROOT,
-    suite: process.env.C615_EVIDENCE_ROOT,
-  };
-  const assign = (name, value) => {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  };
-  assert.ok(process.env.TMPDIR, 'a prepared-root refusal needs the suite scratch root');
-  const priorTmpdir = process.env.TMPDIR;
-  const isolated = temporaryDirectory('c615-refused-root-', { context: t });
-  try {
-    process.env.TMPDIR = isolated;
-    const sentinel = temporaryDirectory('c615-refused-sentinel-', { context: t });
-    assert.equal(resolve(sentinel, '..'), resolve(isolated), 'the refusal scratch root did not follow TMPDIR');
-    const before = readdirSync(isolated).sort();
-    assign('C615_SIGHTING_EVIDENCE_ROOT', explicit);
-    assign('C615_EVIDENCE_ROOT', suite);
-    await assert.rejects(censusExit(t, 'U2'), /prepared sighting needs private returned-read originals/);
-    assert.deepEqual(readdirSync(isolated).sort(), before, 'a refused root started fixture scratch');
-  } finally {
-    process.env.TMPDIR = priorTmpdir;
-    assign('C615_SIGHTING_EVIDENCE_ROOT', prior.explicit);
-    assign('C615_EVIDENCE_ROOT', prior.suite);
-  }
-}
-
-/** Retains a rejected root input and the pre-process scratch made by the exit fixture. */
-async function deniedPreparedRootType(t, route, kind = 'file') {
-  const prior = {
-    explicit: process.env.C615_SIGHTING_EVIDENCE_ROOT,
-    suite: process.env.C615_EVIDENCE_ROOT,
-  };
-  const root = realpathSync.native(prior.suite || prior.explicit);
-  const checkout = realpathSync.native(process.cwd());
-  const priorTmpdir = process.env.TMPDIR;
-  const scratch = realpathSync.native(temporaryDirectory('c615-refused-type-', { context: t }));
-  process.env.TMPDIR = scratch;
-  assert.ok(root !== checkout && !root.startsWith(`${checkout}/`) && root !== scratch && !root.startsWith(`${scratch}/`) && (lstatSync(root).mode & 0o077) === 0,
-    'the type refusal needs a private outer evidence root');
-  const attempt = join(root, `root-type-${randomUUID()}`);
-  mkdirSync(attempt, { mode: 0o700 });
-  let selected = join(attempt, 'selected-file');
-  if (kind === 'symlink') {
-    const destination = join(attempt, 'valid-directory');
-    mkdirSync(destination, { mode: 0o700 });
-    symlinkSync(destination, selected);
-    assert.equal(realpathSync.native(selected), destination, 'the selected link did not target the valid directory');
-    assert.ok(lstatSync(selected).isSymbolicLink(), 'the selected root was not a link');
-  } else if (kind === 'file') {
-    writeFileSync(selected, '', { flag: 'wx', mode: 0o600 });
-    assert.ok(lstatSync(selected).isFile(), 'the selected root was not a regular file');
-  } else if (kind === 'checkout') {
-    selected = checkout;
-  } else if (kind === 'nested') {
-    selected = scratch;
-  } else if (kind === 'mode') {
-    mkdirSync(selected, { mode: 0o700 });
-    chmodSync(selected, 0o755);
-    assert.equal(lstatSync(selected).mode & 0o077, 0o055, 'the selected root does not expose group/other mode bits');
-  } else if (kind === 'access') {
-    mkdirSync(selected, { mode: 0o700 });
-    chmodSync(selected, 0o500);
-    assert.equal(lstatSync(selected).mode & 0o077, 0, 'the selected root is not private');
-  } else if (kind === 'absent') {
-    assert.equal(existsSync(selected), false, 'the selected root unexpectedly exists');
-  } else if (kind === 'lstat-error' || kind === 'realpath-error'
-    || kind === 'checkout-error' || kind === 'scratch-error') {
-    mkdirSync(selected, { mode: 0o700 });
-    sightingRootFaults.set(selected, kind);
-  } else {
-    assert.fail(`unknown refused-root fixture: ${kind}`);
-  }
-  const before = new Set(readdirSync(scratch));
-  let refusal;
-  try {
-    if (route === 'explicit') {
-      process.env.C615_SIGHTING_EVIDENCE_ROOT = selected;
-      process.env.C615_EVIDENCE_ROOT = root;
-    } else {
-      delete process.env.C615_SIGHTING_EVIDENCE_ROOT;
-      process.env.C615_EVIDENCE_ROOT = selected;
-    }
-    try { await censusExit(t, 'U2'); }
-    catch (error) { refusal = error; }
-  } finally {
-    try {
-      sightingRootFaults.delete(selected);
-      if (kind === 'access') chmodSync(selected, 0o700);
-      const added = readdirSync(scratch).filter((name) => !before.has(name));
-      writeFileSync(join(attempt, 'refusal.json'), JSON.stringify({ route, scratchEntries: added.length }) + '\n', { flag: 'wx', mode: 0o600 });
-      if (added.length === 1) cpSync(join(scratch, added[0]), join(attempt, 'scratch'), { recursive: true, force: false, errorOnExist: true });
-    } finally {
-      if (priorTmpdir === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = priorTmpdir;
-      if (prior.explicit === undefined) delete process.env.C615_SIGHTING_EVIDENCE_ROOT;
-      else process.env.C615_SIGHTING_EVIDENCE_ROOT = prior.explicit;
-      if (prior.suite === undefined) delete process.env.C615_EVIDENCE_ROOT;
-      else process.env.C615_EVIDENCE_ROOT = prior.suite;
-    }
-  }
-  assert.deepEqual(readdirSync(join(attempt, 'scratch')).sort(), ['hold'], 'the refused root allowed a fixture process or script to start');
-  assert.match(refusal?.message ?? '', kind === 'absent' ? /ENOENT/ : kind.endsWith('-error') ? /forced .* failure/ : kind === 'access' ? /EACCES/ : kind === 'mode' || kind === 'checkout' || kind === 'nested'
-    ? /the sighting evidence root must be private/ : /the sighting evidence root is unsafe/, 'the selected root did not produce the required refusal');
-}
-
-/** The ordered arguments and response rows of the stand-in's complete read log. */
-function sightingReads(trace) {
-  return trace.split(/(?=READ )/).filter(Boolean).map((block) => {
-    const [first, ...rows] = block.trimEnd().split('\n');
-    return { args: first.slice(5), rows };
-  });
-}
-
-/** Binds every prepared log block to one complete, ordered outer returned read. */
-function completePreparedSightingReads(directory, trace) {
-  const original = readFileSync(join(directory, 'sighted-ps.log'), 'utf8');
-  assert.ok(trace === original || trace === original.trim(),
-    'prepared sighting log differs from the consumed trace');
-  assert.ok(original.endsWith('\n'), 'prepared sighting log is partial');
-  const lines = original.slice(0, -1).split('\n');
-  const blocks = [];
-  for (let at = 0; at < lines.length;) {
-    const read = lines[at++];
-    assert.match(read, /^READ .+$/, 'prepared sighting READ is missing or malformed');
-    const phase = lines[at++];
-    assert.match(phase, /^PHASE (before-kill|after-kill)$/, 'prepared sighting PHASE is missing or malformed');
-    const rows = [];
-    while (at < lines.length && lines[at].startsWith('ROW ')) rows.push(lines[at++].slice(4));
-    assert.ok(rows.length > 0, 'prepared sighting ROW is missing');
-    const id = `r${String(blocks.length + 1).padStart(6, '0')}`;
-    assert.equal(lines[at++], 'END', `prepared read ${id} END is missing or malformed`);
-    blocks.push({ args: read.slice(5), phase: phase.slice(6), stdout: rows.join('\n') + '\n' });
-  }
-  const readRoot = join(directory, 'sighting-reads');
-  const raw = readFileSync(join(readRoot, 'trace.jsonl'), 'utf8');
-  assert.ok(raw.endsWith('\n'), 'prepared outer read trace is partial');
-  const records = raw.slice(0, -1).split('\n').map((line) => JSON.parse(line));
-  assert.equal(records.length, blocks.length * 2, 'prepared log and outer read counts differ');
-  const files = new Set(['trace.jsonl']);
-  const tool = join(directory, 'ps-sighted');
-  blocks.forEach((block, index) => {
-    const start = records[2 * index];
-    const end = records[2 * index + 1];
-    const id = `r${String(index + 1).padStart(6, '0')}`;
-    assert.equal(start.kind, 'start', `prepared read ${id} has no start`);
-    assert.equal(end.kind, 'end', `prepared read ${id} did not return`);
-    assert.equal(start.id, id);
-    assert.equal(end.id, id);
-    assert.equal(start.tool, tool);
-    assert.ok(Array.isArray(start.argv) && start.argv.every((arg) => typeof arg === 'string'));
-    assert.equal(start.argv.join(' '), block.args, `prepared read ${id} argv differs from log`);
-    assert.equal(start.callerExitMarked, true);
-    assert.ok(BigInt(end.endedNs) >= BigInt(start.startedNs), `prepared read ${id} ended before start`);
-    if (index > 0) assert.ok(BigInt(start.startedNs) >= BigInt(records[2 * index - 1].endedNs), `prepared read ${id} began before its predecessor ended`);
-    assert.equal(end.status, 0, `prepared read ${id} failed`);
-    assert.equal(end.error, null, `prepared read ${id} returned an error`);
-    assert.equal(end.signal, null, `prepared read ${id} was interrupted`);
-    assert.equal(end.returnedStreams, 'settled-return', `prepared read ${id} returned partial streams`);
-    for (const stream of ['stdout', 'stderr']) {
-      const value = end[stream];
-      const file = `${id}.${stream}.utf8`;
-      assert.equal(value?.present, true, `prepared read ${id} ${stream} was absent`);
-      assert.equal(value.type, 'string', `prepared read ${id} ${stream} was not a string`);
-      assert.equal(value.file, file, `prepared read ${id} ${stream} original was misnamed`);
-      const bytes = readFileSync(join(readRoot, file));
-      files.add(file);
-      assert.equal(value.bytes, bytes.length, `prepared read ${id} ${stream} byte count changed`);
-      assert.equal(value.sha256, createHash('sha256').update(bytes).digest('hex'), `prepared read ${id} ${stream} digest changed`);
-      assert.deepEqual(bytes, Buffer.from(stream === 'stdout' ? block.stdout : ''),
-        `prepared read ${id} ${stream} differed from the complete log answer`);
-    }
-  });
-  assert.deepEqual(new Set(readdirSync(readRoot)), files, 'prepared outer read file inventory differs');
-}
-
-/** Requires one settled outer answer with the exact read ID, argv and returned strings. */
-function answeredSightingRead(directory, trace, argv, phase, occurrence = 0) {
-  completePreparedSightingReads(directory, trace);
-  const records = linesOf(directory, 'sighting-reads/trace.jsonl');
-  const tool = join(directory, 'ps-sighted');
-  const reads = sightingReads(trace);
-  const matches = reads.flatMap((row, index) => row.args === argv.join(' ') && row.rows.includes(`PHASE ${phase}`) ? [index] : []);
-  assert.ok(matches.length > occurrence, `no ${phase} fixture response at occurrence ${occurrence} with exact argv`);
-  const index = matches[occurrence];
-  const expected = reads[index].rows.filter((row) => row.startsWith('ROW ')).map((row) => row.slice(4)).join('\n') + '\n';
-  const start = records[2 * index];
-  assert.equal(start.kind, 'start');
-  assert.equal(start.tool, tool);
-  assert.deepEqual(start.argv, argv);
-  assert.equal(start.id, `r${String(index + 1).padStart(6, '0')}`);
-  assert.equal(start.callerExitMarked, true, 'the sighting read began before caller exit');
-  const ends = records.filter((row) => row.id === start.id && row.kind !== 'start');
-  assert.equal(ends.length, 1, `outer read ${start.id} did not settle exactly once`);
-  const [end] = ends;
-  assert.equal(end.kind, 'end');
-  assert.equal(end.status, 0);
-  assert.equal(end.error, null);
-  assert.equal(end.signal, null);
-  assert.equal(end.returnedStreams, 'settled-return');
-  assert.ok(BigInt(end.endedNs) >= BigInt(start.startedNs), 'the outer read ended before it started');
-  const returned = (name) => {
-    const value = end[name];
-    assert.equal(value?.present, true);
-    assert.equal(value.type, 'string');
-    assert.ok(typeof value.file === 'string');
-    const bytes = readFileSync(join(directory, 'sighting-reads', value.file));
-    assert.equal(bytes.length, value.bytes, `outer read ${start.id} ${name} byte count changed`);
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), value.sha256, `outer read ${start.id} ${name} digest changed`);
-    return bytes.toString('utf8');
-  };
-  const stdout = returned('stdout');
-  assert.ok(stdout.length > 0, `outer read ${start.id} returned no state rows`);
-  assert.equal(returned('stderr'), '', `outer read ${start.id} returned stderr`);
-  assert.equal(stdout, expected, `outer read ${start.id} differs from the completed fixture response`);
-  return { start, end, stdout };
-}
-
-/** Requires an answered post-kill read that omitted the target, not just a fixture label. */
-function assertPostKillOmission(trace, group, two, path) {
-  const args = `-g ${group} -o pid=,stat=${path === 'exit' ? ',xstat=' : ''}`;
-  const after = sightingReads(trace).filter(({ args: readArgs, rows }) => readArgs === args && rows.includes('PHASE after-kill'));
-  assert.ok(after.length > 0, `no post-kill response for the omitted member: ${trace}`);
-  assert.ok(after.every(({ rows }) => rows.every((row) => !new RegExp(`^ROW\\s+${two}(?:\\s|$)`).test(row))), `a post-kill response listed the omitted member: ${trace}`);
 }
 
 /** Guards the first census round's distinct read positions for `cell`. */
@@ -1963,6 +552,8 @@ function assertSighting(trace, two, cell) {
   if (expected.name === undefined) assert.equal(name, undefined, `the census named a member no before-state read showed: ${trace}`);
 }
 
+// Host reason: OS behaviour. The live member disappears from later process listings.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a named survivor omitted from later rounds keeps its identity until the kill
 // proves R-STATE-12
 test('B0 call: a member named by the first census round remains recorded after later reads omit it', SETTLES_WITHIN, async (t) => {
   const { directory, events, two, trace } = await censusCall(t, 'B');
@@ -1971,6 +562,13 @@ test('B0 call: a member named by the first census round remains recorded after l
   assert.deepEqual(recordOf(events, two).map(({ event, name, cmd }) => ({ event, name, cmd })), [{ event: 'survivor.killed', ...tailOf(directory) }]);
 });
 
+// Host reason: OS behaviour. Confirm the real group kill and process table reads around an incomplete census.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C2 after an empty final column records only an unnamed group
+// Subtest: exit census cut before C3 first after an empty final column records only an unnamed group
+// Subtest: exit census cut before C3 later after an empty final column records only an unnamed group
+// Subtest: exit census cut before C4 after an empty final column records only an unnamed group
+// Subtest: exit census cut before C5 after an empty final column records only an unnamed group
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('G3: an unseen group round without accepted members reaches a cut and an unnamed group result', SETTLES_WITHIN, async (t) => {
   const directory = realpathSync(temporaryDirectory('rigger-g3-', { context: t, beforeRemoval: () => {
@@ -2026,6 +624,13 @@ test('G3: an unseen group round without accepted members reaches a cut and an un
   }
 });
 
+// Host reason: OS behaviour. Confirm the real group kill and process table reads around an incomplete census.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C2 after an empty final column keeps the last complete identities
+// Subtest: exit census cut before C3 first after an empty final column keeps the last complete identities
+// Subtest: exit census cut before C3 later after an empty final column keeps the last complete identities
+// Subtest: exit census cut before C4 after an empty final column keeps the last complete identities
+// Subtest: exit census cut before C5 after an empty final column keeps the last complete identities
 // proves R-STATE-9
 test('G3: a retained group round survives an unseen round and the next read cut', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -2062,6 +667,9 @@ test('G3: a retained group round survives an unseen round and the next read cut'
   assert.deepEqual(events.filter(({ event, group: id }) => event === 'group.killed' && id === group), []);
 });
 
+// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the U1 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
 test('U1 call: a census name read that omits a shown member records the unnamed group kill', SETTLES_WITHIN, async (t) => {
   const { events, group, two, trace } = await censusCall(t, 'U1');
@@ -2091,6 +699,9 @@ async function unnamedCensusCell(t, path, cell, afterKill = 'omit') {
   assertUnnamedSighting(events, group, two);
 }
 
+// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the U2 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
 test('U2 call: a missing second command read records the unnamed group kill', SETTLES_WITHIN, async (t) => {
   const { events, group, two, trace } = await censusCall(t, 'U2');
@@ -2098,115 +709,20 @@ test('U2 call: a missing second command read records the unnamed group kill', SE
   assertUnnamedSighting(events, group, two);
 });
 
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the U1 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
 test('U1 exit: a census name read that omits a shown member records the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'exit', 'U1');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the U2 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
 test('U2 exit: a missing second command read records the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'exit', 'U2');
-});
-
-test('C615 fixture-root-empty-explicit denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  assert.ok(process.env.C615_EVIDENCE_ROOT, 'the explicit-empty test needs a valid suite root to challenge fallback');
-  await deniedPreparedRoot(t, '', process.env.C615_EVIDENCE_ROOT);
-});
-
-test('C615 fixture-root-absent-both denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRoot(t, undefined, undefined);
-});
-
-test('C615 fixture-root-empty-suite denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRoot(t, undefined, '');
-});
-
-test('C615 fixture-root-type-explicit denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit');
-});
-
-test('C615 fixture-root-type-suite denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite');
-});
-
-test('C615 fixture-root-symlink-explicit denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit', 'symlink');
-});
-
-test('C615 fixture-root-symlink-suite denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite', 'symlink');
-});
-
-test('C615 fixture-root-location-explicit-checkout denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit', 'checkout');
-});
-
-test('C615 fixture-root-location-suite-checkout denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite', 'checkout');
-});
-
-test('C615 fixture-root-location-explicit-nested denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit', 'nested');
-});
-
-test('C615 fixture-root-location-suite-nested denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite', 'nested');
-});
-
-test('C615 fixture-root-mode-explicit denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit', 'mode');
-});
-
-test('C615 fixture-root-mode-suite denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite', 'mode');
-});
-
-test('C615 fixture-root-access-explicit denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit', 'access');
-});
-
-test('C615 fixture-root-access-suite denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite', 'access');
-});
-
-test('C615 fixture-root-canonical-explicit-absent denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit', 'absent');
-});
-
-test('C615 fixture-root-canonical-suite-absent denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite', 'absent');
-});
-
-test('C615 fixture-root-canonical-explicit-lstat-error denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit', 'lstat-error');
-});
-
-test('C615 fixture-root-canonical-suite-lstat-error denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite', 'lstat-error');
-});
-
-test('C615 fixture-root-canonical-explicit-realpath-error denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit', 'realpath-error');
-});
-
-test('C615 fixture-root-canonical-suite-realpath-error denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite', 'realpath-error');
-});
-
-test('C615 fixture-root-canonical-explicit-checkout-error denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit', 'checkout-error');
-});
-
-test('C615 fixture-root-canonical-suite-checkout-error denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite', 'checkout-error');
-});
-
-test('C615 fixture-root-canonical-explicit-scratch-error denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'explicit', 'scratch-error');
-});
-
-test('C615 fixture-root-canonical-suite-scratch-error denies before preparation starts', SETTLES_WITHIN, async (t) => {
-  await deniedPreparedRootType(t, 'suite', 'scratch-error');
 });
 
 /** Requires either selected root route to retain its own complete attempt without overwriting prior bytes. */
@@ -2239,125 +755,38 @@ async function validPreparedRoot(t, route) {
   }
 }
 
+// Host reason: Real deadline. Wiring. Verify a real prepared caller retains its snapshot in the explicit evidence root. No Rigger decision governs this test fixture. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 a second preparation in one private root preserves the first attempt
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 fixture-root-mode-explicit denies before preparation starts
 test('C615 fixture-root-explicit retains a separate private attempt', SETTLES_WITHIN, async (t) => {
   await validPreparedRoot(t, 'explicit');
 });
 
+// Host reason: Real deadline. Wiring. Verify a real prepared caller retains its snapshot in the suite evidence root. No Rigger decision governs this test fixture. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 a second preparation in one private root preserves the first attempt
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 fixture-root-mode-suite denies before preparation starts
 test('C615 fixture-root-suite retains a separate private attempt', SETTLES_WITHIN, async (t) => {
   await validPreparedRoot(t, 'suite');
 });
 
-/** Checks each accepted cache byte against the complete original from its own real preparatory read. */
-function assertPreparedCache(retained, cell) {
-  const prepared = join(retained, 'sighting-prepared');
-  const ids = ['group', 'one', 'two'].map((name) => Number(readFileSync(join(retained, `${name}.pid`), 'utf8')));
-  assert.equal(new Set(ids).size, 3, 'the prepared PIDs were not distinct');
-  const expectedArgv = [
-    ...ids.map((pid) => ['-p', String(pid), '-o', 'lstart=']),
-    ['-ww', '-g', String(ids[0]), '-o', 'pid=,stat='],
-    ['-ww', '-g', String(ids[0]), '-o', 'pid=,command='],
-    ...ids.map((pid) => ['-p', String(pid), '-o', 'ucomm=']),
-    ...ids.map((pid) => ['-p', String(pid), '-o', 'lstart=']),
-    ['-ww', '-g', String(ids[0]), '-o', 'pid=,stat='],
-  ];
-  const records = expectedArgv.map((argv, index) => {
-    const id = String(index + 1).padStart(3, '0');
-    const start = JSON.parse(readFileSync(join(prepared, `${id}.start.json`), 'utf8'));
-    const end = JSON.parse(readFileSync(join(prepared, `${id}.json`), 'utf8'));
-    assert.equal(start.source, ('real-' + PS), `preparation read ${id} was not the real tool`);
-    assert.equal(end.source, ('real-' + PS), `preparation return ${id} was not the real tool`);
-    assert.equal(start.clockSource, 'real-monotonic-clock', `preparation read ${id} used a synthetic clock`);
-    assert.equal(end.clockSource, 'real-monotonic-clock', `preparation return ${id} used a synthetic clock`);
-    assert.equal(start.tool, PS, `preparation read ${id} did not identify its tool`);
-    assert.equal(end.tool, PS, `preparation return ${id} did not identify its tool`);
-    assert.deepEqual(start.args, argv, `preparation read ${id} used different argv`);
-    assert.deepEqual(end.args, argv, `preparation return ${id} used different argv`);
-    assert.equal(end.status, 0, `preparation read ${id} failed`);
-    assert.equal(end.error, null, `preparation read ${id} returned an error`);
-    assert.equal(end.signal, null, `preparation read ${id} was interrupted`);
-    assert.ok(start.timeout > 0 && start.timeout <= BACKSTOP, `preparation read ${id} exceeded its ${BACKSTOP} ms admission timeout`);
-    assert.ok(BigInt(end.endedNs) >= BigInt(start.startedNs), `preparation read ${id} ended before start`);
-    assert.ok(BigInt(end.endedNs) - BigInt(start.startedNs) <= BigInt(start.timeout) * 1_000_000n,
-      `preparation read ${id} exceeded its actual admission deadline`);
-    const returned = {};
-    for (const stream of ['stdout', 'stderr']) {
-      assert.equal(end.streams[stream].type, 'string', `preparation read ${id} had no returned ${stream}`);
-      assert.equal(end.streams[stream].file, `${id}.${stream}.utf8`);
-      returned[stream] = readFileSync(join(prepared, end.streams[stream].file), 'utf8');
-    }
-    assert.equal(returned.stderr, '', `preparation read ${id} returned stderr`);
-    assert.ok(returned.stdout.length > 0, `preparation read ${id} returned no required answer`);
-    return { start, end, ...returned };
-  });
-  assert.ok(BigInt(records.at(-1).end.endedNs) - BigInt(records[0].start.startedNs) <= BigInt(2 * BACKSTOP) * 1_000_000n,
-    `the prepared answer exceeded its ${2 * BACKSTOP} ms admission deadline`);
-  assert.equal(readFileSync(join(retained, 'sighting-cache.state'), 'utf8'), records[3].stdout);
-  assert.equal(readFileSync(join(retained, 'sighting-cache.command'), 'utf8'), records[4].stdout);
-  ids.forEach((pid, index) => {
-    assert.equal(readFileSync(join(retained, `sighting-cache.name.${pid}`), 'utf8'), records[5 + index].stdout,
-      `prepared name for ${pid} differs from its returned original`);
-    assert.equal(readFileSync(join(retained, `sighting-cache.birth.${pid}`), 'utf8'), records[index].stdout.replace(/\n$/, ''),
-      `prepared start text for ${pid} differs from its first return`);
-    assert.equal(records[8 + index].stdout, records[index].stdout, `prepared start text for ${pid} changed`);
-  });
-  assert.deepEqual(new Set(readdirSync(prepared).filter((name) => name.endsWith('.start.json'))),
-    new Set(expectedArgv.map((_, index) => `${String(index + 1).padStart(3, '0')}.start.json`)));
-  assert.equal(readFileSync(join(retained, 'sighting-cache.ready'), 'utf8'), '');
-  const minimumReads = {
-    B: { state: 2, command: 2 },
-    U2: { state: 2, command: 2 },
-    A: { state: 3, command: 2 },
-  }[cell];
-  assert.ok(minimumReads, `unknown prepared cache cell ${cell}`);
-  const group = ids[0];
-  const target = ids[2];
-  const count = { state: 0, command: 0 };
-  const log = readFileSync(join(retained, 'sighted-ps.log'), 'utf8');
-  assert.ok(log.endsWith('\n'), 'the consumed fixture log is partial');
-  for (const block of sightingReads(log).filter(({ rows }) => rows.includes('PHASE before-kill'))) {
-    let source;
-    let cut = false;
-    if (block.args === `-ww -g ${group} -o pid=,stat=`) {
-      cut = cell === 'A' ? count.state !== 1 : count.state > 0;
-      count.state++;
-      source = records[3].stdout;
-    } else if (block.args === `-ww -g ${group} -o pid=,command=`) {
-      cut = cell === 'A' || count.state >= 2 || (cell === 'U2' && count.command > 0);
-      count.command++;
-      source = records[4].stdout;
-    } else {
-      const name = /^-p (\d+) -o ucomm=$/.exec(block.args);
-      if (name) {
-        const index = ids.indexOf(Number(name[1]));
-        assert.ok(index >= 0, 'a prepared name read used an unknown PID');
-        source = records[5 + index].stdout;
-      }
-    }
-    if (source === undefined) continue;
-    const sourceRows = source.replace(/\n+$/, '').split('\n');
-    const expectedRows = cut ? sourceRows.filter((row) => !new RegExp(`^\\s*${target}(?:\\s|$)`).test(row)) : sourceRows;
-    const observedRows = block.rows.filter((row) => row.startsWith('ROW ')).map((row) => row.slice(4));
-    assert.deepEqual(observedRows, expectedRows,
-      `consumed cached answer differed from its preparatory original: ${block.args}`);
-  }
-  assert.ok(count.state >= minimumReads.state, 'the prepared state cache read count changed');
-  assert.ok(count.command >= minimumReads.command, 'the prepared command cache read count changed');
-  return { ids, records };
-}
-
+// Host reason: Real deadline. Wiring. Compare the real ps answers to the private cache, ordered trace and finalizer. No Rigger decision governs fixture evidence. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 prepared name failure outcomes retain originals without admitting a cache
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 prepared sighting rejects an answered read without END
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 fixture-retention denies failed copies missing bytes and unresolved finalizers
 test('C615 fixture-preparation-valid binds the private cache to actual ps returns', SETTLES_WITHIN, async (t) => {
-  const { directory } = await censusExit(t, 'U2');
+  const { directory, group, trace } = await censusExit(t, 'U2');
   if (exitCutoffs.has(directory)) return;
+  checkFinalizedAttempt(t, directory);
   const observation = sightingAttempts.get(directory);
   const retained = join(observation.target, 'settled', 'fixture');
   const { ids, records } = assertPreparedCache(retained, 'U2');
   assert.equal(ids.length, 3);
   assert.equal(records.length, 12);
+  checkConsumedCache(directory);
+  checkReturnedReads(directory, group, trace);
 });
 
-test('C615 fixture-cache-binding rejects a consumed value different from its preparatory original', SETTLES_WITHIN, async (t) => {
-  const { directory } = await censusExit(t, 'U2');
-  if (exitCutoffs.has(directory)) return;
+function checkConsumedCache(directory) {
   const observation = sightingAttempts.get(directory);
   const original = join(observation.target, 'settled', 'fixture');
   const copy = join(observation.root, `cache-consumed-mismatch-${randomUUID()}`);
@@ -2416,20 +845,10 @@ test('C615 fixture-cache-binding rejects a consumed value different from its pre
     assert.throws(() => assertPreparedCache(candidate, 'U2'), mutation.error,
       `${mutation.name}: a bad cache earned prepared credit`);
   }
-});
-
-/** Makes one private, labelled synthetic preparation input without starting a fixture process. */
-function syntheticPreparationDirectory(name, ids = [42001, 42002, 42003]) {
-  const outer = realpathSync.native(process.env.C615_EVIDENCE_ROOT);
-  const directory = join(outer, `preparation-${name}-${randomUUID()}`);
-  mkdirSync(directory, { mode: 0o700 });
-  writeFileSync(join(directory, 'sighting-prepare'), '', { flag: 'wx', mode: 0o600 });
-  ['group', 'one', 'two'].forEach((part, index) => {
-    writeFileSync(join(directory, `${part}.pid`), String(ids[index]), { flag: 'wx', mode: 0o600 });
-  });
-  return directory;
 }
 
+// Host reason: Wiring. Observe how a real shell frames cached name bytes in stdout and its log. No Rigger decision governs fixture formatting.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 name preparation preserves padding and line endings in both retained copies
 test('C615 prepared name bytes retain spaces across shell line framing', SETTLES_WITHIN, () => {
   const cases = [
     { label: 'unpadded', raw: 'tail', returned: 'tail\n', row: 'ROW tail\n' },
@@ -2439,14 +858,7 @@ test('C615 prepared name bytes retain spaces across shell line framing', SETTLES
   for (const { label, raw, returned, row } of cases) {
     const directory = syntheticPreparationDirectory(`name-bytes-${label}`);
     const program = sightingPs(directory);
-    const reader = (tool, argv) => {
-      assert.equal(tool, PS);
-      const stdout = argv.at(-1) === 'lstart=' ? 'Mon Oct 11 10:00:00 2026\n'
-        : argv.at(-1) === 'pid=,stat=' ? '42001 S\n42002 S\n42003 S\n'
-          : argv.at(-1) === 'pid=,command=' ? '42001 sh\n42002 sh\n42003 sh\n' : raw;
-      return { status: 0, signal: null, stdout, stderr: '' };
-    };
-    prepareSighting(directory, { reader, clock: () => 0n });
+    prepareNameBytes(directory, raw);
     assert.equal(readFileSync(join(directory, 'sighting-prepared/008.stdout.utf8'), 'utf8'), raw,
       `${label}: the preparatory original changed`);
     assert.equal(readFileSync(join(directory, 'sighting-prepared/008.stderr.utf8'), 'utf8'), '');
@@ -2464,196 +876,9 @@ test('C615 prepared name bytes retain spaces across shell line framing', SETTLES
   }
 });
 
-test('C615 prepared name failure outcomes retain originals without admitting a cache', SETTLES_WITHIN, () => {
-  const cases = [
-    { label: 'empty-success', status: 0, stdout: '', stderr: '', error: /contained no required row/ },
-    { label: 'no-row', status: 1, stdout: '', stderr: '', error: /contained no required row/ },
-    { label: 'failed', status: 2, stdout: 'partial   \n', stderr: 'ps failed\n', error: /not a product-equivalent answer/ },
-    { label: 'timeout', status: null, stdout: 'partial   \n', stderr: 'interrupted\n',
-      readerError: { code: 'ETIMEDOUT' }, error: /not a product-equivalent answer/ },
-  ];
-  for (const variant of cases) {
-    const directory = syntheticPreparationDirectory(`name-return-${variant.label}`);
-    let reads = 0;
-    const reader = (tool, argv) => {
-      assert.equal(tool, PS);
-      reads++;
-      if (reads === 6) {
-        assert.deepEqual(argv, ['-p', '42001', '-o', 'ucomm=']);
-        return { status: variant.status, stdout: variant.stdout, stderr: variant.stderr, error: variant.readerError };
-      }
-      return { status: 0, stdout: argv.at(-1) === 'lstart=' ? 'Mon Oct 11 10:00:00 2026\n'
-        : argv.at(-1) === 'pid=,stat=' ? '42001 S\n42002 S\n42003 S\n'
-          : '42001 sh\n42002 sh\n42003 sh\n', stderr: '' };
-    };
-    assert.throws(() => prepareSighting(directory, { reader, clock: () => 0n }), variant.error);
-    assert.equal(reads, 6, `${variant.label}: the name return was not reached`);
-    assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false);
-    assert.deepEqual(readdirSync(directory).filter((name) => name.startsWith('sighting-cache.')), []);
-    for (const stream of ['stdout', 'stderr']) {
-      assert.equal(readFileSync(join(directory, `sighting-prepared/006.${stream}.utf8`), 'utf8'),
-        variant[stream], `${variant.label}: original ${stream} changed`);
-    }
-    const receipt = JSON.parse(readFileSync(join(directory, 'sighting-prepared/006.json'), 'utf8'));
-    assert.equal(receipt.status, variant.status);
-    assert.equal(receipt.error?.code, variant.readerError?.code);
-  }
-});
-
-test('C615 fixture-preparation-refusal denies a missing fixture state row', SETTLES_WITHIN, () => {
-  const directory = syntheticPreparationDirectory('missing-row');
-  const calls = [];
-  const reader = (tool, argv) => {
-    calls.push({ tool, argv });
-    const stdout = argv.at(-1) === 'lstart=' ? 'Mon Oct 11 10:00:00 2026\n'
-      : argv.at(-1) === 'pid=,stat=' ? '42001 S\n42002 S\n' : '';
-    return { status: 0, signal: null, error: undefined, stdout, stderr: '' };
-  };
-  assert.throws(() => prepareSighting(directory, { reader }),
-    /controlled group snapshot differed from its three fixture PIDs/);
-  assert.equal(calls.length, 4, 'the missing-row return was not reached');
-  assert.deepEqual(calls.map(({ tool }) => tool), Array(4).fill(PS));
-  assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false, 'an invalid preparation became ready');
-  const prepared = join(directory, 'sighting-prepared');
-  for (let index = 1; index <= 4; index++) {
-    const id = String(index).padStart(3, '0');
-    const start = JSON.parse(readFileSync(join(prepared, `${id}.start.json`), 'utf8'));
-    const end = JSON.parse(readFileSync(join(prepared, `${id}.json`), 'utf8'));
-    assert.equal(start.source, 'synthetic-controlled-return');
-    assert.equal(end.source, 'synthetic-controlled-return');
-    assert.equal(end.streams.stdout.file, `${id}.stdout.utf8`);
-    assert.equal(readFileSync(join(prepared, `${id}.stdout.utf8`), 'utf8'),
-      index === 4 ? '42001 S\n42002 S\n' : 'Mon Oct 11 10:00:00 2026\n');
-  }
-});
-
-test('C615 fixture-preparation-refusal denies invalid rows and start text', SETTLES_WITHIN, () => {
-  const ids = [42001, 42002, 42003];
-  const birth = 'Mon Oct 11 10:00:00 2026\n';
-  const state = '42001 S\n42002 S\n42003 S\n';
-  const command = '42001 /bin/sh\n42002 /bin/sh\n42003 /bin/sh\n';
-  const answer = [birth, birth, birth, state, command, 'sh\n', 'sh\n', 'sh\n', birth, birth, birth, state];
-  const argv = [
-    ...ids.map((pid) => ['-p', String(pid), '-o', 'lstart=']),
-    ['-ww', '-g', '42001', '-o', 'pid=,stat='],
-    ['-ww', '-g', '42001', '-o', 'pid=,command='],
-    ...ids.map((pid) => ['-p', String(pid), '-o', 'ucomm=']),
-    ...ids.map((pid) => ['-p', String(pid), '-o', 'lstart=']),
-    ['-ww', '-g', '42001', '-o', 'pid=,stat='],
-  ];
-  const cases = [
-    { name: 'duplicate-state', index: 3, value: '42001 S\n42001 S\n42003 S\n', error: /snapshot differed/ },
-    { name: 'zombie-state', index: 3, value: '42001 S\n42002 Z\n42003 S\n', error: /not live and running/ },
-    { name: 'stopped-state', index: 3, value: '42001 S\n42002 T\n42003 S\n', error: /not live and running/ },
-    { name: 'malformed-state', index: 3, value: '42001 S\nbad-row\n42003 S\n', error: /row is malformed/ },
-    { name: 'omitted-command', index: 4, value: '42001 /bin/sh\n42002 /bin/sh\n', error: /snapshot differed/ },
-    { name: 'empty-name', index: 6, value: ' \n', error: /name was empty/ },
-    { name: 'empty-start', index: 0, value: '\n', error: /start value was empty/ },
-    { name: 'changed-start', index: 9, value: 'Mon Oct 11 10:00:01 2026\n', error: /start value changed/ },
-    { name: 'omitted-final-state', index: 11, value: '42001 S\n42002 S\n', error: /snapshot differed/ },
-  ];
-  for (const variant of cases) {
-    const directory = syntheticPreparationDirectory(variant.name, ids);
-    const expected = answer.with(variant.index, variant.value);
-    let calls = 0;
-    const reader = (tool, args) => {
-      assert.equal(tool, PS, `${variant.name}: unexpected tool`);
-      assert.deepEqual(args, argv[calls], `${variant.name}: unexpected read ${calls + 1}`);
-      return { status: 0, signal: null, error: undefined, stdout: expected[calls++], stderr: '' };
-    };
-    assert.throws(() => prepareSighting(directory, { reader }), variant.error,
-      `${variant.name}: invalid preparation was accepted`);
-    assert.ok(calls > variant.index, `${variant.name}: forced return was not read`);
-    assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false,
-      `${variant.name}: invalid preparation became ready`);
-    assert.deepEqual(readdirSync(directory).filter((name) => name.startsWith('sighting-cache.')), [],
-      `${variant.name}: an invalid preparation wrote cache values`);
-    const prepared = join(directory, 'sighting-prepared');
-    for (let index = 0; index < calls; index++) {
-      const id = String(index + 1).padStart(3, '0');
-      const start = JSON.parse(readFileSync(join(prepared, `${id}.start.json`), 'utf8'));
-      const end = JSON.parse(readFileSync(join(prepared, `${id}.json`), 'utf8'));
-      assert.equal(start.source, 'synthetic-controlled-return');
-      assert.equal(end.source, 'synthetic-controlled-return');
-      assert.equal(start.tool, PS);
-      assert.deepEqual(start.args, argv[index]);
-      assert.deepEqual(end.args, argv[index]);
-      assert.equal(readFileSync(join(prepared, `${id}.stdout.utf8`), 'utf8'), expected[index]);
-      assert.equal(readFileSync(join(prepared, `${id}.stderr.utf8`), 'utf8'), '');
-    }
-  }
-});
-
-test('C615 fixture-read-refusal retains synthetic failed and incomplete returns', SETTLES_WITHIN, () => {
-  const cases = [
-    { name: 'failure', result: { status: 2, signal: null, error: undefined, stdout: 'partial\n', stderr: 'ps failed\n' }, error: /not a product-equivalent answer/ },
-    { name: 'timeout', result: { status: null, signal: 'SIGTERM', error: { code: 'ETIMEDOUT' }, stdout: 'partial\n', stderr: 'timed out\n' }, error: /not a product-equivalent answer/ },
-    { name: 'missing-stdout', result: { status: 0, signal: null, error: undefined, stdout: undefined, stderr: '' }, error: /not a product-equivalent answer/ },
-    { name: 'empty-stdout', result: { status: 0, signal: null, error: undefined, stdout: '', stderr: '' }, error: /contained no required row/ },
-    { name: 'thrown-before-return', thrown: new Error('synthetic reader failed before return'), error: /threw before returning/ },
-  ];
-  for (const variant of cases) {
-    const directory = syntheticPreparationDirectory(`read-${variant.name}`);
-    let calls = 0;
-    const reader = (tool, args) => {
-      assert.equal(tool, PS);
-      assert.deepEqual(args, ['-p', '42001', '-o', 'lstart=']);
-      calls++;
-      if (variant.thrown) throw variant.thrown;
-      return variant.result;
-    };
-    assert.throws(() => prepareSighting(directory, { reader }), variant.error,
-      `${variant.name}: rejected read was admitted`);
-    assert.equal(calls, 1, `${variant.name}: unexpected follow-up read`);
-    assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false,
-      `${variant.name}: a failed read became ready`);
-    const prepared = join(directory, 'sighting-prepared');
-    const start = JSON.parse(readFileSync(join(prepared, '001.start.json'), 'utf8'));
-    const end = JSON.parse(readFileSync(join(prepared, '001.json'), 'utf8'));
-    assert.equal(start.source, 'synthetic-controlled-return');
-    assert.equal(end.source, 'synthetic-controlled-return');
-    assert.equal(start.tool, PS);
-    assert.deepEqual(start.args, ['-p', '42001', '-o', 'lstart=']);
-    for (const stream of ['stdout', 'stderr']) {
-      const expected = variant.result?.[stream];
-      const present = variant.result !== undefined && Object.hasOwn(variant.result, stream);
-      assert.equal(end.streams[stream].present, present);
-      assert.equal(end.streams[stream].type, !present ? 'absent' : expected === null ? 'null' : typeof expected);
-      if (typeof expected === 'string') {
-        assert.equal(end.streams[stream].file, `001.${stream}.utf8`);
-        assert.equal(readFileSync(join(prepared, `001.${stream}.utf8`), 'utf8'), expected,
-          `${variant.name}: partial returned ${stream} was lost`);
-      } else assert.equal(end.streams[stream].file, null);
-    }
-    if (variant.thrown) assert.equal(end.error.name, 'Error');
-  }
-});
-
-test('C615 fixture-read-refusal denies a synthetic deadline overrun after return', SETTLES_WITHIN, () => {
-  const directory = syntheticPreparationDirectory('deadline');
-  const past = BigInt(2 * BACKSTOP + 1_000) * 1_000_000n;
-  const ticks = [0n, 0n, 0n, past, past];
-  const clock = () => ticks.shift() ?? past;
-  let calls = 0;
-  const reader = (tool, argv) => {
-    assert.equal(tool, PS);
-    assert.deepEqual(argv, ['-p', '42001', '-o', 'lstart=']);
-    calls++;
-    return { status: 0, signal: null, error: undefined,
-      stdout: 'Mon Oct 11 10:00:00 2026\n', stderr: '' };
-  };
-  assert.throws(() => prepareSighting(directory, { reader, clock }), new RegExp(`exceeded its ${2 * BACKSTOP} ms total bound`));
-  assert.equal(calls, 1, 'the synthetic clock did not cut the first returned read');
-  assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false);
-  const prepared = join(directory, 'sighting-prepared');
-  const start = JSON.parse(readFileSync(join(prepared, '001.start.json'), 'utf8'));
-  const end = JSON.parse(readFileSync(join(prepared, '001.json'), 'utf8'));
-  assert.equal(start.clockSource, 'synthetic-clock');
-  assert.equal(end.clockSource, 'synthetic-clock');
-  assert.equal(readFileSync(join(prepared, '001.stdout.utf8'), 'utf8'), 'Mon Oct 11 10:00:00 2026\n');
-  assert.equal(readFileSync(join(prepared, '001.stderr.utf8'), 'utf8'), '');
-});
-
+// Host reason: OS behaviour. Observe the real ps status and streams after a recorded fixture exits. No Rigger decision governs fixture preparation.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 fixture-preparation-refusal denies a missing fixture state row
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 fixture-read-refusal retains synthetic failed and incomplete returns
 test('C615 fixture-read-refusal retains a real ps omitted row after recorded fixture release', SETTLES_WITHIN, async (t) => {
   const outer = realpathSync.native(process.env.C615_EVIDENCE_ROOT);
   const directory = join(outer, `preparation-real-omission-${randomUUID()}`);
@@ -2708,9 +933,7 @@ test('C615 fixture-read-refusal retains a real ps omitted row after recorded fix
   }
 });
 
-test('C615 fixture-outer-order rejects failed missing mismatched and reversed returned reads', SETTLES_WITHIN, async (t) => {
-  const { directory, group, trace } = await censusExit(t, 'U2');
-  if (exitCutoffs.has(directory)) return;
+function checkReturnedReads(directory, group, trace) {
   const before = answeredSightingRead(directory, trace, ['-g', String(group), '-o', 'pid=,stat='], 'before-kill');
   const after = answeredSightingRead(directory, trace, ['-g', String(group), '-o', 'pid=,stat=,xstat='], 'after-kill');
   assert.notEqual(before.start.id, after.start.id, 'the outer answers reused one read ID');
@@ -2753,65 +976,9 @@ test('C615 fixture-outer-order rejects failed missing mismatched and reversed re
   assert.equal(readFileSync(join(original, 'sighted-ps.log'), 'utf8'), originalLog);
   assert.equal(readFileSync(join(original, 'sighting-reads', 'trace.jsonl'), 'utf8'), originalTrace,
     'an outer mutation altered the complete private original');
-});
+}
 
-test('C615 fixture-retention denies failed copies missing bytes and unresolved finalizers', SETTLES_WITHIN, () => {
-  const outer = realpathSync.native(process.env.C615_EVIDENCE_ROOT);
-  const retainedBytes = Buffer.from('retained original\n');
-  const retainedFile = { name: 'marker', bytes: retainedBytes.length,
-    sha256: createHash('sha256').update(retainedBytes).digest('hex') };
-  const ready = {
-    attempt: 'synthetic-retention', exit: { state: 'observed' }, close: { state: 'closed' },
-    copy: 'byte-complete-at-snapshot', reads: 'settled-returned-originals',
-    errors: [], producedThenLost: [], source: [retainedFile], copied: [retainedFile],
-  };
-  const closed = { attempt: 'synthetic-retention', state: 'pass', scratch: 'removed',
-    identities: [{ pid: 42001, disposition: 'absent' }] };
-  const cases = [
-    { name: 'complete', inventory: ready, finalizer: closed, admitted: true },
-    { name: 'failed-copy', inventory: { ...ready, copy: 'partial-or-changed' }, finalizer: closed },
-    { name: 'lost-original', inventory: { ...ready, producedThenLost: [{ name: 'stdout' }] }, finalizer: closed },
-    { name: 'unsettled-caller', inventory: { ...ready, close: { state: 'not-observed' } }, finalizer: closed },
-    { name: 'unsettled-read', inventory: { ...ready, reads: 'partial-or-unresolved' }, finalizer: closed },
-    { name: 'missing-retained-original', inventory: ready, finalizer: closed,
-      change: (root) => unlinkSync(join(root, 'settled', 'fixture', 'marker')) },
-    { name: 'unreadable-retained-original', inventory: ready, finalizer: closed,
-      change: (root) => chmodSync(join(root, 'settled', 'fixture', 'marker'), 0),
-      restore: (root) => chmodSync(join(root, 'settled', 'fixture', 'marker'), 0o600) },
-    { name: 'missing-finalizer', inventory: ready },
-    { name: 'failed-finalizer', inventory: ready, finalizer: { ...closed, state: 'fail' } },
-    { name: 'identity-mismatch', inventory: ready, finalizer: { ...closed, attempt: 'other' } },
-    ...['live', 'zombie', 'unsafe', 'unconfirmed'].map((disposition) => ({
-      name: `${disposition}-identity`, inventory: ready,
-      finalizer: { ...closed, identities: [{ pid: 42001, disposition }] },
-    })),
-  ];
-  for (const variant of cases) {
-    const root = join(outer, `retention-${variant.name}-${randomUUID()}`);
-    mkdirSync(root, { mode: 0o700 });
-    mkdirSync(join(root, 'settled'), { mode: 0o700 });
-    mkdirSync(join(root, 'settled', 'fixture'), { mode: 0o700 });
-    writeFileSync(join(root, 'settled', 'fixture', 'marker'), retainedBytes, { flag: 'wx', mode: 0o600 });
-    writeFileSync(join(root, 'settled', 'inventory.json'), JSON.stringify(variant.inventory) + '\n', { flag: 'wx', mode: 0o600 });
-    if (variant.finalizer) writeFileSync(join(root, 'finalizer.json'), JSON.stringify(variant.finalizer) + '\n', { flag: 'wx', mode: 0o600 });
-    try {
-      variant.change?.(root);
-      if (variant.name === 'unreadable-retained-original') {
-        assert.equal(lstatSync(join(root, 'settled', 'fixture', 'marker')).mode & 0o400, 0,
-          'the unreadable original was never forced');
-      }
-      if (variant.admitted) assert.equal(eligibleSightingAttempt(root), true);
-      else assert.throws(() => eligibleSightingAttempt(root), undefined,
-        `${variant.name}: an unresolved retained attempt earned credit`);
-    } finally {
-      variant.restore?.(root);
-    }
-  }
-});
-
-test('C615 fixture-retention reopens actual finalizer and recorded identities after teardown', SETTLES_WITHIN, async (t) => {
-  const { directory } = await censusExit(t, 'U2');
-  if (exitCutoffs.has(directory)) return;
+function checkFinalizedAttempt(t, directory) {
   const target = sightingAttempts.get(directory)?.target;
   assert.ok(target, 'the actual prepared attempt has no private target');
   t.after(() => t.after(() => {
@@ -2824,39 +991,7 @@ test('C615 fixture-retention reopens actual finalizer and recorded identities af
       assert.ok(existsSync(join(target, identity.original)), 'the identity original was lost');
     }
   }));
-});
-
-test('C615 prepared sighting rejects an answered read without END', SETTLES_WITHIN, () => {
-  const selected = process.env.C615_EVIDENCE_ROOT;
-  assert.ok(selected, 'the negative control needs a private external evidence root');
-  const root = realpathSync.native(selected);
-  const checkout = realpathSync.native(process.cwd());
-  assert.ok(root !== checkout && !root.startsWith(`${checkout}/`) && lstatSync(root).isDirectory()
-    && (lstatSync(root).mode & 0o077) === 0, 'the negative-control root is unsafe');
-  const directory = join(root, `sighting-block-${randomUUID()}`);
-  const reads = join(directory, 'sighting-reads');
-  mkdirSync(directory, { mode: 0o700 });
-  mkdirSync(reads, { mode: 0o700 });
-  const argv = ['-g', '42', '-o', 'pid=,stat='];
-  const stdout = '42 S\n';
-  const stderr = '';
-  const stream = (kind, value) => {
-    const file = `r000001.${kind}.utf8`;
-    writeFileSync(join(reads, file), value, { flag: 'wx', mode: 0o600 });
-    return { present: true, type: 'string', file, bytes: Buffer.byteLength(value),
-      sha256: createHash('sha256').update(value).digest('hex') };
-  };
-  const records = [
-    { kind: 'start', id: 'r000001', tool: join(directory, 'ps-sighted'), argv,
-      startedNs: '1', callerExitMarked: true },
-    { kind: 'end', id: 'r000001', endedNs: '2', status: 0, signal: null, error: null,
-      returnedStreams: 'settled-return', stdout: stream('stdout', stdout), stderr: stream('stderr', stderr) },
-  ];
-  writeFileSync(join(reads, 'trace.jsonl'), records.map((record) => JSON.stringify(record)).join('\n') + '\n', { flag: 'wx', mode: 0o600 });
-  const trace = 'READ -g 42 -o pid=,stat=\nPHASE before-kill\nROW 42 S\n';
-  writeFileSync(join(directory, 'sighted-ps.log'), trace, { flag: 'wx', mode: 0o600 });
-  assert.throws(() => answeredSightingRead(directory, trace, argv, 'before-kill'), /END/);
-});
+}
 
 /** Retains a two-read prepared transcript with one synthetic failed outer return. */
 function forcedPreparedLogReturn(mode, actual) {
@@ -2999,6 +1134,8 @@ function forcePreparedLogWrite(mode) {
   return { directory, readId };
 }
 
+// Host reason: OS behaviour. Observe the shell error stream when opening the fixture log fails. No Rigger decision governs fixture transcripts.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 rejects a second read with a broken log even if its missing END is supplied
 test('C615 prepared log-write F counterexample rejects read r000002', SETTLES_WITHIN, () => {
   const actual = forcePreparedLogWrite('F');
   assert.equal(actual?.readId, 'r000002', 'the actual forced F return has no read ID');
@@ -3012,6 +1149,8 @@ test('C615 prepared log-write F counterexample rejects read r000002', SETTLES_WI
   assert.throws(() => completePreparedSightingReads(completeDirectory, complete), /r000002 stderr differed/);
 });
 
+// Host reason: Real deadline. Observe the blocked log writer timing out with SIGKILL. No Rigger decision governs fixture transcripts.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 rejects a second read with a broken log even if its missing END is supplied
 test('C615 prepared log-write T counterexample rejects read r000002', SETTLES_WITHIN, () => {
   const actual = forcePreparedLogWrite('T');
   assert.equal(actual?.readId, 'r000002', 'the actual forced T return has no read ID');
@@ -3024,36 +1163,57 @@ test('C615 prepared log-write T counterexample rejects read r000002', SETTLES_WI
   assert.throws(() => completePreparedSightingReads(completeDirectory, complete), /r000002 failed/);
 });
 
+// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the A0 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
 test('A0 call omitted: a member shown only in the after state read records the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'call', 'A');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the A0 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
 test('A0 exit omitted: a member shown only in the after state read records the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'exit', 'A');
 });
 
+// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the C1 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
 test('C1 call omitted: a member shown only in the first command read records the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'call', 'C1');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the C1 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
 test('C1 exit omitted: a member shown only in the first command read records the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'exit', 'C1');
 });
 
+// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the C2 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
 test('C2 call omitted: a member shown only in the second command read records the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'call', 'C2');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the C2 sighting with the member absent after cleanup
 // proves R-STATE-12, R-STATE-19
 test('C2 exit omitted: a member shown only in the second command read records the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'exit', 'C2');
 });
 
+// Host reason: OS behaviour. Observe a real zombie in the process table after group termination.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the B1 sighting with the member zombie after cleanup
 // proves R-STATE-12
 test('B1 call: a member named by an early census read and left a zombie is recorded by name', SETTLES_WITHIN, async (t) => {
   const { directory, events, two, trace } = await censusCall(t, 'B', 'zombie');
@@ -3063,6 +1223,9 @@ test('B1 call: a member named by an early census read and left a zombie is recor
   assert.deepEqual(recordOf(events, two).map(({ event, name, cmd }) => ({ event, name, cmd })), [{ event: 'survivor.killed', ...tailOf(directory) }]);
 });
 
+// Host reason: Real deadline. OS behaviour. Observe a real zombie in the process table after group termination. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the B1 sighting with the member zombie after cleanup
 // proves R-STATE-12
 test('B1 exit: a member named by an early census read and left a zombie is recorded by name', SETTLES_WITHIN, async (t) => {
   const { directory, events, two, trace } = await censusExit(t, 'B', 'zombie');
@@ -3073,36 +1236,57 @@ test('B1 exit: a member named by an early census read and left a zombie is recor
   assert.deepEqual(recordOf(events, two).map(({ event, name, cmd }) => ({ event, name, cmd })), [{ event: 'survivor.killed', ...tailOf(directory) }]);
 });
 
+// Host reason: OS behaviour. Observe a real zombie in the process table after group termination.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the A0 sighting with the member zombie after cleanup
 // proves R-STATE-12, R-STATE-19
 test('A0 call zombie: an after-state-only sighting records an unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'call', 'A', 'zombie');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe a real zombie in the process table after group termination. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the A0 sighting with the member zombie after cleanup
 // proves R-STATE-12, R-STATE-19
 test('A0 exit zombie: an after-state-only sighting records an unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'exit', 'A', 'zombie');
 });
 
+// Host reason: OS behaviour. Observe a real zombie in the process table after group termination.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the C1 sighting with the member zombie after cleanup
 // proves R-STATE-12, R-STATE-19
 test('C1 call zombie: a first-command-only sighting records an unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'call', 'C1', 'zombie');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe a real zombie in the process table after group termination. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the C1 sighting with the member zombie after cleanup
 // proves R-STATE-12, R-STATE-19
 test('C1 exit zombie: a first-command-only sighting records an unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'exit', 'C1', 'zombie');
 });
 
+// Host reason: OS behaviour. Observe a real zombie in the process table after group termination.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the C2 sighting with the member zombie after cleanup
 // proves R-STATE-12, R-STATE-19
 test('C2 call zombie: a second-command-only sighting records an unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'call', 'C2', 'zombie');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe a real zombie in the process table after group termination. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the C2 sighting with the member zombie after cleanup
 // proves R-STATE-12, R-STATE-19
 test('C2 exit zombie: a second-command-only sighting records an unnamed group kill', SETTLES_WITHIN, async (t) => {
   await unnamedCensusCell(t, 'exit', 'C2', 'zombie');
 });
 
+// Host reason: OS behaviour. Observe real group termination across partial process listings.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the N0 sighting with the member absent after cleanup
 // proves R-STATE-12
 test('N0 call: a member every read omits has no pid event or group fallback', SETTLES_WITHIN, async (t) => {
   const { events, group, two, trace } = await censusCall(t, 'N');
@@ -3111,6 +1295,9 @@ test('N0 call: a member every read omits has no pid event or group fallback', SE
   assert.deepEqual(events.filter(({ event, group: id }) => event === 'group.killed' && id === group), []);
 });
 
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the N0 sighting with the member absent after cleanup
 // proves R-STATE-12
 test('N0 exit: a member every read including the first confirmation omits has no pid event or group fallback', SETTLES_WITHIN, async (t) => {
   const { events, group, two, trace } = await censusExit(t, 'N');
@@ -3137,11 +1324,17 @@ async function reapedCensusCell(t, path) {
   assert.deepEqual(events.filter(({ event, group: id }) => event === 'group.killed' && id === group), []);
 }
 
+// Host reason: OS behaviour. Observe the member reaped before the group kill.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: call accounts for the X0 sighting with the member absent after cleanup
 // proves R-STATE-12
 test('X0 call: a once-shown member reaped on its own before confirmation has no kill event', SETTLES_WITHIN, async (t) => {
   await reapedCensusCell(t, 'call');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the member reaped before the group kill. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the X0 sighting with the member absent after cleanup
 // proves R-STATE-12
 test('X0 exit: a once-shown member reaped on its own before confirmation has no kill event', SETTLES_WITHIN, async (t) => {
   await reapedCensusCell(t, 'exit');
@@ -3151,12 +1344,19 @@ test('X0 exit: a once-shown member reaped on its own before confirmation has no 
 // reasons `src/substrate/process.mjs` gives, written out here so the classification is checked
 // against them rather than against itself.
 const TIMED_OUT = 'the process-table read timed out after 1000 ms';
+
 const LATE_READS = 'the reads of the process table did not finish within 1000 ms';
+
 const REFUSED = `${TIMED_OUT} earlier in the exit cleanup, which does not wait on it again`;
+
 const FAILED_READ = 'the process-table read failed: forced failure';
+
 const CONFIRM_FAILED = 'the read of the group just before its kill failed while signal 0 still reached it: ';
+
 const SPENT = 'the reads of the group just before its kill listed no process for 1000 ms while signal 0 still reached it';
+
 const BY_PID_FAILED = ", and the read of the census's processes by pid failed too: ";
+
 const MAY_HAVE = ', so the kill of the group may have ended a process the census had not named';
 
 /** One forced stand-in read: the `nth` read of `kind` before the kill takes `action`. */
@@ -3229,7 +1429,7 @@ async function forcedExit(t, name, forcing, expect) {
   // The one failure the forcing specifies: the ordinary test's refusal of a diagnostic branch, or
   // the named answered-scenario assertion. Any other failure propagates before any skip.
   const specified = expect.failure ?? /the exit took the diagnostic branch/;
-  if (failure && (!expectsFailure || !reached || !specified.test(failure.message))) throw failure;
+  checkForcedFailure(failure, expectsFailure, reached, specified);
   if (!reached || timingEdge) {
     t.diagnostic(JSON.stringify({ forcedClassUnproved: !reached ? 'the real bound ended the exit before the forcing was reached' : 'an unforced timing edge ended the exit', exitSighting: exitSummary(exit), failure: failure?.message ?? null }));
     t.skip(!reached ? 'forcing not reached before the real bound' : `unforced timing edge ${exit.C}/${exit.F ?? '-'}`);
@@ -3260,9 +1460,13 @@ function forcingReached(directory, { reads = [], signals = [], probe }) {
 }
 
 const censusTimeout = { branch: 'cutoff', C: 'C2', N: 'N0', reason: () => TIMED_OUT };
+
 const n1 = `the census's reads named no process of the group while it still had one: `;
+
 const n2 = (group) => `the census's reads left out the group's leader, ${group}, while signal 0 still reached its pid: `;
+
 const confirmTimedOut = { branch: 'cutoff', C: 'C0', F: 'F5Tz', B: 'B4', reason: () => CONFIRM_FAILED + TIMED_OUT + BY_PID_FAILED + LATE_READS };
+
 const refusedKill = { step: 2, name: 'SIGKILL', nth: 1, code: 'EPERM' };
 
 /**
@@ -3295,9 +1499,11 @@ const probed = (status, stat) => (exit, directory) => {
  * `ps -p` of a reaped pid prints nothing, so no full pipe can hold it running until its read is cut.
  */
 const twoRound = ['U1', 'U2', 'A0', 'A0 zombie', 'B0', 'B1', 'X0'];
+
 // A forced empty answer has no READ block in a prepared cell's stand-in log, so its answered
 // scenario's prepared-read accounting fails; the F3e class itself is still classified and checked.
 const preparedCells = ['U2', 'A0', 'A0 zombie', 'B0', 'B1'];
+
 const CELL_CASES = [
   ['E0: its first census state read timed out', () => true, { reads: [forced('state', 1, 'hang')] }, censusTimeout],
   ['E1: its first command read timed out', () => true, { reads: [forced('command', 1, 'hang')] }, censusTimeout],
@@ -3406,6 +1612,7 @@ const CELL_CASES = [
     await until(() => processState(two) === '', { signal: t.signal });
   }],
 ];
+
 const controlledCensusExits = new Set([
   "U2 exit E0: its first census state read timed out",
   "U2 exit E1: its first command read timed out",
@@ -3453,12 +1660,36 @@ const controlledCensusExits = new Set([
   "X0 exit C1: its first census read failed",
   "X0 exit C5: a census read after a completed round failed"
 ]);
+// never-stop-containment.test.mjs checks every prefix. Keep each cut
+// native on the missing-name U1, single-round C1, prepared zombie B1
+// and reaped X0 paths. A0 also exercises the prepared late sighting
+// when the stand-in strips only the leader. Match complete titles so
+// a new forcing still runs on the host.
+const timeoutCells = new Set(['U2', 'C2', 'A0', 'A0 zombie', 'B0']);
+const controlledTimeouts = new Map([
+  // K1 cuts the first read before a cell can answer. U2 also keeps
+  // the prepared, non-zombie path through retention and refusal.
+  ['K1 cutoff: a refused first group kill after a census timeout fails the cutoff', new Set(['C2', 'A0', 'A0 zombie', 'B0'])],
+  ['N1: an empty completed round then a timed-out read', timeoutCells],
+  ['N2: a leaderless completed round then a timed-out read', new Set(['U2', 'C2', 'A0 zombie', 'B0'])],
+  ['F5Tz: a confirming read timed out', timeoutCells],
+  ['F5Te: an empty confirming answer then a timed-out read', timeoutCells],
+  ['B5: a failed confirming read then a timed-out read by pid', timeoutCells],
+  ['F5Te status 1: an empty status-1 confirming answer then a timed-out read', timeoutCells],
+  ['N1 status 1: an empty status-1 completed round then a timed-out read', timeoutCells],
+]);
 for (const name of Object.keys(EXIT_RUNS)) {
   for (const [title, applies, forcing, expect, check] of CELL_CASES) {
     if (!applies(name)) continue;
-    if (controlledCensusExits.has(name + ' exit ' + title)) continue;
+    if (controlledCensusExits.has(name + ' exit ' + title) || controlledTimeouts.get(title)?.has(name)) continue;
     const cellExpect = { ...expect, fails: typeof expect.fails === 'function' ? expect.fails(name) : expect.fails };
     // B0's F6z cell alone takes the backstop (PV-U31); every other generated cell keeps SETTLES_WITHIN.
+    // Host reason: OS behaviour and real deadlines. Observe the actual census, reaper, delivery and post-kill read when a forced tool response races the cleanup bound. When retaining a sighting, the caller close has a two-second bound.
+    // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup preserves the census and confirmation deadline evidence
+    // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup distinguishes failed confirmation fallbacks
+    // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retries empty confirmations before recording a kill
+    // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains the census discrepancy across a failed retry
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: only the specified failure at the reached forcing may be consumed
     test(`${name} exit ${title}`, name === 'B0' && title.startsWith('F6z:') ? { timeout: BACKSTOP } : SETTLES_WITHIN, async (t) => {
       // A reaper the forcing stopped is continued in pass and fail teardown alike.
       t.after(() => {
@@ -3469,6 +1700,17 @@ for (const name of Object.keys(EXIT_RUNS)) {
       if (exit && check) await check(exit, exitResults.get(t).directory, name, t);
     });
   }
+  // Host reason: Real deadline. OS behaviour. Observe the native group kill following a scripted refusal and the resulting cleanup. When retaining a sighting, the caller close has a two-second bound.
+  // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retries refused kills after answered confirmations
+  // Subtest: exit retries a refused group kill after an answered U1 census
+  // Subtest: exit retries a refused group kill after an answered U2 census
+  // Subtest: exit retries a refused group kill after an answered C1 census
+  // Subtest: exit retries a refused group kill after an answered C2 census
+  // Subtest: exit retries a refused group kill after an answered A0 census
+  // Subtest: exit retries a refused group kill after an answered A0 zombie census
+  // Subtest: exit retries a refused group kill after an answered B0 census
+  // Subtest: exit retries a refused group kill after an answered B1 census
+  // Subtest: exit retries a refused group kill after an answered X0 census
   test(`${name} exit K1 answered: a refused first group kill after an answered confirmation is recorded as it happened`, SETTLES_WITHIN, async (t) => {
     exitForcings.set(t, { signals: [refusedKill] });
     let failure;
@@ -3492,6 +1734,8 @@ for (const name of Object.keys(EXIT_RUNS)) {
   });
 }
 
+// Host reason: Real deadline. Wiring. Check that the nested exit diagnostic escapes the actual forcing harness. No Rigger decision governs failure filtering. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: only the specified failure at the reached forcing may be consumed
 test('A0 exit forced F4z propagates a failure other than the one its forcing specifies', SETTLES_WITHIN, async (t) => {
   const forcing = { reads: [forced('confirm', 1, 'fail')] };
   let thrown;
@@ -3500,285 +1744,35 @@ test('A0 exit forced F4z propagates a failure other than the one its forcing spe
   assert.match(thrown?.message ?? '', /the exit took the diagnostic branch/, 'forcedExit swallowed a failure its forcing did not specify');
 });
 
-// Host reason: real deadline; the exit cleanup's census and its read before the kill race L0's read bound, CLEANUP_BOUND here, on the real process table.
+// Host reason: real deadline; the exit cleanup's census and its read before the kill race L0's read bound, CLEANUP_BOUND here, on the real process table. When retaining a sighting, the caller close has a two-second bound.
 // Ordinary decision counterpart: test/exit-read-bound.test.mjs :: the exit cleanup's containment confirms in time a member only its census's after-state read showed, and records the kill of its group in that member's place
 test('A0 exit answered control: the after-state sighting is confirmed live before the kill', SETTLES_WITHIN, async (t) => {
   exitAnswerRequired.add(t);
   await unnamedCensusCell(t, 'exit', 'A');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe a real reaping read before confirmation. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the X0 sighting with the member absent after cleanup
 test('X0 exit answered control: the reaping read precedes the confirming read', SETTLES_WITHIN, async (t) => {
   exitAnswerRequired.add(t);
   await reapedCensusCell(t, 'exit');
 });
 
-/** Overrides only the nested command boundary in ownership regressions. */
-const nestedRunControls = new WeakMap();
-const nestedSpawn = (t, ...args) => (nestedRunControls.get(t)?.spawn ?? spawn)(...args);
+// Host reason: Wiring. Require a nested runner to finish the prepared fixture with complete answers. No Rigger decision governs fixture evidence.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 prepared name failure outcomes retain originals without admitting a cache
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 prepared sighting rejects an answered read without END
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 fixture-retention denies failed copies missing bytes and unresolved finalizers
+test('C615 fixture-preparation-valid binds the private cache to actual ps returns, answered control', SETTLES_WITHIN, async (t) => {
+  await answeredRun(t, 'C615 fixture-preparation-valid binds the private cache to actual ps returns');
+});
 
-/**
- * Reads only one recorded PID. The tool seam belongs to cancellation regressions; normal reads
- * retain ps's exact argv and returned fields.
- */
-async function nestedPs(pid, fields, signal, tool = {}) {
-  signal.throwIfAborted();
-  const command = tool.command ?? PS;
-  const args = tool.args ?? ['-ww', '-p', String(pid), '-o', fields];
-  tool.onStart?.({ requestedPid: pid, command, args });
-  const child = spawn(command, args, {
-    env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' },
-    stdio: ['ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL',
-  });
-  let stdout = '';
-  let stderr = '';
-  let error;
-  child.stdout.setEncoding('utf8');
-  child.stderr.setEncoding('utf8');
-  child.stdout.on('data', (chunk) => { stdout += chunk; });
-  child.stderr.on('data', (chunk) => { stderr += chunk; });
-  child.on('error', (failure) => { error = failure; });
-  const closed = new Promise((resolve) => child.once('close', (status, signal) => resolve({ status, signal })));
-  tool.onSpawn?.(child);
-  const ending = await closed;
-  const observed = { pid: child.pid, command, args, ...ending, error, stdout, stderr };
-  tool.onClose?.(observed);
-  return observed;
-}
-
-/** Reads only the explicitly recorded payload PID, retaining the OS birth and full command. */
-async function nestedProcessIdentity(pid, signal, tool) {
-  const result = await nestedPs(pid, 'lstart=,stat=,command=', signal, tool);
-  const report = () => tool?.onIdentity?.({
-    psStatus: Number.isInteger(result.status) ? result.status : null,
-    psSignal: ['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGABRT'].includes(result.signal) ? result.signal : result.signal ? 'other' : null,
-    psError: result.error ? (['ABORT_ERR', 'ETIMEDOUT', 'ESRCH', 'EPERM', 'EACCES'].includes(result.error.code) ? result.error.code : 'other') : null,
-  });
-  const fail = (error) => {
-    report();
-    error.observation = { ...result, error: result.error ? { name: result.error.name, message: result.error.message, code: result.error.code } : undefined };
-    throw error;
-  };
-  if (signal.aborted) fail(result.error ?? new Error('recorded process observation aborted', { cause: signal.reason }));
-  if (result.status === 1 && !result.stdout.trim() && !alive(pid)) { report(); return { pid, state: 'absent' }; }
-  if (result.error) fail(result.error);
-  const fields = /^(.+? \d{4})\s+(\S+)\s+(.+)$/.exec(result.stdout.trim());
-  if (result.status !== 0 || !fields) fail(new Error('cannot observe recorded descendant ' + pid + ': ' + JSON.stringify(result)));
-  const [, birth, stat, command] = fields;
-  report();
-  return { pid, birth, command, stat, state: stat.startsWith('Z') ? 'Z' : 'live' };
-}
-
-/**
- * A dying read is the recorded process trying to exit: ps has lost its arguments and prints the
- * name alone, with the E flag after a run state other than Z. It earns no credit and no signal.
- */
-function nestedDyingRead(recorded, current) {
-  const name = recorded.command.split(' ')[0].split('/').at(-1);
-  return current.pid === recorded.pid && current.birth === recorded.birth && current.command === `(${name})`
-    && typeof current.stat === 'string' && !current.stat.startsWith('Z') && current.stat.slice(1).includes('E');
-}
-
-/** A ps state column for the safe records: a known run state, then known flags; any other token could be command text. */
-function nestedStateColumn(stat) {
-  if (stat === undefined) return null;
-  return /^[DIRSTUWXZt?][+<>AELNSsVWXl]*$/.test(stat) ? stat : 'unrecognized';
-}
-
-/** Classifies one answer without copying its command or birth into diagnostic output. */
-function nestedObservationState(recorded, current) {
-  if (current.state === 'absent') return 'absent';
-  if (current.pid !== recorded.pid) return 'changed-pid';
-  if (current.birth !== recorded.birth) return 'birth-mismatch';
-  if (current.state === 'Z') return 'zombie';
-  if (current.state === 'live') return current.command === recorded.command ? 'live-matching' : nestedDyingRead(recorded, current) ? 'dying' : 'live-changed-command';
-  return 'unconfirmed';
-}
-
-function nestedMatchClass(answer, recorded) {
-  return typeof answer === 'string' ? answer === recorded ? 'match' : 'mismatch' : 'unavailable';
-}
-
-/** A recorded descendant's PID never grants permission to signal a different birth or command. */
-async function endNestedDescendant(t, control) {
-  const recorded = await control?.descendant?.();
-  if (!recorded) return 'none';
-  let psResult;
-  const observe = control.observe ?? ((pid) => nestedProcessIdentity(pid, control.observationSignal ?? t.signal, {
-    ...control.psTool?.(), onIdentity: (result) => { psResult = result; },
-  }));
-  const signal = control.signal ?? process.kill;
-  let sequence = 0;
-  let signalled = false;
-  let dying = false;
-  /** Once a read is dying, only a dying, Z or absent read can be the same process. */
-  const sameProcess = (read) => {
-    const dyingRead = nestedDyingRead(recorded, read);
-    const same = read.pid === recorded.pid && read.birth === recorded.birth
-      && (read.state === 'Z' || dyingRead || (!dying && read.command === recorded.command));
-    dying ||= dyingRead;
-    return same;
-  };
-  const observeRead = async (phase) => {
-    const readSequence = ++sequence;
-    psResult = undefined;
-    let current;
-    try { current = await observe(recorded.pid); }
-    catch (error) {
-      const observationSignal = control.observationSignal ?? t.signal;
-      const refusalClass = observationSignal.aborted
-        ? observationSignal.reason?.code === 'ETIMEDOUT' ? 'timeout' : 'aborted'
-        : psResult?.psStatus === 0 ? 'malformed' : 'read-error';
-      control.onObservation?.({ phase, sequence: readSequence, requestedPid: recorded.pid, pidSource: 'requested', readOutcome: 'refused', refusalClass, state: 'unconfirmed', birthMatch: 'unavailable', commandMatch: 'unavailable', psStatus: null, psSignal: null, psError: 'unavailable', ...psResult });
-      throw error;
-    }
-    control.onObservation?.({
-      phase, sequence: readSequence, requestedPid: recorded.pid, pidSource: 'requested', readOutcome: 'answered', state: nestedObservationState(recorded, current),
-      birthMatch: nestedMatchClass(current.birth, recorded.birth),
-      commandMatch: nestedDyingRead(recorded, current) ? 'dying-name' : nestedMatchClass(current.command, recorded.command),
-      stat: nestedStateColumn(current.stat),
-      ...psResult,
-    });
-    return current;
-  };
-  try {
-  for (;;) {
-    (control.observationSignal ?? t.signal).throwIfAborted();
-    const current = await observeRead(signalled ? 'after-signal' : 'before-signal');
-    (control.observationSignal ?? t.signal).throwIfAborted();
-    if (current.state === 'absent') return 'absent';
-    if (!sameProcess(current)) {
-      throw new Error(`recorded descendant identity changed: ${JSON.stringify({ recorded, current })}`);
-    }
-    if (current.state === 'Z') return 'Z';
-    if (current.state !== 'live') throw new Error(`recorded descendant state unknown: ${JSON.stringify(current)}`);
-    if (!dying) {
-    try { signal(recorded.pid, 'SIGKILL'); }
-    catch (error) {
-      control.onSignal?.({ requestedPid: recorded.pid, result: ['ESRCH', 'EPERM'].includes(error.code) ? error.code : 'other' });
-      throw error;
-    }
-    signalled = true;
-    control.onSignal?.({ requestedPid: recorded.pid, result: 'returned' });
-    const after = await observeRead('after-signal');
-    (control.observationSignal ?? t.signal).throwIfAborted();
-    if (after.state === 'absent') return 'absent';
-    if (!sameProcess(after)) {
-      throw new Error(`recorded descendant identity changed after signal: ${JSON.stringify({ recorded, current: after })}`);
-    }
-    if (after.state === 'Z') return 'Z';
-    if (after.state !== 'live') throw new Error(`recorded descendant state unknown: ${JSON.stringify(after)}`);
-    }
-    const signalForObservation = control.observationSignal ?? t.signal;
-    signalForObservation.throwIfAborted();
-    await (control.turn ?? (() => new Promise((resolve) => setImmediate(resolve))))();
-  }
-  } finally {
-    control.onObservationEnd?.({ expectedReads: sequence });
-  }
-}
-
-/** Owns one recorded child/group until close; cancellation initiates cleanup before it returns. */
-async function ownedNestedRun(t, args, options) {
-  t.signal.throwIfAborted();
-  const control = nestedRunControls.get(t);
-  const run = nestedSpawn(t, process.execPath, args, { ...options, detached: true });
-  let output = '';
-  run.stdout.on('data', (chunk) => { output += chunk; });
-  run.stderr.on('data', (chunk) => { output += chunk; });
-  let live = true;
-  let cancelled = false;
-  let rejectClosed;
-  const closed = new Promise((resolve, reject) => {
-    rejectClosed = reject;
-    run.once('error', reject);
-    run.once('close', (status, signal) => {
-      live = false;
-      resolve({ status, signal });
-    });
-  });
-  const abandoned = () => {
-    if (!live) return;
-    cancelled = true;
-    if (run.exitCode !== null || run.signalCode !== null || !Number.isInteger(run.pid)) return;
-    try { (control?.signal ?? process.kill)(-run.pid, 'SIGKILL'); }
-    catch (error) {
-      if (error.code !== 'ESRCH') {
-        rejectClosed(new AggregateError([t.signal.reason, error], 'nested runner cancellation cleanup failed'));
-      }
-    }
-  };
-  t.signal.addEventListener('abort', abandoned, { once: true });
-  // Only the containing regression's existing signal bounds post-cancellation observation.
-  const observationSignal = control?.observationSignal;
-  const observationEnded = () => rejectClosed(new AggregateError([
-    cancelled ? t.signal.reason : new Error('nested runner still pending'),
-    new Error(`recorded runner ${run.pid} did not report close before its enclosing bound`, { cause: observationSignal.reason }),
-  ], 'nested runner close unconfirmed'));
-  observationSignal?.addEventListener('abort', observationEnded, { once: true });
-  if (observationSignal?.aborted) observationEnded();
-  // Abort can be requested by an injected spawn boundary itself.
-  if (t.signal.aborted) abandoned();
-  try {
-    const result = await closed;
-    let descendantState;
-    try { descendantState = await endNestedDescendant(t, control); }
-    catch (error) {
-      throw new AggregateError([cancelled ? t.signal.reason : new Error(`nested runner outcome ${JSON.stringify(result)}`), error], 'nested runner descendant cleanup failed');
-    }
-    if (cancelled) throw t.signal.reason;
-    return { ...result, output, descendantState };
-  } catch (error) {
-    // This is an aggregate capture, not evidence of ordering between the two output streams.
-    error.output = output;
-    throw error;
-  } finally {
-    t.signal.removeEventListener('abort', abandoned);
-    observationSignal?.removeEventListener('abort', observationEnded);
-  }
-}
-
-/** Runs this file's test `title` alone, in its own runner, with every exit required to answer. */
-async function answeredRun(t, title) {
-  const pattern = `^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
-  const env = { ...process.env, EXIT_SIGHTING_REQUIRES: 'answered' };
-  delete env.NODE_TEST_CONTEXT;
-  const { status: code, output } = await ownedNestedRun(t, ['--test', '--test-reporter=tap', `--test-name-pattern=${pattern}`, fileURLToPath(import.meta.url)], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  if (nestedRunControls.has(t)) return { status: code, output };
-  t.diagnostic(output.split('\n').filter((line) => /^# (tests|pass|fail)|exitSighting/.test(line)).join('\n'));
-  assert.equal(code, 0, output);
-  // Node 20 counts the tests the pattern skips (CI run 38755885716); Node 26 does not. Either way exactly
-  // one test passed, it is the one named, and none failed or was cancelled.
-  assert.match(output, /^# pass 1$/m, output);
-  assert.match(output, /^# fail 0$/m, output);
-  assert.match(output, /^# cancelled 0$/m, output);
-  assert.match(output, new RegExp(`^ok \\d+ - ${pattern.slice(1, -1)}$`, 'm'), output);
-}
-
-for (const title of [
-  'C615 fixture-preparation-valid binds the private cache to actual ps returns',
-  'C615 fixture-cache-binding rejects a consumed value different from its preparatory original',
-  'C615 fixture-outer-order rejects failed missing mismatched and reversed returned reads',
-  'C615 fixture-retention reopens actual finalizer and recorded identities after teardown',
-]) {
-  test(`${title}, answered control`, SETTLES_WITHIN, async (t) => {
-    await answeredRun(t, title);
-  });
-}
-
-// Each record a real U1 E0 cutoff's events could be given beside L0's own, none of which any read
-// of that exit supports: the cutoff check refuses every one.
-for (const [label, extra] of [
+// Additional impossible records for the U1 cutoff, applied to independent event lists.
+const unsupportedU1 = [
   ['an unended survivor no post-kill read returned', { event: 'survivor.unended', pid: 999999 }],
   ['a named kill of a pid no read returned', { event: 'survivor.killed', pid: 999999 }],
   ['an event the exit cleanup does not record', { event: 'directory.unread', directory: '/nowhere', census: 'invented' }],
-]) {
-  test(`U1 exit E0: the cutoff check refuses ${label}`, SETTLES_WITHIN, async (t) => {
-    const exit = await forcedExit(t, 'U1', { reads: [forced('state', 1, 'hang')] }, censusTimeout);
-    if (exit === undefined) return;
-    const { events, directory } = exitResults.get(t);
-    assert.throws(() => exitCutoff(directory, exit, { prepared: false, status: 0, stderr: '', events: [...events, extra] }), /the exit's events differ from those its reads support/);
-  });
-}
+];
 
 /** Every event kind L0's source records, with the `.unended` each `.killed` kind ends as. */
 const L0_EVENT_KINDS = ['group.killed', 'survivor.killed', 'survivor.unended', 'timeout.killed', 'timeout.unended', 'recorded.killed', 'recorded.unended', 'directory.unread', 'directory.skipped', 'output.held'];
@@ -3820,6 +1814,12 @@ for (const [cell, run] of [
   // As the C615 tests run it: a prepared U2 exit through `censusExit`, its returned originals retained.
   ['C615 U2', async (t) => { exitForcings.set(t, E0_FORCING); await censusExit(t, 'U2'); return exitResults.get(t).exit; }],
 ]) {
+  // Host reason: Real deadline. Validate event variants against the observed cutoff and process identities. When retaining a sighting, the caller close has a two-second bound.
+  // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup preserves the census and confirmation deadline evidence
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 event support: the two observed PID records are accepted
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 event support: an extra unobserved PID record is rejected
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 event support: a wrong PID record is rejected
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 event support: a duplicate PID record is rejected
   test(`${cell} exit E0: the cutoff check refuses every changed, added or extra event`, SETTLES_WITHIN, async (t) => {
     const exit = await run(t);
     if (exit === undefined) return;
@@ -3827,6 +1827,11 @@ for (const [cell, run] of [
     const { events, directory } = exitResults.get(t);
     const check = (list) => exitCutoff(directory, exit, { prepared: false, status: 0, stderr: '', events: list });
     check(events);
+    if (cell === 'U1') {
+      for (const [label, extra] of unsupportedU1) {
+        assert.throws(() => check([...events, extra]), /the exit's events differ from those its reads support/, label);
+      }
+    }
     const variants = eventVariants(events);
     const missed = [];
     for (const [label, list] of variants) {
@@ -3858,13 +1863,23 @@ function liveDescendants() {
 // below can abandon an answered run, or an exit caller, at its own bound and see whether the file
 // it ran in still exits. `leak hold` holds until its process is killed.
 if (process.env.EXIT_LEAK_HARNESS === 'answered') {
+  // Host reason: OS behaviour. A live tail keeps the nested runner open until cancellation. No Rigger decision governs abandonment of the test harness.
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: answered, abort live runner
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
   test('leak hold', async () => {
     const hold = spawn('/usr/bin/tail', ['-f', '/dev/null'], { stdio: 'ignore' });
     await once(hold, 'exit');
   });
+  // Host reason: Real deadline. The test runner cancels the answered run with its child still alive. No Rigger decision governs abandonment of the test harness.
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: answered, abort live runner
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
   test('leak abandoned answered run', { timeout: 1 }, (t) => answeredRun(t, 'leak hold'));
 }
+
 if (process.env.EXIT_LEAK_HARNESS === 'exit') {
+  // Host reason: Real deadline. Count actual exit callers with ps as the test runner aborts the pending fixture. No Rigger decision governs abandonment of the test harness. When retaining a sighting, the caller close has a two-second bound.
+  // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
   test('leak abandoned exit caller', { timeout: 1 }, (t) => {
     // The callers running under this run's own temporary directory as the bound ends the test.
     t.signal.addEventListener('abort', () => {
@@ -3874,9 +1889,13 @@ if (process.env.EXIT_LEAK_HARNESS === 'exit') {
     return censusExit(t, 'U1');
   });
 }
+
 if (process.env.EXIT_LEAK_HARNESS === 'forced') {
   // The forced class whose run overran its bound in CI run 38947643018, run as its own test does.
   const [, , forcing, expect] = CELL_CASES.find(([title]) => title.startsWith('A3 failure:'));
+  // Host reason: Real deadline. Count actual exit callers with ps as the test runner aborts the pending fixture. No Rigger decision governs abandonment of the test harness. When retaining a sighting, the caller close has a two-second bound.
+  // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
   test('leak abandoned X0 exit A3 failure', { timeout: 1 }, (t) => {
     // The processes under this run's own temporary directory as the bound ends the test.
     t.signal.addEventListener('abort', () => {
@@ -3887,6 +1906,9 @@ if (process.env.EXIT_LEAK_HARNESS === 'forced') {
   });
   // The same run, abandoned only once its forced confirming read has been reached: the test ends
   // there with the run still pending, as a test past its bound does.
+  // Host reason: Real deadline. Wiring. Observe the forced read on disk before abandoning a real caller by throwing. No Rigger decision governs abandonment of the test harness. When retaining a sighting, the caller close has a two-second bound.
+  // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
   test('leak abandoned X0 exit A3 failure after its forced read', async (t) => {
     const pending = forcedExit(t, 'X0', forcing, { ...expect, fails: typeof expect.fails === 'function' ? expect.fails('X0') : expect.fails });
     pending.catch(() => {});
@@ -3900,10 +1922,18 @@ if (process.env.EXIT_LEAK_HARNESS === 'forced') {
 
 if (/^ownership-(answered|listing|publication|cells)-(direct|descendant)$/.test(process.env.EXIT_LEAK_HARNESS ?? '')) {
   const [, entry, payload] = process.env.EXIT_LEAK_HARNESS.split('-');
+  // Host reason: OS behaviour. Observe the detached runner and its payload through cancellation and close. No Rigger decision governs the harness.
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: answered, abort live runner
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: listing, abort live runner
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: publication, abort live runner
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: cells, abort live runner
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
   test(`leak ownership ${entry} ${payload}`, SETTLES_WITHIN, (t) => realOwnershipRun(t, entry, payload === 'descendant'));
 }
 
 if (process.env.EXIT_LEAK_HARNESS === 'ownership-deadline') {
+  // Host reason: A real deadline. The test runner aborts the fixture before close. No Rigger decision governs the harness.
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant none
   test('leak ownership actual deadline initiation', { timeout: 1 }, async (t) => {
     // No OS startup is timed here. This ChildProcess double tests only handler initiation;
     // ready OS payloads and their completion are proved separately by realOwnershipRun.
@@ -3933,6 +1963,11 @@ if (process.env.EXIT_LEAK_HARNESS === 'ownership-deadline') {
 
 if (/^ownership-(refusal|observation|nontermination|missingclose)$/.test(process.env.EXIT_LEAK_HARNESS ?? '')) {
   const kind = process.env.EXIT_LEAK_HARNESS.slice('ownership-'.length);
+  // Host reason: Wiring. The enclosing runner reports the failing cleanup through its exit and output. No Rigger decision governs this harness.
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership retains nonzero outcome when descendant signal refused
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership retains nonzero outcome when descendant observation failed
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled cleanup failure: never ends
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership missing runner close fails at its enclosing observation bound
   test(`leak ownership cleanup ${kind}`, SETTLES_WITHIN, (t) => controlledOwnershipFailure(t, kind));
 }
 
@@ -3941,6 +1976,9 @@ if (process.env.EXIT_LEAK_HARNESS) {
   // answered run is ended by a signal, so it is looked for again a bounded number of times; the
   // scratch sweep has already ended an exit caller before this test begins. Whatever is left is
   // killed here, so the file can still exit and report this failure.
+  // Host reason: OS behaviour. Inspect actual descendants after teardown even when the nested test failed. No Rigger decision governs abandonment of the test harness.
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
+  // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
   test('leak left nothing running', (t) => {
     let left = liveDescendants();
     for (let look = 1; left.length > 0 && look < 20; look += 1) left = liveDescendants();
@@ -3969,6 +2007,10 @@ async function leakRun(t, harness, title) {
 }
 
 for (const [harness, title] of [['answered', 'leak abandoned answered run'], ['exit', 'leak abandoned exit caller'], ['forced', 'leak abandoned X0 exit A3 failure'], ['forced', 'leak abandoned X0 exit A3 failure after its forced read']]) {
+  // Host reason: Wiring. Check nested node exit status and TAP results for the abandoned test and subsequent process census. No Rigger decision governs abandonment of the test harness.
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: answered, abort live runner
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
+  // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
   test(`a file whose test ${title.replace('leak abandoned ', 'abandons its ')} at the test's bound still exits`, SETTLES_WITHIN, async (t) => {
     const { code, output } = await leakRun(t, harness, title);
     assert.equal(code, 1, output);
@@ -3979,6 +2021,9 @@ for (const [harness, title] of [['answered', 'leak abandoned answered run'], ['e
   });
 }
 
+// Host reason: Real deadline. OS behaviour. Observe real group termination across partial process listings. When retaining a sighting, the caller close has a two-second bound.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
+// Subtest: exit accounts for the B0 sighting with the member absent after cleanup
 // proves R-STATE-12
 test('B0 exit: a member named by the first census round remains recorded after later reads omit it', SETTLES_WITHIN, async (t) => {
   const { directory, events, two, trace } = await censusExit(t, 'B');
@@ -3987,6 +2032,9 @@ test('B0 exit: a member named by the first census round remains recorded after l
   assert.deepEqual(recordOf(events, two).map(({ event, name, cmd }) => ({ event, name, cmd })), [{ event: 'survivor.killed', ...tailOf(directory) }]);
 });
 
+// Host reason: OS behaviour. Verify the previously hidden live member and its peer both end after repeated group signals.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a previously unlisted live member survives two deliveries and ends on the third
+// Subtest: call records a live joiner as a group kill
 // proves R-STATE-12, R-STATE-7
 test('on the call\'s containment, a member no read before the kill found, which a read after it finds alive, is recorded as the kill of the group', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4000,6 +2048,9 @@ test('on the call\'s containment, a member no read before the kill found, which 
   assertExitTargetsEnded([one, two]);
 });
 
+// Host reason: Real deadline. Cut the blocked name tool after delivery and inspect the actual retained record.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a call discards partial output after group delivery
+// Subtest: call cuts a held name read after the group kill
 // proves R-STATE-19, R-STATE-12
 test('a cut name read for an unshown member after the group kill cannot name it from partial output', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4023,6 +2074,9 @@ test('a cut name read for an unshown member after the group kill cannot name it 
   assert.deepEqual(recordOf(events, two), [{ event: 'survivor.unended', name: undefined, cmd: undefined, reason: 'EPERM' }]);
 });
 
+// Host reason: Real deadline. Cut the blocked state tool after delivery and inspect the actual retained record.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a call discards partial output after group delivery
+// Subtest: call cuts a held state read after the group kill
 // proves R-STATE-12, R-STATE-19
 test('a cut state read after the group kill records that the read timed out', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4047,6 +2101,9 @@ test('a cut state read after the group kill records that the read timed out', SE
   assert.match(unread.census, /reads of the group after its kill failed[^]*process-table read timed out after 300 ms/);
 });
 
+// Host reason: OS behaviour. Verify the previously hidden live member and its peer both end after repeated group signals.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a previously unlisted live member survives two deliveries and ends on the third
+// Subtest: start records a live joiner as a group kill
 // proves R-STATE-12, R-STATE-10
 test('on a start\'s kill of a recorded group, a member no read before the kill found, which a read after it finds alive, is recorded as the kill of the group', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4061,6 +2118,9 @@ test('on a start\'s kill of a recorded group, a member no read before the kill f
   assertExitTargetsEnded([started.leader, started.member]);
 });
 
+// Host reason: OS behaviour. Observe the real member during exit cleanup after its omission from the pre-kill listing.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
+// Subtest: exit cleanup encounters a reaped member first present at group kill
 // proves R-STATE-12, R-STATE-9
 test('on the exit cleanup, a member no read before the kill found, which a read after it finds alive, is recorded as the kill of the group', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4076,6 +2136,9 @@ test('on the exit cleanup, a member no read before the kill found, which a read 
   assertExitTargetsEnded([one, two]);
 });
 
+// Host reason: OS behaviour. Observe repeated signal delivery to a live group despite a failing process-table tool. Verify the surviving member holds the output pipe.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: an unreadable group still receives repeated kills and a call records its held output
+// Subtest: call retries when every census and state read fails
 // proves R-STATE-19, R-STATE-12
 test('given a process-table tool that fails every read, the call sends the kill on more than one look, records the kill of the group naming why, and settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4091,6 +2154,9 @@ test('given a process-table tool that fails every read, the call sends the kill 
   assert.match(events[0].census, /ps: failing on purpose/);
 });
 
+// Host reason: OS behaviour. Observe repeated signal delivery to a live group despite a failing process-table tool.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: an unreadable group still receives repeated kills and a call records its held output
+// Subtest: start retries when every census and state read fails
 // proves R-STATE-19, R-STATE-10
 test('given a process-table tool that fails every read but the start times\', a start\'s kill sends the kill on more than one look, records the kill of the group naming why, and settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4105,6 +2171,8 @@ test('given a process-table tool that fails every read but the start times\', a 
   assert.match(events[0].census, /ps: failing on purpose/);
 });
 
+// Host reason: OS behaviour. Observe repeated signal delivery to a live group despite a failing process-table tool.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit retries when every census and state read fails
 // proves R-STATE-19, R-STATE-9
 test('given a process-table tool that fails every read, the exit cleanup sends the kill on more than one look, records the kill of the group naming why, and the caller ends', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4120,6 +2188,9 @@ test('given a process-table tool that fails every read, the exit cleanup sends t
   assert.match(events[0].census, /ps: failing on purpose/);
 });
 
+// Host reason: OS behaviour. Confirm that the other process actually ends and the refused member stays alive.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes permission refusals from the kill bound
+// Subtest: call records only the member refused twice as unended
 // proves R-STATE-19
 test('given a member L0 may not signal and another, the call ends the other, records the first as a process it could not end because of EPERM, and settles before KILL_BOUND', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4139,6 +2210,9 @@ test('given a member L0 may not signal and another, the call ends the other, rec
   assert.ok(settled - signals.first.at < KILL_BOUND, `the call settled ${settled - signals.first.at} ms after its first kill`);
 });
 
+// Host reason: OS behaviour. Confirm that the other process actually ends and the refused member stays alive.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes permission refusals from the kill bound
+// Subtest: start records only the member refused twice as unended
 // proves R-STATE-19, R-STATE-10
 test('given a recorded group with a member L0 may not signal, a start ends the leader, records the member as a process it could not end because of EPERM, and settles before KILL_BOUND', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4156,6 +2230,9 @@ test('given a recorded group with a member L0 may not signal, a start ends the l
   assert.ok(settled - signals.first.at < KILL_BOUND, `the start settled ${settled - signals.first.at} ms after its first kill`);
 });
 
+// Host reason: OS behaviour. Verify the surviving member independently, confirm its peers end and measure the exit caller lifetime.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup ends the leader and leaves a named member alive only on refusal or timeout
+// Subtest: member refuses both signals
 // proves R-STATE-19, R-STATE-9
 test('given a member L0 may not signal, the exit cleanup ends the others, records it as a process it could not end because of EPERM, and the caller ends before KILL_BOUND', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4173,6 +2250,9 @@ test('given a member L0 may not signal, the exit cleanup ends the others, record
   assert.ok(ended - exiting < KILL_BOUND, `the caller ended ${ended - exiting} ms after it began to exit`);
 });
 
+// Host reason: A real deadline. Time a live member from the first group kill through KILL_BOUND.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes permission refusals from the kill bound
+// Subtest: call records only the member still alive at the kill bound as unended
 // proves R-STATE-19
 test('given a member the kill does not end, the call settles once KILL_BOUND has passed since its first kill, and records it as a process it could not end, alive at the bound', OUTLASTS_KILL_BOUND, async (t) => {
   const directory = holding(t);
@@ -4189,6 +2269,9 @@ test('given a member the kill does not end, the call settles once KILL_BOUND has
   assert.ok(settled - signals.first.at >= KILL_BOUND, `the call settled ${settled - signals.first.at} ms after its first kill`);
 });
 
+// Host reason: A real deadline. Time a live member from the first group kill through KILL_BOUND.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes permission refusals from the kill bound
+// Subtest: start records only the member still alive at the kill bound as unended
 // proves R-STATE-19, R-STATE-10
 test('given a recorded group with a member the kill does not end, a start settles once KILL_BOUND has passed since its first kill, and records it as a process it could not end, alive at the bound', OUTLASTS_KILL_BOUND, async (t) => {
   const directory = holding(t);
@@ -4205,6 +2288,9 @@ test('given a recorded group with a member the kill does not end, a start settle
   assert.ok(settled - signals.first.at >= KILL_BOUND, `the start settled ${settled - signals.first.at} ms after its first kill`);
 });
 
+// Host reason: OS behaviour. Verify the surviving member independently, confirm its peers end and measure the exit caller lifetime.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup ends the leader and leaves a named member alive only on refusal or timeout
+// Subtest: member survives the confirmation deadline
 // proves R-STATE-19, R-STATE-9
 test('given a member the kill does not end, the exit cleanup records it as a process it could not end, alive at the cleanup\'s own bound, and waits on no longer bound', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4275,6 +2361,8 @@ async function cutAsyncReading(directory, action) {
   }
 }
 
+// Host reason: Wiring. The caller receives a real directory listing without the outside process and leaves it alive.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup leaves an omitted directory process alone after an answered listing
 // proves R-STATE-26
 test('D1: an answered first directory listing omits the outside PID without inventing a result', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4306,6 +2394,9 @@ test('D1: an answered first directory listing omits the outside PID without inve
   assert.equal(alive(outside), true, 'the omitted outside process was ended, so the test proves nothing');
 });
 
+// Host reason: OS behaviour. A real directory member stays alive and unstopped after a refused signal.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup records refused members without signalling a kill
+// Subtest: call records the refused named directory process without a kill
 // proves R-STATE-19
 test('given a dispatch\'s directory holding a process L0 may not signal, the call\'s census records it as a process it could not end because of EPERM, and settles before KILL_BOUND', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4319,6 +2410,8 @@ test('given a dispatch\'s directory holding a process L0 may not signal, the cal
   assert.ok(settled - began < KILL_BOUND, `the call settled ${settled - began} ms after it began`);
 });
 
+// Host reason: A real deadline. Observe the native read cutoff and the surviving directory process after cleanup.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: call discards partial name output at the read deadline for a refused directory process
 // proves R-STATE-19
 test('a cut name read while describing a refused directory process does not supply its name', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4344,6 +2437,8 @@ test('a cut name read while describing a refused directory process does not supp
   assert.ok(!processState(outside).startsWith('T'), 'the refused directory process was left stopped');
 });
 
+// Host reason: A real deadline. Observe the native read cutoff and the surviving directory process after cleanup.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: call discards a cut name for an unnamed directory member after its kill
 // proves R-STATE-19
 test('a cut name read while describing a killed unnamed directory process does not supply its name', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4370,6 +2465,9 @@ test('a cut name read while describing a killed unnamed directory process does n
   assert.ok(!processState(outside).startsWith('T'), 'the unnamed process was left stopped');
 });
 
+// Host reason: A real deadline. Observe the native read cutoff and the surviving directory process after cleanup.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup distinguishes answered waits from unread processes
+// Subtest: call records the answered directory wait when the state read is cut
 // proves R-STATE-19
 test('after an answered directory kill wait, a cut state read at its deadline keeps the earlier live answer', SETTLES_WITHIN, async (t) => {
   await failedAsyncWait(t);
@@ -4407,6 +2505,9 @@ test('after an answered directory kill wait, a cut state read at its deadline ke
   assertUnended(directory, events, 'survivor.unended', 'still alive when L0\'s read bound ran out after its kill');
 });
 
+// Host reason: A real deadline. Observe the native read cutoff and the surviving directory process after cleanup.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup distinguishes answered waits from unread processes
+// Subtest: call records the unanswered directory wait when the state read is cut
 // proves R-STATE-19
 test('without an answered directory kill wait, a timed-out state read records that the process could not be shown ended', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4433,6 +2534,9 @@ test('without an answered directory kill wait, a timed-out state read records th
   assertUnended(directory, events, 'survivor.unended', 'not shown to have ended: the process table could not be read');
 });
 
+// Host reason: Wiring. Observe the caller invoking ps after a kill and verify the real outside process survives the failed reads.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a failed directory state read permits a retry only within the read deadline
+// Subtest: call resumes a directory member after before retry
 // proves R-STATE-19
 test('without a live post-kill answer, an async state read cut before start records the unread reason', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4464,6 +2568,9 @@ test('without a live post-kill answer, an async state read cut before start reco
   assertUnended(directory, events, 'survivor.unended', 'not shown to have ended: the process table could not be read');
 });
 
+// Host reason: A real deadline. Measure from the kill sent to a real directory process and observe that the surviving process resumes.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes live members at the kill bound
+// Subtest: call resumes a directory process still alive at the kill bound and records why
 // proves R-STATE-19
 test('given a dispatch\'s directory holding a process the kill does not end, the call\'s census settles once KILL_BOUND has passed since its kill, records it as a process it could not end, alive at the bound, and leaves it running', OUTLASTS_KILL_BOUND, async (t) => {
   const directory = holding(t);
@@ -4496,6 +2603,9 @@ test('given a dispatch\'s directory holding a process the kill does not end, the
   assert.ok(settled - killed >= KILL_BOUND, `the call settled ${settled - killed} ms after the census's kill of the outside process`);
 });
 
+// Host reason: OS behaviour. Verify that the refused process remains alive and unstopped in its working directory.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Recorded directory cleanup identifies refused descendants
+// Subtest: a recorded directory retains the refused descendant and its command when the name answer is nonempty
 // proves R-STATE-19, R-STATE-10
 test('given a recorded dispatch\'s directory holding a process L0 may not signal, a start\'s sweep records it as a process it could not end because of EPERM, and settles before KILL_BOUND', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4510,6 +2620,9 @@ test('given a recorded dispatch\'s directory holding a process L0 may not signal
   assert.ok(settled - began < KILL_BOUND, `the start settled ${settled - began} ms after it began`);
 });
 
+// Host reason: A real deadline. Measure from the kill sent to a real directory process and observe that the surviving process resumes.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes live members at the kill bound
+// Subtest: start resumes a directory process still alive at the kill bound and records why
 // proves R-STATE-19, R-STATE-10
 test('given a recorded dispatch\'s directory holding a process the kill does not end, a start\'s sweep settles once KILL_BOUND has passed, records it as a process it could not end, alive at the bound, and leaves it running', OUTLASTS_KILL_BOUND, async (t) => {
   const directory = holding(t);
@@ -4525,6 +2638,9 @@ test('given a recorded dispatch\'s directory holding a process the kill does not
   assert.ok(settled - killed >= KILL_BOUND, `the start settled ${settled - killed} ms after the sweep's kill of the outside process`);
 });
 
+// Host reason: OS behaviour. A real directory member stays alive and unstopped after a refused signal.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup records refused members without signalling a kill
+// Subtest: exit records the refused named directory process without a kill
 // proves R-STATE-19, R-STATE-9
 test('given a dispatch\'s directory holding a process L0 may not signal, the exit cleanup\'s census records it as a process it could not end because of EPERM, and the caller ends before KILL_BOUND', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4539,6 +2655,9 @@ test('given a dispatch\'s directory holding a process L0 may not signal, the exi
   assert.ok(ended - exiting < KILL_BOUND, `the caller ended ${ended - exiting} ms after it began to exit`);
 });
 
+// Host reason: OS behaviour. A real directory member stays alive and unstopped after a refused signal.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup records refused members without signalling a kill
+// Subtest: exit records the refused padding-only directory process without a kill
 // proves R-STATE-19, R-STATE-9
 test('D9: a padding-only name answer leaves an EPERM directory survivor unnamed with its returned command', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4573,6 +2692,9 @@ test('D9: a padding-only name answer leaves an EPERM directory survivor unnamed 
   assert.equal(recorded[0].name, undefined, 'padding from ucomm is not a process name');
 });
 
+// Host reason: Wiring. Observe lsof failure through the exit caller and check that the outside process survives.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the first listing fails
 test('D02: a failed first directory listing records the directory without naming an outside process', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const work = await workedIn(t, directory);
@@ -4590,6 +2712,8 @@ test('D02: a failed first directory listing records the directory without naming
   assert.equal(alive(outside), true);
 });
 
+// Host reason: Wiring. Verify the actual listing executable never starts and the outside process remains alive.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup records an unread directory without starting a listing at its deadline
 test('D03: an expired first directory listing records the directory without naming an outside process', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const work = await workedIn(t, directory);
@@ -4608,6 +2732,9 @@ test('D03: an expired first directory listing records the directory without nami
   assert.equal(alive(outside), true);
 });
 
+// Host reason: Real deadline. Measure the exit caller after signalling a live directory process and independently verify its survival.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then terminal live
 // proves R-STATE-19, R-STATE-9
 test('given a dispatch\'s directory holding a process the kill does not end, the exit cleanup\'s census records it as a process it could not end, alive at the cleanup\'s own bound, and leaves it running', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4626,6 +2753,11 @@ test('given a dispatch\'s directory holding a process the kill does not end, the
   assert.ok(ended - killed < KILL_BOUND, `the caller ended ${ended - killed} ms after the census's kill of the outside process`);
 });
 
+// Host reason: Wiring. Confirm the exit caller reads the live directory process through real tools and stops invoking them at the read deadline.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then failed state then zombie
+// Subtest: exit directory wait with live then cut before listing
+// Subtest: exit directory wait with live then timeout
 // proves R-STATE-19, R-STATE-9
 test('after an answered read, a timed-out read of a killed directory process records what the earlier read found alive', SETTLES_WITHIN, async (t) => {
   await failedSynchronousWait(t, true);
@@ -4652,6 +2784,9 @@ test('after an answered read, a timed-out read of a killed directory process rec
   assertUnended(directory, events, 'survivor.unended', 'still alive when L0\'s read bound ran out after its kill');
 });
 
+// Host reason: OS behaviour. A child exits successfully while another process holds its output open through the synchronous read deadline.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
+// Subtest: group state times out before directory cleanup
 // proves R-STATE-19, R-STATE-9
 test('an exit-cleanup read whose child exits 0 with its output open is reported by runNow as timed out', { timeout: BACKSTOP }, async (t) => {
   const directory = holding(t);
@@ -4679,6 +2814,11 @@ test('an exit-cleanup read whose child exits 0 with its output open is reported 
   assert.match(processState(unread.group), /^(?:Z|$)/, 'the command still runs after its exit-cleanup read timed out');
 });
 
+// Host reason: Wiring. Confirm the exit caller reads the live directory process through real tools and stops invoking them at the read deadline.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then zombie
+// Subtest: exit directory wait with failed state then spent listing
+// Subtest: exit directory wait with first state timed out
 // proves R-STATE-19, R-STATE-9
 test('without an answered read, a timed-out read of a killed directory process records that it could not be shown ended', SETTLES_WITHIN, async (t) => {
   await failedSynchronousWait(t, false);
@@ -4783,6 +2923,9 @@ const holdingName = (directory) => fixture(directory, 'ps', [
   ("exec " + shellQuote(PS) + " \"$@\""),
 ].join('\n'));
 
+// Host reason: Real deadline. Observe the stalled name tool and the named process surviving the subsequent wait in the exiting caller.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: the exit wait starts its budget at delivery even when the directory census times out
+// Subtest: exit retains the live process identity after a timed-out name
 // proves R-STATE-19, R-STATE-9
 test('given a census of a dispatch\'s directory whose bound runs out after it has stopped and listed again a process the kill does not end, and before it has read that process\'s name, the exit cleanup still records it by name and command line as alive at the cleanup\'s own bound of its kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4800,6 +2943,9 @@ test('given a census of a dispatch\'s directory whose bound runs out after it ha
   assertUnended(directory, events, 'survivor.unended', 'still alive when L0\'s read bound ran out after its kill');
 });
 
+// Host reason: Wiring. Observe the caller invoking ps after a kill and verify the real outside process survives the failed reads.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a failed directory state read permits a retry only within the read deadline
+// Subtest: call resumes a directory member after plain failure
 // proves R-STATE-18, R-STATE-19
 test('given a dispatch\'s directory holding a process the kill does not end, and a process table that cannot be read once the census has sent that kill, the census resumes the process and records it as a process it could not end, not as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4827,6 +2973,9 @@ test('given a dispatch\'s directory holding a process the kill does not end, and
 /** A `ps` stand-in that answers every read as `ps` does until `$here/hang` exists, and from then on never answers. */
 const hanging = (directory) => fixture(directory, 'ps', ("[ -f \"$here/hang\" ] && exec /usr/bin/tail -f \"$here/hold\"\nexec " + shellQuote(PS) + " \"$@\""));
 
+// Host reason: Real deadline. Observe the end of the caller and both members with the process table blocked after group delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Subtest: step observes the leader after stalled
 // proves R-STATE-19, R-STATE-9
 test('given a process table that stops answering once the exit cleanup has sent its first kill of a group, the caller ends within the cleanup\'s own bound of that kill, and the group\'s members are not alive', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4844,6 +2993,9 @@ test('given a process table that stops answering once the exit cleanup has sent 
   assert.ok(ended - first < BACKSTOP, `the caller ended ${ended - first} ms after its first kill, against the cleanup's own bound of ${CLEANUP_BOUND} ms`);
 });
 
+// Host reason: Real deadline. Measure the exit caller while ps hangs and independently verify the outside process resumes.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with first state timed out
 // proves R-STATE-19, R-STATE-9
 test('given a process table that stops answering once the exit cleanup\'s census has sent its kill to a process in the dispatch\'s directory that outlives it, the caller ends within the cleanup\'s own bound of that kill, and the process is recorded as one it could not end and not left stopped', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4890,12 +3042,17 @@ async function assertLeaderNotKilled(t, { table = hanging, options = {}, reason,
   return { group, directory };
 }
 
+// Host reason: A real deadline. Observe the blocked post-kill read with the refused leader still alive.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup distinguishes a refused leader from an unconfirmed kill after the table times out
 // proves R-STATE-19, R-STATE-9
 test('given a leader L0 may not signal, and a process table that stops answering once the exit cleanup has sent its first kill of the group, the cleanup records the leader as a process it could not end because of EPERM, not as killed, and hands its step no exit code', SETTLES_WITHIN, async (t) => {
   const { group } = await assertLeaderNotKilled(t, { options: { refused: 'group' }, reason: /^EPERM$/, why: /could not end the command: EPERM/ });
   assert.equal(alive(group), true, 'the kill ended the leader, so the test proves nothing');
 });
 
+// Host reason: OS behaviour. Observe the actual group leader and the exit caller’s report before the parent can reap the command.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Subtest: step observes the leader after zombie
 // proves R-STATE-19, R-STATE-9
 test('an exit cleanup that reads its actual leader as a zombie records no leader unended event', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4919,6 +3076,9 @@ test('an exit cleanup that reads its actual leader as a zombie records no leader
   assertExitTargetsEnded([group]);
 });
 
+// Host reason: OS behaviour. Check the actual leader birth, absence from the process table and signal reachability after reaping.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a previously unlisted live member survives two deliveries and ends on the third
+// Subtest: call records a live joiner as a group kill
 // proves R-STATE-19
 test('a call whose actual leader has been reaped records no leader unended event', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -4937,6 +3097,9 @@ test('a call whose actual leader has been reaped records no leader unended event
   assert.deepEqual(events.filter(({ event, pid }) => event === 'survivor.unended' && pid === leader), []);
 });
 
+// Host reason: OS behaviour. Observe the actual group leader and the exit caller’s report before the parent can reap the command.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Subtest: step observes the leader after stalled
 // proves R-STATE-19, R-STATE-9
 test('given a leader the kill does not end, and a process table that stops answering once the exit cleanup has sent its first kill of the group, the cleanup records the leader as not shown to have ended, not as killed, and hands its step no exit code', SETTLES_WITHIN, async (t) => {
   const { group } = await assertLeaderNotKilled(t, { options: { unkept: 'group' }, reason: /^not shown to have ended: the process table could not be read/, why: /the command was not shown to have ended: the process table could not be read/ });
@@ -4954,12 +3117,17 @@ async function assertLeaderGone(group, within) {
   assert.ok(await gone(group, within), `the leader outlived the kill, so the test proves nothing: ${processState(group)}`);
 }
 
+// Host reason: OS behaviour. Observe the actual group leader and the exit caller’s report before the parent can reap the command.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Subtest: step observes the leader after omitted zombie
 // proves R-STATE-19, R-STATE-9
 test('given a read after the exit cleanup\'s kill that exits 1 and prints nothing while the leader\'s zombie is still in the group, the cleanup records the leader as not shown to have ended, not as killed, and hands its step no exit code', SETTLES_WITHIN, async (t) => {
   const { group } = await assertLeaderNotKilled(t, { table: emptyAfterKill, reason: /^not shown to have ended: .*did not list its leader/, why: /the command was not shown to have ended: .*did not list its leader/ });
   await assertLeaderGone(group);
 });
 
+// Host reason: OS behaviour. Probe an actual detached leader through the guard bound. No Rigger decision governs this test precondition.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: the leader guard waits for disappearance and refuses a survivor at its deadline
 test('the guard waits for a leader to end after its first read', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const leader = spawn('/usr/bin/tail', ['-f', join(directory, 'hold')], { detached: true, stdio: 'ignore' });
@@ -4969,6 +3137,8 @@ test('the guard waits for a leader to end after its first read', SETTLES_WITHIN,
   await assertLeaderGone(leader.pid);
 });
 
+// Host reason: OS behaviour. Probe an actual detached leader through the guard bound. No Rigger decision governs this test precondition.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: the leader guard waits for disappearance and refuses a survivor at its deadline
 test('the guard fails for a live leader outside every group L0 killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const leader = spawn('/usr/bin/tail', ['-f', join(directory, 'hold')], { detached: true, stdio: 'ignore' });
@@ -5150,42 +3320,8 @@ function assertFocusedAdmission() {
   assert.ok(!stopped && process.hrtime.bigint() < BigInt(deadlineText), 'the focused runner closed new test work before fixture start');
 }
 
-/** Accepts exactly the two process identities justified by the reached census reads. */
-function assertSupportedEvents(events, expectedPids) {
-  assert.equal(events.length, 2, 'the answered group and directory reads did not justify another forced-end event');
-  assert.deepEqual(new Set(events.map(({ pid }) => pid)), new Set(expectedPids),
-    'the group and directory results included an unobserved PID');
-}
-
-// proves R-STATE-26
-test('C615 event support: the two observed PID records are accepted', () => {
-  assertSupportedEvents([{ pid: 101 }, { pid: 202 }], [101, 202]);
-});
-
-// proves R-STATE-26
-test('C615 event support: an extra unobserved PID record is rejected', () => {
-  assert.throws(() => assertSupportedEvents([{ pid: 101 }, { pid: 202 }, { pid: 303 }], [101, 202]), {
-    code: 'ERR_ASSERTION',
-    message: /the answered group and directory reads did not justify another forced-end event/,
-  });
-});
-
-// proves R-STATE-26
-test('C615 event support: a wrong PID record is rejected', () => {
-  assert.throws(() => assertSupportedEvents([{ pid: 101 }, { pid: 303 }], [101, 202]), {
-    code: 'ERR_ASSERTION',
-    message: /the group and directory results included an unobserved PID/,
-  });
-});
-
-// proves R-STATE-26
-test('C615 event support: a duplicate PID record is rejected', () => {
-  assert.throws(() => assertSupportedEvents([{ pid: 101 }, { pid: 101 }], [101, 202]), {
-    code: 'ERR_ASSERTION',
-    message: /the group and directory results included an unobserved PID/,
-  });
-});
-
+// Host reason: OS behaviour. Confirm that real lsof finds a live process in the work directory and ps reports the stopped process.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup records a directory kill after confirming the stopped member by pid
 // proves R-STATE-9, R-STATE-26
 test('C615 Mac directory full tool exit census', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('this real lsof/ps control requires macOS');
@@ -5208,39 +3344,12 @@ test('C615 Mac directory full tool exit census', SETTLES_WITHIN, async (t) => {
 
   t.after(async () => {
     let failure;
-    let releaseError;
     const result = { release: 'not-started', tail: 'not-started', caller: 'not-started', command: 'not-observed', snapshot: 'pending' };
     try {
-      if (directory) {
-        try {
-          writeFileSync(join(directory, 'release'), '');
-          writeFileSync(join(directory, 'begin-exit'), '');
-          result.release = 'written';
-        } catch (error) {
-          releaseError = error;
-          result.release = 'failed';
-        }
-      }
-      if (tail && !ended(tail) && tail.pid !== undefined) tail.kill('SIGKILL');
-      const tailReaped = !tail || await waitFor(() => ended(tail) || tailError !== undefined, 3_000);
-      result.tail = !tail ? 'never-started' : tailReaped && !tailError && ended(tail) ? 'reaped' : 'unresolved';
-      if (caller && !ended(caller)) {
-        await waitFor(() => ended(caller) || callerError !== undefined, 3_000);
-        if (!ended(caller) && caller.pid !== undefined) caller.kill('SIGKILL');
-      }
-      const callerReaped = !caller || await waitFor(() => ended(caller) || callerError !== undefined, 3_000);
-      result.caller = !caller ? 'never-started' : callerReaped && !callerError && ended(caller) ? 'reaped' : 'unresolved';
-      const command = directory && pidIn(directory, 'group');
-      const commandEnded = !caller || (command !== undefined && await waitFor(() => {
-        const read = spawnSync(PS, ['-p', String(command), '-o', 'pid=,stat='], { env: process.env, encoding: 'utf8' });
-        assert.ok(!read.error && (read.status === 0 || (read.status === 1 && read.stdout === '' && read.stderr === '')), 'the command finalizer could not read the process table');
-        return read.status === 1;
-      }, 3_000));
-      result.command = !caller ? 'never-started' : commandEnded ? 'absent' : 'unresolved';
-      assert.ok(!releaseError, 'the command release could not be written');
-      assert.ok(tailReaped && !tailError && (!tail || ended(tail)), 'the recorded tail handle was not reaped');
-      assert.ok(callerReaped && !callerError && (!caller || ended(caller)), 'the recorded caller handle was not reaped');
-      assert.ok(commandEnded, 'the caller command remained present after cooperative release');
+      await finishDirectoryFixture(result, {
+        directory, tail, caller, waitFor,
+        errors: { get tail() { return tailError; }, get caller() { return callerError; } },
+      });
       finalized = true;
     } catch (error) {
       failure = error;
@@ -5401,301 +3510,6 @@ test('C615 Mac directory full tool exit census', SETTLES_WITHIN, async (t) => {
   bodyStage = 'passed';
 });
 
-/**
- * The C615 directory listing observer (#757), a module every Node process of a nested C615
- * directory run loads first, through `NODE_OPTIONS`. Each step it sees is one append to one trace
- * file, so the trace's order is the order the steps happened across the parent, the caller and the
- * hold controller. In the parent it records the tail and caller handles, each `.kill` call and its
- * answer, the release writes, the command reads and the private copy. In the caller it records each
- * real `lsof` and `ps` read, with the budget it was given, how long it took and how the control's
- * `listsTail` reads a full listing, and then reads the tail's actual working directory itself.
- *
- * `C757_MODE` forces one state the control can meet. `hold-2000` holds the first full listing's
- * real `lsof` stopped before it runs until a controller has seen it held 2,000 ms, then lets it run
- * with its own arguments; `hold-until-gone` holds it until the caller's read timeout ends it.
- * `stderr` and `codeless-error` hand the first full listing back with a line on standard error, or
- * with an error carrying no code. The rest stop the control at one setup or teardown step. Run as
- * a script with `c757-hold-controller`, it is that controller.
- */
-const C757_LISTING_OBSERVER = String.raw`
-import fs from 'node:fs';
-import childProcess from 'node:child_process';
-import { syncBuiltinESMExports } from 'node:module';
-import { fileURLToPath } from 'node:url';
-const tracePath = process.env.C757_TRACE;
-const mode = process.env.C757_MODE ?? 'observe';
-if (tracePath && !globalThis.c757Observer) {
-  globalThis.c757Observer = true;
-  const real = { ...fs };
-  const realSpawn = childProcess.spawn;
-  const realSpawnSync = childProcess.spawnSync;
-  const targetDirectory = /\/c615-mac-directory-[^/]+$/;
-  const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
-  const parentOf = (path) => path.slice(0, path.lastIndexOf('/'));
-  const inTarget = (path) => typeof path === 'string' && targetDirectory.test(parentOf(path));
-  const script = process.argv[1] ?? '';
-  const role = process.argv[2] === 'c757-hold-controller' ? 'controller'
-    : inTarget(script) && nameOf(script) === 'caller.mjs' ? 'caller'
-    : process.env.NODE_TEST_CONTEXT && process.argv.some((arg) => typeof arg === 'string' && arg.endsWith('never-stop.test.mjs')) ? 'parent' : 'other';
-  let sequence = 0;
-  const mark = (event, fields = {}) => real.appendFileSync(tracePath, JSON.stringify({ role, pid: process.pid, sequence: ++sequence, ns: String(process.hrtime.bigint()), mode, event, ...fields }) + '\n');
-  const errorOf = (error) => (error ? { name: error.name, code: error.code ?? null, message: error.message } : null);
-  const pidClass = (pid) => (pid === undefined ? 'undefined' : Number.isSafeInteger(pid) && pid > 0 ? 'positive-safe' : 'defined-invalid');
-  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
-  const forced = (what) => Object.assign(new Error('c757 forced ' + what), { code: 'C757_FORCED' });
-  if (role === 'controller') {
-    const held = process.argv[3];
-    const caller = Number(process.argv[4]);
-    const turn = () => new Promise((resolve) => setImmediate(resolve));
-    let heldPid;
-    while (heldPid === undefined) {
-      const text = real.existsSync(held + '.pid') ? real.readFileSync(held + '.pid', 'utf8').trim() : '';
-      if (text !== '') heldPid = Number(text);
-      else if (!alive(caller)) { mark('hold-abandoned', { why: 'the caller ended before the hold began' }); process.exit(0); }
-      else await turn();
-    }
-    while (!realSpawnSync(${JSON.stringify(PS)}, ['-o', 'stat=', '-p', String(heldPid)], { encoding: 'utf8' }).stdout.trim().startsWith('T')) {
-      if (!alive(heldPid)) { mark('hold-abandoned', { why: 'the held read ended before it stopped', heldPid }); process.exit(0); }
-      await turn();
-    }
-    const heldAt = process.hrtime.bigint();
-    const heldFor = () => Number(process.hrtime.bigint() - heldAt) / 1e6;
-    mark('held', { heldPid });
-    for (;;) {
-      if (!alive(heldPid)) { mark('held-ended-unreleased', { heldPid, heldMs: heldFor() }); process.exit(0); }
-      if (!alive(caller)) { process.kill(heldPid, 'SIGKILL'); mark('held-killed-after-caller', { heldPid, heldMs: heldFor() }); process.exit(0); }
-      if (mode === 'hold-2000' && heldFor() >= 2000) { process.kill(heldPid, 'SIGCONT'); mark('released', { heldPid, heldMs: heldFor() }); process.exit(0); }
-      await turn();
-    }
-  }
-  if (role === 'parent') {
-    const handles = {};
-    let targetDir;
-    let stoppedCommand;
-    const groupOf = (directory) => { try { return Number(real.readFileSync(directory + '/group.pid', 'utf8')); } catch { return undefined; } };
-    const stopNewWork = () => { real.writeFileSync(process.env.C615_STOP_MARKER, ''); mark('stop-marker-written'); };
-    const watch = (who, child) => {
-      handles[who] = child;
-      mark('handle-returned', { who, handlePid: child.pid ?? null, pidClass: pidClass(child.pid) });
-      child.once('error', (error) => mark('handle-error', { who, error: errorOf(error) }));
-      child.once('exit', (code, signal) => mark('handle-exit', { who, code, signal }));
-      const kill = child.kill;
-      child.kill = function (signal) {
-        mark('handle-kill-call', { who, signal, handlePid: child.pid ?? null, pidClass: pidClass(child.pid), ended: child.exitCode !== null || child.signalCode !== null });
-        try {
-          const answer = kill.apply(this, arguments);
-          mark('handle-kill-answer', { who, signal, answer });
-          return answer;
-        } catch (error) {
-          mark('handle-kill-threw', { who, signal, error: errorOf(error) });
-          throw error;
-        }
-      };
-    };
-    childProcess.spawn = function (command, args, options) {
-      const tail = command === '/usr/bin/tail' && typeof options?.cwd === 'string' && targetDirectory.test(parentOf(options.cwd));
-      const caller = Array.isArray(args) && inTarget(args[0]) && nameOf(args[0]) === 'caller.mjs';
-      if (!tail && !caller) return realSpawn.apply(this, arguments);
-      const who = tail ? 'tail' : 'caller';
-      targetDir = parentOf(tail ? options.cwd : args[0]);
-      let program = command;
-      let given = options;
-      if (tail && mode === 'tail-elsewhere') {
-        given = { ...options, cwd: targetDir + '/elsewhere' };
-        real.mkdirSync(given.cwd);
-      }
-      if ((tail && mode === 'tail-unstartable') || (caller && mode === 'caller-unstartable')) program = targetDir + '/c757-absent-program';
-      mark('handle-spawn-call', { who, program, cwd: given?.cwd ?? null });
-      const child = realSpawn.call(this, program, args, given);
-      watch(who, child);
-      if (caller && (mode === 'tail-ends' || mode === 'begin-exit-fails')) {
-        process.kill(handles.tail.pid, 'SIGKILL');
-        mark('tail-killed-by-forcing', { tailPid: handles.tail.pid });
-      }
-      return child;
-    };
-    childProcess.spawnSync = function (tool, args) {
-      const result = realSpawnSync.apply(this, arguments);
-      const command = targetDir && groupOf(targetDir);
-      if (tool === ${JSON.stringify(PS)} && Array.isArray(args) && args.length === 4 && args[0] === '-p' && args[2] === '-o' && args[3] === 'pid=,stat=' && command !== undefined && args[1] === String(command)) {
-        mark('command-read', { command, status: result.status, error: errorOf(result.error), stdout: result.stdout, stderr: result.stderr });
-        if (stoppedCommand === command) {
-          process.kill(command, 'SIGCONT');
-          stoppedCommand = undefined;
-          mark('command-continued', { command });
-        }
-      }
-      return result;
-    };
-    fs.writeFileSync = function (path, data, ...rest) {
-      const name = typeof path === 'string' ? nameOf(path) : '';
-      if (inTarget(path) && name === 'release' && mode === 'begin-exit-fails') {
-        stoppedCommand = groupOf(parentOf(path));
-        process.kill(stoppedCommand, 'SIGSTOP');
-        mark('command-stopped', { command: stoppedCommand });
-      }
-      if (inTarget(path) && name === 'begin-exit' && mode === 'begin-exit-fails') {
-        mark('write-failed-by-forcing', { name });
-        throw forced('begin-exit write failure');
-      }
-      const result = real.writeFileSync(path, data, ...rest);
-      if (inTarget(path) && ['release', 'begin-exit', 'tail-birth.json', 'caller-birth.json'].includes(name)) mark('write', { name });
-      if (['finalizer.json', 'inventory.json'].includes(name) && typeof path === 'string' && nameOf(parentOf(path)) === 'directory') mark('write', { name, bytes: Buffer.byteLength(String(data)) });
-      if (inTarget(path) && name === 'tail-birth.json' && mode === 'stop-at-caller') stopNewWork();
-      return result;
-    };
-    // A tail the forcing killed is reported ended only once its handle's exit has been seen, so
-    // the parent's wait on the command boundary holds until then, and its still-running guard
-    // then finds the tail ended.
-    fs.existsSync = function (path) {
-      const result = real.existsSync(path);
-      const tail = handles.tail;
-      if (result && (mode === 'tail-ends' || mode === 'begin-exit-fails') && inTarget(path) && nameOf(path) === 'up' && tail && tail.exitCode === null && tail.signalCode === null) return false;
-      return result;
-    };
-    fs.readdirSync = function (path, ...rest) {
-      const result = real.readdirSync(path, ...rest);
-      if (mode === 'stop-after-root' && typeof path === 'string' && nameOf(path) === 'directory' && result.length === 0 && !real.existsSync(process.env.C615_STOP_MARKER)) stopNewWork();
-      return result;
-    };
-    fs.mkdirSync = function (path, ...rest) {
-      if (mode === 'work-unmade' && inTarget(path) && nameOf(path) === 'work') {
-        mark('mkdir-failed-by-forcing', { name: 'work' });
-        throw forced('work directory failure');
-      }
-      return real.mkdirSync(path, ...rest);
-    };
-    fs.cpSync = function (from, to, ...rest) {
-      if (typeof from !== 'string' || !targetDirectory.test(from)) return real.cpSync(from, to, ...rest);
-      mark('copy-start');
-      try {
-        real.cpSync(from, to, ...rest);
-      } catch (error) {
-        mark('copy-error', { error: errorOf(error) });
-        throw error;
-      }
-      mark('copy-returned');
-    };
-  }
-  if (role === 'caller') {
-    const directory = process.argv[2];
-    const work = directory + '/work';
-    let tailPid;
-    try { tailPid = JSON.parse(real.readFileSync(directory + '/tail-birth.json', 'utf8')).pid; } catch { /* No tail was recorded. */ }
-    let fullListings = 0;
-    const listsTail = (stdout) => {
-      if (typeof stdout !== 'string') return { type: stdout === null ? 'null' : typeof stdout };
-      const rows = stdout.split('\n');
-      const first = rows.indexOf('p' + tailPid);
-      const next = rows.findIndex((row, index) => index > first && row.startsWith('p'));
-      const fields = rows.slice(first, next < 0 ? undefined : next);
-      const p = first >= 0;
-      const u = p && fields.includes('u' + process.getuid());
-      const n = p && fields.includes('n' + work);
-      return { type: 'string', bytes: Buffer.byteLength(stdout), pRows: rows.filter((row) => row.startsWith('p')).length, tailFields: p ? fields : null, p, u, n, cell: !p ? 'D3' : !u ? 'D4' : !n ? 'D5' : 'D0' };
-    };
-    const independently = (ordinal) => {
-      if (tailPid === undefined) return mark('tail-state', { ordinal, cwd: 'unproved', why: 'no tail was recorded' });
-      const cwd = realSpawnSync(${JSON.stringify(LSOF)}, ['-w', '-n', '-P', '-a', '-p', String(tailPid), '-d', 'cwd', '-F', 'n'], { encoding: 'utf8', cwd: '/' });
-      const state = realSpawnSync(${JSON.stringify(PS)}, ['-o', 'stat=', '-p', String(tailPid)], { encoding: 'utf8' });
-      const named = cwd.status === 0 && !cwd.error ? cwd.stdout.split('\n').find((row) => row.startsWith('n'))?.slice(1) : undefined;
-      mark('tail-state', { ordinal, tailPid, cwd: named === undefined ? 'unproved' : named === work ? 'work' : 'different', named: named ?? null, cwdStatus: cwd.status, state: state.status === 0 ? state.stdout.trim() : state.status === 1 ? 'absent' : 'unproved' });
-    };
-    const shell = (body, label, args, options) => realSpawnSync('/bin/sh', ['-c', body + ${JSON.stringify('; exec ' + shellQuote(LSOF) + ' "$@"')}, directory + '/' + label, ...args], options);
-    const held = (args, options) => {
-      const controller = realSpawn(process.execPath, [fileURLToPath(import.meta.url), 'c757-hold-controller', directory + '/c757-held', String(process.pid)], { cwd: '/', env: { PATH: process.env.PATH, C757_TRACE: tracePath, C757_MODE: mode }, stdio: 'ignore' });
-      mark('hold-controller', { controller: controller.pid ?? null });
-      return shell('echo $$ > "$0.pid"; kill -STOP $$', 'c757-held', args, options);
-    };
-    childProcess.spawnSync = function (tool, args, options) {
-      if (tool !== ${JSON.stringify(LSOF)} && tool !== ${JSON.stringify(PS)}) return realSpawnSync.apply(this, arguments);
-      const full = tool === ${JSON.stringify(LSOF)} && args.includes('-u') && !args.includes('-p');
-      const ordinal = full ? ++fullListings : undefined;
-      const first = ordinal === 1;
-      mark('read-start', { tool, args, full, ordinal, remaining: options?.timeout ?? null });
-      const begun = process.hrtime.bigint();
-      let result;
-      try {
-        if (first && (mode === 'hold-2000' || mode === 'hold-until-gone')) result = held(args, options);
-        else if (first && mode === 'stderr') result = shell("echo 'c757 forced stderr' >&2", 'c757-stderr', args, options);
-        else result = realSpawnSync.apply(this, arguments);
-      } catch (error) {
-        mark('read-threw', { tool, args, full, ordinal, error: errorOf(error) });
-        throw error;
-      }
-      if (first && mode === 'codeless-error') result = { ...result, error: new Error('c757 forced error with no code') };
-      const ms = Number(process.hrtime.bigint() - begun) / 1e6;
-      const l0 = result.error?.code === 'ETIMEDOUT' ? 'timed-out' : result.error ? 'error-rejected' : result.stderr !== '' ? 'stderr-rejected' : result.status === 0 ? 'accepted' : result.status === 1 && result.stdout === '' ? 'accepted-empty' : 'exit-rejected';
-      mark('read-end', { tool, args, full, ordinal, ms, status: result.status, signal: result.signal, error: errorOf(result.error), stderr: result.stderr, stdoutBytes: typeof result.stdout === 'string' ? Buffer.byteLength(result.stdout) : null, l0, selected: result.status === 0 && !result.error?.code, parse: full ? listsTail(result.stdout) : undefined });
-      if (full) independently(ordinal);
-      return result;
-    };
-    process.on('exit', (code) => mark('caller-exit', { code }));
-  }
-  if (role === 'parent' || role === 'caller') {
-    syncBuiltinESMExports();
-    mark('observer-installed', { argv: process.argv.slice(1, 3) });
-  }
-}
-`;
-
-/**
- * Runs `C615 Mac directory full tool exit census` alone in a nested runner, every Node process of
- * which loads the listing observer in `mode`, and answers its exit status, its output, its ordered
- * trace, its private evidence and the fixture scratch it left. Every process the run starts names
- * the test's scratch directory, so the scratch teardown ends whichever the run's own did not.
- * `admission` gives the run a focused admission contract whose stop marker the observer writes;
- * `shared` leaves the private evidence root readable by others.
- */
-async function listingRun(t, mode, { admission = false, shared = false } = {}) {
-  const directory = holding(t);
-  const observer = join(directory, 'observer.mjs');
-  assert.ok(!/\s/.test(observer), 'NODE_OPTIONS cannot name an observer path holding whitespace');
-  writeFileSync(observer, C757_LISTING_OBSERVER);
-  const scratchTmp = join(directory, 'tmp');
-  mkdirSync(scratchTmp);
-  const evidence = join(directory, 'evidence');
-  mkdirSync(evidence, { mode: 0o700 });
-  if (shared) chmodSync(evidence, 0o755);
-  const tracePath = join(directory, 'trace.jsonl');
-  const { NODE_TEST_CONTEXT, C615_WORK_DEADLINE_NS, C615_STOP_MARKER, C615_SIGHTING_EVIDENCE_ROOT, ...inherited } = process.env;
-  const focused = admission ? { C615_WORK_DEADLINE_NS: String(process.hrtime.bigint() + 600_000_000_000n), C615_STOP_MARKER: join(realpathSync.native(evidence), 'stop-new-work') } : {};
-  const env = { ...inherited, ...focused, TMPDIR: scratchTmp, C615_EVIDENCE_ROOT: evidence, C757_TRACE: tracePath, C757_MODE: mode, NODE_OPTIONS: [inherited.NODE_OPTIONS, `--import=${observer}`].filter(Boolean).join(' ') };
-  const { status, output } = await ownedNestedRun(t, ['--test', '--test-reporter=spec', '--test-name-pattern=^C615 Mac directory full tool exit census$', fileURLToPath(import.meta.url)], { cwd: process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'] });
-  if (nestedRunControls.has(t)) return { status, output };
-  const retained = retainNestedRun(t, { mode, admission, shared, status, output, tracePath, evidence });
-  assert.deepEqual(running(directory), [], `a process the nested C615 directory run started outlived its own teardown:\n${output}`);
-  const trace = readFileSync(tracePath, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-  const root = join(evidence, 'directory');
-  const json = (name) => (existsSync(join(root, name)) ? JSON.parse(readFileSync(join(root, name), 'utf8')) : undefined);
-  const scratchLeft = readdirSync(scratchTmp).filter((name) => name.startsWith('c615-mac-directory-'));
-  return { status, output, trace, evidence, root, retained, finalizer: json('finalizer.json'), inventory: json('inventory.json'), scratchLeft, events: linesOf(join(root, 'fixture'), 'events') };
-}
-
-/**
- * Keeps a nested run's complete output, its ordered observer trace and its private C615 evidence,
- * with a record of where the nested control first stopped, among the C615 directory control's
- * private originals: `C615_EVIDENCE_ROOT/directory/nested/<test>`, outside the checkout and the
- * test's scratch, so each nested invocation can be reopened after its scratch is removed (#757).
- */
-function retainNestedRun(t, { mode, admission, shared, status, output, tracePath, evidence }) {
-  assert.ok(process.env.C615_EVIDENCE_ROOT, 'a nested C615 directory run needs a private C615_EVIDENCE_ROOT to keep its originals in');
-  const outer = realpathSync.native(process.env.C615_EVIDENCE_ROOT);
-  assert.equal(lstatSync(outer).mode & 0o077, 0, 'the private evidence root for nested runs is accessible to other users');
-  const kept = join(outer, 'directory', 'nested', t.name.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 80));
-  mkdirSync(kept, { recursive: true, mode: 0o700 });
-  assert.equal(readdirSync(kept).length, 0, 'a nested run would overwrite another run of the same control');
-  writeFileSync(join(kept, 'output.txt'), output);
-  if (existsSync(tracePath)) cpSync(tracePath, join(kept, 'trace.jsonl'));
-  cpSync(evidence, join(kept, 'evidence'), { recursive: true });
-  const stopped = /at (?:async )?TestContext\.<anonymous> \(file:\/\/[^)]*never-stop\.test\.mjs:(\d+):\d+\)/.exec(output);
-  const passed = /^✔ C615 Mac directory full tool exit census /m.test(output);
-  const digest = (path) => (existsSync(path) ? { bytes: lstatSync(path).size, sha256: createHash('sha256').update(readFileSync(path)).digest('hex') } : null);
-  const record = { test: t.name, mode, admission, shared, status, firstStop: passed ? 'passed' : stopped ? `never-stop.test.mjs:${stopped[1]}` : 'not-reached', output: digest(join(kept, 'output.txt')), trace: digest(join(kept, 'trace.jsonl')) };
-  writeFileSync(join(kept, 'record.json'), JSON.stringify(record));
-  return { directory: kept, record };
-}
-
 /** The entries of a nested run's trace whose role and event are these. */
 const tracedAs = ({ trace }, role, event) => trace.filter((entry) => entry.role === role && entry.event === event);
 
@@ -5758,9 +3572,9 @@ function firstListing(run) {
 /** Asserts the parent's traced teardown signals, as `[who, signal, answer]` in order. */
 const assertKills = (run, expected, why) => assert.deepEqual(tracedAs(run, 'parent', 'handle-kill-answer').map(({ who, signal, answer }) => [who, signal, answer]), expected, why);
 
-/** The finalizer's record of each teardown step. */
-const steps = ({ finalizer }) => ({ release: finalizer.release, tail: finalizer.tail, caller: finalizer.caller, command: finalizer.command, snapshot: finalizer.snapshot });
-
+// Host reason: OS behaviour and real deadline. Observe the live working directory and the first lsof answer within the caller budget.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup records a directory kill after confirming the stopped member by pid
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup accepts a listing after two seconds and spends only the remaining directory budget on confirmation
 test('C615 directory listing D0: the unforced control passes on its first real full listing, read within its caller budget with the tail independently in work', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'observe');
@@ -5768,22 +3582,17 @@ test('C615 directory listing D0: the unforced control passes on its first real f
   const first = firstListing(run);
   assert.ok(first.status === 0 && first.error === null && first.stderr === '' && first.l0 === 'accepted' && first.selected && first.parse.cell === 'D0', 'the first full listing was not a real, accepted, selected answer naming the tail in work');
   const { remaining } = tracedAs(run, 'caller', 'read-start').find(({ ordinal }) => ordinal === 1);
+  assert.ok(remaining > CLEANUP_BOUND && remaining <= DIRECTORY_CALLER_BOUND, `the directory caller does not give its census the 5,000 ms read budget: ${remaining} ms remained for its first listing`);
+  const [unread] = run.events.filter(({ event }) => event === 'directory.unread');
+  assert.equal(unread, undefined, 'the census recorded the directory unread');
   assert.ok(first.ms < remaining, 'the first full listing did not answer within the budget it was given');
   assert.equal(tracedAs(run, 'caller', 'tail-state').find(({ ordinal }) => ordinal === 1).cwd, 'work', 'the tail was not independently in work at the first listing');
   const [read] = tracedAs(run, 'parent', 'command-read');
   assert.ok(read && read.status === 1 && read.stdout === '' && read.stderr === '', 'the teardown did not find the command absent on its first read');
 });
 
-test('C615 directory caller budget: the directory control gives its census 5,000 ms, so its first full listing has more than 1,000 ms to answer', SETTLES_WITHIN, async (t) => {
-  if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
-  const run = await listingRun(t, 'observe');
-  assertControlPassed(run);
-  const { remaining } = tracedAs(run, 'caller', 'read-start').find(({ ordinal }) => ordinal === 1);
-  assert.ok(remaining > CLEANUP_BOUND && remaining <= DIRECTORY_CALLER_BOUND, `the directory caller does not give its census the 5,000 ms read budget: ${remaining} ms remained for its first listing`);
-  const [unread] = run.events.filter(({ event }) => event === 'directory.unread');
-  assert.equal(unread, undefined, 'the census recorded the directory unread');
-});
-
+// Host reason: Real deadline. Measure the native first listing against the directory caller budget, including the held response control.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup accepts a listing after two seconds and spends only the remaining directory budget on confirmation
 test('C615 directory listing hold: a real first full listing held over 1,000 ms answers within the 5,000 ms caller budget, and the control passes on that first answer', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'hold-2000');
@@ -5795,6 +3604,9 @@ test('C615 directory listing hold: a real first full listing held over 1,000 ms 
   assert.ok(first.status === 0 && first.error === null && first.l0 === 'accepted' && first.selected && first.parse.cell === 'D0', 'the held first listing was not the real answer naming the tail in work');
 });
 
+// Host reason: Real deadline. Hold the first lsof response past the caller budget and verify that the native control rejects it.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the first listing times out
 test('C615 directory listing D2: a real first full listing that outlasts the caller budget leaves no qualifying answer, and the control fails at its first-listing guard', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'hold-until-gone');
@@ -5810,6 +3622,9 @@ test('C615 directory listing D2: a real first full listing that outlasts the cal
   assert.deepEqual(run.scratchLeft, [], 'the scratch was kept after a clean finalization');
 });
 
+// Host reason: Wiring. Check that the real listing reaches the selection control while the process adapter refuses the accompanied answer.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup refuses a complete directory listing accompanied by a failure
+// Subtest: standard error on a successful exit
 test('C615 directory listing Lstderr: a real first full listing returned with standard error is refused by L0 but selected by the control, which then fails at its stopped-state guard', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'stderr');
@@ -5820,6 +3635,9 @@ test('C615 directory listing Lstderr: a real first full listing returned with st
   assertKills(run, [['tail', 'SIGKILL', true]], 'the teardown did not end the live tail L0 never stopped');
 });
 
+// Host reason: Wiring. Check that the real listing reaches the selection control while the process adapter refuses the accompanied answer.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup refuses a complete directory listing accompanied by a failure
+// Subtest: error without a code
 test('C615 directory listing LEC: a real first full listing returned with an error that has no code is refused by L0, recorded with no code, and selected by the control', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'codeless-error');
@@ -5834,6 +3652,8 @@ test('C615 directory listing LEC: a real first full listing returned with an err
   assert.ok(run.events.some(({ event, census }) => event === 'directory.unread' && census.includes('c757 forced error with no code')), 'L0 did not refuse the listing for its error');
 });
 
+// Host reason: OS behaviour. Resolve the live process working directory independently and check that the actual listing excludes it from work.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup leaves an omitted directory process alone after an answered listing
 test('C615 directory listing F1: a tail independently working outside work is listed without the work path, and the control fails at its first-listing guard', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'tail-elsewhere');
@@ -5845,6 +3665,8 @@ test('C615 directory listing F1: a tail independently working outside work is li
   assertKills(run, [['tail', 'SIGKILL', true]], 'the teardown did not end the tail L0 left');
 });
 
+// Host reason: Wiring. Inspect actual finalizer output, retained files and child state after the nested run. No Rigger decision governs fixture teardown.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 directory teardown distinguishes reaped, unstarted and unresolved handles
 test('C615 directory teardown T0/T6 no root: a control stopped before its private root makes no release, signal, command read, private write or scratch', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'observe', { shared: true });
@@ -5854,6 +3676,8 @@ test('C615 directory teardown T0/T6 no root: a control stopped before its privat
   assert.deepEqual(run.scratchLeft, [], 'a control stopped before its fixture made scratch');
 });
 
+// Host reason: Wiring. Inspect actual finalizer output, retained files and child state after the nested run. No Rigger decision governs fixture teardown.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 directory teardown distinguishes reaped, unstarted and unresolved handles
 test('C615 directory teardown T0/T6 root with no directory: a control stopped after its private root finalizes and inventories it, with no release, signal, command read, copy or scratch', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'stop-after-root', { admission: true });
@@ -5865,6 +3689,8 @@ test('C615 directory teardown T0/T6 root with no directory: a control stopped af
   assert.deepEqual(run.scratchLeft, [], 'a control stopped before its fixture made scratch');
 });
 
+// Host reason: Wiring. Inspect actual finalizer output, retained files and child state after the nested run. No Rigger decision governs fixture teardown.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 directory teardown distinguishes reaped, unstarted and unresolved handles
 test('C615 directory teardown T6 partial setup: a control whose work directory cannot be made copies the partial fixture privately, then removes its scratch', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'work-unmade');
@@ -5878,6 +3704,8 @@ test('C615 directory teardown T6 partial setup: a control whose work directory c
   assert.deepEqual(run.scratchLeft, [], 'the scratch was kept after a clean finalization of the partial fixture');
 });
 
+// Host reason: Wiring. Inspect actual finalizer output, retained files and child state after the nested run. No Rigger decision governs fixture teardown.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 directory teardown distinguishes reaped, unstarted and unresolved handles
 test('C615 directory teardown T2/T3/T5 live tail, no caller: a control stopped before its caller starts kills the live tail and reads no command', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'stop-at-caller', { admission: true });
@@ -5890,6 +3718,8 @@ test('C615 directory teardown T2/T3/T5 live tail, no caller: a control stopped b
   assert.deepEqual(run.scratchLeft, [], 'the scratch was kept after a clean finalization');
 });
 
+// Host reason: Wiring. Inspect actual finalizer output, retained files and child state after the nested run. No Rigger decision governs fixture teardown.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 directory teardown distinguishes reaped, unstarted and unresolved handles
 test('C615 directory teardown T3/T5 cooperative caller: a control failing while its caller waits releases it to end on its own, and the command is gone at its first read', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'tail-ends');
@@ -5901,6 +3731,8 @@ test('C615 directory teardown T3/T5 cooperative caller: a control failing while 
   assert.deepEqual(steps(run), { release: 'written', tail: 'reaped', caller: 'reaped', command: 'absent', snapshot: 'closed-copy' }, 'the finalizer does not record the cooperative end');
 });
 
+// Host reason: Wiring. Inspect actual finalizer output, retained files and child state after the nested run. No Rigger decision governs fixture teardown.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 directory teardown distinguishes reaped, unstarted and unresolved handles
 test('C615 directory teardown T4/T5/T6 forced caller: a caller the failed release never frees is killed, a stopped command is read present then absent, and the scratch is kept', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'begin-exit-fails');
@@ -5920,6 +3752,8 @@ test('C615 directory teardown T4/T5/T6 forced caller: a caller the failed releas
   assert.equal(run.inventory.completeness, 'unconfirmed-partial', 'the inventory claims a closed copy');
 });
 
+// Host reason: Wiring. Inspect actual finalizer output, retained files and child state after the nested run. No Rigger decision governs fixture teardown.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 directory teardown distinguishes reaped, unstarted and unresolved handles
 test('C615 directory teardown T2 failed tail start: a tail handle with no pid is not signalled, and its error leaves the scratch kept', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'tail-unstartable');
@@ -5931,6 +3765,8 @@ test('C615 directory teardown T2 failed tail start: a tail handle with no pid is
   assert.equal(run.scratchLeft.length, 1, 'the scratch was not kept after an unconfirmed finalization');
 });
 
+// Host reason: Wiring. Inspect actual finalizer output, retained files and child state after the nested run. No Rigger decision governs fixture teardown.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 directory teardown distinguishes reaped, unstarted and unresolved handles
 test('C615 directory teardown T3 failed caller start: a caller handle with no pid is not signalled, the live tail is, and the scratch is kept', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 directory control it runs requires macOS');
   const run = await listingRun(t, 'caller-unstartable');
@@ -5942,6 +3778,12 @@ test('C615 directory teardown T3 failed caller start: a caller handle with no pi
   assert.equal(run.scratchLeft.length, 1, 'the scratch was not kept after an unconfirmed finalization');
 });
 
+// Host reason: OS behaviour. Read actual macOS process identity, group membership and state on both sides of SIGKILL.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
+// Subtest: exit cleanup encounters a named member first present at group kill
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Subtest: step observes the leader after zombie
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 group publication accepts only the exact nonce at the final path
 // proves R-STATE-26
 test('C615 Mac group full tool exit census', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('this real ps control requires macOS');
@@ -6113,7 +3955,7 @@ test('C615 Mac group full tool exit census', SETTLES_WITHIN, async (t) => {
   assert.ok(Number.isSafeInteger(caller.pid) && caller.pid > 0, 'the direct group caller did not start');
   await until(() => (existsSync(join(directory, 'up')) && existsSync(join(directory, 'group-birth.json'))) || callerError !== undefined || finished(caller), t);
   assert.ok(!callerError && !finished(caller), 'the group caller ended before its recorded exit boundary');
-  assert.equal(readFileSync(join(directory, 'up'), 'utf8'), nonce, 'the direct Node fixture did not record the expected nonce');
+  assertPublishedNonce(directory, nonce);
   birth = JSON.parse(readFileSync(join(directory, 'group-birth.json'), 'utf8'));
   const fixtureIdentity = JSON.parse(readFileSync(join(directory, 'fixture-identity.json'), 'utf8'));
   assert.ok(Number.isSafeInteger(birth.group) && birth.group > 0 && Number.isInteger(birth.started) && birth.nonce === nonce && fixtureIdentity.pid === birth.group && fixtureIdentity.nonce === nonce, 'onGroup did not bind the direct Node fixture to its birth identity');
@@ -6164,184 +4006,6 @@ test('C615 Mac group full tool exit census', SETTLES_WITHIN, async (t) => {
   assert.ok(trigger && exitStarts.length > 0 && exitStarts[0].readId === round[0].readId && exitStarts.every(({ sequence }) => sequence < namedTrace.sequence) && traceEnds.filter(({ sequence }) => sequence > trigger.sequence).every(({ sequence }) => sequence < namedTrace.sequence), 'the exit census did not start at C1 after the caller-end trigger and close before the named event');
   bodyStage = 'passed';
 });
-
-/**
- * The lines of the C615 group publication observer, a module every Node process of a nested C615
- * run loads first, through `NODE_OPTIONS`. Each fixture, caller and parent step on the group
- * fixture's files is appended to one trace opened for append, so the trace's order is the order
- * those steps happened across the processes: an entry appended after one step returned, ahead of
- * one appended before another began, puts the first step before the second. In a forcing mode it
- * holds the fixture's nonce write open, empty, part-written or fully written, until the parent has
- * looked at `up` and found nothing or read it; or it completes that write with other bytes (#753).
- */
-const C615_PUBLICATION_OBSERVER = [
-  "import fs from 'node:fs';",
-  "import childProcess from 'node:child_process';",
-  "import { syncBuiltinESMExports } from 'node:module';",
-  "const tracePath = process.env.C753_TRACE;",
-  "const mode = process.env.C753_MODE ?? 'observe';",
-  "if (tracePath && !globalThis.c753Observer) {",
-  "  globalThis.c753Observer = true;",
-  "  const real = { ...fs };",
-  "  const fixtureDirectory = /\\/c615-mac-group-[^/]+$/;",
-  "  const name = (path) => path.slice(path.lastIndexOf('/') + 1);",
-  "  const within = (path) => typeof path === 'string' && fixtureDirectory.test(path.slice(0, path.lastIndexOf('/'))) && name(path) !== 'control.trace.jsonl';",
-  "  const script = process.argv[1] ?? '';",
-  "  const role = within(script) && name(script) === 'fixture.mjs' ? 'fixture' : within(script) && name(script) === 'caller.mjs' ? 'caller' : 'parent';",
-  "  const shown = new Set(['up', 'group-birth.json', 'fixture-identity.json']);",
-  "  let sequence = 0;",
-  "  const mark = (event, fields = {}) => real.appendFileSync(tracePath, `${JSON.stringify({ role, pid: process.pid, sequence: ++sequence, ns: String(process.hrtime.bigint()), event, ...fields })}\\n`);",
-  "  const held = `${tracePath}.held`;",
-  "  const observed = `${tracePath}.observed`;",
-  "  const holding = () => mode.startsWith('hold-') && real.existsSync(held) && !real.existsSync(observed);",
-  "  const observe = (op, result) => {",
-  "    mark('parent-observed-while-held', { op, result });",
-  "    real.writeFileSync(observed, '');",
-  "  };",
-  "  const checks = new Map();",
-  "  fs.existsSync = (path) => {",
-  "    const result = real.existsSync(path);",
-  "    if (within(path) && ['up', 'group-birth.json', 'begin-exit'].includes(name(path))) {",
-  "      const key = name(path);",
-  "      const prior = checks.get(key);",
-  "      if (!prior || prior.result !== result) {",
-  "        mark('exists', { path: key, result, priorChecks: prior?.count ?? 0 });",
-  "        checks.set(key, { result, count: 1 });",
-  "      } else prior.count += 1;",
-  "      if (role === 'parent' && key === 'up' && !result && holding()) observe('exists', result);",
-  "    }",
-  "    return result;",
-  "  };",
-  "  fs.readFileSync = (path, ...rest) => {",
-  "    if (!within(path)) return real.readFileSync(path, ...rest);",
-  "    const key = name(path);",
-  "    mark('read-start', { path: key });",
-  "    let value;",
-  "    try {",
-  "      value = real.readFileSync(path, ...rest);",
-  "    } catch (error) {",
-  "      mark('read-error', { path: key, code: error.code ?? null });",
-  "      throw error;",
-  "    }",
-  "    const text = Buffer.isBuffer(value) ? value.toString('utf8') : String(value);",
-  "    mark('read-returned', { path: key, bytes: Buffer.byteLength(text), ...(shown.has(key) ? { text } : {}) });",
-  "    if (role === 'parent' && key === 'up' && holding()) observe('read', text);",
-  "    return value;",
-  "  };",
-  "  const hold = () => {",
-  "    const release = `${process.argv[2]}/release-${process.argv[3]}`;",
-  "    mark('hold-start');",
-  "    real.writeFileSync(held, '');",
-  "    let by;",
-  "    while (by === undefined) {",
-  "      if (real.existsSync(observed)) by = 'parent-observation';",
-  "      else if (real.existsSync(release)) by = 'release';",
-  "    }",
-  "    mark('hold-released', { by });",
-  "  };",
-  "  const publish = (path, nonce) => {",
-  "    const bytes = Buffer.from(mode === 'complete-empty' ? '' : mode === 'complete-wrong' ? `wrong-${nonce}` : nonce);",
-  "    const key = name(path);",
-  "    mark('publish-start', { path: key });",
-  "    const descriptor = real.openSync(path, 'w');",
-  "    mark('publish-opened', { path: key });",
-  "    if (mode === 'hold-empty') hold();",
-  "    let at = 0;",
-  "    const writeTo = (end) => {",
-  "      while (at < end) at += real.writeSync(descriptor, bytes, at, end - at);",
-  "      mark('publish-wrote', { path: key, bytes: at });",
-  "    };",
-  "    if (mode === 'hold-prefix') {",
-  "      writeTo(8);",
-  "      hold();",
-  "    }",
-  "    writeTo(bytes.length);",
-  "    if (mode === 'hold-exact') hold();",
-  "    real.closeSync(descriptor);",
-  "    mark('publish-returned', { path: key, bytes: at });",
-  "  };",
-  "  fs.writeFileSync = (path, data, ...rest) => {",
-  "    if (role === 'fixture' && typeof data === 'string' && data === process.argv[3]) return publish(path, data);",
-  "    if (typeof path !== 'string' || (!within(path) && !['finalizer.json', 'inventory.json'].includes(name(path)))) return real.writeFileSync(path, data, ...rest);",
-  "    const key = name(path);",
-  "    mark('write-start', { path: key });",
-  "    try {",
-  "      real.writeFileSync(path, data, ...rest);",
-  "    } catch (error) {",
-  "      mark('write-error', { path: key, code: error.code ?? null });",
-  "      throw error;",
-  "    }",
-  "    mark('write-returned', { path: key });",
-  "  };",
-  "  fs.renameSync = (from, to) => {",
-  "    if (!within(to)) return real.renameSync(from, to);",
-  "    mark('rename-start', { from: name(from), to: name(to) });",
-  "    real.renameSync(from, to);",
-  "    mark('rename-returned', { from: name(from), to: name(to) });",
-  "  };",
-  "  fs.cpSync = (from, to, ...rest) => {",
-  "    if (typeof from !== 'string' || !fixtureDirectory.test(from)) return real.cpSync(from, to, ...rest);",
-  "    mark('copy-start');",
-  "    try {",
-  "      real.cpSync(from, to, ...rest);",
-  "    } catch (error) {",
-  "      mark('copy-error', { code: error.code ?? null });",
-  "      throw error;",
-  "    }",
-  "    mark('copy-returned');",
-  "  };",
-  "  if (role === 'parent') {",
-  "    const spawn = childProcess.spawn;",
-  "    childProcess.spawn = function (command, args, ...rest) {",
-  "      const child = spawn.call(this, command, args, ...rest);",
-  "      if (Array.isArray(args) && within(args[0]) && name(args[0]) === 'caller.mjs') {",
-  "        mark('caller-spawned', { child: child.pid ?? null });",
-  "        child.on('error', (error) => mark('caller-error', { code: error.code ?? null }));",
-  "        child.on('exit', (code, signal) => mark('caller-exit', { code, signal }));",
-  "      }",
-  "      return child;",
-  "    };",
-  "  }",
-  "  if (role === 'caller') {",
-  "    const spawnSync = childProcess.spawnSync;",
-  "    childProcess.spawnSync = function (command, args, ...rest) {",
-  ("      if (command !== " + JSON.stringify(PS) + ") return spawnSync.call(this, command, args, ...rest);"),
-  "      mark('tool-start', { tool: command, args });",
-  "      const answer = spawnSync.call(this, command, args, ...rest);",
-  "      mark('tool-returned', { tool: command, status: answer.status, error: answer.error?.code ?? null });",
-  "      return answer;",
-  "    };",
-  "  }",
-  "  syncBuiltinESMExports();",
-  "}",
-];
-
-/**
- * Runs the C615 group test alone in a nested runner, every Node process of which loads the
- * publication observer in `mode`, and answers its exit status, its output, its ordered trace, its
- * private evidence and the nonce its fixture was given. Every process the run starts names the
- * test's scratch directory, so the scratch teardown ends whichever the run's own did not.
- */
-async function publicationRun(t, mode) {
-  const directory = holding(t);
-  const observer = join(directory, 'observer.mjs');
-  assert.ok(!/\s/.test(observer), 'NODE_OPTIONS cannot name an observer path holding whitespace');
-  writeFileSync(observer, C615_PUBLICATION_OBSERVER.join('\n'));
-  const scratchTmp = join(directory, 'tmp');
-  mkdirSync(scratchTmp);
-  const evidence = join(directory, 'evidence');
-  mkdirSync(evidence, { mode: 0o700 });
-  const tracePath = join(directory, 'trace.jsonl');
-  const { NODE_TEST_CONTEXT, C615_WORK_DEADLINE_NS, C615_STOP_MARKER, C615_SIGHTING_EVIDENCE_ROOT, ...inherited } = process.env;
-  const env = { ...inherited, TMPDIR: scratchTmp, C615_EVIDENCE_ROOT: evidence, C753_TRACE: tracePath, C753_MODE: mode, NODE_OPTIONS: [inherited.NODE_OPTIONS, `--import=${observer}`].filter(Boolean).join(' ') };
-  const { status, output } = await ownedNestedRun(t, [`--import=${observer}`, '--test', '--test-reporter=spec', '--test-name-pattern=^C615 Mac group full tool exit census$', fileURLToPath(import.meta.url)], { cwd: process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'] });
-  if (nestedRunControls.has(t)) return { status, output };
-  assert.deepEqual(running(directory), [], 'a process the nested C615 run started outlived its own teardown');
-  const trace = readFileSync(tracePath, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-  const finalizer = JSON.parse(readFileSync(join(evidence, 'group', 'finalizer.json'), 'utf8'));
-  const { nonce } = JSON.parse(readFileSync(join(evidence, 'group', 'fixture', 'fixture-identity.json'), 'utf8'));
-  return { status, output, trace, finalizer, nonce };
-}
 
 /** The place in `trace` of the first entry `matches`, which fails the test where there is none. */
 const placeOf = (trace, what, matches) => {
@@ -6400,6 +4064,9 @@ function assertNonceRefused(run, bytes) {
   assert.ok(run.finalizer.caller === 'reaped' && run.finalizer.group === 'absent', 'the nested C615 teardown did not end its caller and group after the failed guard');
 }
 
+// Host reason: Wiring. Observe actual file publication across processes and whether census starts after the rename. No Rigger decision governs fixture nonce validation.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 group publication accepts only the exact nonce at the final path
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: publication, normal exit
 test('C615 group publication N1a: up opened empty and still being written is not read as the published nonce', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 group test it runs requires macOS');
   const run = await publicationRun(t, 'hold-empty');
@@ -6407,11 +4074,17 @@ test('C615 group publication N1a: up opened empty and still being written is not
   assertPublishedPass(run);
 });
 
+// Host reason: Wiring. Observe actual file publication across processes and whether census starts after the rename. No Rigger decision governs fixture nonce validation.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 group publication accepts only the exact nonce at the final path
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: publication, normal exit
 test('C615 group publication N1b: a returned write of no bytes to up fails the nonce guard before any census', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 group test it runs requires macOS');
   assertNonceRefused(await publicationRun(t, 'complete-empty'), () => '');
 });
 
+// Host reason: Wiring. Observe actual file publication across processes and whether census starts after the rename. No Rigger decision governs fixture nonce validation.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 group publication accepts only the exact nonce at the final path
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: publication, normal exit
 test('C615 group publication N2a: up holding part of the nonce while still being written is not read as published', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 group test it runs requires macOS');
   const run = await publicationRun(t, 'hold-prefix');
@@ -6419,11 +4092,17 @@ test('C615 group publication N2a: up holding part of the nonce while still being
   assertPublishedPass(run);
 });
 
+// Host reason: Wiring. Observe actual file publication across processes and whether census starts after the rename. No Rigger decision governs fixture nonce validation.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 group publication accepts only the exact nonce at the final path
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: publication, normal exit
 test('C615 group publication N2b: a returned write of other bytes to up fails the nonce guard before any census', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 group test it runs requires macOS');
   assertNonceRefused(await publicationRun(t, 'complete-wrong'), (nonce) => `wrong-${nonce}`);
 });
 
+// Host reason: Wiring. Observe actual file publication across processes and whether census starts after the rename. No Rigger decision governs fixture nonce validation.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 group publication accepts only the exact nonce at the final path
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: publication, normal exit
 test('C615 group publication N3a: up holding the whole nonce before its write returns is not read as published', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 group test it runs requires macOS');
   const run = await publicationRun(t, 'hold-exact');
@@ -6431,57 +4110,18 @@ test('C615 group publication N3a: up holding the whole nonce before its write re
   assertPublishedPass(run);
 });
 
+// Host reason: Wiring. Observe actual file publication across processes and whether census starts after the rename. No Rigger decision governs fixture nonce validation.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: C615 group publication accepts only the exact nonce at the final path
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: publication, normal exit
 test('C615 group publication N3b: the nonce write returned before the parent reads up, and the full census passes', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 group test it runs requires macOS');
   assertPublishedPass(await publicationRun(t, 'observe'));
 });
 
-/**
- * The lines of a test file holding one test for each teardown cell #753 names: a pass and an
- * assertion failure, each with no process started, with every started process already ended, and
- * with a started process and its descendant still live. Each test makes its scratch through
- * `holding`, as `publicationRun` does, and records what was live when its teardown began.
- */
-const TEARDOWN_CELLS = [
-  "import { test } from 'node:test';",
-  "import assert from 'node:assert/strict';",
-  "import { spawn } from 'node:child_process';",
-  "import { appendFileSync, existsSync } from 'node:fs';",
-  "import { join } from 'node:path';",
-  `import { TAIL, alive, fixture, holding, leave, read, until } from ${JSON.stringify(new URL('./process-fixtures.mjs', import.meta.url).href)};`,
-  "const record = (entry) => appendFileSync(process.env.C753_CELL_LOG, JSON.stringify(entry) + '\\n');",
-  "for (const result of ['pass', 'fail']) for (const state of ['none', 'ended', 'live']) test(`${result} ${state}`, async (t) => {",
-  '  const cell = `${result} ${state}`;',
-  '  const pids = [];',
-  "  t.after(() => record({ cell, stage: 'teardown', live: pids.filter((pid) => alive(pid)) }));",
-  '  const directory = holding(t);',
-  "  record({ cell, stage: 'scratch', directory });",
-  "  if (state !== 'none') {",
-  "    const holder = spawn(fixture(directory, 'holder', [leave(TAIL, 'descendant'), ': > \"$here/left\"', 'wait'].join('\\n')), [], { stdio: 'ignore' });",
-  "    await until(() => existsSync(join(directory, 'left')), t);",
-  "    pids.push(holder.pid, Number(read(directory, 'descendant.pid')));",
-  "    record({ cell, stage: 'started', pids });",
-  "    if (state === 'ended') {",
-  "      process.kill(pids[1], 'SIGKILL');",
-  '      await until(() => holder.exitCode !== null && !alive(pids[1]), t);',
-  '    }',
-  '  }',
-  "  if (result === 'fail') assert.equal(cell, 'a cell that passes', `the ${cell} cell fails here by design`);",
-  '});',
-];
-
-/** Runs the existing six teardown cells through the same nested ownership boundary. */
-async function teardownCellsRun(t, directory) {
-  const cells = join(directory, 'cells.test.mjs');
-  writeFileSync(cells, TEARDOWN_CELLS.join('\n'));
-  const log = join(directory, 'cells.jsonl');
-  const scratchTmp = join(directory, 'tmp');
-  mkdirSync(scratchTmp);
-  const { NODE_TEST_CONTEXT, ...inherited } = process.env;
-  const { status, output } = await ownedNestedRun(t, ['--test', '--test-reporter=spec', cells], { cwd: directory, env: { ...inherited, TMPDIR: scratchTmp, C753_CELL_LOG: log }, stdio: ['ignore', 'pipe', 'pipe'] });
-  return { status, output, log, scratchTmp };
-}
-
+// Host reason: OS behaviour. Observe child and descendant disposition before removing scratch on both outcomes. No Rigger decision governs fixture teardown.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: cells, normal exit
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: cells, close live descendant
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: the leader guard waits for disappearance and refuses a survivor at its deadline
 test('C615 group publication teardown ends every process a test started, and each descendant, before its scratch is removed, after a pass and after a failure', SETTLES_WITHIN, async (t) => {
   if (process.platform !== 'darwin') return t.skip('the C615 group tests this proves run on macOS alone');
   const directory = holding(t);
@@ -6538,6 +4178,9 @@ const GROUP_BOUND_CALLER = (() => {
     .replace(signal, "trace('signal-start', { target, name }); try { const answer = signalled(target, name); trace('signal-answer', { target, name, answer }); return answer; } catch (error) { trace('signal-answer', { target, name, error: error.code ?? null }); throw error; } };");
 })();
 
+// Host reason: Wiring. Verify that the real group member is named from the complete census when the next command read is cut.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C2 after an empty final column keeps the last complete identities
 // proves R-STATE-9, R-STATE-26
 test('G3 C2 bound: an accepted round survives a rejected round and names the killed member', SETTLES_WITHIN, async (t) => {
   assert.ok(process.env.TMPDIR && process.env.C615_EVIDENCE_ROOT, 'the group-bound control needs external TMPDIR and private C615_EVIDENCE_ROOT');
@@ -6726,21 +4369,33 @@ async function firstConfirmationCell(t, mode) {
   assert.deepEqual(events.filter(({ pid }) => pid !== undefined && !members.includes(pid)), [], 'an unseen pid was recorded');
 }
 
+// Host reason: Wiring. Verify the ps invocation count and group signal against three actual processes across the caller clock cut.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup retains the first confirmation failure and all three identities without a later read
+// Subtest: first group confirmation is late
 // proves R-STATE-12, R-STATE-19
 test('F1: a late first confirmation read with no post-kill read records the group kill', SETTLES_WITHIN, async (t) => {
   await firstConfirmationCell(t, 'F1');
 });
 
+// Host reason: Wiring. Verify the ps invocation count and group signal against three actual processes across the caller clock cut.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup retains the first confirmation failure and all three identities without a later read
+// Subtest: first group confirmation is failed
 // proves R-STATE-12, R-STATE-19
 test('F2: a plain first confirmation failure after the bound with no post-kill read records the group kill', SETTLES_WITHIN, async (t) => {
   await firstConfirmationCell(t, 'F2');
 });
 
+// Host reason: Real deadline. Verify the stalled ps child reaches its timeout before the exit caller kills the real group.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup retains the first confirmation failure and all three identities without a later read
+// Subtest: first group confirmation is stalled
 // proves R-STATE-12, R-STATE-19
 test('F3: an unanswered first confirmation read with no post-kill read records the group kill', SETTLES_WITHIN, async (t) => {
   await firstConfirmationCell(t, 'F3');
 });
 
+// Host reason: OS behaviour. Observe the actual group leader and the exit caller’s report before the parent can reap the command.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Subtest: step observes the leader after refusal lifted
 // proves R-STATE-19, R-STATE-9
 test('given a leader that answers signal 0 with EPERM until the next kill reaches it, and a process table that stops answering once the exit cleanup has sent its first kill of the group, the cleanup does not record the leader as one it may not signal, nor as killed, and hands its step no exit code', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -6808,6 +4463,9 @@ function answeringAtOnce(directory) {
   ].join('\n'));
 }
 
+// Host reason: Real deadline. Observe the stalled listing tool and the named process surviving the subsequent wait in the exiting caller.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: the exit wait starts its budget at delivery even when the directory census times out
+// Subtest: exit retains the live process identity after a timed-out listing
 // proves R-STATE-19, R-STATE-9
 test('given a census of a dispatch\'s directory whose listing after its kill takes the rest of its read bound, the exit cleanup still reads the process the kill does not end, and records it by name and command line as alive at the cleanup\'s own bound of that kill', { timeout: BACKSTOP }, async (t) => {
   const directory = holding(t);
@@ -6910,7 +4568,7 @@ async function directoryReadCell(t, { listing, first, second, third, caller, clo
     assertUnended(directory, result.events, 'survivor.unended', 'still alive when L0\'s read bound ran out after its kill');
   } else if (second === 'failed') {
     assert.ok(existsSync(join(directory, `state-${second}`)), 'the following state read did not force its chosen answer');
-    assert.ok(reads >= 2, 'the plain failed state read was not reached');
+    assertRepeatedStateRead(reads);
     assertUnended(directory, result.events, 'survivor.unended', first === 'live' ? 'still alive when L0\'s read bound ran out after its kill' : 'not shown to have ended: the process table could not be read');
   } else {
     assert.ok(existsSync(join(directory, `state-${second}`)), 'the following state read did not force its chosen answer');
@@ -6982,7 +4640,7 @@ async function postKillReadCell(t, { listing, first, second, postKillCut = false
     assertUnended(directory, result.events, 'survivor.unended', 'still alive when L0\'s read bound ran out after its kill');
   } else if (second === 'failed') {
     assert.ok(existsSync(join(directory, `state-${second}`)), 'the following state read did not force its chosen answer');
-    assert.ok(reads >= 2, 'the plain failed state read was not reached');
+    assertRepeatedStateRead(reads);
     assertUnended(directory, result.events, 'survivor.unended', first === 'live' ? 'still alive when L0\'s read bound ran out after its kill' : 'not shown to have ended: the process table could not be read');
   } else {
     assert.ok(existsSync(join(directory, `state-${second}`)), 'the following state read did not force its chosen answer');
@@ -6993,6 +4651,8 @@ async function postKillReadCell(t, { listing, first, second, postKillCut = false
   return result.events;
 }
 
+// Host reason: OS behaviour. Observe counts from actual shell invocations and the filesystem lock. No Rigger decision governs the fixture counter.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: the state counter requires a second completed call before crediting a failed retry
 test('two concurrent state counter calls hold one lock and preserve both increments', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   writeFileSync(join(directory, 'hold-first'), '');
@@ -7020,6 +4680,8 @@ test('two concurrent state counter calls hold one lock and preserve both increme
   assert.equal(read(directory, 'state-count'), '2', 'one overlapping state read lost its increment');
 });
 
+// Host reason: OS behaviour. Observe counts from actual shell invocations and the filesystem lock. No Rigger decision governs the fixture counter.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: the state counter requires a second completed call before crediting a failed retry
 test('the failed-state read count still rejects a missing second state call', SETTLES_WITHIN, async (t) => {
   await assert.rejects(
     directoryReadCell(t, { listing: 'omitted', first: 'failed', second: 'failed', caller: TRACED_CALLER, clockCutAt: 'listing' }),
@@ -7027,6 +4689,8 @@ test('the failed-state read count still rejects a missing second state call', SE
   );
 });
 
+// Host reason: OS behaviour. Observe counts from actual shell invocations and the filesystem lock. No Rigger decision governs the fixture counter.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: the state counter requires a second completed call before crediting a failed retry
 test('the post-kill counter still rejects a missing second state call', SETTLES_WITHIN, async (t) => {
   await assert.rejects(
     postKillReadCell(t, { listing: 'omitted', first: 'failed', second: 'failed', postKillCut: true }),
@@ -7037,24 +4701,36 @@ test('the post-kill counter still rejects a missing second state call', SETTLES_
 /** Successful live results returned by the named state stand-in, excluding timed-out partial output. */
 const liveAnswersOf = (trace, directory, pid) => trace.filter(({ kind, tool, args, error, status, stdout }) => kind === 'read-end' && tool === join(directory, 'ps') && args.join(' ') === `-p ${pid} -o pid=,stat=` && !error && status === 0 && stdout === `${pid} T\n`);
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with listed then zombie
 // proves R-STATE-19, R-STATE-9
 test('after a named directory kill, an answered listing still lists its PID and records no unread directory', SETTLES_WITHIN, async (t) => {
   const events = await directoryReadCell(t, { listing: 'listed', first: 'live', second: 'zombie' });
   assert.equal(events.some(({ event }) => event === 'directory.unread'), false);
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then zombie
 // proves R-STATE-19, R-STATE-9
 test('after a named directory kill, an answered listing omits its PID and records no unread directory', SETTLES_WITHIN, async (t) => {
   const events = await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'zombie' });
   assert.equal(events.some(({ event }) => event === 'directory.unread'), false);
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed listing then zombie
 // proves R-STATE-19, R-STATE-9
 test('after a named directory kill, a plain failed listing records the unread directory before reaping', SETTLES_WITHIN, async (t) => {
   const events = await directoryReadCell(t, { listing: 'failed', first: 'live', second: 'zombie' });
   assert.match(events.find(({ event }) => event === 'directory.unread')?.census ?? '', /lsof: forced failure/);
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then cut before listing
 // proves R-STATE-19, R-STATE-9
 test('after a named directory kill, a late listing records the unread directory before reaping', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7085,36 +4761,57 @@ test('after a named directory kill, a late listing records the unread directory 
   t.diagnostic(JSON.stringify({ cell: 'post-kill listing LATE', pairs, events }));
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then zombie
 // proves R-STATE-19, R-STATE-9
 test('without a prior post-kill state answer, a zombie answer ends the directory wait', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'failed', second: 'zombie' });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then gone
 // proves R-STATE-19, R-STATE-9
 test('without a prior post-kill state answer, a gone answer ends the directory wait', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'failed', second: 'gone' });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then live and cut
 // proves R-STATE-19, R-STATE-9
 test('without a prior post-kill state answer, a live answer persists until the directory read bound', SETTLES_WITHIN, async (t) => {
   await postKillReadCell(t, { listing: 'omitted', first: 'failed', second: 'live', postKillCut: true });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then live failure and cut
 // proves R-STATE-19, R-STATE-9
 test('a live answer survives a plain failure before a later no-start read cut', SETTLES_WITHIN, async (t) => {
   await plainFailureBoundaryCell(t, { retainedLive: true, terminal: 'late' });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then live failure and timeout
 // proves R-STATE-19, R-STATE-9
 test('a live answer survives a plain failure before a later started read times out', SETTLES_WITHIN, async (t) => {
   await plainFailureBoundaryCell(t, { retainedLive: true, terminal: 'timeout' });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then failure and cut
 // proves R-STATE-19, R-STATE-9
 test('plain failures without an answered state precede a distinct no-start read cut', SETTLES_WITHIN, async (t) => {
   await plainFailureBoundaryCell(t, { retainedLive: false, terminal: 'late' });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then failure and timeout
 // proves R-STATE-19, R-STATE-9
 test('plain failures without an answered state precede a distinct started read timeout', SETTLES_WITHIN, async (t) => {
   await plainFailureBoundaryCell(t, { retainedLive: false, terminal: 'timeout' });
@@ -7221,36 +4918,49 @@ async function postKillBoundaryCell(t, mode) {
   assertUnended(directory, events, 'survivor.unended', mode === 'terminal-live' ? `still alive ${CLEANUP_BOUND} ms after L0's kill` : 'not shown to have ended: the process table could not be read');
 }
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then spent listing
 // proves R-STATE-19, R-STATE-9
 test('after a failed post-kill state read and omitted listing, a spent bound starts no later state read', SETTLES_WITHIN, async (t) => {
   await postKillBoundaryCell(t, 'before-later');
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then terminal live
 // proves R-STATE-19, R-STATE-9
 test('after a failed post-kill state read and omitted listing, a live answer evaluated at the bound records the answered-live reason', SETTLES_WITHIN, async (t) => {
   await postKillBoundaryCell(t, 'terminal-live');
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then timeout
 // proves R-STATE-19, R-STATE-9
 test('after a failed post-kill state read and omitted listing, a timed-out later read records no answered state', SETTLES_WITHIN, async (t) => {
   await postKillBoundaryCell(t, 'timeout');
 });
 
-// proves R-STATE-19, R-STATE-9
-test('after a live post-kill state answer, a zombie answer ends the directory wait', SETTLES_WITHIN, async (t) => {
-  await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'zombie' });
-});
-
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then gone
 // proves R-STATE-19, R-STATE-9
 test('after a live post-kill state answer, a gone answer ends the directory wait', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'gone' });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with two live then cut
 // proves R-STATE-19, R-STATE-9
 test('a live post-kill answer remains live until the directory read bound', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'live', caller: TRACED_CALLER });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with two live then cut
 // proves R-STATE-19, R-STATE-9
 test('two answered live post-kill reads remain live through a cut later read', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'live', caller: TRACED_CALLER, clockCutAt: 'second', observe: ({ directory, outside, result, trace }) => {
@@ -7264,6 +4974,9 @@ test('two answered live post-kill reads remain live through a cut later read', S
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then terminal live
 // proves R-STATE-19, R-STATE-9
 test('an answered later live read evaluated at the wait bound records live at that bound', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'live', caller: TRACED_CALLER, clockCutAt: 'reaped', observe: ({ directory, outside, result, trace }) => {
@@ -7274,6 +4987,9 @@ test('an answered later live read evaluated at the wait bound records live at th
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then spent listing
 // proves R-STATE-19, R-STATE-9
 test('a bound spent by the omitted listing starts no later state read', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'live', caller: TRACED_CALLER, clockCutAt: 'listing', observe: ({ directory, outside, result, trace }) => {
@@ -7288,6 +5004,9 @@ test('a bound spent by the omitted listing starts no later state read', SETTLES_
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then timeout
 // proves R-STATE-19, R-STATE-9
 test('a later state read timed out after the first live answer records live at the read bound', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'timeout', caller: TRACED_CALLER, observe: ({ directory, outside, result, trace }) => {
@@ -7298,6 +5017,9 @@ test('a later state read timed out after the first live answer records live at t
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then failed listing and live
 // proves R-STATE-19, R-STATE-9
 test('a plain failed post-kill listing still permits a later live state answer', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'failed', first: 'live', second: 'live', caller: TRACED_CALLER, clockCutAt: 'second', observe: ({ directory, outside, result, trace }) => {
@@ -7313,6 +5035,9 @@ test('a plain failed post-kill listing still permits a later live state answer',
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then cut before listing
 // proves R-STATE-19, R-STATE-9
 test('a cut post-kill listing has no returned omission answer or later state read', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'live', caller: TRACED_CALLER, clockCutAt: 'first', observe: ({ directory, outside, result, trace }) => {
@@ -7327,6 +5052,9 @@ test('a cut post-kill listing has no returned omission answer or later state rea
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then timed-out listing
 // proves R-STATE-19, R-STATE-9
 test('a timed-out post-kill listing returns no omission answer', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'timeout', first: 'live', second: 'live', caller: TRACED_CALLER, clockCutAt: 'listingTimeout', observe: ({ directory, outside, result, trace }) => {
@@ -7343,6 +5071,9 @@ test('a timed-out post-kill listing returns no omission answer', SETTLES_WITHIN,
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with first state timed out
 // proves R-STATE-19, R-STATE-9
 test('a timed-out first post-kill state operation supplies no live answer', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'timeout', second: 'live', caller: TRACED_CALLER, clockCutAt: 'firstTimeout', observe: ({ directory, outside, result, trace }) => {
@@ -7363,6 +5094,9 @@ test('a timed-out first post-kill state operation supplies no live answer', SETT
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with cut before first state
 // proves R-STATE-19, R-STATE-9
 test('a cut before the first post-kill state operation starts supplies no live marker', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'live', caller: TRACED_CALLER, clockCutAt: 'kill', observe: ({ directory, outside, result, trace }) => {
@@ -7378,6 +5112,9 @@ test('a cut before the first post-kill state operation starts supplies no live m
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then terminal failure
 // proves R-STATE-19, R-STATE-9
 test('plain failed later reads evaluated at the wait bound record an unread process table', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'failed', caller: TRACED_CALLER, clockCutAt: 'failed', observe: ({ directory, outside, result, trace }) => {
@@ -7389,6 +5126,9 @@ test('plain failed later reads evaluated at the wait bound record an unread proc
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with two live then terminal failure
 // proves R-STATE-19, R-STATE-9
 test('a second live answer followed by plain failed reads records an unread process table at the bound', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'live', third: 'failed', caller: TRACED_CALLER, clockCutAt: 'thirdFailed', observe: ({ directory, outside, result, trace }) => {
@@ -7474,6 +5214,9 @@ function firstLiveFailedThenLive({ directory, outside, trace }) {
 /** Returns each later named operation's result, keeping timeout separate from a returned answer. */
 const namedOutcomes = (reads) => reads.map(({ status, stdout, stderr, error }) => [status, stdout, stderr, error ?? null]);
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live failure live then cut
 // proves R-STATE-19, R-STATE-9
 test('a first live answer and omitted listing retain a later failed then live answer through a no-start cut', SETTLES_WITHIN, async (t) => {
   await firstLiveReadCell(t, { steps: ['live', 'failed', 'live'], cutAfter: 3, observe: ({ directory, outside, result, trace }) => {
@@ -7486,6 +5229,9 @@ test('a first live answer and omitted listing retain a later failed then live an
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live failure live then timeout
 // proves R-STATE-19, R-STATE-9
 test('a first live answer and omitted listing retain a later failed then live answer through a started timeout', SETTLES_WITHIN, async (t) => {
   await firstLiveReadCell(t, { steps: ['live', 'failed', 'live', 'timeout'], observe: ({ directory, outside, result, trace }) => {
@@ -7499,6 +5245,9 @@ test('a first live answer and omitted listing retain a later failed then live an
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live failure then terminal live
 // proves R-STATE-19, R-STATE-9
 test('a first live answer and omitted listing evaluate the later failed then live sequence at the wait bound', SETTLES_WITHIN, async (t) => {
   await firstLiveReadCell(t, { steps: ['live', 'failed', 'live'], cutAfter: 3, boundBranch: 'answered-live', observe: ({ directory, outside, result, trace }) => {
@@ -7511,6 +5260,9 @@ test('a first live answer and omitted listing evaluate the later failed then liv
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live failure live then terminal failure
 // proves R-STATE-19, R-STATE-9
 test('a first live answer and omitted listing record a later failure live failure sequence at the wait bound', SETTLES_WITHIN, async (t) => {
   await firstLiveReadCell(t, { steps: ['live', 'failed', 'live', 'failed'], cutAfter: 4, boundBranch: 'plain-failure', observe: ({ directory, outside, result, trace }) => {
@@ -7524,6 +5276,9 @@ test('a first live answer and omitted listing record a later failure live failur
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live failure live failure then cut
 // proves R-STATE-19, R-STATE-9
 test('a first live answer and omitted listing retain the later live answer across another failure and a no-start cut', SETTLES_WITHIN, async (t) => {
   await firstLiveReadCell(t, { steps: ['live', 'failed', 'live', 'failed'], cutAfter: 4, observe: ({ directory, outside, result, trace }) => {
@@ -7537,6 +5292,9 @@ test('a first live answer and omitted listing retain the later live answer acros
   } });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live failure live failure then timeout
 // proves R-STATE-19, R-STATE-9
 test('a first live answer and omitted listing retain the later live answer across another failure and a started timeout', SETTLES_WITHIN, async (t) => {
   await firstLiveReadCell(t, { steps: ['live', 'failed', 'live', 'failed', 'timeout'], observe: ({ directory, outside, result, trace }) => {
@@ -7572,31 +5330,49 @@ async function plainTerminalBoundaryCell(t, retainedLive) {
   } });
 }
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then live then terminal failure
 // proves R-STATE-19, R-STATE-9
 test('a returned later live answer precedes a terminal plain state-read failure', SETTLES_WITHIN, async (t) => {
   await plainTerminalBoundaryCell(t, true);
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then terminal failure
 // proves R-STATE-19, R-STATE-9
 test('a never-answered state remains unread after a terminal plain state-read failure', SETTLES_WITHIN, async (t) => {
   await plainTerminalBoundaryCell(t, false);
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with first state zombie
 // proves R-STATE-19, R-STATE-9
 test('a zombie seen immediately after the named kill is not read again after the next listing', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'zombie', second: 'failed' });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with first state gone
 // proves R-STATE-19, R-STATE-9
 test('a PID gone immediately after the named kill is not read again after the next listing', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'gone', second: 'failed' });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with failed state then failed retry and cut
 // proves R-STATE-19, R-STATE-9
 test('without a prior post-kill state answer, plain state-read failures retry until the read bound', SETTLES_WITHIN, async (t) => {
   await postKillReadCell(t, { listing: 'omitted', first: 'failed', second: 'failed' });
 });
 
+// Host reason: Wiring. Observe the exit caller and directory tools returning through real processes after a kill attempt.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup respects state and listing evidence after a directory kill
+// Subtest: exit directory wait with live then failed retry and cut
 // proves R-STATE-19, R-STATE-9
 test('after a live post-kill state answer, plain state-read failures retry until the read bound', SETTLES_WITHIN, async (t) => {
   await directoryReadCell(t, { listing: 'omitted', first: 'live', second: 'failed' });
@@ -7630,18 +5406,26 @@ async function groupReadCell(t, mode) {
   return events;
 }
 
+// Host reason: Wiring. Verify the caller still invokes the directory tools and signals the outside process after the group census stops.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit starts a fresh directory budget after the group census stops
+// Subtest: exit names the outside member after a failed group census
 // proves R-STATE-19, R-STATE-9
 test('a plain failed group census still reaches the named outside directory process', SETTLES_WITHIN, async (t) => {
   const events = await groupReadCell(t, 'failed');
   assert.ok(events.some(({ event, census }) => event === 'group.killed' && /ps: forced group failure/.test(census ?? '')));
 });
 
+// Host reason: Wiring. Verify the caller still invokes the directory tools and signals the outside process after the group census stops.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit starts a fresh directory budget after the group census stops
+// Subtest: exit names the outside member after a late group census
 // proves R-STATE-19, R-STATE-9
 test('a late group census still reaches the named outside directory process', SETTLES_WITHIN, async (t) => {
   const events = await groupReadCell(t, 'late');
   assert.ok(events.some(({ event, census }) => event === 'group.killed' && /did not finish within/.test(census ?? '')));
 });
 
+// Host reason: OS behaviour. Observe the signal-zero refusal through the live process adapter.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a call records a member as killed when signal zero refuses only once
 // proves R-STATE-12, R-STATE-19
 test('given a member that answers signal 0 with EPERM once, as it is being killed, the call records it as killed, not as a process it could not end', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7658,6 +5442,9 @@ test('given a member that answers signal 0 with EPERM once, as it is being kille
   ].sort((a, b) => a.pid - b.pid));
 });
 
+// Host reason: OS behaviour. Observe the actual group leader and the exit caller’s report before the parent can reap the command.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Subtest: step observes the leader after brief refusal
 // proves R-STATE-9, R-STATE-15, R-STATE-19
 test('given a command whose leader answers signal 0 with EPERM once, as the exit cleanup kills it, the cleanup hands its step the killed command\'s exit code and records no process it could not end', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7699,43 +5486,21 @@ async function assertLeaderUnended(t, kept, why) {
   }
 }
 
+// Host reason: OS behaviour. Observe the actual group leader and the exit caller’s report before the parent can reap the command.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Subtest: step observes the leader after live
 // proves R-STATE-9, R-STATE-19
 test('given a command whose leader the kill does not end, the exit cleanup hands its step no exit code, but that it could not end the command', SETTLES_WITHIN, async (t) => {
   await assertLeaderUnended(t, 'unkept', /still alive when the exit cleanup's read bound/);
 });
 
+// Host reason: OS behaviour. Observe the actual group leader and the exit caller’s report before the parent can reap the command.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Subtest: step observes the leader after refused
 // proves R-STATE-9, R-STATE-19
 test('given a command whose leader L0 may not signal, the exit cleanup hands its step no exit code, but that it could not end the command because of EPERM', SETTLES_WITHIN, async (t) => {
   await assertLeaderUnended(t, 'refused', /EPERM/);
 });
-
-/**
- * A perl program in `directory`, `joiner`, run with the scratch directory and a group's id: it
- * leaves its own group and forks a child that joins the group named and runs `tail`, writes that
- * child's pid to `$here/two.pid` once it has joined, and then blocks for good without ever reaping
- * it. So once the child is killed it stays a zombie in that group while the program lives. The
- * program names the scratch directory in its command line, so its test's teardown ends it.
- */
-function zombieJoiner(directory) {
-  // Perl, not a `fixture`: perl hands a file whose `#!` line names another interpreter to it.
-  writeFileSync(join(directory, 'joiner'), [
-    'my ($here, $group) = @ARGV;',
-    'setpgrp(0, 0) or die "leave: $!";',
-    'my $child = fork() // die "fork: $!";',
-    'if ($child == 0) { setpgrp(0, $group) or die "join: $!"; exec "/usr/bin/tail", "-f", "$here/hold"; }',
-    '1 until `/bin/ps -o pgid=,ucomm= -p $child` =~ /^\\s*$group\\s+tail/;',
-    'open(my $f, ">", "$here/two.tmp") or die; print $f $child; close $f;',
-    'rename("$here/two.tmp", "$here/two.pid") or die;',
-    'select(undef, undef, undef, undef);',
-  ].join('\n'));
-  return join(directory, 'joiner');
-}
-
-/** Lines of a command that start `zombieJoiner`'s program for the command's own group, and wait until its child has joined. */
-const joining = (directory) => [
-  `/usr/bin/perl "${zombieJoiner(directory)}" "$here" $$ >/dev/null 2>&1 &`,
-  'while [ ! -f "$here/two.pid" ]; do :; done',
-].join('\n');
 
 /** Asserts `events` record the kill of the group for the joiner, saying a read after the kill found it exited. */
 function assertJoinerRecorded(events) {
@@ -7744,6 +5509,9 @@ function assertJoinerRecorded(events) {
   assert.match(kills[0].census, /a read after the kill found/);
 }
 
+// Host reason: OS behaviour. Verify that the joining process actually becomes a zombie after group delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for a previously unlisted zombie
+// Subtest: call records a group with an unlisted zombie when post-kill reads answer
 // proves R-STATE-12, R-STATE-7
 test('on the call\'s containment, a member no read before the kill listed, which the kill leaves a zombie, is recorded as the kill of the group', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7758,6 +5526,9 @@ test('on the call\'s containment, a member no read before the kill listed, which
   assertJoinerRecorded(events);
 });
 
+// Host reason: OS behaviour. Verify that the joining process actually becomes a zombie after group delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for a previously unlisted zombie
+// Subtest: start records a group with an unlisted zombie when post-kill reads answer
 // proves R-STATE-12, R-STATE-10
 test('on a start\'s kill of a recorded group, a member no read before the kill listed, which the kill leaves a zombie, is recorded as the kill of the group', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7774,6 +5545,9 @@ test('on a start\'s kill of a recorded group, a member no read before the kill l
   assertExitTargetsEnded([started.leader, started.member]);
 });
 
+// Host reason: OS behaviour. Observe the real member during exit cleanup after its omission from the pre-kill listing.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
+// Subtest: exit cleanup encounters a zombie member first present at group kill
 // proves R-STATE-12, R-STATE-9
 test('on the exit cleanup, a member no read before the kill listed, which the kill leaves a zombie, is recorded as the kill of the group', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7799,6 +5573,9 @@ function assertUnreadAfterKill(events) {
   assert.match(kills[0].census, /ps: failing on purpose/);
 }
 
+// Host reason: OS behaviour. Verify that the joining process actually becomes a zombie after group delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for a previously unlisted zombie
+// Subtest: call records a group with an unlisted zombie when post-kill reads fail
 // proves R-STATE-19, R-STATE-12
 test('on the call\'s containment, where every read after the kill fails, the kill of the group is recorded in place of what they could not list', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7811,6 +5588,9 @@ test('on the call\'s containment, where every read after the kill fails, the kil
   assertUnreadAfterKill(events);
 });
 
+// Host reason: OS behaviour. Verify that the joining process actually becomes a zombie after group delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for a previously unlisted zombie
+// Subtest: start records a group with an unlisted zombie when post-kill reads fail
 // proves R-STATE-19, R-STATE-10
 test('on a start\'s kill of a recorded group, where every read after the kill fails, the kill of the group is recorded in place of what they could not list', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7825,6 +5605,9 @@ test('on a start\'s kill of a recorded group, where every read after the kill fa
   assertUnreadAfterKill(events);
 });
 
+// Host reason: OS behaviour. Observe the real member during exit cleanup after its omission from the pre-kill listing.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
+// Subtest: exit cleanup encounters a unreadable member first present at group kill
 // proves R-STATE-19, R-STATE-9
 test('on the exit cleanup, where every read after the kill fails, the kill of the group is recorded in place of what they could not list', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7837,16 +5620,12 @@ test('on the exit cleanup, where every read after the kill fails, the kill of th
   assertUnreadAfterKill(events);
 });
 
-/**
- * A command that writes its pid, its group's id, to `$here/group.pid`, leaves a `tail` in its group,
- * `one`, starts `zombieJoiner`'s program for its group, whose child joins it as `two`, marks
- * `$here/up`, and runs until the test writes `release`, or until killed.
- */
-const joinedLate = (directory) => fixture(directory, 'command', ['echo $$ > "$here/group.pid"', leave(TAIL, 'one'), joining(directory), ': > "$here/up"', 'while [ ! -f "$here/release" ]; do :; done'].join('\n'));
-
 /** Each event in `events` for the process `pid`, by its name, name and command line, and reason. */
 const recordOf = (events, pid) => events.filter((event) => event.pid === pid).map(({ event, name, cmd, reason }) => ({ event, name, cmd, reason }));
 
+// Host reason: OS behaviour. Observe the real member during exit cleanup after its omission from the pre-kill listing.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
+// Subtest: exit cleanup encounters a named member first present at group kill
 // proves R-STATE-19, R-STATE-9
 test('on the exit cleanup, a member no read before the kill listed, which outlives the kill, is recorded as a process it could not end by name and command line', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7874,6 +5653,9 @@ const hidingTwoUnnamed = (directory) => fixture(directory, 'ps', [
   ("exec " + shellQuote(PS) + " \"$@\""),
 ].join('\n'));
 
+// Host reason: OS behaviour. Observe the real member during exit cleanup after its omission from the pre-kill listing.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
+// Subtest: exit cleanup encounters a unnamed member first present at group kill
 // proves R-STATE-19, R-STATE-9
 test('on the exit cleanup, a member no read before the kill listed, which outlives the kill, and whose name no read after it can read, is recorded as a process it could not end by pid and why', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7905,6 +5687,9 @@ function assertUnendedUnread(events, { stuck, ended, unended, directory, reason 
   assertExitTargetsEnded([ended]);
 }
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: call handles failed group reads after kill with none
 // proves R-STATE-19, R-STATE-12
 test('on the call\'s containment, where every read after the kill fails, a member the kill leaves alive is recorded as a process not shown to have ended, not as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7917,6 +5702,9 @@ test('on the call\'s containment, where every read after the kill fails, a membe
   assertUnendedUnread(events, { stuck: one, ended: two, unended: 'survivor.unended', directory, reason: /not shown to have ended[^]*ps: failing on purpose/ });
 });
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: call handles failed group reads after kill with none and EPERM
 // proves R-STATE-19, R-STATE-12
 test('on the call\'s containment, where every read after the kill fails, a member that answers EPERM is recorded as a process not shown to have ended, not as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7929,6 +5717,9 @@ test('on the call\'s containment, where every read after the kill fails, a membe
   assertUnendedUnread(events, { stuck: one, ended: two, unended: 'survivor.unended', directory, reason: /^EPERM$/ });
 });
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: start handles failed group reads after kill with none
 // proves R-STATE-19, R-STATE-12
 test('on a start\'s kill of a recorded group, where every read after the kill fails, a member the kill leaves alive is recorded as a process not shown to have ended, not as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7942,6 +5733,9 @@ test('on a start\'s kill of a recorded group, where every read after the kill fa
   assertUnendedUnread(events, { stuck: started.member, ended: started.leader, unended: 'recorded.unended', directory, reason: /not shown to have ended[^]*ps: failing on purpose/ });
 });
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: start handles failed group reads after kill with none and EPERM
 // proves R-STATE-19, R-STATE-12
 test('on a start\'s kill of a recorded group, where every read after the kill fails, a member that answers EPERM is recorded as a process not shown to have ended, not as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7974,6 +5768,9 @@ function assertZombieKilled(events, directory, killed) {
   assert.deepEqual(events.filter(({ pid }) => pid === two).map(({ event }) => event), [killed], JSON.stringify(events));
 }
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: call handles failed group reads after kill with later zombie
 // proves R-STATE-19, R-STATE-12
 test('on the call\'s containment, where only the first read after the kill fails, a member the kill left a zombie, which later reads list, is recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -7985,6 +5782,9 @@ test('on the call\'s containment, where only the first read after the kill fails
   assertZombieKilled(events, directory, 'survivor.killed');
 });
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: start handles failed group reads after kill with later zombie
 // proves R-STATE-19, R-STATE-12
 test('on a start\'s kill of a recorded group, where only the first read after the kill fails, a member the kill left a zombie, which later reads list, is recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -8030,6 +5830,9 @@ function assertShownAliveThenUnread(directory, pid) {
 /** The reason for a member the last read that answered showed alive, before later reads failed. */
 const SHOWN_ALIVE = /not shown to have ended[^]*last read[^]*answered[^]*alive[^]*later reads failed[^]*ps: failing on purpose/;
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: call handles failed group reads after kill with live
 // proves R-STATE-19, R-STATE-12
 test('on the call\'s containment, where a read after the kill lists a member alive and every later read fails, the member is recorded as a process not shown to have ended, not as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -8043,6 +5846,9 @@ test('on the call\'s containment, where a read after the kill lists a member ali
   assertUnendedUnread(events, { stuck: one, ended: two, unended: 'survivor.unended', directory, reason: SHOWN_ALIVE });
 });
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: call handles failed group reads after kill with live and EPERM
 // proves R-STATE-19, R-STATE-12
 test('on the call\'s containment, where a read after the kill lists a member that answers EPERM alive and every later read fails, the member is recorded as a process not shown to have ended, not as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -8056,6 +5862,9 @@ test('on the call\'s containment, where a read after the kill lists a member tha
   assertUnendedUnread(events, { stuck: one, ended: two, unended: 'survivor.unended', directory, reason: /^EPERM$/ });
 });
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: start handles failed group reads after kill with live
 // proves R-STATE-19, R-STATE-12
 test('on a start\'s kill of a recorded group, where a read after the kill lists a member alive and every later read fails, the member is recorded as a process not shown to have ended, not as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -8070,6 +5879,9 @@ test('on a start\'s kill of a recorded group, where a read after the kill lists 
   assertUnendedUnread(events, { stuck: started.member, ended: started.leader, unended: 'recorded.unended', directory, reason: SHOWN_ALIVE });
 });
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: start handles failed group reads after kill with live and EPERM
 // proves R-STATE-19, R-STATE-12
 test('on a start\'s kill of a recorded group, where a read after the kill lists a member that answers EPERM alive and every later read fails, the member is recorded as a process not shown to have ended, not as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -8084,6 +5896,9 @@ test('on a start\'s kill of a recorded group, where a read after the kill lists 
   assertUnendedUnread(events, { stuck: started.member, ended: started.leader, unended: 'recorded.unended', directory, reason: /^EPERM$/ });
 });
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: call handles failed group reads after kill with zombie
 // proves R-STATE-19, R-STATE-12
 test('on the call\'s containment, where a read after the kill lists a member a zombie and every later read fails, the member is recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -8096,6 +5911,9 @@ test('on the call\'s containment, where a read after the kill lists a member a z
   assertZombieKilled(events, directory, 'survivor.killed');
 });
 
+// Host reason: OS behaviour. Observe the group signal and actual process state when the table fails after delivery.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes failed reads from confirmed death
+// Subtest: start handles failed group reads after kill with zombie
 // proves R-STATE-19, R-STATE-12
 test('on a start\'s kill of a recorded group, where a read after the kill lists a member a zombie and every later read fails, the member is recorded as killed', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -9121,221 +6939,349 @@ async function firstDirectoryListing(t, answer) {
   }
 }
 
+// Host reason: Real deadline. Wiring. Observe the real process table and signal delivery and verify that the empty group probe ends tool invocations. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit stops reading an empty group at its first probe after delivery
 // proves R-STATE-9, R-STATE-26
 test('C615 G6 first kill followed by an empty group probe starts no post-kill read', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'G6');
 });
 
+// Host reason: Real deadline. Wiring. Observe the real first listing command and its failed exit without signalling an outside process. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the first listing fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D2 first full lsof F records an unread directory without a named PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'F');
 });
 
+// Host reason: Real deadline. Wiring. Check that the directory tool is never launched after the caller exhausts its budget and the outside process remains alive. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup records an unread directory without starting a listing at its deadline
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D2 first full lsof pre-spawn T records an unread directory without a named PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'T');
 });
 
+// Host reason: Real deadline. OS behaviour. A real stopped process must be listed in the directory again before its kill. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup records a directory kill after confirming the stopped member by pid
 // proves R-STATE-9, R-STATE-26
 test('C615 D3 answered first listing stops, confirms and kills its recorded directory PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'A');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the stopped state fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D4 held directory PID state F resumes without a named kill', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'SF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the stopped state times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D4 held directory PID state T resumes without a named kill', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'ST');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the repeated listing fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D4 held directory PID later full lsof F resumes without a named kill', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'LF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the repeated listing times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D4 held directory PID later full lsof T resumes without a named kill', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'LT');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the per-pid listing fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D4 held directory PID per-PID lsof F resumes without a named kill', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'PF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the per-pid listing times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D4 held directory PID per-PID lsof T resumes without a named kill', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'PT');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next listing fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D5 owned directory PID later full lsof F kills unnamed and rereads unended', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'OF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next listing times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D5 owned directory PID later full lsof T kills unnamed and rereads unended', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'OT');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next state fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D5 owned directory PID state F kills unnamed and rereads unended', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'OSF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next state times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D5 owned directory PID state T kills unnamed and rereads unended', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'OST');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next per-pid listing fails
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D5 owned directory PID per-PID lsof F kills unnamed and rereads unended', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'OPF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next per-pid listing times out
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D5 owned directory PID per-PID lsof T kills unnamed and rereads unended', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'OPT');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe stop and release of a real held member across successive process listings. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes members it no longer owns
+// Subtest: exit cleanup resumes without recording a kill when a full listing omits a held member
 // proves R-STATE-9, R-STATE-26
 test('C615 D6 answered later full lsof omits H and resumes it without an event', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'HO');
 });
 
+// Host reason: Real deadline. OS behaviour. The stopped member remains in the directory and survives an attempted kill. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup retains an owned member omitted from a full listing but confirmed by pid
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D6 answered later full lsof omits O but a per-PID answer retains it', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'OO');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe stop and release of a real held member across successive process listings. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes members it no longer owns
+// Subtest: exit cleanup resumes without recording a kill when a per-pid listing omits a zombie
 // proves R-STATE-9, R-STATE-26
 test('C615 D6 answered zombie state and per-PID omission resume H without a named event', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'HZ');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe stop and release of a real held member across successive process listings. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes members it no longer owns
+// Subtest: exit cleanup resumes without recording a kill when a live member loses ownership
 // proves R-STATE-9, R-STATE-26
 test('C615 D6 answered live state retries O as H without a named event', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'OLS');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe stop and release of a real held member across successive process listings. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes members it no longer owns
+// Subtest: exit cleanup resumes without recording a kill when a zombie becomes live before the final check
 // proves R-STATE-9, R-STATE-26
 test('C615 D6 answered zombie state retries O as H without a named event', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'OZ');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the repeated listing fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and H later full lsof F report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EHF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the repeated listing times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and H later full lsof T report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EHT');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the stopped state fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and H intervening ps state F report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EHSF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the stopped state times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and H intervening ps state T report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EHST');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the per-pid listing fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and H per-PID lsof F report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EHPF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the real held process running after the interrupted directory sweep. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: An interrupted directory sweep releases only the members it holds
+// Subtest: exit cleanup records an unread directory and releases only held processes when the per-pid listing times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and H per-PID lsof T report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EHPT');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next listing fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and O later full lsof F report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EOF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next listing times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and O later full lsof T report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EOT');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next state fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and O intervening ps state F report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EOSF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next state times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and O intervening ps state T report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EOST');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next per-pid listing fails alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and O per-PID lsof F report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EOPF');
 });
 
+// Host reason: Real deadline. OS behaviour. Observe the stopped directory member survive and resume after a fresh identity read. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup rereads unended members after a failed second pass
+// Subtest: exit cleanup rereads an unended directory member when its next per-pid listing times out alongside a refused process
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D8 co-listed EPERM and O per-PID lsof T report unread without describing the refused PID', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'EOPT');
 });
 
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
+// Subtest: exit cleanup records only confirmed identity for a refused directory process with a missing command
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D9 EPERM with a returned name and omitted command row keeps only the known identity', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'D9NO');
 });
 
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
+// Subtest: exit cleanup records only confirmed identity for a refused directory process with a empty name
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D9 EPERM with empty name and returned command row keeps only the known identity', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'D9EC');
 });
 
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
+// Subtest: exit cleanup records only confirmed identity for a refused directory process with a failed name
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D9 EPERM name F leaves only PID and reason without a command read', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'D9NF');
 });
 
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
+// Subtest: exit cleanup records only confirmed identity for a refused directory process with a timed-out name
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D9 EPERM name T leaves only PID and reason without a command read', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'D9NT');
 });
 
+// Host reason: Real deadline. Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
+// Subtest: group state times out before directory cleanup
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D9 EPERM name U after group timeout spawns no description read', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'D9NU');
 });
 
+// Host reason: Real deadline. Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
+// Subtest: group command times out before directory cleanup
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 G2 no-last C2 started timeout records only the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'G2C2T');
 });
 
+// Host reason: Real deadline. Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
+// Subtest: group command fails before directory cleanup
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 G4 no-last C2 command failure records only the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'G4C2F');
 });
 
+// Host reason: Real deadline. Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
+// Subtest: group state fails before directory cleanup
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 G4 no-last C1 state failure records only the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'G4C1F');
 });
 
+// Host reason: Real deadline. Wiring. Observe group signal delivery and directory tool invocations in the exiting process after a census read fails or expires. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit distinguishes a failed census tool from a timed-out one before a refused directory description
+// Subtest: group name fails before directory cleanup
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 G4 no-last C3 first name failure records only the unnamed group kill', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'G4C3F');
 });
 
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
+// Subtest: exit cleanup records only confirmed identity for a refused directory process with a failed command
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D9 EPERM command F after returned name keeps only PID and reason', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'D9CF');
 });
 
+// Host reason: Real deadline. Wiring. The directory census reads a real member through the instrumented ps and records only returned identity fields. Teardown waits up to five seconds for each recorded child to close.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup restricts identity to confirmed directory fields
+// Subtest: exit cleanup records only confirmed identity for a refused directory process with a timed-out command
 // proves R-STATE-19, R-STATE-9, R-STATE-26
 test('C615 D9 EPERM command T after returned name keeps only PID and reason', SETTLES_WITHIN, async (t) => {
   await firstDirectoryListing(t, 'D9CT');
@@ -9444,101 +7390,64 @@ async function groupPhaseCut(t, phase, accepted) {
   }
 }
 
+// Host reason: OS behaviour. Check the recorded process identities against actual group reads and observe the kill and subsequent probe.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C3 first after an empty final column keeps the last complete identities
 // proves R-STATE-9
 test('C615 G3 accepted-last C3 first name timeout keeps returned identities', SETTLES_WITHIN, async (t) => { await groupPhaseCut(t, 'C3-first', true); });
+
+// Host reason: OS behaviour. Check the recorded process identities against actual group reads and observe the kill and subsequent probe.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C3 later after an empty final column keeps the last complete identities
 // proves R-STATE-9
 test('C615 G3 accepted-last C3 later name timeout keeps returned identities', SETTLES_WITHIN, async (t) => { await groupPhaseCut(t, 'C3-later', true); });
+
+// Host reason: OS behaviour. Check the recorded process identities against actual group reads and observe the kill and subsequent probe.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C4 after an empty final column keeps the last complete identities
 // proves R-STATE-9
 test('C615 G3 accepted-last C4 command timeout keeps returned identities', SETTLES_WITHIN, async (t) => { await groupPhaseCut(t, 'C4', true); });
+
+// Host reason: OS behaviour. Check the recorded process identities against actual group reads and observe the kill and subsequent probe.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C5 after an empty final column keeps the last complete identities
 // proves R-STATE-9
 test('C615 G3 accepted-last C5 state timeout keeps returned identities', SETTLES_WITHIN, async (t) => { await groupPhaseCut(t, 'C5', true); });
+
+// Host reason: OS behaviour. Check the recorded process identities against actual group reads and observe the kill and subsequent probe.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C2 after an empty final column records only an unnamed group
 // proves R-STATE-9
 test('C615 G3 no-last C2 command timeout records an unnamed group result', SETTLES_WITHIN, async (t) => { await groupPhaseCut(t, 'C2', false); });
+
+// Host reason: OS behaviour. Check the recorded process identities against actual group reads and observe the kill and subsequent probe.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C3 first after an empty final column records only an unnamed group
 // proves R-STATE-9
 test('C615 G3 no-last C3 first name timeout records an unnamed group result', SETTLES_WITHIN, async (t) => { await groupPhaseCut(t, 'C3-first', false); });
+
+// Host reason: OS behaviour. Check the recorded process identities against actual group reads and observe the kill and subsequent probe.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C3 later after an empty final column records only an unnamed group
 // proves R-STATE-9
 test('C615 G3 no-last C3 later name timeout records an unnamed group result', SETTLES_WITHIN, async (t) => { await groupPhaseCut(t, 'C3-later', false); });
+
+// Host reason: OS behaviour. Check the recorded process identities against actual group reads and observe the kill and subsequent probe.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C4 after an empty final column records only an unnamed group
 // proves R-STATE-9
 test('C615 G3 no-last C4 command timeout records an unnamed group result', SETTLES_WITHIN, async (t) => { await groupPhaseCut(t, 'C4', false); });
+
+// Host reason: OS behaviour. Check the recorded process identities against actual group reads and observe the kill and subsequent probe.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Subtest: exit census cut before C5 after an empty final column records only an unnamed group
 // proves R-STATE-9
 test('C615 G3 no-last C5 state timeout records an unnamed group result', SETTLES_WITHIN, async (t) => { await groupPhaseCut(t, 'C5', false); });
 
-/** Checks synthetic return boundaries without claiming real process-tool or prepared-cell proof. */
-test('C615 preparation streams distinguish absent undefined null and empty returns', SETTLES_WITHIN, () => {
-  const values = [
-    { label: 'absent', present: false, type: 'absent' },
-    { label: 'undefined', present: true, type: 'undefined', value: undefined },
-    { label: 'null', present: true, type: 'null', value: null },
-    { label: 'empty', present: true, type: 'string', value: '' },
-    { label: 'partial', present: true, type: 'string', value: 'partial returned text\n' },
-  ];
-  for (const name of ['stdout', 'stderr']) {
-    for (const boundary of values) {
-      const result = { status: 2, signal: null, stdout: 'other returned stdout\n', stderr: 'other returned stderr\n' };
-      if (boundary.present) result[name] = boundary.value;
-      else delete result[name];
-      const directory = syntheticPreparationDirectory(`stream-${name}-${boundary.label}`);
-      let calls = 0;
-      const reader = (tool, argv) => {
-        calls++;
-        assert.equal(tool, PS);
-        assert.deepEqual(argv, ['-p', '42001', '-o', 'lstart=']);
-        return result;
-      };
-      assert.throws(() => prepareSighting(directory, { reader }), /not a product-equivalent answer/);
-      assert.equal(calls, 1, 'a refused return triggered another preparation read');
-      assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false);
-      const prepared = join(directory, 'sighting-prepared');
-      const end = JSON.parse(readFileSync(join(prepared, '001.json'), 'utf8'));
-      assert.equal(end.source, 'synthetic-controlled-return');
-      assert.deepEqual({ present: end.streams[name].present, type: end.streams[name].type },
-        { present: boundary.present, type: boundary.type }, `${name}/${boundary.label}: return boundary was lost`);
-      if (boundary.type === 'string') {
-        assert.equal(end.streams[name].file, `001.${name}.utf8`);
-        assert.equal(readFileSync(join(prepared, end.streams[name].file), 'utf8'), boundary.value);
-      } else {
-        assert.equal(end.streams[name].file, null);
-        assert.equal(existsSync(join(prepared, `001.${name}.utf8`)), false, 'an unreturned stream gained byte originals');
-      }
-    }
-  }
-  const directory = syntheticPreparationDirectory('stream-thrown-before-return');
-  assert.throws(() => prepareSighting(directory, { reader: () => { throw new Error('synthetic pre-return failure'); } }),
-    /threw before returning/);
-  const end = JSON.parse(readFileSync(join(directory, 'sighting-prepared', '001.json'), 'utf8'));
-  for (const name of ['stdout', 'stderr']) {
-    assert.deepEqual(end.streams[name], { present: false, type: 'absent', file: null });
-    assert.equal(existsSync(join(directory, 'sighting-prepared', `001.${name}.utf8`)), false);
-  }
-});
-
-
-test('C615 preparation refuses a returned read past its configured deadline', SETTLES_WITHIN, () => {
-  const directory = syntheticPreparationDirectory('per-read-deadline');
-  const birth = 'Mon Oct 11 10:00:00 2026\n';
-  const state = '42001 S\n42002 S\n42003 S\n';
-  const answers = [birth, birth, birth, state, '42001 sh\n42002 tail\n42003 tail\n',
-    'sh\n', 'tail\n', 'tail\n', birth, birth, birth, state];
-  let now = 0n;
-  let calls = 0;
-  const reader = (tool, argv, settings) => {
-    assert.equal(tool, PS);
-    assert.equal(settings.timeout, BACKSTOP);
-    if (calls === 0) now = BigInt(BACKSTOP + 1) * 1_000_000n;
-    return { status: 0, signal: null, error: undefined, stdout: answers[calls++], stderr: '' };
-  };
-  assert.throws(() => prepareSighting(directory, { reader, clock: () => now }), new RegExp(`exceeded its ${BACKSTOP} ms read bound`));
-  assert.equal(calls, 1, 'a late returned read started another preparation read');
-  assert.equal(existsSync(join(directory, 'sighting-cache.ready')), false);
-  const prepared = join(directory, 'sighting-prepared');
-  const receipt = JSON.parse(readFileSync(join(prepared, '001.json'), 'utf8'));
-  assert.equal(receipt.clockSource, 'synthetic-clock');
-  assert.equal(BigInt(receipt.endedNs) - BigInt(receipt.startedNs), BigInt(BACKSTOP + 1) * 1_000_000n);
-  assert.equal(readFileSync(join(prepared, '001.stdout.utf8'), 'utf8'), birth);
-  assert.equal(readFileSync(join(prepared, '001.stderr.utf8'), 'utf8'), '');
-});
-
 // A real child reports readiness before cancellation; its PID is recorded by the spawn boundary.
+// Host reason: OS behaviour. Abort a live detached listing runner and verify its group ends. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: listing, already aborted
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant none
 test('nested ownership listing abort ends its recorded runner', SETTLES_WITHIN, async (t) => {
   const abort = new AbortController();
   const context = { signal: abort.signal, after: t.after.bind(t), name: t.name };
@@ -9563,290 +7472,6 @@ test('nested ownership listing abort ends its recorded runner', SETTLES_WITHIN, 
   assert.equal(alive(child.pid), false, 'the listing runner remained alive after parent cancellation');
 });
 
-
-/** A child double follows ChildProcess's error/close and nullable exit status contracts. */
-function controlledNestedChild() {
-  const child = new EventEmitter();
-  Object.assign(child, { pid: 4242, exitCode: null, signalCode: null, stdout: new EventEmitter(), stderr: new EventEmitter() });
-  child.close = (status = 0, signal = null) => {
-    child.exitCode = status;
-    child.signalCode = signal;
-    child.emit('close', status, signal);
-  };
-  return child;
-}
-
-test('nested ownership close cleans only its recorded live descendant and retains status', SETTLES_WITHIN, async (t) => {
-  const child = controlledNestedChild();
-  const abort = new AbortController();
-  const context = { signal: abort.signal };
-  const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded payload' };
-  const signals = [];
-  let state = 'live';
-  nestedRunControls.set(context, {
-    spawn: () => { queueMicrotask(() => child.close(7)); return child; },
-    descendant: () => recorded,
-    observe: () => ({ ...recorded, state }),
-    signal: (pid) => { signals.push(pid); state = 'Z'; },
-    observationSignal: t.signal,
-  });
-  const result = await ownedNestedRun(context, [], { env: process.env });
-  assert.equal(result.status, 7);
-  assert.deepEqual(signals, [4343], 'a live recorded descendant must be ended without signalling the closed runner');
-  abort.abort();
-  assert.deepEqual(signals, [4343], 'a later abort must not signal the former runner identity');
-});
-
-
-test('nested ownership exit before stream close never signals a reaped runner identity', SETTLES_WITHIN, async () => {
-  const child = controlledNestedChild();
-  const abort = new AbortController();
-  const context = { signal: abort.signal };
-  const signals = [];
-  nestedRunControls.set(context, {
-    spawn: () => {
-      queueMicrotask(() => {
-        child.exitCode = 0;
-        child.emit('exit', 0, null);
-        abort.abort(new Error('abort after child exit before output close'));
-        child.close(0);
-      });
-      return child;
-    },
-    signal: (pid) => signals.push(pid),
-  });
-  await assert.rejects(ownedNestedRun(context, [], { env: process.env }), /abort after child exit/);
-  assert.deepEqual(signals, [], 'an exited child cannot authorize signalling its old group identity');
-});
-
-
-test('nested ownership cleanup refusal preserves original cancellation and complete output', SETTLES_WITHIN, async () => {
-  const child = controlledNestedChild();
-  const abort = new AbortController();
-  const context = { signal: abort.signal };
-  const original = new Error('original parent cancellation');
-  const refused = Object.assign(new Error('signal denied'), { code: 'EPERM' });
-  nestedRunControls.set(context, {
-    spawn: () => {
-      queueMicrotask(() => {
-        child.stdout.emit('data', 'out before abort');
-        child.stderr.emit('data', 'err before abort');
-        abort.abort(original);
-        child.close(null, 'SIGKILL');
-      });
-      return child;
-    },
-    signal: () => { throw refused; },
-  });
-  await assert.rejects(ownedNestedRun(context, [], { env: process.env }), (error) => {
-    assert.ok(error instanceof AggregateError);
-    assert.deepEqual(error.errors, [original, refused]);
-    assert.equal(error.output, 'out before aborterr before abort');
-    return true;
-  });
-});
-
-
-test('nested ownership refused signal fails without fabricating child close', SETTLES_WITHIN, async () => {
-  const child = controlledNestedChild();
-  const abort = new AbortController();
-  const context = { signal: abort.signal };
-  const original = new Error('parent cancelled with live child');
-  const refused = new Error('signal refused before any close');
-  nestedRunControls.set(context, { spawn: () => child, signal: () => { throw refused; } });
-  let failure;
-  const pending = ownedNestedRun(context, [], { env: process.env }).catch((error) => { failure = error; });
-  abort.abort(original);
-  for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
-  assert.ok(failure instanceof AggregateError, 'signal refusal must fail instead of waiting forever for a close it cannot cause');
-  assert.deepEqual(failure.errors, [original, refused]);
-  assert.equal(child.exitCode, null, 'a failure is not evidence of reaping');
-  await pending;
-});
-
-
-// Independent lifecycle expectations; these literals describe ChildProcess and the ownership
-// contract, without claiming that a controlled signal terminated a real OS process.
-for (const ending of ['close 0', 'close 7', 'abort']) {
-  for (const descendant of ['none', 'absent', 'Z', 'live']) {
-    test(`nested ownership controlled table: ${ending}, descendant ${descendant}`, SETTLES_WITHIN, async (t) => {
-      const child = controlledNestedChild();
-      const abort = new AbortController();
-      const context = { signal: abort.signal };
-      const original = new Error('controlled parent abort');
-      const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded payload' };
-      const signals = [];
-      const order = [];
-      let state = descendant;
-      nestedRunControls.set(context, {
-        spawn: () => {
-          queueMicrotask(() => {
-            child.stdout.emit('data', 'complete stdout');
-            child.stderr.emit('data', 'complete stderr');
-            if (ending === 'abort') { order.push('abort'); abort.abort(original); }
-            else { order.push('close'); child.close(Number(ending.slice(6))); }
-          });
-          return child;
-        },
-        descendant: () => descendant === 'none' ? undefined : recorded,
-        observe: () => ({ ...recorded, state }),
-        signal: (pid) => {
-          signals.push(pid);
-          if (pid === -4242) { order.push('group signal'); queueMicrotask(() => { order.push('close'); child.close(null, 'SIGKILL'); }); }
-          else { assert.equal(pid, 4343); state = 'Z'; }
-        },
-        observationSignal: t.signal,
-      });
-      const pending = ownedNestedRun(context, [], { env: process.env });
-      if (ending === 'abort') {
-        await assert.rejects(pending, (error) => error === original);
-        assert.deepEqual(order, ['abort', 'group signal', 'close']);
-        assert.equal(child.signalCode, 'SIGKILL', 'successful abort cleanup has observed close');
-      } else {
-        const result = await pending;
-        assert.equal(result.status, Number(ending.slice(6)));
-        assert.equal(result.output, 'complete stdoutcomplete stderr');
-        assert.equal(result.descendantState, descendant === 'live' ? 'Z' : descendant);
-        abort.abort();
-      }
-      assert.deepEqual(signals, [...(ending === 'abort' ? [-4242] : []), ...(descendant === 'live' ? [4343] : [])]);
-    });
-  }
-}
-
-test('nested ownership controlled table: already aborted starts nothing', SETTLES_WITHIN, async () => {
-  const abort = new AbortController();
-  const original = new Error('already cancelled');
-  abort.abort(original);
-  const context = { signal: abort.signal };
-  let spawns = 0;
-  nestedRunControls.set(context, { spawn: () => { spawns += 1; }, signal: () => assert.fail('already-aborted run signalled') });
-  await assert.rejects(ownedNestedRun(context, [], { env: process.env }), (error) => error === original);
-  assert.equal(spawns, 0);
-});
-
-test('nested ownership controlled table: original spawn error needs no close', SETTLES_WITHIN, async () => {
-  const child = controlledNestedChild();
-  child.pid = undefined;
-  const original = Object.assign(new Error('original spawn failure'), { code: 'ENOENT' });
-  const context = { signal: new AbortController().signal };
-  nestedRunControls.set(context, { spawn: () => { queueMicrotask(() => child.emit('error', original)); return child; }, signal: () => assert.fail('spawn error signalled') });
-  await assert.rejects(ownedNestedRun(context, [], { env: process.env }), (error) => error === original);
-  assert.equal(child.exitCode, null, 'spawn failure is not a fabricated successful close');
-});
-
-for (const observation of ['throws', 'unknown', 'identity changed', 'never ends']) {
-  test(`nested ownership controlled cleanup failure: ${observation}`, SETTLES_WITHIN, async () => {
-    const child = controlledNestedChild();
-    const abort = new AbortController();
-    const enclosing = new AbortController();
-    const context = { signal: abort.signal };
-    const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded payload' };
-    const original = new Error('original parent cancellation');
-    const failure = new Error('existing enclosing bound expired');
-    let logicalTurns = 0;
-    const signals = [];
-    nestedRunControls.set(context, {
-      spawn: () => { queueMicrotask(() => { abort.abort(original); child.close(null, 'SIGKILL'); }); return child; },
-      descendant: () => recorded,
-      observe: () => {
-        if (observation === 'throws') throw new Error('recorded identity observation failed');
-        return { ...recorded, state: observation === 'unknown' ? 'unknown' : 'live', ...(observation === 'identity changed' ? { birth: 'another birth' } : {}) };
-      },
-      signal: (pid) => signals.push(pid),
-      observationSignal: enclosing.signal,
-      turn: async () => { logicalTurns += 1; enclosing.abort(failure); },
-    });
-    await assert.rejects(ownedNestedRun(context, [], { env: process.env }), (error) => {
-      assert.ok(error instanceof AggregateError);
-      assert.equal(error.errors[0], original);
-      if (observation === 'never ends') assert.equal(error.errors[1], failure);
-      else assert.match(error.errors[1].message, observation === 'throws' ? /observation failed/ : observation === 'unknown' ? /state unknown/ : /identity changed/);
-      return true;
-    });
-    assert.equal(logicalTurns, observation === 'never ends' ? 1 : 0);
-    if (observation !== 'never ends') assert.deepEqual(signals, [-4242], 'an unvalidated descendant must not be signalled');
-    else assert.deepEqual(signals, [-4242, 4343], 'the containing observation bound permits no further descendant signal');
-  });
-}
-
-
-test('nested ownership missing runner close fails at its enclosing observation bound', SETTLES_WITHIN, async () => {
-  const child = controlledNestedChild();
-  const abort = new AbortController();
-  const enclosing = new AbortController();
-  const context = { signal: abort.signal };
-  const original = new Error('early parent cancellation');
-  const expired = new Error('existing enclosing bound');
-  nestedRunControls.set(context, { spawn: () => child, signal: () => {}, observationSignal: enclosing.signal });
-  let failure;
-  const pending = ownedNestedRun(context, [], { env: process.env }).catch((error) => { failure = error; });
-  abort.abort(original);
-  enclosing.abort(expired);
-  for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
-  assert.ok(failure instanceof AggregateError, 'the existing enclosing bound must not leave a missing-close promise pending');
-  assert.equal(failure.errors[0], original);
-  assert.match(failure.errors[1].message, /4242.*close/);
-  assert.equal(failure.errors[1].cause, expired);
-  assert.equal(child.exitCode, null, 'an expired observation bound proves no child reaping');
-  await pending;
-});
-
-
-/** The four real callers retain their normal parsers; only these regression contexts replace payloads. */
-const ownershipEntries = [
-  ['answered', (t) => answeredRun(t, 'ownership payload')],
-  ['listing', (t) => listingRun(t, 'ownership payload')],
-  ['publication', (t) => publicationRun(t, 'ownership payload')],
-  ['cells', (t) => teardownCellsRun(t, holding(t))],
-];
-
-for (const [entry, invoke] of ownershipEntries) {
-  for (const ending of ['already aborted', 'spawn error', 'normal exit', 'abort live runner', 'close live descendant']) {
-    test(`nested ownership wiring: ${entry}, ${ending}`, SETTLES_WITHIN, async (t) => {
-      const abort = new AbortController();
-      const context = { signal: abort.signal, after: t.after.bind(t), name: t.name };
-      const original = new Error(ending);
-      const child = controlledNestedChild();
-      const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded payload' };
-      let state = 'live';
-      let spawns = 0;
-      const signals = [];
-      nestedRunControls.set(context, {
-        spawn: (_command, args, options) => {
-          spawns += 1;
-          assert.ok(args.includes('--test'), 'the actual entry point must provide its existing nested command');
-          assert.equal(options.detached, true);
-          queueMicrotask(() => {
-            if (ending === 'spawn error') child.emit('error', original);
-            else if (ending === 'abort live runner') abort.abort(original);
-            else { child.stdout.emit('data', 'nested output'); child.close(0); }
-          });
-          return child;
-        },
-        descendant: () => ending === 'close live descendant' ? recorded : undefined,
-        observe: () => ({ ...recorded, state }),
-        signal: (pid) => {
-          signals.push(pid);
-          if (pid === -4242) queueMicrotask(() => child.close(null, 'SIGKILL'));
-          else state = 'Z';
-        },
-        observationSignal: t.signal,
-      });
-      if (ending === 'already aborted') abort.abort(original);
-      if (['already aborted', 'spawn error', 'abort live runner'].includes(ending)) {
-        await assert.rejects(invoke(context), (error) => error === original);
-      } else {
-        const result = await invoke(context);
-        assert.equal(result.status, 0);
-        assert.equal(result.output, 'nested output');
-      }
-      assert.equal(spawns, ending === 'already aborted' ? 0 : 1);
-      assert.deepEqual(signals, ending === 'abort live runner' ? [-4242] : ending === 'close live descendant' ? [4343] : []);
-    });
-  }
-}
-
 /** A payload reports the PID at its descendant spawn, after that child reports readiness over IPC. */
 function ownershipPayload(descendant, close) {
   if (!descendant) return "process.stdout.write(JSON.stringify({pid:process.pid})+'\\n'); setInterval(()=>{},1000);";
@@ -9858,27 +7483,6 @@ function ownershipPayload(descendant, close) {
     close ? "process.once('message',(message)=>{if(message==='identified')process.exit(7);});" : "",
     "setInterval(()=>{},1000);",
   ].join('\n');
-}
-
-/** Crosses each caller's actual lifecycle with a tiny OS payload, without invoking Mac tools. */
-function nestedEvidenceStatus(lines, expected) {
-  if (lines.length !== expected || expected < 2) return 'incomplete';
-  for (let index = 0; index < lines.length; index += 1) {
-    let record;
-    try { record = JSON.parse(lines[index]); } catch { return 'incomplete'; }
-    if (record.event !== 'nested.identity' || typeof record.caseName !== 'string' || record.sequence !== index + 1
-        || !['recorded', 'before-signal', 'after-signal', 'final'].includes(record.phase)
-        || !Number.isInteger(record.requestedPid) || record.requestedPid <= 0 || record.pidSource !== 'requested'
-        || !['answered', 'refused'].includes(record.readOutcome)
-        || !(record.signalResult === null || ['returned', 'ESRCH', 'EPERM', 'other'].includes(record.signalResult))
-        || !['absent', 'live-matching', 'live-changed-command', 'dying', 'zombie', 'birth-mismatch', 'changed-pid', 'unconfirmed'].includes(record.state)
-        || !['match', 'mismatch', 'unavailable'].includes(record.birthMatch)
-        || !['match', 'mismatch', 'dying-name', 'unavailable'].includes(record.commandMatch)
-        || !(record.psStatus === null || Number.isInteger(record.psStatus))
-        || !(record.psSignal === null || ['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGABRT', 'other'].includes(record.psSignal))
-        || !(record.psError === null || ['ABORT_ERR', 'ETIMEDOUT', 'ESRCH', 'EPERM', 'EACCES', 'other', 'unavailable'].includes(record.psError))) return 'incomplete';
-  }
-  return 'complete';
 }
 
 async function realOwnershipRun(t, entry, descendant, ending = 'abort', finalTool) {
@@ -10032,14 +7636,30 @@ async function realOwnershipRun(t, entry, descendant, ending = 'abort', finalToo
 
 for (const [entry] of ownershipEntries) {
   for (const descendant of [false, true]) {
+    // Host reason: OS behaviour. Observe the detached runner and its payload through cancellation and close. No Rigger decision governs the harness.
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: answered, abort live runner
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: listing, abort live runner
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: publication, abort live runner
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: cells, abort live runner
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
     test(`nested ownership real abort: ${entry}, ${descendant ? 'descendant' : 'direct'}`, SETTLES_WITHIN, (t) => realOwnershipRun(t, entry, descendant));
   }
+  // Host reason: OS behaviour. The real payload outlives its runner. No Rigger decision governs its cleanup.
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: answered, close live descendant
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: listing, close live descendant
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: publication, close live descendant
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: cells, close live descendant
   test(`nested ownership real close: ${entry}, live descendant`, SETTLES_WITHIN, (t) => realOwnershipRun(t, entry, true, 'close'));
 }
 
-
 for (const [entry] of ownershipEntries) {
   for (const payload of ['direct', 'descendant']) {
+    // Host reason: OS behaviour. Observe the detached runner and its payload through cancellation and close. No Rigger decision governs the harness.
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: answered, abort live runner
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: listing, abort live runner
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: publication, abort live runner
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership wiring: cells, abort live runner
+    // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant live
     test(`nested ownership containing harness: ${entry}, ${payload}`, SETTLES_WITHIN, async (t) => {
       const title = `leak ownership ${entry} ${payload}`;
       const { code, output } = await leakRun(t, `ownership-${entry}-${payload}`, title);
@@ -10053,7 +7673,8 @@ for (const [entry] of ownershipEntries) {
   }
 }
 
-
+// Host reason: A real deadline. The test runner aborts the fixture before close. No Rigger decision governs the harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled table: abort, descendant none
 test('nested ownership containing harness: actual deadline initiates cleanup before close', SETTLES_WITHIN, async (t) => {
   const title = 'leak ownership actual deadline initiation';
   const { code, output } = await leakRun(t, 'ownership-deadline', title);
@@ -10065,29 +7686,6 @@ test('nested ownership containing harness: actual deadline initiates cleanup bef
   assert.match(output, /ownership deadline child start[\s\S]*ownership deadline handler installed[\s\S]*ownership deadline parent abort[\s\S]*ownership deadline cleanup initiated[\s\S]*ownership deadline child close/, output);
   assert.match(output, /^ok \d+ - leak left nothing running$/m, output);
 });
-
-
-for (const cleanup of ['signal refused', 'observation failed']) {
-  test(`nested ownership retains nonzero outcome when descendant ${cleanup}`, SETTLES_WITHIN, async () => {
-    const child = controlledNestedChild();
-    const context = { signal: new AbortController().signal };
-    const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded payload' };
-    const failure = new Error(cleanup);
-    nestedRunControls.set(context, {
-      spawn: () => { queueMicrotask(() => child.close(7)); return child; },
-      descendant: () => recorded,
-      observe: () => { if (cleanup === 'observation failed') throw failure; return { ...recorded, state: 'live' }; },
-      signal: () => { throw failure; },
-    });
-    await assert.rejects(ownedNestedRun(context, [], { env: process.env }), (error) => {
-      assert.ok(error instanceof AggregateError);
-      assert.match(error.errors[0].message, /"status":7/);
-      assert.equal(error.errors[1], failure);
-      return true;
-    });
-  });
-}
-
 
 /** Failing nested tests preserve diagnostics without granting controlled children real reaping credit. */
 async function controlledOwnershipFailure(t, kind) {
@@ -10132,6 +7730,11 @@ async function controlledOwnershipFailure(t, kind) {
 }
 
 for (const kind of ['refusal', 'observation', 'nontermination', 'missingclose']) {
+  // Host reason: Wiring. The enclosing runner reports the failing cleanup through its exit and output. No Rigger decision governs this harness.
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership retains nonzero outcome when descendant signal refused
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership retains nonzero outcome when descendant observation failed
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership controlled cleanup failure: never ends
+  // Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership missing runner close fails at its enclosing observation bound
   test(`nested ownership containing failure: ${kind}`, SETTLES_WITHIN, async (t) => {
     const title = `leak ownership cleanup ${kind}`;
     const { code, output } = await leakRun(t, `ownership-${kind}`, title);
@@ -10148,83 +7751,9 @@ for (const kind of ['refusal', 'observation', 'nontermination', 'missingclose'])
   });
 }
 
-
-// The terminal command is a literal from the retained Linux ps authority observation:
-// state Zs, unchanged lstart, command "[node-MainThread] <defunct>" after the live Node command.
-for (const at of ['already zombie', 'after signal']) {
-  test(`nested ownership terminal zombie accepts its recorded birth, ${at}`, SETTLES_WITHIN, async () => {
-    const child = controlledNestedChild();
-    const context = { signal: new AbortController().signal };
-    const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded live node command' };
-    let state = at === 'already zombie' ? 'Z' : 'live';
-    const signals = [];
-    nestedRunControls.set(context, {
-      spawn: () => { queueMicrotask(() => child.close(7)); return child; },
-      descendant: () => recorded,
-      observe: () => ({ ...recorded, state, command: state === 'Z' ? '[node-MainThread] <defunct>' : recorded.command }),
-      signal: (pid) => { signals.push(pid); state = 'Z'; },
-    });
-    const result = await ownedNestedRun(context, [], { env: process.env });
-    assert.equal(result.status, 7);
-    assert.equal(result.descendantState, 'Z');
-    assert.deepEqual(signals, at === 'already zombie' ? [] : [4343]);
-  });
-}
-
-
-test('nested ownership terminal zombie with another birth earns no ended credit', SETTLES_WITHIN, async () => {
-  const child = controlledNestedChild();
-  const context = { signal: new AbortController().signal };
-  const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded live command' };
-  nestedRunControls.set(context, {
-    spawn: () => { queueMicrotask(() => child.close(0)); return child; },
-    descendant: () => recorded,
-    observe: () => ({ ...recorded, birth: 'another birth', command: '[node-MainThread] <defunct>', state: 'Z' }),
-    signal: () => assert.fail('a terminal observation must never grant a signal'),
-  });
-  await assert.rejects(ownedNestedRun(context, [], { env: process.env }), (error) => {
-    assert.match(error.errors[1].message, /identity changed/);
-    return true;
-  });
-});
-
-test('nested ownership diagnostic records changed live command after SIGKILL without ending credit', SETTLES_WITHIN, async (t) => {
-  const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded command' };
-  const observations = [];
-  let reads = 0;
-  await assert.rejects(endNestedDescendant(t, {
-    descendant: () => recorded,
-    observe: () => ({ ...recorded, state: 'live', command: reads++ ? '(node)' : recorded.command }),
-    signal: () => {},
-    onObservation: (observation) => observations.push(observation),
-  }), /recorded descendant identity changed after signal/);
-  assert.deepEqual(observations.map(({ phase, state, requestedPid }) => [phase, state, requestedPid]), [
-    ['before-signal', 'live-matching', 4343],
-    ['after-signal', 'live-changed-command', 4343],
-  ]);
-});
-
-test('nested ownership diagnostic retains repeated live reads through terminal zombie', SETTLES_WITHIN, async (t) => {
-  const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded command' };
-  const states = ['live', 'live', 'live', 'Z'];
-  const observations = [];
-  const signalled = [];
-  const result = await endNestedDescendant(t, {
-    descendant: () => recorded,
-    observe: () => ({ ...recorded, state: states.shift() }),
-    signal: (pid) => signalled.push(pid),
-    onObservation: (observation) => observations.push(observation),
-  });
-  assert.equal(result, 'Z');
-  assert.deepEqual(signalled, [4343, 4343]);
-  assert.deepEqual(observations.map(({ sequence, phase, state }) => [sequence, phase, state]), [
-    [1, 'before-signal', 'live-matching'],
-    [2, 'after-signal', 'live-matching'],
-    [3, 'after-signal', 'live-matching'],
-    [4, 'after-signal', 'zombie'],
-  ]);
-});
-
+// Host reason: Wiring. Deliver changed command bytes on real child streams. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership diagnostic records hold no raw command text from any read
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership diagnostic records changed live command after SIGKILL without ending credit
 test('nested ownership diagnostic classifies targeted ps without exposing its command', SETTLES_WITHIN, async (t) => {
   const birth = 'Wed Oct 28 12:00:00 2026';
   const recorded = { pid: 987654321, birth, command: 'recorded-command' };
@@ -10246,23 +7775,9 @@ test('nested ownership diagnostic classifies targeted ps without exposing its co
   }
 });
 
-test('nested ownership diagnostic distinguishes returned and refused SIGKILL without ending credit', SETTLES_WITHIN, async (t) => {
-  const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded command' };
-  for (const code of [null, 'ESRCH', 'EPERM', 'EIO']) {
-    const signals = [];
-    let reads = 0;
-    const work = endNestedDescendant(t, {
-      descendant: () => recorded,
-      observe: () => ({ ...recorded, state: reads++ ? 'Z' : 'live' }),
-      signal: () => { if (code) throw Object.assign(new Error('signal refused'), { code }); },
-      onSignal: (signal) => signals.push(signal),
-    });
-    if (code) await assert.rejects(work, /signal refused/);
-    else assert.equal(await work, 'Z');
-    assert.deepEqual(signals, [{ requestedPid: 4343, result: code === null ? 'returned' : code === 'EIO' ? 'other' : code }]);
-  }
-});
-
+// Host reason: OS behaviour. Distinguish a status-one return for a missing PID from a changed birth or zombie. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership N9: another birth or pid is refused even in the dying form
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership N10: Z and absent end the reads, however the Z command reads
 test('nested ownership diagnostic classifies targeted absence, zombie and changed birth', SETTLES_WITHIN, async (t) => {
   const birth = 'Wed Oct 28 12:00:00 2026';
   const recorded = { pid: 987654321, birth, command: 'recorded-command' };
@@ -10288,22 +7803,8 @@ test('nested ownership diagnostic classifies targeted absence, zombie and change
   }
 });
 
-test('nested ownership diagnostic keeps a changed injected PID distinct from targeted ps', SETTLES_WITHIN, async (t) => {
-  const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded command' };
-  const observations = [];
-  let reads = 0;
-  await assert.rejects(endNestedDescendant(t, {
-    descendant: () => recorded,
-    observe: () => ({ ...recorded, pid: reads++ ? 4344 : 4343, state: 'live' }),
-    signal: () => {},
-    onObservation: (observation) => observations.push(observation),
-  }), /recorded descendant identity changed after signal/);
-  assert.equal(observations[1].state, 'changed-pid');
-  assert.equal(observations[1].requestedPid, 4343);
-  assert.equal(observations[1].pidSource, 'requested');
-  assert.equal(Object.hasOwn(observations[1], 'observedPid'), false);
-});
-
+// Host reason: Wiring. Observe malformed stdout and a real nonzero exit. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership retains nonzero outcome when descendant observation failed
 test('nested ownership diagnostic marks malformed and errored post-signal ps reads unconfirmed', SETTLES_WITHIN, async (t) => {
   const birth = 'Wed Oct 28 12:00:00 2026';
   const recorded = { pid: 987654321, birth, command: 'recorded-command' };
@@ -10325,6 +7826,8 @@ test('nested ownership diagnostic marks malformed and errored post-signal ps rea
   }
 });
 
+// Host reason: OS behaviour. Abort a hanging process after its ready message and observe the error. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership retains nonzero outcome when descendant observation failed
 test('nested ownership diagnostic marks aborted and unanswered ps reads unconfirmed', SETTLES_WITHIN, async (t) => {
   const birth = 'Wed Oct 28 12:00:00 2026';
   const recorded = { pid: 987654321, birth, command: 'recorded-command' };
@@ -10351,6 +7854,10 @@ test('nested ownership diagnostic marks aborted and unanswered ps reads unconfir
   }
 });
 
+// Host reason: Wiring. Read the safe sequence and completion record from the nested process. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership diagnostic records hold no raw command text from any read
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership diagnostic records each after-signal read state column and command class
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership diagnostic marks missing or truncated safe records incomplete
 test('nested ownership diagnostic real-close output retains safe sequenced evidence', SETTLES_WITHIN, async (t) => {
   const title = 'nested ownership real close: answered, live descendant';
   nestedRunControls.set(t, {});
@@ -10378,6 +7885,9 @@ test('nested ownership diagnostic real-close output retains safe sequenced evide
   assert.doesNotMatch(abortCase.output, /"event":"nested\.(identity|signal|evidence)"/);
 });
 
+// Host reason: Wiring. Observe a refused final read in the real runner output. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership diagnostic marks missing or truncated safe records incomplete
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership retains nonzero outcome when descendant observation failed
 test('nested ownership diagnostic marks a refused final read incomplete without changing its refusal', SETTLES_WITHIN, async (t) => {
   const records = [];
   const title = 'nested ownership real close: answered, live descendant';
@@ -10392,91 +7902,8 @@ test('nested ownership diagnostic marks a refused final read incomplete without 
   assert.equal(records.find(({ event }) => event === 'nested.evidence').evidence, 'incomplete');
 });
 
-test('nested ownership diagnostic marks missing or truncated safe records incomplete', SETTLES_WITHIN, () => {
-  const line = (sequence, state) => JSON.stringify({ event: 'nested.identity', caseName: 'nested ownership real close: answered, live descendant', sequence, phase: 'after-signal', requestedPid: 4343, pidSource: 'requested', readOutcome: 'answered', signalResult: 'returned', psStatus: 0, psSignal: null, psError: null, birthMatch: 'match', commandMatch: 'match', state });
-  const first = line(1, 'live-matching');
-  const second = line(2, 'zombie');
-  assert.equal(nestedEvidenceStatus([first, second], 2), 'complete');
-  assert.equal(nestedEvidenceStatus([first], 1), 'incomplete', 'a recorded identity alone cannot distinguish cleanup outcomes');
-  assert.equal(nestedEvidenceStatus([first], 2), 'incomplete');
-  assert.equal(nestedEvidenceStatus([first, second.slice(0, -1)], 2), 'incomplete');
-  assert.equal(nestedEvidenceStatus([first, JSON.stringify({ ...JSON.parse(second), psStatus: undefined })], 2), 'incomplete');
-});
-
-/** The answers follow native macOS reads (docs/journal/2026-11-02-0412-1075-reaper-native-state.md): ?E and the name alone. */
-const exitingRecorded = { pid: 987654321, birth: 'Wed Oct 28 12:00:00 2026', command: '/opt/homebrew/Cellar/node/26.13.0_2/bin/node -e process.send(1)' };
-const psAnswer = (stat, command, birth = exitingRecorded.birth) => `${birth} ${stat} ${command}\n`;
-const liveAnswer = psAnswer('S', exitingRecorded.command);
-const dyingAnswer = psAnswer('?E', '(node)');
-const zombieAnswer = psAnswer('Z', '<defunct>');
-const absentAnswer = '';
-const psAnswerTool = (answer) => ({ command: process.execPath, args: ['-e', answer ? `process.stdout.write(${JSON.stringify(answer)})` : 'process.exit(1)'] });
-
-/** Gives each targeted read a literal ps answer; an empty answer is ps's status 1 for an absent pid. */
-async function exitingReads(t, answers, control = {}) {
-  const remaining = [...answers];
-  const observations = [];
-  const signals = [];
-  let turns = 0;
-  const ended = await endNestedDescendant(t, {
-    descendant: () => exitingRecorded,
-    psTool: () => psAnswerTool(remaining.shift()),
-    signal: (pid, name) => signals.push([pid, name]),
-    onObservation: (observation) => observations.push(observation),
-    turn: async () => { turns += 1; },
-    ...control,
-  }).then((outcome) => ({ outcome }), (error) => ({ error }));
-  return { ...ended, observations, signals, unread: remaining.length, turns };
-}
-
-test('nested ownership identity keeps the raw ps state column for its refusals', SETTLES_WITHIN, async (t) => {
-  for (const [answers, message] of [
-    [[liveAnswer, psAnswer('R+', '/bin/other')], /identity changed after signal: /],
-    [[psAnswer('R+', '/bin/other')], /identity changed: /],
-  ]) {
-    const { error } = await exitingReads(t, answers);
-    assert.match(error.message, message);
-    assert.equal(JSON.parse(error.message.slice(error.message.indexOf('{'))).current.stat, 'R+');
-  }
-});
-
-test('nested ownership diagnostic records each after-signal read state column and command class', SETTLES_WITHIN, async (t) => {
-  for (const [answer, stat, state, commandMatch] of [
-    [dyingAnswer, '?E', 'dying', 'dying-name'],
-    [psAnswer('UEs', '(node)'), 'UEs', 'dying', 'dying-name'],
-    [psAnswer('?E', exitingRecorded.command), '?E', 'live-matching', 'match'],
-    [psAnswer('S', '(node)'), 'S', 'live-changed-command', 'mismatch'],
-    [psAnswer('?E', '(python)'), '?E', 'live-changed-command', 'mismatch'],
-    [psAnswer('?E', '<exiting>'), '?E', 'live-changed-command', 'mismatch'],
-    [zombieAnswer, 'Z', 'zombie', 'mismatch'],
-    [absentAnswer, null, 'absent', 'unavailable'],
-  ]) {
-    const { observations } = await exitingReads(t, [liveAnswer, answer]);
-    assert.deepEqual([observations[0].phase, observations[0].stat], ['before-signal', 'S']);
-    assert.deepEqual([observations[1].phase, observations[1].stat, observations[1].state, observations[1].commandMatch],
-      ['after-signal', stat, state, commandMatch], answer);
-  }
-});
-
-test('nested ownership diagnostic records hold no raw command text from any read', SETTLES_WITHIN, async (t) => {
-  const recorded = { ...exitingRecorded, command: '/private/unique-secret-token --flag' };
-  const live = psAnswer('S', recorded.command);
-  for (const answer of [psAnswer('?E', '(unique-secret-token)'), psAnswer('?E', '/private/another-secret-token'), psAnswer('/private/stat-secret-token', 'x'), psAnswer('Sunique-secret-token', 'x')]) {
-    const { observations } = await exitingReads(t, [live, answer], { descendant: () => recorded });
-    assert.ok(observations.length >= 2);
-    assert.doesNotMatch(JSON.stringify(observations), /secret-token|\/private\//);
-    assert.equal(observations[1].stat, answer.includes('?E') ? '?E' : 'unrecognized');
-  }
-});
-
-test('nested ownership evidence admits the dying classes and still refuses an unknown class', SETTLES_WITHIN, () => {
-  const line = (fields) => JSON.stringify({ event: 'nested.identity', caseName: 'real close', sequence: 2, phase: 'after-signal', requestedPid: 4343, pidSource: 'requested', readOutcome: 'answered', signalResult: 'returned', state: 'dying', birthMatch: 'match', commandMatch: 'dying-name', psStatus: 0, psSignal: null, psError: null, stat: '?E', ...fields });
-  const first = line({ sequence: 1, state: 'live-matching', commandMatch: 'match', stat: 'S' });
-  assert.equal(nestedEvidenceStatus([first, line()], 2), 'complete');
-  assert.equal(nestedEvidenceStatus([first, line({ state: 'exiting' })], 2), 'incomplete');
-  assert.equal(nestedEvidenceStatus([first, line({ commandMatch: 'exiting' })], 2), 'incomplete');
-});
-
+// Host reason: Wiring. Read the state column after the nested runner signals its descendant. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership diagnostic records each after-signal read state column and command class
 test('nested ownership diagnostic real-close output carries each after-signal read state column', SETTLES_WITHIN, async (t) => {
   const title = 'nested ownership real close: answered, live descendant';
   nestedRunControls.set(t, {});
@@ -10492,148 +7919,6 @@ test('nested ownership diagnostic real-close output carries each after-signal re
   }
 });
 
-const dyingAfterSignal = (...reads) => [liveAnswer, dyingAnswer, ...reads];
-const sigkill = [exitingRecorded.pid, 'SIGKILL'];
-
-test('nested ownership N1: a dying read straight after SIGKILL returned is no refusal and no credit', SETTLES_WITHIN, async (t) => {
-  for (const [end, outcome] of [[absentAnswer, 'absent'], [zombieAnswer, 'Z']]) {
-    const reads = await exitingReads(t, dyingAfterSignal(end));
-    assert.equal(reads.error, undefined, reads.error?.stack);
-    assert.equal(reads.outcome, outcome);
-    assert.equal(reads.unread, 0, 'reading went on past the dying read');
-    assert.deepEqual(reads.observations.map(({ phase, state }) => [phase, state]).slice(0, 2), [['before-signal', 'live-matching'], ['after-signal', 'dying']]);
-  }
-});
-
-test('nested ownership N1: a repeated dying read after SIGKILL keeps reading to the end', SETTLES_WITHIN, async (t) => {
-  const reads = await exitingReads(t, dyingAfterSignal(dyingAnswer, dyingAnswer, absentAnswer));
-  assert.equal(reads.error, undefined, reads.error?.stack);
-  assert.equal(reads.outcome, 'absent');
-  assert.equal(reads.unread, 0);
-  assert.deepEqual(reads.observations.map(({ phase, state }) => [phase, state]), [
-    ['before-signal', 'live-matching'], ['after-signal', 'dying'], ['after-signal', 'dying'], ['after-signal', 'dying'], ['after-signal', 'absent'],
-  ]);
-  assert.equal(reads.turns, 3, 'every dying read yields before the next read');
-});
-
-test('nested ownership N2: a dying read before any SIGKILL is no refusal and earns no signal', SETTLES_WITHIN, async (t) => {
-  for (const [answers, outcome] of [
-    [[dyingAnswer, absentAnswer], 'absent'],
-    [[dyingAnswer, zombieAnswer], 'Z'],
-    [[dyingAnswer, dyingAnswer, dyingAnswer, absentAnswer], 'absent'],
-  ]) {
-    const reads = await exitingReads(t, answers);
-    assert.equal(reads.error, undefined, reads.error?.stack);
-    assert.equal(reads.outcome, outcome);
-    assert.equal(reads.unread, 0);
-    assert.deepEqual(reads.signals, []);
-    assert.ok(reads.observations.every(({ phase }) => phase === 'before-signal'));
-    assert.equal(reads.turns, answers.length - 1, 'a dying read at the top of the loop yields before the next read');
-  }
-});
-
-test('nested ownership dying reads count one SIGKILL after it returned and none before it', SETTLES_WITHIN, async (t) => {
-  const after = await exitingReads(t, dyingAfterSignal(dyingAnswer, dyingAnswer, absentAnswer));
-  assert.deepEqual(after.signals, [sigkill]);
-  const before = await exitingReads(t, [dyingAnswer, dyingAnswer, dyingAnswer, absentAnswer]);
-  assert.deepEqual(before.signals, []);
-});
-
-test('nested ownership N3: dying reads that never end meet the observation bound without another signal', SETTLES_WITHIN, async (t) => {
-  for (const [first, signals] of [[dyingAnswer, []], [liveAnswer, [sigkill]]]) {
-    const observation = new AbortController();
-    const bound = new Error('controlled observation bound');
-    let reads = 0;
-    let turns = 0;
-    const ended = await exitingReads(t, [], {
-      observationSignal: observation.signal,
-      psTool: () => psAnswerTool(reads++ === 0 ? first : dyingAnswer),
-      turn: async () => { if (++turns === 4) observation.abort(bound); },
-    });
-    assert.equal(ended.error, bound);
-    assert.equal(ended.observations.length, first === dyingAnswer ? 4 : 5);
-    assert.deepEqual(ended.signals, signals);
-  }
-});
-
-test('nested ownership N4: after a dying read, any answer but dying, Z or absent is refused', SETTLES_WITHIN, async (t) => {
-  for (const answer of [liveAnswer, psAnswer('?E', exitingRecorded.command), psAnswer('S', '(node)'), psAnswer('?E', '(python)'), psAnswer('?E', '<exiting>'), psAnswer('S', '/bin/other'), psAnswer('?E', '(node)', 'Thu Oct 29 12:00:00 2026')]) {
-    for (const [answers, signals] of [[[dyingAnswer, answer], []], [dyingAfterSignal(answer), [sigkill]]]) {
-      const reads = await exitingReads(t, answers);
-      assert.match(reads.error?.message ?? '', /recorded descendant identity changed/, answer);
-      assert.deepEqual(reads.signals, signals, answer);
-    }
-  }
-});
-
-test('nested ownership N5: the recorded command is answered as it always was, whatever its state flags', SETTLES_WITHIN, async (t) => {
-  for (const stat of ['S', 'R+', '?E']) {
-    const live = psAnswer(stat, exitingRecorded.command);
-    const once = await exitingReads(t, [live, live, absentAnswer]);
-    assert.equal(once.outcome, 'absent', stat);
-    assert.deepEqual(once.signals, [sigkill], stat);
-    const twice = await exitingReads(t, [live, live, live, zombieAnswer]);
-    assert.equal(twice.outcome, 'Z', stat);
-    assert.deepEqual(twice.signals, [sigkill, sigkill], stat);
-  }
-});
-
-/** Rows whose read is refused at either read in the loop, with no signal following it. */
-async function assertRefusedRead(t, answer) {
-  const before = await exitingReads(t, [answer]);
-  assert.match(before.error?.message ?? '', /recorded descendant identity changed: /, answer);
-  assert.deepEqual(before.signals, [], answer);
-  const after = await exitingReads(t, [liveAnswer, answer]);
-  assert.match(after.error?.message ?? '', /recorded descendant identity changed after signal: /, answer);
-  assert.deepEqual(after.signals, [sigkill], answer);
-}
-
-test('nested ownership N6: the dying form without the E flag is refused', SETTLES_WITHIN, async (t) => {
-  for (const stat of ['S', '?', 'R+', 'E', '?e', 'Ss']) await assertRefusedRead(t, psAnswer(stat, '(node)'));
-});
-
-test('nested ownership N7: another program in parentheses is refused', SETTLES_WITHIN, async (t) => {
-  for (const command of ['(python)', '(nod)', '(nodes)', '(Cellar)', `(${exitingRecorded.command.split(' ')[0]})`]) await assertRefusedRead(t, psAnswer('?E', command));
-});
-
-test('nested ownership N8: any other command is refused, with the E flag or without', SETTLES_WITHIN, async (t) => {
-  for (const command of ['<exiting>', '(node) x', '((node))', '(node', 'node)', 'node', '/bin/other']) {
-    await assertRefusedRead(t, psAnswer('?E', command));
-    await assertRefusedRead(t, psAnswer('S', command));
-  }
-});
-
-test('nested ownership N9: another birth or pid is refused even in the dying form', SETTLES_WITHIN, async (t) => {
-  const otherBirth = 'Thu Oct 29 12:00:00 2026';
-  const forms = [['?E', '(node)', 'live'], ['S', exitingRecorded.command, 'live'], ['Z', '<defunct>', 'Z']];
-  for (const [stat, command] of forms) await assertRefusedRead(t, psAnswer(stat, command, otherBirth));
-  assert.match((await exitingReads(t, [dyingAnswer, psAnswer('Z', '<defunct>', otherBirth)])).error?.message ?? '', /identity changed/);
-  for (const [stat, command, state] of forms) {
-    const other = { ...exitingRecorded, pid: exitingRecorded.pid + 1, stat, command, state };
-    for (const [answers, expected, refused] of [
-      [[other], /identity changed: /, []],
-      [[{ ...exitingRecorded, stat: 'S', state: 'live' }, other], /identity changed after signal: /, [sigkill]],
-    ]) {
-      const reads = await exitingReads(t, [], { observe: () => answers.shift() });
-      assert.match(reads.error?.message ?? '', expected);
-      assert.deepEqual(reads.signals, refused);
-    }
-  }
-});
-
-test('nested ownership N10: Z and absent end the reads, however the Z command reads', SETTLES_WITHIN, async (t) => {
-  for (const [answer, outcome] of [[absentAnswer, 'absent'], [zombieAnswer, 'Z'], [psAnswer('Z', '(node)'), 'Z'], [psAnswer('ZE', '(node)'), 'Z'], [psAnswer('Z+', '<defunct>'), 'Z']]) {
-    const before = await exitingReads(t, [answer]);
-    assert.equal(before.outcome, outcome, answer);
-    assert.deepEqual(before.signals, [], answer);
-    const after = await exitingReads(t, [liveAnswer, answer]);
-    assert.equal(after.outcome, outcome, answer);
-    assert.deepEqual(after.signals, [sigkill], answer);
-  }
-  const otherBirth = await exitingReads(t, [psAnswer('Z', '(node)', 'Thu Oct 29 12:00:00 2026')]);
-  assert.match(otherBirth.error?.message ?? '', /identity changed/);
-});
-
 /** Retains the separate ps authority fields used to record and revalidate this one payload. */
 async function nestedAuthorityField(t, pid, field) {
   const result = await nestedPs(pid, field + '=', t.signal);
@@ -10644,6 +7929,8 @@ async function nestedAuthorityField(t, pid, field) {
   return result.stdout.trim();
 }
 
+// Host reason: OS behaviour. Confirm birth against the native zombie process table. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership N10: Z and absent end the reads, however the Z command reads
 test('nested ownership real zombie is ended by recorded birth without requiring its live command', SETTLES_WITHIN, async (t) => {
   const child = spawn(process.execPath, ['-e', ownershipPayload(true, false)], { env: process.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   t.diagnostic(JSON.stringify({ event: 'ownership.runner.spawn', pid: child.pid }));
@@ -10684,20 +7971,8 @@ test('nested ownership real zombie is ended by recorded birth without requiring 
   assert.equal(state, 'Z', 'an ended descendant is not a claim that this parent reaped it');
 });
 
-
-test('nested ownership close before same-turn abort retains the nested exit outcome', SETTLES_WITHIN, async () => {
-  const child = controlledNestedChild();
-  const abort = new AbortController();
-  const context = { signal: abort.signal };
-  nestedRunControls.set(context, {
-    spawn: () => { queueMicrotask(() => { child.close(7); abort.abort(new Error('abort after close')); }); return child; },
-    signal: () => assert.fail('close-before-abort must not signal the former runner'),
-  });
-  const result = await ownedNestedRun(context, [], { env: process.env });
-  assert.equal(result.status, 7);
-});
-
-
+// Host reason: OS behaviour. Observe SIGKILL and reaping of the hanging tool. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership retains nonzero outcome when descendant observation failed
 test('nested ownership observer abort kills and closes its recorded hanging tool', SETTLES_WITHIN, async (t) => {
   const observation = new AbortController();
   const original = new Error('existing containing observation aborted');
@@ -10736,38 +8011,8 @@ test('nested ownership observer abort kills and closes its recorded hanging tool
   assert.equal(alive(child.pid), false, 'the tool has closed and been reaped before the read fails');
 });
 
-
-for (const where of ['initial read', 'post-signal read']) {
-  test('nested ownership observation bound expires before decision: ' + where, SETTLES_WITHIN, async () => {
-    const child = controlledNestedChild();
-    const context = { signal: new AbortController().signal };
-    const enclosing = new AbortController();
-    const expired = new Error('containing bound expired before decision');
-    const recorded = { pid: 4343, birth: 'recorded birth', command: 'recorded payload' };
-    let reads = 0;
-    const signals = [];
-    nestedRunControls.set(context, {
-      spawn: () => { queueMicrotask(() => child.close(7)); return child; },
-      descendant: () => recorded,
-      observe: async () => {
-        reads += 1;
-        const terminal = where === 'initial read' || reads > 1;
-        if (terminal) queueMicrotask(() => enclosing.abort(expired));
-        return { ...recorded, state: terminal ? 'Z' : 'live' };
-      },
-      signal: (pid) => signals.push(pid),
-      observationSignal: enclosing.signal,
-    });
-    await assert.rejects(ownedNestedRun(context, [], { env: process.env }), (error) => {
-      assert.match(error.errors[0].message, /"status":7/);
-      assert.equal(error.errors[1], expired);
-      return true;
-    });
-    assert.deepEqual(signals, where === 'initial read' ? [] : [4343]);
-  });
-}
-
-
+// Host reason: Wiring. Deliver cancellation after actual stream closure. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership retains nonzero outcome when descendant observation failed
 test('nested ownership observer closed read earns no answer after its containing signal aborts', SETTLES_WITHIN, async (t) => {
   const observation = new AbortController();
   const original = new Error('containing observation ended before interpretation');
@@ -10787,7 +8032,8 @@ test('nested ownership observer closed read earns no answer after its containing
   });
 });
 
-
+// Host reason: Wiring. Inspect both original streams after the tool exits with status seven. No Rigger decision governs the test harness.
+// Ordinary decision counterpart: test/never-stop-controls.test.mjs :: nested ownership retains nonzero outcome when descendant observation failed
 test('nested ownership observer nonzero return keeps raw output and earns no absence', SETTLES_WITHIN, async (t) => {
   const pending = nestedProcessIdentity(process.pid, t.signal, {
     command: process.execPath,
