@@ -59,6 +59,7 @@ test('a card that moves to Ready while the other card runs is claimed at the nex
     const ended = settledOf(running);
     built.dispatches.release(1);
     await positive(() => built.l3Events().some(({ event, card }) => event === 'slot.release' && card === 1), BACKSTOP);
+    await oneTurn();
     await turnWait(() => built.settles());
     assert.equal(ended(), false, 'the run waits for card #5, which its poll claimed');
   } finally {
@@ -80,6 +81,7 @@ test('a card left unclaimed by a read that failed at a slot release is claimed a
     broken.next = true;
     built.dispatches.release(2);
     await positive(() => !broken.next);
+    await oneTurn();
     await turnWait(() => built.settles());
     assert.deepEqual(claimed(built), [1, 2], 'the failed pull claimed nothing');
     await clock.advance(START + 1000);
@@ -121,6 +123,7 @@ test('a poll that comes due with a slot free, and waits its turn behind a pull t
     const advancing = clock.advance(START + 1000);
     release();
     await advancing;
+    await oneTurn();
     await turnWait(() => built.settles());
     assert.deepEqual(claimed(built), [1, 2, 3], 'the release filled the last slot');
     assert.equal(pulls(built), 2, 'the poll recorded no trigger');
