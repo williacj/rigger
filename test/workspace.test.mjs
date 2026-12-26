@@ -3585,18 +3585,21 @@ const SCRATCH_LINKS = {
 };
 
 // proves R-WORK-17, R-WORK-23, R-WORK-32
-test('given an unreadable worktree a person made in the directory L1 is about to replace, for a maker, a judge or an escalation, L1 refuses and changes nothing, wherever scratch is a link to', async (t) => {
+test('given an unreadable worktree a person made in the directory L1 is about to replace, for a maker, a judge or an escalation, L1 refuses and changes nothing, wherever scratch is a link to and however the root is spelled', async (t) => {
   const makes = {
-    maker: (here) => here.make(42),
+    maker: (here, { root }) => here.make(42, { root }),
     judge: (here, options) => workspaceRemoval.makeJudgeDirectory({ ...options, head: headOf(here.repository) }),
     escalation: (here, options) => workspaceRemoval.makeEscalationDirectory(options),
   };
   for (const [family, making] of Object.entries(makes)) {
     let unlinked;
-    for (const [where, target] of Object.entries(SCRATCH_LINKS)) {
-      const what = `${family}, ${where}`;
+    for (const [where, target] of Object.entries(SCRATCH_LINKS)) for (const aliased of [false, true]) {
+      const what = `${family}, ${where}${aliased ? ', the root through a link' : ''}`;
       const here = untimedWorld(t);
-      const make = () => making(here, { root: here.root, topic: 'rigger-{number}', card: 42, role: 'reviewer', repository: here.repository, sink: here.sink, record: here.events });
+      const root = aliased ? join(here.directory, 'alias') : here.root;
+      mkdirSync(here.root, { recursive: true });
+      if (aliased) symlinkSync(here.root, root);
+      const make = () => making(here, { root, topic: 'rigger-{number}', card: 42, role: 'reviewer', repository: here.repository, sink: here.sink, record: here.events });
       const made = await make();
       const tree = worktreeAt(here.repository, join(made.main ?? join(made.path, 'inner'), 'theirs'), 'theirs');
       writeFileSync(join(tree, 'uncommitted'), 'uncommitted\n');
@@ -3615,7 +3618,7 @@ test('given an unreadable worktree a person made in the directory L1 is about to
       unlinked ??= reason?.code;
       assert.notEqual(unlinked, undefined, what);
       assert.equal(reason?.code, unlinked, `${what}: ${reason?.message}`);
-      assert.ok(reason.message.includes(join(here.root, relative(realpathSync(here.root), realpathSync(made.path)))), `${what}: ${reason.message}`);
+      assert.ok(reason.message.includes(join(root, relative(realpathSync(root), realpathSync(made.path)))), `${what}: ${reason.message}`);
     }
   }
 });
