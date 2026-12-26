@@ -1808,10 +1808,12 @@ test('1664: a card whose issue carries the escalation label the board does not s
   for (const [name, [set, column]] of Object.entries(rows)) await t.test(name, async () => {
     const built = await set(column);
     assert.ok(!(await boardCard(built)).labels.includes(ESCALATED), 'the board does not show the label');
-    // The verbs hand L2's facts call the reading of the owner's answers, which reads the timeline too.
-    const facts = factsCall({ config: built.handed.config, decide: built.handed.decide, reads: built.repository.operations,
-      answers: { record: built.events, sink: built.handed.sink } });
-    await escalatesNothing(built, { column, options: { facts } });
-    await escalatesNothing(built, { column, options: { facts } });
+    // A label added by hand is seen only by the reading of the owner's answers, which the verbs hand
+    // L2's facts call. A recorded escalation's label is seen without it.
+    const facts = name.includes('by hand') ? factsCall({ config: built.handed.config, decide: built.handed.decide, reads: built.repository.operations,
+      answers: { record: built.events, sink: built.handed.sink } }) : undefined;
+    const options = facts && { facts };
+    await escalatesNothing(built, { column, options });
+    await escalatesNothing(built, { column, options });
   });
 });
