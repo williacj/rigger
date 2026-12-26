@@ -332,10 +332,18 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
 - **A very large scratch directory pauses the engine while it is removed**, by the times measured above.
   L1 deletes without giving way, so that no make in the same process comes between its last look and the
   deletion. The loop here sends no heartbeats, so nothing is ended for it.
-- **A link beyond a directory L1 cannot read is not followed.** Where a registered path passes through
-  such a directory, and a link beyond it leads into the directory about to be replaced, L1 cannot see
-  that. It takes links and moves by hand after git registered the worktree. `R-WORK-45` keeps L1 from
-  refusing the make for the directory alone.
+- **Rigger can delete a person's worktree it refused to touch before.** A person can move a worktree made
+  under `scratch/` by hand into a directory Rigger later replaces. Where Rigger cannot read the folder it
+  was moved from, git still lists the worktree at the old place, and Rigger cannot tell that it is gone
+  from there, whether or not a link was left. Rigger then replaces the directory, and deletes the
+  worktree with any uncommitted files in it. This holds for the maker, a judge and an escalation. Before
+  this card Rigger refused that make. An attacker reproduced it at `26b6efc0`, six times in six with a
+  link left and six in six with none. Where the old folder can be read and no link was left, `main`
+  deletes the worktree already. Outside `scratch/` the make is still refused. On an architect's reading,
+  `R-WORK-17`, `R-WORK-23` and `R-WORK-32` give way there to `R-WORK-45`. That is a choice between
+  ratified requirements, so it is the owner's. The owner has been asked and has not yet answered.
+- **A path git still lists, with nothing at it, costs one more digit**, so the adapter's path is a byte
+  longer there.
 - **No live check ran, so no real Codex or Claude session has used the shorter path.** The 22-byte
   test measures the path the adapter hands it.
 
@@ -343,12 +351,15 @@ L0's own matching is unchanged. An add in another repository costs one attempt, 
 
 Each is one `npm run mutation:receipt`. Those whose code round two changed,
 and those near it, were taken at `d2b67994`: K7, K24, K30, K31, K36, K37, K47, K50, K53 and K55 to K59.
+K1, K2, K43, K44, K46, K51, K52, K54 and K63 to K65 were taken at `26b6efc0`, after round three, and K66 to
+K69 at `a62bd3d0`. K68 had survived at `26b6efc0`, and an attacker found that K69 did too, because no
+case reached the root through a link. One of each test does now.
 K13 to K20, K25 to K29 and K60 to K62 were taken at `4f54c987`, after #2005 merged, and the rest at
 `26476599`. The lines those mutate,
 and the cases they fail on, have not changed since.
 Each anchor occurred once, the replacement was
 read back, the mutant ran as many tests as the unmutated file, and the restored source was clean and
-green. All 62 were killed by what the row describes. That is
+green. All 69 were killed by what the row describes. That is
 an assertion of the test, except K51, a failed git call, and K54 and K59, a refused make and a failed removal.  "W" is `src/execution/workspace.mjs`,
 "T" `src/substrate/worktrees.mjs`, "A" `src/scheduling/activities.mjs`, "L" `src/scheduling/loop.mjs`,
 "G" `src/execution/groups.mjs`, "O" `src/cli/once.mjs` and "JD" `test/judge-directory.test.mjs`.
@@ -417,6 +428,13 @@ an assertion of the test, except K51, a failed git call, and K54 and K59, a refu
 | K60 | L: the limit is answered before the removal | SE, the three tests "given a maker stopped at a usage limit": admission closed with no removal ended, 0 where 1 is expected |
 | K61 | L: a removal that keeps something fails the dispatch's settling | the same, where the removal fails and where the label keeps the directory: admission never closed |
 | K62 | L: a failed read of the labels does | the same, where the read of the labels fails: admission never closed |
+| K63 | W: a make passes over no older registration | SD, "given a registration older than the make": the path has eight digits, not nine |
+| K64 | W: it compares the path as git spells it | SD, "given a registration older than the make": the same, for the case in another letter case |
+| K65 | W: it leaves the directory it passes over | SD, "given a registration older than the make": the directory passed over is still there |
+| K66 | W: a judge's or an escalation's guard has the exception as before | `test/workspace.test.mjs`, "given an unreadable worktree a person made": the judge's worktree is gone |
+| K67 | W: a maker's guard has it as before | `test/workspace.test.mjs`, "given an unreadable worktree a person made": the maker's is gone |
+| K68 | W: the directory being replaced is compared by the path handed in | `test/workspace.test.mjs`, "given an unreadable worktree a person made": the maker's is gone, with the root through a link |
+| K69 | W: a make compares the path under the base as handed in | SD, "given a registration older than the make": the same, for the root handed through a link |
 
 ### The defect each other added test is for
 
@@ -441,16 +459,18 @@ added or retitled tests, this is the defect each is written to catch. No mutatio
 ### Changes that keep every behaviour
 
 Each added or retitled test stays green under one of these, so it does not fix that fact. The receipts of the
-mode for SD, JL and JD, and of every wording for SD and JL, were taken at `d2b67994`. Those
+mode for SD, JL and JD, and of every wording for SD and JL, were taken at `a62bd3d0` or `d2b67994`, and
+those for `test/role-dispatch.test.mjs` at `ef1e9aa3`. Those
 for SE, `judge-dispatch` and `once` were taken at `4f54c987`. The others were taken at `7be1f688` or `26476599`, whose copies of those test files are the head's.
 
 | Fact changed | Tests, all green |
 |---|---|
-| the mode of the directory L1 makes, 0700 in place of the umask's | SD 27, SE 13, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
-| how the failure of a make words the role and the card | SD 27, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
-| how the reason for the escalation label is worded | SD 27 |
+| the mode of the directory L1 makes, 0700 in place of the umask's | SD 29, SE 13, the two tests of JD, `test/role-dispatch.test.mjs` 102, and the new or retitled test of `environment-retry`, `judge-dispatch`, `maker-decisions`, `once` and JL |
+| how the failure of a make words the role and the card | SD 29, `test/role-dispatch.test.mjs` 102, `test/verbs-judges.test.mjs` 3, and the retitled test of `environment-retry` |
+| how the reason for the escalation label is worded | SD 29 |
 | how the reason for a mounted volume is worded | JL, "a volume mounted inside" |
-| how the refusal of a lock is worded | SD 27 |
+| how the refusal over a worktree L1 cannot resolve is worded | `test/workspace.test.mjs`, "given an unreadable worktree a person made" |
+| how the refusal of a lock is worded | SD 29 |
 | how an unanswered issue is worded | SE, "L2 reads a card's labels anew" |
 
 ### `proof:diff`
@@ -462,6 +482,17 @@ its claim. At the head all of them pass.
 
 ## Runs
 
+### After round three
+
+- **Host files at `a62bd3d0`**, one at a time on this Mac, none failed: `judge-leftovers` 61, `worktrees`
+  68, `judge-dispatch-host` 6, `once-host` 8, `escalation-once-host` 4, `escalation-directory-host` 15,
+  `escalation-loop-host` 35, `maker-dispatch` 12, `restart-kill` 23, `dispatch-activities-host` 10,
+  `loop-host` 7, `run` 27, `hold-close-verbs` 44, `printable-closer-verbs` 18, `provider-codex-host` 3.
+- **The commit hook** ran 7,048 tests at `26b6efc0`, and none failed. The whole tier runs in the push that carries
+  this entry.
+- **`npm run preflight -- 2007`** exited 0 at `a62bd3d0`. The budget there is 14,183 production lines of
+  14,740.
+
 ### After #2005 merged
 
 - **Host files at `4f54c987`**, one at a time on this Mac, none failed: `judge-leftovers` 61, `worktrees`
@@ -469,7 +500,7 @@ its claim. At the head all of them pass.
   `escalation-loop-host` 35, `maker-dispatch` 12, `restart-kill` 23, `dispatch-activities-host` 10,
   `loop-host` 7, `run` 27, `hold-close-verbs` 44, `printable-closer-verbs` 18, `provider-codex-host` 3.
 - **By file there**, none failed: `scratch-ends` 13, `usage-limit` and `network-boundary`.
-- **The whole tier** runs in the push that carries this entry.
+- **The whole tier** ran in the push of `9e301c04`, 9,202 tests, and none failed.
 - **`npm run preflight -- 2007`** exited 0 at `4f54c987`. The budget there is 14,174 production lines of
   14,740. The change to `ARCHITECTURE.md` is the revised card's text word for word.
 
