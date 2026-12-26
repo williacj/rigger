@@ -750,6 +750,33 @@ test('a set-aside comment never turns the gate\'s refusal into an admission, nor
   assert.ok(withdrawn > 0, 'the comment did withdraw admissions, so the table reaches what it is about');
 });
 
+/** A refusal of a merge as L0 answers one it has no name for, in the forge's words. */
+const DRAFT = { outcome: 'refused', reason: 'Pull Request is still a draft', said: 'Pull Request is still a draft' };
+
+// proves R-LOOP-33, R-SCHED-173
+test('a merge the forge refuses on a pull request with a set-aside comment escalates once where its verdicts follow the comment, and where the comment follows them a later run sends the judges back', async (t) => {
+  await t.test('the verdicts follow the comment, and the owner\'s answer has the merge asked for again', async () => {
+    const built = scene({ makers: [{ body: 'Changed.' }], judge: () => 'sound' });
+    built.repository.answerMerge(() => DRAFT);
+    await ran(built);
+    assert.deepEqual([await holds(built), built.repository.merges().length], [{ ...FINISHES, escalated: 1, column: COLUMNS.owner }, 1]);
+    built.ownerAnswers();
+    const later = restarted(built);
+    await ran(later);
+    assert.deepEqual([await holds(later), later.repository.merges().length], [{ ...FINISHES, escalated: 1, column: COLUMNS.done }, 1]);
+  });
+  await t.test('the comment comes while the merge is asked for', async () => {
+    const built = scene({ column: COLUMNS.review, standing: [['reviewer', 'sound']], judge: () => 'sound' });
+    built.repository.answerMerge(() => { built.says(line()); return DRAFT; });
+    await ran(built);
+    const waiting = { dispatched: [], asides: 1, described: 0, escalated: 0, column: COLUMNS.review };
+    assert.deepEqual([await holds(built), built.repository.merges().length], [waiting, 1]);
+    const later = restarted(built, { judge: () => 'sound' });
+    await ran(later);
+    assert.deepEqual([await holds(later), later.repository.merges().length], [{ ...waiting, dispatched: ['reviewer'], column: COLUMNS.done }, 1]);
+  });
+});
+
 // proves R-LOOP-32, R-LOOP-33, R-LOOP-40
 test('a standing needs revision of an owner the kind does not name sends one more maker, and then escalates', async (t) => {
   for (const [from, standing] of [['the reviewer and the owner', 'needs revision'], ['the owner alone', 'sound']]) for (const [name, body, says] of [

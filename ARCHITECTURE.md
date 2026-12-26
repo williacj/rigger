@@ -590,7 +590,8 @@ One function in `src/config/` parses the pin's text, and both of its readers imp
   `consumerConfig` as it hands the live config today.
 
 `rigger doctor`'s config check names the config it validated: the live one, or the commit the pin
-names. `rigger init` writes no pin.
+names. `rigger init` writes no pin. This repository's release workflow runs nothing from the
+repository, so it holds a parser of its own ("Promotion on a release").
 
 A provider adapter is the one place Rigger holds a fact about its agent CLI. That covers how
 `doctor` asks whether the CLI is signed in and where `init` forks its templates. Which of those
@@ -816,8 +817,9 @@ workflow"). The process installs Temporal's runtime with
 - Once `merge.end` is accepted, the merge claim keeps its claim through v0's order before its
   workflow returns, but only where L2's merge call itself answered: merged, already merged or
   refused. For merged or already merged, workspace removal removes the card's directories first
-  (`R-WORK-35`). The merge's settle then runs as a Writes activity: the move to Done, or the move a
-  conflict answers. Rule 2 of "Activities" covers that removal and that settle like any other
+  (`R-WORK-35`). The merge's settle then runs as a Writes activity: the move to Done, the move a
+  conflict answers, or the escalation of a refusal that may need a person ("The engine's merge
+  decision"). Rule 2 of "Activities" covers that removal and that settle like any other
   mutating activity.
 - A merge whose call rejected with its write marked made still records `merge.end` with the result
   and SHA the forge answered. Its claim ends with the failure reporting the unrecorded write
@@ -2737,7 +2739,10 @@ forks no copy. The forge runs it from the release's tagged commit, so a change t
 the first release whose tagged commit carries it. It writes to the forge with the release App's
 token alone, and posts no status. The checks rule on the pull request it opens as on any other.
 Once this repository has adopted its config pin, the pull request also moves that pin when it is
-behind (`D38` rules 5 and 6).
+behind (`D38` rules 5 and 6). The workflow names the promotion's branch by the topic rule of the
+config in force at the `main` commit it fetched (`D38` rule 2). Its own parser of the config pin
+refuses every text the one in `src/config/` refuses. It also fails where it cannot move the pin by
+replacing the SHA in the pin's text.
 
 ### The engine's merge decision
 
@@ -2761,6 +2766,42 @@ the rule again. It makes another merge call only where L2 still answers a merge 
 and head pulled. It does so at most 15 times for one merge (`R-SCHED-171`). It counts those refusals
 and reads no clock for them, so setting the host's clock changes nothing. The forge decides every
 call. The gate's check as set by another app is not such a refusal.
+
+Where the forge refuses the merge call for any other cause, a person may have to clear it, and Rigger
+tells the owner (`R-SCHED-173`). The decision crosses three layers:
+
+1. **L0 tells a refusal from a failure, and passes on the forge's words.** A refusal is an answer
+   with a 4xx status, other than 408, 429 and one L0 has no name for whose message holds the words
+   "rate limit", in any letter case, before its first quote mark. L0 answers every refusal of the
+   merge call as `refused`, with the forge's message unchanged as `said`, or its HTTP status where
+   the message is empty. Where it has no name for the cause, `reason` is `said` on one line. Every
+   other end of the call that is not a merge rejects. L0 reads each check named by a whole sentence
+   that starts a line of the message or follows a full stop there. It reads none where the text
+   beside those sentences leaves a quote open on its line.
+2. **L2 marks a refusal that may need a person.** It marks every refusal that carries `said`, as
+   only the merge call's own does, but these: a moved head, a changed base branch, a conflict,
+   unknown mergeability, any check named as pending, and the gate's own check named as failing or
+   with no record. Where a refusal names several checks, L2 goes by the gate's own, and otherwise by
+   the first.
+3. **L3 reads the card again, and L2 settles on that read.** Once `merge.end` is recorded, L3 reads a
+   marked card from the board and has L2 run the rule again. It makes no other merge call and does
+   not wait. Where L2 still answers a merge at the same pull request and head, L2's settle escalates
+   the card as `ambiguous`, raised by the loop. The reason names the pull request and head, quotes
+   `said`, and says that Rigger asks for the merge again once the owner removes the label. Where L2
+   answers `refuse`, as for an Owner card whose issue's timeline it could not read, its settle moves
+   nothing and fails with that refusal, naming the card. Where L2 answers anything else, the settle
+   is that of an unmarked refusal. Where the read fails, L3 settles nothing and reports the failure,
+   naming the card.
+
+The merge activity keeps L2's marked answer in the worker, and the settle makes the second read. The
+forge's words never enter a workflow's history. L2 lists the causes that pass without a person, and
+not the ones that need one, so a refusal nobody has met reaches the owner, but for those
+`R-SCHED-173` says Rigger may misread. A rate limit that neither answers 429 nor names itself is
+taken for such a refusal. While it holds, L2's second read should fail as the merge call did, so
+nothing is escalated. Where it lifts in between, the owner gets an escalation nobody needed, and
+removing the label clears it. What would reverse the single merge call: the event record showing
+escalations whose merge the forge makes at the next call, with nothing changed on the pull request
+or in the project's settings.
 
 `src/scheduling/merge-wait.mjs` decides both waits, for the lane and for the merge activity.
 `R-SCHED-26`'s 60 seconds start again after each refusal the gate's check causes. Holding the turn
