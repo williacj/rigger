@@ -105,6 +105,11 @@ at the head.
   `R-CONFLICT-1` three among them. The `R-SCHED-63` clock-held test passes at the base, as a guard
   on behaviour the card leaves alone. Every test the file already held passes at the base.
 
+## Deterministic tier
+
+`npm test` at `a2fe6c77` reported 9689 tests: 9687 passed, none failed and 2 are marked todo. The
+commit that adds this line changes this entry alone.
+
 ## Host tier
 
 At `546ebd4e`, on this Mac, `npm run test:host` over the host files that drive the loop or a
