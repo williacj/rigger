@@ -3518,10 +3518,11 @@ and is answered as "The gate" says (`R-LOOP-51`).
 
 L2 finds an earlier such maker by the `review.described` events and the set-aside comments at the
 same head and acceptance digest, each naming its maker's dispatch. It therefore counts a maker whose
-comment the forge refused. After an owner's answer, L2 counts one only where the event record holds
-that maker's `dispatch.end` after the first `escalation.answers` naming the answer.
+comment the forge refused, and through the events one whose pull request the card has since replaced.
+Where it finds none, it does not read the issue's timeline. After an owner's answer, L2 counts one
+only where the event record holds that maker's `dispatch.end` after the first `escalation.answers` naming the answer.
 
-Where L2 cannot read the body, the comments, the issue's timeline or the event record, or the forge
+Where L2 cannot read the body, the comments, the event record or a timeline it needs, or the forge
 refuses the set-aside comment or does not show it yet, L3 has L2 try again under the wait `R-WORK-58`
 bounds. L2 compares the bodies no more once it has recorded `review.described` for that maker. L2 moves the card only once a read
 shows the comment. It posts no second comment while the forge has taken one and does not show it. A
@@ -3538,9 +3539,15 @@ An unfinished escalation comes before it. A pull request at another head than th
 answered as any other.
 
 L2 answers unfinished work with a move to Review. Where the pull request does not show the comment, L2
-posts it, reads the comments once, and moves the card only where that read shows it. Otherwise the move
-fails, the card stays in Coding, and L3 sets it aside. So one run posts one such comment while it skips
-the card.
+posts it, reads the comments once, and moves the card only where that read shows it. It makes that
+read after a post the forge refused too. Otherwise the move fails, the card stays in Coding, and L3
+sets it aside. So one run posts one such comment while it skips the card.
+
+An owner's marker can be all that asked for a maker, and a stop or a failed read can leave its card in
+Coding. So L2 hears the owner's marker in Coding too (`R-LOOP-51`). One ruling needs revision, or a
+fault that `R-ESCALATE-34` answers so, continues the card's maker, whatever stopped the last one. It
+does so where every agent judge is sound, or where one needs revision, and the maker is then given
+each such ruling. Any other owner's marker starts no maker there. No card merges from Coding.
 
 L2 compares the bodies exactly as the forge answers them. It does not ask who changed the body, since
 `R-LOOP-33` turns on the body alone.

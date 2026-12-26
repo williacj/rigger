@@ -212,11 +212,8 @@ export function columnChanges({
     const cause = MOVES.find((each) => CHANGES[each].from === from && CHANGES[each].to === next.to);
     if (cause === undefined) throw new Error(`card #${card.number} has no move from ${from ?? card.column} to ${next.to}`);
     if (next.setAside !== undefined) {
-      const { pull, dispatch } = next.setAside;
-      await postSetAside(card, next.setAside);
-      const [comments] = await Promise.allSettled([cardReads(card.number, dispatch).readComments(pull)]);
-      const hidden = unshown(comments, next.setAside);
-      if (hidden !== undefined) throw new Error(`card #${card.number} stays in coding: ${hidden}`, { cause: comments.reason });
+      const { waits, failure } = await shownAfter(card, next.setAside, cardReads(card.number, next.setAside.dispatch), true);
+      if (waits !== undefined) throw new Error(`card #${card.number} stays in coding: ${waits}`, { cause: failure });
     }
     return change(card, cause);
   };
@@ -239,16 +236,41 @@ export function columnChanges({
   };
 
   /**
+   * Posts the set-aside comment `aside` where `post` says to, then reads the pull request's comments
+   * once through `reading`, whatever the forge answered, since a post that failed may have landed.
+   * Answers `{ comments }`, the settled read, where it shows the comment, and otherwise `{ waits,
+   * failure, refused }`: why it does not, and whether the forge refused the post.
+   */
+  const shownAfter = async (card, aside, reading, post) => {
+    let refusal;
+    if (post) {
+      try {
+        await postSetAside(card, aside);
+      } catch (failure) {
+        // What the sink refused to record is never tried again as if the forge had failed.
+        if (failure.made || failure.code === EVENT_REFUSED) throw failure;
+        refusal = failure;
+      }
+    }
+    const [comments] = await Promise.allSettled([reading.readComments(aside.pull)]);
+    const hidden = unshown(comments, aside);
+    if (hidden === undefined) return { comments };
+    if (comments.reason?.code === EVENT_REFUSED) throw comments.reason;
+    return { waits: refusal === undefined ? hidden : `${refusal.message}; ${hidden}`, failure: refusal ?? comments.reason, refused: refusal !== undefined };
+  };
+
+  /**
    * Whether an earlier maker of `card` changed only the description at the head and acceptance of
-   * `round` (`R-LOOP-40`), by the `review.described` events and by `commented`, the makers the
-   * set-aside comments there name. L2 asks before it records the settling maker's own. Once the owner has answered an escalation, a maker
-   * counts only where the event record holds its `dispatch.end` after the first `escalation.answers`
-   * naming the latest answer.
+   * `round`, on whichever pull request (`R-LOOP-40`), by the `review.described` events and by
+   * `commented`, the makers the set-aside comments on this one name. L2 asks before it records the
+   * settling maker's own. Once the owner has answered an escalation, a maker counts only where the
+   * event record holds its `dispatch.end` after the first `escalation.answers` naming the latest
+   * answer. With no earlier maker it reads no timeline, since no answer could change that.
    */
   const describedBefore = async (card, reading, round, commented) => {
     const events = answers?.() ?? [];
     const recorded = events.filter((event) => event.card === card.number && event.layer === 'L2' && event.event === 'review.described'
-      && ['pull', 'head', 'digest'].every((key) => event[key] === round[key])).map(({ dispatch }) => dispatch);
+      && ['head', 'digest'].every((key) => event[key] === round[key])).map(({ dispatch }) => dispatch);
     const makers = [...recorded, ...commented];
     if (makers.length === 0) return false;
     const timeline = await timelineOf(reading, card.number);
@@ -300,18 +322,10 @@ export function columnChanges({
     }
     if (unshown(comments, round) === undefined) return { comments };
     // L0 does not say whether a post that failed landed, so only the last read of the settle tries one again.
-    if (!posted && (setAsidePosted === undefined || last)) {
-      try {
-        await postSetAside(card, aside);
-      } catch (refusal) {
-        if (refusal.made) throw refusal;
-        return waits(refusal.message, refusal, false);
-      }
-      posted = true;
-    }
-    const [shown] = await Promise.allSettled([reading.readComments(pull)]);
-    const hidden = unshown(shown, round);
-    return hidden === undefined ? { comments: shown } : waits(hidden, shown.reason, posted);
+    const post = !posted && (setAsidePosted === undefined || last);
+    const shown = await shownAfter(card, aside, reading, post);
+    if (shown.waits !== undefined) return waits(shown.waits, shown.failure, posted || (post && !shown.refused));
+    return { comments: shown.comments };
   };
 
   /** Records the destination and evidence before either escalation write. */

@@ -504,9 +504,10 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   const digest = acceptanceDigest(card.body);
   const round = { card: card.number, pull: pull.number, head: pull.head, digest, count: items.length, owner: namesOwner(panel) };
   const { governing } = readMarkers(comments, round);
-  // The owner's marker is heard in Owner, and in Review by a kind that names no owner (`R-GATE-134`).
+  // The owner's marker is heard in Owner, in Review by a kind that names no owner (`R-GATE-134`), and
+  // in Coding, where a maker it asked for may not have started, or not have finished (`R-LOOP-51`).
   const unasked = card.forge.stage === 'review' && !namesOwner(panel);
-  const read = card.forge.stage === 'owner' || unasked ? [...agents, OWNER] : agents;
+  const read = ['owner', 'coding'].includes(card.forge.stage) || unasked ? [...agents, OWNER] : agents;
   for (const role of read.filter((each) => governing.has(each))) markerRead(options.sink, card, pull, round, role, governing.get(role));
   const states = agents.map((role) => stateOf(governing.get(role), required.get(role)));
   // A fault that must not merge ruled before the owner's answer is answered as needing revision (`R-ESCALATE-34`).
@@ -519,7 +520,7 @@ export function reviewAnswer(card, kinds, epicLabel, options = {}) {
   const ruling = heard !== undefined && !namesProvider(heard) ? stateOf(heard) : undefined;
   const ownerState = before(OWNER, ruling) ? 'revision' : ruling;
   // A fault that must not merge, unless ruled before the owner's answer, escalates in every column (`R-ESCALATE-6`).
-  if (card.forge.stage === 'coding' && !states.includes('critical')) return codingAnswer(card, panel, pull, states, agents.map((role) => governing.get(role)), items);
+  if (card.forge.stage === 'coding' && !states.includes('critical')) return codingAnswer(card, panel, pull, states, agents.map((role) => governing.get(role)), items, ownerState === 'revision' ? ownerSends(pull, panel, comments, round, items) : undefined);
   const faulting = [...agents.filter((role, at) => states[at] === 'critical'), ...(unasked && ownerState === 'critical' ? [OWNER] : [])];
   if (faulting.length > 0) return coded('critical', {
     action: 'escalate', category: 'critical', raiser: 'loop', pull: pull.number, head: pull.head,
@@ -574,17 +575,19 @@ function markerRead(sink, card, pull, round, role, governing) {
 /**
  * L2's answer for `card` in the Coding column with one open pull request, from `states`, its agent
  * judges' states, and `governing`, their governing markers: a continuing attempt where one needs
- * revision, or where every one is sound and the forge reads the pull request as conflicting
+ * revision, given `owner`'s marker too where that needs one, as `ownerSends` answers it, or where
+ * every one is sound and `owner` needs one, or the forge reads the pull request as conflicting
  * (`R-CONFLICT-1`); `ignore` where every one is sound and the forge cannot yet say whether it
  * conflicts; and otherwise refused, since its work would start again from the beginning over what
  * was pushed (`R-WORK-55`). `nextAction` escalates that refusal (`R-ESCALATE-12`). Where every
  * judge is sound under a `panel` naming no owner, the refusal holds as `advice`, which the
  * escalation says and the refusal does not, what removing its label then does.
  */
-function codingAnswer(card, panel, pull, states, governing, items) {
+function codingAnswer(card, panel, pull, states, governing, items, owner) {
   const revising = governing.filter((held, at) => states[at] === 'revision');
-  if (revising.length > 0) return continued(pull, revising, items);
+  if (revising.length > 0) return continued(pull, owner === undefined ? revising : [...revising, owner.marker], items);
   if (states.every((state) => state === 'sound')) {
+    if (owner !== undefined) return owner.continues;
     const mergeable = held(card, 'mergeable');
     if (mergeable === 'conflicting') return continued(pull, [], items, governing.map(({ comment }) => comment));
     if (mergeable === 'unknown') return unmergeable(pull, mergeable, coded('mergeability-unknown', { action: 'ignore', reason: `the forge reads pull request #${pull.number}'s mergeability as unknown` }));
@@ -626,13 +629,20 @@ function ownerAnswer(card, panel, pull, comments, round, owner, items) {
     reason: markerReason(owner.marker, items),
   });
   if (state === 'insufficient') return returned(card, pull, comments, owner.marker);
-  if (state === 'revision') {
-    // The owner's marker outlasts a set-aside comment, so what the agent judges ruled after one tells
-    // this maker from the one before it, which a run with no clock trigger remembers by its answer.
-    const { governing, setAside } = readMarkers(comments, round);
-    return continued(pull, [owner], items, setAside.size === 0 ? undefined : panel.map(({ role }) => governing.get(role)?.comment).filter((id) => id !== undefined));
-  }
+  if (state === 'revision') return ownerSends(pull, panel, comments, round, items).continues;
   return mergeAnswer(card, panel, pull, comments, round);
+}
+
+/**
+ * The owner's governing `marker`, which needs revision, and `continues`, the maker L2 continues on
+ * `pull` for it alone, where every agent judge is sound. That marker outlasts a set-aside comment,
+ * so what the agent judges ruled after one tells this maker from the one before it, which a run
+ * with no clock trigger remembers by the action it began.
+ */
+function ownerSends(pull, panel, comments, round, items) {
+  const { governing, setAside } = readMarkers(comments, round);
+  const marker = governing.get(OWNER);
+  return { marker, continues: continued(pull, [marker], items, setAside.size === 0 ? undefined : panel.map(({ role }) => governing.get(role)?.comment).filter((id) => id !== undefined)) };
 }
 
 /** Whether `owner`, the owner's governing marker, is a readable, unedited one naming a provider, which the owner's never does (`D24` rule 2). */
