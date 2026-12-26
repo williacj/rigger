@@ -5,7 +5,7 @@ good, so a busy host's one slow read stopped the run. The card's four
 parts change that. Route: by hand, branch `rigger-2104`, kind `change`.
 The first base is b6c66d50, and the merge of `main` at e560b632 moved it
 there; neither `src/substrate/` nor `src/execution/` differs between the
-two. 7596cf43 holds the code as it stands, and 8875391d the tests. Round
+two. "The second merge" covers d35f8e46. 7596cf43 holds the code as it stands, and 8875391d the tests. Round
 one judged f67b4d4e; "Round one" says what it found.
 
 ## How it is built
@@ -215,6 +215,24 @@ test/restart-kill.test.mjs` ended with exit 0:
 At the same commit `process-table`, `read-deadline`, `process-adapter`,
 `directory-census`, `kill-recorded`, `dispatch` and `judge-leftovers`
 together gave 345 tests, 345 passed, exit 0.
+
+## The second merge
+
+153e915f merges `main` at d35f8e46, with no conflict. The merge changes
+none of the files this card changes under `src/`. The card's lines of
+`ARCHITECTURE.md` still equal the card's text. `onSigns` has no reader
+outside `run.mjs`, so no caller there, #2097's among them, meets a
+failure L0 hands over apart. The receipts above were taken before it.
+
+| Run at 153e915f | Tests | Passed | Failed |
+|---|---|---|---|
+| the commit hook, with 2 existing TODOs | 5783 | 5781 | 0 |
+| `whole-table-settlement`, `network-boundary` and `descendant-tracker` | 189 | 189 | 0 |
+| host: `exit-cleanup` and `restart-kill` | 139 | 139 | 0 |
+| host: the seven other files above | 345 | 345 | 0 |
+| host: `card-workflow-host` | 114 | 114 | 0 |
+
+`npm run matrix:check` and preflight exited 0.
 
 ## The Linux run
 
