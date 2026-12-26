@@ -32,8 +32,9 @@ const doctor = (options) => doctorOn({
  *
  * The README is the CLI contract (`AGENTS.md`, "What binds"), so it owns which verbs exist and in
  * what order; `test/cli.test.mjs` reads that block and holds this list to it. The help text beside
- * each verb is this command's own, except `doctor`'s, which that test holds to the README's comment
- * beside `doctor`, so that `--help` names every check `doctor` runs.
+ * each verb is this command's own, except `doctor`'s, `once`'s and `run`'s, which that test holds to
+ * the README's comments beside them, so that `--help` names every check `doctor` runs and says how far
+ * `once` and `run` take a card.
  */
 export const VERBS = [
   ['init', 'write the core: a starter config with one example kind of work, its maker and judge, the agent settings, the hooks and the gate workflow; `init --starter engineering` adds the engineering roles and skills, with a config declaring them in place of the example'],
@@ -44,8 +45,8 @@ export const VERBS = [
   ['setup-board', 'create the board columns, fields, and labels'],
   ['setup-gate', "create the gate App once you confirm it in the browser, or take the one you name; write the gate's environment, variable and secret, and a public repository's event policy; for an App it created under your own account, wait for you to install it on the configured repository and check that it is installed there; and last, write the ruleset"],
   ['plan', 'show what the next run would pull, and what it refuses'],
-  ['once', 'claim one card, provision its workspace and dispatch its maker, then exit'],
-  ['run', 'claim cards and dispatch their makers until the board drains, or, while a clock trigger is declared, until stopped'],
+  ['once', 'pull and finish one card, then exit'],
+  ['run', 'run until the board drains, or, while a clock trigger is declared, until stopped'],
   ['pause', 'stop admitting new cards; in-flight cards finish'],
   ['resume', 'reopen admission and close the status issue'],
   ['report', 'derive the signals from the event stream'],

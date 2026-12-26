@@ -91,14 +91,14 @@ test('the stand-in that refuses the stream once a judge\'s directory is made, on
 });
 
 // Host reason: wiring.
-// Ordinary decision counterpart: test/once.test.mjs :: --help's line for once says it claims one card, provisions its workspace and dispatches its maker
-test('--help\'s line for once says it claims one card, provisions its workspace and dispatches its maker', () => {
+// Ordinary decision counterpart: test/once.test.mjs :: --help's line for once says it pulls and finishes one card, then exits
+test('--help\'s line for once says it pulls and finishes one card, then exits', () => {
   const shown = spawnSync(process.execPath, [bin, '--help'], { encoding: 'utf8' });
 
   assert.equal(shown.status, 0, shown.stderr);
   const line = shown.stdout.split('\n').find((held) => /^\s*once\b/.test(held));
   assert.ok(line, shown.stdout);
-  assert.match(line, /claim one card, provision its workspace and dispatch its maker, then exit/, line);
+  assert.match(line, /  pull and finish one card, then exit$/, line);
   assert.doesNotMatch(line, /before M4/, line);
 });
 

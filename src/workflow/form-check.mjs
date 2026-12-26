@@ -18,8 +18,11 @@ const BREAK = /^ {0,3}([-*+])(?: *\1){2,} *$/;
 // never swallowed into one (the owner's (c) ruling of 2026-09-25).
 const COMMENTS = /^(?:\s*<!--(?:(?!-->).)*-->)+\s*$/s;
 
-/** The two reasons a card is refused, which `R-CARD-8` makes the whole of the check. */
-const MISSING = 'missing acceptance';
+/**
+ * The two reasons a card is refused, which `R-CARD-8` makes the whole of the check. The first says
+ * what the check looked for, because a card may state an acceptance in a form it does not count.
+ */
+export const MISSING = 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`';
 const RESTATED = 'restated title';
 
 /**
