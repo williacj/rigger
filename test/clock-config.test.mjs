@@ -5,12 +5,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';
 import * as config from '../src/config/validate.mjs';
-import rigger from '../rigger.config.mjs';
+import live from '../rigger.config.mjs';
 import { kindOf } from '../src/workflow/next-action.mjs';
 import { checkAcceptanceForm } from '../src/workflow/form-check.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+
+/** This repository's config without its own clock: each test here declares the clock it needs, and the pinned base validator knows none. */
+const { clock: liveClock, ...rigger } = live;
 
 const job = () => ({ interval: 60000, anchor: '2026-10-28T08:00Z', catchUp: 'skip', job: 'report' });
 const clocked = (clock) => ({ ...rigger, clock });

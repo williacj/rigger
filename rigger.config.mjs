@@ -15,9 +15,10 @@
 export default {
   repo: 'williacj/rigger',
   board: { project: 6, columns: { ready: 'Ready', coding: 'Coding', review: 'Review', owner: 'Owner', done: 'Done' }, priority: { field: 'Priority', options: ['High', 'Normal', 'Low'] } },
-  // The value returns to 3 once #1528 and #1317 have both closed as completed. Until then the
-  // engine works one card at a time, under owner ruling PV-U6, item 3.
-  concurrency: 1,
+  // Two cards at once, under owner rulings PV-U102 and PV-U103 on #1542.
+  concurrency: 2,
+  // How often a run looks for work while one slot is empty (#2008).
+  clock: { poll: 300000 },
   worktrees: { topic: 'rigger-{number}' },
   roles: {
     engineer: { agent: '.claude/agents/engineer.md', provider: 'claude', tier: 'standard', providerLabels: { 'maker:codex': 'codex' } },
