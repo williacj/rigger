@@ -22,6 +22,15 @@ const CHECK_STATES = { 'is failing': 'failing', 'is pending': 'pending', 'is exp
 const CHECK_STATE = Object.keys(CHECK_STATES).join('|');
 
 /**
+ * The copy of `message` every pattern below reads, so that they need know only ASCII letters, spaces
+ * and line feeds: a letter, an accent or a digit of any script stands there as `x`, each line break as
+ * a line feed, and any other space as a space. Each stands at its own index, so a name is taken from
+ * `message` itself.
+ */
+const readable = (message) => message.replace(/\r\n/g, ' \n').replace(/[\v\f\r\u0085\u2028\u2029]/g, '\n').replace(/[^\S\n]/g, ' ')
+  .replace(/(?!\p{ASCII})[\p{L}\p{M}\p{N}]/gu, (letter) => 'x'.repeat(letter.length));
+
+/**
  * Each whole quoted name of a line, and a quote left open once a letter stands for each of those. An
  * apostrophe is no quote, after a word or after a quoted name.
  */
@@ -32,7 +41,7 @@ const UNCLOSED = /["`“‘]|(?<![\w)])'/;
  * A whole sentence on a required check that starts its line or follows a full stop there. A check's
  * name holds no double quote, so a sentence ends with its own state, whatever stands after it.
  */
-const CHECK = new RegExp(`(?:^\\s*|(?<=\\.[ \\t]+))Required status check "([^"]+)" (${CHECK_STATE})\\.(?=\\s|$)`, 'g');
+const CHECK = new RegExp(`(?:^ *|(?<=\\. +))Required status check "([^"\\n]+)" (${CHECK_STATE})\\.(?=\\s|$)`, 'dgm');
 
 /**
  * Every check a refusal names, in order, each with its `cause` and `context`, whatever else the
@@ -40,10 +49,10 @@ const CHECK = new RegExp(`(?:^\\s*|(?<=\\.[ \\t]+))Required status check "([^"]+
  * open on its line, since a sentence may then stand inside a name.
  */
 function checksNamed(message) {
-  const lines = message.split(/\r?\n/);
-  const beside = lines.flatMap((line) => line.replace(CHECK, '\n').split('\n'));
+  const words = readable(message);
+  const beside = words.replace(CHECK, '\n').split('\n');
   if (beside.some((text) => UNCLOSED.test(text.replace(QUOTED, 'x')))) return [];
-  return lines.flatMap((line) => [...line.matchAll(CHECK)].map(([, context, state]) => ({ cause: CHECK_STATES[state], context })));
+  return [...words.matchAll(CHECK)].map(({ 2: state, indices: [, name] }) => ({ cause: CHECK_STATES[state], context: message.slice(...name) }));
 }
 
 /**
@@ -67,7 +76,7 @@ const CAUSES = [
  * chose, which may hold line breaks and quotes. A quote stands for the rest, so a sentence cut there
  * never reads as a whole one.
  */
-const ownWords = (message) => message.replace(/(?:["`“‘]|(?<!\w)')[^]*/, '"');
+const ownWords = (message) => readable(message).replace(/(?:["`“‘]|(?<!\w)')[^]*/, '"');
 
 /**
  * The cause the merge API's `message` names, whatever status refused it, or null where L0 has no name
@@ -78,7 +87,7 @@ const ownWords = (message) => message.replace(/(?:["`“‘]|(?<!\w)')[^]*/, '"'
 function mergeRefusal(message) {
   const checks = checksNamed(message);
   if (checks.length > 0) return { ...checks[0], checks };
-  if (message.includes('Required status check "')) return null;
+  if (readable(message).includes('Required status check "')) return null;
   const words = ownWords(message);
   const cause = CAUSES.find(([, pattern]) => pattern.test(words))?.[0];
   return cause === undefined ? null : { cause };

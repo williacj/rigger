@@ -105,6 +105,8 @@ const NAMED = [
   ['another check failing, before a sentence that quotes a name', 405, 'Required status check "ci" is failing. Deployment to "production" is pending.'],
   ['another check failing, after a conflict the pull request does not show', 405, 'Pull Request has merge conflicts. Required status check "ci" is failing.'],
   ['another check failing, after a rate limit', 403, 'API rate limit exceeded. Required status check "ci" is failing.'],
+  ['another check failing, after a rate limit and before an accented name\'s possessive', 403, 'API rate limit exceeded. Required status check "ci" is failing. Ren\u00e9\'s approval is required.'],
+  ['another check pending, then the gate\'s set by another app after a no-break space', 405, 'Required status check "ci" is pending.\u00a0Required status check "rigger/gate" was not set by the expected GitHub app.'],
   ['a failing check named for a rate limit', 405, checkWords('rate limit', 'is failing')],
   ['a failing check named for a moved head', 405, checkWords('Head branch was modified', 'is failing')],
   ['a failing check named for a sentence on a moved head', 405, checkWords('lint. Head branch was modified', 'is failing')],
@@ -137,6 +139,7 @@ const UNNAMED = [
   ['"mergeability is unknown" in other words', 422, 'Unmergeable: unknown reviewers must approve'],
   ['"is pending" in other words', 422, 'Required status check "ci" is pending.approval'],
   ['"rate limit" in other words', 422, 'Separate limits apply to this branch'],
+  ['"rate limit" before an accented letter', 422, 'La rate limit\u00e9e must be approved.'],
   // The same words inside a name the forge quotes, in a refusal L0 has no name for.
   ...['Head branch was modified', 'Base branch was modified', 'Pull Request has merge conflicts', 'mergeability is unknown', 'rate limit']
     .map((name) => [`a required workflow named "${name}"`, 422, `Required workflow "${name}" has not passed.`]),
@@ -300,6 +303,7 @@ test('a merge refused for a cause that passes without a person escalates nothing
     ['another check pending, before a sentence that quotes a name', () => refusal(405, 'Required status check "ci" is pending. Approval from "maintainers" is expected.')],
     ['a conflict, and another check failing', (forge, world) => { alterForge(world, { mergeable: { [PULL]: 'CONFLICTING' } }); return refusal(405, 'Pull Request has merge conflicts. Required status check "ci" is failing.'); }, { column: 'Coding' }],
     ['another check pending, after a quoted name\'s possessive', () => refusal(405, `Required workflow "build"'s run has not passed. Required status check "ci" is pending.`)],
+    ['another check pending, after an accented name\'s possessive', () => refusal(405, 'Jos\u00e9\'s approval is required. Required status check "ci" is pending.')],
     ['another check pending, under 422', () => refusal(422, checkWords('ci', 'is pending'))],
     ['another check pending, on a line after a missing review', () => refusal(405, `At least 1 approving review is required.\n\n${checkWords('ci', 'is pending')}`)],
     ['another check pending, on one line with a missing review', () => refusal(405, 'At least 1 approving review is required. Required status check "ci" is pending.')],
@@ -333,6 +337,9 @@ test('a merge refused sixteen times for the gate\'s own check, failing, pending 
     ['a conflict and another check named first', 'Pull Request has merge conflicts. Required status check "ci" is failing. Required status check "rigger/gate" is pending.'],
     ['a quoted name\'s possessive before it, on one line', `Required workflow "build"'s run has not passed. Required status check "rigger/gate" is pending.`],
     ['a quoted name\'s possessive before it', `Required workflow "build"'s run has not passed.\n\nRequired status check "rigger/gate" is failing.`],
+    ['an accented name\'s possessive before it', 'Jos\u00e9\'s approval is required. Required status check "rigger/gate" is failing.'],
+    ['an accented name\'s possessive after it', 'Required status check "rigger/gate" is pending. Ren\u00e9\'s approval is required.'],
+    ['another check named failing first, before a no-break space', 'Required status check "ci" is failing.\u00a0Required status check "rigger/gate" is pending.'],
     ['a moved head named first', 'Head branch was modified. Required status check "rigger/gate" is pending.'],
   ]) {
     const world = soundCard(t, { reply: () => refusal(405, message) });
@@ -534,6 +541,40 @@ test('a refused merge is answered by the checks it names, the gate\'s own first 
   }
   assert.ok(tried > 5000, `${tried} messages`);
   assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} of ${tried}`);
+});
+
+/** Names whose last letter, mark or digit is no ASCII one: accented, combining, of other scripts, and outside the first plane. */
+const SCRIPTS = ['Jos\u00e9', 'Jose\u0301', '\u0418\u0432\u0430\u043d', '\u6771\u4eac', '\u0939\u093f\u0928\u094d\u0926\u0940', '\u0663', '\ud842\udfb7'];
+
+/** Spaces that end no line, and breaks that do. */
+const SPACES = ['\t', '\u00a0', '\u2009', '\u202f', '\u3000'];
+const BREAKS = ['\r\n', '\r', '\u2028', '\u2029', '\u0085'];
+
+// proves R-SCHED-173, R-SCHED-171
+test('a refused merge is read the same whatever script its letters are in and whatever space or break stands between its words, and its checks and words stay as the forge wrote them', async () => {
+  const read = async (message) => {
+    const { answer, does } = await refusedWith(message);
+    if (does !== 'failure') assert.equal(answer.said, message);
+    return JSON.stringify([does, answer.cause, answer.checks]);
+  };
+  const ci = 'Required status check "ci" is pending.', gate = (state) => `Required status check "rigger/gate" ${state}.`;
+  const bodies = [[], [ci], [gate('is failing')], [ci, gate('was not set by the expected GitHub app')], [gate('is pending'), 'Required status check "ci" is failing.'], ['Required status check "ci" is stale.']]
+    .flatMap((body) => [body, ["Jose's approval is required.", ...body], [...body, "The rule 'main' waits for Jose's approval."]]);
+  const wrong = [];
+  for (const [lead] of [[''], ...LEADS]) for (const body of bodies) for (const gap of [' ', '\n']) {
+    const plain = [lead, ...body].filter(Boolean).join(gap);
+    if (plain === '') continue;
+    const want = await read(plain);
+    const spaced = SPACES.flatMap((space) => [plain.replaceAll(' ', space), ...[...plain.matchAll(/ /g)].map(({ index }) => `${plain.slice(0, index)}${space}${plain.slice(index + 1)}`)]);
+    const others = [...spaced, ...(gap === '\n' ? BREAKS.map((end) => plain.replaceAll('\n', end)) : []), ...SCRIPTS.map((name) => plain.replaceAll('Jose', name))];
+    for (const message of others) {
+      const got = await read(message);
+      if (got !== want) wrong.push({ message, got, want });
+    }
+  }
+  assert.deepEqual(wrong.slice(0, 5), [], `${wrong.length} messages`);
+  const name = 'b\u00e2timent\u00a0\u6771\u4eac';
+  assert.deepEqual((await refusedWith(`Required\u00a0status check "${name}" is failing.`)).answer.checks, [{ cause: 'failing', context: name }]);
 });
 
 // proves R-SCHED-173

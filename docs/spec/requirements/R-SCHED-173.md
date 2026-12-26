@@ -11,6 +11,14 @@ Where the forge still refuses once that one has cleared, the next refusal is ans
 
 A refusal names a check where it holds a whole sentence of GitHub's on it, such as `Required status check "ci" is pending.`, and both of these are true. The sentence starts a line of the message or follows a full stop there. The text beside such sentences leaves no quote open on its line. Of several checks so named, Rigger reads the gate's own, and otherwise the first.
 
+Rigger reads such sentences in any order, on one line or several, beside other sentences whose quotes are all closed. A letter of any script counts as a letter, with its accents, and a space of any kind between sentences counts as a space. An apostrophe in a word or at its end is no quote.
+
+Rigger may misread a refusal where any other punctuation or typography changes where a sentence or a quote ends. The same holds where a check's own name holds a quote mark or a line break. Rigger may then do any of these:
+
+- escalate the card when it need not;
+- not ask for the merge again where `R-SCHED-171` has it ask, or ask again where it need not;
+- leave the card where it is at every run, with nothing on the board, the card or the pull request to say so.
+
 | What the forge answers the merge call | What Rigger does | Scope |
 |---|---|---|
 | a refusal for any cause no row below names, one Rigger does not know included, as a 403 or a 422 whose message names no cause Rigger knows | reads the card again, and escalates it where it still answers that merge | in |

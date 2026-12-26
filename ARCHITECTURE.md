@@ -2763,12 +2763,13 @@ tells the owner (`R-SCHED-173`). The decision crosses three layers:
 
 The merge activity keeps L2's marked answer in the worker, and the settle makes the second read. The
 forge's words never enter a workflow's history. L2 lists the causes that pass without a person, and
-not the ones that need one, so a refusal nobody has met reaches the owner. A rate limit that neither
-answers 429 nor names itself is taken for such a refusal. While it holds, L2's second read should
-fail as the merge call did, so nothing is escalated. Where it lifts in between, the owner gets an
-escalation nobody needed, and removing the label clears it. What would reverse the single merge
-call: the event record showing escalations whose merge the forge makes at the next call, with
-nothing changed on the pull request or in the project's settings.
+not the ones that need one, so a refusal nobody has met reaches the owner, but for those
+`R-SCHED-173` says Rigger may misread. A rate limit that neither answers 429 nor names itself is
+taken for such a refusal. While it holds, L2's second read should fail as the merge call did, so
+nothing is escalated. Where it lifts in between, the owner gets an escalation nobody needed, and
+removing the label clears it. What would reverse the single merge call: the event record showing
+escalations whose merge the forge makes at the next call, with nothing changed on the pull request
+or in the project's settings.
 
 `src/scheduling/merge-wait.mjs` decides both waits, for the lane and for the merge activity.
 `R-SCHED-26`'s 60 seconds start again after each refusal the gate's check causes. Holding the turn
