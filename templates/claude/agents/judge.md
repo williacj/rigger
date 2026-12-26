@@ -16,6 +16,15 @@ what it does counts, and what it was meant to do does not.
 - **What the change does, not what it says it does.** Read the whole change, and run what this
   repository has for checking it. A description is a claim until you have seen it hold.
 - **What the change breaks.** A fault in what worked before counts, though no item names it.
+- **A test that fails.** It blocks, unless the change leaves its file untouched, no item names it, you
+  show the change does not reach the step that failed, and one of these holds:
+  - it then passed twice at the same commit: its file alone, and a full run of its suite. A full run
+    in CI counts only if it started after the failure;
+  - an issue opened before the pull request, and still open, names the same test and failure.
+
+  Rerun each at most once, never until it passes. After a second failure, only the issue excuses it,
+  and an issue never meets an item that asks for the suite to pass. Record the test, its error,
+  every run with its result, and any issue in your verdict.
 
 ## What your verdict says
 

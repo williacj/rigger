@@ -4,12 +4,16 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 
 import { claimsDouble } from './claims-double.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { COLUMNS, KINDS, PASSING, cardIn, controlledWorld, waitFor } from './loop-world.mjs';
+import { boardOf, handleOn } from './loop-world.mjs';
 import { manualClock } from './loop-clock.mjs';
 import config from '../rigger.config.mjs';
+import { LINE_DELETED, LINE_MOVED } from '../src/execution/workspace.mjs';
+import { judgeIdentity } from '../src/workflow/judges.mjs';
 
 /** The poll interval of each clock-held world here, in milliseconds. */
 const POLL = 100;
@@ -21,9 +25,9 @@ const POLL = 100;
  * handed over its `count`th busy period, `move(card, column)` moves a card as a person or the run
  * would, and `poll()` fires one poll.
  */
-function heldRun(t, double, cards = [6]) {
+function heldRun(t, double, cards = [6], given = {}) {
   const clock = manualClock();
-  const built = controlledWorld({ cards, claims: double, clock, poll: POLL });
+  const built = controlledWorld({ cards, claims: double, clock, poll: POLL, ...given });
   const controller = new AbortController();
   const handed = [];
   const running = built.loop.run({ handOver: (value) => handed.push(value), stop: controller.signal });
@@ -77,14 +81,27 @@ const DISPATCHING = [
   { name: 'an ignore, not acted on', result: { action: 'ignore', code: null }, aside: true, v0: 'work sets aside an ignore' },
   { name: 'a stop, not acted on', result: { action: 'stop', code: null }, aside: true, v0: 'work sets aside a stopped card' },
   { name: 'a removal followed by an ignore', result: { action: 'remove', code: null, following: 'ignore' }, aside: true, v0: 'work sets aside a removal\'s following ignore' },
+  // Card #2083's set-aside cells: the result the round-4 reviewer observed on PR #2061, after the
+  // claim L2 selected at the pull, `continue` for card 6 in Review under a ruling that its pull
+  // request needs revision, or `dispatch` for it in Ready.
+  { name: 'the maker\'s dispatch after a continuation, the maker exiting non-zero without escalating', result: { action: 'dispatch', code: 'work-owed', outcome: 'left' }, continuing: true, aside: true, v0: 'work keeps the continue it claimed, and sets it aside where its settle answered no facts' },
+  { name: 'a fresh maker\'s dispatch, the maker exiting non-zero without escalating', result: { action: 'dispatch', code: 'work-owed', outcome: 'left' }, aside: false, v0: 'attempt returns reached for a settle with no value; work sets nothing aside' },
 ];
+
+/** Card 6 in Review, its pull request 61 at its head ruled by the reviewer as needing revision, so L2 answers `continue` for it. */
+const continuing = () => ({
+  cards: [cardIn(6, COLUMNS.review)],
+  given: { kinds: { change: { ...KINDS.change, judges: ['reviewer'] } }, forge: { pullRequests: [{ number: 61, head: 'rigger-6', sha: '6'.repeat(40), mergeable: 'mergeable', mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n', comments: [markerComment({ card: 6, pull: 61, head: '6'.repeat(40), body: PASSING, verdict: 'needs revision', items: ['unmet'], toSound: 'print it' })] }] } },
+});
 
 for (const row of DISPATCHING) {
   test(`after a dispatching claim's run returns ${row.name}, the engine ${row.aside ? 'sets the card aside' : 'does not set the card aside, so the pull its freed slot fires claims it again'}, as v0's inline path does`, async (t) => {
     // The card's later runs return an ignore, which v0 sets aside, so the run goes idle.
     const double = claimsDouble({ answer: ({ claim }) => (claim === 1 ? row.result : { action: 'ignore', code: null }) });
-    const { handed, busy, stop } = heldRun(t, double);
+    const { cards, given } = row.continuing ? continuing() : {};
+    const { built, handed, busy, stop } = heldRun(t, double, cards, given);
     await busy(1);
+    if (row.continuing) assert.equal(built.decisions.find(({ card }) => card === 6)?.action.action, 'continue', 'the premise: L2 selected the continuation at the pull');
     assert.deepEqual(double.started, row.aside ? [{ card: 6 }] : [{ card: 6 }, { card: 6 }], `v0: ${row.v0}`);
     // The hand-over holds every claim's outcome, in the order their runs settled.
     const reached = handed[0].settled.value.map((each) => JSON.stringify(each)).sort();
@@ -170,25 +187,128 @@ const TWO_KINDS = { ...KINDS, docs: { select: { labels: ['type:docs'] }, maker: 
 /** Card 8's pull request at its head with no marker on it, so its reviewer is owed. */
 const OWED = { ...MERGEABLE, comments: [], mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' };
 
+/** A no-clock run's memory, as one is handed to `loop()` and to both activity factories, empty. */
+const noClockMemory = () => ({ actions: new Set(), deferred: new Set(), barred: new Set() });
+
+/** The digest of the acceptance `PASSING` holds: SHA-256 of its one item and a line feed, as a marker states it. */
+const ACCEPTANCE = createHash('sha256').update('The verb prints its help.\n').digest('hex');
+
+/** `PASSING` with its one item reworded, as a person's edit of the card's acceptance leaves it. */
+const REVISED = '## Acceptance\n\n- The verb prints its help, and its version.\n';
+
+/**
+ * Card 8's judge `role` as the card workflow's `dispatchRole` records it at its start, in the form
+ * `judgeIdentity` in `src/workflow/judges.mjs` keys on: derived by hand from `rigger.config.mjs`'s
+ * roles, each on `claude` at tier `high`, pull request 81 at `OWED`'s head, the acceptance `PASSING`
+ * holds, and `comment`, the id of its governing marker, where it has one.
+ */
+const startedJudge = ({ role, comment }) => `8:${judgeIdentity({ role, provider: 'claude', tier: 'high', facts: { pull: 81, head: OWED.sha, revision: ACCEPTANCE }, comment })}`;
+
+/** Records card 8's reviewer into `memory` as the card workflow's `dispatchRole` does once it starts, and answers `ended`. */
+const started = (memory, ended) => {
+  memory.actions.add(startedJudge({ role: 'reviewer' }));
+  return ended;
+};
+
+/** The architect's marker on pull request 81, comment `id` made at `createdAt`, edited since, so the architect is owed and the marker governs it. */
+const editedArchitect = (id, createdAt) => ({ ...markerComment({ card: 8, pull: 81, head: OWED.sha, body: PASSING, role: 'architect', createdAt }), id, lastEditedAt: '2026-10-01T13:00:00Z' });
+
+/** The kind of card 8 whose panel is the reviewer and the architect. */
+const PAIRED = { change: { ...KINDS.change, judges: ['reviewer', 'architect'] } };
+
+/**
+ * Card #2083's cells for a maker claim's run, card 8's claim from Ready: L2's next answer at the pull
+ * its freed slot fires, as `after` leaves the forge or the card once the double has recorded the
+ * judges `judges` names, the reviewer where it names none, and the `card-<n>` starts it requires.
+ * `after` answers the card's acceptance where it edits it.
+ */
+const MAKER_TO_PANEL = [
+  { name: 'the same reviewer identity the panel started', starts: 1 },
+  { name: 'the reviewer at another head, after a push during the panel', after: (built) => { built.repository.update(81, { sha: '9'.repeat(40) }); }, starts: 2 },
+  { name: 'the reviewer at the same role and head, with the acceptance digest changed', after: () => REVISED, starts: 2 },
+  {
+    name: 'the same reviewer identity beside a second judge whose governing comment changed', kinds: PAIRED,
+    comments: [editedArchitect('IC_architect_1', '2026-10-01T11:00:00Z')],
+    judges: [{ role: 'reviewer' }, { role: 'architect', comment: 'IC_architect_1' }],
+    after: (built) => { built.repository.update(81, { comments: [editedArchitect('IC_architect_1', '2026-10-01T11:00:00Z'), editedArchitect('IC_architect_2', '2026-10-01T12:00:00Z')] }); },
+    starts: 2,
+  },
+  { name: 'the merge, after a sound panel', after: (built) => { built.repository.update(81, { comments: [markerComment({ card: 8, pull: 81, head: OWED.sha, body: PASSING })] }); }, starts: 2 },
+  { name: 'the maker\'s continuation, after a panel ruling the pull request needs revision', after: (built) => { built.repository.update(81, { comments: [markerComment({ card: 8, pull: 81, head: OWED.sha, body: PASSING, verdict: 'needs revision', items: ['unmet'], toSound: 'print it' })] }); }, starts: 2 },
+];
+
 // The no-clock run's memory of the judges it started ("Failure model"): v0's `judgeWork` remembers
 // each judge it dispatched, and `eligible` leaves the same judge out of later pulls.
 test('a no-clock run leaves out of later pulls the judges a card-<n> run started, and claims the card again for judges newly owed', async () => {
   const ended = { action: 'ignore', code: 'panel-ended' };
   // The reviewer ended with no verdict, so L2 owes the same reviewer at the pull its freed slot fires.
-  const same = claimsDouble({ answer: ({ claim }) => (claim === 1 ? ended : { action: 'ignore', code: null }) });
-  const unchanged = controlledWorld({ cards: [cardIn(8, COLUMNS.review)], kinds: REVIEWED, forge: { pullRequests: [OWED] }, claims: same });
+  const memory = noClockMemory();
+  const same = claimsDouble({ answer: ({ claim }) => (claim === 1 ? started(memory, ended) : { action: 'ignore', code: null }) });
+  const unchanged = controlledWorld({ cards: [cardIn(8, COLUMNS.review)], kinds: REVIEWED, forge: { pullRequests: [OWED] }, claims: same, memory });
   await unchanged.loop.run();
   assert.deepEqual(same.started, [{ card: 8 }], 'v0: eligible leaves out the judge the run started');
   let pushed;
+  const pushedMemory = noClockMemory();
   // A push while the panel ran moves the head, so L2 owes the reviewer at another head.
   const other = claimsDouble({ answer: ({ claim }) => {
     if (claim > 1) return { action: 'ignore', code: null };
+    started(pushedMemory);
     pushed.repository.update(81, { sha: '9'.repeat(40) });
     return ended;
   } });
-  pushed = controlledWorld({ cards: [cardIn(8, COLUMNS.review)], kinds: REVIEWED, forge: { pullRequests: [OWED] }, claims: other });
+  pushed = controlledWorld({ cards: [cardIn(8, COLUMNS.review)], kinds: REVIEWED, forge: { pullRequests: [OWED] }, claims: other, memory: pushedMemory });
   await pushed.loop.run();
   assert.deepEqual(other.started, [{ card: 8 }, { card: 8 }], 'a judge owed at another head goes ahead');
+  // A maker claim's run settles its maker into Review and runs the panel under the same claim
+  // (`dispatching` in `src/scheduling/workflows.mjs`), its judges recorded as each starts.
+  for (const row of MAKER_TO_PANEL) {
+    const held = noClockMemory();
+    let body;
+    let built;
+    const fake = boardOf([8]);
+    const double = claimsDouble({ answer: async ({ claim }) => {
+      if (claim > 1) return { action: 'ignore', code: null };
+      const [item] = await fake.operations.readItems();
+      await fake.operations.moveItem(item.id, COLUMNS.coding);
+      built.repository.open({ ...OWED, comments: row.comments ?? [] });
+      await fake.operations.moveItem(item.id, COLUMNS.review);
+      for (const judge of row.judges ?? [{ role: 'reviewer' }]) held.actions.add(startedJudge(judge));
+      body = row.after?.(built);
+      return { ...ended, to: 'review' };
+    } });
+    // A person's edit of the card's acceptance reaches the board's reads from then on.
+    const board = handleOn(fake, { onRead: (items) => { for (const item of items) if (item.number === 8 && body !== undefined) item.body = body; } });
+    built = controlledWorld({ cards: [8], fake, board, kinds: row.kinds ?? REVIEWED, claims: double, memory: held });
+    await built.loop.run();
+    assert.equal(double.started.filter(({ card }) => card === 8).length, row.starts, `${row.name}: ${JSON.stringify(double.started)}`);
+  }
+});
+
+// The round-1 judges' finding on PR #2097: a card-<n> run whose `decide` found every judge L2 owed
+// already started answers `ignore` coded `judges-owed`, filtering its panel to none. That is no
+// set-aside ("Failure model", "Cards this run set aside"): the next pull asks L2 again, so a judge
+// owed at a head pushed meanwhile is claimed.
+test('a no-clock card-<n> run whose panel every judge was remembered from is not set aside, so the next pull claims the judge owed at a head pushed since', async () => {
+  const memory = noClockMemory();
+  let built;
+  const double = claimsDouble({ answer: ({ claim }) => {
+    if (claim === 1) {
+      // The panel started the reviewer at the head L2 read, and a push moved it on while it ran.
+      started(memory);
+      built.repository.update(81, { sha: 'c'.repeat(40) });
+      return { action: 'ignore', code: 'panel-ended' };
+    }
+    if (claim === 2) {
+      // The push was undone before `decide` read, so the reviewer it owed was the one already
+      // started, and a later push came before the run returned.
+      built.repository.update(81, { sha: 'e'.repeat(40) });
+      return { action: 'ignore', code: 'judges-owed' };
+    }
+    return { action: 'ignore', code: null };
+  } });
+  built = controlledWorld({ cards: [cardIn(8, COLUMNS.review)], kinds: REVIEWED, forge: { pullRequests: [OWED] }, claims: double, memory });
+  await built.loop.run();
+  assert.deepEqual(double.started, [{ card: 8 }, { card: 8 }, { card: 8 }], 'the reviewer owed at the head pushed since is claimed');
 });
 
 test('a no-clock run leaves out of later pulls the maker action a card-<n> run started, and claims the card again for another maker action', async () => {
@@ -251,5 +371,66 @@ test('a card a card-<n> run set aside keeps the column the run left it in as its
     await run.busy(2);
     assert.deepEqual(double.started, [{ card: 6 }, { card: 6 }], `${row.name}: a poll finding the card moved on ends the skip and claims it`);
     await run.stop();
+  }
+});
+
+// The architect's ruling on #2083: only a no-clock run is handed a memory, so a clock-held run never
+// filters a judge panel in `decide` by a memory its own runs never keep.
+test('`loop()` handed a memory with a clock trigger declared refuses it, naming the memory', () => {
+  assert.throws(() => controlledWorld({ cards: [6], clock: manualClock(), poll: POLL, memory: noClockMemory() }), /memory/);
+});
+
+/**
+ * What a `card-<n>` run returns for a claim L2 stopped once its attempts were spent, the claim's
+ * move left the card in Coding: `decide`'s stored stop, which names `lineStop`, L1's code, where the
+ * last attempt's workspace was rejected for its line of work moved or deleted, and the column. Each
+ * is the value `test/card-workflow-host.test.mjs`'s line-stop cases observe a run on the dev server
+ * return for the same claim.
+ */
+const stopped = (code) => ({ action: 'stop', code: 'attempts-spent', ...(code === undefined ? {} : { lineStop: code }), to: 'coding' });
+
+/**
+ * The line-stop cells of card #2083: for each, the run it is (`clock`, held by a clock trigger, or
+ * none), what each claim returns in turn, every later claim answering `ignore`, and the `card-<n>`
+ * starts it requires. A row naming `code` runs once for each of `LINE_MOVED` and `LINE_DELETED`.
+ * `moved`, in a clock-held row, is the claim after which a person moves the card back to Ready.
+ */
+const LINE_STOPS = [
+  { name: 'S1 and S2: the card\'s first and second line stop since the invocation began', code: true, claims: (code) => [stopped(code), stopped(code)], starts: 2 },
+  { name: 'S3: the count starting again when the card\'s skip ends', code: true, clock: true, moved: 2, claims: (code) => [stopped(code), stopped(code), stopped(code), stopped(code)], starts: 4 },
+  { name: 'S4: a stop for a branch refused', claims: () => [stopped()], starts: 1 },
+  { name: 'S5: a stop after two attempts failing in different environment ways', claims: () => [stopped()], starts: 1 },
+  { name: 'S6: a line stop on a claim\'s second attempt after an environment failure on its first', code: true, claims: (code) => [stopped(code), stopped(code)], starts: 2 },
+];
+
+// R-FAIL-8's row "the line of work moved, or deleted, since L2 read it": the next pull reads the
+// forge again, and "Failure model" remembers only a second such stop, counting from the
+// invocation's start and again when the card's skip ends, as v0's `work` counts them
+// (`test/set-aside-memory.test.mjs`, rows S8a to S8c). Any other stop sets the card aside.
+// proves R-FAIL-8
+test('a card-<n> run\'s first stop for its line of work moved or deleted is claimed again, its second sets the card aside, the count starts again when the skip ends, and any other stop sets it aside at once', async (t) => {
+  for (const row of LINE_STOPS) {
+    for (const code of row.code ? [LINE_MOVED, LINE_DELETED] : [undefined]) {
+      const results = row.claims(code);
+      let run;
+      const double = claimsDouble({ answer: async ({ claim }) => {
+        if (claim > results.length) return { action: 'ignore', code: null };
+        // The claim's move leaves the card in Coding, as the result names it.
+        if (row.clock) await run.move(6, COLUMNS.coding);
+        return results[claim - 1];
+      } });
+      if (row.clock) {
+        run = heldRun(t, double);
+        await run.busy(1);
+        assert.equal(double.started.length, row.moved, `${row.name}, ${code}: the premise, the card set aside after claim ${row.moved}`);
+        await run.move(6, COLUMNS.ready);
+        await run.poll();
+        await run.busy(2);
+        await run.stop();
+      } else {
+        await controlledWorld({ cards: [6], claims: double }).loop.run();
+      }
+      assert.equal(double.started.length, row.starts, `${row.name}${code === undefined ? '' : `, ${code}`}: ${JSON.stringify(double.started)}`);
+    }
   }
 });

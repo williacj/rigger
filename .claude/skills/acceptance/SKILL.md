@@ -82,7 +82,8 @@ head, the card's issue and the judge's own runs. No item asks for anything in th
 body beyond the card's closing reference, the statement that a proposal is one, and links or paths
 to the first three. Evidence neither CI nor a judge's own run can produce, such as a result only the
 maker's host or session gives, is committed in the head's tree. Word its item: "the card's committed
-journal entry quotes the command and its output".
+journal entry quotes the command and its output". An item asking for a passing suite names the run
+that proves it.
 
 **Name only commands a dispatched maker can run.** Where a maker may be dispatched, name each
 command the acceptance has it run, as it will type it: one the `permissions` allow list in

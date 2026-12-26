@@ -590,7 +590,8 @@ One function in `src/config/` parses the pin's text, and both of its readers imp
   `consumerConfig` as it hands the live config today.
 
 `rigger doctor`'s config check names the config it validated: the live one, or the commit the pin
-names. `rigger init` writes no pin.
+names. `rigger init` writes no pin. This repository's release workflow runs nothing from the
+repository, so it holds a parser of its own ("Promotion on a release").
 
 A provider adapter is the one place Rigger holds a fact about its agent CLI. That covers how
 `doctor` asks whether the CLI is signed in and where `init` forks its templates. Which of those
@@ -816,8 +817,9 @@ workflow"). The process installs Temporal's runtime with
 - Once `merge.end` is accepted, the merge claim keeps its claim through v0's order before its
   workflow returns, but only where L2's merge call itself answered: merged, already merged or
   refused. For merged or already merged, workspace removal removes the card's directories first
-  (`R-WORK-35`). The merge's settle then runs as a Writes activity: the move to Done, or the move a
-  conflict answers. Rule 2 of "Activities" covers that removal and that settle like any other
+  (`R-WORK-35`). The merge's settle then runs as a Writes activity: the move to Done, the move a
+  conflict answers, or the escalation of a refusal that may need a person ("The engine's merge
+  decision"). Rule 2 of "Activities" covers that removal and that settle like any other
   mutating activity.
 - A merge whose call rejected with its write marked made still records `merge.end` with the result
   and SHA the forge answered. Its claim ends with the failure reporting the unrecorded write
@@ -1630,7 +1632,8 @@ showing which cards are skipped.
 **What a poll costs.** One idle poll is one `take`. With admission open, it makes about 3 + *a* +
 6*r* + *o* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of those, *r*
 counts the ones in Coding, Review or Owner holding exactly one open pull request. Of those, *o*
-counts the ones in Owner that show no escalation label. This figure is a judgment,
+counts the ones in Owner that show no escalation label. It also counts each card whose timeline
+step 4 of "An unfinished escalation" reads. This figure is a judgment,
 not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 
 - `readColumns` and `readPriority`, once each, with one more page of `readPriority` per 100 items;
@@ -1638,7 +1641,8 @@ not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 - one read of each such card's pull requests;
 - for each card *r* counts, `readMergeBase`, `readDiff`, `readComments`, `readMergeable` and
   `readEffectiveRules`, then `readCheckStates`;
-- for each card *o* counts, `readIssueTimeline` ("An escalation whose label never landed").
+- for each card *o* counts, `readIssueTimeline` ("An escalation whose label never landed" and "An
+  unfinished escalation").
 
 Apart from those pages of `readPriority`, the figure counts each read as one call, however many
 requests it sends. A further page, and the read of a comment author's permission, are such requests.
@@ -2740,7 +2744,10 @@ forks no copy. The forge runs it from the release's tagged commit, so a change t
 the first release whose tagged commit carries it. It writes to the forge with the release App's
 token alone, and posts no status. The checks rule on the pull request it opens as on any other.
 Once this repository has adopted its config pin, the pull request also moves that pin when it is
-behind (`D38` rules 5 and 6).
+behind (`D38` rules 5 and 6). The workflow names the promotion's branch by the topic rule of the
+config in force at the `main` commit it fetched (`D38` rule 2). Its own parser of the config pin
+refuses every text the one in `src/config/` refuses. It also fails where it cannot move the pin by
+replacing the SHA in the pin's text.
 
 ### The engine's merge decision
 
@@ -2764,6 +2771,42 @@ the rule again. It makes another merge call only where L2 still answers a merge 
 and head pulled. It does so at most 15 times for one merge (`R-SCHED-171`). It counts those refusals
 and reads no clock for them, so setting the host's clock changes nothing. The forge decides every
 call. The gate's check as set by another app is not such a refusal.
+
+Where the forge refuses the merge call for any other cause, a person may have to clear it, and Rigger
+tells the owner (`R-SCHED-173`). The decision crosses three layers:
+
+1. **L0 tells a refusal from a failure, and passes on the forge's words.** A refusal is an answer
+   with a 4xx status, other than 408, 429 and one L0 has no name for whose message holds the words
+   "rate limit", in any letter case, before its first quote mark. L0 answers every refusal of the
+   merge call as `refused`, with the forge's message unchanged as `said`, or its HTTP status where
+   the message is empty. Where it has no name for the cause, `reason` is `said` on one line. Every
+   other end of the call that is not a merge rejects. L0 reads each check named by a whole sentence
+   that starts a line of the message or follows a full stop there. It reads none where the text
+   beside those sentences leaves a quote open on its line.
+2. **L2 marks a refusal that may need a person.** It marks every refusal that carries `said`, as
+   only the merge call's own does, but these: a moved head, a changed base branch, a conflict,
+   unknown mergeability, any check named as pending, and the gate's own check named as failing or
+   with no record. Where a refusal names several checks, L2 goes by the gate's own, and otherwise by
+   the first.
+3. **L3 reads the card again, and L2 settles on that read.** Once `merge.end` is recorded, L3 reads a
+   marked card from the board and has L2 run the rule again. It makes no other merge call and does
+   not wait. Where L2 still answers a merge at the same pull request and head, L2's settle escalates
+   the card as `ambiguous`, raised by the loop. The reason names the pull request and head, quotes
+   `said`, and says that Rigger asks for the merge again once the owner removes the label. Where L2
+   answers `refuse`, as for an Owner card whose issue's timeline it could not read, its settle moves
+   nothing and fails with that refusal, naming the card. Where L2 answers anything else, the settle
+   is that of an unmarked refusal. Where the read fails, L3 settles nothing and reports the failure,
+   naming the card.
+
+The merge activity keeps L2's marked answer in the worker, and the settle makes the second read. The
+forge's words never enter a workflow's history. L2 lists the causes that pass without a person, and
+not the ones that need one, so a refusal nobody has met reaches the owner, but for those
+`R-SCHED-173` says Rigger may misread. A rate limit that neither answers 429 nor names itself is
+taken for such a refusal. While it holds, L2's second read should fail as the merge call did, so
+nothing is escalated. Where it lifts in between, the owner gets an escalation nobody needed, and
+removing the label clears it. What would reverse the single merge call: the event record showing
+escalations whose merge the forge makes at the next call, with nothing changed on the pull request
+or in the project's settings.
 
 `src/scheduling/merge-wait.mjs` decides both waits, for the lane and for the merge activity.
 `R-SCHED-26`'s 60 seconds start again after each refusal the gate's check causes. Holding the turn
@@ -2862,6 +2905,7 @@ comment's first line is one `escalation.mjs` fixes, and L2 finds the comment by 
 dispatches the role only after that comment is posted, so a crash between the two sends the card
 to the owner at its next note. Where the forge refuses the routing comment, L3 dispatches no role.
 The card is then an escalation whose write the forge refused, a case L3 keeps out of later pulls.
+At a later invocation L2 escalates it to the owner, as "An unfinished escalation" says.
 No code of Rigger's removes the routing comment. A person who deletes it lets the card go to a
 role again.
 
@@ -2878,13 +2922,15 @@ would otherwise be one of these:
 - a loop-raised escalation the event record shows unfinished, which L2 tries again;
 - a dispatch of the card's judges.
 
-But for the Owner card below, L2 makes it for no other action, so a card's moves and its merge cost
+But for the Owner card and the card whose escalation may be unfinished, both below, L2 makes it for
+no other action, so a card's moves and its merge cost
 no read. In a run with no clock trigger, L2's facts call also makes the read for each card the run
 skips that is in Ready, Coding, Review or Owner and shows no escalation label, whatever its next
 action. It makes the read for a skipped card that shows the label only where the run knows no
 ordinal for that card. Where that read fails, the card stays skipped, and the pull refuses it,
 naming the card and the read (`R-ESCALATE-33`). Where the read before a dispatch of the judges
-fails, L2 dispatches them anyway. Their rulings come before any answer no `escalation.answers` yet
+fails, L2 dispatches them anyway, but for a card whose escalation may be unfinished.
+Their rulings come before any answer no `escalation.answers` yet
 records. An answer already recorded keeps its place, so a judge started after it rules after it.
 
 **An escalation whose label never landed.** An Owner card that shows no escalation label and has one
@@ -2953,6 +2999,29 @@ that answer too. The residual is a card never escalated whose two reads both fai
 for a later pull, though no answer exists. What would reverse this: such waits in the event record
 often enough to cost a card's throughput, which would move the label's history into the read of
 the board.
+
+**An unfinished escalation.** An escalation to the owner is unfinished until its label has been on
+the card (`R-ESCALATE-9`). L2 decides that from the card's events, which L3 hands it unread, for a
+card that carries no escalation label and is in Coding, in Review, or in Owner without exactly one
+open pull request. The Owner card with one is decided as "An escalation whose label never landed"
+says. L2 takes the newest `review.escalate` and answers in this order:
+
+1. Where a dispatch of the card's maker follows it, L2 has gone past it, and it is not retried.
+2. Where it names a role as its destination, it is finished, unless an `escalation.route-refused`
+   follows it. That one L2 escalates to the owner, because a pull starts no escalation role.
+3. Where no `transition` with cause `escalated` follows it, its comment or its move did not land.
+   L2 escalates a card in Coding or Owner again. It escalates a card in Review again only for a
+   judge that failed twice. An escalation of a card in Coding for the forge's hold on its line of
+   work is answered afresh instead, because each pull reads the forge again.
+4. Where that `transition` follows it, only the label is in doubt, and the event record does not
+   show it. L2 reads the issue's timeline, whatever its next action. Where a change of the label
+   follows that escalation's comment, the escalation landed. Where none does, L2 escalates the card
+   again.
+
+A retry names the same category and reason, and comes before any dispatch, move or merge. A card
+whose pull request the forge holds as merged is not retried (`R-WORK-35`). Where the read in step 4
+fails, L2 takes no action on the card, names the card and the read, and reads again at a later pull.
+What would reverse that read: the event record coming to show each label Rigger added.
 
 ## Failure model
 

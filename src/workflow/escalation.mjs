@@ -252,6 +252,52 @@ export function standingEscalation(timeline) {
   return labelled ? { labelled } : unfinished;
 }
 
+/** Whether `event` is L3's dispatch of a card's maker: a role's, carrying an attempt number. */
+const makerDispatched = (event) => event.layer === 'L3' && event.event === 'dispatch' && event.role !== undefined && event.attempt !== undefined;
+
+/**
+ * Whether `escalation`, a recorded one, is a judge-failure escalation (`R-LOOP-26`), `before` being
+ * the card's events before it: the loop raised it and a line of its reason opens as `settledJudge`
+ * writes it for a recorded `judge.failed` event's role, head and digest, the record holding two such
+ * failures. A panel joins its judges' reasons a line each.
+ */
+function judgeFailure(escalation, before) {
+  if (escalation.raiser !== 'loop') return false;
+  const failures = before.filter((event) => event.layer === 'L2' && event.event === 'judge.failed');
+  const failedTwice = (line) => failures.some(({ role, head, digest }) => line.startsWith(`Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches `)
+    && failures.filter((each) => each.role === role && each.head === head && each.digest === digest).length >= 2);
+  return String(escalation.reason ?? '').split('\n').some(failedTwice);
+}
+
+/** Whether `escalation`, a recorded one, is for the forge's hold on the card's line of work, as L2's refusals for it open. */
+const forLineHeld = ({ raiser, class: kind, line, reason }) => raiser === 'loop' && kind === 'card-local' && line !== undefined && String(reason).startsWith('the forge holds ');
+
+/** The fields of a recorded escalation a retry of it carries, beside its destination, the owner. */
+const REPEATED = ['category', 'reason', 'raiser', 'class', 'item', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'reads', 'elapsedMs', 'dispatch'];
+
+/**
+ * What `events`, a card's events in the record, show of its newest escalation, the card carrying no
+ * escalation label and being in the column keyed `stage` (`ARCHITECTURE.md`, "An unfinished
+ * escalation"): `{ retry }`, the answer that escalates it again, where it is unfinished; `{ retry,
+ * labelUnread: true }` where only its label is in doubt, which the issue's timeline decides;
+ * `judgeFailure` beside `retry` where a Review card's is a judge-failure one; and nothing where
+ * it is finished, gone past, or answered afresh.
+ */
+export function pendingEscalation(events, stage) {
+  const at = events.findLastIndex((event) => event.layer === 'L2' && event.event === 'review.escalate');
+  if (at < 0) return undefined;
+  const escalation = events[at];
+  const since = events.slice(at + 1);
+  if (since.some(makerDispatched)) return undefined;
+  const retry = { action: 'escalate', destination: OWNER, ...Object.fromEntries(REPEATED.filter((key) => escalation[key] != null).map((key) => [key, escalation[key]])) };
+  if (escalation.destination !== undefined && escalation.destination !== OWNER) {
+    return since.some((event) => event.layer === 'L2' && event.event === 'escalation.route-refused') ? { retry } : undefined;
+  }
+  if (since.some((event) => event.layer === 'L2' && event.event === 'transition' && event.cause === 'escalated')) return { retry, labelUnread: true };
+  if (stage === 'review') return judgeFailure(escalation, events.slice(0, at)) ? { retry, judgeFailure: true } : undefined;
+  return stage === 'coding' && forLineHeld(escalation) ? undefined : { retry };
+}
+
 /** Whether `changes`, an issue's label changes as the read side answers them, ever added or removed the escalation label. */
 export const everLabelled = (changes) => changes.some(({ label }) => sameLabel(label, FIXED_LABELS.escalated));
 

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { SCRATCH_REFUSED, WORKSPACE_NOT_MADE, WORKSPACE_REFUSED } from '../src/execution/workspace.mjs';
+import { BRANCH_REFUSED, LINE_DELETED, LINE_MOVED } from '../src/execution/workspace.mjs';
 import { activityBeat, clientConnection, serviceContact, workerConnection } from '../src/substrate/temporal.mjs';
 import { riggerWorkers } from '../src/scheduling/workers.mjs';
 import { TIP } from './card-doubles.mjs';
@@ -21,6 +22,10 @@ const UNMADE = {
   'not made': (path) => Object.assign(new Error(`git gave no answer making ${path}`), { code: WORKSPACE_NOT_MADE, path }),
   refused: (path) => Object.assign(new Error(`something L1 did not make is at ${path}, so R-WORK-13 refuses to replace it`), { code: WORKSPACE_REFUSED, path }),
   'escalation not made': (path) => Object.assign(new Error(`git gave no answer making ${path}`), { code: NOT_STARTED, missing: path }),
+  // L1's line check before it makes a workspace (`workspaceReport` in `src/execution/workspace.mjs`).
+  'line moved': (path) => Object.assign(new Error('origin\'s rigger-12 moved from the head L2 read to another'), { code: LINE_MOVED, path }),
+  'line deleted': (path) => Object.assign(new Error('origin\'s rigger-12 was deleted'), { code: LINE_DELETED, path }),
+  'branch refused': (path) => Object.assign(new Error('git refuses the derived branch name rigger-12 as a branch'), { code: BRANCH_REFUSED, path }),
 };
 
 /**
