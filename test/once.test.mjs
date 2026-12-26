@@ -1,5 +1,7 @@
 // ABOUTME: Exercises once decisions with isolated consumers, real Git and controlled process answers.
 
+import { homedir } from 'node:os';
+import { fromHome } from './home-path-cases.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -22,6 +24,7 @@ import { fakeHost } from './fake-host.mjs';
 import { forgeStore, logicalAgent, logicalCodex } from './in-process-fixtures.mjs';
 import { answerFakeGh, forgeAt, seedRepositoryAt } from './fake-gh.mjs';
 import { headIn, markerComment } from './fake-repository.mjs';
+import { recordEvent } from './fake-repository.mjs';
 import { consumerRepository } from './once-consumer.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { readdirSync } from 'node:fs';
@@ -1323,6 +1326,9 @@ function setEscalationLabel(fake, label) {
   const repository = (item.repository ?? held.repo).toLowerCase();
   const issue = held.repository?.issues?.find((candidate) => candidate.number === item.number
     && (candidate.repository ?? held.repo).toLowerCase() === repository);
+  // Where the timeline lists the label's addition, a real forge lists its removal there too.
+  const added = label === undefined ? issue?.events?.find((each) => each.kind === 'labeled' && each.label.toLowerCase() === 'rigger:escalated') : undefined;
+  if (added !== undefined) recordEvent(issue, 'unlabeled', { label: added.label, actor: 'the-owner' });
   if (issue !== undefined) issue.labels = [...item.labels];
   writeFileSync(state, JSON.stringify(held));
 }
@@ -1471,45 +1477,52 @@ import { lockWorktreeAt } from './git-repository.mjs';
 // proves R-WORK-56, R-WORK-38
 test('once and run report the ordinary Owner result plus every real remaining cleanup path and wait for label acknowledgement', SETTLES_WITHIN, async () => {
   const number = 92;
-  const directory = temporaryDirectory('rigger-once-closed-remaining-');
-  const settings = config();
-  settings.worktrees = { ...settings.worktrees, root: directory };
-  const workspace = join(directory, `rigger-${number}`);
-  const escalation = join(directory, 'escalations', `rigger-${number}`, 'reviewer', 'main');
-  const ran = await once({ items: [card(number, 'Owner')] }, { settings,
-    seed: { pullRequests: [{ number: 1092, head: `rigger-${number}`, sha: 'a'.repeat(40), closed: true }] },
-    prepare: ({ consumer }) => {
-      worktreeAt(consumer, workspace, `rigger-${number}`, '--lock', '--reason', 'workspace held by a person');
-      detachedWorktreeAt(consumer, escalation, gitIn(consumer, 'rev-parse', 'HEAD').trim());
-      lockWorktreeAt(consumer, escalation, 'escalation held by a person');
-    },
-  });
-  assert.equal(ran.code, 1);
-  const text = ran.out + ran.err;
-  assert.match(text, /rigger once: card #92 escalated ambiguous/);
-  for (const path of [workspace, escalation]) assert.ok(text.includes(path), `lost remaining path ${path}: ${text}`);
-  assert.match(text, /workspace held by a person/);
-  assert.match(text, /escalation held by a person/);
-  assert.doesNotMatch(text, /undefined/);
-  assert.deepEqual(ran.agentRuns(), []);
-  assert.equal(existsSync(workspace), true);
-  assert.equal(existsSync(escalation), true);
-  const before = JSON.parse(readFileSync(ran.fake.statePath, 'utf8')).repository;
-  assert.equal(before.issues[0].comments.length, 1);
-  assert.deepEqual(before.issues[0].labels, ['type:change', 'rigger:escalated']);
+  /** A closed Owner card whose workspace and escalation directory a person holds, run once by `initial`, which reports the Owner result and both paths. */
+  const ownerResult = async (initial, verb) => {
+    const directory = temporaryDirectory('rigger-once-closed-remaining-');
+    const settings = config();
+    settings.worktrees = { ...settings.worktrees, root: directory };
+    const workspace = join(directory, `rigger-${number}`);
+    const escalation = join(directory, 'escalations', `rigger-${number}`, 'reviewer', 'main');
+    const ran = await once({ items: [card(number, 'Owner')] }, { settings, initial,
+      seed: { pullRequests: [{ number: 1092, head: `rigger-${number}`, sha: 'a'.repeat(40), closed: true }] },
+      prepare: ({ consumer }) => {
+        worktreeAt(consumer, workspace, `rigger-${number}`, '--lock', '--reason', 'workspace held by a person');
+        detachedWorktreeAt(consumer, escalation, gitIn(consumer, 'rev-parse', 'HEAD').trim());
+        lockWorktreeAt(consumer, escalation, 'escalation held by a person');
+      },
+    });
+    assert.equal(ran.code, 1);
+    const text = ran.out + ran.err;
+    assert.match(text, new RegExp(`rigger ${verb}: card #92 escalated ambiguous`));
+    for (const path of [workspace, escalation]) assert.ok(text.includes(path), `${verb} lost remaining path ${path}: ${text}`);
+    assert.match(text, /workspace held by a person/);
+    assert.match(text, /escalation held by a person/);
+    assert.doesNotMatch(text, /undefined/);
+    assert.deepEqual(ran.agentRuns(), []);
+    assert.equal(existsSync(workspace), true);
+    assert.equal(existsSync(escalation), true);
+    const before = JSON.parse(readFileSync(ran.fake.statePath, 'utf8')).repository;
+    assert.equal(before.issues[0].comments.length, 1);
+    assert.deepEqual(before.issues[0].labels, ['type:change', 'rigger:escalated']);
+    return { ran, workspace, escalation };
+  };
+  await ownerResult(runVerb, 'run');
+  const { ran, workspace, escalation } = await ownerResult(undefined, 'once');
   const waiting = await ran.rerun();
   assert.equal(waiting.code, 0, waiting.err);
   assert.match(waiting.out, /no card was pullable/);
+  // Removing the label answers the escalation, so the card is worked again (R-WORK-57) rather than escalated.
   setEscalationLabel(ran.fake, undefined);
   const run = await ran.rerun(runVerb);
   assert.equal(run.code, 1);
   const runText = run.out + run.err;
-  assert.match(runText, /rigger run: card #92 escalated ambiguous/);
+  assert.match(runText, /rigger run: card #92 was held after 2 attempts/);
   for (const path of [workspace, escalation]) assert.ok(runText.includes(path), `run lost ${path}`);
   assert.doesNotMatch(runText, /undefined/);
   const after = JSON.parse(readFileSync(ran.fake.statePath, 'utf8')).repository;
-  assert.equal(after.issues[0].comments.length, 2, 'the fresh eligible run really attempted its ordinary action');
-  assert.deepEqual(after.issues[0].labels, ['type:change', 'rigger:escalated']);
+  assert.equal(after.issues[0].comments.length, 1, 'the answered card is not escalated again');
+  assert.deepEqual(after.issues[0].labels, ['type:change']);
   assert.equal(existsSync(workspace), true);
   assert.equal(existsSync(escalation), true);
   assert.deepEqual(ran.agentRuns(), []);
@@ -1725,7 +1738,7 @@ test('once escalates a real workspace path refusal and preserves the refused fil
   assert.match(ran.out + ran.err, /#984.*escalated ambiguous/);
   const issue = JSON.parse(readFileSync(ran.fake.statePath, 'utf8')).repository.issues[0];
   assert.equal(issue.comments.length, 1);
-  assert.ok(issue.comments[0].body.includes(path), issue.comments[0].body);
+  assert.ok(issue.comments[0].body.includes(fromHome(path, homedir())), issue.comments[0].body);
   assert.match(issue.comments[0].body, /R-WORK-13/);
   assert.deepEqual(issue.labels, ['type:change', 'rigger:escalated']);
   assert.equal(readFileSync(path, 'utf8'), "owner's file\n");
@@ -1771,7 +1784,7 @@ test('once keeps a Review peer verdict beside a real scratch refusal and escalat
   const state = JSON.parse(readFileSync(fake.statePath, 'utf8'));
   const issue = state.repository.issues[0];
   assert.equal(issue.comments.length, 1, result.out + result.err);
-  assert.ok(issue.comments[0].body.includes(scratchPath), issue.comments[0].body);
+  assert.ok(issue.comments[0].body.includes(fromHome(scratchPath, homedir())), issue.comments[0].body);
   assert.match(issue.comments[0].body, /R-WORK-26/);
   assert.deepEqual(issue.labels, ['type:change', 'rigger:escalated']);
   assert.deepEqual(agent.runs().map(({ role }) => role), ['architect']);

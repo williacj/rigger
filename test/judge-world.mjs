@@ -8,6 +8,7 @@ import { after } from 'node:test';
 
 import config from '../rigger.config.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
+import { FIXED_LABELS } from '../src/config/validate.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
@@ -77,6 +78,13 @@ export function judgeWorld({
   const agent = controlled ?? standInAgent();
   const fake = boardOf(cards);
   const repository = createFakeRepository(forge);
+  // One forge holds the board's labels and the issue's, so an escalation label taken off the board
+  // is off the issue too, and its timeline lists the removal.
+  const { setIssueLabels } = fake;
+  fake.setIssueLabels = (repo, number, labels) => {
+    setIssueLabels(repo, number, labels);
+    if (!labels.includes(FIXED_LABELS.escalated)) repository.removeLabelByHand(number, FIXED_LABELS.escalated);
+  };
   const served = [];
   const reads = Object.fromEntries(Object.entries(repository.operations).map(([operation, read]) => [operation, (what, ...rest) => {
     served.push([operation, what]);
