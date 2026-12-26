@@ -3249,10 +3249,12 @@ none of the classes above. Its answer passes through the layers in this order:
    result, beside the exit code. An output the adapter cannot read is one it answers nothing for,
    and never fails the dispatch.
 3. **L2 answers it.** L3 hands L2 the result unread as each role's dispatch settles: a maker's, a
-   judge's, or that of the role an escalation goes to. It does so before L2 reads the forge for
-   that dispatch, so a failed read never hides a limit. L2 answers `hold` at the first such
-   dispatch. That answer names the card, the dispatch, the provider, and the reset time or that it
-   is not known.
+   judge's, or that of the role an escalation goes to. It does so once L1 has removed the
+   dispatch's scratch directory, because `R-WORK-78` puts that removal before Rigger acts on the
+   outcome, and before L2 reads the forge to settle the dispatch. No failed read of the forge hides
+   a limit, the label read before the removal among them, and no failed removal does. L2 answers
+   `hold` at the first such dispatch. That answer names the card, the dispatch, the provider, and
+   the reset time or that it is not known.
 4. **L3 closes admission.** It follows that `hold` as it follows any other, links the hold's closer
    and calls L2's notice function. The closer's reason and the status issue say what L2's answer
    names, and never that two attempts failed. A limit met while admission is closed links a closer
@@ -3270,7 +3272,9 @@ The memories L3 keeps of cards and actions are unchanged, so a maker a limit sto
 bound by `R-LOOP-19` in the invocation that ran it.
 
 What would reverse this placement: a provider whose CLI reports a limit somewhere other than its
-standard output, or an adapter's answer that closed admission where no limit had been reached.
+standard output, or an adapter's answer that closed admission where no limit had been reached. What
+would reverse the removal coming first: cards claimed between a limited dispatch's end and the close
+of admission, often enough to matter.
 
 An environment failure retries the card once, with three exceptions:
 

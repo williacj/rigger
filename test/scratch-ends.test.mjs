@@ -343,35 +343,43 @@ test('L3\'s loop keeps the scratch directory where its read of the labels shows 
   }
 });
 
-// proves R-WORK-78, R-FAIL-9
-test('a maker its provider stopped at a usage limit has its scratch directory answered first and closes admission next, whatever becomes of the read of the labels and of the removal', async (t) => {
+/** Runs a maker its provider stopped at a usage limit, `options` going to `loopEnds` and `made` handed the event of its scratch directory's make, and asserts admission closed once, only after the removal had ended, leaving `kept` directories. */
+async function limitAfterRemoval({ kept, made = () => {}, ...options }) {
   const print = `${JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } })}\n`;
   const roles = { ...config.roles, engineer: { ...config.roles.engineer, provider: 'claude' } };
-  /** Puts a directory nobody can read in the scratch directory as it is made, so its removal fails. */
-  const unreadable = ({ path }) => {
-    mkdirSync(join(path, 'closed'), { mode: 0 });
+  const atClose = [];
+  const built = loopEnds({ plan: { print, exit: 1 }, roles, ...options, onAppend: (context, event, fields) => {
+    if (event === 'workspace.made' && fields.role !== undefined) made(fields);
+    if (event === 'admission.close') atClose.push({ ended: built.removals.length, remaining: built.remaining().length });
+  } });
+  await outcomeOf(built);
+  assert.deepEqual(atClose, [{ ended: 1, remaining: kept }]);
+  const { closers } = admission({ directory: built.directory, sink: built.sink, run: 'r-read', now: () => START }).read();
+  assert.equal(closers.length, 1);
+  assert.match(closers[0].reason, /usage limit/);
+  return built;
+}
+
+// proves R-FAIL-9, R-WORK-78
+test('given a maker stopped at a usage limit, L3\'s loop closes admission once, after the removal of its scratch directory has ended, where the read of the card\'s labels fails', async () => {
+  const built = await limitAfterRemoval({ reads: [new Error('the forge gave no answer')], kept: 0 });
+  assert.equal(built.events().filter(({ event }) => event === 'labels.unread').length, 1);
+});
+
+// proves R-FAIL-9, R-WORK-78
+test('given a maker stopped at a usage limit, L3\'s loop closes admission once, after the removal of its scratch directory has ended, where that removal fails', async (t) => {
+  const built = await limitAfterRemoval({ kept: 1, made: ({ path }) => {
+    mkdirSync(join(path, 'closed'), { mode: 0 }); // No removal can read it.
     t.after(() => chmodSync(join(path, 'closed'), 0o700));
-  };
-  const cases = {
-    'the directory is removed': { kept: 0 },
-    'the read of the labels fails': { reads: [new Error('the forge gave no answer')], kept: 0 },
-    'the card carries the escalation label': { reads: [true], kept: 1 },
-    'the removal fails': { made: unreadable, kept: 1 },
-    'the sink refuses the event of the removal': { refuse: (context, event) => event === 'workspace.removed', kept: 0 },
-  };
-  for (const [what, { kept, made = () => {}, ...options }] of Object.entries(cases)) {
-    const atClose = [];
-    const built = loopEnds({ plan: { print, exit: 1 }, roles, ...options, onAppend: (context, event, fields) => {
-      if (event === 'workspace.made' && fields.role !== undefined) made(fields);
-      if (event === 'admission.close') atClose.push(built.remaining().length);
-    } });
-    await outcomeOf(built);
-    assert.deepEqual(atClose, [kept], `${what}: admission closed before the directory was answered, or never`);
-    assert.equal(built.remaining().length, kept, what);
-    const { closers } = admission({ directory: built.directory, sink: built.sink, run: 'r-read', now: () => START }).read();
-    assert.equal(closers.length, 1, what);
-    assert.match(closers[0].reason, /usage limit/, what);
-  }
+  } });
+  assert.equal(built.removals[0].left.length, 1);
+});
+
+// proves R-FAIL-9, R-WORK-78
+test('given a maker stopped at a usage limit, L3\'s loop closes admission once, after its scratch directory is removed, kept for the escalation label, or removed with that event refused', async () => {
+  await limitAfterRemoval({ kept: 0 });
+  await limitAfterRemoval({ reads: [true], kept: 1 });
+  await limitAfterRemoval({ refuse: (context, event) => event === 'workspace.removed', kept: 0 });
 });
 
 // proves R-WORK-78
