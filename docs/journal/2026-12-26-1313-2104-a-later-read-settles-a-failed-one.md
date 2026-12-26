@@ -5,7 +5,8 @@ good, so a busy host's one slow read stopped the run. The card's four
 parts change that. Route: by hand, branch `rigger-2104`, kind `change`.
 The first base is b6c66d50, and the merge of `main` at e560b632 moved it
 there; neither `src/substrate/` nor `src/execution/` differs between the
-two. "The second merge" covers d35f8e46. 7596cf43 holds the code as it stands, and 8875391d the tests. Round
+two. "The second merge" covers d35f8e46. 7596cf43 holds the code as it stands. 8875391d
+holds the tests but one, which df727915 adds. Round
 one judged f67b4d4e; "Round one" says what it found.
 
 ## How it is built
@@ -127,6 +128,7 @@ The same tests over L1's two files, at the same commit:
 | `settleGroup` keeps an answered failure always | C1 leaves a sign | B1, C1, both borrowed-read tests, the stop's two clean sweeps |
 | it keeps one never | C2 loses the sign | the sweeps that leave a directory |
 | it asks only of the signs handed in, not the entry's | the card's group ending is not seen | the card's group ending that leaves a directory |
+| it asks only of `unread`, not `unended` (at df727915, 59 tests) | a process only a sweep saw is no other sign | the answered read beside a process that would not end |
 | `joinedSigns` without `answered` | L1 drops it at the join | the sweeps that leave a directory |
 | `onExit` without `exitSigns` | an exit settles it | the exit as the ending settles |
 | `onSigns` writes an entry for `answered` alone | an entry with no sign | the refused group, the second read succeeding |
@@ -161,6 +163,7 @@ at 29debc50, over `process-table.sh`:
 | a sweep beside the ending that leaves a sign | L0 settles a failure before L1 has joined the sweep's sign, in either order |
 | an exit as the ending settles | the exit drops a failure L0 handed over apart, or records it twice |
 | what an exit hands L1 | L0 hands over as settled what an exit must keep |
+| an answered read beside a process that would not end | L1 counts a process only a sweep saw as no other sign |
 | a dispatch that returned as its group was refused | an entry with no sign, or one short of a sign |
 | the Linux script's four cases | a process that goes reads as a failure, or an unreadable name as gone |
 
@@ -192,6 +195,10 @@ None declares a requirement. Each says it is part of `R-STATE-44`.
   each place signs meet. The dispatch's settling and its exit are fixed.
   A preparation's command has no tracked read, and `killRecordedGroup`
   hands on no mark, so neither can lose one.
+
+An independent attacker then tried f46b8c8e with 2,500 random orders of
+endings, sweeps, reads and exits, and reported no wrong behaviour. One of
+its mutations survived, and df727915 adds the test that catches it.
 
 The card leaves out a group ending that finishes after the dispatch has
 settled. Two of the architect's cases were read or probed and have no
