@@ -457,6 +457,13 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
       if (!found) throw new Error(`the fake repository holds no issue #${number}, so block has nothing to change`);
       found.blockedBy = structuredClone(blockers);
     },
+    /** A person taking `label` off issue `number`, where it carries it, as the issue's timeline then lists. */
+    removeLabelByHand: (number, label) => {
+      const found = issue(number);
+      if (!found?.labels?.includes(label)) return;
+      recordEvent(found, 'unlabeled', { label, actor: 'the-owner' });
+      found.labels = found.labels.filter((each) => each !== label);
+    },
     /** Sets what the forge holds of pull request `number`, as `PULL_FACTS` names each of `facts`. */
     update: (number, facts) => {
       const held = known('update', number);

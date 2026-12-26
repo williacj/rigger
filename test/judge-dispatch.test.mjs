@@ -1690,18 +1690,15 @@ test('1664 rows K and K2: an escalation whose label write was never tried is esc
   });
 });
 
-/** The owner's answer: a comment, and the label taken off the board. The seeded event takes it off the timeline. */
+/** The owner's answer: a comment, and the label taken off the card. */
 async function ownerAnswers(built) {
   await built.repository.postIssueComment(7, 'Carry on.');
   built.fake.setIssueLabels(config.repo, 7, ['type:change']);
 }
 
-/** The owner's removal of the label, in the timeline after its `after`th comment. */
-const removedAfter = (after) => [{ kind: 'unlabeled', label: ESCALATED, actor: 'the-owner', after }];
-
 /** A judge-failure escalation written whole through `writes`, then answered. */
 async function answeredFailure({ kinds, writes = accepting } = {}) {
-  const built = judged({ kinds, events: removedAfter(2) });
+  const built = judged({ kinds });
   const failure = await failedTwice(built, { writes: writes(built) });
   assert.equal(await columnOf(built), COLUMNS.owner);
   assert.ok((await boardCard(built)).labels.includes(ESCALATED), 'the label was made');
@@ -1739,7 +1736,7 @@ test('1664 row G2: a label made but reported refused, then removed by the owner,
 
 // proves R-ESCALATE-9, R-ESCALATE-11
 test('1664 row E2: a maker\'s escalation written whole and answered, its card moved back to Coding, is not escalated again', SETTLES_WITHIN, async () => {
-  const built = cardWorld({ events: removedAfter(3) });
+  const built = cardWorld();
   assert.equal(await makerEscalates(built), undefined);
   assert.equal(await columnOf(built), COLUMNS.owner);
   await ownerAnswers(built);
@@ -1771,4 +1768,50 @@ test('1664 row N2: a card back in the owner\'s column awaiting a verdict after a
   assert.equal(await columnOf(built), COLUMNS.owner);
   await escalatesNothing(built, { column: COLUMNS.owner });
   await escalatesNothing(built, { column: COLUMNS.owner });
+});
+
+/** A forge whose issue takes the label while the board does not show it yet. */
+const boardLagging = (built) => ({ ...built.repository });
+
+// proves R-ESCALATE-9, R-ESCALATE-10
+test('1664: a card whose issue carries the escalation label the board does not show yet is dispatched nothing and escalated no further', async (t) => {
+  const afterFailure = async (column) => {
+    const built = judged();
+    assert.equal(await failedTwice(built, { writes: boardLagging(built) }), undefined);
+    await movedTo(built, column);
+    return built;
+  };
+  const afterQuestion = async (column) => {
+    const built = cardWorld();
+    assert.equal(await makerEscalates(built, { writes: boardLagging(built) }), undefined);
+    await movedTo(built, column);
+    return built;
+  };
+  const labelledByHand = async () => {
+    const built = judged();
+    await built.repository.addIssueLabel(7, ESCALATED);
+    return built;
+  };
+  const refusedThenLabelled = async () => {
+    const built = cardWorld();
+    await refused(built, await makerEscalates(built, { writes: refusingCommentOf(built) }), COLUMNS.coding);
+    await built.repository.addIssueLabel(7, ESCALATED);
+    return built;
+  };
+  const rows = {
+    'a judge failure, in Review': [afterFailure, COLUMNS.review],
+    'a maker\'s question, in Coding': [afterQuestion, COLUMNS.coding],
+    'a maker\'s question, in Owner with no pull request': [afterQuestion, COLUMNS.owner],
+    'a label added by hand, in Review, nothing escalated before': [labelledByHand, COLUMNS.review],
+    'a refused question labelled by hand, in Coding': [refusedThenLabelled, COLUMNS.coding],
+  };
+  for (const [name, [set, column]] of Object.entries(rows)) await t.test(name, async () => {
+    const built = await set(column);
+    assert.ok(!(await boardCard(built)).labels.includes(ESCALATED), 'the board does not show the label');
+    // The verbs hand L2's facts call the reading of the owner's answers, which reads the timeline too.
+    const facts = factsCall({ config: built.handed.config, decide: built.handed.decide, reads: built.repository.operations,
+      answers: { record: built.events, sink: built.handed.sink } });
+    await escalatesNothing(built, { column, options: { facts } });
+    await escalatesNothing(built, { column, options: { facts } });
+  });
 });

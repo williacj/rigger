@@ -6,7 +6,7 @@
 import { worktreeTopic } from '../config/validate.mjs';
 import { sameHandLabel } from '../config/validate.mjs';
 import { topicFor } from '../execution/workspace.mjs';
-import { answerFacts, pendingEscalation, readAnswers, timelineOf } from './escalation.mjs';
+import { answerFacts, pendingEscalation, readAnswers, standingEscalation, timelineOf } from './escalation.mjs';
 import { LINE_HELD, escalationStatus, holds, makerAction, nextAction } from './next-action.mjs';
 
 /**
@@ -328,6 +328,9 @@ const latestOrdinal = (escalations) => escalations.at(-1)?.ordinal ?? 0;
  * though L2 read the branch, is a line deleted after Rigger read it, which waits for a later pull
  * (`R-FAIL-8`).
  *
+ * Where the timeline shows the escalation label on the issue, which the board does not show yet, it
+ * answers `{ labelUnshown: true }`, and L2 takes no action on the card (`R-ESCALATE-10`).
+ *
  * The timeline is read as `timelineOf` reads it: where it answers that the card never held the
  * escalation label, nothing is answered. Where it rejects, and for a failed read of the line's
  * head, it answers `{ failed }`, naming the card and each read that
@@ -344,6 +347,7 @@ async function answerOf(card, { reads, record, sink }, reading, ordinals) {
   }
   const escalations = escalationsIn(timeline, card, { record, sink });
   ordinals.set(card.number, latestOrdinal(escalations));
+  if (timeline !== null && standingEscalation(timeline)?.labelled) return { labelUnshown: true };
   if (escalations.length === 0) return undefined;
   const facts = answerFacts(escalations, record(), card.number);
   const { branch, line, open, merged, closed } = card.forge;

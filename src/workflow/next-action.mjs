@@ -9,7 +9,7 @@ import { BRANCH_ELSEWHERE, BRANCH_REFUSED, FETCH_FAILED, LINE_DELETED, LINE_MOVE
 import { NOT_STARTED } from '../substrate/process.mjs';
 import { escalationDestination, escalationInstruction, pendingEscalation, standingEscalation } from './escalation.mjs';
 import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
-import { reviewAnswer, settledJudge } from './judges.mjs';
+import { labelUnshown, reviewAnswer, settledJudge } from './judges.mjs';
 import { evidenceDigest } from './marker.mjs';
 import { preparedJudge } from './judges.mjs';
 
@@ -217,6 +217,7 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
   const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
     && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
+  if (card.answered?.labelUnshown) return labelUnshown(card);
   // An unfinished escalation is retried before any dispatch, move or merge (`R-ESCALATE-9`).
   const unfinished = betweenAttempts && escalation === undefined ? unfinishedAnswer(card) : undefined;
   if (unfinished !== undefined) return unfinished;
@@ -282,8 +283,9 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
  * events, which the facts call hands as `history` for a card with no escalation label that is in
  * Coding, in Review, or in Owner without exactly one open pull request. A card whose pull request
  * merged is not retried (`R-WORK-35`). Where only the label is in doubt, the issue's timeline,
- * `card.forge.timeline`, decides, and a failed read of it is refused, naming the card and the read.
- * Any other card is answered undefined.
+ * `card.forge.timeline`, decides: a label the board does not show yet is ignored (`R-ESCALATE-10`),
+ * and a failed read of it is refused, naming the card and the read. Any other card is answered
+ * undefined.
  */
 function unfinishedAnswer(card) {
   const { forge, history } = card;
@@ -296,7 +298,8 @@ function unfinishedAnswer(card) {
         reason: `the read of issue #${card.number}'s timeline failed, so card #${card.number} is not merged, moved or worked until a later pull reads whether its escalation's label landed: ${forge.timeline.reason?.message ?? forge.timeline.reason}` });
     }
     const standing = standingEscalation(forge.timeline.value);
-    if (standing === undefined || standing.labelled) return undefined;
+    if (standing === undefined) return undefined;
+    if (standing.labelled) return labelUnshown(card);
   }
   const { category, reason } = pending.retry;
   return coded(pending.judgeFailure ? 'judge-failed-twice' : 'escalated', pending.retry,
