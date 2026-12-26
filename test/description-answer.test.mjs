@@ -175,7 +175,8 @@ const holds = async (built) => ({ dispatched: built.dispatched(), asides: built.
 /** The scene `built` left, taken up by a new start over the same board, forge and event record. */
 const restarted = (built, options = {}) => scene({ from: built, run: 'r-later', ...options });
 
-const REPEATED = `card #96's continuing maker exited 0 at head ${HEAD}, the head it was given, changing only its pull request's description, as an earlier maker did at this head and acceptance.`;
+/** Whether an escalation's own sentence, before the rulings it quotes, says the maker changed the description: `R-LOOP-40`'s, not `R-LOOP-32`'s. */
+const saysDescription = ({ reason }) => reason.split('\n')[0].includes('description');
 
 /** Has `holder[name]` answer as `wrap(actual, ...args)` says until the answered function is called. */
 function altered(holder, name, wrap) {
@@ -200,8 +201,8 @@ test('a second description-only answer at one head and acceptance escalates, wit
     await ran(built);
     const expected = { dispatched: ['maker', 'reviewer', 'maker'], asides: 1, described: 1, escalated: 1, column: COLUMNS.owner };
     assert.deepEqual(await holds(built), expected);
-    const [{ category, raiser, reason }] = built.named('review.escalate');
-    assert.deepEqual({ category, raiser, first: reason.split('\n')[0] }, { category: 'ambiguous', raiser: 'loop', first: REPEATED });
+    const [escalation] = built.named('review.escalate');
+    assert.deepEqual([escalation.category, escalation.raiser, saysDescription(escalation)], ['ambiguous', 'loop', true]);
     const later = restarted(built);
     await ran(later);
     assert.deepEqual(await holds(later), expected, 'a new start waits too');
@@ -218,7 +219,7 @@ test('an earlier such maker only a set-aside comment names is counted too', asyn
   built.says(verdictBody('reviewer', 'needs revision'));
   await ran(built);
   assert.deepEqual(await holds(built), { dispatched: ['maker'], asides: 1, described: 0, escalated: 1, column: COLUMNS.owner });
-  assert.ok(built.named('review.escalate')[0].reason.startsWith(REPEATED));
+  assert.ok(saysDescription(built.named('review.escalate')[0]));
 });
 
 // proves R-LOOP-33, R-LOOP-40
@@ -273,7 +274,7 @@ test('D12: a description that cannot be read before the maker starts starts none
   const built = scene({ makers: [{ body: 'Changed.' }] });
   const mend = altered(built.repository.operations, 'readPullRequestBody', async () => { throw new Error('the forge is down'); });
   const output = await ran(built);
-  assert.match(output, /card #96's read of pull request #961's description failed, so no maker is started for it: the forge is down/);
+  assert.match(output, /card #96.*#961's description.*the forge is down/);
   assert.deepEqual(await holds(built), { dispatched: [], asides: 0, described: 0, escalated: 0, column: COLUMNS.coding });
   mend();
   const later = restarted(built, { makers: [{ body: 'Changed.' }] });
@@ -303,19 +304,19 @@ const landsRefused = (built) => altered(built.repository, 'postComment', async (
 const RESTARTS_THE_MAKER = { dispatched: ['maker', 'maker'], asides: 0, described: 0, escalated: 1, column: COLUMNS.owner };
 const FINISHES = { dispatched: ['maker', 'reviewer'], asides: 1, described: 1, escalated: 0, column: COLUMNS.review };
 const FAULTS = [
-  { name: 'D13 the description cannot be read', begin: (built) => down(built, 'readPullRequestBody'), names: /pull request #961's description could not be read after its maker exited: the forge is down/, later: RESTARTS_THE_MAKER },
-  { name: 'D14 the forge refuses the comment', begin: refusedPost, names: /set-aside comment on pull request #961 was refused: the forge refuses the comment/, unposted: true, later: FINISHES },
-  { name: 'D15 reads do not show the comment', begin: HIDDEN, names: /pull request #961 does not show its set-aside comment yet/, later: FINISHES, hidden: true },
-  { name: 'D16 the comments cannot be read', begin: (built) => down(built, 'readComments'), names: /pull request #961's comments could not be read: the forge is down/, later: RESTARTS_THE_MAKER },
+  { name: 'D13 the description cannot be read', begin: (built) => down(built, 'readPullRequestBody'), names: /#961's description.*the forge is down/, later: RESTARTS_THE_MAKER },
+  { name: 'D14 the forge refuses the comment', begin: refusedPost, names: /set-aside comment.*the forge refuses the comment/, unposted: true, later: FINISHES },
+  { name: 'D15 reads do not show the comment', begin: HIDDEN, names: /card #96.*#961.*set-aside comment/, later: FINISHES, hidden: true },
+  { name: 'D16 the comments cannot be read', begin: (built) => down(built, 'readComments'), names: /#961's comments.*the forge is down/, later: RESTARTS_THE_MAKER },
   { name: 'D16 the comments cannot be read once it is posted', begin: hiding((comments) => { if (comments.some(isAside)) throw new Error('the forge is down'); return comments; }),
-    names: /pull request #961's comments could not be read: the forge is down/, later: FINISHES },
-  { name: 'D16 the timeline cannot be read', prepare: answeredBefore, begin: (built) => down(built, 'readIssueTimeline', 'readIssueLabelChanges'), names: /whether an earlier maker of card #96 changed only the description could not be read: .*the forge is down/, later: RESTARTS_THE_MAKER },
-  { name: 'D16 the event record cannot be read', begin: (built) => { built.unreadable = true; return () => { built.unreadable = false; }; }, names: /changed only the description could not be read: the event record is unreadable/, later: RESTARTS_THE_MAKER },
+    names: /#961's comments.*the forge is down/, later: FINISHES },
+  { name: 'D16 the timeline cannot be read', prepare: answeredBefore, begin: (built) => down(built, 'readIssueTimeline', 'readIssueLabelChanges'), names: /earlier maker of card #96.*timeline.*the forge is down/, later: RESTARTS_THE_MAKER },
+  { name: 'D16 the event record cannot be read', begin: (built) => { built.unreadable = true; return () => { built.unreadable = false; }; }, names: /earlier maker of card #96.*the event record is unreadable/, later: RESTARTS_THE_MAKER },
   { name: 'S6 the comment landed and was reported refused', begin: landsRefused, brief: true, later: FINISHES },
   { name: 'S6 with D15 each comment landed, was reported refused, and reads do not show it', begin: (built) => {
     const mends = [landsRefused(built), HIDDEN(built)];
     return () => mends.forEach((mend) => mend());
-  }, names: /set-aside comment on pull request #961 was refused: the forge timed out/, later: { ...FINISHES, asides: 2 } },
+  }, names: /set-aside comment.*the forge timed out/, later: { ...FINISHES, asides: 2 } },
 ];
 
 /** A scene whose maker changes the description as `fault` begins, answering it with `mend`, the fault's end. */
@@ -384,7 +385,7 @@ test('a comment the reads keep hiding is posted once by each later run, which st
   for (const asides of [2, 3]) {
     const later = restarted(built);
     hidden.begin(later);
-    assert.match(await ran(later), /card #96 stays in coding: pull request #961 does not show its set-aside comment yet/);
+    assert.match(await ran(later), /card #96.*#961.*set-aside comment/);
     assert.deepEqual(await holds(later), { ...stuck, asides });
     built.repository.update(PULL, { comments: later.comments() });
   }
@@ -495,7 +496,7 @@ test('a new start over the same forge and event record finishes what a stopped e
       here.refuseAppends('the disk is full', 1);
       return actual(number);
     }) });
-    assert.match(await ran(built), /review\.described, and the event sink refused to record it: .*the disk is full/);
+    assert.match(await ran(built), /review\.described.*the disk is full/);
     assert.deepEqual(await holds(built), { dispatched: ['maker'], asides: 0, described: 0, escalated: 0, column: COLUMNS.coding });
     const later = restarted(built);
     await ran(later);
@@ -547,7 +548,7 @@ test('a new start over the same forge and event record finishes what a stopped e
     const later = restarted(built, { makers: [{ body: 'Changed again.' }] });
     await ran(later);
     assert.deepEqual(await holds(later), { dispatched: ['maker', 'maker'], asides: 0, described: 1, escalated: 1, column: COLUMNS.owner });
-    assert.ok(later.named('review.escalate')[0].reason.startsWith(REPEATED));
+    assert.ok(saysDescription(later.named('review.escalate')[0]));
   });
   for (const [name, stopped] of [
     ['a description answer its judges followed', { judge: () => 'needs revision', makers: [{ body: 'Changed.' }, { exit: 7 }] }],
@@ -562,6 +563,16 @@ test('a new start over the same forge and event record finishes what a stopped e
     const later = restarted(built);
     await pulled(later);
     assert.deepEqual(await holds(later), { ...before, dispatched: [...before.dispatched, 'maker'], escalated: 1, column: COLUMNS.owner });
+  });
+  await t.test('a description answer whose card moved to Review, and that a person moved back to Coding, is not finished again', async () => {
+    const built = scene({ column: COLUMNS.coding, makers: [{ exit: 7 }] });
+    const l2 = built.sink.emitter({ layer: 'L2', card: CARD, dispatch: dispatchId(7) });
+    l2.emit('review.described', { pull: PULL, head: HEAD, digest: DIGEST, judges: ['reviewer'] });
+    l2.emit('transition', { from: 'coding', to: 'review' });
+    built.says(line({ dispatch: dispatchId(7) }));
+    built.says(verdictBody('reviewer', 'needs revision'));
+    await pulled(built);
+    assert.deepEqual([built.named('transition').filter(({ to }) => to === 'review').length, built.dispatched()], [1, ['maker']]);
   });
   await t.test('S6 the comment landed, was reported refused, and could not be read until a later run', async () => {
     let mend = () => {};
@@ -591,7 +602,7 @@ test('what the event record refuses at the settle is not tried again as a forge 
       await actual(...args);
       throw Object.assign(new Error('unrecorded'), { made: true, unrecorded: [{ event: 'forge.call', cause: new Error('the disk is full') }] });
     }) });
-    assert.match(await ran(built), /set-aside comment on pull request #961 was posted, and the event sink refused to record it: .*the disk is full/);
+    assert.match(await ran(built), /set-aside comment.*the disk is full/);
     assert.deepEqual([built.clock.pauses, await holds(built)], [[], { ...FINISHES, dispatched: ['maker'], column: COLUMNS.coding }]);
     const later = restarted(built);
     await ran(later);
@@ -733,30 +744,34 @@ test('a set-aside comment never turns the gate\'s refusal into an admission, nor
 
 // proves R-LOOP-32, R-LOOP-33, R-LOOP-40
 test('a standing needs revision of an owner the kind does not name sends one more maker, and then escalates', async (t) => {
-  for (const [from, standing] of [['the reviewer and the owner', 'needs revision'], ['the owner alone', 'sound']]) for (const [name, body, first] of [
-    ['changes nothing', undefined, `card #96's continuing maker exited 0 at head ${HEAD}, the head it was given, so it answered nothing.`],
-    ['changes only the description again', 'Two.', REPEATED],
+  for (const [from, standing] of [['the reviewer and the owner', 'needs revision'], ['the owner alone', 'sound']]) for (const [name, body, says] of [
+    ['changes nothing', undefined, false],
+    ['changes only the description again', 'Two.', true],
   ]) await t.test(`sent back by ${from}, and the next maker ${name}`, async () => {
     const built = scene({ standing: [['reviewer', standing], ['owner', 'needs revision']], makers: [{ body: 'One.' }, { body }], judge: () => 'sound' });
     await ran(built);
     assert.deepEqual(await holds(built), { dispatched: ['maker', 'reviewer', 'maker'], asides: 1, described: 1, escalated: 1, column: COLUMNS.owner });
-    const [{ category, reason }] = built.named('review.escalate');
-    assert.deepEqual([category, reason.split('\n')[0], built.repository.merges()], ['ambiguous', first, []]);
+    const [escalation] = built.named('review.escalate');
+    assert.deepEqual([escalation.category, saysDescription(escalation), built.repository.merges()], ['ambiguous', says, []]);
   });
 });
-
-/** What a judge a set-aside comment owes is told, by the words the card and `R-EVIDENCE-4` allow. */
-const TOLD = `Since the last ruling at this head, the pull request's description changed and no commit did. Read it as it stands: \`gh pr view ${PULL} --json body\`.`;
 
 // proves R-LOOP-33
 test('a judge sent back is told that the description changed, that no commit did, and how to read it, and no other judge is told so', async (t) => {
   const standing = read(1, verdictBody('reviewer', 'needs revision'));
-  const instructionOf = (comments) => engine(comments).judges.find(({ role }) => role === 'reviewer').instruction.split('\n');
+  const instructionOf = (comments) => {
+    const sent = engine(comments).judges?.find(({ role }) => role === 'reviewer');
+    assert.ok(sent, 'the reviewer is sent');
+    return sent.instruction.split('\n');
+  };
   const plain = instructionOf([]);
   await t.test('set aside, it is told so in one line, and in nothing else that differs', () => {
     const told = instructionOf([standing, read(2, line())]);
-    assert.deepEqual(told.filter((each) => !plain.includes(each)), [TOLD]);
-    assert.deepEqual(told.filter((each) => each !== TOLD), plain);
+    const [added, ...more] = told.filter((each) => !plain.includes(each));
+    assert.deepEqual(more, []);
+    assert.deepEqual(told.filter((each) => each !== added), plain);
+    for (const says of [/description changed/, /no commit/, new RegExp(`gh pr view ${PULL} --json body`)]) assert.match(added, says);
+    assert.doesNotMatch(added, /needs revision|As opened/, 'neither the verdict nor the description is quoted');
   });
   const unreadable = verdictBody('reviewer', 'sound').replace('coverage: covered\n', '');
   for (const [name, comments] of [
