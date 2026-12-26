@@ -46,9 +46,9 @@ const consumerRepository = concurrency => freshConsumer(config(concurrency));
  * It is run once before this returns (`warmed`), exiting before its body, so its first exec is not
  * held inside a run.
  */
-function installAgentCli(dir) {
+function installAgentCli(dir, exit = 0) {
   const record = join(dir, 'agent-runs');
-  writeFileSync(join(dir, 'claude'), `#!/bin/sh\n${EXIT_IF_WARMING}\nprintf '%s\\n' "$*" >> "\${0%/*}/agent-runs"\nexit 0\n`);
+  writeFileSync(join(dir, 'claude'), `#!/bin/sh\n${EXIT_IF_WARMING}\nprintf '%s\\n' "$*" >> "\${0%/*}/agent-runs"\nexit ${exit}\n`);
   chmodSync(join(dir, 'claude'), 0o755);
   warmed(join(dir, 'claude'));
   return { runs: () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').filter(Boolean) : []) };
@@ -68,11 +68,11 @@ function spawnRun(consumer, env, trace = () => {}) {
   return ended;
 }
 
-function nativeDrain(board, { record, trace } = {}) {
+function nativeDrain(board, { record, trace, exit } = {}) {
   const consumer = consumerRepository(3);
   const dir = temporaryDirectory('rigger-run-gh-');
   const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, ...board } });
-  const agent = installAgentCli(dir);
+  const agent = installAgentCli(dir, exit);
   const env = { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: [dir, process.env.PATH].join(delimiter) };
   if (record === 'refusing-after-board-read') {
     const stream = join(consumer, '.rigger', 'events.jsonl');
@@ -120,7 +120,8 @@ const replayTrace = (which) => (ended, error) => {
 // Host reason: wiring.
 // Ordinary decision counterpart: test/run-decisions.test.mjs :: given a board with no ready card, a second run claims the cards the first left in the coding column
 test('the executable reports both replay claims on stderr and preserves the first run transitions', async () => {
-  const first = nativeDrain(TWO_READY, { trace: replayTrace });
+  // Each maker exits non-zero, so neither card is left with an escalation the second run owes.
+  const first = nativeDrain(TWO_READY, { trace: replayTrace, exit: 7 });
   assert.deepEqual(await columnsOf(first), { 10: 'Coding', 20: 'Coding' }, first.err);
   const before = transitionsIn(eventsOf(first));
   assert.equal(before.length, 2, JSON.stringify(before));
