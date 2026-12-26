@@ -70,6 +70,10 @@ Two tests show it, each red first:
   found it remembered". This is the reviewer's reproduction. Before the fix, `judge.failed` had
   heads `[B]`; after it, `[B, E]`.
 
+At `8cb6c5a1`, `npm run mutation:receipt` with `--count 1` reported `killed`. It deleted the
+`judges-owed` exemption line from `setAsideBy` and ran `test/claims.test.mjs` with the pattern
+"every judge was remembered from".
+
 ## The defect each added test catches
 
 | Test | Defect it catches |
