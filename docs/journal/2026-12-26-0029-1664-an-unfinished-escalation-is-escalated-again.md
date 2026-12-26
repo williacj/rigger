@@ -1,0 +1,141 @@
+<!-- ABOUTME: Records the change that escalates again an escalation the forge left partly written, with the runs, receipts and test changes its judges read. -->
+
+# #1664 — An unfinished escalation is escalated again
+
+Branch `rigger-1664`, which the topic rule `rigger-{number}` gives. Route, from the kind, the card's
+one label `type:change` and `rigger.config.mjs`: maker `engineer` on Claude; judges `reviewer` and
+`architect`, both on Codex. Dispatched by Rigger.
+
+## What changed
+
+`pendingEscalation` in `src/workflow/escalation.mjs` reads the card's events and answers the
+escalation that may be unfinished, in the four steps of `ARCHITECTURE.md`, "An unfinished
+escalation". `unfinishedAnswer` in `src/workflow/next-action.mjs` turns it into the card's answer
+before any dispatch, move or merge. `facts.mjs` hands L2 the events, and reads the timeline where
+only the label is in doubt. It puts that answer's ordinal in the call's `ordinals`.
+`unfinishedEscalation` in `judges.mjs`, which #1663 built for Review alone, is gone: its rule is now
+one branch of step 3.
+
+No new L0 fact was needed. The event record and `readIssueTimeline` are reads L0 already makes, and
+L3 already hands the record to L2. What changed is which cards get them.
+
+## Host evidence
+
+The card names the timeline of https://github.com/williacj/rigger/issues/1876. I read its comments:
+Rigger's escalation comment, `issuecomment-8043540054`, was created at 2026-12-24T19:07:48Z, and the
+issue carries `rigger:escalated`. I could not read the label event's own time, because this session
+was refused both the timeline API and the page. That the label was listed at 19:07:51Z, after the
+comment, is the card's record of that timeline, not my read.
+
+## Failing at the merge base
+
+`npm run proof:diff -- test/judge-dispatch.test.mjs --timeout 900`, at head `baf7d3c6` against base
+`14ecf576`. The report gives the file no verdict on either side, `skipped or todo named test`,
+because the file holds one `todo` diagnostic that predates this change. Each test's outcome and
+assertion are still in its `runs.base`, and these are quoted from there. 137 verdicts ran at the
+base.
+
+| Row | Subtest | Assertion at the base |
+|---|---|---|
+| H1, H2 | `the comment refused, exit 0`, `the comment refused, exit 7`, `the move refused, exit 0`, `the move refused, exit 7` | each: `Expected values to be strictly deep-equal: + actual - expected + [] - [ { category: 'ambiguous', reason: 'Which colour?' } ]` |
+| H3 | `the comment refused`, `the move refused` | each: `+ reason: 'the forge holds its line of work, rigger-7, so its work would not start from the beginning' - reason: 'Which colour?'` |
+| H4 | `the comment refused`, `the move refused` | each: `+ [] - [ { category: 'ambiguous', reason: "card #7's maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-7" } ]` |
+| H5 | `the comment refused`, `the move refused` | each: `no agent was dispatched 2 !== 1` |
+| H6 | `one open pull request` | `+ reason: 'the forge holds its line of work, rigger-7, so its work would not start from the beginning' - reason: 'role pm exited 7'` |
+| H6 | `none` | `+ [] - [ { category: 'ambiguous', reason: 'role pm exited 7' } ]` |
+| H7 | `one open pull request` | `+ reason: 'the forge holds its line of work, rigger-7, so its work would not start from the beginning' - reason: 'Which colour?'` |
+| H7 | `none` | `+ [] - [ { category: 'ambiguous', reason: 'Which colour?' } ]` |
+| B2 | `B2, none` | `+ reason: 'the forge holds no pull request from its line of work rigger-7, open or merged' - reason: 'Which colour?'` |
+| B2 | `B2, two` | `+ reason: 'the forge holds more than one open pull request from its line of work rigger-7: #1007, #1008' - reason: 'Which colour?'` |
+| D4 | `the judge owed`, `every judge sound` | each: `+ [] - [ { category: 'ambiguous', reason: 'Judge reviewer failed twice at head 4444…, acceptance e832…: dispatches …` |
+
+Row T's `row D4` subtest also fails there, on `+ [ 'reviewer' ] - []`.
+
+## Verification
+
+- `npm test` at `baf7d3c6`: 9202 tests, 9200 pass, 0 fail, 2 todo. This entry's commit changes
+  neither `src/` nor `test/`.
+- `npm run test:host` at `e1b2cf02`: 3226 pass, 2 fail. One was the replay test below, changed in
+  `baf7d3c6`. The other was `suite-slot.test.sh passes every check it holds`.
+- `npm run test:host -- test/run.test.mjs test/coordinator-suite-slot.test.mjs` with `baf7d3c6`'s
+  test change in place: 35 pass, 1 fail, `suite-slot` again.
+- `npm run budget:package`: 13982 production lines against 14740.
+
+`suite-slot` is unproved here. It tests `tools/coordinator/`, which this change does not touch. It
+failed on different checks in the two runs: `records: cleanup ends a process known only from
+child.pid` in the first, and the `absent-ignore` and `absent-signal` ten-second grace and worker
+exit checks in the second. That reads as a flake, which is a judgment. It was not run at the base.
+`D33` rule 5 asks for a card. This session was refused the issue search, so none is filed from here,
+to avoid a duplicate.
+
+## Test changes
+
+Four tests seeded a second invocation with a first one whose maker exited 0 and delivered nothing,
+over a forge holding no issue for the card. The escalation comment is refused there, so the card is
+left with an unfinished escalation, and the second invocation now retries it (row H4) where it
+claimed the card again. Each failed at the head unchanged. They were not run separately at the base.
+Under `D33` rule 3 each first maker now exits 7, which leaves no escalation. No assertion changed and
+none declares a requirement.
+
+| Test | What it checks, still |
+|---|---|
+| `run-decisions`: a second run claims the cards the first left in the coding column | the redo claim |
+| `run-decisions`: a second run writes no L2 transition event for those cards | no transition on a redo |
+| `verbs-provision`: a card in the coding column with no pull request gets a fresh workspace | the fresh workspace |
+| `run` (host): the executable reports both replay claims on stderr | the claims on stderr and the preserved transitions |
+
+`claimBoard` in `test/claim-world.mjs` takes a `plan` for the stand-in agent. In
+`test/network-boundary.test.mjs`, the two inventory entries for the removed `judges.mjs` lines are
+replaced by entries for the four lines in `escalation.mjs` that carry a protected name.
+
+`addIssueLabel` in `test/fake-repository.mjs` records its label event in the issue's timeline, under
+the card's grant class.
+
+## What each added test catches
+
+All are in `test/judge-dispatch.test.mjs`. Rows that pass at the base hold behaviour #1663 or #1925
+already gives, or a control the new rules must not break.
+
+| Test | Defect it catches |
+|---|---|
+| label-row probe | a refused label on a Review card read as answered |
+| rows H1 and H2 | a maker's refused comment or move in Coding forgotten when no pull request is open |
+| row H3 | the maker's category and reason replaced by the forge's hold on the line of work |
+| row H4 | the loop's delivered-nothing escalation forgotten |
+| row H5 | a continuing maker dispatched again over its refused escalation |
+| row H6 | a failed role's escalation forgotten |
+| row H7 | a refused routing comment never reaching the owner |
+| row R | an escalation a role handled sent to the owner as well |
+| row Q | an escalation the maker has gone past retried |
+| row A | a refused judge-failure label dispatching the judge |
+| row A2 | the same, dispatching the second, sound judge |
+| rows B1 and B2 | a refused label retried only where exactly one pull request is open |
+| row T | a failed timeline read taken as answered, or as a reason to dispatch |
+| row C | a retry refused again not retried a second time |
+| rows D1 to D3 | a changed head, acceptance or verdict cancelling the retry |
+| row D4 | a card moved to Review by hand judged or merged over the escalation |
+| row M | a merged card escalated instead of moved to Done |
+| row L | a label added by hand not ending the retry |
+| rows K and K2 | an untried label write read as landed |
+| rows E, F, G2, E2 | an answered escalation escalated again |
+| row N | a card never escalated escalated |
+| row N2 | a card awaiting a verdict escalated for an old, answered escalation |
+
+## Mutation receipts
+
+`npm run mutation:receipt` with `--test test/judge-dispatch.test.mjs --timeout 900`, each at head
+`baf7d3c6`. Each anchor was found once, and the file was restored.
+
+| Source | Anchor → replacement | `--test-name-pattern` | Result |
+|---|---|---|---|
+| `next-action.mjs` | `is not merged, moved or worked until` → `is neither merged, moved nor worked until` | `1664 row\|label-row probe` | `survived`; 53 verdicts, as unmutated |
+| `escalation.mjs` | `if (since.some(makerDispatched)) return undefined;` → `if (false) return undefined;` | `1664 row Q` | `killed`: row Q, `no escalation 2 !== 1` |
+| `escalation.mjs` | step 2's `return since.some(…'escalation.route-refused') ? { retry } : undefined;` → `return { retry };` | `1664 row R` | `killed`: both subtests of row R, `no escalation 2 !== 1` |
+| `next-action.mjs` | `if (history === undefined \|\| forge.merged.length > 0) return undefined;` → `if (history === undefined) return undefined;` | `1664 row M` | `killed`: row M, `'Owner' !== 'Done'` |
+| `next-action.mjs` | `if (standing === undefined \|\| standing.labelled) return undefined;` → `if (standing?.labelled) return undefined;` | `1664 row (E\|F\|G2\|E2\|N2)` | `killed`: rows E, F, G2 and E2, `no escalation 2 !== 1`; row N2 passed |
+
+The first receipt is the `survived` one the `tdd` skill asks of each added test. The one unfixed fact
+it changes is the wording of the failed-read refusal, which row T reads: the card fixes that it names
+the card and the read, not these words. The other added tests read no unfixed fact: each reads the
+recorded category and reason, the column, the label, the comments' category and reason, and the roles
+dispatched, all of which the card's table fixes.
