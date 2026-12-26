@@ -7,7 +7,7 @@
 import { FIXED_LABELS, OWNER, judgeRole, roleTimeout, sameLabel, stepTimeout, workRequires, worktreeTopic } from '../config/validate.mjs';
 import { BRANCH_ELSEWHERE, BRANCH_REFUSED, FETCH_FAILED, LINE_DELETED, LINE_MOVED, ROOT_NOT_ABSOLUTE, SCRATCH_REFUSED, WORKSPACE_NOT_MADE, WORKSPACE_REFUSED, topicFor } from '../execution/workspace.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
-import { escalationDestination, escalationInstruction } from './escalation.mjs';
+import { escalationDestination, escalationInstruction, pendingEscalation, standingEscalation } from './escalation.mjs';
 import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { reviewAnswer, settledJudge } from './judges.mjs';
 import { evidenceDigest } from './marker.mjs';
@@ -52,6 +52,13 @@ export const waiting = (answer, waits) => Object.defineProperty(answer, 'waits',
 
 /** The escalation status of an already-read board item, without reading its workflow facts. */
 export const escalationStatus = (card) => carries(card, FIXED_LABELS.escalated) ? { escalated: true } : undefined;
+
+/**
+ * Whether the board shows `card` without the escalation label its issue carries, as the timeline L2's
+ * facts call read shows it: its `forge` facts' own, or the one read for the owner's answers (`answered`).
+ */
+const boardBehind = (card) => escalationStatus(card) === undefined && (card.answered?.labelUnshown === true
+  || (card.forge?.timeline?.status === 'fulfilled' && standingEscalation(card.forge.timeline.value)?.labelled === true));
 
 /** Why L2 refuses a Ready or Coding card whose line of work `line` the forge holds: its work would start again from the beginning over what was pushed (`R-WORK-55`). */
 export const LINE_HELD = (line) => `the forge holds its line of work, ${line}, so its work would not start from the beginning`;
@@ -203,10 +210,15 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   // A card carrying a hand label is never worked by a maker (`R-SCHED-44`, `R-SCHED-48`).
   if (judgeSettled !== undefined) return routed(settledJudge(given, judgeSettled, sink));
   // The facts L2's settle answered are of a card it moved to review.
-  const card = forge === undefined ? given : { ...given, forge: { stage: 'review', ...forge } };
+  const shown = forge === undefined ? given : { ...given, forge: { stage: 'review', ...forge } };
+  const behind = boardBehind(shown);
+  // A label only the issue's timeline shows is answered as the same label on the board (`R-ESCALATE-10`).
+  const card = behind ? { ...shown, labels: [...shown.labels, FIXED_LABELS.escalated] } : shown;
   if (carries(card, FIXED_LABELS.status)) return coded('status-issue', { action: 'ignore' }, 'the item is Rigger\'s own status issue');
   const escalation = escalationStatus(card);
-  if (escalation !== undefined && !(card.forge?.merged?.length > 0)) return coded('escalated', { action: 'ignore', ...escalation }, `the card carries the label ${FIXED_LABELS.escalated}`);
+  if (escalation !== undefined && !(card.forge?.merged?.length > 0)) {
+    return coded('escalated', { action: 'ignore', ...escalation }, behind ? `issue #${card.number} carries the escalation label, which the board does not show yet` : `the card carries the label ${FIXED_LABELS.escalated}`);
+  }
   // In Ready, a hand label refuses the card once Rigger's fixed labels and the kinds' selection
   // leave it, before L2 settles which one kind selects it (`R-SCHED-44`; `ARCHITECTURE.md`, "Kinds of work").
   if (given.hand?.length > 0 && escalation === undefined && forge === undefined && (card.forge?.stage ?? 'ready') === 'ready') {
@@ -215,6 +227,8 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   // Elsewhere, and for an escalated card, it refuses what L2 would answer but for it, as `handRefusal` says.
   if (given.hand?.length > 0) return handRefusal(given, nextAction({ ...given, hand: [] }, kinds, epicLabel, arguments[3]), forge !== undefined);
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
+  const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
+    && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
   // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`),
   // and its refusal names what the forge holds too, where that refuses it whatever the answer says (`R-WORK-55`).
   // A card held back for its blockers is reported for each row that reaches it, so no refusal reason
@@ -226,8 +240,13 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
     const unanswered = coded('answer-unread', { action: 'refuse', card: card.number, reason: [card.answered.failed, ...(refusing === undefined ? [] : [refusing])].join('; and ') });
     return whole ? everyReason(card, unanswered, [unanswered.reason, answer?.reason], kinds, roles) : unanswered;
   }
-  const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
-    && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
+  // While a failed read leaves the escalation label in doubt, a selected card is refused untouched, its
+  // directories kept, and two kinds selecting it are named too ("An unfinished escalation"). A merged card's label holds nothing back.
+  const { timeline, merged } = card.forge ?? {};
+  if (answer?.action !== 'ignore' && timeline?.status === 'rejected' && merged.length === 0) {
+    const unread = `the read of issue #${card.number}'s timeline failed, so card #${card.number} is not merged, moved or worked until a later pull reads whether an escalation of it still waits for the owner: ${timeline.reason?.message ?? timeline.reason}`;
+    return coded('answer-unread', { action: 'refuse', card: card.number, reason: answer === undefined ? unread : `${unread}; and ${answer.reason}` });
+  }
   /** Carries the ordinary answer through an eligible closed-card removal, preserving its origin. */
   const removing = (given, forgeRefusal = false) => {
     // An answered card's dispatch names the answers it carries, so a new answer makes a new action
@@ -247,6 +266,10 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   };
   const unkinded = whole && answer?.action === 'refuse' ? everyReason(card, answer, [answer.reason], kinds, roles) : answer;
   if (unkinded !== undefined) return removing(escalation === undefined ? unkinded : recoded(unkinded, { ...unkinded, ...escalation }));
+  // An unfinished escalation is retried before any dispatch, move or merge (`R-ESCALATE-9`), but only for a card
+  // one kind selects, and after a closed card's removal (`R-WORK-56`).
+  const unfinished = betweenAttempts && escalation === undefined ? unfinishedAnswer(card) : undefined;
+  if (unfinished !== undefined) return removing(unfinished);
   if (continuing !== undefined) {
     const tier = roles === undefined ? undefined : tierOf(card, kinds[kind].maker, roles[kinds[kind].maker]);
     return within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker, continuing });
@@ -272,6 +295,25 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   if (named.length > 0) return removing(coded(conflicts.length > 0 ? 'role-conflict' : held?.code ?? 'acceptance-form', { action: 'refuse', card: card.number, reason: named.join('; and '), ...escalation }), conflicts.length === 0 && held?.action === 'refuse');
   if (provisioning === undefined && maker === undefined) return removing(coded('work-owed', { action: 'dispatch', kind }, `the card is owed an attempt under its kind, ${kind}`));
   return removing(within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker }));
+}
+
+/**
+ * L2's answer for `card` where its newest escalation is unfinished, as `pendingEscalation` reads its
+ * events, which the facts call hands as `history` for a card with no escalation label that is in
+ * Coding, in Review, or in Owner without exactly one open pull request. A card whose pull request
+ * merged is not retried (`R-WORK-35`). Where only the label is in doubt, the issue's timeline,
+ * `card.forge.timeline`, decides, whose failed read `answerFor` has refused. Any other card is
+ * answered undefined.
+ */
+function unfinishedAnswer(card) {
+  const { forge, history } = card;
+  if (history === undefined || forge.merged.length > 0) return undefined;
+  const pending = pendingEscalation(history, forge.stage);
+  if (pending === undefined) return undefined;
+  if (pending.labelUnread && standingEscalation(forge.timeline.value) === undefined) return undefined;
+  const { category, reason } = pending.retry;
+  return coded(pending.judgeFailure ? 'judge-failed-twice' : 'escalated', pending.retry,
+    `card #${card.number}'s escalation in category ${category} was recorded, and it is unfinished, so it is escalated again: ${reason}`);
 }
 
 /**

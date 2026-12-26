@@ -399,6 +399,8 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
     written.push({ operation: 'addIssueLabel', number, label });
     const target = pull(number) ?? issue(number);
     if (!target) throw new Error(`the fake repository holds no issue #${number}, so addIssueLabel has nothing to write`);
+    // The forge's timeline lists a label added after the comments before it (#1876's timeline).
+    if (!(target.labels ?? []).includes(label)) recordEvent(target, 'labeled', { label, actor: 'rigger-engine' });
     const labels = target.labels ??= [];
     if (!labels.includes(label)) labels.push(label);
     return labels.map((name) => ({ name }));
@@ -454,6 +456,13 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
       const found = issue(number);
       if (!found) throw new Error(`the fake repository holds no issue #${number}, so block has nothing to change`);
       found.blockedBy = structuredClone(blockers);
+    },
+    /** A person taking `label` off issue `number`, where it carries it, as the issue's timeline then lists. */
+    removeLabelByHand: (number, label) => {
+      const found = issue(number);
+      if (!found?.labels?.includes(label)) return;
+      recordEvent(found, 'unlabeled', { label, actor: 'the-owner' });
+      found.labels = found.labels.filter((each) => each !== label);
     },
     /** Sets what the forge holds of pull request `number`, as `PULL_FACTS` names each of `facts`. */
     update: (number, facts) => {
