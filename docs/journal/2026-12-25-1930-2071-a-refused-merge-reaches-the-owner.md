@@ -109,8 +109,21 @@ requirement.
 
 - `npm run test:host` over the 56 host files whose imports or started programs reach a changed source
   file, less the `*-live` files, which start real agent sessions: 3,094 tests, 3,030 passed, 0 failed,
-  64 skipped. It read the source of `f1dcb928`, which no later commit changes. While it ran,
+  64 skipped. It read the source of `f1dcb928`, which no later commit of this card changes. While it ran,
   `test/refused-merge.test.mjs`, which it does not run, was edited and committed in the same worktree.
+- `d6a5675d` then merged main with #2005, which changes the loop. Its commit hook ran 7,298 tests: 7,296
+  passed and 0 failed. Preflight passed there.
+- `npm run test:host` at `d6a5675d`, over `activities-host`, `card-workflow-host`,
+  `dispatch-activities-host`, `escalation-loop-host`, `escalation-once-host`, `forge-runners`,
+  `hold-close-verbs`, `in-process-fixtures-host`, `loop-host`, `loop-pull-host`, `loop-world-host`,
+  `merge-activity-host`, `never-stop`, `once-host`, `package`, `restart-concurrency`, `restart-kill`,
+  `run`, `verb-forge-kill` and `workflow-files`: 1,125 tests, 1,117 passed, **1 failed**, 7 skipped. The
+  other 36 files were not run again after that merge.
+- The failure is `never-stop`'s "exit cleanup ended oracle accepts an actual held zombie", with
+  `the controlled answered exit took the cutoff branch`. Its trace says a process-table read passed its
+  1,000 ms limit. The file then passed alone at the same commit, 668 of 668. That the busy host slowed
+  the read is a judgment, from the trace and the two passes. No file of this card is in what the test
+  checks, and open card #1912 moves these decisions off the real host.
 - The commit hooks ran the deterministic files each commit reaches, and were green for each commit that
   landed. The whole tier is left to the push hook.
 - No baseline run preceded the work, though `AGENTS.md`, "Before you start", asks for one.
