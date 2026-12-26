@@ -560,6 +560,10 @@ const UNSHOWN = {
     renameSync(join(here.directory, 'theirs'), path);
     return { here, path };
   }],
+  'another dispatch\'s make in this process at the path, whose event was refused': [false, async (t) => {
+    const here = world(t, { refuses: (event) => event === 'workspace.made' });
+    return { here, path: await here.make(TWIN, 'architect').catch((failure) => failure.scratch) };
+  }],
   'another process\'s make at the path for another dispatch, once the first directory was gone': [false, async (t) => {
     const here = world(t);
     const path = await here.make();
