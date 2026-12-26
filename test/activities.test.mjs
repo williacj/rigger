@@ -254,7 +254,7 @@ const ANSWERED = [
   ['no-kind', 'ignore', [], { labels: [] }],
   ['several-kinds', 'refuse', 'selected by more than one kind: change, other', { kinds: { ...REVIEWED, other: REVIEWED.change } }],
   ['role-conflict', 'refuse', 'carries labels selecting different tiers for its maker role `engineer`: work:low (low), work:high (high)', { answer: nextAction({ ...READY, labels: ['type:change', 'work:low', 'work:high'] }, STEPS, undefined, { roles: { engineer: { labels: { 'work:low': 'low', 'work:high': 'high' } } } }) }],
-  ['acceptance-form', 'refuse', 'missing acceptance', { body: 'no acceptance' }],
+  ['acceptance-form', 'refuse', 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`', { body: 'no acceptance' }],
   ['line-held', 'escalate', 'the forge holds its line of work, rigger-12, so its work would not start from the beginning', { repository: { branches: ['rigger-12'] } }, { category: 'ambiguous' }],
   ['line-merged', 'move', 'the forge holds pull request #21, merged from its line of work rigger-12', review(pushed(HEAD, { merged: true })), { to: 'done' }],
   ['several-pull-requests', 'escalate', 'the forge holds more than one open pull request from its line of work rigger-12: #21, #22', review({ ...pushed(HEAD), pullRequests: [...pushed(HEAD).pullRequests, { number: 22, head: 'rigger-12', sha: HEAD }] }), { category: 'ambiguous' }],
