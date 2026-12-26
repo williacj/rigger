@@ -145,6 +145,29 @@ const HOME = 'codex-home';
 const TEMPORARY = 'tmp';
 
 /**
+ * Whether `stdout`, the bytes `codex exec --json` printed, reports that a usage limit refused the
+ * session: undefined where it does not, and otherwise `{}`, since Codex gives no reset field.
+ *
+ * Card #2005 read the shape in Codex's source at `rust-v0.179.0`, and nobody measured it: a line
+ * whose `type` is `turn.failed` holds `error.message`, which usually contains `hit your usage
+ * limit`. Codex gives no code, so the words are all there is to read. A version that rewords the
+ * message answers nothing here, as its credit and spend-cap messages do, and the dispatch is then
+ * answered as any other non-zero exit. No other line is read, so nothing an agent wrote counts.
+ */
+export function usageLimit(stdout) {
+  const refused = stdout.toString('utf8').split('\n').filter((line) => line.includes('turn.failed')).some((line) => {
+    try {
+      const event = JSON.parse(line);
+      const message = event?.type === 'turn.failed' ? event.error?.message : undefined;
+      return typeof message === 'string' && message.includes('hit your usage limit');
+    } catch {
+      return false;
+    }
+  });
+  return refused ? {} : undefined;
+}
+
+/**
  * How long L0 lets the skill probe run before it kills the probe's group. A judgment, not a
  * measurement, recorded as `GIT_TIMEOUT` is. Its premise is a measurement: ten runs of the probe
  * as this module runs it, in a probe repository under a fresh home, took 0.45 to 1.07 s each with

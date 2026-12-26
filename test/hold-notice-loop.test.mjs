@@ -511,7 +511,7 @@ test('at each trigger L3 reads each issue a hold\'s closer names once, through b
   ]);
 });
 
-// proves R-SCHED-4, R-SCHED-23
+// proves R-SCHED-172, R-SCHED-23
 test('where L2 answers that the notice closed for a hold, L3 removes that hold\'s closer, the event naming the issue\'s close as what reopened admission, and the same trigger then claims', async () => {
   const { board } = stateBoard([1], { 12: 'closed' });
   const notice = followingNotice({ 12: { issue: 12, closed: true } });
