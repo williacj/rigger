@@ -45,9 +45,9 @@ export function recordingSink(onEmit = () => {}) {
   return { sink, events };
 }
 
-/** A sink refusing every event, as one whose append fails does. */
-export const refusingSink = () => recordingSink((event) => {
-  throw new Error(`the stream refused ${event}`);
+/** A sink refusing every event, as one whose append fails does. It names no event, so a report that does is Rigger's own. */
+export const refusingSink = () => recordingSink(() => {
+  throw new Error('EIO');
 });
 
 /** An admission module over `state`, its clock at `TIME`, its run `RUN`, and a recording sink unless one is handed. */
