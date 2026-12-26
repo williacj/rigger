@@ -69,8 +69,9 @@ script's first and last cases. The kill bound, the exit tests and the
 remaining cases pass at the base, because they hold what must not
 change. Mutations below show that each discriminates.
 
-The whole deterministic tier ran in the commit hook at 27502f19: 8131 tests, 8129 passed, 0
-failed, 2 existing TODOs.
+The commit hook at 27502f19 ran 8131 tests: 8129 passed, 0 failed, 2
+existing TODOs. The push hook at 503bd29a ran the whole deterministic
+tier, 9820 tests: 9818 passed, 0 failed, 2 TODOs.
 
 ## Mutation receipts
 
@@ -158,12 +159,14 @@ together gave 345 tests, 345 passed, exit 0.
 
 ## The Linux run
 
-**OUTPUT PENDING.** This is one hand run in a plain Debian container,
-from the root of a checkout of the head. Its output goes at the end of
-this section, and the card's Linux item is unmet until then.
+One hand run on 2026-12-26 at 20:14 UTC, on an Ubuntu 24.04.5 cloud
+machine, from the root of a fresh checkout of 503bd29a. No later commit
+changes `src/substrate/process-table.sh`. The run printed the checkout's
+commit, the system, the versions of bash and `ps` and the script's
+SHA-256, which equals that of the file at 503bd29a. Then it ran:
 
 ```sh
-docker run --rm -i debian:stable-slim bash -c '
+bash -c '
 cat > /tmp/table.sh
 sleep 60 & live=$!; sleep 1
 bash /tmp/table.sh -p "$live" -o ucomm= 2>/tmp/err; echo "live: exit $?, $(wc -c < /tmp/err) bytes on standard error"
@@ -172,13 +175,21 @@ bash /tmp/table.sh -p "$gone" -o ucomm= 2>/tmp/err; echo "gone: exit $?, $(wc -c
 ' < src/substrate/process-table.sh
 ```
 
-`wait` reaps the second process before the script asks for it. It must
-print exactly:
+`wait` reaps the second process before the script asks for it. All of
+the output:
 
 ```text
+503bd29a8e24b9f58707c86a6848af1477a08d71
+Linux 6.18.44-fc-v5705 x86_64
+Ubuntu 24.04.5 LTS
+GNU bash, version 5.2.21(1)-release (x86_64-pc-linux-gnu)
+ps from procps-ng 4.0.4
+58c30bb07885bdaba2d637c6b8234a574f931c131a61b433141b4b634af84a61  src/substrate/process-table.sh
 sleep
 live: exit 0, 0 bytes on standard error
 gone: exit 1, 0 bytes on standard error
 ```
 
-What it printed: *not yet run*.
+The live process gives its name and exit 0. The one that exited and was
+reaped gives exit 1 and nothing on standard error. This shows the real
+`/proc` behaves as the test's stand-in does. It does not prove the race.
