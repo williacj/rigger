@@ -19,7 +19,7 @@ import { checkVerdict } from '../src/workflow/verdict-check.mjs';
 import { judgeAnswer } from '../src/workflow/judges.mjs';
 import { dispatched } from '../src/workflow/marker.mjs';
 import { verdictCheck } from '../scripts/verdict-check.mjs';
-import { manualClock } from './clock-report-world.mjs';
+import { immediateClock, manualClock } from './loop-clock.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -325,7 +325,7 @@ test('from a package installed under any path, the check names its script in a l
  */
 const gitHost = {
   ...realHost,
-  clock: { ...manualClock(), pause: async () => {} },
+  clock: immediateClock(manualClock()),
   signal() { throw Object.assign(new Error('no process'), { code: 'ESRCH' }); },
   execFile(_command, _args, _options, done) {
     queueMicrotask(() => done(Object.assign(new Error('no process'), { code: 1 }), '', ''));

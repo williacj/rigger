@@ -973,7 +973,7 @@ test('invalid CLOSED fields cannot reach decisions or removal claims after earli
       workspace: async () => { assert.fail(`${named}: no maker workspace may be made`); },
       judgeDirectory: async () => { assert.fail(`${named}: no judge directory may be made`); },
       state: temporaryDirectory('rigger-closed-read-completion-'), run: 'r-read-completion',
-      clock: { now: () => 1, pause: async () => {} }, environment: {},
+      clock: controlledClock(() => 1), environment: {},
     });
     if (ordering === 'completed pull') {
       const reached = await built.pull();
@@ -2196,6 +2196,7 @@ test('the label-change read, run over the fake gh, answers each label added to a
 });
 
 import { clonedFromOrigin, gitIn } from './git-repository.mjs';
+import { controlledClock } from './loop-clock.mjs';
 
 test('the branch-head read, run over the fake gh, answers the commit the forge holds a branch at, and null for a branch it does not hold', async () => {
   const { origin, repository } = clonedFromOrigin(temporaryDirectory('rigger-branch-head-'));

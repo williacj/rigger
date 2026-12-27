@@ -11,7 +11,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
-import { manualClock } from './loop-clock.mjs';
+import { immediateClock, manualClock } from './loop-clock.mjs';
 import { controlJudgeCleanup, loopAgent } from './loop-agent.mjs';
 import { orderedSteps, withheldStep } from './judge-steps.mjs';
 import config from '../rigger.config.mjs';
@@ -1206,7 +1206,7 @@ test('1663 row A for each failure kind of R-LOOP-50: the refused escalation is e
     'exited successfully with no verdict': (built, options) => { built.agent.plan(7, 'reviewer', { exit: 0 }); return pulled(built, options); },
     'exited leaving a verdict Rigger cannot read': (built, options) => heldJudge(built, options, () => built.repository.comment(1007, unreadableVerdict(), new Date().toISOString())),
     'ran past its time leaving no verdict Rigger can read': async (built, options) => {
-      const clock = { ...manualClock(), pause: async () => {} };
+      const clock = immediateClock(manualClock());
       const before = runsOf(built, 7, 'reviewer').length;
       built.agent.plan(7, 'reviewer', { hold: true });
       const running = pulled(built, { ...options, clock });

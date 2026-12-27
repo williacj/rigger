@@ -31,6 +31,7 @@ import { trackerWorld, turn } from './process-fixtures.mjs';
 import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { clockWith, controlledClock } from './loop-clock.mjs';
 
 const MARKER = 'planted-marker-secret';
 
@@ -210,7 +211,7 @@ const STALE = `card #12's maker exited 0 at head ${TIP}, but the forge last show
 /** A clock the maker's settle waits on, which each wait moves on and nothing else does. */
 const waited = () => {
   let clock = NOW;
-  return { now: () => clock, pause: async (delay) => { clock += delay; } };
+  return controlledClock(() => clock, async (delay) => { clock += delay; });
 };
 
 /** The card's open pull request at `HEAD` with each of `rulings` standing on it as a marker, sound unless it says otherwise. */
@@ -667,14 +668,15 @@ test('no forge write starts once the Service no longer awaits the activity or it
 test('the maker\'s settle of a head that stays stale ends within Writes\' start-to-close, every forge call taking its whole timeout', async () => {
   let clock = NOW;
   const pauses = [];
-  const here = activitiesWorld({
-    ...continuing(), ...makerLeaving(0), now: () => clock, pause: async (delay) => { pauses.push(delay); clock += delay; },
+  const timing = controlledClock(() => clock, async (delay) => { pauses.push(delay); clock += delay; });
+  const here = activitiesWorld(clockWith({
+    ...continuing(), ...makerLeaving(0),
     // Calls made together end together: each ends its whole timeout after it started.
     before: async ({ started, timeout }) => {
       await new Promise((resolve) => { setImmediate(resolve); });
       clock = Math.max(clock, started + timeout);
     },
-  });
+  }, timing));
   await context().env.run(here.acts.decide, { card: CARD });
   const started = clock;
   const { env } = context({ startToCloseTimeoutMs: LIMITS.settleMaker.startToCloseTimeout, currentAttemptScheduledTimestampMs: started });
@@ -691,10 +693,10 @@ test('the maker\'s settle re-reads a stale head every 5 seconds until a read a m
   for (const [shownAt, result, reads, moves] of [[Infinity, { outcome: 'withheld' }, 13, ['Coding']], [3, { outcome: 'review', pull: 21, head: TIP }, 4, ['Coding', 'Review']], [0, { outcome: 'review', pull: 21, head: TIP }, 1, ['Coding', 'Review']]]) {
     let clock = NOW;
     const pauses = [];
-    const here = activitiesWorld({
-      ...continuing(), ...makerLeaving(0), now: () => clock,
-      pause: async (delay) => { pauses.push(delay); clock += delay; if (pauses.length === shownAt) push(here); },
-    });
+    const timing = controlledClock(() => clock, async (delay) => { pauses.push(delay); clock += delay; if (pauses.length === shownAt) push(here); });
+    const here = activitiesWorld(clockWith({
+      ...continuing(), ...makerLeaving(0),
+    }, timing));
     const { env } = context();
     for (const step of ['decide', 'changeColumn']) await env.run(here.acts[step], { card: CARD });
     if (shownAt === 0) push(here);

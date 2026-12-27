@@ -20,6 +20,7 @@ import { manualClock, START } from './clock-report-world.mjs';
 import { keptUp } from './kept-up-run.mjs';
 import { makingWorkspaces, makingJudgeDirectories } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { immediateClock } from './loop-clock.mjs';
 
 export { START };
 export const at = (instant) => new Date(instant).toISOString();
@@ -93,7 +94,7 @@ export function firingWorld({ clock = manualClock(), triggers = { hourly: cardTr
   // ChildProcess's event/byte contract is the controlled command in process-host.test.mjs.
   // Agent effects model judge-world.mjs's independent fake agent: opening a PR, then posting markers.
   const host = { ...realHost, ps: '/controlled/ps', lsof: '/controlled/lsof',
-    clock: { ...clock, pause: async () => {} },
+    clock: immediateClock(clock),
     signal: () => { throw Object.assign(new Error('controlled process is gone'), { code: 'ESRCH' }); },
     spawnSync: (_tool, args) => args.includes('-A') ? { status: 1, stdout: '', stderr: '' } : ({ status: 0, stdout: 'Thu Oct 29 12:00:00 2026\n', stderr: '' }),
     execFile: (_command, _args, _options, done) => {

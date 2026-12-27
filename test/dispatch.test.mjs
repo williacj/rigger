@@ -2,6 +2,7 @@
 // records, the refusals it reports, and the process group it records while the dispatch runs.
 
 import { test } from 'node:test';
+import { clockWith, controlledClock } from './loop-clock.mjs';
 import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
@@ -835,7 +836,7 @@ test('given a dispatch through L1 whose command starts a child that never exits 
 function failingStartReads({ skipping = false } = {}) {
   const failing = { reads: 0, holding: undefined, answered: false, exited: Promise.withResolvers() };
   let skew = 0;
-  const clock = skipping ? { ...realHost.clock, now: () => Date.now() + skew, pause: async (ms) => { skew += ms; } } : realHost.clock;
+  const clock = skipping ? clockWith(realHost.clock, controlledClock(() => Date.now() + skew, async (ms) => { skew += ms; })) : realHost.clock;
   const host = {
     ...realHost,
     clock,

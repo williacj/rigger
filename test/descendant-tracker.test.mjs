@@ -6,6 +6,7 @@ import { runCommand } from '../src/substrate/process.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
+import { clockWith } from './loop-clock.mjs';
 
 test('T11: the tracker reads every injected second and serializes a read that outlasts the period', async (t) => {
   await t.test('a slow periodic read defers the next until it settles', async (t) => {
@@ -99,7 +100,7 @@ test('T11: the tracker reads every injected second and serializes a read that ou
     const live = new Set();
     const peerCancellations = [];
     let maxTimers = 0;
-    const world = trackerWorld({ ...clock,
+    const world = trackerWorld(clockWith(clock, {
       schedule(callback, delay) {
         const timer = clock.schedule(() => {
           timers.delete(timer.id);
@@ -114,7 +115,7 @@ test('T11: the tracker reads every injected second and serializes a read that ou
         timers.delete(timer.id);
         return clock.cancel(timer);
       },
-    });
+    }));
     const exemplar = { ...world.table.get(world.escaped) };
     const b = world.group + 100;
     const c = world.group + 200;

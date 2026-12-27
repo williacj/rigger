@@ -4,6 +4,7 @@
 // path of a JSON file holding what `run` below takes. The test runner also runs this file, with no
 // argument, and then it does nothing.
 
+import { clockWith } from './loop-clock.mjs';
 import { appendFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -65,7 +66,7 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
       return true;
     },
   };
-  const { acts, dispatches, alter } = activitiesWorld({
+  const { acts, dispatches, alter } = activitiesWorld(clockWith({
     ...world,
     // The engine hands L2 the config's provisioning always, none where it declares none (`src/cli/once.mjs`).
     handed: { provisioning: {}, ...world.handed },
@@ -74,6 +75,7 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
     refuses: (event) => event === refuses,
     readHeartbeat: live === undefined ? async () => heartbeat : live.read,
     maker: () => ({ tip: TIP }),
+  }, {
     // The merge's own waits, and its write's wait for the Service to hold the heartbeat it sent.
     pause: unwaited ? () => new Promise(setImmediate) : undefined,
     beaten: (activity) => activityBeat(client, { namespace, ...activity }),
@@ -98,7 +100,7 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
       role: async ({ answer, cwd }) => ({ command: '/bin/sh', args: ['-c', `exec "${join(doubles, answer.role)}"`], cwd, workspace: cwd, env: {}, timeout: answer.timeout }),
       contact: (limit) => serviceContact(connection, { limit }),
     },
-  });
+  }));
   const code = { code: readFileSync(bundle, 'utf8') };
   const activities = { ...acts, ...dispatches };
   if (afterMerge !== undefined) {

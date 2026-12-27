@@ -746,6 +746,7 @@ import { factsCall as relayFacts } from '../src/workflow/facts.mjs';
 import { nextAction as relayDecision } from '../src/workflow/next-action.mjs';
 import { noticeLine as relayNoticeLine } from '../src/cli/once.mjs';
 import { withObservedAdmission } from './loop-admission-observer.mjs';
+import { controlledClock } from './loop-clock.mjs';
 
 /** Real default forge writers and native fake gh; capture wrappers preserve all producer values. */
 function relayNativeWorld(t, { issues = [], failRead } = {}) {
@@ -792,7 +793,7 @@ function relayNativeWorld(t, { issues = [], failRead } = {}) {
   } };
   const decide = (card, outcomes, options = {}) => relayDecision(card, settings.kinds, undefined, { columns: settings.board.columns, roles: settings.roles, provisioning: settings.provisioning, outcomes, sink, ...options });
   const options = { config: settings, board, l2, decide, facts: relayFacts({ config: settings, reads, decide }), sink, state, run: 'r-relay-native', environment: {},
-    kill: async () => {}, workspace: async () => { throw new Error('the closed fixture makes no maker workspace'); }, judgeDirectory: async () => { throw new Error('the closed fixture makes no judge directory'); }, removeDirectories: async () => {}, clock: { now: () => 1, pause: async () => {} } };
+    kill: async () => {}, workspace: async () => { throw new Error('the closed fixture makes no maker workspace'); }, judgeDirectory: async () => { throw new Error('the closed fixture makes no judge directory'); }, removeDirectories: async () => {}, clock: controlledClock(() => 1) };
   const originalAppend = fs.appendFileSync;
   let refuses = () => false;
   const refused = [];

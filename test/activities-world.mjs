@@ -17,6 +17,7 @@ import { seedRepositoryAt } from './fake-gh.mjs';
 import { forgeStore } from './in-process-fixtures.mjs';
 import { KINDS, PASSING } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { clockWith, controlledClock } from './loop-clock.mjs';
 
 export const CARD = 12;
 
@@ -71,7 +72,8 @@ export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', lab
   const board = { ...config.board, repo: config.repo };
   const answers = new Map();
   const reads = repositoryReads(board, { send, emitter: sink.emitter({ layer: 'L0' }) });
-  const acts = activities({
+  const defaults = controlledClock(now, async () => { throw new Error('this world waits only as its test says'); });
+  const acts = activities(clockWith(defaults, {
     board: readSide(board, { send, emitter: sink.emitter({ layer: 'L0' }) }),
     columns: config.board.columns,
     facts: answer === undefined
@@ -83,8 +85,8 @@ export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', lab
     readRecord: () => (existsSync(streamPath(join(directory, 'events'))) ? readEvents(join(directory, 'events')) : []),
     // The engine's admission handle: a hold's close answers the closer the notice queue's double hands each notice.
     admission: { close: async ({ reason }) => ({ id: 'abc123', reason, run: 'r-1' }) },
-    send, sink, now, readHeartbeat, answers, awaited: async () => true, pause: async () => { throw new Error('this world waits only as its test says'); }, ...given,
-  });
+    send, sink, readHeartbeat, answers, awaited: async () => true, ...given,
+  }));
   const dispatches = dispatchActivities({
     answers, columns: config.board.columns, state: join(directory, 'state'), sink, environment: {}, now,
     makerOf: (item) => config.kinds[kindOf(item, config.kinds, config.epicLabel).kind].maker,

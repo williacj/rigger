@@ -5,6 +5,7 @@
 // The test of the merge's limits declares no `// proves`: card #1748 names it among the tests with no
 // requirement to claim, on the terms card #1747 gave, and its mutation table shows it discriminates.
 
+import { clockWith } from './loop-clock.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
@@ -197,9 +198,11 @@ function caseWorld({ mergeableFrom, commenters, permission, head, headUnknown = 
     const [, to] = windows.find(([from, until]) => at >= from && at < until) ?? [];
     return clock.schedule(call, to === undefined ? delay : to - (clock.now() - NOW));
   };
-  const here = mergeWorld({
+  const here = mergeWorld(clockWith({
     beaten: async () => ({ details: { sent: clock.now() }, heartbeatAt: clock.now(), startedAt: NOW }),
-    ...given, mergeable: 'UNKNOWN', commenters, now: clock.now, pause: (delay) => new Promise((resolve) => { schedule(resolve, delay); }), timers: { schedule, cancel: clock.cancel },
+    ...given, mergeable: 'UNKNOWN', commenters, now: clock.now,
+  }, {
+    pause: (delay) => new Promise((resolve) => { schedule(resolve, delay); }), timers: { schedule, cancel: clock.cancel },
     before: async (call) => {
       if (boardRead(call) && !last && clock.now() - NOW >= mergeableFrom) {
         last = true;
@@ -212,7 +215,7 @@ function caseWorld({ mergeableFrom, commenters, permission, head, headUnknown = 
         atHead();
       }
     },
-  });
+  }));
   return { clock, here };
 }
 

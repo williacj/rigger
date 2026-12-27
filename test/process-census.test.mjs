@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { census } from '../src/substrate/process.mjs';
 import { fakeHost } from './fake-host.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { clockWith } from './loop-clock.mjs';
 
 const { 20_000: SETTLES_WITHIN } = BOUNDS;
 
@@ -320,11 +321,10 @@ async function syncCleanup(t, scenario) {
     const actual = containNow(current.group, {
       host: {
         ...host, ps: current.ps, spawnSync: rawSpawn,
-        clock: {
-          ...host.clock, now,
+        clock: clockWith(host.clock, { now,
           schedule() { throw new Error('unexpected asynchronous timer schedule'); },
           cancel() { throw new Error('unexpected asynchronous timer cancel'); },
-        },
+        }),
       },
       readTimeout: current.readTimeout,
     });

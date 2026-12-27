@@ -23,7 +23,7 @@ import { answerFakeGh, seedRepositoryAt } from './fake-gh.mjs';
 import { bareCloneInto, gitIn, repositoryAt as initialize } from './git-repository.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { controlGitHost, trackerWorld } from './process-fixtures.mjs';
-import { manualClock } from './clock-report-world.mjs';
+import { clockWith, holdPauses, manualClock } from './loop-clock.mjs';
 import { keyFile } from './settings-key.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { createServer, get as httpGet } from 'node:http';
@@ -328,10 +328,10 @@ function gateWorld(t, { seed = {}, workflow = true, script = () => undefined } =
   writeFileSync(keyPath, key.text);
 
   // The time of day, which `clock.set` moves apart from the elapsed time the clock's timers run on.
-  const clock = manualClock(0);
-  const elapsed = clock.now;
+  const timer = manualClock(0);
+  const elapsed = timer.now;
   let apart = 0;
-  Object.assign(clock, { elapsed: () => elapsed(), now: () => elapsed() + apart, set: (by) => { apart += by; } });
+  const clock = clockWith(timer, { elapsed: () => elapsed(), now: () => elapsed() + apart, set: (by) => { apart += by; } });
   const world = trackerWorld(clock, 900_050_000);
   world.table.clear();
   world.table.set(700, { pid: 700, parent: 1, group: 700, started: 'Thu Oct 29 12:00:00 2026', state: 'S' });
@@ -3034,7 +3034,7 @@ const MINUTE = 60 * SECOND;
  */
 async function started(world, args = []) {
   const { clock } = world.world.host;
-  clock.pause = (delay) => (delay <= 0 ? Promise.resolve() : new Promise((resolve) => clock.schedule(resolve, delay)));
+  holdPauses(clock);
   const run = { world, from: mark(world), clock, ended: false };
   const stop = (outcome) => Object.assign(run, outcome, { ended: true, at: run.clock.now(), elapsed: run.clock.elapsed() });
   world.run(args).then((done) => stop({ done }), (failure) => stop({ failure }));

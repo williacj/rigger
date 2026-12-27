@@ -40,7 +40,7 @@ test('a process search excludes the caller whose command line contains the searc
 
 test('warm runner resolves its module path when the checkout path contains a space', async (t) => {
   const directory = temporaryDirectory('rigger fixture space ', { context: t });
-  for (const name of ['process-fixtures.mjs', 'temporary-directory.mjs', 'on-path.mjs']) {
+  for (const name of ['process-fixtures.mjs', 'loop-clock.mjs', 'temporary-directory.mjs', 'on-path.mjs']) {
     copyFileSync(new URL(`./${name}`, import.meta.url), join(directory, name));
   }
   copyFileSync(new URL('./gh-guard.mjs', import.meta.url), join(directory, 'gh-guard.mjs'));

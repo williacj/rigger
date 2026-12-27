@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { containNow, killRecordedGroup, runCommand } from '../src/substrate/process.mjs';
+import { clockWith } from './loop-clock.mjs';
 import { fakeHost } from './fake-host.mjs';
 
 function cleanup(reads) {
@@ -548,8 +549,7 @@ async function directoryCleanup(route, member, reads = [], { denied = false, cut
   let killedAt;
   const observed = {
     ...host,
-    clock: {
-      ...host.clock,
+    clock: clockWith(host.clock, {
       now() {
         // Let cleanup timestamp delivery before spending the budget for the next read.
         if (spendAfter === 'kill' && signals.some(([pid, name]) => pid === 415 && name === 'SIGKILL')) {
@@ -558,7 +558,7 @@ async function directoryCleanup(route, member, reads = [], { denied = false, cut
         }
         return host.clock.now();
       },
-    },
+    }),
     signal(pid, name) {
       const answer = host.signal(pid, name);
       if (spendAfter === 'probe' && pid === 415 && name === 0 && requests.length === reads.length) {

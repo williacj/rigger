@@ -2,6 +2,16 @@
 
 export const START = Date.parse('2026-10-29T12:00:00.000Z');
 
+function scheduledPause(schedule) {
+  return delay => delay <= 0 ? Promise.resolve() : new Promise(resolve => schedule(resolve, delay));
+}
+
+// A tracker normally advances time on every pause. Hold that same clock's
+// pauses until its caller advances it, including for existing references.
+export function holdPauses(clock) {
+  clock.pause = scheduledPause((call, delay) => clock.schedule(call, delay));
+}
+
 export function manualClock(start = START, { onPause } = {}) {
   let now = start;
   let nextId = 0;
@@ -14,7 +24,7 @@ export function manualClock(start = START, { onPause } = {}) {
   return {
     now: () => now,
     schedule,
-    pause: onPause ?? (delay => delay <= 0 ? Promise.resolve() : new Promise(resolve => schedule(resolve, delay))),
+    pause: onPause ?? scheduledPause(schedule),
     cancel: ({ id }) => pending.delete(id),
     pending: () => pending.size,
     advance: async (at) => {
@@ -28,4 +38,18 @@ export function manualClock(start = START, { onPause } = {}) {
       throw new Error('clock scheduled more than 100 immediate wakes');
     },
   };
+}
+
+// L3 needs only now and pause. Supply L0 handles explicitly so a deliberately
+// incomplete clock still exercises the process adapter's refusal.
+export function controlledClock(now, pause = async () => {}, timers = {}) {
+  return { now, pause, ...timers };
+}
+
+export function clockWith(clock, changes) {
+  return { ...clock, ...changes };
+}
+
+export function immediateClock(clock) {
+  return clockWith(clock, { pause: async () => {} });
 }

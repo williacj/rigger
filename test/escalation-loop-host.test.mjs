@@ -387,6 +387,7 @@ import { KINDS as relayJudgeKinds, pullFor } from './judge-world.mjs';
 import { refusingWrites } from './notice-forge.mjs';
 import { openSink, readEvents } from '../src/observation/sink.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { controlledClock } from './loop-clock.mjs';
 
 /** Actual Review-role dispatches, with no fixture completion counter treating a refused start as running. */
 function relayJudgeEntry() {
@@ -405,7 +406,7 @@ function relayJudgeEntry() {
   const handed = { config: settings, sink, board: handleOn(fake), decide, facts: factsCall({ config: settings, reads: repository.operations, decide }),
     l2: columnChanges({ config: settings, sink, items: fake.operations, reads: repository.operations, repositoryWrites: refusingWrites() }),
     kill: async () => {}, workspace: async () => { throw new Error('Review makes no maker workspace'); }, judgeDirectory: makingJudgeDirectories(join(scratch, 'workspaces')), removeDirectories: async () => {},
-    state: directory, environment: { ...process.env, PATH: agent.first() }, run: 'r-relay-judge', clock: { now: () => 1, pause: async () => {} } };
+    state: directory, environment: { ...process.env, PATH: agent.first() }, run: 'r-relay-judge', clock: controlledClock(() => 1) };
   return { scratch, handed, events: () => readEvents(directory), agent, observe: (callback) => { observe = callback; } };
 }
 

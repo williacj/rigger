@@ -13,6 +13,7 @@ import { readGroups } from '../src/execution/groups.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 // Read through the namespace so that `proof:diff` gets a verdict on each test at the merge base.
 import * as adapter from '../src/substrate/process.mjs';
+import { controlledClock } from './loop-clock.mjs';
 import { untilBackstop } from './process-fixtures.mjs';
 
 const { EXIT_BOUND, EXIT_CARE_BOUND, READ_TIMEOUT } = adapter;
@@ -78,7 +79,7 @@ export function budgetWorld(directory, plan, sink) {
   const started = new Map();
   // Under a hung table a read L0 gives up on at once moves no stand-in clock, and L0 retries on the
   // clock's word, so each look at the clock costs a millisecond there, as it costs some on a real host.
-  const clock = { now: () => (exiting && groups.get(current)?.hung ? ++now : now), pause: async () => {}, schedule: (done, delay) => { if (!done.tracker) schedules.push(delay); return {}; }, cancel: () => {} };
+  const clock = controlledClock(() => (exiting && groups.get(current)?.hung ? ++now : now), async () => {}, { schedule: (done, delay) => { if (!done.tracker) schedules.push(delay); return {}; }, cancel: () => {} });
 
   const add = (pid, group, name, cwd, outlives) => table.set(pid, { pid, group, name, cwd, outlives, state: 'S', xstat: '0' });
   for (const [group, { label, survivors, tracked, noScratch, outlives = [] }] of groups) {

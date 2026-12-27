@@ -7,31 +7,30 @@ import assert from 'node:assert/strict';
 import * as processAdapter from '../src/substrate/process.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
+import { clockWith, controlledClock } from './loop-clock.mjs';
 
 // ARCHITECTURE.md's L0 clock contract supplies callback handles without native timers.
 function manualClock() {
   const pending = new Map();
-  return {
-    now: () => 0,
-    pause: async () => {},
+  return controlledClock(() => 0, async () => {}, {
     schedule(done, delay) { const handle = {}; pending.set(handle, { done, delay }); return handle; },
     cancel(handle) { pending.delete(handle); },
-  };
+  });
 }
 
 test('a supplied host clock is validated before process operations', async () => {
   // The four callable members come from the L0 clock contract. All other host methods
   // are inert tripwires, so a missing guard cannot reach a real process, path or timer.
   const methods = ['now', 'pause', 'schedule', 'cancel'];
-  const complete = () => ({ now: () => 0, pause: async () => {}, schedule() {}, cancel() {} });
+  const complete = () => (controlledClock(() => 0, async () => {}, { schedule() {}, cancel() {} }));
   const cells = [
-    ['now/pause only', { now: () => 0, pause: async () => {} }, 'schedule|cancel'],
+    ['now/pause only', controlledClock(() => 0), 'schedule|cancel'],
     ['absent clock', undefined, 'clock'],
     ['null clock', null, 'clock'],
     ...methods.flatMap((method) => {
       const absent = complete();
       delete absent[method];
-      return [[`absent ${method}`, absent, method], [`non-callable ${method}`, { ...complete(), [method]: 17 }, method]];
+      return [[`absent ${method}`, absent, method], [`non-callable ${method}`, clockWith(complete(), { [method]: 17 }), method]];
     }),
   ];
   for (const [cell, clock, invalid] of cells) {
@@ -79,12 +78,10 @@ test('a supplied host cancels an answered identity read deadline', async () => {
     },
     signal() { throw Object.assign(new Error('scripted absence'), { code: 'ESRCH' }); },
     killChild(_child, name) { killed.push(name); },
-    clock: {
-      now: () => 0,
-      pause: async () => {},
+    clock: controlledClock(() => 0, async () => {}, {
       schedule(done, delay) { scheduled.push(delay); pending.set(token, done); return token; },
       cancel(handle) { cancelled.push(handle); pending.delete(handle); },
-    },
+    }),
   };
   await processAdapter.killRecordedGroup({ group: 999999999, started: 0, emitter: { emit() {} }, host, readTimeout: 7 });
   assert.deepEqual(scheduled, [7]);
@@ -123,7 +120,7 @@ test('recorded-group identity reads use the supplied host and clock', async () =
       queueMicrotask(() => done(Object.assign(new Error('no match'), { code: 1 }), '', ''));
       return { kill() {}, stdout: { destroy() {} }, stderr: { destroy() {} } };
     },
-    clock: { ...manualClock(), now: () => { ticks += 1; return 0; } },
+    clock: clockWith(manualClock(), { now: () => { ticks += 1; return 0; } }),
   };
   await processAdapter.killRecordedGroup({ group: 999999999, started: 0, emitter: { emit() {} }, host, readTimeout: 10 });
   assert.deepEqual(asked[0], ['read', '/controlled/ps', ['-ww', '-g', '999999999', '-o', 'pid=,stat=,lstart=']]);
@@ -147,12 +144,10 @@ test('a supplied host clock cuts off a stalled start-identity read without wall 
       killed.push(name);
       queueMicrotask(() => complete(Object.assign(new Error('scripted read ended'), { code: 'SIGKILL' }), '', ''));
     },
-    clock: {
-      now: () => 0,
-      pause: async () => {},
+    clock: controlledClock(() => 0, async () => {}, {
       schedule(done, delay) { scheduled.push(delay); queueMicrotask(done); return { unref() {} }; },
       cancel() {},
-    },
+    }),
   };
   await assert.rejects(
     processAdapter.killRecordedGroup({ group: 999999999, started: 0, emitter: { emit() {} }, host, readTimeout: 7 }),
@@ -226,16 +221,14 @@ test('a supplied host clock ends the output drain without wall time', async () =
       return child;
     },
     signal() { throw Object.assign(new Error('scripted absence'), { code: 'ESRCH' }); },
-    clock: {
-      now: () => 0,
-      pause: async () => {},
+    clock: controlledClock(() => 0, async () => {}, {
       schedule(done, delay) {
         scheduled.push(delay);
         if (delay === 7) queueMicrotask(done);
         return { unref() {} };
       },
       cancel() {},
-    },
+    }),
   };
   const result = await processAdapter.runCommand({
     command: '/controlled/holder', args: [], cwd: '/', env: {}, timeout: 100,
@@ -265,9 +258,7 @@ test('a supplied host clock ends a running command at its deadline without wall 
       return child;
     },
     signal() { throw Object.assign(new Error('scripted absence'), { code: 'ESRCH' }); },
-    clock: {
-      now: () => 0,
-      pause: async () => {},
+    clock: controlledClock(() => 0, async () => {}, {
       schedule(done, delay) {
         scheduled.push(delay);
         if (delay === 5) queueMicrotask(() => {
@@ -282,7 +273,7 @@ test('a supplied host clock ends a running command at its deadline without wall 
         return { unref() {}, delay };
       },
       cancel(timer) { cancelled.push(timer.delay); },
-    },
+    }),
   };
   const result = await runCommand({
     command: '/controlled/hung', args: [], cwd: '/', env: {}, timeout: 5,

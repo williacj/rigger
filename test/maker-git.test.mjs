@@ -35,6 +35,7 @@ import { stepDispatch } from '../src/execution/step.mjs';
 import { dirname } from 'node:path';
 import { readdirSync } from 'node:fs';
 import { manualClock } from './clock-report-world.mjs';
+import { immediateClock } from './loop-clock.mjs';
 import { ADDING } from '../src/substrate/worktrees.mjs';
 import { detachedWorktreeAt, worktreeList } from './git-repository.mjs';
 import { listingCommandLines } from './process-fixtures.mjs';
@@ -42,7 +43,7 @@ import { listingCommandLines } from './process-fixtures.mjs';
 /** Real git exits naturally; the documented ps contract answers that its group is then absent. */
 function processTable(t) {
   const replacement = {
-    clock: { ...manualClock(), pause: async () => {} },
+    clock: immediateClock(manualClock()),
     signal() { throw Object.assign(new Error('no process'), { code: 'ESRCH' }); },
     execFile(_command, _args, _options, done) {
       queueMicrotask(() => done(Object.assign(new Error('no process'), { code: 1 }), '', ''));

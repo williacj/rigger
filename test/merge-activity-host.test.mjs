@@ -6,6 +6,7 @@
 // names them among the tests with no requirement to claim, on the terms card #1747 gave for those
 // behaviours, and its mutation table shows each discriminates. The test of two merges proves `R-SCHED-15`.
 
+import { clockWith } from './loop-clock.mjs';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -132,7 +133,7 @@ const reachedBeforeClose = (gate, handle) => Promise.race([gate.reached.then(() 
  * What each merge world in this file runs on: this host's clock, the merge's own waits, among them
  * its write's wait for the Service to hold the heartbeat it sent, and this file's Service.
  */
-const onService = () => ({ now: Date.now, pause: undefined, beaten: (activity) => activityBeat(connection, { namespace, ...activity }) });
+const onService = () => clockWith({ now: Date.now }, { pause: undefined, beaten: (activity) => activityBeat(connection, { namespace, ...activity }) });
 
 /** The merge world on this file's Service, whose merge holds its head check at `gate`, and a promise of that merge's end in the worker. */
 function holdingWorld(gate) {

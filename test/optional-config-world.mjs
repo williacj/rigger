@@ -21,6 +21,7 @@ import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { COLUMNS, FIELDS, PROJECT, REPO, card } from './verb-consumer.mjs';
 import { absentConfig, minimalConfig } from './optional-config.mjs';
+import { immediateClock } from './loop-clock.mjs';
 
 /**
  * A condition wait uses event-loop turns, never elapsed time or a positive timer. It rejects once
@@ -85,7 +86,7 @@ export function optionalWorld(t, key, {
   const controller = new AbortController();
   const host = {
     ...realHost, ps: '/controlled/ps', lsof: '/controlled/lsof',
-    clock: { ...clock, pause: async () => {} },
+    clock: immediateClock(clock),
     signal: gone,
     spawnSync: (_tool, args) => args.includes('-A') ? { status: 1, stdout: '', stderr: '' } : ({ status: 0, stdout: 'Thu Oct 29 12:00:00 2026\n', stderr: '' }),
     execFile: (_command, _args, _options, done) => {

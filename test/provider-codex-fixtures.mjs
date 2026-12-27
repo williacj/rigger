@@ -15,6 +15,7 @@ import { repositoryAt } from './git-repository.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { logicalCodex } from './in-process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { clockWith } from './loop-clock.mjs';
 
 /** An emitter that keeps every event it is handed. */
 export function keeping() {
@@ -107,8 +108,7 @@ let serial = 900000000;
  */
 export function controlledLayout(t) {
   const laid = layout(t, () => realpathSync.native(temporaryDirectory('rigger-codex-', { context: t })));
-  const clock = manualClock();
-  clock.pause = (delay) => clock.advance(clock.now() + delay);
+  const clock = clockWith(manualClock(), { pause: (delay) => clock.advance(clock.now() + delay) });
   const starts = [];
   const reads = [];
   const signals = [];

@@ -1726,8 +1726,7 @@ test('roleDispatch hands its stop to the role\'s scratch make, to the adapter an
   const running = standIn('/usr/bin/true');
   const stopping = new AbortController();
   // The scratch make's git runs under a manual clock, so its bounds arm no real timer.
-  const clock = manualClock();
-  clock.pause = (delay) => clock.advance(clock.now() + delay);
+  const clock = manualClock(undefined, { onPause: (delay) => clock.advance(clock.now() + delay) });
   const host = { ...realHost, clock };
   const prepared = preparationStop({ id: 'd-role', card: 1412, stopping: stopping.signal, directory: state, sink, host });
   await roleDispatch({ host, answer: answerOf(), cwd, directory, scratch: scratchOf(directory), repository: repositoryOf(directory), reach: [], maker: true, env: {}, sink, id: 'd-role', card: 1412, adapters: { 'stand-in': running.adapter }, stopping: prepared });

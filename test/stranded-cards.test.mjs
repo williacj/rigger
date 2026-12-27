@@ -1,6 +1,7 @@
 // ABOUTME: Tests that `rigger plan` names who acts next on each card the next run would neither pull
 // nor refuse, and says whether the board holds work, over the fake forge, writing nothing.
 
+import { clockWith } from './loop-clock.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -771,7 +772,7 @@ async function mergesAfterLastRead(t, reply) {
     for (let quiet = 0; quiet < 50; quiet = asking === 0 ? quiet + 1 : 0) await new Promise((resolve) => { setImmediate(resolve); });
     changeForge(world, ({ repository }) => { delete repository.mergeReplies; });
   };
-  const ran = await world.start((options) => optionalRun({ ...options, clock: { ...options.clock, pause } }));
+  const ran = await world.start((options) => optionalRun({ ...options, clock: clockWith(options.clock, { pause }) }));
   assert.equal(pullsOf(world), 2, 'no pull followed the merge');
   assert.equal(movesOf(world), 2, 'the board took both moves to Done');
   return { world, ran };
