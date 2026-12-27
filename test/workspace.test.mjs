@@ -3669,7 +3669,7 @@ test('commits never pushed on card 42\'s branch are kept as its next workspace i
 test('commits never pushed are still there once git has collected what nothing names, however git spells the card\'s branch and whatever already holds the kept name', async (t) => {
   const gone = (here, path) => removeWorktreeAt(here.repository, path);
   const cases = {
-    'a name with a decomposed accent, which git on macOS answers composed': { topic: 'rigger-{number}-e\u0301', prepared: gone },
+    'a name with a decomposed accent, which git can answer composed': { topic: 'rigger-{number}-e\u0301', prepared: gone },
     'the kept name a symbolic ref to the card\'s branch': { prepared: (here, path, tip) => gitIn(here.repository, 'symbolic-ref', `${KEPT}/${tip}`, 'refs/heads/rigger-42') },
     'the branch made in another case, by an earlier topic': { before: 'Rigger-{number}', prepared: gone },
   };
@@ -3680,14 +3680,22 @@ test('commits never pushed are still there once git has collected what nothing n
     const tip = unpushed(path, 'one');
     prepared(here, path, tip);
 
-    const { kept } = await here.make(42, { topic });
+    // The disk says whether the name the card now has is the branch that holds the commits, or another beside it.
+    const holds = (named) => existsSync(join(here.repository, '.git', 'refs', 'heads', named.replace('{number}', '42')));
+    assert.ok(holds(before), `the premise: ${name}, its branch a file`);
+    const same = holds(topic);
+    const said = [];
 
-    assert.deepEqual(kept.map(({ ref }) => ref), l1(here.events(), 42, 'workspace.kept').map(({ ref }) => ref), `${name}: the set recorded is the one answered, so a maker is told of it`);
-    assert.equal(kept.length, 1, name);
-    assert.equal(gitIn(here.repository, 'rev-parse', kept[0].ref).trim(), tip, name);
+    const { kept } = await here.make(42, { topic, keeping: ({ ref }) => said.push(ref) });
+
+    const refs = kept.map(({ ref }) => ref);
+    assert.deepEqual(l1(here.events(), 42, 'workspace.kept').map(({ ref }) => ref), refs, `${name}: the set recorded is the one answered, so a maker is told of it`);
+    assert.deepEqual(said, refs, `${name}: and the one announced`);
+    assert.deepEqual(refs.map((ref) => gitIn(here.repository, 'rev-parse', ref).trim()), same ? [tip] : [], `${name}: ${same ? 'one branch' : 'two branches'}`);
     gitIn(here.repository, 'reflog', 'expire', '--expire=now', '--all');
     gitIn(here.repository, 'gc', '-q', '--prune=now');
     if (!gitIn(here.repository, 'cat-file', '--batch-all-objects', '--batch-check').includes(`${tip} commit`)) lost.push(name);
+    if (!same) assert.equal(gitIn(here.repository, 'rev-parse', `refs/heads/${before.replace('{number}', '42')}`).trim(), tip, `${name}: the other branch is where it was`);
   }
   assert.deepEqual(lost, []);
 });
