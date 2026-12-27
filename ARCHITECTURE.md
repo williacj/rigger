@@ -1692,8 +1692,8 @@ Apart from those pages of `readPriority`, the figure counts each read as one cal
 requests it sends. A further page, and the read of a comment author's permission, are such requests.
 
 In a run a clock trigger keeps up, a poll that finds no card to pull reads the cards the run set
-aside after the others. *a*, *b*, *c*, *r* and *o* count them, and that second read adds one more
-`readBranches`.
+aside after the others. The figures *a*, *b*, *c*, *r* and *o* count them, and that second read adds
+one more `readBranches`.
 
 The figure leaves out admission's reads, which read the state directory and not the forge. It also
 leaves out the read of a card's body-edit history, which L2 makes at a column change, and which
