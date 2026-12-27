@@ -4,8 +4,8 @@ or U+2029. The repair, each row's test failing before it, and what shows each te
 # 2135: a line that holds a Unicode line or paragraph separator
 
 - **Branch:** `rigger-2135`, from `7bc95130654d708e24988782de26e7be6fd88bfa`.
-- **Work commit:** `0c2c76266e97f1218451db0b7ba976bba72d52b7`. The commit that holds this entry
-  changes nothing else.
+- **Work commit:** `0c2c76266e97f1218451db0b7ba976bba72d52b7`. Round two's is
+  `ec7274d8c7475c6998b96469701b95434cbff71b`; see "Round two".
 - **Acceptance digest:** `d390af7717b95fd61162d33d1649af7d96e7c5fcd104e3861a6ec3514996cb29`.
 - **Route:** kind `change`, built by hand by a Claude engineer. The coordinator routes the judges.
 
@@ -16,11 +16,11 @@ both. Each repaired pattern now treats a line feed alone as the end of a line.
 
 | Row | Where | Change |
 |---|---|---|
-| S1, S1b | `workingIn` | `.` takes both characters (`s`) |
-| S2, S3 | `rowsOf` | the same |
+| S1, S1b | `workingIn` | the value of an `n` line may hold both characters |
+| S2, S3 | `rowsOf` | a command line may hold both characters |
 | S4 | `fetchMainLine` | the branch is read up to the tab; both lines start and end at a line feed |
 | S5 | `isWorktree` | the target is every character but a carriage return |
-| S6, S7 | `SKILL_LINE` | `.` takes both characters (`s`) |
+| S6, S7 | `SKILL_LINE` | a skill's description and its file may hold both characters |
 | S8 | the table of roots | lines start and end at a line feed |
 | S9 | `loadedJob`, both patterns | the same |
 | S10 | `changedPaths` | a file's header starts after a line feed |
@@ -35,10 +35,6 @@ names, and the fifth receipt below shows it.
 **S5, a carriage return.** `.` also refuses a carriage return, and git drops one that ends this line.
 With the `s` flag, a `.git` file with such an ending would give a path git did not follow, and the check
 would answer "no linked worktree" where today it fails. The repair keeps that refusal, and a test holds it.
-
-**`rowsOf` and `workingIn` lost their closing `$`.** Under `s` it does nothing after `.*`. Leaving it
-out keeps the file's length, which `test/network-boundary.test.mjs` records as an offset. With it
-kept, that test failed at "The real runCommand pin refuses a changed character at 2009".
 
 ## Each row's test before the repair
 
@@ -323,7 +319,7 @@ S4 and S5 run real git, in directories with plain names.
 
 **Not measured:** whether `launchctl print` or Codex prints either character as itself.
 
-## Mutation receipts
+## Mutation receipts, round one
 
 Each is one `npm run mutation:receipt` run at the work commit. Each anchor was found once, each mutated
 run reported as many tests as the unmutated one, and each restored file matched.
@@ -374,7 +370,7 @@ Each of these changes a fact the named tests read and no behaviour names, and ea
 | `test/judge-answer.test.mjs` | S10 U+2029 | fail | pass | proves |
 | `test/judge-answer.test.mjs` | a changed line holding a diff header after a Unicode line or paragraph separator adds no path to the fallback | no verdict | pass | no verdict at the base |
 
-## Runs
+## Runs, round one
 
 - **Commit hook,** at the work commit, 2026-12-27 02:26:27Z to 02:34:56Z: exit 0, 8,215 tests, 8,213
   passed, 0 failed, 2 to do.
@@ -384,3 +380,112 @@ Each of these changes a fact the named tests read and no behaviour names, and ea
 - **Budget:** `npm run budget:package` prints 14,439 at the merge base and 14,439 at the work commit.
 - **Merges:** `git merge-tree` of this work with the branches of #2065 (#2007) and #2114 (#2100) had no
   conflict.
+
+## Round two
+
+The reviewer judge found that `fcwd\u2028n/dispatch` was read as an `f` line and its end ignored: no
+event, no sign, and the process left running. The base refused it. **The class:** a repaired pattern
+that takes either character in a field no row needs it in, so two lines read as one.
+
+### Every field a repaired pattern reads
+
+"Either" means U+2028 or U+2029.
+
+| Pattern | Field | Took either at the base | At `2a9c492a` | A row needs it | Now |
+|---|---|---|---|---|---|
+| `workingIn` | `n`, a name | no | yes | S1, S1b | yes |
+| `workingIn` | `f`, a descriptor | no | **yes, and ignored** | no | refused |
+| `workingIn` | `p`, `u` | no | refused by the digits check | no | refused |
+| `rowsOf` | a command line | no | yes | S2, S3 | yes |
+| `rowsOf` | every other column: `stat`, `xstat`, `lstart`, `ppid`, `pgid` | no | **yes** | no | refused |
+| `SKILL_LINE` | the description | no | yes | S6 | yes, but for the end of another skill |
+| `SKILL_LINE` | the file | no | yes | S7 | yes, but for the end of another skill |
+| `SKILL_LINE` | the name | no | **yes** | no | refused |
+| the table of roots | the path | no, it ended there | yes | S8 | yes, but for a backtick before either |
+| `fetchMainLine` | the branch | no | yes | S4 | yes |
+| `fetchMainLine` | the commit | no | no | no | refused |
+| `isWorktree` | the target | no | yes | S5 | yes |
+| `loadedJob` | the program | no, it was cut there | yes | S9 | yes |
+| `loadedJob` | the exit timeout | no | no | no | refused |
+| `changedPaths` | none: it splits, and reads no field | | | S10 | |
+
+**Joined lines.** At `2a9c492a`, two skills that either joins were read as the second alone, and the
+first stayed enabled. Two roots so joined gave the first a path made of both. The base refused the
+skills and read both roots. Both are refused now: a skill list where `(file: …)` is followed by either
+is in no known shape, and a root whose closing backtick is followed by either is no root.
+
+**A carriage return.** The base refused one in `workingIn`, `rowsOf`, `SKILL_LINE`, the table of roots
+and the branch, and `2a9c492a` took it. Each refuses it again. No row needs it.
+
+**What cannot be told apart.** A name or a command line that holds either character may look like two
+lines that one joins. Rows S1 to S3 need those read whole, so they are.
+
+### The tests before this fix
+
+`npm test -- test/never-stop-containment.test.mjs test/provider-codex.test.mjs`, with the new cases over
+`2a9c492a`'s `src/`: exit 1, 385 tests, 375 passed, 10 failed. The seven that hold an assertion:
+
+```text
+"fcwd\u2028n/dispatch" and "fcwd\u2029n/dispatch"
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + []
+  - [
+  -   [
+  -     'directory.unread',
+  -     '/dispatch'
+
+a census of a group fails on a state row… U+2028 and U+2029
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+
+given a probe whose skill list holds a line in any other shape…
+  AssertionError [ERR_ASSERTION]: Missing expected rejection: two skills U+2028 joins
+
+given a probe whose table of roots holds two roots… U+2028 and U+2029
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+```
+
+The other three are the tests that hold those cases.
+
+| Added test or case | The defect it catches |
+|---|---|
+| `fcwd` joined to a name, in "a line in no form the listing prints…" | a process left running because its name line was read as a descriptor's |
+| "a census of a group fails on a state row that holds…" | a process lost because its state row was joined to another's |
+| two joined skills and a name, in "given a probe whose skill list holds a line in any other shape…" | a skill left enabled because its line was joined to another's |
+| "given a probe whose table of roots holds two roots…" | a skill disabled at a path made of two roots |
+
+S6 to S8 now build their answer with `probeAnswer`, as the reviewer suggested.
+
+`test/network-boundary.test.mjs` records where `runCommand` starts in its file, and the longer patterns
+move that, so its recorded offset changes. `main` had changed the line beside it, so `main` is merged.
+
+### Receipts, at `ec7274d8c7475c6998b96469701b95434cbff71b`
+
+Each anchor was found once.
+
+| The mutation | Status | What failed |
+|---|---|---|
+| `workingIn` takes either in every field | killed | both `fcwd` cases: `directory.unread` missing |
+| `rowsOf` takes either in every column | killed | the census test, both: "Missing expected exception." |
+| `SKILL_LINE` without its check for a joined skill | killed | "Missing expected rejection: two skills U+2028 joins" |
+| `SKILL_LINE` without its check of the name | killed | "Missing expected rejection: a name that holds U+2028" |
+| the table of roots without its check for a joined root | killed | both cases: "Missing expected rejection." |
+| `workingIn`'s pattern at the merge base | killed | S1, S1b, both |
+| `rowsOf`'s pattern at the merge base | killed | S2, S3, both |
+| `SKILL_LINE`'s pattern at the merge base | killed | S6, S7, both |
+| the wording of the unreadable row's refusal | survived | it ran the test of S1 to S3 |
+| the first words of the unknown root's refusal | survived | it ran the test of joined roots |
+| parentheses around one read in the census | survived | it ran the census test, which reads no fact it changes |
+
+The skill test that gained cases is not a new test. The receipts of round one for S4, S5, S8, S9 and S10 stand
+on code and tests this round leaves as they were, but for the carriage return and the joined root above.
+
+### Runs
+
+- **Merge of `main`** at `d7e0997cf1aa6710ea931a06270dc9075f258408`, 2026-12-27 05:16:21Z to 05:20:56Z.
+- **Commit hook** of the fix, 2026-12-27 05:21:24Z to 05:25:11Z: exit 0, 8,327 tests, 8,325 passed,
+  0 failed, 2 to do.
+- **The seven affected deterministic files,** on the merged tree: exit 0, 660 passed.
+- **Host tier,** at the fix, `npm run test:host -- test/worktrees.test.mjs test/directory-census.test.mjs
+  test/provider-codex-host.test.mjs test/process-table.test.mjs test/host-contract.test.mjs`: exit 0,
+  125 passed, 0 skipped.
+- **Budget:** `npm run budget:package` prints 14,716 at the merge base and 14,716 at the fix.
