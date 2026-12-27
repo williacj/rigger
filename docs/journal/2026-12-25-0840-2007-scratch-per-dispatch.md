@@ -392,6 +392,22 @@ merge the owner's answer leads to, which frees its name, as the table has it.
 `test/refused-merge.test.mjs`, "a scratch directory kept for the escalation label stays", shows it on real
 directories, through two refusals and the merge.
 
+**Where #2000, #2089 and #2104 and this card meet.** `732a5745` merges `main` at `de491254`, with all three. Three
+files conflicted:
+
+- `src/scheduling/activities.mjs`, in its imports alone. Both sides' names are imported: `limitReason` and
+  `usageLimitAnswer` from #2089, and this card's `scratchEnded`.
+- `test/network-boundary.test.mjs`, in the reviewed text of whole statements. This card's text is kept for
+  `roleDispatch`, and `main`'s for `runCommand`, `dispatch` and `process-table.sh`.
+- The generated test matrix, which was regenerated.
+
+The code that merged by itself was read for behaviour. With #2089 a settle closes admission at a provider's usage limit. It
+acts on the outcome `roleRun` hands on, so the order this card set still holds: the outcome is remembered, then the scratch
+directory is removed, then the settle closes admission. A long removal therefore puts off that close too, as it does
+every other step of the settle. The labels a run read are still kept through each of #2089's decisions, since each goes
+through the one `keep`. #2104 changes which signs L1 keeps of a dispatch's processes, and `dispatchHeld` reads them as it
+did, so a directory stays while any stands. No line of source was changed beyond the imports.
+
 **What it ended.** Round four's limit is gone: a directory a person deletes no longer costs a later dispatch
 a digit until Rigger restarts.
 
@@ -739,6 +755,25 @@ failed an assertion. The new test of JL fails an assertion at the base, so the r
 its claim. At the head all of them pass.
 
 ## Runs
+
+### After #2000, #2089 and #2104 merged
+
+All at `732a5745`, one file at a time on this Mac.
+
+- **Files of the deterministic tier**, none failed: `activities` 25, `dispatch-activities` 25,
+  `scratch-ends` 19, `scratch-directory` 32, `whole-table-settlement` 59, `descendant-tracker` 116,
+  `network-boundary` 15, `judge-dispatch` 171, `merge-activity` 11, `sign-refusal` 173.
+- **Host files**, none failed: `card-workflow-host` 132, `merge-activity-host` 6,
+  `dispatch-activities-host` 15, `activities-host` 4, `judge-leftovers` 61, `worktrees` 68,
+  `judge-dispatch-host` 6, `once-host` 8, `escalation-once-host` 4, `escalation-directory-host` 15,
+  `escalation-loop-host` 35, `maker-dispatch` 12, `restart-kill` 23, `loop-host` 7, `run` 27,
+  `hold-close-verbs` 44, `printable-closer-verbs` 18, `provider-codex-host` 3, `dispatch` 51,
+  `exit-cleanup` 116, `process-adapter` 107, `process-fixtures` 17, `never-stop` 505, `kill-recorded`
+  80, `process-table` 7.
+- **The commit hook** ran 8,247 tests, and none failed. The whole tier runs in the push that carries
+  this entry.
+- **`npm run preflight -- 2007`** reported all seven steps passed. `npm run budget:package` counts 14,688
+  lines against 14,740.
 
 ### After #2083 and #2071 merged
 

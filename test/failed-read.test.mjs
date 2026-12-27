@@ -1414,25 +1414,31 @@ test('a start that finds a recorded failure begins work only where a read after 
   });
 });
 
-// The defect: a scratch directory taken from under a pass that still reads it.
+// The defect: a scratch directory taken from under a pass that still reads it, or from under a process that may run on.
 // Part of R-STATE-42, whose own test is above.
-test('a scratch directory stays while its dispatch\'s failure is pending, and goes once that is settled', { timeout: 30_000 }, async (t) => {
+test('a scratch directory stays while its dispatch\'s failure is pending or stands, and goes once a read has settled it', { timeout: 60_000 }, async (t) => {
   untimedGit(t);
-  const world = failedReadWorld(t);
-  const repository = repositoryAt(join(world.root, 'repository'), { README: 'fixture\n' });
-  const held = { host: realHost, state: world.state, repository, sink: world.sink };
-  const path = await makeScratch({ ...held, base: join(world.root, 'scratch', 'rigger-2105'), role: 'engineer', card: 2105, dispatch: 'd-0' });
-  const removal = () => removeScratch({ ...held, path, card: 2105, role: 'engineer', dispatch: 'd-0', escalated: false, record: () => world.events });
-  await world.start({ scratch: path });
-  world.scratches[0] = realpathSync(path);
-  await world.advance(1000);
-  world.fail('scratch');
-  world.finish();
-  await world.runsUntil(() => world.passes() === 2, 'no pass was made');
-  assert.equal(existsSync(path), true);
-  assert.equal((await removal()).left.length, 1, 'a removal asked for meanwhile was not refused');
-  assert.equal(existsSync(path), true);
-  world.heal('scratch');
-  await world.settled();
-  assert.deepEqual([(await removal()).left, existsSync(path)], [[], false]);
+  for (const end of ['a later read settles it', 'it stands', 'a later read settles it, and the record refuses the write']) await t.test(end, async (t) => {
+    const world = failedReadWorld(t);
+    const repository = repositoryAt(join(world.root, 'repository'), { README: 'fixture\n' });
+    const held = { host: realHost, state: world.state, repository, sink: world.sink };
+    const path = await makeScratch({ ...held, base: join(world.root, 'scratch', 'rigger-2105'), role: 'engineer', card: 2105, dispatch: 'd-0' });
+    const removal = () => removeScratch({ ...held, path, card: 2105, role: 'engineer', dispatch: 'd-0', escalated: false, record: () => world.events });
+    await world.start({ scratch: path });
+    world.scratches[0] = realpathSync(path);
+    await world.advance(1000);
+    world.fail('scratch');
+    world.finish();
+    await world.runsUntil(() => world.passes() === 2, 'no pass was made');
+    assert.equal((await removal()).left.length, 1, 'a removal asked for meanwhile was not refused');
+    assert.equal(existsSync(path), true);
+    if (end !== 'it stands') world.heal('scratch');
+    if (end.endsWith('write')) {
+      t.after(() => chmodSync(world.state, 0o700));
+      chmodSync(world.state, 0o500);
+    }
+    await world.settled();
+    const goes = end === 'a later read settles it';
+    assert.deepEqual([(await removal()).left.length, existsSync(path)], goes ? [0, false] : [1, true]);
+  });
 });

@@ -1,9 +1,8 @@
 #!/bin/sh
 # ABOUTME: Runs the deterministic tier, or for a commit only the test files the change touches,
-# and refuses the git operation that called it when that run is not green. The selection is
-# temporary under owner ruling PV-U82 (card #1816; #1820 removes it).
+# and refuses the git operation that called it when that run is not green.
 #
-# D29 rule 6 defines which tier the hooks run; the commit, merge and push hooks enforce it here.
+# D29 rule 6 has the push hook run the whole tier, and D46 has the commit and merge hooks select.
 # After a green run of the whole tier on a working tree equal to the tree being committed, it
 # records that tree under the git dir, so `pre-push` can skip a suite already passed on it.
 # `pre-push` passes --no-record, because a push commits no tree, and always runs the whole tier.

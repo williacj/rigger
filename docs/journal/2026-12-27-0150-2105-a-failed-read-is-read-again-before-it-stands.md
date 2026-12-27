@@ -15,6 +15,7 @@ whole dispatch again a second after each try, and the failure stands 55 s after 
 
 `npm run budget:package` counts 15145 lines at d485dbc3 and 15181 with the work below it, 36 more, all in L0. This
 card's own 493 lines are L0's 209 and L1's 284, so their rows rise by 210 and 290, and the package by 500.
+With `main` merged at 439e5976 the count is 15208, against 15,240.
 
 ## Each item and its test
 
@@ -80,7 +81,8 @@ Each added test's defect stands in the comment above it. `R-STATE-41` is claimed
 - The commit 6f5fd960, by its hook: 194 files, 8394 tests, 8392 passed, 0 failed, 2 todo.
 - The merge of `main` at 6151cffa, by its hook: 8 files, 118 tests, 118 passed.
 - Host, macOS, `npm run test:host -- test/directory-census.test.mjs` at 6151cffa: 35 tests, 35 passed, 0 skipped.
-- Not run yet, and waiting for #2007 to reach `main`: the whole deterministic tier, the other host files, the
+- The commit 0965319b, by its hook: 8431 tests, 8429 passed, 0 failed, 2 todo.
+- Not run yet: the whole deterministic tier, the other host files, the
   mutation receipts, `proof:diff` and preflight.
 
 ## Defects the tests found while building
@@ -136,3 +138,11 @@ the test's own: it counted a read the exit cut as failed, it let a process leave
 confirmed it stopped, and it let one that outlived its kill run on once freed. It fails with the confirming read taken
 out, at seed 29; with the exit's resuming out, at 284; and with each of the three earlier fixes out, at 30, 194 and
 177. Seeds 301 to 2300 pass as well as the 300 it runs.
+
+## Joined with #2007 and #2008
+
+`main` at 439e5976 brings both. #2007 has L3 remove a dispatch's scratch directory once L1 has settled, and keep it
+where L1's record holds an unsettled entry or a sign for that dispatch. FR "a scratch directory stays while its
+dispatch's failure is pending or stands" shows the joined behaviour. The directory stays while the failure is pending,
+where it stands, and where the record refused the settling write. It goes once a later read has settled the failure.
+The one conflict was in `test/network-boundary.test.mjs`, over the pinned text of two functions this card changes.
