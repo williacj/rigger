@@ -1,7 +1,7 @@
 // ABOUTME: Writes files under a directory, and reads back everything a directory holds, so a test
 // compares it before and after.
 
-import { lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, promises, readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 /** Writes each of `files`, a path under `at` and its content, making the directories that lead to it. */
@@ -14,6 +14,18 @@ export function put(at, files) {
 
 /** Every name directly in the directory at `path`. */
 export const names = (path) => readdirSync(path).sort();
+
+/**
+ * Settles once an emptying L1 has already answered for has had the turns to go on, so that a change it
+ * must not make would show: ten git calls, each asked by `git` and queued behind any of its own, with
+ * fifty file-system calls after each.
+ */
+export async function drained(git) {
+  for (let call = 0; call < 10; call += 1) {
+    await git();
+    for (let turn = 0; turn < 50; turn += 1) await promises.lstat('/');
+  }
+}
 
 /** Everything under `path` by its relative path: a file's mode and content, a link's target, a directory's mode, or why it cannot be read. */
 export function held(path, from = path, found = {}) {

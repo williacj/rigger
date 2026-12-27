@@ -21,7 +21,7 @@ import template from '../templates/rigger.config.mjs';
 import { activitiesWorld, NOW } from './activities-world.mjs';
 import { closerText, seed } from './admission-world.mjs';
 import { claimWithAgent, columnsOf, plannedAgent, refusingAppend } from './claim-world.mjs';
-import { held, names, put } from './directory-contents.mjs';
+import { drained, held, names, put } from './directory-contents.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { fakeHost } from './fake-host.mjs';
 import { markerComment } from './fake-repository.mjs';
@@ -539,7 +539,7 @@ const failingSteps = (which) => async (t) => {
       let there;
       const fail = ({ host, advance, here }) => {
         const directory = which === 'workspace' ? here.workspace : here.judge();
-        there = { directory, before: held(directory), registered: registeredTrees(here, directory) };
+        there = { directory, queueEmpty: () => workspaces({ host, repository: here.consumer, emitter: { emit() {} } }).topLevel(), before: held(directory), registered: registeredTrees(here, directory) };
         const passed = () => advance(120_000);
         const under = (path) => path === directory || String(path).startsWith(`${directory}/`);
         for (const name of ['unlink', 'rmdir', 'chmod']) {
@@ -577,6 +577,8 @@ const failingSteps = (which) => async (t) => {
         assert.equal(event?.reason, 'the time L1 gives an emptying, 120000 ms, ran out', here.said(ran).join('\n'));
         assert.deepEqual(outcome, whole.outcome);
         assert.ok(outcome.runs.includes('reviewer'), 'the judge was dispatched');
+        // A judge's emptying is the run's last work, so what it might still do is waited for.
+        await drained(there.queueEmpty);
         assert.equal(changes.length, phase === 'the emptying' ? 2 : 0, changes.join('\n'));
         if (phase !== 'the emptying') assert.deepEqual(held(there.directory), there.before);
         assert.deepEqual(registeredTrees(here, there.directory), there.registered);

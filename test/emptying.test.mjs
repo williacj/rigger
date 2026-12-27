@@ -12,7 +12,7 @@ import { EMPTYING_BOUND, emptyDirectory, makeJudgeDirectory, makeWorkspace, remo
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { workspaces } from '../src/substrate/worktrees.mjs';
-import { held, names, put } from './directory-contents.mjs';
+import { drained, held, names, put } from './directory-contents.mjs';
 import { fakeHost } from './fake-host.mjs';
 import { clonedFromOrigin, detachedWorktreeAt, gitIn, lockWorktreeAt, removeWorktreeAt, repairWorktreeAt, repositoryAt, worktreeList } from './git-repository.mjs';
 import { loopAgent } from './loop-agent.mjs';
@@ -502,8 +502,7 @@ test('past two minutes in the wait for git, the git reads, the search for anothe
     const before = held(tree);
     here.git.on = undefined;
     await release();
-    await here.queueEmpty();
-    await new Promise(setImmediate);
+    await drained(here.queueEmpty);
     assert.equal(deletes.length, phase === 'the emptying' ? 2 : 0);
     if (phase !== 'the emptying') assert.ok(existsSync(join(tree, 'src', 'verb.mjs')));
     if (phase === 'the wait for L0\'s git queue') assert.deepEqual(here.git.filter((args) => !args.includes('--show-toplevel')), [], 'no git call of the emptying starts');
