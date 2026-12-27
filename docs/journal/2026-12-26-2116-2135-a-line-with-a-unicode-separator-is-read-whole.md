@@ -5,7 +5,9 @@ or U+2029. The repair, each row's test failing before it, and what shows each te
 
 - **Branch:** `rigger-2135`, from `7bc95130654d708e24988782de26e7be6fd88bfa`.
 - **Work commit:** `0c2c76266e97f1218451db0b7ba976bba72d52b7`. Round two's is
-  `ec7274d8c7475c6998b96469701b95434cbff71b`; see "Round two".
+  `ec7274d8c7475c6998b96469701b95434cbff71b`; see "Round two". Round three's is
+  `e4ff0058b4acab313f979c4e4fd9d4f4c8e22f9b`; see "Round three", which replaces round two's rule for
+  joined skills and roots.
 - **Acceptance digest:** `d390af7717b95fd61162d33d1649af7d96e7c5fcd104e3861a6ec3514996cb29`.
 - **Route:** kind `change`, built by hand by a Claude engineer. The coordinator routes the judges.
 
@@ -489,3 +491,114 @@ on code and tests this round leaves as they were, but for the carriage return an
   test/provider-codex-host.test.mjs test/process-table.test.mjs test/host-contract.test.mjs`: exit 0,
   125 passed, 0 skipped.
 - **Budget:** `npm run budget:package` prints 14,716 at the merge base and 14,716 at the fix.
+
+## Round three
+
+Both judges found that round two's check for joined entries looked for a bracket or a backtick before
+the separator, and not for an entry after it. So it refused one skill whose path is `m(v1)\u2028m`, one
+whose description holds `(file: README)\u2028then`, and one root that holds a backtick before a separator.
+
+### The rule now, in `src/substrate/providers/codex.mjs`
+
+"A separator" is U+2028 or U+2029. A line without one is read as at the merge base. One entry is read
+whole wherever a separator stands in its description, its path or its root, but for these:
+
+| Refused | The reason |
+|---|---|
+| a skill whose name, up to the first `: `, holds a separator | no row needs it, and the base refused it |
+| a skill whose file does not end `/SKILL.md` | other text may follow the file |
+| a skill with a file starting `/` or `rN/` before its last `(file: ` | the file may start at either |
+| a skill with `(file: `, then `)`, one or more separators and `- <name>: `, then another `(file: ` | another skill begins there |
+| a root with a backtick, one or more separators and ``- `rN` = ` `` | another root begins there |
+
+A refused root is absent from the table, so a skill under it refuses the invocation.
+
+### Each character beside a separator
+
+The added table test puts U+2028 and U+2029 before and after each of these, in each place.
+
+| Character | In a description | In a path | In a root |
+|---|---|---|---|
+| `(` | read | read | read |
+| `)` | read | read | read |
+| a backtick | read | read | read |
+| `- ` | read | read | read |
+| `: ` | read | read | read |
+| `(file: ` | read | **refused**: the file may start at either | read |
+| `.md)` | read | read | read |
+
+It also holds the judges' cases, and these forms, `<S>` standing for the separator:
+
+| Form | |
+|---|---|
+| `- a: A. (file: r0/a/SKILL.md)<S>- b: B. (file: r0/b/SKILL.md)`, and with absolute files | refused |
+| the same with `(file: a.md)` first, with one separator and with two | refused |
+| the same with `- b (file: r0/b/SKILL.md)` second | refused |
+| `- a: A. (file: r0/a/SKILL.md)<S>(3 more skills not shown)` | refused |
+| two roots, with one separator and with two | refused |
+| `Takes (file: name)<S>- and a mode` in a description | read: no name follows the dash |
+
+### Stated limits
+
+- **Refused, though it may be one skill.** `- m: See (file: README)<S>- then: go on. (file: r0/m/SKILL.md)`
+  can be read as two skills. `- m: See (file: /r/a/SKILL.md)<S>then go on. (file: r0/m/SKILL.md)` can be read
+  with either file. Any line that holds a separator and names a file starting `/` or `rN/` before its last
+  `(file: ` is refused in the same way.
+- **Read as one, though it may be two.** `- a: d (file: r0/a/SKILL.md)<S>- b: e (r0/b/SKILL.md)` is read as one
+  skill whose file is `r0/a/SKILL.md)<S>- b: e (r0/b/SKILL.md`. That is a legal path, and the second half is
+  not in the form the list prints.
+
+### The other readers
+
+An independent attacker and I checked whether round two's checks in `rowsOf`, `workingIn`, `fetchMainLine` and
+`isWorktree` refuse anything rows S1 to S5 want read. We found nothing, so those are unchanged.
+
+### The attacker's last look, at `e4ff0058`
+
+It ran the whole of `skillsIn` against a grammar of its own and found nothing outside the stated limits. Of
+498,315 generated lines, no joined one was accepted and none was read with a wrong path. The 4,736 refused
+though its grammar reads them one way all name a file starting `/` or `rN/` before the last `(file: `. All of 37,449
+generated roots were as wanted. The slowest 16 KB line took about 20 ms, and the slowest of 64 KB about 220 ms.
+
+### Before each fix
+
+- **The judges' finding.** The table test over `8ce1536b`'s source: exit 1, 152 tests, 137 passed, 15 failed.
+  Fourteen are one entry refused, each at "Expected values to be strictly deep-equal": a version in a path, a
+  file named in a description, a dash after a bracket in a path, a dash after a backtick in a root, `)` before
+  the separator in a path, a backtick before it in a root and `.md)` before it in a path, for both characters.
+- **The attacker's four faults,** in a first version of this fix that was never pushed: exit 1, 161 tests,
+  151 passed, 10 failed. It read text after a skill as part of its path, and two entries with two separators
+  between them as one. It refused a dash that no name follows. It searched one 16 KB line for 6.5 s.
+
+| Added test | The defect it catches |
+|---|---|
+| "a Unicode line or paragraph separator joins two entries only where a second one begins after it…" | one entry refused for a character beside the separator, or two read as one |
+| "a long skill line that opens many files and many dashes after a separator is refused…" | a nested search that blocks the engine |
+
+The second reads the real clock, since a blocked engine is what it claims. The refusal took 15 ms, and the
+nested search 6.5 s, both on the same host. Its limit is 2 s.
+
+### Receipts, at `e4ff0058b4acab313f979c4e4fd9d4f4c8e22f9b`
+
+Each anchor was found once.
+
+| The mutation | Status | What failed |
+|---|---|---|
+| no check that the file ends `/SKILL.md` | killed | text after a skill, both |
+| one separator alone joins roots | killed | two roots, two separators, both |
+| one separator alone joins skills | killed | two skills, two separators, both |
+| any dash begins a skill | killed | the dash with no name after it, both |
+| the nested search | killed | "the line was searched again and again" |
+| round two's rule: any `)` before a separator | killed | the files named in a description, both |
+| round two's rule: any backtick before one | killed | both backtick cases of a root, both |
+| no check for an earlier file | killed | the second skill with no description, and the description that names a skill file, both |
+| no check for a joined skill | killed | two skills with the first in no known root or two separators, and the description that reads as a skill, both |
+| a name may hold a separator | killed | "Missing expected rejection: a name that holds U+2028" |
+| the wording of the refused line, which both added tests read in part | survived | |
+
+### Runs
+
+- **Commit hook** of the fix, 2026-12-27 06:55:37Z to 06:59:29Z: exit 0, 7,393 tests, 7,391 passed, 0 failed,
+  2 to do.
+- **Host tier,** at the fix, `npm run test:host -- test/provider-codex-host.test.mjs`: exit 0, 3 passed, 0 failed, 0 skipped.
+- **Budget:** `npm run budget:package` prints 14,716 at the merge base and 14,715 at the fix.
