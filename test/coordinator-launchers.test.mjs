@@ -47,6 +47,8 @@ const launcher = (name) => join(LAUNCHERS, name);
 const forge = forgeFromSeed();
 const { secondHost, launcherHost } = hostsFromSeed();
 
+// Host reason: OS behaviour. Real Git object files must have distinct device and inode pairs across seeds.
+// This depends on no decision Rigger makes.
 test('coordinator forges keep private seed files, refs, configuration and object storage', () => {
   let preparations = 0;
   const copy = seedCopies(path => {
