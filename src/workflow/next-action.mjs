@@ -182,7 +182,8 @@ const selecting = (card, kinds) =>
  * (`R-SCHED-143`; the architect's P4 on #1815).
  *
  * `continuing` is L2's continuing-attempt answer for the card, `{ action: 'continue', pull, head,
- * markers }`, which L3 hands back unread within that attempt. With it, L2 answers within the attempt
+ * markers }`, with the base branch's name as `base` where it continues for a conflict, which L3
+ * hands back unread within that attempt. With it, L2 answers within the attempt
  * as below, and its maker answer is the continuing one `makerAnswer` composes.
  *
  * Handed `provisioning`, a config's provisioning steps by name, L2 answers within an attempt at the
@@ -281,7 +282,9 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   if (held?.action === 'judge') {
     const reviewed = reviewAnswer(card, kinds, epicLabel, { roles, provisioning, sink, outcomes: judged, directories });
     // The review loop refuses a card for its line of work only in Coding, and that escalates as every other such refusal does.
-    return reviewed.code === 'line-held' ? escalatedHold(card, reviewed) : routed(reviewed);
+    if (reviewed.code === 'line-held') return escalatedHold(card, reviewed);
+    // L3 hands a continuing answer back without the forge's facts, so one for a conflict carries the base branch's name.
+    return routed(reviewed.code === 'conflicting' ? recoded(reviewed, { ...reviewed, base: card.forge.open[0].base }) : reviewed);
   }
   const form = checkAcceptanceForm(card);
   const makerRole = kinds[kind].maker;
@@ -681,7 +684,8 @@ export function panelOf(card, kind, roles = {}) {
  *
  * Handed `continuing`, L2's continuing-attempt answer, the instruction names the open pull request
  * and the head L2 read, and asks for commits pushed to the line of work rather than a pull request
- * opened, and the evidence also holds each marker the answer hands the maker, as `rulings` says.
+ * opened, and the evidence also holds each marker the answer hands the maker, as `rulings` says, or
+ * how to resolve the conflict it continues for, as `merging` says.
  */
 function makerAnswer(card, name, role, tier, line, continuing) {
   const { agent } = role;
@@ -703,7 +707,7 @@ function makerAnswer(card, name, role, tier, line, continuing) {
   ].join('\n');
   const evidence = [
     `Card #${card.number}: ${card.title}`, '', 'Acceptance:', ...acceptanceItems(card.body).map((item) => `- ${item}`), '',
-    ...(continuing === undefined ? [] : [...rulings(continuing), '']),
+    ...(continuing === undefined ? [] : [...rulings(continuing), ...merging(line, continuing), '']),
   ].join('\n');
   return { role: name, agent, provider, tier, timeout: roleTimeout(role), instruction, evidence, digest: evidenceDigest(evidence) };
 }
@@ -737,5 +741,19 @@ function rulings({ pull, head, markers }) {
       ...unmet.map(({ item, text }) => `  - item ${item} unmet: ${text}`),
       ...(toSound === undefined ? [] : [`  - to make it sound: ${toSound}`]),
     ]),
+  ];
+}
+
+/**
+ * The lines of a continuing maker's evidence naming each git command that brings the pull request's
+ * base branch into the line of work `line`, for a conflict, which hands the maker no marker, and what
+ * to do where it cannot be resolved (`R-CONFLICT-1`, `R-WORK-50`). The shipped Claude settings allow
+ * each command, so a command added here needs its rule there.
+ */
+function merging(line, { markers, base }) {
+  if (markers.length > 0) return [];
+  return [
+    `Merge the base branch into your line of work: run \`git fetch origin ${base}\`, then \`git merge origin/${base}\`. Resolve each path in conflict and stage it by name with \`git add\`. Then run \`git commit --no-edit\`, and \`git push origin ${line}\`.`,
+    'Where you cannot resolve the conflict, run `git merge --abort` and escalate as `ambiguous`, naming each path in conflict.',
   ];
 }

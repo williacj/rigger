@@ -377,7 +377,11 @@ const GIT_GLOBALS_TAKING_A_VALUE = new Set([
   '--work-tree',
 ]);
 
-/** Each subcommand's options that swallow the word after them, so a value is never read as a flag. */
+/**
+ * Each subcommand's options that swallow the word after them, so a value is never read as a flag.
+ * `stuck` holds the letters whose value, where given, is the rest of their own word, as in
+ * `-S<key-id>`: what follows such a letter is no flag, and the word after it is no value.
+ */
 const VALUE_OPTIONS = {
   commit: {
     long: new Set([
@@ -395,6 +399,11 @@ const VALUE_OPTIONS = {
       '--trailer',
     ]),
     short: new Set(['m', 'F', 'C', 'c', 't']),
+  },
+  merge: {
+    long: new Set(['--cleanup', '--file', '--into-name', '--message', '--strategy', '--strategy-option']),
+    short: new Set(['m', 'F', 's', 'X']),
+    stuck: new Set(['S']),
   },
   push: {
     long: new Set(['--exec', '--push-option', '--receive-pack', '--repo']),
@@ -449,6 +458,7 @@ function walkArguments(words, subcommand, onOption, onOperand) {
       const letters = word.slice(1);
       for (let n = 0; n < letters.length; n++) {
         onOption(`-${letters[n]}`, word);
+        if (values.stuck?.has(letters[n])) break;
         if (!values.short.has(letters[n])) continue;
         // Everything after an option that takes a value is that value rather than more flags.
         // `-m"a message"` lexes to one token, and the letters of the message are not options.
@@ -460,21 +470,33 @@ function walkArguments(words, subcommand, onOption, onOperand) {
   }
 }
 
+/**
+ * Whether `option` spells the reserved long option `reserved`, whole or shortened. git accepts any
+ * unique prefix of a long option (gitcli). One git would call ambiguous is read as the reserved
+ * option too, which only refuses a command git would reject anyway.
+ */
+const spells = (option, reserved) => option.length > 2 && reserved.startsWith(option);
+
 const RESERVED = {
   commit: (option) =>
-    // -n is git's own short spelling of --no-verify on commit. On push it means --dry-run, which is
-    // why this rule is bound to the subcommand rather than to the flag.
-    option === '--no-verify' || option === '-n'
+    // -n is git's own short spelling of --no-verify on commit. On push it means --dry-run and on
+    // merge --no-stat, which is why this rule is bound to the subcommand rather than to the flag.
+    spells(option, '--no-verify') || option === '-n'
       ? 'a commit that skips the hooks (--no-verify)'
       : null,
+  merge: (option) => (spells(option, '--no-verify') ? 'a merge that skips the hooks (--no-verify)' : null),
   push: (option) =>
-    option === '--no-verify'
+    spells(option, '--no-verify')
       ? 'a push that skips the hooks (--no-verify)'
-      : option === '--force' || option === '-f' || longName(option) === '--force-with-lease' || longName(option) === '--force-if-includes'
+      : option === '-f' || spells(option, '--force-with-lease') || spells(option, '--force-if-includes')
         ? 'a force push'
-        : option === '--delete' || option === '-d'
+        : option === '-d' || spells(option, '--delete')
           ? 'deleting a remote branch'
-          : null,
+          : spells(option, '--mirror')
+            ? 'a push that can overwrite or delete remote branches (--mirror)'
+            : spells(option, '--prune')
+              ? 'a push that can delete remote branches (--prune)'
+              : null,
 };
 
 /**
