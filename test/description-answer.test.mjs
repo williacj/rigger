@@ -14,6 +14,7 @@ import { controlJudgeCleanup } from './loop-agent.mjs';
 import { COLUMNS, KINDS, PASSING, cardIn, columnsOf, controlledWorld, positive, settledOf } from './loop-world.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { gateAnswer } from '../src/workflow/gate.mjs';
+import { parseMarker } from '../src/workflow/marker.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 
 controlJudgeCleanup(test);
@@ -30,9 +31,36 @@ const dispatchId = (n) => `d-${String(n).padStart(8, '0')}-0000-4000-8000-000000
 const line = ({ judges = ['reviewer'], card = CARD, pull = PULL, head = HEAD, digest = DIGEST, dispatch = dispatchId(1) } = {}) => (
   `Rigger sets aside the verdicts of ${judges.join(', ')} on card #${card}'s pull request #${pull}, at head ${head}, acceptance digest ${digest}, after its maker ${dispatch}.`);
 
-/** The comment's body as `role`'s verdict at the card's head, or at another place where `given` says so. */
-const verdictBody = (role, verdict, given = {}) => markerComment({ card: CARD, pull: PULL, head: HEAD, body: PASSING, role, verdict,
-  items: [verdict === 'sound' ? 'met' : 'unmet'], ...(verdict === 'sound' ? {} : { toSound: 'Add a diagram to the description.' }), ...given }).body;
+/** `body`, a verdict comment, once it reads as `claims`: `state`, and each marker field it names. A fixture that reads as anything else fails its test here. */
+const reading = (body, { state = 'marker', ...fields }) => {
+  const parsed = parseMarker(body, 1);
+  assert.equal(parsed.state, state, `a fixture should read as ${state}: ${parsed.reason ?? body}`);
+  const held = parsed.marker ?? parsed.fields;
+  assert.deepEqual(Object.fromEntries(Object.keys(fields).map((key) => [key, held[key]])), fields);
+  return body;
+};
+
+/** The comment's body as `role`'s readable verdict at the card's head, or at another place where `given` says so. */
+const verdictBody = (role, verdict, given = {}) => {
+  const items = [verdict === 'sound' ? 'met' : 'unmet'];
+  return reading(markerComment({ card: CARD, pull: PULL, head: HEAD, body: PASSING, role, verdict,
+    items, ...(verdict === 'sound' ? {} : { toSound: 'Add a diagram to the description.' }), ...given }).body, { role, verdict, items, coverage: 'covered', ...given });
+};
+
+/** `role`'s `verdict` with the coverage line gone, which no marker may lack. */
+const unreadableBody = (role, verdict) => reading(verdictBody(role, verdict).replace('coverage: covered\n', ''), { state: 'unreadable', role, verdict, coverage: undefined });
+
+/** Each ruling an owner's comment can hold, by name, as `body` and whether it was `edited`. */
+const OWNER_RULINGS = {
+  'needs revision': { body: verdictBody('owner', 'needs revision') },
+  'sound with an item unmet': { body: verdictBody('owner', 'sound', { items: ['unmet'], toSound: 'Meet the item.' }) },
+  'critical': { body: verdictBody('owner', 'critical') },
+  'sound': { body: verdictBody('owner', 'sound') },
+  'insufficient on coverage': { body: verdictBody('owner', 'sound', { coverage: 'insufficient', coverageReason: 'The card asks for two verbs.' }) },
+  'unreadable': { body: unreadableBody('owner', 'needs revision') },
+  'edited': { body: verdictBody('owner', 'needs revision'), edited: true },
+  'naming a provider': { body: verdictBody('owner', 'needs revision', { provider: 'claude' }) },
+};
 
 /** A comment in the form the forge's read answers, by a writer, the `n`th second of one minute. */
 const read = (n, body, given = {}) => ({ id: `IC_${n}`, body, createdAt: `2026-12-26T00:00:${String(n).padStart(2, '0')}Z`, author: 'a-writer', permission: 'write', edited: false, ...given });
@@ -40,7 +68,8 @@ const read = (n, body, given = {}) => ({ id: `IC_${n}`, body, createdAt: `2026-1
 const isAside = ({ body }) => body.startsWith('Rigger sets aside');
 
 /**
- * A world holding card 96 in Review, returned by `standing`, each `[role, verdict]`, whose makers
+ * A world holding card 96 in Review, returned by `standing`, each `[role, verdict]`, an owner's
+ * verdict by its name in `OWNER_RULINGS`, whose makers
  * answer in turn as `makers` says: `body`, the description each leaves, `sha`, the head it pushes,
  * `exit`, its exit code, and `act`, anything else it does as it ends. `judge(role, nth)` is the
  * verdict a dispatched judge leaves, none where it answers none. `ends(built, nth)` runs as the nth
@@ -50,7 +79,11 @@ const isAside = ({ body }) => body.startsWith('Rigger sets aside');
 function scene({ standing = [['reviewer', 'needs revision']], makers = [], judge = () => undefined, ends = () => {}, kind = {}, pull = {}, column = COLUMNS.review,
   clock = steppingClock(), build = controlledWorld, from, run = 'r-first', eventRecord = (recorded) => recorded, ...options } = {}) {
   const pullRequest = { number: PULL, head: `rigger-${CARD}`, sha: HEAD, mergeBase: 'c'.repeat(40), diff: 'diff --git a/help b/help\n', mergeable: 'mergeable', body: 'As opened.',
-    comments: standing.map(([role, verdict], at) => ({ body: verdictBody(role, verdict), createdAt: `2026-10-01T11:0${at}:00Z` })), ...pull };
+    comments: standing.map(([role, verdict], at) => {
+      const createdAt = `2026-10-01T11:0${at}:00Z`;
+      const { body, edited = false } = role === 'owner' ? OWNER_RULINGS[verdict] : { body: verdictBody(role, verdict) };
+      return { body, createdAt, ...(edited ? { lastEditedAt: createdAt, includesCreatedEdit: true } : {}) };
+    }), ...pull };
   let makerRuns = 0;
   const started = new Map();
   const judged = {};
@@ -452,27 +485,50 @@ test('whoever asked for the revision, what stops one run is finished by a later 
   }
 });
 
-// proves R-LOOP-51, R-ESCALATE-34
-test('in Coding, an owner\'s ruling that needs revision has the maker continued, any other does what the agent\'s ruling alone does, and none merges', async (t) => {
-  const rulings = { 'absent': undefined, 'sound': verdictBody('owner', 'sound'), 'critical': verdictBody('owner', 'critical'), 'needs revision': verdictBody('owner', 'needs revision'),
-    'sound with an item unmet': verdictBody('owner', 'sound', { items: ['unmet'], toSound: 'Meet the item.' }), 'insufficient on coverage': verdictBody('owner', 'sound', { coverage: 'insufficient', toSound: 'Cover it.' }),
-    'unreadable': verdictBody('owner', 'needs revision').replace('coverage: covered\n', ''), 'naming a provider': verdictBody('owner', 'needs revision', { provider: 'claude' }), 'edited': verdictBody('owner', 'needs revision') };
-  for (const judges of [['reviewer'], ['reviewer', 'owner']]) for (const agent of ['sound', 'needs revision']) {
-    const asking = agent === 'sound' ? [] : ['reviewer'];
-    for (const [ruling, body] of Object.entries(rulings)) await t.test(`${judges.join(' and ')}, agent ${agent}, owner ${ruling}`, () => {
-      const { action, markers } = engine([read(1, verdictBody('reviewer', agent)), ...(body === undefined ? [] : [read(2, body, { edited: ruling === 'edited' })])], judges, 'coding');
-      const roles = [...asking, ...(['needs revision', 'sound with an item unmet'].includes(ruling) ? ['owner'] : [])];
-      assert.deepEqual([action, markers?.map(({ role }) => role)], roles.length === 0 ? ['escalate', undefined] : ['continue', roles]);
-    });
-  }
-});
-
 /** What the forge answers of whether the pull request can merge, or that it cannot say. */
 const MERGEABILITY = ['mergeable', 'conflicting', 'unknown', 'unread'];
 
 // proves R-LOOP-51, R-ESCALATE-34
+test('in Coding, an owner\'s ruling that needs revision has the maker continued, any other does what the agent\'s ruling alone does, and none merges, whatever the forge says of merging', async (t) => {
+  // What an agent's sound ruling alone does there: the makers it starts, by the rulings each is given, and the card's escalations.
+  const ALONE = { mergeable: [[], LOOPS], conflicting: [[[]], []], unknown: [[], []], unread: [[], []] };
+  const ASKS = ['needs revision', 'sound with an item unmet'];
+  const coding = async (judges, agent, mergeable, ruling, answered, makers) => {
+    const built = scene({ column: COLUMNS.coding, kind: { judges }, pull: { mergeable: mergeable === 'unread' ? 'mergeable' : mergeable },
+      standing: [['reviewer', agent], ...(ruling === 'absent' ? [] : [['owner', ruling]])], makers });
+    if (mergeable === 'unread') down(built, 'readMergeable');
+    if (answered) {
+      await built.repository.addIssueLabel(CARD, 'rigger:escalated');
+      built.repository.removeLabelByHand(CARD, 'rigger:escalated');
+    }
+    await pulled(built);
+    return built;
+  };
+  for (const judges of [['reviewer'], ['reviewer', 'owner']]) for (const agent of ['sound', 'needs revision']) for (const mergeable of MERGEABILITY)
+    for (const [ruling, answered = false] of [['absent'], ...Object.keys(OWNER_RULINGS).map((each) => [each]), ['critical', true]]) {
+      const row = `${judges.join(' and ')}, ${mergeable}, agent ${agent}, owner ${ruling}${answered ? ', then answered' : ''}`;
+      const asks = answered || ASKS.includes(ruling);
+      const roles = [...(agent === 'sound' ? [] : ['reviewer']), ...(asks ? ['owner'] : [])];
+      await t.test(row, async () => {
+        const built = await coding(judges, agent, mergeable, ruling, answered, [{ sha: NEXT_HEAD }]);
+        const { escalated } = await holds(built);
+        assert.deepEqual([given(built), escalated, built.repository.merges()], [...(roles.length > 0 ? [[roles], []] : ALONE[mergeable]), []]);
+      });
+      if (asks) await t.test(`${row}, after a maker that exited non-zero`, async () => {
+        const failed = await coding(judges, agent, mergeable, ruling, answered, [{ exit: 7 }]);
+        assert.deepEqual([given(failed), await holds(failed)], [[roles], inCoding(1, 0, 0)]);
+        const later = restarted(failed, { kind: { judges }, makers: [{ sha: NEXT_HEAD }] });
+        if (mergeable === 'unread') down(later, 'readMergeable');
+        await pulled(later);
+        assert.deepEqual([given(later), later.named('review.escalate'), later.repository.merges()], [[roles], [], []]);
+      });
+    }
+});
+
+// proves R-LOOP-51, R-ESCALATE-34
 test('every verdict that continues the maker does so from every column, whatever the forge says of merging, and a critical with no answer after it starts none', async (t) => {
-  const RULINGS = [['needs revision', 'sound'], ['sound', 'needs revision'], ['needs revision', 'needs revision'], ['sound', 'critical'], ['critical', 'sound'], ['needs revision', 'critical'], ['critical', 'critical']];
+  const RULINGS = [['needs revision', 'sound'], ['sound', 'needs revision'], ['needs revision', 'needs revision'], ['sound', 'critical'], ['critical', 'sound'], ['needs revision', 'critical'], ['critical', 'critical'],
+    ['sound', 'sound with an item unmet'], ['needs revision', 'sound with an item unmet']];
   for (const column of ['coding', 'review', 'owner']) for (const judges of [['reviewer'], ['reviewer', 'owner']]) for (const mergeable of MERGEABILITY)
     for (const [agent, owner] of RULINGS) for (const answered of [true, false])
       await t.test(`${column}, ${judges.join(' and ')}, ${mergeable}, agent ${agent}, owner ${owner}, ${answered ? 'answered' : 'unanswered'}`, async () => {
@@ -487,7 +543,7 @@ test('every verdict that continues the maker does so from every column, whatever
         // A kind that names the owner has no owner's ruling heard in Review until its agents are sound,
         // and a card whose agent needs revision goes back there from Owner. No card leaves Review for
         // the owner while the forge's answer cannot be read.
-        const reviewed = judges.includes('owner') && (column === 'review' || (column === 'owner' && [agent, owner].every((ruling) => ruling === 'needs revision')));
+        const reviewed = judges.includes('owner') && (column === 'review' || (column === 'owner' && agent === 'needs revision' && ['needs revision', 'sound with an item unmet'].includes(owner)));
         const heard = owner !== 'sound' && !(reviewed && agent !== 'sound');
         const waits = reviewed && agent === 'sound' && mergeable === 'unread';
         const asked = [...(agent === 'sound' ? [] : ['reviewer']), ...(heard ? ['owner'] : [])];
@@ -1062,12 +1118,11 @@ test('a judge sent back is told that the description changed, that no commit did
     for (const says of [/last ruling at this head/, /description changed/, /no commit/, new RegExp(`gh pr view ${PULL} --json body`)]) assert.match(added, says);
     assert.doesNotMatch(added, /needs revision|sound|As opened/, 'neither a verdict nor the description is quoted');
   });
-  const unreadable = verdictBody('reviewer', 'sound').replace('coverage: covered\n', '');
   for (const [name, comments] of [
     ['a comment naming another judge', [read(2, line({ judges: ['architect'] }))]],
     ['a comment at another head', [read(2, line({ head: NEXT_HEAD }))]],
     ['a comment at another acceptance', [read(2, line({ digest: 'd'.repeat(64) }))]],
-    ['an unreadable verdict after the comment', [standing, read(2, line()), read(3, unreadable)]],
+    ['an unreadable verdict after the comment', [standing, read(2, line()), read(3, unreadableBody('reviewer', 'sound'))]],
     ['an edited verdict after the comment', [standing, read(2, line()), read(3, verdictBody('reviewer', 'sound'), { edited: true })]],
   ]) await t.test(name, () => assert.deepEqual(instructionOf(comments), plain));
 });
