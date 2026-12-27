@@ -37,3 +37,23 @@ The third pair regressed. Median elapsed fell from 83.583 to 81.199
 and CPU from 209.624 to 203.718. Each control passed 333 and candidate
 334, with only the diagnostic added. No timing exclusion, failure, skip,
 cancellation or TODO. The savings here cover these four files only.
+
+## Object storage
+
+A harmless Git repack broke the diagnostic's assumption about the
+location of the loose commit. It now changes all object files in the
+first consumer, then checks the existing and subsequent worlds.
+
+I repeated the command above with the same measurement procedure on
+base tree cbc7de9b and revised tree f7afce69. Times are in seconds.
+
+| First | Base elapsed | Head elapsed | Base CPU | Head CPU | Base queue | Head queue |
+|---|---:|---:|---:|---:|---:|---:|
+| Base | 89.258 | 85.460 | 225.096 | 216.874 | 258.486 | 272.711 |
+| Head | 93.253 | 88.672 | 234.251 | 224.383 | 546.276 | 575.492 |
+| Base | 93.091 | 91.093 | 234.058 | 230.290 | 652.520 | 735.037 |
+
+Median elapsed fell from 93.091 to 88.672 and CPU from 234.058 to
+224.383. All three controls passed 333 and candidates 334 with the
+same title difference, no exclusions, failures, skips, cancellations
+or TODOs.

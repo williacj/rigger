@@ -1265,15 +1265,20 @@ test('answered worlds prepare matching histories once and isolate every consumer
   try {
     const first = prepare();
     const second = prepare();
-    const head = gitIn(first.consumer, 'rev-parse', 'HEAD').trim();
     const file = 'rigger.config.mjs';
-    const object = join('.git', 'objects', head.slice(0, 2), head.slice(2));
     const original = readFileSync(join(first.consumer, file), 'utf8');
     writeFileSync(join(first.consumer, file), 'changed');
     gitIn(first.consumer, 'branch', 'private-line');
     gitIn(first.origin, 'branch', 'private-origin');
-    fs.chmodSync(join(first.consumer, object), 0o600);
-    writeFileSync(join(first.consumer, object), 'changed');
+    // Exercise physical isolation whether the objects are loose or packed.
+    const store = join(first.consumer, '.git', 'objects');
+    const objects = fs.readdirSync(store, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile());
+    assert.ok(objects.length > 0);
+    for (const entry of objects) {
+      const path = join(entry.parentPath, entry.name);
+      fs.chmodSync(path, 0o600);
+      writeFileSync(path, 'changed');
+    }
     for (const world of [second, prepare()]) {
       assert.equal(readFileSync(join(world.consumer, file), 'utf8'), original);
       assert.equal(gitIn(world.consumer, 'show', 'HEAD:' + file), original);
