@@ -3909,6 +3909,13 @@ failed read until the failure is settled or stands:
 - **A group shown empty.** Once the command has returned, a read that lists no process of the group,
   while signal 0 does not reach it, shows the group empty. L1 then marks that in the entry. No later
   pass or start reads or signals that group, whose id can then only be another's.
+- **A kill of the group.** In a pass and in a group ending, L0 reads the start times of the group's
+  processes again just before each kill of the group, with no other read between. It kills only where
+  that read shows the group still the one recorded. Where it shows the group empty or another's, L0
+  sends nothing, and L1 forgets each process that read listed. Where it fails, L0 sends nothing, and
+  the group stays unread. A group whose leader is Rigger's own child, not yet reaped, needs no such
+  read, because the system gives its id to no other. The id can still pass to another program while
+  that read answers, since a read and a signal are never one step.
 - **A process not ended.** One named so only because a read failed is part of the pending failure, and
   no sign of its own. One that L0 may not signal, or that a read shows alive past the bound on its
   kill, is a sign at once (`R-STATE-31`).
@@ -3945,7 +3952,9 @@ Rigger's own exit makes the failure stand at once, and begins no pass (`R-STATE-
 settled the dispatch, the exit also records each sign its ending had found and each failure a last
 read had answered, even where L0 has already released the call. L0 holds each pass in flight where
 its exit cleanup finds it, and gives it the end of a failed read, by signals alone. It ends each
-process the pass had confirmed and resumes every other it had stopped. A process so resumed, or seen
+process the pass had confirmed and resumes every other it had stopped. It kills the dispatch's group
+only within a second of a read that confirmed it, and otherwise leaves the group for the next start.
+A process so resumed, or seen
 and not yet confirmed, runs on. The next start ends it where L0 can confirm it, and otherwise keeps
 its sign until a read shows it gone. L1 leaves the entry for the next start, and records the
 dispatch's end.
@@ -5266,7 +5275,7 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,310 |
+| L0 | 4,340 |
 | L1 | 2,120 |
 | L2 | 2,230 |
 | The gate | 50 |
@@ -5274,7 +5283,7 @@ CLI and config row.
 | L5 | 550 |
 | L6 | 10 |
 | CLI and config | 3,140 |
-| **Package** | **15,210** |
+| **Package** | **15,240** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5298,8 +5307,8 @@ sizes are judgments. Their premise is the table in card 2072's journal entry: th
 `main` and in the open pull requests, and an estimate for each other card it names. L3's row holds v0's
 path and the card workflow together until #2056. Work that table does not name is outside the premise.
 
-Reading again after a failed process read, before it counts as a sign (#2105), raises L0's row by 180
-and L1's by 290, and the package total by 470. Each rise is the lines that card adds to the row,
+Reading again after a failed process read, before it counts as a sign (#2105), raises L0's row by 210
+and L1's by 290, and the package total by 500. Each rise is the lines that card adds to the row,
 rounded up to the next ten.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers

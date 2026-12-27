@@ -13,9 +13,8 @@ whole dispatch again a second after each try, and the failure stands 55 s after 
 
 ## Budget
 
-`npm run budget:package` counts 14601 lines at the merge 54491b75, and 15145 with this card's work and the
-merge of `main`, against 15,210. This card's own 457 lines are L0's 173 and L1's 284, so their rows rise by 180
-and 290, and the package by 470.
+`npm run budget:package` counts 15145 lines at d485dbc3 and 15181 with the work below it, 36 more, all in L0. This
+card's own 493 lines are L0's 209 and L1's 284, so their rows rise by 210 and 290, and the package by 500.
 
 ## Each item and its test
 
@@ -46,7 +45,7 @@ and 290, and the package by 470.
 | 21 | FR "an ending waiting for its second whole-table read" |
 | 22 | FR "a failed read of when the command's process started rejects at once" |
 | 23 | FR "Rigger's exit makes a pending failure stand at once" |
-| 24 | FR "an exit during a pass leaves no process stopped", "an exit at any read of an ending" and "an exit at any moment a pass waits" |
+| 24 | FR "an exit during a pass leaves no process stopped", "an exit at any read of an ending", "an exit at any moment a pass waits" and "an exit during a command's own ending" |
 | 25 | FR "a dispatch whose failure is pending is still in the record" |
 | 26 | FR "a start that finds a recorded failure begins work only" |
 | 27 | FL "a failure that stands while its command runs" |
@@ -105,8 +104,35 @@ Each has a test that was red before its fix, in `test/failed-read.test.mjs`.
 While fixing the third, a group ending's own watcher lacked the new step, so a process that left a directory made
 that directory unread. "a process that leaves a directory between two listings of a group ending" covers it.
 
-"no order of failed reads, survivors, a stop and an exit" runs 300 orders from fixed seeds. With each of the three
-fixes taken out in turn it fails, at seeds 93, 38 and 13.
+The seeded test, "no order of failed or hung reads", runs 300 orders from fixed seeds. The seeds that catch each fix
+taken out are under the recheck below.
 
 Two more points went to the architect, and the card then gained them: a settle the record refuses (W6), and group
 ending's 300 s. Three stuck dispatches of one card took 195.6 s under the test's clock.
+
+## Faults the recheck and the seeded orders found at d485dbc3
+
+Each is red in `test/failed-read.test.mjs` without its fix.
+
+| Order | Went wrong | Fix |
+|---|---|---|
+| a read hangs in a pass or a group ending, and the group's id passes to another program or dispatch meanwhile | L0 killed the other group on the answer it had from before | L0 reads the group's start times again just before each kill, and a read that fails sends none. A leader that is this dispatch's own child, not reaped, needs no read |
+| Rigger exits while such a read hangs | the exit killed the group on the same old answer | the exit kills only within a second of a read that confirmed the group |
+| Rigger exits during a command's own ending, which holds a process stopped that has left the directory, or that the exit's failed read cannot find | the process stayed stopped, on `main` too | the exit first has that ending resume each process it holds, and each it has killed and not yet waited on |
+
+The search for the rest of the class, every signal of L0 and L1 that acts on an identity read before some other
+read or wait: `grep -nE "\bsignal\(|\bsent\(|\bhalt\(|killChild\(" src/substrate/process.mjs src/execution/*.mjs`.
+
+| Signal | Its identity |
+|---|---|
+| the group's kill in `contain`, `ended` and a pass's exit step | the confirming read above |
+| the group's kill at Rigger's start, and at the ending as a command returns | as on `main`; the card's "Not in this card" leaves both |
+| the group's kill in the exit cleanup (`killedBare`, `containNow`) | a running call's own group |
+| the census's stop, resume and kill of one pid | a stopped process keeps its pid, and a second listing confirms it. The recorded pid that another program took is the limit the card states |
+| the kill of a read's own process | L0's own child |
+
+"no order of failed or hung reads" now has reads that hang and a group's id that passes on. Three mistakes in it were
+the test's own: it counted a read the exit cut as failed, it let a process leave a directory after a listing had
+confirmed it stopped, and it let one that outlived its kill run on once freed. It fails with the confirming read taken
+out, at seed 29; with the exit's resuming out, at 284; and with each of the three earlier fixes out, at 30, 194 and
+177. Seeds 301 to 2300 pass as well as the 300 it runs.

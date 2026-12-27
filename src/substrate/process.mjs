@@ -487,6 +487,7 @@ function cleanup(ending) {
     calls.delete(key);
     const group = call.child.pid;
     if (call.tracked !== undefined) stopTracking(call);
+    attempt(() => call.letGo?.());
     attempt(() => {
       const now = call.host.clock.now();
       began ??= now;
@@ -682,7 +683,7 @@ function answers(target, kill = SIGNAL) {
  * O66 on #539), and that case is a known gap. `bound` is what ends the wait there, with each member
  * still alive recorded as not ended.
  */
-async function ended(group, { ps, readTimeout, kill, host, step }, bound, listed) {
+async function ended(group, { ps, readTimeout, kill, host, step, confirm }, bound, listed) {
   const since = host.clock.now();
   const refused = new Set();
   let unreapedSince;
@@ -696,7 +697,17 @@ async function ended(group, { ps, readTimeout, kill, host, step }, bound, listed
   const settled = (stuck) => ({ stuck, joined, unread, unlisted: read ? undefined : unread, unconfirmed: read && lastFailure !== undefined ? { alive: new Set(shown), why: lastFailure } : undefined });
   for (let wait = 0; ; wait = longer(wait)) {
     if (wait > 0) await host.clock.pause(wait);
-    signal(group, 'SIGKILL', kill);
+    // Each kill follows a read that confirms the group, which `contain` has made for the first.
+    let sure = true;
+    if (wait > 0 && confirm !== undefined) {
+      try { sure = await confirm(); } catch (error) {
+        unread ??= error.message;
+        lastFailure ??= error.message;
+        sure = undefined;
+      }
+      if (sure === false) return settled([]);
+    }
+    if (sure) signal(group, 'SIGKILL', kill);
     if (!occupied(group, kill)) return settled([]);
     if (wait === 0) continue;
     const looked = host.clock.now();
@@ -1387,7 +1398,7 @@ function runOnce(ps, args, remaining, timeout, spawn = realHost.spawnSync) {
  *   kill ended; and where the last read after the kill fails, so is each the last read that
  *   succeeded found alive, though a later kill may have ended it (`reachedUnread`).
  */
-async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = realHost, watch, pass }, killed) {
+async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = realHost, watch, pass, confirm }, killed) {
   if (!occupied(group, kill)) return [];
   const step = watched(watch);
   // Each step ends `readTimeout` after it begins, and its reads are given up `spare` after that.
@@ -1400,11 +1411,13 @@ async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = re
   let listed;
   let unnamed;
   let killing = false;
-  // The exit ends a group no call still holds, which L0 has confirmed the one recorded, by its kill alone.
+  // The exit ends a group no call still holds by its kill alone, and only within `UNREAPED_BOUND` of the
+  // read that last confirmed it the one recorded, since a read that hangs can outlast the group.
   if (pass !== undefined) pass.end = () => {
     const called = [...calls.values()].some((call) => call.child.pid === group && !call.contained);
-    if (!killing && (called || !occupied(group, kill))) return;
-    if (!called) signal(group, 'SIGKILL', kill);
+    const sure = host.clock.now() - pass.confirmed <= UNREAPED_BOUND;
+    if (!killing && (called || !sure || !occupied(group, kill))) return;
+    if (!called && sure) signal(group, 'SIGKILL', kill);
     const reached = (named ?? []).filter(({ pid }) => answers(pid, kill));
     const unended = reached.map((member) => ({ ...member, reason: `${NOT_SHOWN}: ${leaving().message}` }));
     pass.events.push(...killsOf(group, { named, unnamed: unnamed ?? (named === undefined ? leaving().message : undefined), left, unended }, killed));
@@ -1417,8 +1430,10 @@ async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = re
     step?.unread(error.message);
   }
   if (pass?.exited) throw leaving();
+  if (confirm !== undefined && !(await confirm())) return [];
+  if (pass?.exited) throw leaving();
   killing = true;
-  const { stuck, joined, unread, unlisted, unconfirmed } = await ended(group, { ps, readTimeout, kill, host, step }, KILL_BOUND, listed);
+  const { stuck, joined, unread, unlisted, unconfirmed } = await ended(group, { ps, readTimeout, kill, host, step, confirm }, KILL_BOUND, listed);
   if (joined && unnamed === undefined) left ??= 'a read after the kill found a process in the group, alive or exited, that the read just before the kill had not listed: the kill of the group was sent while it may have been a member, though it may have exited on its own';
   if (unread !== undefined && unnamed === undefined) left ??= `the reads of the group after its kill failed, so the kill of the group may have ended a process no read before it had listed: ${unread}`;
   const unshown = [...stuck, ...reachedUnread(named, stuck, { unlisted, unconfirmed }, kill)];
@@ -1892,11 +1907,13 @@ function* reaped(pids, kill, bound, observed = new Map(), now = realHost.clock.n
  * stopped stopped. A process it has listed again, stopped, it kills, by name or, where a later read
  * fails, unnamed.
  *
- * Where the exit cleanup's census runs while the call's is reading, it kills what the call's had
- * stopped in the directory. A process the call's had stopped and not yet listed again, which can
- * only be a pid handed on to a process outside it between a list and the stop, stays stopped.
+ * Where the exit cleanup's census of the same directory follows while the call's is reading, the
+ * exit first has the call's resume, through `holder.letGo`, each process it holds stopped, and each
+ * it has sent the kill until `swept` has waited on it. The exit's own then stops again and kills what
+ * still works there. One that has left the directory, or that the exit cannot look for, so runs on,
+ * and is not left stopped (`R-STATE-18`).
  */
-function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realHost, tracked, unended, step, dated = false) {
+function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realHost, tracked, unended, step, dated = false, holder = {}) {
   const kills = [];
   const observed = new Map();
   // Stopped and not yet listed again; and listed again, stopped, and not yet killed.
@@ -1922,6 +1939,7 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
       sent(pid, 'SIGCONT', kill);
     }
   };
+  holder.letGo = () => { resume([...held, ...ours, ...killed]); ours.clear(); };
   try {
     for (let wait = 0; ; wait = longer(wait)) {
       if (wait > 0) yield wait;
@@ -2006,16 +2024,18 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
  * killed unnamed. Where Rigger exits during `pass`, the pass it is part of, it hands the exit the
  * events of what it had done. Of a directory `illegible` refuses, that event says why, and nothing is killed.
  */
-async function swept(directory, { ps, lsof, readTimeout, kill = SIGNAL, host = realHost, watch, pass }, killed, tracked, unended) {
+async function swept(directory, call, killed, tracked, unended) {
+  const { ps, lsof, readTimeout, kill = SIGNAL, host = realHost, watch, pass } = call;
   const why = tracked === undefined ? illegible(directory) : undefined;
   if (why !== undefined) return sweptEvents(directory, { kills: [], unread: why, unnamed: [], unended: [] }, killed);
   const step = watched(watch);
   // At an exit, a directory the exit alone left unread is no failure, so its event goes only where it names what was killed.
   const atExit = (ending) => { pass.events.push(...sweptEvents(directory, ending, killed).filter(([event, fields]) => event !== 'directory.unread' || fields.killed !== undefined)); };
   const waited = (found) => settled(found, kill, KILL_BOUND, host.clock.now);
-  const found = await endable(pass, sweeping(directory, lsof, kill, false, host, tracked, unended, step, pass !== undefined), (left) => atExit(bySignals(waited(left), true)),
+  const found = await endable(pass, sweeping(directory, lsof, kill, false, host, tracked, unended, step, pass !== undefined, call), (left) => atExit(bySignals(waited(left), true)),
     (looks) => reading(looks, ps, readTimeout, undefined, undefined, host, step));
   const ending = await endable(pass, waited(found), atExit, (looks) => reading(looks, ps, readTimeout, host.clock.now() + KILL_BOUND + readTimeout, undefined, host, step));
+  call.letGo = undefined;
   for (const pid of [...ending.kills.map((kill) => kill.pid), ...ending.unnamed]) step?.gone(pid);
   for (const each of ending.unended) step?.unended(each);
   return sweptEvents(directory, ending, killed);
@@ -2353,10 +2373,13 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
     const groupRead = !empty && (!settled || unread.some(({ kind }) => kind === 'group' || kind === 'dispatch'));
     let starts = new Map();
     let ours = false;
+    let emptied = false;
+    const shownEmpty = () => { emptied = true; onEmpty?.(); };
     if (groupRead) {
       try {
-        starts = await startsIn(ps, group, readTimeout, host, watch, onEmpty);
-        ours = recorded(group, started, starts);
+        starts = await startsIn(ps, group, readTimeout, host, watch, shownEmpty);
+        ours = !emptied && recorded(group, started, starts);
+        if (pass !== undefined && ours) pass.confirmed = host.clock.now();
       } catch (error) {
         // A pass over the whole dispatch goes on to its other parts, and hands back the group as unread.
         if (!whole || pass.exited) throw error;
@@ -2382,9 +2405,28 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
     retainRead([...descended, ...misses.filter(([, { pid }]) => unshown.some((each) => each.pid === pid))], ({ kind }) => kind === 'dispatch');
     kills.push(...misses);
     if (ours) {
-      const ended = await contain(group, adapter, 'recorded.killed');
-      retainRead(ended, ({ kind }) => kind === 'group' || kind === 'dispatch');
-      take(ended);
+      // The reads since may have taken seconds, in which the group can empty and its id go to another's.
+      const confirm = pass === undefined ? undefined : async () => {
+        let now;
+        try { now = await startsIn(ps, group, readTimeout, host, watch, shownEmpty); } catch (error) {
+          // The system gives no other the id of a child Rigger has not reaped. L1 has one `watch` for a dispatch, so this is its own leader.
+          if (!pass.exited && [...calls.values()].some((call) => call.watch === watch && call.child.exitCode === null && call.child.signalCode === null)) return true;
+          throw error;
+        }
+        const same = now.size > 0 && recorded(group, started, now);
+        if (same) pass.confirmed = host.clock.now();
+        else for (const pid of now.keys()) watch.gone(pid);
+        return same;
+      };
+      try {
+        const ended = await contain(group, { ...adapter, confirm }, 'recorded.killed');
+        retainRead(ended, ({ kind }) => kind === 'group' || kind === 'dispatch');
+        take(ended);
+      } catch (error) {
+        if (pass === undefined || pass.exited) throw error;
+        pendingReads.push({ kind: 'group', group, reason: error.message });
+        take([]);
+      }
     }
     const recordedDirectories = [[directory, identity], ...(scratch === undefined ? [] : [[scratch.path, scratch]])];
     for (const [each, held] of recordedDirectories) {
