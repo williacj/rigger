@@ -5503,8 +5503,6 @@ sizes are judgments. Their premise is the table in card 2072's journal entry: th
 `main` and in the open pull requests, and an estimate for each other card it names. L3's row holds v0's
 path and the card workflow together until #2056. Work that table does not name is outside the premise.
 
-Emptying a card's working folders once Rigger has finished with them (#2117) raises L0's row by 20, L1's by 110, L3's by 30 and the CLI and config row by 10, and the package total by 170. Each rise is the lines that card adds to the row, rounded up to the next ten.
-
 Setting judges aside when a maker answers by the pull request's description alone (#2100) raises L0's row by 10, L2's by 140 and L3's by 10, and the package total by 160. Each rise is the lines that card adds to the row, rounded up to the next ten.
 
 Saying what the board holds after the first poll (#1920) raises L3's row by 20 and the CLI and config
@@ -5514,6 +5512,8 @@ to the next ten.
 Keeping the commits a stopped maker never pushed (#2131) raises L0's row by 30, L1's by 10, L2's by 30
 and the CLI and config row by 10, and the package total by 80. Each rise is the lines that card adds to
 the row, rounded up to the next ten.
+
+Emptying a card's working folders once Rigger has finished with them (#2117) raises L0's row by 20, L1's by 110, L3's by 30 and the CLI and config row by 10, and the package total by 170. Each rise is the lines that card adds to the row, rounded up to the next ten.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
