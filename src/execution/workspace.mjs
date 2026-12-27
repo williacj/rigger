@@ -99,6 +99,12 @@ const scratchBase = (root, topic, card) => join(root, 'scratch', topicFor(topic,
  * aside. L0 then makes the workspace on the branch at main or `head`, resetting the branch where it
  * exists.
  *
+ * Between the last check that can refuse and the first change, L1 keeps the commits on the branch that
+ * were never pushed, hands the set, `{ card, ref, count, start }`, to `keeping` as soon as git
+ * answers that it wrote the ref, and records it as `workspace.kept` (`R-WORK-82`). It answers as `kept` each set the card
+ * has, as L0's `unpushedKept` answers it, with `start`, the commit the workspace starts at. A keep, a record
+ * or that read that fails leaves the branch and the earlier workspace as they were.
+ *
  * An unanswered check or make rejects with `WORKSPACE_NOT_MADE`; an answered replace-rule refusal
  * rejects with `WORKSPACE_REFUSED`. A branch checked out elsewhere rejects with
  * `BRANCH_ELSEWHERE`; a moved or deleted forge line with `LINE_MOVED` or `LINE_DELETED`; a failed
@@ -110,13 +116,15 @@ const scratchBase = (root, topic, card) => join(root, 'scratch', topicFor(topic,
  * refused event is the halt, not a workspace L1 could not make, so L2 spends no attempt on it (the
  * owner's O4 on #423).
  */
-export async function makeWorkspace({ host, root, topic, card, head, repository, sink, timeout }) {
+export async function makeWorkspace({ host, root, topic, card, head, repository, sink, timeout, keeping = () => {} }) {
   const events = sink.emitter({ layer: 'L1', card });
   const branch = topicFor(topic, card);
   const path = join(root, branch);
   const scratch = join(root, 'scratch');
   const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true, spared: (at) => hiddenLeftover(at, scratch) });
   const step = steps((cause) => notMade(events, `card #${card}'s workspace`, { path }, cause, workspaceReport(cause)));
+  let start = head;
+  let kept;
   const removed = await step(async () => {
     if (!isAbsolute(root)) throw Object.assign(new Error(`the root ${root} is not an absolute path, and L1 is handed the root the verb resolved`), { code: ROOT_NOT_ABSOLUTE });
     const { accepted, why } = await adapter.acceptsBranch(branch);
@@ -125,12 +133,17 @@ export async function makeWorkspace({ host, root, topic, card, head, repository,
       if (head !== undefined) await adapter.fetchLineAt(branch, head);
       const elsewhere = (await adapter.listing()).find((each) => each.branch === branch && !prunable(each) && nearestReal(each.at, () => {}) !== nearestReal(path));
       if (elsewhere !== undefined) throw Object.assign(new Error(`${branch} is checked out at ${elsewhere.at}, not ${path}, and L1 replaces no other worktree`), { code: BRANCH_ELSEWHERE });
+    }, async () => {
+      start ??= (await adapter.fetchMainLine()).commit;
+      const set = await adapter.keepUnpushed(branch, start, (written) => keeping({ card, ...written, start }));
+      if (set !== undefined) recorded(events, card, 'workspace.kept', { ...set, start });
+      kept = (await adapter.unpushedKept(branch, start)).map((each) => ({ ...each, start }));
     });
   });
   if (removed !== undefined) recorded(events, card, 'workspace.removed', { path: removed });
-  await step(() => head === undefined ? adapter.make(path, branch) : adapter.makeAt(path, branch, head));
+  await step(() => adapter.makeAt(path, branch, start));
   recorded(events, card, 'workspace.made', { path, branch });
-  return { path, branch, scratch: scratchBase(root, topic, card), repository };
+  return { path, branch, scratch: scratchBase(root, topic, card), repository, kept };
 }
 
 /** Reads the line tip the maker left in its linked workspace, through L0's queued git adapter. */
@@ -1324,16 +1337,19 @@ async function judgeCleared(adapter, { real, present: there, trees, unlocking })
  * Every path is compared by the file system's own real path, `realpath(3)`, as L0's checks compare
  * them, since the root reaches L1 in whatever case its caller spelled it and git prints paths in
  * the case the disk holds. A worktree `hiddenLeftover` names under `scratch` lies outside the workspace.
+ * `beforeRemove` makes its caller's own checks, and `keep` runs once nothing is left that can refuse.
  */
-async function cleared({ adapter, card, branch, path, repository, scratch }, beforeRemove = async () => {}) {
+async function cleared({ adapter, card, branch, path, repository, scratch }, beforeRemove = async () => {}, keep = async () => {}) {
   if (!present(path)) {
     await beforeRemove();
     await unlockedIfAdding(adapter, path, branch);
+    await keep();
     return undefined;
   }
   const { real } = await workspaceChecked({ adapter, card, branch, path, repository, scratch });
   await beforeRemove();
   await unlockedIfAdding(adapter, path, branch);
+  await keep();
   writable(real);
   await adapter.remove(real);
   // A workspace named through a symbolic link leaves the link behind, pointing at nothing.
@@ -1525,7 +1541,8 @@ function recorded(events, card, event, fields) {
  * Builds L1's workspace handle over `root` and `topic` for the repository at `repository`: the
  * function L3 is handed. It makes from main with the card alone, or from the card's forge line
  * when also handed the head L2 read, as `makeWorkspace` does (the architect's ruling 5, P4, on #423).
- * Its `tip` method reads the line's checked-out commit after a continuing maker exits.
+ * Its `tip` method reads the line's checked-out commit after a continuing maker exits. `keeping` is
+ * handed each set of commits a make keeps, as `makeWorkspace` says.
  *
  * Building it asks L0 whether git accepts the name the topic derives for card 1 as a literal
  * branch name, and rejects naming the topic and why where it does not, before any directory is
@@ -1534,11 +1551,11 @@ function recorded(events, card, event, fields) {
  * attempt asks again about its own name before any git call that changes a ref or a directory
  * (ruling 6, Q-B, as the architect's ruling 9 on #423 corrects it).
  */
-export async function workspaceHandle({ host, root, topic, repository, sink }) {
+export async function workspaceHandle({ host, root, topic, repository, sink, keeping }) {
   const name = topicFor(topic, 1);
   const { accepted, why } = await workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0' }) }).acceptsBranch(name);
   if (!accepted) throw new Error(`the worktree topic \`${topic}\` derives ${name} for card #1, which git refuses as a branch name: ${why}`);
-  const handle = (card, head) => makeWorkspace({ host, root, topic, card, head, repository, sink });
+  const handle = (card, head) => makeWorkspace({ host, root, topic, card, head, repository, sink, keeping });
   handle.tip = ({ card, dispatch, path, branch }) => readWorkspaceTip({ host, card, dispatch, path, branch, repository, sink });
   return handle;
 }

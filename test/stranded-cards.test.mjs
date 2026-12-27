@@ -10,6 +10,7 @@ import { join } from 'node:path';
 
 import { plan as planVerb } from '../src/cli/plan.mjs';
 import { recordPath } from '../src/execution/groups.mjs';
+import { pushAtReturn } from '../src/observation/push.mjs';
 import { closerText, seed } from './admission-world.mjs';
 import { BLOCKER_READ_FAILURES, entriesOf, issueRequest } from './blockers-world.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
@@ -475,7 +476,7 @@ test('a clock-held run that prints a clock\'s firing during its first poll and g
 
         assert.match(world.written[0], printed[0]);
         assert.deepEqual(world.written.slice(1).flatMap((text) => text.split('\n')), [closed ? PAUSED : 'rigger run: from board 3, no card was pullable', HELD]);
-        assert.doesNotMatch((await saidAtNextPoll(world)).join('\n'), /the board holds/);
+        assert.doesNotMatch((await saidAtNextPoll(world)).join('\n'), /as its first poll read it/);
         assert.doesNotMatch((await world.stop()).text, /the board holds/);
       });
     }
@@ -615,37 +616,45 @@ function changeForge(world, change) {
   writeFileSync(world.statePath, JSON.stringify(state));
 }
 
-// proves R-SCHED-151
-test('N1: a later poll that finds nothing to pull prints nothing, the board or a refusal changed or not', async (t) => {
+// proves R-SCHED-158
+test('N1: a later poll that finds nothing to pull says what changed of the board, and a new refusal with it', async (t) => {
   const world = heldWorld(t, [EPIC, card(8, 'Backlog', { body: 'Why this matters, and nothing more.' })]);
   await firstPoll(world);
+  const later = (what) => `rigger run: as this poll read it, the board holds ${what}`;
 
   assert.deepEqual(await saidAtNextPoll(world), [], 'nothing changed');
-  assert.deepEqual(await saidAtNextPoll(world, () => changeForge(world, ({ model }) => model.items.push(card(7, 'Ready', { labels: EPIC.labels })))), [], 'the board changed');
-  assert.deepEqual(await saidAtNextPoll(world, () => changeForge(world, ({ model }) => { model.items.find(({ number }) => number === 8).column = 'Ready'; })), [], 'a refusal changed');
+  assert.deepEqual(await saidAtNextPoll(world, () => changeForge(world, ({ model }) => model.items.push(card(7, 'Ready', { labels: EPIC.labels })))), [later("work: 2 cards are not Rigger's work")], 'the board changed');
+  const refused = await saidAtNextPoll(world, () => changeForge(world, ({ model }) => { model.items.find(({ number }) => number === 8).column = 'Ready'; }));
 
-  const ended = await world.stop();
-  assert.match(ended.text, /#8\b.*acceptance/, 'the last poll read #8 as refused, which the run says as it ends');
+  assert.equal(refused[0], later("work: 2 cards are not Rigger's work, 1 card refused"), refused.join('\n'));
+  assert.match(refused[1], /#8\b.*acceptance/);
+  await world.stop();
 });
 
-// proves R-SCHED-151
-test('N2: every later poll with admission closed or unreadable prints the closer or the unreadable path, and never what the board holds', async (t) => {
-  for (const [what, name, text, line] of [
-    ['closed', 'owner-a1.json', closerText({ reason: 'owner pause' }), /^rigger run: admission is closed by owner: owner pause; time 1760000000123$/],
-    ['unreadable', 'stray.json', closerText(), /stray\.json/],
-  ]) {
-    await t.test(what, async (t) => {
-      const world = heldWorld(t, [EPIC]);
-      seed(join(world.consumer, '.rigger'), name, text);
-      await firstPoll(world);
-      for (const change of [undefined, () => changeForge(world, ({ model }) => { model.items[0].column = 'Backlog'; }), undefined]) {
-        const said = await saidAtNextPoll(world, change);
-        assert.equal(said.length, 1, said.join('\n'));
-        assert.match(said[0], line);
-      }
-      await world.stop();
-    });
-  }
+// proves R-SCHED-158
+test('N2: a later poll with admission unreadable names the path each time, and one with it closed by the same closer only what changes of the board', async (t) => {
+  const toBacklog = (world) => () => changeForge(world, ({ model }) => { model.items[0].column = 'Backlog'; });
+  await t.test('closed', async (t) => {
+    const world = heldWorld(t, [EPIC]);
+    seed(join(world.consumer, '.rigger'), 'owner-a1.json', closerText({ reason: 'owner pause' }));
+    await firstPoll(world);
+
+    assert.deepEqual(await saidAtNextPoll(world), []);
+    assert.deepEqual(await saidAtNextPoll(world, toBacklog(world)), ['rigger run: as this poll read it, the board holds no work']);
+    assert.deepEqual(await saidAtNextPoll(world), []);
+    await world.stop();
+  });
+  await t.test('unreadable', async (t) => {
+    const world = heldWorld(t, [EPIC]);
+    seed(join(world.consumer, '.rigger'), 'stray.json', closerText());
+    await firstPoll(world);
+    for (const change of [undefined, toBacklog(world), undefined]) {
+      const said = await saidAtNextPoll(world, change);
+      assert.equal(said.length, 1, said.join('\n'));
+      assert.match(said[0], /stray\.json/);
+    }
+    await world.stop();
+  });
 });
 
 // proves R-SCHED-151
@@ -687,8 +696,8 @@ test('N3: every later poll whose read of the board fails, or whose trigger event
   });
 });
 
-// proves R-SCHED-151
-test('N4: the first poll to find nothing to pull after the board refused a claim move prints that no card was pullable, and not what the board holds', async (t) => {
+// proves R-SCHED-158
+test('N4: the first poll to find nothing to pull after the board refused a claim move prints that no card was pullable, and what the board holds', async (t) => {
   const world = heldWorld(t, [card(10, 'Ready'), EPIC]);
   const answer = world.store.answer;
   let refusing = true;
@@ -700,13 +709,14 @@ test('N4: the first poll to find nothing to pull after the board refused a claim
 
   const said = await saidAtNextPoll(world, () => changeForge(world, ({ model }) => { model.items[0].column = 'Done'; }));
 
-  assert.deepEqual(said, ['rigger run: from board 3, no card was pullable']);
+  assert.deepEqual(said, ['rigger run: from board 3, no card was pullable', "rigger run: as this poll read it, the board holds work: 1 card is not Rigger's work"]);
   assert.equal(drainsOf(world), 1);
   await world.stop();
 });
 
-// proves R-SCHED-151
-test('N5: the pull fired as a card frees its slot, finding nothing to pull, prints that card\'s outcome once and never what the board holds', async (t) => {
+// proves R-SCHED-151, R-SCHED-158
+test('N5: the pull fired as a card frees its slot, finding nothing to pull, prints that card\'s outcome once and never what the board holds, which the next poll says', async (t) => {
+  const later = (what) => `rigger run: as this poll read it, the board holds ${what}`;
   const [row] = ROWS;
   const returned = { rules: CI, issues: [{ number: 1, title: row.card.title, body: row.card.body, labels: row.card.labels, comments: [] }], pullRequests: [row.pull] };
   const refusal = { commentReplies: { 1: { status: '403', message: 'the forge refuses the comment' } } };
@@ -715,6 +725,7 @@ test('N5: the pull fired as a card frees its slot, finding nothing to pull, prin
     const world = heldWorld(t, [row.card], { ...returned, ...refusal });
     assert.deepEqual(await firstPoll(world), [refused]);
     assert.equal(pullsOf(world), 2, 'the first poll, and the pull its freed slot fired');
+    assert.deepEqual(await saidAtNextPoll(world), [later('work')]);
     assert.deepEqual(await saidAtNextPoll(world), []);
     await world.stop();
   });
@@ -728,6 +739,7 @@ test('N5: the pull fired as a card frees its slot, finding nothing to pull, prin
     const world = heldWorld(t, [card(10, 'Ready')], {}, plan);
     assert.deepEqual(await firstPoll(world), worked(world));
     assert.equal(pullsOf(world), 2, 'the first poll, and the pull its freed slot fired');
+    assert.deepEqual(await saidAtNextPoll(world), [later('work: 1 card waits on the forge')]);
     assert.deepEqual(await saidAtNextPoll(world), []);
     await world.stop();
   });
@@ -742,6 +754,7 @@ test('N5: the pull fired as a card frees its slot, finding nothing to pull, prin
     await optionalUntil(() => world.settled() || world.written.length > before);
     assert.equal(pullsOf(world), 3, 'the first poll, the poll that claimed the card, and the pull its freed slot fired');
     assert.deepEqual(world.written.slice(before).flatMap((text) => text.split('\n')), worked(world));
+    assert.deepEqual(await saidAtNextPoll(world), [later("work: 1 card waits on the forge, 1 card is not Rigger's work")]);
     assert.deepEqual(await saidAtNextPoll(world), []);
     await world.stop();
   });
@@ -1167,6 +1180,382 @@ test('with admission open, plan names each failed read of the table "A read that
       assert.match(ran.text, failed.named, ran.text);
       assert.doesNotMatch(ran.text, /admission/i, ran.text);
       assert.equal(ran.code, 1, ran.text);
+    });
+  }
+});
+
+/** How a clock-held run says what a poll after its first found the board to hold. */
+const LATER = 'rigger run: as this poll read it, the board holds';
+const holds = (what) => `${LATER} ${what}`;
+const HELD_BY_HOLD = 'rigger run: admission is closed by hold: environment hold; time 1760000000123';
+const EPIC_WORK = "work: 1 card is not Rigger's work";
+const holdClaims = (world) => seed(join(world.consumer, '.rigger'), 'hold-b2.json', closerText({ reason: 'environment hold' }));
+const resumeClaims = (world, name = 'owner-a1.json') => rmSync(join(world.consumer, '.rigger', 'admission', name));
+const BACKLOG = card(8, 'Backlog');
+const escalatedBacklog = () => card(8, 'Backlog', { labels: ['type:change', 'rigger:escalated'] });
+
+/** Sets card `number`'s labels to `labels` and, where `column` is given, moves it there, on `world`'s board and its issue. */
+function reshape(world, number, { labels, column }) {
+  changeForge(world, ({ model, repository }) => {
+    const item = model.items.find((each) => each.number === number);
+    const issue = repository.issues.find((each) => each.number === number);
+    if (labels !== undefined) item.labels = labels;
+    if (labels !== undefined && issue !== undefined) issue.labels = labels;
+    if (column !== undefined) item.column = column;
+  });
+}
+
+/** The number of `world`'s runs' claims of card `number`. */
+const claimsOf = (world, number) => world.events().filter((event) => event.layer === 'L3' && event.event === 'pull' && event.card === number).length;
+/** How many L2 events `world`'s record holds, and how many writes its forge has taken. */
+const touched = (world) => [world.events().filter((event) => event.layer === 'L2').length, world.state().writes.length];
+/** How many comments card `number`'s issue and its pull request each hold. */
+function commentsOn(world, number) {
+  const { repository } = world.state();
+  return [repository.issues.find((each) => each.number === number).comments.length, repository.pullRequests.find((each) => each.number === 100 + number).comments.length];
+}
+/** Fails, from now on, each read of `world`'s forge that `failing` matches. */
+function failReads(world, failing) {
+  const forge = world.store.answer;
+  world.store.answer = async (args, context) => (failing.test(args.join(' ')) ? UNAVAILABLE : forge(args, context));
+}
+
+/** Waits, after the next poll, for what a poll that claimed a card writes once that card's work ends, and answers it as lines. */
+async function saidByClaimingPoll(world, change) {
+  change();
+  const before = world.written.length;
+  await nextPoll(world);
+  await optionalUntil(() => world.settled() || world.written.length > before);
+  return world.written.slice(before).flatMap((text) => text.split('\n'));
+}
+
+// proves R-SCHED-158
+test('rows B1 to B6, B11 to B13, B16, B17 and B20: a later poll says only what differs of the board and the closers, and the next says nothing', async (t) => {
+  for (const { row, items = [EPIC], closed = [], change, later } of [
+    { row: 'B1', items: [BACKLOG], change: (world) => reshape(world, 8, { labels: ['type:change', 'rigger:escalated'] }), later: [] },
+    { row: 'B2', items: [escalatedBacklog()], change: (world) => reshape(world, 8, { labels: ['type:change'] }), later: [] },
+    { row: 'B3', items: [BACKLOG], closed: [pauseClaims], change: (world) => reshape(world, 8, { labels: ['type:change', 'rigger:escalated'] }), later: [] },
+    { row: 'B4', items: [escalatedBacklog()], change: (world) => reshape(world, 8, { column: 'Ready' }), later: [holds('work: 1 card escalated')] },
+    { row: 'B5', items: [EPIC, BACKLOG], change: (world) => reshape(world, 8, { labels: ['type:change', 'rigger:escalated'] }), later: [holds(`${EPIC_WORK}, 1 card escalated`)] },
+    { row: 'B11', closed: [pauseClaims], change: holdClaims, later: [HELD_BY_HOLD, PAUSED] },
+    { row: 'B12', closed: [pauseClaims], change: (world) => resumeClaims(world), later: [] },
+    { row: 'B16', change: pauseClaims, later: [PAUSED] },
+    { row: 'B17', closed: [pauseClaims], change: (world) => changeForge(world, ({ model }) => model.items.push(card(7, 'Ready', { labels: EPIC.labels }))), later: [holds('work: 2 cards are not Rigger\'s work')] },
+    { row: 'B20', closed: [pauseClaims, holdClaims], change: (world) => resumeClaims(world), later: [HELD_BY_HOLD] },
+  ]) {
+    await t.test(row, async (t) => {
+      const world = heldWorld(t, items);
+      for (const shut of closed) shut(world);
+      await firstPoll(world);
+
+      const said = await saidAtNextPoll(world, () => change(world));
+
+      assert.deepEqual(said.sort(), later.sort());
+      assert.deepEqual(await saidAtNextPoll(world), []);
+      await world.stop();
+    });
+  }
+  await t.test('B6: a status issue attached to the hold renames its file, and nothing is said', async (t) => {
+    const world = heldWorld(t, [EPIC]);
+    holdClaims(world);
+    const forge = world.store.answer;
+    let refusing = true;
+    world.store.answer = async (args, context) => (refusing && args.join(' ').includes('repos/acme/widgets/issues') && args.includes('POST') ? UNAVAILABLE : forge(args, context));
+    await firstPoll(world);
+    const admission = () => readdirSync(join(world.consumer, '.rigger', 'admission'));
+    assert.doesNotMatch(admission().join(), /-issue-/, 'the hold has no status issue yet');
+    refusing = false;
+
+    assert.deepEqual(await saidAtNextPoll(world), []);
+    assert.match(admission().join(), /^hold-b2.*-issue-\d+\.json$/);
+    assert.deepEqual(await saidAtNextPoll(world), []);
+    await world.stop();
+  });
+  await t.test('B13: a failed read of the board is said, and nothing once it succeeds unchanged', async (t) => {
+    const world = heldWorld(t, [EPIC]);
+    const forge = world.store.answer;
+    let failing = false;
+    world.store.answer = async (args, context) => (failing ? UNAVAILABLE : forge(args, context));
+    await firstPoll(world);
+    failing = true;
+    const said = await saidAtNextPoll(world);
+    assert.equal(said.length, 1, said.join('\n'));
+    assert.match(said[0], /the forge is unavailable/);
+    failing = false;
+
+    assert.deepEqual(await saidAtNextPoll(world), []);
+    assert.deepEqual(await saidAtNextPoll(world), []);
+    await world.stop();
+  });
+});
+
+// proves R-SCHED-158
+test('row B18: a later poll whose hold notice fails says that failure alone', async (t) => {
+  const world = heldWorld(t, [EPIC, card(77, 'Owner', { labels: ['rigger:status'] })]);
+  seed(join(world.consumer, '.rigger'), 'hold-a1-issue-77.json', closerText({ reason: 'Rigger held claims' }));
+  failReads(world, /issue\(number: 77\)/);
+  await firstPoll(world);
+
+  const said = await saidAtNextPoll(world);
+
+  assert.equal(said.length, 1, said.join('\n'));
+  assert.match(said[0], /^rigger run: the notice for hold a1 failed to read issue #77's state: /);
+  await world.stop();
+});
+
+// proves R-SCHED-158
+test('row B21: after a hold the run placed and named, the next poll says the board line and no closer', async (t) => {
+  // A required step that fails at both attempts has L2 hold the card.
+  const config = { ...settings(), clock: QUIET_CLOCK, provisioning: { probe: { run: 'false', required: true } } };
+  config.kinds.change.provisioning = ['probe'];
+  const world = optionalWorld(t, 'minimal', { settings: config, items: [BACKLOG], plan: {}, stepExit: 1 });
+  seedRepositoryAt(world.statePath, {});
+  await firstPoll(world);
+  const claimed = await saidByClaimingPoll(world, () => changeForge(world, ({ model }) => model.items.push(card(10, 'Ready'))));
+  assert.ok(claimed.some((line) => line.startsWith('rigger run: admission is closed by hold: ')), claimed.join('\n'));
+
+  const said = await saidAtNextPoll(world);
+
+  assert.deepEqual(said, [holds('work: 1 card waits on the owner')]);
+  assert.deepEqual(await saidAtNextPoll(world), []);
+  await world.stop();
+});
+
+// proves R-SCHED-158
+test('row B22: a card a clock\'s firing places after a poll has read the board shows at the next poll, not that one', async (t) => {
+  const clock = { poll: 1000, triggers: { daily: { interval: 86400000, anchor: '2026-10-29T12:01Z', catchUp: 'skip', card: { title: 'Daily check', labels: ['type:change'], acceptance: '- The check writes a result.' } } } };
+  const world = heldWorld(t, [EPIC], { issues: [], pullRequests: [] }, {}, clock);
+  pauseClaims(world);
+  await firstPoll(world);
+  const forge = world.store.answer;
+  let fired;
+  // The fake board's item for an added issue holds no body, where GitHub's holds the issue's: each
+  // answer after the firing carries it.
+  const withBody = (answer) => (fired === undefined ? answer : { ...answer,
+    stdout: answer.stdout?.replace('"title":"","body":""', `"title":"Daily check","body":${JSON.stringify(world.state().repository.issues[0]?.body ?? '')}`) });
+  world.store.answer = async (args, context) => {
+    if (fired !== undefined || !args.join(' ').includes('items(')) return withBody(await forge(args, context));
+    const asRead = await forge(args, context);
+    fired = world.clock.advance(world.clock.now() + 60000);
+    await optionalUntil(() => world.events().some(({ event, outcome }) => event === 'trigger.outcome' && outcome === 'card'));
+    return asRead;
+  };
+
+  assert.deepEqual(await saidAtNextPoll(world), []);
+  await fired;
+  assert.deepEqual(await saidAtNextPoll(world), [holds("work: 1 card waits on the owner, 1 card is not Rigger's work")]);
+  await world.stop();
+});
+
+/** Row T1's card, S: in Review, its acceptance returned on its pull request, the forge refusing the comment on its issue. */
+const [STRANDED] = ROWS;
+const refusedComment = { 1: { status: '403', message: 'the forge refuses the comment' } };
+const issueOf = (each) => ({ number: each.number, title: each.title, body: each.body, labels: each.labels, comments: [] });
+const strandedRepository = (items) => ({ rules: CI, pullRequests: [STRANDED.pull], commentReplies: refusedComment, issues: items.map(issueOf) });
+/** S's issue gains the return comment that was missing. */
+const returnSaid = (world) => changeForge(world, ({ repository }) => repository.issues.find(({ number }) => number === 1).comments.push(...STRANDED.issue));
+const gainsEpic = (world) => reshape(world, 1, { labels: [...STRANDED.card.labels, 'type:epic'] });
+
+/** A clock-held run whose first poll set S aside, with `others` on its board, and whose second said that the board holds work. */
+async function setAsideWorld(t, others = [], plan = {}) {
+  const items = [STRANDED.card, ...others];
+  const world = heldWorld(t, items, strandedRepository(items), plan);
+  await firstPoll(world);
+  assert.deepEqual(await saidAtNextPoll(world), [holds('work')]);
+  assert.equal(claimsOf(world, 1), 1);
+  return world;
+}
+
+/** Ends `world`'s run and checks `plan` counts over the same board and admission what `line` of the run counts. */
+async function planAgrees(world, line) {
+  await world.stop();
+  const planned = await world.start(planVerb);
+  assert.equal(boardSaid(planned.text), line.slice(line.indexOf('the board holds')), planned.text);
+}
+
+// proves R-SCHED-158
+test('rows B7 to B10 and B19: a later poll counts a card the run set aside as plan does, claiming it no more and writing nothing', async (t) => {
+  const epic = card(9, 'Backlog', { labels: ['type:epic', 'type:change'] });
+  for (const { row, others = [], change, closer = [], what } of [
+    { row: 'B7', change: returnSaid, what: 'work: 1 card waits on its author' },
+    { row: 'B8', change: gainsEpic, what: EPIC_WORK },
+    { row: 'B9', others: [epic], change: (world) => { returnSaid(world); reshape(world, 9, { column: 'Ready' }); }, what: "work: 1 card waits on its author, 1 card is not Rigger's work" },
+    { row: 'B10', others: [epic], change: (world) => { gainsEpic(world); reshape(world, 9, { column: 'Ready' }); }, what: "work: 2 cards are not Rigger's work" },
+    { row: 'B19', change: pauseClaims, closer: [PAUSED], what: 'work: 1 card waits on the owner' },
+  ]) {
+    await t.test(row, async (t) => {
+      const world = await setAsideWorld(t, others);
+      change(world);
+      const before = touched(world);
+      const comments = commentsOn(world, 1);
+
+      const said = await saidAtNextPoll(world);
+
+      assert.deepEqual(said.sort(), [...closer, holds(what)].sort());
+      assert.deepEqual(touched(world), before);
+      assert.deepEqual(await saidAtNextPoll(world), []);
+      assert.deepEqual(commentsOn(world, 1), comments);
+      assert.equal(claimsOf(world, 1), 1);
+      await planAgrees(world, holds(what));
+    });
+  }
+});
+
+// proves R-SCHED-158
+test('row B14: a set-aside card that can no longer be read does not stop a card in Ready being claimed', async (t) => {
+  const world = await setAsideWorld(t, [], { 10: { engineer: { pr: true }, reviewer: { findings: true } } });
+  const comments = commentsOn(world, 1);
+  failReads(world, /headRefName:\s*\\?"rigger-1\\?"/);
+
+  const said = await saidByClaimingPoll(world, () => changeForge(world, ({ model }) => model.items.push(card(10, 'Ready'))));
+
+  assert.equal(claimsOf(world, 10), 1, said.join('\n'));
+  assert.ok(said.some((line) => line.startsWith('rigger run: claimed #10 ')), said.join('\n'));
+  assert.ok(!said.some((line) => line.includes('the board holds') || line.includes('#1 ')), said.join('\n'));
+  assert.equal(claimsOf(world, 1), 1);
+  assert.deepEqual(commentsOn(world, 1), comments);
+  await world.stop();
+});
+
+// proves R-SCHED-158
+test('row B15: a later poll that cannot read a set-aside card says that failure and nothing of the board', async (t) => {
+  const world = await setAsideWorld(t);
+  failReads(world, /headRefName:\s*\\?"rigger-1\\?"/);
+  const before = touched(world);
+  const comments = commentsOn(world, 1);
+
+  const said = await saidAtNextPoll(world);
+
+  assert.equal(said.length, 1, said.join('\n'));
+  assert.match(said[0], /card #1\b.*the forge is unavailable/);
+  assert.deepEqual(touched(world), before);
+  assert.deepEqual(commentsOn(world, 1), comments);
+  assert.equal(claimsOf(world, 1), 1);
+  await world.stop();
+});
+
+// proves R-SCHED-158
+test('a poll of a run with no clock trigger never reads a card the run set aside to count it, so one that can no longer be read fails no poll', async (t) => {
+  const items = [STRANDED.card, card(10, 'Ready')];
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let working = false;
+  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: { poll: 1000, triggers: {} } }, items,
+    plan: { 10: { engineer: { exit: 1 } } }, beforeAgent: () => { working = true; return held; } });
+  seedRepositoryAt(world.statePath, strandedRepository(items));
+  const running = world.start(optionalRun);
+  await optionalUntil(() => world.settled() || (working && pullsOf(world) === 2 && world.clock.pending() > 0));
+  failReads(world, /headRefName:\s*\\?"rigger-1\\?"/);
+
+  await nextPoll(world);
+  assert.equal(pullsOf(world), 3, 'the first pull, the one card #1\'s freed slot fired, and the poll beside card #10\'s maker');
+  release();
+  const ran = await running;
+
+  assert.match(ran.text, /card #1's return comment on its issue, .* was refused/);
+  assert.equal(claimsOf(world, 1), 1, 'the run set card #1 aside');
+  assert.doesNotMatch(ran.text, /the forge is unavailable/, ran.text);
+});
+
+// proves R-SCHED-158
+test('rows C1 to C3: the first poll after a run that set a card aside and worked another says the board holds what plan says', async (t) => {
+  for (const { row, change, what } of [
+    { row: 'C1', change: returnSaid, what: "work: 1 card waits on its author, 1 card is not Rigger's work" },
+    { row: 'C2', change: gainsEpic, what: "work: 2 cards are not Rigger's work" },
+    { row: 'C3', change: () => {}, what: EPIC_WORK },
+  ]) {
+    await t.test(row, async (t) => {
+      const worked = card(9, 'Ready', { labels: ['type:change'] });
+      let world;
+      // M becomes an epic in Ready while its maker runs.
+      world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: QUIET_CLOCK, concurrency: 1 }, items: [STRANDED.card, worked],
+        plan: { 9: { engineer: { exit: 1 } } }, beforeAgent: () => reshape(world, 9, { labels: ['type:epic', 'type:change'], column: 'Ready' }) });
+      seedRepositoryAt(world.statePath, strandedRepository([STRANDED.card, worked]));
+      await firstPoll(world);
+      assert.equal(claimsOf(world, 1), 1);
+      change(world);
+      const comments = commentsOn(world, 1);
+
+      const said = await saidAtNextPoll(world);
+
+      assert.deepEqual(said.filter((line) => line.includes('the board holds')), [holds(what)], said.join('\n'));
+      assert.deepEqual(await saidAtNextPoll(world), []);
+      assert.equal(claimsOf(world, 1), 1);
+      assert.deepEqual(commentsOn(world, 1), comments);
+      if (row === 'C3') await world.stop();
+      else await planAgrees(world, holds(what));
+    });
+  }
+});
+
+// proves R-SCHED-158
+test('row C4: after a first poll that could not read the board, the next says what it holds', async (t) => {
+  const world = heldWorld(t, [EPIC]);
+  const forge = world.store.answer;
+  let failing = true;
+  world.store.answer = async (args, context) => (failing && pullsOf(world) > 0 ? UNAVAILABLE : forge(args, context));
+  await firstPoll(world);
+  failing = false;
+
+  const said = await saidAtNextPoll(world);
+
+  assert.deepEqual(said.filter((line) => line.includes('the board holds')), [holds(EPIC_WORK)], said.join('\n'));
+  assert.deepEqual(await saidAtNextPoll(world), []);
+  await world.stop();
+});
+
+/** A card in `column` that L2 refuses for holding no acceptance. */
+const unaccepted = (number, column) => card(number, column, { body: 'Why this matters, and nothing more.' });
+/** A clock whose one trigger, `daily`, first fires a minute after the run starts, doing `job`. */
+const firingAfterAMinute = (job) => ({ poll: 1000, triggers: { daily: { interval: 86400000, anchor: '2026-10-29T12:01Z', catchUp: 'skip', ...job } } });
+/** Advances `world`'s clock to that trigger's firing. */
+const fireTrigger = (world) => world.clock.advance(world.clock.now() + 60000);
+
+// proves R-SCHED-158
+test('a reason first met at a poll that prints nothing goes once with the next thing the run prints, whatever that is', async (t) => {
+  for (const { next, headline, clock, pushes = false, prepare = () => {}, bringAbout = fireTrigger } of [
+    { next: 'a clock trigger\'s report', headline: /^rigger report: /, clock: firingAfterAMinute({ job: 'report' }) },
+    { next: 'a clock trigger\'s failed firing', headline: /^rigger run: clock trigger daily at .* stayed pending: /,
+      clock: firingAfterAMinute({ card: { title: 'Daily check', labels: ['type:change'], acceptance: '- The check writes a result.' } }),
+      prepare: (world) => {
+        const forge = world.store.answer;
+        // `gh` answers a refused POST of an issue with its status on standard error and exit 1.
+        world.store.answer = async (args, context) => (args.join(' ').includes('repos/acme/widgets/issues') && args.includes('POST') ? UNAVAILABLE : forge(args, context));
+      } },
+    { next: 'a failed telemetry push', headline: /^rigger: the push of the event stream to .* ended failed: /, clock: QUIET_CLOCK, pushes: true,
+      bringAbout: (world, release) => release({ outcome: 'failed', reason: 'the copy failed' }) },
+  ]) {
+    await t.test(next, async (t) => {
+      // Only a consumer that asks for telemetry pushes is pushed for.
+      const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock, telemetry: { push: pushes } },
+        items: [EPIC, unaccepted(7, 'Ready'), unaccepted(8, 'Backlog')], plan: {} });
+      seedRepositoryAt(world.statePath, {});
+      prepare(world);
+      // Where the case is a push's, the run's first push is held until the silent poll has passed,
+      // and then ends as L5's push side answers one.
+      let release;
+      let copies = 0;
+      const push = pushAtReturn({ now: world.clock.now, write: (text) => world.written.push(text),
+        side: () => (++copies > 1 ? { outcome: 'pushed', commit: 'f'.repeat(40) } : new Promise((resolve) => { release = resolve; })) });
+      world.start((options) => optionalRun(pushes ? { ...options, push } : options));
+      await optionalUntil(() => world.settled() || (world.written.length > 0 && world.clock.pending() > 0 && (!pushes || release !== undefined)));
+      assert.match(world.written.join('\n'), /refuse {2}#7 /);
+      assert.deepEqual(await saidAtNextPoll(world, () => changeForge(world, ({ model }) => {
+        model.items.find(({ number }) => number === 7).column = 'Backlog';
+        model.items.find(({ number }) => number === 8).column = 'Ready';
+      })), [], 'the poll that first refuses #8 prints nothing');
+      const before = world.written.length;
+
+      await bringAbout(world, release);
+      await optionalUntil(() => world.settled() || world.written.length > before);
+      const said = world.written[before].split('\n');
+      await saidAtNextPoll(world);
+      await fireTrigger(world);
+      await world.stop();
+
+      assert.ok(said.some((line) => headline.test(line)), said.join('\n'));
+      assert.equal(said.filter((line) => /refuse {2}#8 /.test(line)).length, 1, said.join('\n'));
+      assert.equal(world.written.join('\n').split('\n').filter((line) => /refuse {2}#8 /.test(line)).length, 1, world.written.join('\n'));
     });
   }
 });

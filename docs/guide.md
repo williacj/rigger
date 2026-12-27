@@ -344,6 +344,24 @@ wrote, add those files to `.gitignore`. A rule in your own global ignore file do
 A kept directory goes when Rigger next uses its path, or when the card's pull request merges or closes
 ([`R-WORK-79`](spec/requirements/R-WORK-79.md)).
 
+### When a maker stops before it pushes
+
+When Rigger next starts work on the card, it keeps the unpushed commits on the card's branch, in your
+repository on that machine, and prints where. It tells the next maker about them as unfinished work ([`R-WORK-82`](spec/requirements/R-WORK-82.md),
+[`R-WORK-83`](spec/requirements/R-WORK-83.md)). Edits the maker never committed are lost.
+
+To list kept commits, run `git for-each-ref refs/rigger/kept`. Rigger never removes them. To remove one
+set, run `git update-ref -d <ref>`.
+
+Rigger keeps a stopped maker's commits when it next starts work on the card, not when the maker stops. If
+you stopped Rigger because a maker was going wrong, there is no set to remove yet. To drop that maker's
+unpushed work, run `git -C <workspace> reset --hard origin/main` before you start Rigger again, with your
+own main branch in place of `main`. `git worktree list` shows the workspace. Nothing is then kept, and the
+next maker is not told of that work. Look at the commits first, because this throws them away.
+
+Rigger tells one maker of a set, and no maker after it. To give a later maker a set, name it in a comment
+on the card.
+
 ### Keeping hand work and the engine apart
 
 While the launchd job is loaded ([Installing the launchd
@@ -384,6 +402,53 @@ it defers because their start could not be recorded. The next invocation, which 
 interval later ([`ARCHITECTURE.md`, "Supervising `run`"](../ARCHITECTURE.md#supervising-run)),
 starts without that memory, so it may retry or take up what was deferred.
 
+### Work a maker cannot do
+
+A maker is a headless session on your host, so it can do only what that session is permitted to do
+and what the host provides. Settle what a card needs before you put it in `ready`.
+
+#### Writes under `.claude/`
+
+Claude Code refuses a headless session's writes under `.claude/`. Put a hand label on every card
+whose work writes there, including a card whose pull request a person made. A hand label is one your
+config's `handLabels` declares, and the config `rigger init` writes declares `hand-work`. Rigger then
+sends the card no maker in any column ([`R-SCHED-44`](spec/requirements/R-SCHED-44.md),
+[`R-SCHED-48`](spec/requirements/R-SCHED-48.md)). Its judges still rule on its pull request
+([`R-SCHED-49`](spec/requirements/R-SCHED-49.md)).
+
+When a judge asks for a revision and rounds remain, the card waits in Review. Rigger adds no comment,
+label or escalation ([`R-SCHED-47`](spec/requirements/R-SCHED-47.md)).
+[`rigger plan`](../README.md#install-and-usage) prints a `refuse` line for the waiting card, naming
+its hand label, and [`rigger run`](../README.md#install-and-usage) and
+[`rigger once`](../README.md#install-and-usage) print the refusal too. A person makes the change on
+the card's branch and pushes it, and the judges rule on the new head. Once its rounds are spent, the
+card escalates as any other does ([`R-LOOP-9`](spec/requirements/R-LOOP-9.md)).
+
+A project whose config already exists adds `handLabels` itself, as the "Kinds of work" row of
+[`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) gives it:
+`handLabels: ['hand-work'],`. [`rigger setup-board`](../README.md#install-and-usage) creates the
+label.
+
+#### A command that is not granted
+
+Grant a command a maker needs in `.claude/settings.json`, in its `permissions` allow list, and merge that
+change into your default branch. A person makes it, since it is a write under `.claude/`. A grant
+covers every Claude role, judges included. Grant the narrowest command that does the job, such as
+`Bash(gh run download:*)` for reading a CI artifact, and not `gh api`, which can also write.
+
+#### A tool the host lacks
+
+Install a tool your project's suites need, such as a browser, in an optional provisioning step: one
+that does not declare `required: true` ([`R-PROV-1`](spec/requirements/R-PROV-1.md)), listed in the
+`provisioning` of each kind of work that needs it. An optional step that fails is recorded and the
+work proceeds ([`R-PROV-2`](spec/requirements/R-PROV-2.md)). A required step that fails twice the same
+way closes admission for the whole board ([`R-FAIL-8`](spec/requirements/R-FAIL-8.md)).
+
+#### Evidence no judge can get
+
+An acceptance item asks only for evidence a judge can get. A judge that cannot run a check cannot
+rule on it, so ask for something else.
+
 ## Answering escalations
 
 Every escalation is in one of the categories Rigger fixes, and a consumer adds none
@@ -404,6 +469,9 @@ To answer the escalations waiting on you:
    "Escalation"](../ARCHITECTURE.md#escalation) names from the card; Rigger reads the escalation as
    answered once that label is gone, and never removes it itself
    ([`R-ESCALATE-11`](spec/requirements/R-ESCALATE-11.md); [`D27`](spec/decisions/D27.md)).
+   Where a clock trigger is declared, a `rigger run` that is already up does not take the card up
+   again when the label goes. Start `rigger run` again or, where the card has no open pull request,
+   move it to Ready.
 
 A card carrying the label [`ARCHITECTURE.md`, "Escalation"](../ARCHITECTURE.md#escalation) names,
 whose pull request the forge holds as merged, is the exception, which

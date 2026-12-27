@@ -326,6 +326,28 @@ test('a finished directory is kept for an unsettled entry whose workspace is it,
   });
 });
 
+// The break: an emptying that takes unpushed commits out of reach of what keeps them, or a replacement that keeps pushed ones.
+// proves R-WORK-80, R-WORK-82
+test('commits never pushed are kept when the next attempt replaces a workspace, whether its emptying left it whole or emptied it, and pushed ones are not', async (t) => {
+  const later = (here) => { gitIn(here.workspace, 'commit', '-q', '--allow-empty', '-m', 'never pushed'); return gitIn(here.workspace, 'rev-parse', 'HEAD').trim(); };
+  for (const [name, { before = () => {}, emptied, after = () => {} }] of Object.entries({
+    'emptied, every commit pushed': { emptied: true },
+    'left whole, for a commit made before the emptying': { before: later, emptied: false },
+    'emptied, then committed in': { emptied: true, after: later },
+  })) await t.test(name, async (t) => {
+    const here = await world(t);
+    let unpushed = before(here);
+    assert.equal((await here.empty()).left.length, emptied ? 0 : 1);
+    assert.equal(names(here.workspace).length === 1, emptied);
+    unpushed ??= after(here);
+    await here.makeCard();
+    const kept = gitIn(here.repository, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/rigger/kept').split('\n').filter((each) => each !== '');
+    assert.deepEqual(kept, unpushed === undefined ? [] : [`refs/rigger/kept/rigger-12/${unpushed} ${unpushed}`]);
+    assert.deepEqual(names(here.workspace), ['.git', '.gitignore', 'README', 'src'], 'and the next workspace is a whole checkout');
+    assert.equal(gitIn(here.workspace, 'status', '--porcelain'), '');
+  });
+});
+
 // proves R-WORK-80
 test('a Codex maker\'s workspace holding only files under .claude-tmp is kept, where a Claude maker\'s is emptied, and no file under src/execution names that directory', async (t) => {
   const here = await world(t);

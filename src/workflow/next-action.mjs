@@ -7,10 +7,10 @@
 import { FIXED_LABELS, OWNER, judgeRole, roleTimeout, sameLabel, stepTimeout, workRequires, worktreeTopic } from '../config/validate.mjs';
 import { BRANCH_ELSEWHERE, BRANCH_REFUSED, FETCH_FAILED, LINE_DELETED, LINE_MOVED, ROOT_NOT_ABSOLUTE, SCRATCH_REFUSED, WORKSPACE_NOT_MADE, WORKSPACE_REFUSED, topicFor } from '../execution/workspace.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
-import { escalationDestination, escalationInstruction, pendingEscalation, standingEscalation } from './escalation.mjs';
+import { escalationDestination, escalationInstruction, pendingDescription, pendingEscalation, standingEscalation } from './escalation.mjs';
 import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { reviewAnswer, settledJudge } from './judges.mjs';
-import { evidenceDigest } from './marker.mjs';
+import { evidenceDigest, readMarkers } from './marker.mjs';
 import { preparedJudge } from './judges.mjs';
 
 /** Whether a card carries `label`, reading label names as GitHub does, whatever their letter case. */
@@ -270,6 +270,8 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   // one kind selects, and after a closed card's removal (`R-WORK-56`).
   const unfinished = betweenAttempts && escalation === undefined ? unfinishedAnswer(card) : undefined;
   if (unfinished !== undefined) return removing(unfinished);
+  const described = betweenAttempts && escalation === undefined ? describedAnswer(card) : undefined;
+  if (described !== undefined) return described;
   if (continuing !== undefined) {
     const tier = roles === undefined ? undefined : tierOf(card, kinds[kind].maker, roles[kinds[kind].maker]);
     return within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker, continuing });
@@ -314,6 +316,27 @@ function unfinishedAnswer(card) {
   const { category, reason } = pending.retry;
   return coded(pending.judgeFailure ? 'judge-failed-twice' : 'escalated', pending.retry,
     `card #${card.number}'s escalation in category ${category} was recorded, and it is unfinished, so it is escalated again: ${reason}`);
+}
+
+/**
+ * L2's answer for `card`, a Coding card whose maker changed only its pull request's description, where
+ * the set-aside comment or the move to Review did not finish, as `pendingDescription` reads its events:
+ * the move, with what its set-aside comment says where the pull request shows none (`R-LOOP-33`). A
+ * pull request at another head than the event names is answered as any other, as undefined says.
+ */
+function describedAnswer(card) {
+  const { forge, history } = card;
+  if (history === undefined || forge.stage !== 'coding' || forge.open.length !== 1 || forge.merged.length > 0) return undefined;
+  const described = pendingDescription(history);
+  const [open] = forge.open;
+  if (described === undefined || described.pull !== open.number || described.head !== open.head) return undefined;
+  const { comments } = forge;
+  if (comments.status !== 'fulfilled') throw new Error(`card #${card.number}'s read of the pull request's comments failed, so L2 finishes no set-aside comment on it: ${comments.reason?.message}`, { cause: comments.reason });
+  const { pull, head, digest, judges, dispatch } = described;
+  const setAside = { card: card.number, pull, head, digest, judges, dispatch };
+  const shown = readMarkers(comments.value, { ...setAside, count: 0 }).answeredBy.includes(dispatch);
+  return coded('judges-owed', { action: 'move', to: 'review', ...(shown ? {} : { setAside }) },
+    `card #${card.number}'s maker changed only the description of pull request #${pull}, and its judges are not sent back yet`);
 }
 
 /**
@@ -653,7 +676,8 @@ export function panelOf(card, kind, roles = {}) {
  * instruction is Rigger's contract with every maker, so no role prompt spends words on it (the M4
  * decomposition's §2.5, on #467). It says Rigger dispatched
  * the session, which a role prompt can condition on. A maker that cannot meet an item receives
- * the escalation note instruction. L2 gives the owner's answers where L3 composes the maker's
+ * the escalation note instruction. Every maker is told how long its dispatch may run, and what a stop
+ * keeps (`R-WORK-83`). L2 gives the owner's answers where L3 composes the maker's
  * dispatch (`composed` in `transitions.mjs`, `R-ESCALATE-31`).
  *
  * Handed `continuing`, L2's continuing-attempt answer, the instruction names the open pull request
@@ -674,6 +698,7 @@ function makerAnswer(card, name, role, tier, line, continuing) {
       ]),
     `Never switch this workspace off \`${line}\`, never detach \`HEAD\`, and never add a worktree inside this workspace.`,
     ...starting(card, line, continuing),
+    `This dispatch is stopped after ${wholeMinutes(roleTimeout(role))}. Commit as you go: a stop keeps your commits on this machine, and loses edits you have not committed.`,
     escalationInstruction(card),
     '',
     '',
@@ -683,6 +708,12 @@ function makerAnswer(card, name, role, tier, line, continuing) {
     ...(continuing === undefined ? [] : [...rulings(continuing), '']),
   ].join('\n');
   return { role: name, agent, provider, tier, timeout: roleTimeout(role), instruction, evidence, digest: evidenceDigest(evidence) };
+}
+
+/** `time`, in milliseconds, in the whole minutes a maker is told its dispatch may run for (`R-WORK-83`). */
+function wholeMinutes(time) {
+  const minutes = Math.floor(time / 60_000);
+  return minutes < 1 ? 'less than 1 minute' : `${minutes} minute${minutes === 1 ? '' : 's'}`;
 }
 
 /**

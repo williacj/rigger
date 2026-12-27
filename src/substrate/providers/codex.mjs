@@ -210,8 +210,11 @@ const toml = (text) => JSON.stringify(text).replaceAll('\u007f', '\\u007f');
 /** The line that opens the probe's list of skills. */
 const AVAILABLE = '### Available skills';
 
-/** One skill in that list, as codex-cli 0.159.2 printed it, capturing its `SKILL.md` file. */
-const SKILL_LINE = /^- .*\(file: (.+)\)$/;
+/** One skill in that list, as codex-cli 0.159.2 printed it, capturing its `SKILL.md` file. Its name, up to the first `: `, may hold no U+2028 or U+2029. */
+const SKILL_LINE = /^- (?!(?:(?!: )[^])*[\u2028\u2029])[^\r]*\(file: ([^\r]+)\)$/;
+
+/** Between a line's first `(file: ` and its last: a file that starts as a printed one does, or `- <name>: ` after a `)` and a separator, which begins another skill. */
+const ANOTHER = /\(file: (?:r\d+)?\/|\)[\u2028\u2029]+- (?:(?!\(file: )[^\u2028\u2029])+: /;
 
 /**
  * The skill list in `answer`, what `codex debug prompt-input` printed, as absolute `SKILL.md`
@@ -242,17 +245,16 @@ function skillsIn(answer) {
   const texts = (Array.isArray(messages) ? messages : []).flatMap((message) => (Array.isArray(message?.content) ? message.content : [])).map((part) => part?.text).filter((text) => typeof text === 'string');
   const block = texts.find((text) => text.includes('<skills_instructions>'));
   if (block === undefined) throw new Error('its answer holds no skill list');
-  const roots = new Map([...block.matchAll(/^- `(r\d+)` = `(.+)`$/gm)].map(([, key, path]) => [key, path]));
+  const roots = new Map([...block.matchAll(/(?<![^\n])- `(r\d+)` = `((?:(?!`[\u2028\u2029]+- `r\d+` = `)[^\r\n])+)`(?![^\n])/g)].map(([, key, path]) => [key, path]));
   const lines = block.split('\n');
   const heading = lines.indexOf(AVAILABLE);
   if (heading === -1) throw new Error(`its skill list holds no line \`${AVAILABLE}\``);
   const end = lines.findIndex((line, at) => at > heading && line.startsWith('</skills_instructions>'));
-  const files = lines.slice(heading + 1, end === -1 ? undefined : end).filter((line) => line !== '').map((line) => {
+  return lines.slice(heading + 1, end === -1 ? undefined : end).filter((line) => line !== '').map((line) => {
     const file = line.match(SKILL_LINE)?.[1];
-    if (file === undefined) throw new Error(`its skill list holds the line ${JSON.stringify(line)}, which is in no shape this adapter reads`);
-    return file;
-  });
-  return files.map((file) => {
+    // A line that holds a separator may be two that it joined, or one with other text after it.
+    const joined = /[\u2028\u2029]/.test(line) && (!file?.endsWith('/SKILL.md') || ANOTHER.test(line.slice(line.indexOf('(file: '), line.lastIndexOf('(file: '))));
+    if (file === undefined || joined) throw new Error(`its skill list holds the line ${JSON.stringify(line)}, which is in no shape this adapter reads`);
     if (isAbsolute(file)) return file;
     const [key, ...rest] = file.split('/');
     if (!roots.has(key) || rest.length === 0) throw new Error(`it names the skill file ${file}, under no root its table holds`);
