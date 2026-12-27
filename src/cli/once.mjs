@@ -525,8 +525,10 @@ async function claiming(verb, limit, opened, {
   };
   /** Writes one hand-over of a kept-up `run` as it settles: a report, a firing's failure, or what settled since the last. */
   const handOver = ({ report, failure, push, settled: each, board: held, later = false, drain = false }) => {
+    // What is no poll's account carries the refusals not yet said too, after its own lines.
+    const beside = (line) => [line, ...freshRefusals()].join('\n');
     if (push !== undefined) {
-      write(failedPushLine(push).slice(0, -1));
+      write(beside(failedPushLine(push).slice(0, -1)));
       return;
     }
     const accounted = held !== undefined;
@@ -535,8 +537,8 @@ async function claiming(verb, limit, opened, {
       saidBoard = boardAccount(held);
       onBoard = boardLine(held, `as ${later ? 'this' : 'its first'} poll read it, `);
     }
-    const { text, code } = report !== undefined ? { text: reportText(report), code: 0 }
-      : failure !== undefined ? { text: failureLine(failure), code: 1 } : rendered(each, { onBoard, accounted, drained: drain });
+    const { text, code } = report !== undefined ? { text: beside(reportText(report)), code: 0 }
+      : failure !== undefined ? { text: beside(failureLine(failure)), code: 1 } : rendered(each, { onBoard, accounted, drained: drain });
     handed.code = Math.max(handed.code ?? 0, code);
     if (text !== '') write(text);
   };

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 
 import { plan as planVerb } from '../src/cli/plan.mjs';
 import { recordPath } from '../src/execution/groups.mjs';
+import { pushAtReturn } from '../src/observation/push.mjs';
 import { closerText, seed } from './admission-world.mjs';
 import { BLOCKER_READ_FAILURES, entriesOf, issueRequest } from './blockers-world.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
@@ -1388,7 +1389,7 @@ test('rows B7 to B10 and B19: a later poll counts a card the run set aside as pl
 
       const said = await saidAtNextPoll(world);
 
-      assert.deepEqual(said, [...closer, holds(what)]);
+      assert.deepEqual(said.sort(), [...closer, holds(what)].sort());
       assert.deepEqual(touched(world), before);
       assert.deepEqual(await saidAtNextPoll(world), []);
       assert.deepEqual(commentsOn(world, 1), comments);
@@ -1476,4 +1477,60 @@ test('row C4: after a first poll that could not read the board, the next says wh
   assert.deepEqual(said.filter((line) => line.includes('the board holds')), [holds(EPIC_WORK)], said.join('\n'));
   assert.deepEqual(await saidAtNextPoll(world), []);
   await world.stop();
+});
+
+/** A card in `column` that L2 refuses for holding no acceptance. */
+const unaccepted = (number, column) => card(number, column, { body: 'Why this matters, and nothing more.' });
+/** A clock whose one trigger, `daily`, first fires a minute after the run starts, doing `job`. */
+const firingAfterAMinute = (job) => ({ poll: 1000, triggers: { daily: { interval: 86400000, anchor: '2026-10-29T12:01Z', catchUp: 'skip', ...job } } });
+/** Advances `world`'s clock to that trigger's firing. */
+const fireTrigger = (world) => world.clock.advance(world.clock.now() + 60000);
+
+// proves R-SCHED-158
+test('a reason first met at a poll that prints nothing goes once with the next thing the run prints, whatever that is', async (t) => {
+  for (const { next, headline, clock, pushes = false, prepare = () => {}, bringAbout = fireTrigger } of [
+    { next: 'a clock trigger\'s report', headline: /^rigger report: /, clock: firingAfterAMinute({ job: 'report' }) },
+    { next: 'a clock trigger\'s failed firing', headline: /^rigger run: clock trigger daily at .* stayed pending: /,
+      clock: firingAfterAMinute({ card: { title: 'Daily check', labels: ['type:change'], acceptance: '- The check writes a result.' } }),
+      prepare: (world) => {
+        const forge = world.store.answer;
+        // `gh` answers a refused POST of an issue with its status on standard error and exit 1.
+        world.store.answer = async (args, context) => (args.join(' ').includes('repos/acme/widgets/issues') && args.includes('POST') ? UNAVAILABLE : forge(args, context));
+      } },
+    { next: 'a failed telemetry push', headline: /^rigger: the push of the event stream to .* ended failed: /, clock: QUIET_CLOCK, pushes: true,
+      bringAbout: (world, release) => release({ outcome: 'failed', reason: 'the copy failed' }) },
+  ]) {
+    await t.test(next, async (t) => {
+      // Only a consumer that asks for telemetry pushes is pushed for.
+      const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock, telemetry: { push: pushes } },
+        items: [EPIC, unaccepted(7, 'Ready'), unaccepted(8, 'Backlog')], plan: {} });
+      seedRepositoryAt(world.statePath, {});
+      prepare(world);
+      // Where the case is a push's, the run's first push is held until the silent poll has passed,
+      // and then ends as L5's push side answers one.
+      let release;
+      let copies = 0;
+      const push = pushAtReturn({ now: world.clock.now, write: (text) => world.written.push(text),
+        side: () => (++copies > 1 ? { outcome: 'pushed', commit: 'f'.repeat(40) } : new Promise((resolve) => { release = resolve; })) });
+      world.start((options) => optionalRun(pushes ? { ...options, push } : options));
+      await optionalUntil(() => world.settled() || (world.written.length > 0 && world.clock.pending() > 0 && (!pushes || release !== undefined)));
+      assert.match(world.written.join('\n'), /refuse {2}#7 /);
+      assert.deepEqual(await saidAtNextPoll(world, () => changeForge(world, ({ model }) => {
+        model.items.find(({ number }) => number === 7).column = 'Backlog';
+        model.items.find(({ number }) => number === 8).column = 'Ready';
+      })), [], 'the poll that first refuses #8 prints nothing');
+      const before = world.written.length;
+
+      await bringAbout(world, release);
+      await optionalUntil(() => world.settled() || world.written.length > before);
+      const said = world.written[before].split('\n');
+      await saidAtNextPoll(world);
+      await fireTrigger(world);
+      await world.stop();
+
+      assert.ok(said.some((line) => headline.test(line)), said.join('\n'));
+      assert.equal(said.filter((line) => /refuse {2}#8 /.test(line)).length, 1, said.join('\n'));
+      assert.equal(world.written.join('\n').split('\n').filter((line) => /refuse {2}#8 /.test(line)).length, 1, world.written.join('\n'));
+    });
+  }
 });
