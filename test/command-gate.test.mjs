@@ -983,7 +983,7 @@ test('a merge that skips the hooks, and a shortened option the gate reserves, is
       'git merge -m "a message" --no-verify main',
       // -S reads its key only from its own word (git-merge), so the word after it is an option.
       'git merge -Skeym --no-verify main',
-      ...each('git commit', '--no-veri -m x', '--no-verif -m x'),
+      ...each('git commit', '--no-veri -m x', '--no-verif -m x', '-Skeym --no-verif -m x', '-Skeym --no-verify -m x'),
       'git push --no-veri origin topic',
     ]],
     ['a force push', each('git push', '--force-w origin topic', '--force-w=topic:abc origin topic', '--force-i origin topic')],
@@ -1002,7 +1002,7 @@ test('a push that mirrors or prunes is refused, however it is spelled', () => {
 test('a merge, commit or push whose options only resemble a reserved one is permitted', () => {
   for (const command of [
     // On a merge, -n hides the diffstat and skips no hook (git-merge).
-    ...each('git merge', 'main', '-n main', '--abort', '--no-edit main', '--no-verify-signatures main', '-m "--no-verify" main'),
+    ...each('git merge', 'main', '-n main', '--abort', '--no-edit main', '--no-verify-signatures main', '-m "--no-verify" main', '--mess "--no-verify" main'),
     // The other options git 2.54.0 was seen to read the next word as the value of.
     ...each('git merge', ...['--message', '-F', '--file', '-s', '--strategy', '-X', '--strategy-option', '--into-name', '--cleanup'].map((option) => `${option} --no-verify main`)),
     ...each('git commit', '--no-edit', '--no-verbose -m x', '-m "--no-verif"'),
@@ -1010,6 +1010,95 @@ test('a merge, commit or push whose options only resemble a reserved one is perm
   ]) {
     permits(command, command);
   }
+});
+
+/**
+ * Every option `--help-all` of git 2.54.0 gives a value on a commit, a push and a merge: its long
+ * name, a shortening git takes for it, its letter where it has one, and a value git reads there.
+ * An attached value ends in a letter that itself takes a value, so a gate that reads on past the
+ * start of a value steps over the word after it.
+ */
+const VALUE_OPTIONS = [
+  {
+    command: 'git commit', reserved: '--no-verif', reason: 'skips the hooks',
+    follows: [
+      ['--author', '--au', null, 'keym'], ['--cleanup', '--cl', null, 'keym'], ['--date', '--da', null, 'keym'],
+      ['--file', '--fil', '-F', 'keym'], ['--fixup', '--fix', null, 'keym'], ['--inter-hunk-context', '--inter-', null, '3'],
+      ['--message', '--mess', '-m', 'keym'], ['--pathspec-from-file', '--pathspec-fr', null, 'keym'],
+      ['--reedit-message', '--ree', '-c', 'keym'], ['--reuse-message', '--reu', '-C', 'keym'], ['--squash', '--sq', null, 'keym'],
+      ['--template', '--te', '-t', 'keym'], ['--trailer', '--tr', null, 'keym'], ['--unified', '--uni', '-U', '3'],
+    ],
+    optional: [['--gpg-sign', '--gp', '-S', 'keym'], ['--untracked-files', '--unt', '-u', 'keym']],
+  },
+  {
+    command: 'git push', reserved: '--force-w', reason: 'a force push',
+    follows: [
+      ['--exec', '--ex', null, 'keyo'], ['--push-option', '--pu', '-o', 'keyo'], ['--receive-pack', '--rece', null, 'keyo'],
+      ['--recurse-submodules', '--recu', null, 'check'], ['--repo', '--rep', null, 'keyo'],
+    ],
+    // The other option with an optional value, --force-with-lease, is reserved itself.
+    optional: [['--signed', '--si', null, 'yes']],
+  },
+  {
+    command: 'git merge', reserved: '--no-verify', reason: 'skips the hooks',
+    follows: [
+      ['--cleanup', '--cl', null, 'keym'], ['--file', '--fi', '-F', 'keym'], ['--into-name', '--in', null, 'keym'],
+      ['--message', '--mess', '-m', 'keym'], ['--strategy', null, '-s', 'keym'], ['--strategy-option', '--strategy-', '-X', 'keym'],
+    ],
+    optional: [['--gpg-sign', '--gp', '-S', 'keym'], ['--log', '--lo', null, '3']],
+  },
+];
+
+/** Each way to write one option with `value`: attached in every form, and as the next word where `next`. */
+const spelledWith = ([long, short, letter], value, next) => [long, short, letter].filter(Boolean)
+  .flatMap((name) => [`${name}${name === letter ? '' : '='}${value}`, ...(next ? [`${name} ${value}`] : [])]);
+
+for (const { command, reserved, reason, follows, optional } of VALUE_OPTIONS) {
+  test(`${command} is refused for a reserved option after any option's value, and not for the same word as the value`, () => {
+    for (const option of follows) {
+      for (const words of spelledWith(option, option[3], true)) refusesWith(`${command} ${words} ${reserved} topic`, reason);
+      for (const words of spelledWith(option, reserved, true)) permits(`${command} ${words} topic`, words);
+    }
+    for (const option of optional) {
+      // A value is read here only from the option's own word, so the word after it is an option.
+      for (const words of [...spelledWith(option, option[3], false), ...option.slice(0, 3).filter(Boolean)]) refusesWith(`${command} ${words} ${reserved} topic`, reason);
+      for (const words of spelledWith(option, reserved, false)) permits(`${command} ${words} topic`, words);
+    }
+  });
+}
+
+test('letters written together are read up to the first that takes a value, whatever the value holds', () => {
+  for (const command of ['git commit -nm"fix it"', 'git commit -nS0xAB -m x', 'git commit -qnm x', 'git commit -an']) refusesWith(command, 'skips the hooks');
+  for (const command of ['git push -fo"a b" origin topic', 'git push -4f origin topic']) refusesWith(command, 'a force push');
+  for (const command of ['git commit -uno -m x', 'git commit -am"now, 1 note"', 'git commit -mn', 'git push -qo"f 1" origin topic', 'git merge -m"--no-verify" main']) permits(command, command);
+});
+
+test('the word after a negated option is not its value', () => {
+  // A negated option takes no value (gitcli).
+  refusesWith('git commit --no-message --no-verif', 'skips the hooks');
+  refusesWith('git merge --no-strategy --no-verify main', 'skips the hooks');
+  refusesWith('git push --no-repo --force-w origin topic', 'a force push');
+});
+
+test('a push to the default branch is refused whatever remote --repo names, since git takes the remote before the refspec', () => {
+  // git push, "--repo": where both are given, the command-line argument takes precedence.
+  const clone = cloneWithDefault(temporaryDirectory('rigger-command-gate-repo-'), 'main', 'main');
+  for (const option of ['--repo=other', '--repo other', '--rep=other']) {
+    const { code, reason } = rule(`git push ${option} origin HEAD:main`, clone);
+    assert.equal(code, 2, option);
+    assert.ok(reason.includes('a push to the default branch main'), reason);
+    assert.equal(rule(`git push ${option} origin HEAD:topic`, clone).code, 0, option);
+  }
+});
+
+test('a shortened option that may or may not take the next word is refused', () => {
+  // git 2.54.0 answers each as ambiguous.
+  for (const command of ['git commit --re HEAD', 'git merge --s ours main']) refusesWith(command, 'more than one');
+});
+
+test('no git command the unattended session ran, as the journal quotes it, is refused', () => {
+  // docs/journal/2026-12-27-1550-2159-a-maker-merges-its-base.md, "The hand run".
+  for (const command of ['git fetch origin main', 'git merge origin/main', 'git add greeting.txt', 'git commit --no-edit', 'git push origin rigger-7']) permits(command, command);
 });
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

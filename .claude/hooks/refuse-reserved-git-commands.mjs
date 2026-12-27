@@ -378,61 +378,82 @@ const GIT_GLOBALS_TAKING_A_VALUE = new Set([
 ]);
 
 /**
- * Each subcommand's options that swallow the word after them, so a value is never read as a flag.
- * `stuck` holds the letters whose value, where given, is the rest of their own word, as in
- * `-S<key-id>`: what follows such a letter is no flag, and the word after it is no value.
+ * How each subcommand's options take a value, so a value is never read as an option nor an option as
+ * a value. `follows` lists the long options whose value is the next word where no `=` gives it, and
+ * `letters` the short ones whose value is the rest of their word or else the next one. `stuck` lists
+ * the letters whose optional value is only the rest of their own word, as in `-S<key-id>`.
+ * `others` lists every other long option but the `--no-` forms, none of which takes a value. With
+ * it, a shortening is read as git 2.54.0 reads it (`--help-all`). Without it, only a whole name is.
  */
 const VALUE_OPTIONS = {
   commit: {
-    long: new Set([
-      '--author',
-      '--cleanup',
-      '--date',
-      '--file',
-      '--fixup',
-      '--message',
-      '--pathspec-from-file',
-      '--reedit-message',
-      '--reuse-message',
-      '--squash',
-      '--template',
-      '--trailer',
-    ]),
-    short: new Set(['m', 'F', 'C', 'c', 't']),
+    follows: [
+      '--author', '--cleanup', '--date', '--file', '--fixup', '--inter-hunk-context', '--message',
+      '--pathspec-from-file', '--reedit-message', '--reuse-message', '--squash', '--template',
+      '--trailer', '--unified',
+    ],
+    others: [
+      '--ahead-behind', '--all', '--allow-empty', '--allow-empty-message', '--amend', '--branch',
+      '--dry-run', '--edit', '--gpg-sign', '--include', '--interactive', '--long', '--null', '--only',
+      '--patch', '--pathspec-file-nul', '--porcelain', '--post-rewrite', '--quiet', '--reset-author',
+      '--short', '--signoff', '--status', '--untracked-files', '--verbose', '--verify',
+    ],
+    letters: 'mFCctU',
+    stuck: 'Su',
   },
   merge: {
-    long: new Set(['--cleanup', '--file', '--into-name', '--message', '--strategy', '--strategy-option']),
-    short: new Set(['m', 'F', 's', 'X']),
-    stuck: new Set(['S']),
+    follows: ['--cleanup', '--file', '--into-name', '--message', '--strategy', '--strategy-option'],
+    others: [
+      '--abort', '--allow-unrelated-histories', '--autostash', '--commit', '--compact-summary',
+      '--continue', '--edit', '--ff', '--ff-only', '--gpg-sign', '--log', '--overwrite-ignore',
+      '--progress', '--quiet', '--quit', '--rerere-autoupdate', '--signoff', '--squash', '--stat',
+      '--summary', '--verbose', '--verify', '--verify-signatures',
+    ],
+    letters: 'mFsX',
+    stuck: 'S',
   },
   push: {
-    long: new Set(['--exec', '--push-option', '--receive-pack', '--repo']),
-    short: new Set(['o']),
+    follows: ['--exec', '--push-option', '--receive-pack', '--recurse-submodules', '--repo'],
+    others: [
+      '--all', '--atomic', '--branches', '--delete', '--dry-run', '--follow-tags', '--force',
+      '--force-if-includes', '--force-with-lease', '--ipv4', '--ipv6', '--mirror', '--porcelain',
+      '--progress', '--prune', '--quiet', '--set-upstream', '--signed', '--tags', '--thin',
+      '--verbose', '--verify',
+    ],
+    letters: 'o',
+    stuck: '',
   },
   branch: {
-    long: new Set([
-      '--contains',
-      '--format',
-      '--merged',
-      '--no-contains',
-      '--no-merged',
-      '--points-at',
-      '--set-upstream-to',
-      '--sort',
-    ]),
-    short: new Set(['u']),
+    follows: [
+      '--contains', '--format', '--merged', '--no-contains', '--no-merged', '--points-at',
+      '--set-upstream-to', '--sort',
+    ],
+    letters: 'u',
+    stuck: '',
   },
 };
+
+/**
+ * Whether the long option `name` reads the next word as its value, or null where it is short for one
+ * option that does and one that does not. git takes a whole name first, and then a unique prefix.
+ */
+function takesNextWord(name, { follows, others }) {
+  if (follows.includes(name)) return true;
+  if (!others || others.includes(name)) return false;
+  const value = follows.some((option) => option.startsWith(name));
+  return value && others.some((option) => option.startsWith(name)) ? null : value;
+}
 
 const isCluster = (token) => /^-[A-Za-z]+$/.test(token);
 const longName = (token) => token.split('=')[0];
 
 /**
  * Walk one git invocation, handing each option and each operand to the caller. Options after a bare
- * `--` are operands, and a value is never offered as an option.
+ * `--` are operands, and a value is never offered as an option. With each option goes whether it is a
+ * shortening that leaves unclear if the next word is its value.
  */
 function walkArguments(words, subcommand, onOption, onOperand) {
-  const values = VALUE_OPTIONS[subcommand] ?? { long: new Set(), short: new Set() };
+  const values = VALUE_OPTIONS[subcommand];
   let operandsOnly = false;
 
   for (let i = 0; i < words.length; i++) {
@@ -448,24 +469,21 @@ function walkArguments(words, subcommand, onOption, onOperand) {
     }
 
     if (word.startsWith('--')) {
-      onOption(longName(word), word);
-      if (values.long.has(word)) i++;
+      const next = word.includes('=') ? false : takesNextWord(word, values);
+      onOption(longName(word), next === null);
+      if (next) i++;
       continue;
     }
 
-    onOption(word, word);
-    if (isCluster(word)) {
-      const letters = word.slice(1);
-      for (let n = 0; n < letters.length; n++) {
-        onOption(`-${letters[n]}`, word);
-        if (values.stuck?.has(letters[n])) break;
-        if (!values.short.has(letters[n])) continue;
-        // Everything after an option that takes a value is that value rather than more flags.
-        // `-m"a message"` lexes to one token, and the letters of the message are not options.
-        // Where the option is the last letter, the value is the word after it instead.
-        if (n === letters.length - 1) i++;
-        break;
-      }
+    for (let n = 1; n < word.length; n++) {
+      onOption(`-${word[n]}`, false);
+      if (values.stuck.includes(word[n])) break;
+      if (!values.letters.includes(word[n])) continue;
+      // Everything after an option that takes a value is that value rather than more flags.
+      // `-m"a message"` lexes to one token, and the letters of the message are not options.
+      // Where the option is the last letter, the value is the word after it instead.
+      if (n === word.length - 1) i++;
+      break;
     }
   }
 }
@@ -569,17 +587,10 @@ const PUSH_RESERVED_OPERAND = (word) =>
 
 /** Refuse a refspec that spells the local remote's default branch as its destination. */
 function literalDefaultPush(words, cwd) {
-  let remote = null;
   const operands = [];
-  walkArguments(
-    words,
-    'push',
-    (option, raw) => {
-      if (option === '--repo' && raw.startsWith('--repo=')) remote = raw.slice('--repo='.length);
-    },
-    (operand) => operands.push(operand),
-  );
-  remote ??= operands.shift();
+  walkArguments(words, 'push', () => {}, (operand) => operands.push(operand));
+  // git reads the remote from --repo only where no operand names one, and then there is no refspec.
+  const remote = operands.shift();
   if (!remote) return null;
 
   const named = spawnSync('git', ['symbolic-ref', '-q', `refs/remotes/${remote}/HEAD`], {
@@ -939,8 +950,13 @@ function objectionTo(given, depth, cwd) {
   walkArguments(
     words.slice(i),
     subcommand,
-    (option) => {
+    (option, unclear) => {
       objection ??= rule(option);
+      if (unclear) {
+        objection ??= refusal(
+          `This gate refuses ${option} on git ${subcommand}, which is short for more than one option. Spell it whole.`,
+        );
+      }
     },
     (operand) => {
       if (subcommand === 'push') objection ??= PUSH_RESERVED_OPERAND(operand);
