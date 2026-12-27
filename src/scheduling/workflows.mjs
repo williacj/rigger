@@ -6,7 +6,7 @@
 
 import { ApplicationFailure, CancellationScope, CancelledFailure, isCancellation, proxyActivities, upsertSearchAttributes, workflowInfo } from '@temporalio/workflow';
 
-import { acted, decideNoticeOwed, dispatchFailed, escalationNext, judgingNext, panelNext, retryNext } from './card-steps.mjs';
+import { acted, decideNoticeOwed, dispatchFailed, dispatchingNext, escalationNext, judgingNext, mergingNext, panelNext, retryNext } from './card-steps.mjs';
 import { WORKFLOW_CODE } from './failures.mjs';
 
 /** The activities the card workflow schedules, by type name: the closed set `RiggerStep` names. */
@@ -17,9 +17,6 @@ const DISPATCHES = Object.freeze(['dispatchStep', 'dispatchRole']);
 
 /** The search attribute the workflow sets before each activity (`ARCHITECTURE.md`, "The Service"). */
 const RIGGER_STEP = Object.freeze({ name: 'RiggerStep', type: 'KEYWORD' });
-
-/** The answers whose first act in a run is the claim's column change, as v0's claim makes it. */
-const CLAIMING = Object.freeze(['dispatch', 'continue', 'judge']);
 
 /** What `RiggerStep` holds before activity `name`: its name, and for a dispatch, the role it runs and the round, such as `dispatchRole:reviewer:2`. */
 export const riggerStep = (name, { role, round } = {}) => (DISPATCHES.includes(name) ? `${name}:${role}:${round}` : name);
@@ -189,72 +186,39 @@ async function escalated(card, limits, decision, placed = {}) {
 }
 
 /**
- * A dispatching claim of `card`: `decide`, then what its answer names, until it answers something not
- * acted on, which the run returns. The result names as `to` the column the run left the card in: the
- * claim's, a later settle's, escalation's or move's, as v0's loop takes each for the compared column.
+ * A dispatching claim of `card`, its steps as `dispatchingNext` in `card-steps.mjs` names them:
+ * `decide`, then what its answer names, until it answers something not acted on, which the run
+ * returns. The result names as `to` the column the run left the card in: the claim's, a later
+ * settle's, escalation's or move's, as v0's loop takes each for the compared column.
  */
 async function dispatching({ card, limits }) {
-  let claimed = false;
-  // The column the claim's change, or a later settle's, left the card in, which the result names as `to` unless a later change moved it.
-  let at;
-  const placed = () => (at === undefined ? {} : { to: at });
-  for (;;) {
-    const decision = await deciding(card, limits);
-    let { action } = decision;
-    if (action === 'remove') {
-      await act('removeWorkspace', { card }, limits.removeWorkspace);
-      action = decision.following;
-    }
-    if (!claimed && CLAIMING.includes(action)) {
-      at = (await act('changeColumn', { card }, limits.changeColumn)).to;
-      claimed = true;
-    }
-    if (action === 'dispatch' || action === 'continue') {
-      if (decision.prepare) {
-        // A workspace L1 could not make is handed to L2 at the next `decide`, as v0's loop hands it.
-        await act('prepareWorkspace', { card }, limits.prepareWorkspace);
-        continue;
-      }
-      const ran = await dispatched(card, decision.step === undefined ? 'dispatchRole' : 'dispatchStep', {}, limits, decision, decision);
-      // A maker that ran is settled at once, as v0's loop settles it: the board still shows it in Coding.
-      if (decision.step !== undefined || ran.outcome !== 'ran') continue;
-    } else if (action === 'again') continue;
-    if (action === 'dispatch' || action === 'continue' || action === 'settled') {
-      const { outcome } = await act('settleMaker', { card }, limits.settleMaker);
-      // A settle answering `review` returned the card to Review (`settled` in transitions.mjs).
-      if (outcome === 'review') {
-        at = 'review';
-        continue;
-      }
-      // A maker that never started is handed to L2 at the next `decide`, as v0's loop hands it.
-      if (outcome === 'unstarted') continue;
-      if (outcome !== 'escalate') return { ...decision, outcome, ...placed() };
-      return escalated(card, limits, decision, placed());
-    }
-    if (action === 'judge') return { ...placed(), ...(await panel(card, limits, decision)) };
-    if (action === 'hold') return { ...decision, outcome: (await act('holdNotice', { card }, limits.holdNotice)).outcome, ...placed() };
-    if (action === 'escalate') return escalated(card, limits, decision, placed());
-    if (action === 'move') {
-      if (decision.to === 'done') await act('removeWorkspace', { card }, limits.removeWorkspace);
-      return { ...decision, outcome: (await act('changeColumn', { card }, limits.changeColumn)).outcome };
-    }
-    return { ...decision, ...placed() };
-  }
+  return driven((done) => dispatchingNext({ done }), {
+    decide: () => deciding(card, limits),
+    remove: () => act('removeWorkspace', { card }, limits.removeWorkspace),
+    claim: () => act('changeColumn', { card }, limits.changeColumn),
+    prepare: () => act('prepareWorkspace', { card }, limits.prepareWorkspace),
+    dispatch: ({ name, decision }) => dispatched(card, name, {}, limits, decision, decision),
+    settle: () => act('settleMaker', { card }, limits.settleMaker),
+    panel: ({ decision }) => panel(card, limits, decision),
+    notice: () => act('holdNotice', { card }, limits.holdNotice),
+    escalate: ({ decision, placed }) => escalated(card, limits, decision, placed),
+    move: () => act('changeColumn', { card }, limits.changeColumn),
+  });
 }
 
 /**
- * A merge claim of `card` for pull request `pull` at `head`: the merge, on `rigger-merge`; then, only
- * where L2's merge call answered merged, already merged or refused, the card's directories removed
- * for a merge made, and the merge's settle, handed what the merge answered of an unknown
- * mergeability and of a last refusal for the gate's own check (`R-SCHED-171`). Any other outcome
- * settles nothing.
+ * A merge claim of `card` for pull request `pull` at `head`, its steps as `mergingNext` in
+ * `card-steps.mjs` names them: the merge, on `rigger-merge`; then, only where L2's merge call
+ * answered merged, already merged or refused, the card's directories removed for a merge made, and
+ * the merge's settle, handed what the merge answered of an unknown mergeability and of a last
+ * refusal for the gate's own check (`R-SCHED-171`). Any other outcome settles nothing.
  */
 async function merging({ card, pull, head, limits }) {
-  const merged = await act('merge', { card, pull, head }, { ...limits.merge, taskQueue: 'rigger-merge' });
-  if (!['merged', 'already merged', 'refused'].includes(merged.outcome)) return merged;
-  if (merged.outcome !== 'refused') await act('removeWorkspace', { card }, limits.removeWorkspace);
-  const settled = await act('settleMerge', { card, pull, outcome: merged.outcome, ...(merged.unknown ? { unknown: true } : {}), ...(merged.gateBehind ? { gateBehind: true } : {}) }, limits.settleMerge);
-  return { ...merged, ...(settled.to === undefined ? {} : { to: settled.to }) };
+  return driven((done) => mergingNext({ done }), {
+    merge: () => act('merge', { card, pull, head }, { ...limits.merge, taskQueue: 'rigger-merge' }),
+    remove: () => act('removeWorkspace', { card }, limits.removeWorkspace),
+    settle: ({ handed }) => act('settleMerge', { card, pull, ...handed }, limits.settleMerge),
+  });
 }
 
 /**
