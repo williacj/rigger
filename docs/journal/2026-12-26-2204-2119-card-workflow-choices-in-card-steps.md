@@ -95,7 +95,9 @@ took, not for a saved hold, so it is outside this card's class.
 | P5 | Retries going on past a failed retry, or out of the panel's order |
 | P6 | `decide` skipped in a cancelled run no judge failed in, or the wrong kept failure reported |
 | P7 | A notice owed by a failure's wording rather than its mark, or none owed for a held try |
-| P8, both tests | The last hold kept instead of the first, a saved hold left without its notice, or a hold not whole reported after a later failure |
+| P7, as the panel acts on it | `panelNext` asking `noticeOwed` without the tries or without the kept failures, so a held try or a marked judge's or `decide`'s failure goes without its notice |
+| P8, the first test | The last hold kept instead of the first, or a saved hold left without its notice |
+| P8, the second test | A hold not whole reported after a later failure, a cancellation not reported first, or a failed notice thrown at once instead of kept behind the hold's failure |
 | P9 | A failed `decide`'s notice owed by its wording rather than its mark |
 | `test/activities.test.mjs`, the hold-saved mark | The wrapper or the converter dropping the mark of a failure whose hold's closer was saved |
 | `test/failures.test.mjs`, no details where no mark | The converter passing a detail other than a mark into the Service (`R-SAFE-14`) |

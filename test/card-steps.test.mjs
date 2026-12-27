@@ -340,10 +340,34 @@ test('P8: a hold not whole is reported ahead of a failed escalation to the owner
   assert.equal(unheld.failure.message, UNHELD.unknown[1], 'the hold\'s failure first');
   const cancelling = drive((done) => escalationNext({ card: 12, decision: {}, done }), steps('unrecorded', ownerFailed, noticeCancelled)).end;
   assert.equal(cancelling.failure, noticeCancelled.failure, 'a cancellation ahead of all');
+  const noticeFailed = keptFailure('the notice', false);
+  const kept = drive((done) => escalationNext({ card: 12, decision: {}, done }), steps('unrecorded', { value: { outcome: 'placed' } }, noticeFailed));
+  assert.deepEqual(kept.steps.slice(-2), ['owner', 'notice'], 'the notice ran after the owner\'s escalation');
+  assert.equal(kept.end.failure.message, UNHELD.unrecorded[1], 'a failed notice is kept, and the hold\'s failure reported ahead of it');
   const owner = drive((done) => escalationNext({ card: 12, decision: {}, done }), steps('closed', ownerFailed, { value: { outcome: 'opened' } })).end;
   assert.equal(owner.failure, ownerFailed.failure, 'with the hold whole, the owner\'s escalation\'s failure');
   const write = applied('activity escalate failed');
   assert.deepEqual(drive((done) => escalationNext({ card: 12, decision: {}, done }), () => ({ failure: write })).end, { step: 'throw', failure: write }, 'a failed write fails the escalation at once');
+});
+
+test('P7, as the panel acts on it: after `decide`, a hold notice step comes where L2 decided a hold, any try held, or a judge\'s or `decide`\'s kept failure carries the hold-saved mark, and none otherwise', () => {
+  for (const decided of ['hold', 'move']) {
+    for (const held of [false, true]) {
+      for (const markedBy of ['none', 'a judge', 'decide']) {
+        // A kept failure in every case: the judge's or `decide`'s carries the mark where `markedBy` names it, and the other none.
+        const judgeFailure = { failure: markedBy === 'a judge' ? marked() : applied(), cancellation: false };
+        const tries = [{ value: { outcome: held ? 'held' : 'ran' } }, judgeFailure];
+        const sources = {
+          decide: markedBy === 'decide' ? { failure: marked(), cancellation: false } : { value: { action: decided, code: 'c' } },
+          notice: { value: { outcome: 'opened' } },
+        };
+        const { steps } = drive((sofar) => panelNext({ tries, done: sofar, cancelled: false, run: RUN }), (step) => sources[step.step]);
+        // The rule, from the row: a notice is owed for a hold decided, a held try, or a kept failure carrying the mark.
+        const owed = (markedBy !== 'decide' && decided === 'hold') || held || markedBy !== 'none';
+        assert.deepEqual(steps, owed ? ['decide', 'notice'] : ['decide'], `decide ${markedBy === 'decide' ? 'failed' : decided}, held ${held}, the mark on ${markedBy}`);
+      }
+    }
+  }
 });
 
 test('P9: a failed `decide` owes a hold notice where its failure carries the hold-saved mark, and not where it carries none or only words one', () => {
