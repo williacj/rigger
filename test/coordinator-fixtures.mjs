@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { copyFileSync, symlinkSync } from 'node:fs';
+import { copyFileSync, cpSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -270,14 +270,35 @@ export function codexCalls(w) {
   return calls;
 }
 
+function prepareSeed(path) {
+  const seed = repositoryAt(path, { README: 'seed\n' });
+  gitIn(seed, 'branch', '-M', 'main');
+  return seed;
+}
+
+/** The scratch directory lives as long as the scope that creates the copier. */
+export function seedCopies(build) {
+  const root = scratch('coord-seed-');
+  let source;
+  return path => {
+    source ??= build(join(root, 'source'));
+    cpSync(source, path, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+    return path;
+  };
+}
+
+export function forgeFromSeed() {
+  const copy = seedCopies(prepareSeed);
+  return (w, pulls) => forge(w, pulls, copy);
+}
+
 /**
  * A local bare repository standing in for the forge: one commit on `main`, and for each pull
  * request number given a commit on its own branch, advertised as `refs/pull/<n>/head`. Returns its
  * path and each pull request's head sha. Built through the suite's one git fixture.
  */
-export function forge(w, pulls = []) {
-  const seed = repositoryAt(join(w.base, `seed-${readdirSync(w.base).length}`), { README: 'seed\n' });
-  gitIn(seed, 'branch', '-M', 'main');
+export function forge(w, pulls = [], seedFor = prepareSeed) {
+  const seed = seedFor(join(w.base, `seed-${readdirSync(w.base).length}`));
   const bare = bareCloneInto(seed, `${seed}.git`);
   const heads = {};
   for (const pr of pulls) {
@@ -517,6 +538,27 @@ const LOGIN_SHELL = [
   'exec /bin/sh "$@"',
 ].join('\n');
 
+function prepareHostSeed(path) {
+  const seed = repositoryAt(path, {
+    README: 'seed\n', 'package-lock.json': '{ "lock": 1 }\n', '.gitignore': 'ignored/\n',
+  });
+  mkdirSync(join(seed, 'tools', 'coordinator'), { recursive: true });
+  copyFileSync(join(TOOLS, 'suite-slot.sh'), join(seed, 'tools', 'coordinator', 'suite-slot.sh'));
+  chmodSync(join(seed, 'tools', 'coordinator', 'suite-slot.sh'), 0o755);
+  gitIn(seed, 'add', '-A');
+  gitIn(seed, 'commit', '-qm', 'the slot');
+  gitIn(seed, 'branch', '-M', 'main');
+  return seed;
+}
+
+export function hostsFromSeed() {
+  const copy = seedCopies(prepareHostSeed);
+  return {
+    secondHost: (w, options) => secondHost(w, options, copy),
+    launcherHost: (w, options) => launcherHost(w, options, copy),
+  };
+}
+
 /**
  * A second host for `tools/coordinator/mini.sh`, in the world `w`: a home holding the main
  * repository `~/GitHub/rigger`, a clone of a local bare `origin` whose `main` carries the checkout's
@@ -528,7 +570,7 @@ const LOGIN_SHELL = [
  * home and reachability. An unnamed host answers any destination without its own entry.
  * `hooksPath` is the repository's `core.hooksPath`, or none where it is null.
  */
-export function secondHost(w, { hooksPath = '.githooks', destination = '', loadCommand = 'echo 1' } = {}) {
+export function secondHost(w, { hooksPath = '.githooks', destination = '', loadCommand = 'echo 1' } = {}, seedFor = prepareHostSeed) {
   const file = join(w.bin, 'ssh-world.json');
   const base = scratch('coord-second-');
   const save = (host) => {
@@ -539,15 +581,7 @@ export function secondHost(w, { hooksPath = '.githooks', destination = '', loadC
   const bin = join(base, 'bin');
   mkdirSync(join(home, 'GitHub', 'rigger-worktrees'), { recursive: true });
   mkdirSync(bin);
-  const seed = repositoryAt(join(base, 'seed'), {
-    README: 'seed\n', 'package-lock.json': '{ "lock": 1 }\n', '.gitignore': 'ignored/\n',
-  });
-  mkdirSync(join(seed, 'tools', 'coordinator'), { recursive: true });
-  copyFileSync(join(TOOLS, 'suite-slot.sh'), join(seed, 'tools', 'coordinator', 'suite-slot.sh'));
-  chmodSync(join(seed, 'tools', 'coordinator', 'suite-slot.sh'), 0o755);
-  gitIn(seed, 'add', '-A');
-  gitIn(seed, 'commit', '-qm', 'the slot');
-  gitIn(seed, 'branch', '-M', 'main');
+  const seed = seedFor(join(base, 'seed'));
   const origin = bareCloneInto(seed, join(base, 'origin.git'));
   const repo = cloneInto(origin, join(home, 'GitHub', 'rigger'));
   if (hooksPath !== null) gitIn(repo, 'config', 'core.hooksPath', hooksPath);
@@ -625,8 +659,8 @@ while [ ! -e "$HOME/release" ] && [ -d "$d" ]; do sleep 0.05; done
  * `drops()` makes it exit 255 then, `cuts()` does so with the host's last line lost, and
  * `variables()` adds to the host's environment.
  */
-export function launcherHost(w, options = {}) {
-  const host = secondHost(w, options);
+export function launcherHost(w, options = {}, seedFor) {
+  const host = secondHost(w, options, seedFor);
   const base = dirname(host.origin);
   const seed = cloneInto(host.origin, join(base, 'launcher-seed'));
   for (const name of ['maker', 'judge', 'resume']) executable(join(seed, 'tools', 'coordinator', `codex-${name}.sh`), LAUNCHER);
