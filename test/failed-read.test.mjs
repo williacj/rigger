@@ -556,6 +556,13 @@ test('a process that leaves a directory between two listings of a group ending l
   assert.equal(world.table.get(pid).state, 'S');
 });
 
+/** Moves `world` on 10 s, a step at a time, so its ending and the later reads run, and asserts that some of those failed too. */
+async function pendsOn(world) {
+  const until = world.clock.now() + 10_000;
+  await world.runsUntil(() => world.clock.now() >= until, 'the time did not pass');
+  assert.ok(world.reads.filter(({ failed }) => failed).length > 2, 'the premise: the reads went on failing');
+}
+
 // The defect: the wait on a failed read changing what the dispatch's caller is handed, or letting it go on early.
 // Part of R-STATE-42, whose own test is above.
 test('a dispatch whose failure was settled hands back the exit and output of one with no failed read, after its last read', { timeout: 30_000 }, async (t) => {
@@ -568,7 +575,7 @@ test('a dispatch whose failure was settled hands back the exit and output of one
     world.models[0].host.spawn().stdout.write('controlled output\n');
     world.finish(0, 3);
     if (fails) {
-      await world.advance(10_000);
+      await pendsOn(world);
       assert.equal(world.ended, 0, 'the premise: the dispatch waits');
       for (const part of PARTS) world.heal(part);
     }
@@ -591,7 +598,7 @@ test('a command that prepares a dispatch settles only once its failed read has, 
   await world.settles();
   world.fail('group');
   world.models[0].finish(0);
-  await world.advance(10_000);
+  await pendsOn(world);
   assert.equal(prepared, false, 'the preparation went on beside the failed read');
   assert.equal(readGroups(world.state)[0].dispatch, 'd-0', 'its entry went');
   assert.deepEqual(world.standing(), []);
@@ -1378,10 +1385,10 @@ test('a dispatch whose failure is pending is still in the record where Rigger is
   const pid = world.runsProcess(900_000_070, { cwd: world.scratches[0] });
   world.fail('scratch');
   world.finish();
-  await world.advance(10_000);
+  await pendsOn(world);
   const copy = join(realpathSync(temporaryDirectory('rigger-killed-', { context: t })), 'state');
   cpSync(world.state, copy, { recursive: true });
-  assert.deepEqual(readGroups(copy).map(({ dispatch, settled }) => [dispatch, settled]), [['d-0', undefined]]);
+  assert.deepEqual(readGroups(copy).map(({ dispatch, settled, unread }) => [dispatch, settled, unread?.map(({ kind }) => kind)]), [['d-0', undefined, ['directory']]]);
   world.heal('scratch');
   await nextStart(world, copy);
   assert.deepEqual([readGroups(copy), world.isEnded(pid)], [[], true]);

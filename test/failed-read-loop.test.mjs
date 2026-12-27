@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { readGroups } from '../src/execution/groups.mjs';
 import { signLoopWorld, signVerbWorld, turn, until } from './process-fixtures.mjs';
 
 /** The most a failure stands after the first failed read began (`ARCHITECTURE.md`, "Signs of an earlier dispatch's process"). */
@@ -148,18 +149,23 @@ test('a card whose failed read was settled goes on as one with no failed read, i
 // The defect: a failure that stands as its command runs ending that command, or claimed past, or unnamed.
 // proves R-STATE-40, R-STATE-46
 test('a failure that stands while its command runs has the run claim nothing, let the command end, and exit non-zero naming the read', { timeout: 60_000 }, async (t) => {
-  const held = await heldTime(t, signVerbWorld, { numbers: [10, 11, 12], concurrency: 2 });
+  const held = await heldTime(t, signVerbWorld, { numbers: [10, 11, 12, 13], concurrency: 2 });
   const { world } = held;
   const running = world.startVerb();
   await until(() => world.models.length === 2 || world.verbEnded(), t);
   await turn(t);
   held.fails = (_tool, args) => args.includes('-A') && args.at(-1).includes('ppid=');
-  await held.advance(BOUND + 2000);
+  // Card 12 starts 30 s on, so its own failure has not stood when card 10's does.
+  await held.advance(30_000);
   held.model(11).finish(3);
-  await held.until(() => held.named('dispatch.end', 11).length === 1, 'card 11 did not end');
+  await held.until(() => held.model(12) !== undefined, 'card 12 did not start while the failures were pending');
+  await held.advance(BOUND - 28_000);
+  held.model(12).finish(3);
+  await held.until(() => held.named('dispatch.end', 12).length === 1, 'card 12 did not end');
+  assert.deepEqual(readGroups(world.state).map(({ card }) => card), [10], 'the premise: only card 10 has a sign');
   await held.advance(5000);
   assert.deepEqual([world.verbEnded(), held.model(10).host.spawn().signalCode, held.named('dispatch.end', 10).length], [false, null, 0], 'the command was not let run');
-  assert.deepEqual(held.named('pull').map(({ card }) => card), [10, 11], 'another card was claimed');
+  assert.deepEqual(held.named('pull').map(({ card }) => card), [10, 11, 12], 'another card was claimed');
   assert.equal(world.signals.some(({ target }) => target === -held.model(10).group), false);
   held.model(10).finish(0);
   await held.until(() => world.verbEnded(), 'the run did not end');
