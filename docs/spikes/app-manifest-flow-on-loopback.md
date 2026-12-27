@@ -3,6 +3,10 @@ private App's installation, and leaves an App behind before its code is exchange
 
 # GitHub's App manifest flow on a loopback address
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `439e597628f31f1aa645a8003a494c3acbd4b4a3`.
+
 Card [#1582](https://github.com/williacj/rigger/issues/1582) answers three gaps for
 [#1581](https://github.com/williacj/rigger/issues/1581). The spike ran on the owner's laptop, against the owner's
 account `williacj`, with the scratch repository williacj/rigger-1582-scratch. The owner clicked through the browser

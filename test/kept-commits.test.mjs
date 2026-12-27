@@ -765,7 +765,7 @@ function composing(record) {
   const maker = { role: 'engineer', instruction: 'Do the work.\n\n' };
   return {
     reads: () => reads,
-    told: async (number, kept, continued) => /at `(refs\/rigger\/kept\/[^`]+)`/.exec((await l2.composed({ number }, maker, 'd-next', undefined, kept === undefined ? undefined : { kept, continued })).instruction)?.[1],
+    told: async (number, kept, continued) => /at `(refs\/rigger\/kept\/[^`]+)`/.exec((await l2.composed({ number }, maker, 'd-next', undefined, undefined, kept === undefined ? undefined : { kept, continued })).instruction)?.[1],
   };
 }
 

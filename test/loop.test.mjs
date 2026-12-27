@@ -4637,7 +4637,9 @@ test('L1: run stays up past the drain while a report trigger is declared, record
     await clock.advance(CLOCK_START + 5_000);
     assert.equal(ended(), false, 'run did not end at the drain');
     assert.equal(count(built, 'drain'), 1, 'one drain for the idle period');
-    assert.deepEqual(settledIn(handed), [{ status: 'fulfilled', value: [] }], 'the drain handed the verb what settled');
+    const [drain, ...polls] = handed;
+    assert.deepEqual(drain.settled, { status: 'fulfilled', value: [] }, 'the drain handed the verb what settled');
+    assert.deepEqual(polls.map(({ settled, later, drain: again }) => ({ settled, later, again })), [{ settled: { status: 'fulfilled', value: [] }, later: true, again: undefined }], 'the one later poll handed over its account alone');
   } finally {
     await stop();
   }
@@ -4904,7 +4906,8 @@ test('L12: a poll whose trigger event the sink refuses claims nothing, hands the
     const before = tried();
     await clock.advance(CLOCK_START + 2000);
     assert.equal(tried(), before + 1, 'the next poll fired on schedule');
-    assert.equal(settledIn(handed).length, 2, 'the accepted poll hands nothing over');
+    assert.equal(settledIn(handed).length, 3);
+    assert.deepEqual(settledIn(handed)[2], { status: 'fulfilled', value: [] }, 'the accepted poll hands over its account alone, and not the refusal again');
   } finally {
     await stop();
   }
@@ -4947,7 +4950,7 @@ test('each hand-over of a clock-held run is handed before the next poll fires', 
     await clock.advance(CLOCK_START + 1000);
     await clock.advance(CLOCK_START + 2000);
     assert.equal(tried(), 3, 'the first pull and two polls');
-    assert.deepEqual(order, [1, 2], 'each hand-over came after its own pull and before the next poll');
+    assert.deepEqual(order, [1, 2, 3], 'each hand-over came after its own pull and before the next poll');
   } finally {
     controller.abort();
     await running;
@@ -5231,12 +5234,13 @@ for (const { way, plan, held, refuse, card, lines, code, closer = ['owner-a1.jso
       }
       await trace('positive: written.length > 0', positive(() => written.length > 0));
       if (poll) {
-        // An idle poll after the hand-over hands over only what it read: under a closed
-        // admission, its closers (L10), and nothing the previous hand-over already carried.
+        // An idle poll after the hand-over says only what differs from what the run last said
+        // (`R-SCHED-158`): the board, which no hand-over had said, and neither the closer the first
+        // one named nor anything else it carried.
         await trace('clock.advance(+1000)', clock.advance(CLOCK_START + 1000));
-        assert.equal(written.length, 2, 'the idle poll under a closed admission named its closers');
-        assert.match(written[1], /^rigger run: admission is closed by /m);
-        assert.doesNotMatch(written[1], /claimed #10|no card was pullable|the notice for hold|refused/, 'the idle poll repeats nothing');
+        assert.equal(written.length, 2, 'the idle poll under a closed admission said what the board holds');
+        assert.match(written[1], /^rigger run: as this poll read it, the board holds work/);
+        assert.doesNotMatch(written[1], /admission is closed|claimed #10|no card was pullable|the notice for hold|refused/, 'the idle poll repeats nothing');
       }
       const answer = await trace('stop', stop());
       t.diagnostic(JSON.stringify({ written, answer }));

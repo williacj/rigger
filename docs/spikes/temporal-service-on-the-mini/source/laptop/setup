@@ -2,7 +2,7 @@
 # ABOUTME: Spike #1463's setup on the mini, in stages, each host command through rec.
 # Usage: setup <stage>   stages: first, copy, build, unpack, init, schema-pre, service, laptop, refusals
 set -eu
-S=/Users/cjwilliams/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
+S=~/GitHub/rigger-worktrees/1463-spike-engineer/spikes/1463-spike-engineer
 R=$S/bin/rec
 : "${MINI_SSH:?}"
 MD=1463-spike-engineer

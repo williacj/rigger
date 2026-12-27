@@ -354,6 +354,17 @@ test('each judge\'s instruction tells the judge it may read beyond what it was g
 });
 
 // proves R-EVIDENCE-2
+test('each judge is told to change code only in a disposable copy of the head, and still never to edit the head directory', () => {
+  const { judges } = answer(card());
+  assert.deepEqual(judges.map(({ role }) => role), ['reviewer', 'engineer', 'architect']);
+  for (const { role, instruction } of judges) {
+    const lines = instruction.split('\n');
+    assert.ok(lines.includes('Where a check needs the code changed, change it in a disposable copy of the head under your temporary directory, test it there, and remove the copy when you finish.'), `${role}: ${instruction}`);
+    assert.ok(instruction.includes('Build and test in the `head` directory, and never edit it.'), `${role}: ${instruction}`);
+  }
+});
+
+// proves R-EVIDENCE-2
 test('each judge reads this pull request change with git diff on its base and head in the working directory', () => {
   for (const { instruction } of answer(card()).judges) {
     assert.ok(instruction.includes(`git diff ${BASE} ${HEAD}`), instruction);
@@ -1769,6 +1780,20 @@ test('1437 C2 paths: git renames deletions binaries and quoted UTF-8 control cha
     assert.ok(selected.evidence.includes(JSON.stringify(path)), `changed path ${JSON.stringify(path)} is handed to the judge`);
   }
   assert.equal(selected.evidence.includes('x'.repeat(100)), false);
+});
+
+// Git ends a diff's line at a line feed alone, so either character in a file's text starts no line.
+// proves R-EVIDENCE-7
+test('a changed line holding a diff header after a Unicode line or paragraph separator adds no path to the fallback', async (t) => {
+  for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) await t.test(`S10 ${label}`, () => {
+    const repository = repositoryAt(join(temporaryDirectory('rigger-prompt-separator-'), 'repository'), { plain: 'one\n' });
+    writeFileSync(join(repository, 'plain'), `const s = 'x${mark}diff --git a/evil b/evil';\n`);
+    // One more changed line of the same file takes the prompt past the limit.
+    const diff = `${gitIn(repository, 'diff')}+${'x'.repeat(CODEX_LIMIT)}\n`;
+    const { evidence } = judge(preparedPrompt(card({ diff: read(diff) })), 'reviewer');
+    assert.ok(evidence.includes(JSON.stringify('plain')), 'the changed file is named');
+    assert.equal(evidence.includes('evil'), false, 'the text of a changed line names no path');
+  });
 });
 
 // A character count can fit while UTF-8 bytes exceed the adapter's declared byte bound.
