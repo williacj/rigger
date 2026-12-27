@@ -358,7 +358,7 @@ workaround.
 | | | — a destination names no declared role; | |
 | | | — a role is the destination of critical or a recorded-decision change. | |
 | **Improvement roles** | Per loop: the role, its cadence (drain or clock), and the signals it reads | L6 | After v0 |
-| **Clock triggers** | Per trigger, a schedule, a card template or an internal job, and a catch-up policy. Beside the triggers, the board poll's interval, which `run` waits between two polls of the board while idle. Both in the form given below the table | L3 for the schedule, the catch-up policy, the internal job and the poll. L2 for the card template, its author included | Yes |
+| **Clock triggers** | Per trigger, a schedule, a card template or an internal job, and a catch-up policy. Beside the triggers, the board poll's interval, which `run` waits between two polls of the board, as "Triggers" sets out. Both in the form given below the table | L3 for the schedule, the catch-up policy, the internal job and the poll. L2 for the card template, its author included | Yes |
 | **Provider adapters** | A module implementing the adapter interface for one agent CLI. It turns an agent file, a tier and a prompt into the CLI's invocation in one directory. It names the one folder its CLI keeps for that directory outside the dispatch's directories, or none. It declares its CLI's prompt limit in UTF-8 bytes, or none. It loads only the tools and connectors that directory declares | L0 for the invocation and folder; L2 for the prompt limit | Claude Code shipped; Codex shipped in M4 |
 | **Forge adapter** | A module implementing the board, issue, PR, and CI interface, with the forge assets `init` forks. The one asset is the gate workflow, and `init` reads its destination from `src/substrate/forge/assets.mjs`. The gate's workflow is in the core and in every starter, and `init` forks it only under the condition `R-INIT-3` states | L0, and `init` for each asset's destination | GitHub only; the interface exists so a second forge is an L0 change and nothing else |
 | **Deliverable** | Fixed in v0: a pull request merged behind the gate. Content scenarios still deliver by branch and PR. A publish adapter for non-git targets is a later L0 extension | L2 | Fixed |
@@ -494,7 +494,7 @@ settings row states.
 The clock declaration is one top-level key, and it reads `clock: { poll, triggers: { … } }`.
 `triggers` holds each clock trigger the consumer declares, keyed by its name, and each declares
 what the Clock triggers row lists. `poll` is the milliseconds `run` waits between two polls of the
-board while idle, as "Triggers" sets out. `poll` is required wherever a trigger is declared, and it
+board, as "Triggers" sets out. `poll` is required wherever a trigger is declared, and it
 has no default. The config validator refuses a clock declaration without `poll` (`R-SCHED-10`).
 From #1602's merge, `poll` is live, as "Live settings" in "Running on Temporal" sets out.
 
@@ -727,6 +727,7 @@ names. Until #1603's switch-over, the v0 engine the rest of this document descri
 | The activities, their classes and timeouts, and the wrapper at their boundary | L3 | `src/scheduling/activities.mjs` | #1599 |
 | The failure converter the workers and the workflow bundle load | L3 | `src/scheduling/failures.mjs` | #1600 |
 | The card workflow, and the trigger workflow, which runs the firing activity once | L3 | `src/scheduling/workflows.mjs` | #1600 for the card workflow; #1601 for the trigger workflow |
+| The card workflow's choices over an activity's result or failure, as pure functions the workflow calls | L3 | `src/scheduling/card-steps.mjs` | #2119 |
 | The firing activity, which hands an occurrence to the engine | L3 | `src/scheduling/activities.mjs` | #1601 |
 | The three workers, and the replay at a start | L3 | `src/scheduling/workers.mjs` | #1602, #1603; #1601 for `rigger-trigger` |
 | The engine's decisions on clock triggers: each occurrence's answer, the catch-up's firing, and the reconcile's plan for each Schedule | L3 | `src/scheduling/triggers.mjs` | #1601 |
@@ -794,8 +795,10 @@ workflow"). The process installs Temporal's runtime with
   one per claim.
 - A dispatching claim's workflow runs `decide`, then acts on its answer, and repeats until `decide`
   answers something it does not act on. It returns that answer to the engine.
-- It holds no decision logic and no timer. It calls activities and acts on their typed results, and
-  every branch on a card's state lives in `decide`, or in the merge activity for a merge claim.
+- It holds no decision logic and no timer. It calls activities and acts on their typed results.
+  Every branch on a card's state lives in `decide`, or in the merge activity for a merge claim.
+  Every choice it makes from an activity's result or failure lives in `src/scheduling/card-steps.mjs`
+  (`D45` rule 2).
 - It carries into `decide` only the card's number and a redo's cause, so every step decides from the
   board (`D41` rule 8).
 - A merge claim's workflow carries its target instead: the pull request number and head SHA of the
@@ -1065,21 +1068,29 @@ the board, as in v0.
 
 ## Testing Temporal components
 
-`D29` places every test. This section says where Temporal's components fall under it, and what a
-test of them may reach.
+`D29` places every test, and `D45` says which Temporal behaviour needs a live Service. This
+section gives each kind of behaviour its layer and its tier, and says what a test of them may reach.
 
-**Tiers.**
+**Layers.**
 
-| What is tested | Tier | Why |
-|---|---|---|
-| What the activities decide, `decide` itself, the engine's decisions on clock triggers in `src/scheduling/triggers.mjs` with the reconcile's plan among them, the wrapper, and the engine with its injected clock | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
-| A dispatch activity's effect on a real process, such as a group it ends | host | Its claim is what the operating system did (`D29` rule 2.3) |
-| The card workflow, the trigger workflow, and a Schedule's runs on the dev server | host | Each runs on a real dev server, from the installed `temporal` CLI, and declares its reason under `D29` rule 11 |
-| A replay of a history | deterministic where #1600 measures that it starts no process and arms no timer under `D29` rule 3, and host otherwise | It opens no connection |
+| What is tested | Layer | Tier | Why |
+|---|---|---|---|
+| What `decide` and the activities decide, the engine's decisions on clock triggers in `src/scheduling/triggers.mjs` with the reconcile's plan among them, the wrapper, and the engine with its injected clock | deterministic | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
+| The card workflow's choices over an activity's result or failure, in `src/scheduling/card-steps.mjs` | deterministic | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2) |
+| An activity under Temporal's mock activity environment | deterministic | deterministic | It starts no process (`D29` rule 2.1) |
+| A replay of a history | replay | deterministic where a measurement shows it starts no process and arms no timer under `D29` rule 3, and host otherwise | It opens no connection. It proves determinism and the release check's reading, and no behaviour |
+| The workflows' wiring, the Service's semantics Rigger relies on, and a Schedule's runs | integration | host | Each runs on a real dev server, from the installed `temporal` CLI, and declares wiring under `D29` rule 11 |
+| A deadline the Service enforces, and a dispatch activity's effect on a real process | resilience | host | Its claim is a real deadline or what the operating system did (`D29` rule 2.3) |
 
-**Logic stays testable at commit.** The card workflow holds no decision logic, so the deterministic
-tier tests every branch on a card in `decide`. A workflow test proves wiring: that the workflow
-calls what `decide` answered, in order, and ends as "The card workflow" says.
+**Logic stays testable at commit.** The card workflow holds no decision logic. The deterministic
+tier tests every branch on a card in `decide`, and every choice over an activity's answer in
+`src/scheduling/card-steps.mjs`. That module imports nothing from `@temporalio/workflow`. A workflow
+test proves wiring: that the workflow calls what the choice answered, in order, and ends as "The
+card workflow" says. It needs one execution for each sequence of activities, not one for each
+combination of a choice's inputs.
+
+**Admitting a live test.** `D45` rule 3 says when a test a change adds may reach the dev server or
+wait out a real deadline. A scenario that already runs in a file is observed, not run again.
 
 **Isolation.**
 
@@ -1150,6 +1161,17 @@ launchd's relaunch on macOS, or the systemd unit's restart on Linux and WSL2 ("S
 below). While a clock trigger is declared, `run` stays up after the board drains
 and fires each trigger as it comes due. Under `once`, no clock trigger arms or fires, and nothing
 in the two subsections below applies (M7-U2 Q12 on #1009).
+
+**A poll while partly occupied.** With no clock trigger declared and `clock.poll` declared, `run`
+also fires the pull trigger every `poll` milliseconds while it holds a claim and a slot is free. The
+next such poll comes `poll` milliseconds after the last one's reads and claims end, whatever they
+answered, so a failed read is tried again. A poll checks both as it comes due and again as its turn
+comes ("Pulls take turns"). Where no claim is held or no slot is free, it reads nothing and records
+no `trigger` event. A poll whose `trigger` event the sink refuses claims nothing. A poll hands the
+verb its failures, and neither a closer nor anything of the board. `run` polls no more once it holds
+no claim, and ends at the drain as before, waiting for no poll that is not yet due. Where
+`clock.poll` is absent, `run` pulls only at its start and at each slot release. What would reverse
+it: the event record showing these polls using a large share of the forge's allowance.
 
 ### Clock triggers on Temporal
 
@@ -1480,9 +1502,8 @@ end and a claim whose move the board refused each leave `run` holding no claim. 
 fired before the poll started, the first poll that finds nothing in flight and nothing to pull fires
 it.
 
-While one or more claims are held, `run` does not poll. It pulls again at each slot release, as
-with no clock trigger declared. A partly occupied `run` therefore sees a new Ready card only at its
-next release.
+While one or more claims are held, a `run` a clock trigger keeps up does not poll. It pulls again at
+each slot release. Partly occupied, it therefore sees a new Ready card only at its next release.
 
 Two polls never run at once. The next poll fires `poll` milliseconds after the previous poll
 settles, not after it starts. From #1602's merge, `poll` is live, and the engine reads it as it arms
@@ -3382,7 +3403,7 @@ hands L2 the first attempt's failure unread, as it hands the attempt number, so 
 memory and is never persisted. For a judge's dispatch that never started for a host cause, the
 second attempt is that judge's next dispatch, as set out below.
 
-L3 keeps direct set-aside card memory for one invocation. The existing table gives its cases, and no others. A card set aside under that table is excluded before any no-clock action identity is considered. In particular, a merge remains set aside whatever it answered, as do the table's stopped cards and failed writes. A new action identity does not clear a direct set-aside. In a no-clock run, the owner's answer to the card's escalation does ("Cards this run set aside"). The next invocation starts without either kind of memory.
+L3 keeps direct set-aside card memory for one invocation. The existing table gives its cases, and no others. A card set aside under that table is excluded before any no-clock action identity is considered. In particular, a merge remains set aside whatever it answered, but for a conflict in a run with no clock trigger, as do the table's stopped cards and failed writes. There, a card is not set aside where its merge ended with no failure, and either L2 moved it to Coding for a conflict or answered `continue` at the lane's re-read. It needs its maker, and the next pull answers it (`R-CONFLICT-1`). A new action identity does not clear a direct set-aside. In a no-clock run, the owner's answer to the card's escalation does ("Cards this run set aside"). The next invocation starts without either kind of memory.
 
 | Case | Why |
 |---|---|
@@ -3392,7 +3413,7 @@ L3 keeps direct set-aside card memory for one invocation. The existing table giv
 | judges L2 withheld for an environment failure, among them a judge whose scratch directory was not made | the memory is how L3 meets the rows of `R-FAIL-8`'s table for a judge's directory not made and a judge's scratch directory not made |
 | an escalation | a read of the board may not show the label yet, so without the memory the next pull could escalate or dispatch the card again |
 | a move, return or escalation whose write the forge refused | it bounds retries of a refused write, since a released claim fires the next trigger (C22) |
-| a merge, whatever it answered | a merge the lane refused, because the head moved, checks were pending or mergeability was unknown, would be pulled again at once and poll the forge. The lane has already waited for a gate that was behind (`R-SCHED-171`), so one still refusing needs a person or a later invocation |
+| a merge, whatever it answered, but for the conflict above | a merge the lane refused, because the head moved, checks were pending or mergeability was unknown, would be pulled again at once and poll the forge. The lane has already waited for a gate that was behind (`R-SCHED-171`), so one still refusing needs a person or a later invocation |
 | a continuing attempt that did not settle | L2 moved nothing, so the next pull would read the same head and markers, answer `continue` again, and dispatch the maker again at once |
 | a closed-card removal followed by a refusal | the refusal leaves the removal conditions unchanged, so the next pull would remove the same directories again at once |
 | while a clock trigger keeps `run` up, a maker whose dispatch L2's settle reads, where all of these hold: | L2's settle answers `set-aside`; without the memory the next pull dispatches the maker again at once, which `R-LOOP-19` rules out |
