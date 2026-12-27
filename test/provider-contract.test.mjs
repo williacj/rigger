@@ -314,7 +314,7 @@ test('each contract stand-in reads all of its input, so none fails its writer', 
   // The input is larger than a pipe holds, so the write cannot finish unless the stand-in reads it.
   const input = Buffer.alloc(4 * 1024 * 1024);
   const ran = ['claude', 'codex'].map((name) => {
-    const { error, status } = spawnSync(contractStandIn(name), [], { input });
+    const { error, status } = spawnSync(contractStandIn(name), [], { env: { PATH: process.env.PATH }, input });
     return { name, error: error?.code, status };
   });
   assert.deepEqual(ran, [
