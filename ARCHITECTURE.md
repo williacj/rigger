@@ -1893,7 +1893,7 @@ cells:
 - **`ExitTimeOut`.** The template sets it explicitly, and never leaves it at launchd's default,
   which is 5 s on the owner's host (Q-d2), and `launchctl print` reports at most 60 s on macOS 27.2. One dispatch's cleanup, with one read that never
   answers, took about 5.5 s as a test's measured duration (Q-e2).
-- **The bound.** Exit cleanup has one fixed budget, whatever `concurrency` or a panel's size. L0 cleans up groups with their tracked sets, census and sweep for `EXIT_CARE_BOUND`, and ending a dispatch's tracked set counts against it. After it, L0 kills each remaining group without a census and records the kill of the group. L1 keeps that group's entry with its tracked set, so that the next start ends its tracked processes and sweeps its directories. L1 still records each dispatch's end, and L0 still ends the sink. The function in `src/config/` answers `EXIT_BOUND`, which L0's process adapter exports: `EXIT_CARE_BOUND` and the longest one dispatch's careful cleanup can take. A judgment. launchd's cap is 60 s on macOS 27.2, so the bound stays below it. Exit cleanup makes no push, so the bound holds no network call ("Pushing the stream").
+- **The bound.** Exit cleanup has one fixed budget, whatever `concurrency` or a panel's size. L0 cleans up groups with their tracked sets, census and sweep for `EXIT_CARE_BOUND`, and ending a dispatch's tracked set counts against it. After it, L0 kills each remaining group without a census and records the kill of the group. L1 keeps that group's entry with its tracked set, so that the next start ends its tracked processes and sweeps its directories. L1 still records each dispatch's end, and L0 still ends the sink. The function in `src/config/` answers `EXIT_BOUND`, which L0's process adapter exports: `EXIT_CARE_BOUND` and the longest one dispatch's careful cleanup can take. A judgment. launchd's cap is 60 s on macOS 27.2, so the bound stays below it. Exit cleanup makes no push, so the bound holds no network call ("Pushing the stream"). It begins no later read of a dispatch whose read failed, so such a failure adds nothing to the bound (`R-STATE-45`).
 
   The one dispatch is the one in progress when `EXIT_CARE_BOUND` passes. At exit, L0 sweeps that dispatch's directories in one pass of the sweep's loop. Its cleanup can spend these read deadlines, one `READ_TIMEOUT` each, in the order "Failure model" gives:
 
@@ -3717,11 +3717,11 @@ L0 records each tracked process it ends under the dispatch and its card, as it r
 It names each by the name and command line a read of that pid gives. Where a tracked process is one
 L0 may not signal, or outlives the kill for the longer bound above, L0 records it as not ended
 (`R-STATE-19`). At the ending of a dispatch during which a tracker read failed, L0 records the
-dispatch and why. That record is a sign unless a later read settled the failure. Once the command has
-returned, a final read that succeeds, the first or the second, settles it where the ending leaves no
-other sign. An ending that exit cleanup takes over settles nothing, whatever its final read showed.
-At an ending or a later start, a tracked process no read lists is already
-ended, and L0 records nothing for it.
+dispatch and why. That record is a sign unless a later read settled the failure. Once the command
+has returned, a final read that succeeds, the first or the second, settles it where the ending
+leaves no other sign. Where exit cleanup takes over the ending of a command that has returned, that
+ending settles nothing, whatever its final read showed. At an ending or a later start, a tracked
+process no read lists is already ended, and L0 records nothing for it.
 
 Past exit cleanup's budget, L0 kills the group bare, and L1 keeps the entry with its tracked set
 for the next start ("Supervising `run`"). A later start ends each recorded tracked process whose
@@ -3856,22 +3856,23 @@ already running, as running cards finish under a closed admission (`R-SCHED-3`).
 
 ### Signs of an earlier dispatch's process
 
-`R-STATE-30` to `R-STATE-39` have Rigger start no dispatch while a sign of an earlier dispatch's
-process stands. This section places where L1 keeps each sign, the one point that refuses a
-dispatch, the layer that ends the run, and what a start does. Its subject is a dispatch's
+`R-STATE-40` has Rigger start no dispatch while a sign of an earlier dispatch's process stands. This
+section places where L1 keeps each sign, a failed read that is not yet one, the one point that
+refuses a dispatch, the layer that ends the run, and what a start does. Its subject is a dispatch's
 processes alone. A command that is not a dispatch passes no L1 `dispatch`, so a process of one
 that L0 could not end is no sign, and L0 still records it (`R-STATE-19`).
 
 A dispatch with a process L0 could not end settles with that process recorded as not ended. One
 with a group, directory or the dispatch recorded in place of processes L0 could not read settles
-too. Neither settle fails the dispatch, and L1 keeps what each recorded as a sign.
+too. Neither settle fails the dispatch. L1 keeps what each recorded as a sign, a failed read only once
+it stands.
 
 **Where each sign is kept.** L1 keeps every sign, each kind in one place:
 
 | Sign | Where L1 keeps it |
 |---|---|
 | a process L0 could not end (`R-STATE-31`) | the dispatch's entry in the record, under `unended`: its pid, its start time where a read gave one, its name and its command line |
-| a group, directory or dispatch recorded in place of processes L0 could not read (`R-STATE-32`) | the dispatch's entry, under `unread`: which of the three it is, what L0 needs to tell it from a later one at the same id or path, and why the read failed |
+| a group, directory or dispatch recorded in place of processes L0 could not read (`R-STATE-46`) | the dispatch's entry, under `unread`: which of the three it is, what L0 needs to tell it from a later one at the same id or path, and why the read failed |
 | a record L1 cannot read (`R-STATE-33`) | the record itself |
 | a write of the record that failed while Rigger runs, and left out a process it would have named (`R-STATE-34`) | L1's memory, in `src/execution/groups.mjs`, the one module that writes the record |
 | a write of the record that did not complete (`R-STATE-34`) | the record's temporary file, which the write left beside the record |
@@ -3879,12 +3880,84 @@ too. Neither settle fails the dispatch, and L1 keeps what each recorded as a sig
 The record holds the signs of every dispatch Rigger ran in that state directory, so each engine
 stops on its own record's signs alone.
 
+L1 tells one entry from another by its dispatch and its group together, because the system can give an
+emptied group's id to a later dispatch's.
+
+**A failed read that does not yet stand.** While Rigger runs, a failed read of a dispatch is no sign
+until it stands (`R-STATE-41`). L1 owns each such failure, in `src/execution/run.mjs`, from the first
+failed read until the failure is settled or stands:
+
+- **What L0 reports.** L0 tells L1 when a read of the dispatch that failed began, and why. It tells L1
+  when a whole-table read settles the failure while the command runs.
+- **One failure a dispatch.** L1 counts from the start of the dispatch's first failed read, whichever
+  of its reads fail after it.
+- **Where L1 keeps it.** L1 keeps in memory which failures do not yet stand. Where the dispatch's
+  ending leaves the failure unsettled, L1 also names it in the dispatch's entry, under `unread`. A
+  start has no such memory, so each one it finds recorded is a sign (`R-STATE-46`).
+- **The later reads.** While the command runs, the tracker's reads are the later reads. Where the
+  ending leaves the failure unsettled, L1 has L0 act on the entry again, as a start does on one not
+  marked `settled`. In each such pass, L0 reads the group, each directory and each recorded
+  descendant, confirms each is still the one recorded, and ends what it finds. The first pass begins
+  at once, and each next one a second after the last ended. No read in a pass blocks the event loop.
+  No ending takes a pass's read as its own second read, because only the tracker's reads show descent.
+- **What a pass starts from.** Each pass acts on the entry as the ending left it, and on each process
+  a read has shown alive since the command returned, the ending's own reads among them. L0 tells L1 of
+  each, even where a later step of that read failed. A pass reads the start time of each process it
+  finds, one working in a directory among them. As a pass ends, and at Rigger's own exit, L1 names in
+  the entry each such process not yet shown gone, with its start time where L0 holds one. That naming
+  alone makes no sign while Rigger runs.
+- **A group shown empty.** Once the command has returned, a read that lists no process of the group,
+  while signal 0 does not reach it, shows the group empty. L1 then marks that in the entry. No later
+  pass or start reads or signals that group, whose id can then only be another's.
+- **A process not ended.** One named so only because a read failed is part of the pending failure, and
+  no sign of its own. One that L0 may not signal, or that a read shows alive past the bound on its
+  kill, is a sign at once (`R-STATE-31`).
+- **What a pass records.** For one failure, the event record names each process, group and directory
+  once, however many passes name it.
+- **What settles it.** An ending or a pass settles the failure only where it read every part of the
+  dispatch, left no process of it alive, and showed gone each process a read had shown alive since the
+  command returned.
+- **When it stands.** The failure stands 55 s after the first failed read began, even while a read is
+  in flight. For a dispatch L1 was told to stop, it stands at the end of L1's bound on that stop,
+  where that comes first. It never stands before a later read has ended. L1 begins no pass after it
+  stands.
+- **Who asks.** L1 compares the host's clock wherever it answers which signs stand, so a late timer
+  hides no sign. Every reader of the record's signs in L1 asks that same memory.
+- **While the command still runs.** A failure that stands then goes into the entry, under `unread`. A
+  later whole-table read that succeeds while the command runs takes it out.
+
+L1 settles the dispatch only once its failure is settled or stands, and any pass in flight has ended.
+Until then L1 leaves the entry unmarked, keeps the dispatch's directories, and records no end. So no
+other dispatch works in a directory a pass reads. The card's next step waits, and every other card
+goes on. L1 does the same for a group that a dispatch's preparation started.
+
+One entry has one pass at a time, and a dispatch keeps its entry until it settles. Where L1 must end
+an earlier attempt's or a cancelled claim's groups, it first waits until each of those dispatches
+still running in this process has settled, whether or not a failure is pending. It then acts on what
+the record holds. Where such a dispatch's command still runs, L1 stops the dispatch first.
+
+Rigger's own exit makes the failure stand at once, and begins no pass (`R-STATE-45`). Until L1 has
+settled the dispatch, the exit also records each sign its ending had found and each failure a last
+read had answered, even where L0 has already released the call. L0 holds each pass in flight where
+its exit cleanup finds it, and gives it the end of a failed read, by signals alone. It ends each
+process the pass had confirmed and resumes every other it had stopped. A process so resumed, or seen
+and not yet confirmed, runs on. The next start ends it where L0 can confirm it, and otherwise keeps
+its sign until a read shows it gone. L1 leaves the entry for the next start, and records the
+dispatch's end.
+
+This covers every read of a running dispatch but one, the read of when its group's leader started.
+Where that one fails, L0 ends the group, and L1 has no entry to keep a sign of that ending in.
+
+The 55 s and the second between passes are judgments. The first's premise is the 60 s of
+`R-STATE-43`, less one `READ_TIMEOUT` as a margin. The second's is that a
+dispatch has one pass at a time, so a host too busy to answer holds one read for each dispatch.
+
 **When a sign's record goes.** L1 removes a sign's record on these conditions alone:
 
 - a process under `unended`, or one a failed write left out: once a read shows it gone, as
   "Showing a process gone" below sets out;
-- a group, directory or dispatch under `unread`: once a later read of it succeeds, and shows none
-  of its processes alive or shows it is not the one recorded;
+- a group, directory or dispatch under `unread`: once a later read settles it as `R-STATE-44` has it,
+  a whole-table read that succeeds while the dispatch's command still runs among them;
 - the record's temporary file: once a start has read it, and has written the record keeping each
   sign its reap left of what the file named, as "At a start" below sets out;
 - a record L1 cannot read: never. L1 neither rewrites nor removes it, and the owner repairs or
@@ -3901,11 +3974,12 @@ has shown it gone. Past the budget, that entry stays unmarked, so the next start
 whole cleanup. A write that fails then leaves the record's temporary file, which the next start
 reads. Exit cleanup also writes the sign to standard error, as `R-STATE-37` names it. Where that
 write leaves no temporary file either, no record of the sign survives. That case is out of scope,
-as `### R-STATE-30 — Signs Rigger stops on` puts it (M8-U110 on #1293).
+as `### R-STATE-40 — Signs Rigger stops on` puts it (M8-U110 on #1293).
 
 **The one point that refuses a dispatch.** Every dispatch passes L1's `dispatch`, in
 `src/execution/run.mjs`, before its command starts, whatever its role or card. There L1 reads the
-record and its own memory, and refuses to start the command while a sign stands. It reports to its
+record and its own memory, and refuses to start the command while a sign stands. A failure its memory
+holds as not yet standing is no sign there, whatever the record names. It reports to its
 caller that the command did not start, naming each sign. It records the dispatch's end, as for
 every start it recorded. A record it cannot read at that read is a sign, never a failure of the
 dispatch's environment.
@@ -3960,7 +4034,7 @@ previous run (`R-STATE-35`). The reap runs in this order:
    the start owes it.
 5. For each group, directory or dispatch under `unread` that is still the one recorded, L0 reads it.
    It ends each process the read shows alive there.
-6. L1 writes the record. It keeps each sign whose condition under `R-STATE-31`, `R-STATE-32` or
+6. L1 writes the record. It keeps each sign whose condition under `R-STATE-31`, `R-STATE-46` or
    `R-STATE-34` does not yet hold, and each sign the reap left. It marks `settled` each entry kept
    for its signs whose step 3 settled whole. That write's rename replaces the temporary file.
 7. Where a sign still stands, the start starts no work. L3 records `sign.stopped`, and the verb
@@ -4020,6 +4094,10 @@ record still covers that agent's commands while they run in a recorded group or 
 - **L1's `dispatch` as the one point:** a path that starts a dispatch's command without passing it.
 - **L1's memory for a failed write:** a requirement that such a sign survive a kill outright, which
   would need a second file written before the record.
+- **L1 holding a dispatch until its failed read settles or stands:** a requirement that a card's next
+  step start sooner, met with that dispatch's directories still safe from a later read.
+- **A pass a second after the last, for 55 s:** a recorded stop whose reads answered only after the
+  failure stood, or a host that the passes themselves keep from answering.
 - **L3 keeping the outcome from L2:** a requirement that a card's work go on in the same run after
   a sign, which would have L2 answer the refusal.
 - **An entry marked `settled` reaped for its signs alone:** a process found working in a settled
@@ -5183,15 +5261,15 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,130 |
-| L1 | 1,830 |
+| L0 | 4,310 |
+| L1 | 2,110 |
 | L2 | 2,230 |
 | The gate | 50 |
 | L3 | 2,800 |
 | L5 | 550 |
 | L6 | 10 |
 | CLI and config | 3,140 |
-| **Package** | **14,740** |
+| **Package** | **15,200** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5214,6 +5292,10 @@ CLI and config row by 10. L6's row gives 50 it does not spend, and the package t
 sizes are judgments. Their premise is the table in card 2072's journal entry: the lines measured on
 `main` and in the open pull requests, and an estimate for each other card it names. L3's row holds v0's
 path and the card workflow together until #2056. Work that table does not name is outside the premise.
+
+Reading again after a failed process read, before it counts as a sign (#2105), raises L0's row by 180
+and L1's by 280, and the package total by 460. Each rise is the lines that card adds to the row,
+rounded up to the next ten.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it

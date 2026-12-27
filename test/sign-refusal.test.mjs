@@ -1081,6 +1081,9 @@ test('S17: an unended command outside dispatch does not prevent dispatch work', 
   assert.ok(world.events.some(({ event, dispatch }) => event === 'dispatch.start' && dispatch === 'd-after-unrelated'));
 });
 
+/** The columns of the two reads that show a dispatch's descendants: the tracker's of the whole table, and their start times'. */
+const DESCENDANTS = ['pid=,ppid=,pgid=,lstart=', 'pid=,lstart='];
+
 // S9 must retain each failed scope at the dispatch ending, before another card can be claimed.
 // proves R-STATE-37
 test('S9: failed group directory and dispatch reads stop the same run before another pull', async (t) => {
@@ -1090,7 +1093,7 @@ test('S9: failed group directory and dispatch reads stop the same run before ano
     const running = world.start();
     await until(() => world.models.length === 1 || world.completed(), t);
     await turn(t);
-    world.inject((tool, args) => (scope === 'directory' ? tool === world.host.lsof : tool === world.host.ps && args.includes(scope === 'group' ? '-g' : '-A'))
+    world.inject((tool, args) => (scope === 'directory' ? tool === world.host.lsof : tool === world.host.ps && (scope === 'group' ? args.includes('-g') : DESCENDANTS.includes(args.at(-1))))
       ? { error: Object.assign(new Error(`controlled ${scope} census unreadable`), { code: 2 }), stdout: '', stderr: `controlled ${scope} census unreadable` } : undefined);
     world.models[0].finish(3);
     await until(() => world.events().some(({ event }) => event === 'dispatch.end'), t);
@@ -1285,7 +1288,7 @@ test('S1 S2 S9 S14a S22 verb: an ending dispatch or failed write stops actual ru
     const first = world.models[0];
     if (row.startsWith('S9')) {
       const scope = row.split(' ')[1];
-      world.inject((tool, args) => (scope === 'directory' ? tool === world.host.lsof : tool === world.host.ps && args.includes(scope === 'group' ? '-g' : '-A'))
+      world.inject((tool, args) => (scope === 'directory' ? tool === world.host.lsof : tool === world.host.ps && (scope === 'group' ? args.includes('-g') : DESCENDANTS.includes(args.at(-1))))
         ? { error: Object.assign(new Error(`controlled ${scope} census failed`), { code: 2 }), stdout: '', stderr: `controlled ${scope} census failed` } : undefined);
     } else if (row === 'S14a') {
       const pid = first.escaped + 1;

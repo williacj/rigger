@@ -166,24 +166,25 @@ const E3 = failing('the third failure');
  * Each case of the card's table but the exit's: what the reads answer as the command runs, what the
  * last reads answer, whether a directory cannot be read, and the outcome. `ends` says whether Rigger
  * ends a child that left the group after the last read taken as the command ran, `last` counts the
- * reads made as the dispatch ended, and `why` is what the dispatch's sign gives.
+ * reads made as the dispatch ended, and `why` is what the dispatch's sign gives. Where both last reads
+ * failed, a later read of the dispatch settles that, showing no process of it alive, so only the event names the child no read showed.
  */
 const CASES = [
   { id: 'A1', running: [E1, undefined], last: [undefined], ends: true, signs: [], event: true },
   { id: 'A1, and another sign', running: [E1, undefined], last: [undefined], directory: true, ends: true, signs: ['directory'], event: true },
-  { id: 'A2', running: [E1, undefined, E2], last: [E3, E3], ends: false, signs: ['dispatch'], why: /third failure/, event: true },
+  { id: 'A2', running: [E1, undefined, E2], last: [E3, E3], ends: false, signs: [], event: true },
   { id: 'B1', running: [undefined], last: [E1, undefined], ends: true, signs: [], event: true },
-  { id: 'B2', running: [undefined], last: [E1, E2], ends: false, signs: ['dispatch'], why: /second failure/, event: true },
+  { id: 'B2', running: [undefined], last: [E1, E2], ends: false, signs: [], event: true },
   { id: 'C1, by the first last read', running: [E1], last: [undefined], ends: true, signs: [], event: true },
   { id: 'C1, by the second', running: [E1], last: [E2, undefined], ends: true, signs: [], event: true },
-  { id: 'last reads that list no process, which no whole table does', running: [E1], last: [SILENT, SILENT], ends: false, signs: ['dispatch'], why: /first failure/, event: true },
+  { id: 'last reads that list no process, which no whole table does', running: [E1], last: [SILENT, SILENT], ends: false, signs: [], event: true },
   { id: 'C2, by the first last read', running: [E1], last: [undefined], directory: true, ends: true, signs: ['dispatch', 'directory'], why: /first failure/, event: true },
   { id: 'C2, by the second', running: [E1], last: [E2, undefined], directory: true, ends: true, signs: ['dispatch', 'directory'], why: /second failure/, event: true },
   { id: 'C2, the other sign a process that would not end', running: [E1], last: [undefined], outlives: true, ends: false, signs: ['dispatch', 'unended'], why: /first failure/, event: true },
   { id: 'C2, the command ended by a signal', signal: 'SIGTERM', running: [E1], last: [undefined], directory: true, ends: true, signs: ['dispatch', 'directory'], why: /first failure/, event: true },
   { id: 'no read failed', running: [undefined], last: [undefined], ends: true, signs: [], event: false },
   { id: 'B1, stopped at its time limit', expires: true, running: [undefined], last: [E1, undefined], ends: true, signs: [], event: true },
-  { id: 'B2, stopped at its time limit', expires: true, running: [undefined], last: [E1, E2], ends: false, signs: ['dispatch'], why: /second failure/, event: true },
+  { id: 'B2, stopped at its time limit', expires: true, running: [undefined], last: [E1, E2], ends: false, signs: [], event: true },
   { id: 'an earlier failure and another sign, stopped at its time limit', expires: true, running: [E1], last: [undefined], directory: true, ends: true, signs: ['directory'], event: true },
 ];
 
@@ -226,10 +227,12 @@ test('each case of a failed whole-table read leaves the signs, the event and the
 // Part of R-STATE-44, which it alone does not prove.
 test('three dispatches ending together as every whole-table read hangs have each group killed at most 5 s later than one last read allowed', { timeout: 60_000 }, async (t) => {
   for (const { expires, base } of [
-    { expires: false, base: [5001, 10_015, 15_029] },
-    { expires: true, base: [5001, 10_028, 15_055] },
+    { expires: false, base: [5050, 10_050, 15_050] },
+    { expires: true, base: [5050, 10_050, 15_050] },
   ]) await t.test(expires ? 'stopped at their time limit' : 'returned', async (t) => {
     const world = settlingWorld(t, { count: 3, ...(expires ? { timeout: 1500 } : {}) });
+    // Each wait runs on its own, as on a host, so one dispatch's wait takes no time from another's.
+    world.worlds[0].host.clock.pause = world.clock.pause;
     for (let at = 0; at < 3; at += 1) await world.start();
     await world.advance(1000);
     world.answers = Array.from({ length: 50 }, () => HANGS);
@@ -288,7 +291,7 @@ test('a whole-table read that began as the command ran and succeeds after it ret
   for (const { id, last, directory, ends, signs } of [
     { id: 'C1', last: [undefined], ends: true, signs: 0 },
     { id: 'C2', last: [undefined], directory: true, ends: true, signs: 1 },
-    { id: 'then both last reads fail', last: [E2, E3], ends: false, signs: 1 },
+    { id: 'then both last reads fail', last: [E2, E3], ends: false, signs: 0 },
   ]) await t.test(id, async (t) => {
     const world = settlingWorld(t);
     await world.start();
@@ -453,7 +456,7 @@ test('a sweep beside the ending that leaves a sign keeps the sign of an earlier 
       await settles(t);
       assert.equal(typeof release, 'function', 'the premise: the last read is in flight');
       assert.equal(world.unread().length, 0, "the premise: the dispatch's own ending is not over");
-      world.fail = () => undefined;
+      world.fail = other === 'directory' ? lsofFails : () => undefined;
       release();
     }
     await runsUntil(world, t, () => over, 'the sweep did not end');

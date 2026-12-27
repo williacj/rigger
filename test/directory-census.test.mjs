@@ -15,6 +15,7 @@ import { dispatch, killRecordedGroups } from '../src/execution/run.mjs';
 import { EVENT_REFUSED, LSOF, NOT_STARTED, runCommand } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { TAIL, alive, assertUntouched, fixture, gone, holding, leave, leaveWorking, processState, read, tailIn, until } from './process-fixtures.mjs';
+import { entrySigns } from '../src/execution/groups.mjs';
 import { heldOutput } from './process-fixtures.mjs';
 import { shellQuote } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
@@ -30,6 +31,9 @@ const { 20_000: SETTLES_WITHIN } = BOUNDS;
 
 /** A timeout no command here reaches unless its test means it to, under `SETTLES_WITHIN`. */
 const UNREACHED = 15_000;
+
+/** How long a dispatch here whose directory never answers waits on that read, in place of L1's 55 s. */
+const STANDS_AFTER = 1_000;
 
 /** A command in `directory` that leaves a `tail` working in `sub/` outside its group, then exits 0. */
 const leavingInSub = (directory) => fixture(directory, 'command', `${leaveWorking('sub', 'left')}\nexit 0`);
@@ -360,7 +364,7 @@ test('given a census read that never answers, the dispatch\'s call still settles
   const lsof = fixture(directory, 'lsof', ': > "$here/lsof-asked"\nexec /usr/bin/tail -f "$here/lsof-hold"');
   const command = fixture(directory, 'command', `${leave(TAIL, 'child')}\nexit 0`);
 
-  const result = await dispatchIn(directory, { id: 'd-census', card: 1412, command, host: { ...realHost, lsof }, readTimeout: 2_000 });
+  const result = await dispatchIn(directory, { id: 'd-census', card: 1412, command, host: { ...realHost, lsof }, readTimeout: 2_000, standsAfter: STANDS_AFTER });
 
   assert.equal(result.exit, 0);
   assert.ok(existsSync(join(directory, 'lsof-asked')), 'the census never asked the stand-in, so the test proves nothing');
@@ -380,7 +384,7 @@ test('a directory listing cut before its path at the read deadline records the d
   const cut = heldOutput(t, directory, `printf 'p${outside}\\nu${process.getuid()}\\n'`);
   const lsof = fixture(directory, 'lsof', cut.body);
 
-  const settled = dispatchIn(workspace, { id: 'd-cut', card: 1412, command: '/usr/bin/true', host: { ...realHost, lsof }, readTimeout });
+  const settled = dispatchIn(workspace, { id: 'd-cut', card: 1412, command: '/usr/bin/true', host: { ...realHost, lsof }, readTimeout, standsAfter: STANDS_AFTER });
   await cut.started();
   await settled;
 
@@ -407,7 +411,7 @@ test('a cut state read during the directory sweep records the directory as unrea
     'esac',
   ].join('\n'));
 
-  const settled = dispatchIn(workspace, { id: 'd-cut', card: 1412, command: '/usr/bin/true', host: { ...realHost, ps, lsof }, readTimeout });
+  const settled = dispatchIn(workspace, { id: 'd-cut', card: 1412, command: '/usr/bin/true', host: { ...realHost, ps, lsof }, readTimeout, standsAfter: STANDS_AFTER });
   await cut.started();
   await settled;
 
@@ -638,7 +642,7 @@ test('given a census whose read fails after it has stopped a process it listed i
   // The first list names `under`, working in `sub`, as `lsof` lists it, and every later read never answers.
   const lsof = fixture(directory, 'lsof', `if [ -f "$here/listed" ]; then exec /usr/bin/tail -f "$here/lsof-hold"; fi\n: > "$here/listed"\n${listingOf('under', realpathSync.native(join(directory, 'sub')))}`);
 
-  await dispatchIn(directory, { id: 'd-census', card: 1412, command: '/usr/bin/true', host: { ...realHost, lsof }, readTimeout: 2_000 });
+  await dispatchIn(directory, { id: 'd-census', card: 1412, command: '/usr/bin/true', host: { ...realHost, lsof }, readTimeout: 2_000, standsAfter: STANDS_AFTER });
 
   assert.ok(existsSync(join(directory, 'listed')), 'the census never listed the directory, so the test proves nothing');
   assertUntouched(under, 'the process the census listed before its read failed');
@@ -819,4 +823,24 @@ test('R1: while a dispatch runs, a second process reading the record finds M6 by
   assert.deepEqual(readBack(), named, 'no reader of the record found M6 while its dispatch ran');
   writeFileSync(join(directory, 'release'), '');
   await settled;
+});
+
+// The defect: one read cut at its real deadline leaving a sign, or its process, though the next read answers.
+// Host reason: a real deadline; L0's own read timeout must cut a real tool, and a later real listing must end a real process.
+// Deterministic counterpart: test/failed-read.test.mjs :: a read of one part that fails as a dispatch ends is settled by a later read that shows none of its processes alive
+// Part of R-STATE-44, which test/failed-read.test.mjs proves.
+test('a directory listing that passes L0\'s read deadline once as a dispatch ends is made again, ends what works there, and leaves no sign', SETTLES_WITHIN, async (t) => {
+  const directory = holding(t);
+  const workspace = join(directory, 'work');
+  const outside = await tailIn(t, directory, join(workspace, 'sub'));
+  writeFileSync(join(directory, 'lsof-hold'), '');
+  const lsof = fixture(directory, 'lsof', `if [ ! -f "$here/cut" ]; then : > "$here/cut"; exec /usr/bin/tail -f "$here/lsof-hold"; fi\nexec ${LSOF} "$@"`);
+
+  const result = await dispatchIn(workspace, { id: 'd-once', card: 2105, command: '/usr/bin/true', host: { ...realHost, lsof } });
+
+  const events = readEvents(stateOf(workspace));
+  assert.equal(result.exit, 0);
+  assert.deepEqual(events.filter(({ event }) => event === 'directory.unread').map(({ census }) => census), ['the process-table read timed out after 5000 ms'], 'the premise: one listing passed the deadline');
+  assert.equal(await gone(outside), true, 'the process working in the directory is alive');
+  assert.deepEqual(entrySigns(readGroups(stateOf(workspace))), []);
 });

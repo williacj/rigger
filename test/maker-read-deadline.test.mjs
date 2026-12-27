@@ -14,9 +14,9 @@ import { minimalConfig } from './optional-config.mjs';
  * One run over card 10, made by the engineer and judged by `pm`, whose agent lies outside both
  * the dispatch's directory and its scratch directory, as `test/environment-retry.test.mjs`'s E1
  * places it, so its dispatch never starts and L3 hands that report to L2 in `directories`. Where
- * `reach`, the maker's first listing of its directory's working processes never answers (the
- * fixture's `hold`), and the clock is moved to one millisecond before L0's read deadline and then
- * to it. Settles on the world, the run's outcome and, where `reach`, whether the directory census
+ * `reach`, no listing of the maker's directory's working processes answers (the fixture's `hold`),
+ * and the clock is moved to one millisecond before L0's read deadline of the first, then to it, and
+ * on until the run ends. Settles on the world, the run's outcome and, where `reach`, whether the directory census
  * had recorded its read as failed before the deadline.
  */
 async function judgedAfterMaker(t, { reach }) {
@@ -32,7 +32,7 @@ async function judgedAfterMaker(t, { reach }) {
   const [maker] = world.models;
   await turn(t);
   let heldAt;
-  if (reach) world.inject((tool) => (tool === world.host.lsof && heldAt === undefined ? { hold: () => { heldAt = world.clock.now(); } } : undefined));
+  if (reach) world.inject((tool) => (tool === world.host.lsof ? { hold: () => { heldAt ??= world.clock.now(); } } : undefined));
   world.open(10);
   maker.finish(0);
   let unreadEarly;
@@ -43,6 +43,8 @@ async function judgedAfterMaker(t, { reach }) {
     await turn(t);
     unreadEarly = world.events().some(({ event }) => event === 'directory.unread');
     await world.clock.advance(heldAt + READ_TIMEOUT);
+    // Each later read of the directory reaches that deadline too, until the failure stands.
+    await until(() => { world.clock.advance(world.clock.now() + 500); return world.completed(); }, t);
   }
   const [ran] = await Promise.allSettled([running]);
   return { world, ran, unreadEarly };
@@ -64,14 +66,15 @@ test('where a maker\'s dispatch reaches L0\'s read timeout in its census of the 
 
     assert.equal(unreadEarly, false, 'the census gave up on its read before L0\'s read deadline');
     const events = world.events();
-    const work = join(world.root, 'work-10');
+    // The listings that never answer are the scratch directory's too, so the two are named together.
+    const unread = [join(world.root, 'work-10'), events.find(({ event, role }) => event === 'workspace.made' && role === 'engineer').path];
     assert.deepEqual(events.filter(({ event }) => event === 'directory.unread').map(({ directory, census }) => ({ directory, census })),
-      [{ directory: work, census: `the process-table read timed out after ${READ_TIMEOUT} ms` }]);
+      unread.map((directory) => ({ directory, census: `the process-table read timed out after ${READ_TIMEOUT} ms` })));
     assert.ok(events.some(({ layer, event, from, to }) => layer === 'L2' && event === 'transition' && from === 'coding' && to === 'review'), 'L2 did not take the maker\'s return');
     assert.deepEqual(Object.keys(handed(world)), [], 'L2 was handed a judge\'s report beside the sign');
     assert.equal(world.models.length, 1, 'a judge\'s command started beside the sign');
     assert.equal(ran.status, 'rejected', 'the run did not stop at the sign');
     assert.deepEqual(events.filter(({ event }) => event === 'sign.stopped').map(({ signs }) => signs),
-      [[{ kind: 'read', reason: `the process-table read timed out after ${READ_TIMEOUT} ms`, directory: work }]]);
+      [unread.map((directory) => ({ kind: 'read', reason: `the process-table read timed out after ${READ_TIMEOUT} ms`, directory }))]);
   });
 });

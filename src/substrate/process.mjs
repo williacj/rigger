@@ -260,10 +260,13 @@ function stopTracking(call) {
  * (`ARCHITECTURE.md`, "Failure model"): `failed`; or `answered`, where a later read succeeded once
  * the command had returned, which settles the failure only where the ending leaves no other sign
  * (`handSigns`); or nothing, where none failed or a later read succeeded as the command ran. A
- * dispatch the exit cleanup has taken keeps what it had, since its reads settle nothing.
+ * dispatch the exit cleanup has taken keeps what it had, since its reads settle nothing. It tells
+ * each dispatch's `watch`, L1's (`watched`), of a read that failed, of one that settled the failure as the
+ * command ran, and, once the dispatch is ending, of each of its processes the read lists.
  */
 function* tracking(dispatches, host) {
   if (dispatches.length === 0) return;
+  const began = host?.clock.now();
   const recipients = () => [...new Set([...dispatches, ...(host === undefined ? [] : [...calls.values()].filter((call) => call.host === host && call.tracked !== undefined && !call.trackerEnded))])];
   try {
     const table = [...rowsOf(yield ['-A', '-o', 'pid=,ppid=,pgid=,lstart='])].map(([pid, row]) => {
@@ -274,7 +277,11 @@ function* tracking(dispatches, host) {
     // The whole table always holds `ps` itself, so a read that lists nothing shows nothing, and settles nothing.
     if (table.length === 0) return;
     for (const call of recipients()) {
-      if (call.readFailure !== undefined && !call.exiting) call.readFailure = call.child.exitCode === null && call.child.signalCode === null ? undefined : 'answered';
+      if (call.readFailure !== undefined && !call.exiting) {
+        const running = call.child.exitCode === null && call.child.signalCode === null;
+        call.readFailure = running ? undefined : 'answered';
+        if (running) call.watch?.answered();
+      }
       // A retained pid establishes ancestry only while this read shows its original identity.
       // Its replacement cannot add children or overwrite that identity; earlier descendants stay.
       const matching = table.filter(({ pid, started }) => !call.tracked.has(pid) || call.tracked.get(pid) === started);
@@ -292,6 +299,7 @@ function* tracking(dispatches, host) {
           grew = true;
         }
       } while (grew);
+      if (!call.tracking && !call.exiting) for (const { pid, started } of matching) if (parents.has(pid)) call.watch?.seen({ pid, started });
       // A caller that cannot record what this read added leaves it tracked here alone, so the
       // dispatch's ending still ends it ("Failure model"), and its failure fails no read.
       try {
@@ -301,7 +309,10 @@ function* tracking(dispatches, host) {
       }
     }
   } catch (error) {
-    for (const call of recipients()) Object.assign(call, { trackerUnread: error.message, readFailure: 'failed' });
+    for (const call of recipients()) {
+      Object.assign(call, { trackerUnread: error.message, readFailure: 'failed' });
+      if (!call.exiting) call.watch?.failed(began, error.message, { kind: 'dispatch', reason: error.message });
+    }
   }
 }
 
@@ -329,11 +340,23 @@ function* trackedIn(tracked, pids = [...tracked.keys()], unended) {
       if (unended === undefined) throw error;
     }
     if (seconds === tracked.get(pid)) return true;
-    unended?.set(pid, `L0 could not confirm it is the process recorded as started at ${tracked.get(pid)}, so it left it: ${seconds === undefined ? `its start time could not be read: ${start}` : `its start time is ${seconds}`}`);
+    unended?.set(pid, `${UNCONFIRMED} started at ${tracked.get(pid)}, so it left it: ${seconds === undefined ? `its start time could not be read: ${start}` : `${REPLACED} ${seconds}`}`);
     tracked.delete(pid);
     return false;
   }).map(([pid]) => pid);
 }
+
+/** How L0 says it left a process running that it could not confirm as one recorded, and then that another process is at its pid now. */
+const UNCONFIRMED = 'L0 could not confirm it is the process recorded as';
+const REPLACED = 'its start time is';
+const replaced = (reason) => reason.startsWith(UNCONFIRMED) && reason.includes(`, so it left it: ${REPLACED}`);
+
+/**
+ * Whether `reason`, why L0 recorded a process as not ended, says only that a read failed, so nothing
+ * shows it alive past the bound on its kill nor that L0 may not signal it. While Rigger runs, that
+ * is part of a failed read and no sign of its own (`R-STATE-41`).
+ */
+export const unshown = (reason) => reason.startsWith(NOT_SHOWN) || reason.startsWith(STILL_ALIVE_UNREAD) || reason.startsWith(UNCONFIRMED);
 
 /** Every read of the process table a census has in flight, so the exit cleanup can end it. */
 const reads = new Map();
@@ -354,6 +377,14 @@ const unanswered = new Map();
  * (`emptied`, `runNow`).
  */
 let unreadSince;
+
+/**
+ * Every pass L0 is making over a group L1 recorded while Rigger runs (`killRecordedGroup`), which no
+ * call of `calls` holds, so the exit cleanup can end it: its host, its group and its emitter, the
+ * `events` it has not yet recorded, `end`, which ends the step it is in by signals alone, and
+ * whether the exit has ended it, as `exited`.
+ */
+const passes = new Set();
 
 /** The synchronous steps the exit cleanup takes last, once it has made its kills. */
 const steps = [];
@@ -423,7 +454,8 @@ function receiveSignal(host, name) {
 
 /**
  * L0's exit cleanup, synchronous because Node runs an `exit` listener synchronously. It ends every
- * read of the process table still in flight; then, for every call in flight whose group the call
+ * read of the process table still in flight, and every pass over a recorded group, by signals alone
+ * (`endedPass`); then, for every call in flight whose group the call
  * has not emptied, it ends the group as the call would have, and confirms it (`containNow`), until
  * `EXIT_CARE_BOUND` has passed since it reached its first call, by that call's host clock, and past
  * that it kills each remaining group bare (`killedBare`); and only then records
@@ -445,6 +477,7 @@ function cleanup(ending) {
   }
   unanswered.clear();
   unreadSince = undefined;
+  for (const pass of [...passes]) if (pass.host.ending === ending) attempt(() => endedPass(pass));
   const ended = [];
   let began;
   // Marked before the first read, which serves every call still held.
@@ -468,6 +501,48 @@ function cleanup(ending) {
   if (unrecorded.length > 0) attempt(() => writeWhole(`${refused(unrecorded).message}\n`));
   for (const [group, { onExit, child }, look] of ended) attempt(() => onExit?.(group, { ...endingOf(child, look), ...(look.unswept === undefined ? {} : { unswept: look.unswept }) }));
   if (ending === realHost.ending) for (const step of steps) attempt(step);
+}
+
+/** The failure a pass's step ends with where Rigger exits: the end of a read cut at its deadline, so the step takes the path it has for one. */
+const leaving = () => Object.assign(new Error('Rigger exited before the read ended'), { code: LATE });
+
+/** Runs a step's `looks`, `fresh` where none of it has run, to its end with every read and pause it asks for failed, so by signals alone, and hands back what it returns. */
+function bySignals(looks, fresh) {
+  let look = fresh ? looks.next() : looks.throw(leaving());
+  while (!look.done) look = looks.throw(leaving());
+  return look.value;
+}
+
+/**
+ * Ends `pass` for the exit cleanup, with no read: the step it is in kills each process it had
+ * confirmed and resumes every other it had stopped (`R-STATE-18`), and each event it had not yet
+ * recorded is. What it saw and did not show gone, `watch` has already been told of.
+ */
+function endedPass(pass) {
+  passes.delete(pass);
+  pass.exited = true;
+  try {
+    pass.end?.();
+  } finally {
+    const unrecorded = record(pass.emitter, pass.events.splice(0));
+    if (unrecorded.length > 0) writeWhole(`${refused(unrecorded).message}\n`);
+  }
+}
+
+/**
+ * What `read` answers of a step's `looks`, where the exit cleanup may end `pass`, the pass it is a
+ * step of, meanwhile: `ended` is then handed what the step returned, or returns as it ends by
+ * signals alone. An exit after the step has ended finds the same, until the pass takes what it did.
+ */
+async function endable(pass, looks, ended, read) {
+  if (pass === undefined) return read(looks);
+  let done;
+  const kept = (function* () { done = { value: yield* looks }; return done.value; }());
+  pass.end = () => ended(done === undefined ? bySignals(kept) : done.value);
+  const answer = await read(kept);
+  // A process a signal listener keeps running past the exit goes on with no pass the exit ended.
+  if (pass.exited) throw leaving();
+  return answer;
 }
 
 /**
@@ -607,7 +682,7 @@ function answers(target, kill = SIGNAL) {
  * O66 on #539), and that case is a known gap. `bound` is what ends the wait there, with each member
  * still alive recorded as not ended.
  */
-async function ended(group, { ps, readTimeout, kill, host }, bound, listed) {
+async function ended(group, { ps, readTimeout, kill, host, step }, bound, listed) {
   const since = host.clock.now();
   const refused = new Set();
   let unreapedSince;
@@ -627,10 +702,14 @@ async function ended(group, { ps, readTimeout, kill, host }, bound, listed) {
     const looked = host.clock.now();
     let rows;
     try {
-      rows = rowsOf(await run(ps, ['-g', String(group), '-o', 'pid=,stat='], readTimeout, readTimeout, host));
+      const states = ['-g', String(group), '-o', 'pid=,stat='];
+      const printed = await runFor(step, ps, states, readTimeout, readTimeout, host);
+      step?.read(looked, states, printed);
+      rows = rowsOf(printed);
       read = true;
       lastFailure = undefined;
     } catch (error) {
+      step?.failed(looked, error.message);
       unread ??= error.message;
       lastFailure ??= error.message;
       rows = new Map();
@@ -680,6 +759,9 @@ function unended(live, kill, late, bound, refused) {
  * such a read could not say what the group held (`emptied`).
  */
 const leaderUnlisted = (group) => new Error(`the read of the group after its kill did not list its leader, ${group}, while signal 0 still reached its pid`);
+
+/** Why L0 records a process its last read showed alive, where no read could be made once the bound on its kill had passed. */
+const STILL_ALIVE_UNREAD = 'still alive when';
 
 /** Why the exit cleanup records a process no read after its kill showed had ended, before why the reads failed. */
 const NOT_SHOWN = 'not shown to have ended';
@@ -1053,9 +1135,10 @@ const recordable = (rows) => new Map([...rows].map(([pid, line]) => [pid, withou
 /**
  * Runs each read of the process table `looks` yields in `ps`, one at a time, and waits out each
  * pause it yields, and hands back what `looks` returns. The reads are given up at `deadline`,
- * which is `timeout` milliseconds after the first starts where the caller gives none.
+ * which is `timeout` milliseconds after the first starts where the caller gives none. It tells
+ * `watch`, where given one, of each read as it ends (`watched`).
  */
-async function reading(looks, ps, timeout, deadline, trace, host = realHost) {
+async function reading(looks, ps, timeout, deadline, trace, host = realHost, watch) {
   deadline ??= host.clock.now() + timeout;
   let look = looks.next();
   while (!look.done) {
@@ -1070,17 +1153,70 @@ async function reading(looks, ps, timeout, deadline, trace, host = realHost) {
       const started = host.clock.now();
       trace?.({ phase: 'read.start', clock: started, deadline, remaining: deadline - started, args, cpu: process.cpuUsage() });
       try {
-        printed = await run(...toolOf(look.value, ps), deadline - host.clock.now(), timeout, host);
+        printed = await runFor(watch, ...toolOf(look.value, ps), deadline - host.clock.now(), timeout, host);
       } catch (error) {
         trace?.({ phase: 'read.failure', clock: host.clock.now(), args, code: error.code, message: error.message, cpu: process.cpuUsage() });
+        watch?.failed(started, error.message);
         look = looks.throw(error);
         continue;
       }
       trace?.({ phase: 'read.answer', clock: host.clock.now(), args, length: printed.length, prefix: printed.slice(0, 100), suffix: printed.slice(-100), cpu: process.cpuUsage() });
+      watch?.read(started, args, printed);
       look = looks.next(printed);
     }
   }
   return look.value;
+}
+
+/** Why a later read of a dispatch was not begun: its failure already stands, and no read after that is for it (`R-STATE-42`). */
+export const NOT_BEGUN = 'the failure of the dispatch already stands, so L0 began no later read for it';
+
+/** `run`, for a read `watch` is told of: it fails with nothing run once the failure the read is for stands. */
+async function runFor(watch, ...call) {
+  if (watch?.over()) throw new Error(NOT_BEGUN);
+  return run(...call);
+}
+
+/**
+ * `watch`, L1's, as one step of an ending or a pass tells it of its reads, or nothing where L1 gave
+ * none. L1's holds, each a function: `failed`, a read that failed, by when it began, why and, for
+ * the tracker's, the sign of it; `read`, one that ended otherwise, by when it began; `answered`, a read of
+ * the whole table that succeeded as the command ran; `seen`, a process of the dispatch a read showed
+ * alive, by its `pid` and, where a read gave it, when it `started`; `gone`, the pid of one L0 has
+ * shown ended since; `unended`, one L0 could not end, as it finds so, with why; and `over`, which answers
+ * whether the failure a pass reads again for now stands, so that L0 begins no read for it.
+ *
+ * A read whose answer cannot be used fails too, which only the step learns, so the step's `unread`
+ * names the last read that ended as the one that failed, unless one already has.
+ */
+function watched(watch) {
+  if (watch === undefined) return undefined;
+  let last;
+  let failed = false;
+  const step = {
+    failed(began, reason) { failed = true; watch.failed(began, reason); },
+    read(began, args, printed) {
+      last = began;
+      watch.read(began);
+      if (Array.isArray(args) && args.includes('-g')) step.group(args, printed);
+    },
+    // Each member a read of the group lists: alive, or a zombie, which has ended, where the read shows its state.
+    group(args, printed) {
+      for (const line of printed.split('\n')) {
+        const [, pid, rest] = /^\s*(\d+) (.*)$/.exec(line) ?? [];
+        if (pid === undefined) continue;
+        if (args.at(-1).startsWith('pid=,stat=') && !live(rest)) watch.gone(Number(pid));
+        else watch.seen({ pid: Number(pid) });
+      }
+    },
+    unread(reason) { if (!failed) watch.failed(last, reason); },
+    seen: (each) => watch.seen(each),
+    undated(pid) { watch.gone(pid); watch.seen({ pid }); },
+    gone: (pid) => watch.gone(pid),
+    unended: (each) => watch.unended(each),
+    over: () => watch.over(),
+  };
+  return step;
 }
 
 /** The tool a read `looks` yields runs in, and its arguments: `ps` for a list of them, or the `tool` it names. */
@@ -1250,28 +1386,44 @@ function runOnce(ps, args, remaining, timeout, spawn = realHost.spawnSync) {
  *   kill ended; and where the last read after the kill fails, so is each the last read that
  *   succeeded found alive, though a later kill may have ended it (`reachedUnread`).
  */
-async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = realHost }, killed) {
+async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = realHost, watch, pass }, killed) {
   if (!occupied(group, kill)) return [];
+  const step = watched(watch);
   // Each step ends `readTimeout` after it begins, and its reads are given up `spare` after that.
-  const within = (step, spare = 0) => {
+  const within = (looks, spare = 0) => {
     const deadline = host.clock.now() + readTimeout;
-    return reading(step(deadline), ps, readTimeout, deadline + spare, trace, host);
+    return reading(looks(deadline), ps, readTimeout, deadline + spare, trace, host, step);
   };
   let named;
   let left;
   let listed;
   let unnamed;
+  let killing = false;
+  // The exit ends a group no call still holds, which L0 has confirmed the one recorded, by its kill alone.
+  if (pass !== undefined) pass.end = () => {
+    const called = [...calls.values()].some((call) => call.child.pid === group && !call.contained);
+    if (!killing && (called || !occupied(group, kill))) return;
+    if (!called) signal(group, 'SIGKILL', kill);
+    const reached = (named ?? []).filter(({ pid }) => answers(pid, kill));
+    const unended = reached.map((member) => ({ ...member, reason: `${NOT_SHOWN}: ${leaving().message}` }));
+    pass.events.push(...killsOf(group, { named, unnamed: unnamed ?? (named === undefined ? leaving().message : undefined), left, unended }, killed));
+  };
   try {
     const { members, sightings } = await within((deadline) => census(group, kill, deadline, host.clock.now, trace));
     ({ named, left, listed } = await within((deadline) => beforeKill(group, members, sightings, kill, readTimeout, deadline, host.clock.now), readTimeout));
   } catch (error) {
     unnamed = error.message;
+    step?.unread(error.message);
   }
-  const { stuck, joined, unread, unlisted, unconfirmed } = await ended(group, { ps, readTimeout, kill, host }, KILL_BOUND, listed);
+  if (pass?.exited) throw leaving();
+  killing = true;
+  const { stuck, joined, unread, unlisted, unconfirmed } = await ended(group, { ps, readTimeout, kill, host, step }, KILL_BOUND, listed);
   if (joined && unnamed === undefined) left ??= 'a read after the kill found a process in the group, alive or exited, that the read just before the kill had not listed: the kill of the group was sent while it may have been a member, though it may have exited on its own';
   if (unread !== undefined && unnamed === undefined) left ??= `the reads of the group after its kill failed, so the kill of the group may have ended a process no read before it had listed: ${unread}`;
   const unshown = [...stuck, ...reachedUnread(named, stuck, { unlisted, unconfirmed }, kill)];
   const unended = await reading(described(unshown, named), ps, readTimeout, undefined, undefined, host).catch(() => unshown);
+  if (pass?.exited) throw leaving();
+  for (const each of unended) step?.unended(each);
   return killsOf(group, { named, unnamed, left, unended }, killed);
 }
 
@@ -1691,7 +1843,7 @@ function* reaped(pids, kill, bound, observed = new Map(), now = realHost.clock.n
       if (error.code === LATE || error.code === 'ETIMEDOUT') {
         const pending = last ?? left;
         return pending.map((pid) => [pid, last || observed.get(pid) === 'live'
-          ? `still alive when L0's read bound ran out after its kill`
+          ? `${STILL_ALIVE_UNREAD} L0's read bound ran out after its kill`
           : 'not shown to have ended: the process table could not be read']);
       }
       living = undefined;
@@ -1726,6 +1878,10 @@ function* reaped(pids, kill, bound, observed = new Map(), now = realHost.clock.n
  * successors faster than a round ends holds the census until its read timeout, and is then recorded
  * as unread.
  *
+ * Given `step`, it tells L1 of each process it lists, even where a later read fails (`watched`), and
+ * where `dated` says so, a pass's reads when each process it has stopped in the directory started, so
+ * L1 can record it.
+ *
  * On the synchronous exit path, it also reads killed processes' states before another directory
  * listing can spend the remaining read bound. A failed optional state read leaves the sweep going.
  *
@@ -1738,7 +1894,7 @@ function* reaped(pids, kill, bound, observed = new Map(), now = realHost.clock.n
  * stopped in the directory. A process the call's had stopped and not yet listed again, which can
  * only be a pid handed on to a process outside it between a list and the stop, stays stopped.
  */
-function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realHost, tracked, unended) {
+function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realHost, tracked, unended, step, dated = false) {
   const kills = [];
   const observed = new Map();
   // Stopped and not yet listed again; and listed again, stopped, and not yet killed.
@@ -1749,6 +1905,8 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
   const killed = new Set();
   const forbidden = new Set();
   const locations = new Map();
+  // Each process it has told L1 of, and whether it has read when that one started.
+  const told = new Map();
   // When it first sent a process the kill.
   let killedAt;
   const list = function* (pids) {
@@ -1766,6 +1924,11 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
     for (let wait = 0; ; wait = longer(wait)) {
       if (wait > 0) yield wait;
       const found = yield* list();
+      for (const pid of found) {
+        if (step === undefined || told.has(pid)) continue;
+        told.set(pid, tracked !== undefined);
+        step.seen({ pid, ...(tracked === undefined ? {} : { started: tracked.get(pid) }) });
+      }
       resume([...held].filter((pid) => !found.includes(pid)));
       // A process the stop could not reach either has gone, and is listed again, since it may have
       // forked first, or is one Rigger may not signal, as a set-user-id program's is, and so not
@@ -1776,6 +1939,11 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
         if (stop === 'sent') held.add(pid);
         if (stop === 'EPERM') forbidden.add(pid);
       }
+      const undated = dated ? found.filter((pid) => told.get(pid) === false) : [];
+      if (undated.length > 0) for (const [pid, start] of rowsOf(yield ['-p', undated.join(','), '-o', 'pid=,lstart='])) {
+        step.seen({ pid, started: secondsOf(start) });
+        told.set(pid, true);
+      }
       const pids = [...held, ...ours];
       if (pids.length === 0 && found.every((pid) => forbidden.has(pid) || killed.has(pid))) return { kills, refused: [...forbidden], killedAt, observed, locations };
       if (pids.length === 0) continue;
@@ -1783,7 +1951,10 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
       for (const pid of ours) if (!before.get(pid)?.startsWith('T')) ours.delete(pid);
       if (!stopped(before)) continue;
       const there = yield* list(pids);
-      resume([...held].filter((pid) => !there.includes(pid)));
+      const strays = [...held].filter((pid) => !there.includes(pid));
+      // One no longer there may be another process at that pid, so its start time is not the one listed's.
+      if (dated) for (const pid of strays) step.undated(pid);
+      resume(strays);
       for (const pid of held) ours.add(pid);
       held.clear();
       const names = yield* namesOf([...before.keys()], function* (args) { return yield args; });
@@ -1816,6 +1987,7 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
       }
     }
   } catch (error) {
+    step?.unread(error.message);
     const unnamed = [...ours].filter((pid) => sent(pid, 'SIGKILL', kill));
     if (unnamed.length > 0) killedAt ??= host.clock.now();
     return { kills, unread: error.message, unnamed, killedAt, observed, locations };
@@ -1829,13 +2001,22 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
  * and read timeout,
  * with `killed` naming each kill as a survivor's: each kill by name, and where the census could not
  * be read, a `directory.unread` event naming the directory and why, and each process it then
- * killed unnamed. Of a directory `illegible` refuses, that event says why, and nothing is killed.
+ * killed unnamed. Where Rigger exits during `pass`, the pass it is part of, it hands the exit the
+ * events of what it had done. Of a directory `illegible` refuses, that event says why, and nothing is killed.
  */
-async function swept(directory, { ps, lsof, readTimeout, kill = SIGNAL, host = realHost }, killed, tracked, unended) {
+async function swept(directory, { ps, lsof, readTimeout, kill = SIGNAL, host = realHost, watch, pass }, killed, tracked, unended) {
   const why = tracked === undefined ? illegible(directory) : undefined;
   if (why !== undefined) return sweptEvents(directory, { kills: [], unread: why, unnamed: [], unended: [] }, killed);
-  const found = await reading(sweeping(directory, lsof, kill, false, host, tracked, unended), ps, readTimeout, undefined, undefined, host);
-  return sweptEvents(directory, await reading(settled(found, kill, KILL_BOUND, host.clock.now), ps, readTimeout, host.clock.now() + KILL_BOUND + readTimeout, undefined, host), killed);
+  const step = watched(watch);
+  // At an exit, a directory the exit alone left unread is no failure, so its event goes only where it names what was killed.
+  const atExit = (ending) => { pass.events.push(...sweptEvents(directory, ending, killed).filter(([event, fields]) => event !== 'directory.unread' || fields.killed !== undefined)); };
+  const waited = (found) => settled(found, kill, KILL_BOUND, host.clock.now);
+  const found = await endable(pass, sweeping(directory, lsof, kill, false, host, tracked, unended, step, pass !== undefined), (left) => atExit(bySignals(waited(left), true)),
+    (looks) => reading(looks, ps, readTimeout, undefined, undefined, host, step));
+  const ending = await endable(pass, waited(found), atExit, (looks) => reading(looks, ps, readTimeout, host.clock.now() + KILL_BOUND + readTimeout, undefined, host, step));
+  for (const pid of [...ending.kills.map((kill) => kill.pid), ...ending.unnamed]) step?.gone(pid);
+  for (const each of ending.unended) step?.unended(each);
+  return sweptEvents(directory, ending, killed);
 }
 
 /**
@@ -2006,8 +2187,11 @@ function refused(unrecorded, result, ending = '') {
  * tracker adds to a dispatch's tracked set, by pid and start time, in the read that adds it. L1
  * names them in the dispatch's entry there. Where it throws, each stays tracked in L0's memory
  * alone, and the dispatch's ending still ends it ("Failure model").
+ *
+ * `watch`, where the caller gives one, is told of the call's reads, and of the processes they show
+ * once the command is ending (`watched`), so L1 can wait out a read that failed.
  */
-export async function runCommand({ command, args, cwd, env, input, timeout, emitter, onGroup, onExit, onTracked, onSigns, directory, scratch, track = false, host = realHost, readTimeout = READ_TIMEOUT, outputBound = OUTPUT_BOUND, trace }) {
+export async function runCommand({ command, args, cwd, env, input, timeout, emitter, onGroup, onExit, onTracked, onSigns, watch, directory, scratch, track = false, host = realHost, readTimeout = READ_TIMEOUT, outputBound = OUTPUT_BOUND, trace }) {
   requireHost(host);
   const { ps, lsof, signal: kill } = host;
   // The caller opens the emitter, so an `L0` event carries the card L0 never knows. There is no
@@ -2043,7 +2227,7 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
     child.stdin.end(input);
   }
   const output = Promise.all([drained(child.stdout), drained(child.stderr)]);
-  const call = { emitter, host, ps, lsof, readTimeout, kill, onExit, onTracked, onSigns, trace, directory: real, scratch: scratchReal, child, events: [], contained: false };
+  const call = { emitter, host, ps, lsof, readTimeout, kill, onExit, onTracked, onSigns, watch, trace, directory: real, scratch: scratchReal, child, events: [], contained: false };
   if (track) call.tracked = new Map();
   // Independent ending sources may assign the same group number to different children.
   const key = host.ending === realHost.ending ? child.pid : child;
@@ -2146,46 +2330,84 @@ export async function runUntilStopped(stopping, options) {
  * longer matches, or cannot be read, it leaves alive and running, and records as
  * `recorded.unended` with why. One no read lists has already ended, and it records nothing of it
  * (`ARCHITECTURE.md`, "Failure model").
+ *
+ * A read that lists no process of the group, while signal 0 does not reach it, shows it empty, and
+ * L0 tells `onEmpty`. A group recorded as `empty` is neither read nor signalled, since its id can only
+ * be another's now.
+ * `watch`, which L1 gives for a call it makes while Rigger runs, is told of the reads and of what
+ * they show (`watched`), and has the exit cleanup end the call where Rigger exits meanwhile
+ * (`endedPass`). `whole` says the call is a later read of a dispatch whose read failed ("Signs of an
+ * earlier dispatch's process"): it goes on past a group it cannot read, and hands back each part it
+ * could not read as unread. No read it makes blocks the event loop.
  */
-export async function killRecordedGroup({ group, started, tracked = [], emitter, directory, identity, scratch, settled = false, unended: signProcesses = [], unread = [], onSigns, host = realHost, readTimeout = READ_TIMEOUT }) {
+export async function killRecordedGroup({ group, started, tracked = [], emitter, directory, identity, scratch, settled = false, empty = false, unended: signProcesses = [], unread = [], onSigns, onEmpty, watch, whole = false, host = realHost, readTimeout = READ_TIMEOUT }) {
   requireHost(host);
   const { ps, lsof, signal: kill } = host;
-  const groupRead = !settled || unread.some(({ kind }) => kind === 'group' || kind === 'dispatch');
-  const starts = groupRead ? await startsIn(ps, group, readTimeout, host) : new Map();
-  const standing = signProcesses.length === 0 ? { tracked: [] } : processSigns(signProcesses, { host, readTimeout });
-  tracked = [...(!settled || unread.some(({ kind }) => kind === 'dispatch') ? tracked : []), ...standing.tracked];
-  const pendingReads = [];
-  const retainRead = (events, matches) => { if (events.some(([event]) => event.endsWith('.unended'))) pendingReads.push(...unread.filter(matches)); };
-  const unended = new Map();
-  const kills = await swept(undefined, { ps, lsof, readTimeout, kill, host }, 'recorded.killed', new Map(tracked.map(({ pid, started: start }) => [pid, start])), unended);
-  const misses = [...unended].map(([pid, reason]) => ['recorded.unended', { pid, reason }]);
-  // A start-time read that cannot match a tracked pid shows nothing gone; only a successful read of
-  // the whole table can (`R-STATE-38`), so only a pid it cannot show gone keeps the dispatch's sign.
-  const unshown = misses.length === 0 || !unread.some(({ kind }) => kind === 'dispatch') ? [] : processSigns(tracked.filter(({ pid }) => unended.has(pid)), { host, readTimeout }).unended;
-  retainRead([...kills, ...misses.filter(([, { pid }]) => unshown.some((each) => each.pid === pid))], ({ kind }) => kind === 'dispatch');
-  kills.push(...misses);
-  if (groupRead && recorded(group, started, starts)) {
-    const ended = await contain(group, { ps, readTimeout, kill, host }, 'recorded.killed');
-    retainRead(ended, ({ kind }) => kind === 'group' || kind === 'dispatch');
-    kills.push(...ended);
-  }
-  const recordedDirectories = [[directory, identity], ...(scratch === undefined ? [] : [[scratch.path, scratch]])];
-  for (const [each, held] of recordedDirectories) {
-    if (each === undefined || (settled && !unread.some((sign) => sign.kind === 'dispatch' || sign.directory === each))) continue;
-    const replaced = unconfirmed(each, held, host);
-    if (replaced !== undefined) {
-      kills.push(['directory.skipped', { directory: each, reason: replaced.reason }]);
-      if (!replaced.gone) pendingReads.push(...unread.filter((sign) => sign.kind === 'dispatch' || sign.directory === each).map((sign) => ({ ...sign, reason: replaced.reason })));
+  const pass = watch === undefined ? undefined : { host, group, emitter, events: [], end: undefined, exited: false };
+  if (pass !== undefined) passes.add(pass);
+  const adapter = { ps, lsof, readTimeout, kill, host, watch, pass };
+  try {
+    const pendingReads = [];
+    const groupRead = !empty && (!settled || unread.some(({ kind }) => kind === 'group' || kind === 'dispatch'));
+    let starts = new Map();
+    let ours = false;
+    if (groupRead) {
+      try {
+        starts = await startsIn(ps, group, readTimeout, host, watch, onEmpty);
+        ours = recorded(group, started, starts);
+      } catch (error) {
+        // A pass over the whole dispatch goes on to its other parts, and hands back the group as unread.
+        if (!whole || pass.exited) throw error;
+        pendingReads.push({ kind: 'group', group, reason: error.message });
+      }
+      if (ours) for (const [pid, start] of starts) watch?.seen({ pid, started: start });
     }
-    else {
-      const ended = await swept(each, { ps, lsof, readTimeout, kill, host }, 'recorded.killed');
-      retainRead(ended, (sign) => sign.kind === 'dispatch' || sign.directory === each);
-      kills.push(...ended);
+    const standing = signProcesses.length === 0 ? { tracked: [] } : await shownSigns(signProcesses, { host, readTimeout, watch });
+    tracked = [...(!settled || unread.some(({ kind }) => kind === 'dispatch') ? tracked : []), ...standing.tracked];
+    const retainRead = (events, matches) => { if (events.some(([event]) => event.endsWith('.unended'))) pendingReads.push(...unread.filter(matches)); };
+    const unended = new Map();
+    const kills = pass?.events ?? [];
+    // Takes what a step did, in place of the end the exit would give that step.
+    const take = (events) => { kills.push(...events); if (pass !== undefined) pass.end = undefined; };
+    const descended = await swept(undefined, adapter, 'recorded.killed', new Map(tracked.map(({ pid, started: start }) => [pid, start])), unended);
+    take(descended);
+    // In a pass over the whole dispatch, one whose pid is another process's now is shown gone.
+    if (whole) for (const [pid, reason] of unended) if (replaced(reason)) watch.gone(pid);
+    const misses = [...unended].filter(([pid, reason]) => !whole || !replaced(reason)).map(([pid, reason]) => ['recorded.unended', { pid, reason }]);
+    // A start-time read that cannot match a tracked pid shows nothing gone; only a successful read of
+    // the whole table can (`R-STATE-38`), so only a pid it cannot show gone keeps the dispatch's sign.
+    const unshown = misses.length === 0 || !unread.some(({ kind }) => kind === 'dispatch') ? [] : (await shownSigns(tracked.filter(({ pid }) => unended.has(pid)), { host, readTimeout, watch })).unended;
+    retainRead([...descended, ...misses.filter(([, { pid }]) => unshown.some((each) => each.pid === pid))], ({ kind }) => kind === 'dispatch');
+    kills.push(...misses);
+    if (ours) {
+      const ended = await contain(group, adapter, 'recorded.killed');
+      retainRead(ended, ({ kind }) => kind === 'group' || kind === 'dispatch');
+      take(ended);
     }
+    const recordedDirectories = [[directory, identity], ...(scratch === undefined ? [] : [[scratch.path, scratch]])];
+    for (const [each, held] of recordedDirectories) {
+      if (each === undefined || (settled && !unread.some((sign) => sign.kind === 'dispatch' || sign.directory === each))) continue;
+      const other = unconfirmed(each, held, host);
+      if (other !== undefined) {
+        kills.push(['directory.skipped', { directory: each, reason: other.reason }]);
+        if (whole && !other.gone) pendingReads.push({ kind: 'directory', directory: each, reason: other.reason });
+        else if (!other.gone) pendingReads.push(...unread.filter((sign) => sign.kind === 'dispatch' || sign.directory === each).map((sign) => ({ ...sign, reason: other.reason })));
+      }
+      else {
+        const ended = await swept(each, adapter, 'recorded.killed');
+        retainRead(ended, (sign) => sign.kind === 'dispatch' || sign.directory === each);
+        take(ended);
+      }
+    }
+    if (pass?.exited) throw leaving();
+    passes.delete(pass);
+    const events = kills.splice(0);
+    handSigns({ child: { pid: group }, onSigns, unreadSigns: pendingReads, tracked: new Map([...starts, ...tracked.map(({ pid, started }) => [pid, started])]) }, events);
+    const unrecorded = record(emitter, events);
+    if (unrecorded.length > 0) throw refused(unrecorded);
+  } finally {
+    passes.delete(pass);
   }
-  handSigns({ child: { pid: group }, onSigns, unreadSigns: pendingReads, tracked: new Map([...starts, ...tracked.map(({ pid, started }) => [pid, started])]) }, kills);
-  const unrecorded = record(emitter, kills);
-  if (unrecorded.length > 0) throw refused(unrecorded);
 }
 
 /**
@@ -2307,19 +2529,22 @@ function startOf(ps, pid, timeout, host = realHost) {
  * and wrote nothing, as the stand-in for `ps` in `test/kill-recorded.test.mjs` does, gives the
  * same answer as an empty group, and only signal 0 tells the two apart.
  */
-async function startsIn(ps, group, timeout, host = realHost) {
+async function startsIn(ps, group, timeout, host = realHost, watch, onEmpty) {
   const deadline = host.clock.now() + timeout;
   // What the last read that answered left out, while signal 0 still reached it.
   let short;
   const failure = () => new Error(`the reads of the group's start times ${short}, for ${timeout} ms`);
   for (let wait = 0; ; wait = longer(wait)) {
     if (wait > 0) await host.clock.pause(wait);
-    const remaining = deadline - host.clock.now();
+    const began = host.clock.now();
+    const remaining = deadline - began;
     if (remaining <= 0) throw short === undefined ? late(timeout) : failure();
     let rows;
     try {
-      rows = rowsOf(await run(ps, ['-ww', '-g', String(group), '-o', 'pid=,stat=,lstart='], remaining, timeout, host));
+      rows = rowsOf(await runFor(watch, ps, ['-ww', '-g', String(group), '-o', 'pid=,stat=,lstart='], remaining, timeout, host));
+      watch?.read(began);
     } catch (error) {
+      watch?.failed(began, error.message);
       // A read given up at the deadline, after reads that answered short, ends the reads for why they did.
       if (short === undefined || error.code !== 'ETIMEDOUT') throw error;
       throw new Error(`${failure().message}, and the read running at that point was given up: ${error.message}`);
@@ -2329,7 +2554,14 @@ async function startsIn(ps, group, timeout, host = realHost) {
     else short = undefined;
     if (short !== undefined) continue;
     const live = [...rows].map(([pid, row]) => [pid, /^(\S+)\s+(.*)$/.exec(row)]).filter(([, row]) => !row?.[1].startsWith('Z'));
-    return new Map(live.map(([pid, row]) => [pid, secondsOf(row?.[2] ?? '')]));
+    try {
+      const starts = new Map(live.map(([pid, row]) => [pid, secondsOf(row?.[2] ?? '')]));
+      if (rows.size === 0) onEmpty?.();
+      return starts;
+    } catch (error) {
+      watch?.failed(began, error.message);
+      throw error;
+    }
   }
 }
 
@@ -2521,33 +2753,76 @@ function handSigns(call, events) {
   if (unended.length > 0 || unread.length > 0) call.onSigns(call.child.pid, { unended, unread });
 }
 
-/** A successful whole-table read alone shows an identity gone; signal answers never do. */
-export function processSigns(processes, { host = realHost, readTimeout = READ_TIMEOUT } = {}) {
-  let rows;
-  try {
-    const args = ['-A', '-o', 'pid=,stat=,lstart='];
-    const answer = host.spawnSync(host.ps, args, { env: PS_ENV, ...reader(readTimeout) });
-    if (answer.error || answer.status !== 0 || answer.stderr !== '') throw new Error('the whole process table could not be read');
-    rows = new Map([...rowsOf(answer.stdout)].map(([pid, row]) => {
-      const fields = /^(\S+)\s+(.*)$/.exec(row);
-      if (!fields) throw new Error('the process state could not be read');
-      let started;
-      try { started = secondsOf(fields[2]); } catch { /* An unreadable identity proves nothing. */ }
-      return [pid, { state: fields[1], started }];
-    }));
-  } catch { return { unended: processes, tracked: [] }; }
+/** The columns of the read of the whole table that shows which recorded processes are gone. */
+const STANDING = ['-A', '-o', 'pid=,stat=,lstart='];
+
+/** Each process `printed`, an answer of `STANDING`, lists, by pid, with its state and, where it can be read, its start time. */
+function standingRows(printed) {
+  // The whole table always holds `ps` itself, so a read that lists nothing shows nothing.
+  if (printed === '') throw new Error('the read of the whole process table listed no process');
+  return new Map([...rowsOf(printed)].map(([pid, row]) => {
+    const fields = /^(\S+)\s+(.*)$/.exec(row);
+    if (!fields) throw new Error('the process state could not be read');
+    let started;
+    try { started = secondsOf(fields[2]); } catch { /* An unreadable identity proves nothing. */ }
+    return [pid, { state: fields[1], started }];
+  }));
+}
+
+/**
+ * Which of `processes` the whole table's `rows` do not show gone, as `unended`, each named where a
+ * further read names it, and those among them they show are still the ones recorded, as `tracked`.
+ * It yields each further read, as `census` does.
+ */
+function* standing(processes, rows) {
   let unended = processes.filter(({ pid, started }) => {
     const row = rows.get(pid);
     return row !== undefined && !row.state.startsWith('Z') && (started === undefined || row.started === undefined || started === row.started);
   });
   if (unended.some(({ name, cmd }) => name === undefined || cmd === undefined)) {
     try {
-      const named = readingNow(described(unended, unended.filter(({ name, cmd }) => name !== undefined && cmd !== undefined)), host.ps, readTimeout, undefined, host.clock.now, host.spawnSync);
+      const named = yield* described(unended, unended.filter(({ name, cmd }) => name !== undefined && cmd !== undefined));
       unended = unended.map((each, at) => ({ ...each, ...named[at] }));
     } catch { /* A failed name read cannot show an identity gone. */ }
   }
   return { unended, tracked: unended.filter(({ pid, started }) => started !== undefined && started === rows.get(pid).started) };
 }
+
+/**
+ * What `standing` answers of `processes`, read synchronously, for a claim, a dispatch's start and the
+ * exit cleanup. A successful whole-table read alone shows an identity gone; signal answers never do.
+ */
+export function processSigns(processes, { host = realHost, readTimeout = READ_TIMEOUT } = {}) {
+  let rows;
+  try {
+    const answer = host.spawnSync(host.ps, STANDING, { env: PS_ENV, ...reader(readTimeout) });
+    if (answer.error || answer.status !== 0 || answer.stderr !== '') throw new Error('the whole process table could not be read');
+    rows = standingRows(answer.stdout);
+  } catch { return { unended: processes, tracked: [] }; }
+  return readingNow(standing(processes, rows), host.ps, readTimeout, undefined, host.clock.now, host.spawnSync);
+}
+
+/**
+ * `processSigns`, for a call L1 makes with a `watch`: it blocks nothing, tells `watch` of its read of the
+ * table (`watched`), and says as `unread` why that read failed, where it did. A call with none, a
+ * start's, has nothing else to hold up, so it is `processSigns`.
+ */
+export async function shownSigns(processes, { host = realHost, readTimeout = READ_TIMEOUT, watch } = {}) {
+  if (watch === undefined) return processSigns(processes, { host, readTimeout });
+  const began = host.clock.now();
+  let rows;
+  try {
+    rows = standingRows(await runFor(watch, host.ps, STANDING, readTimeout, readTimeout, host));
+    watch.read(began);
+  } catch (error) {
+    watch.failed(began, error.message);
+    return { unended: processes, tracked: [], unread: error.message };
+  }
+  return reading(standing(processes, rows), host.ps, readTimeout, undefined, undefined, host);
+}
+
+/** Whether signal 0 reaches `pid` on `host`, so a process, or a zombie, may still be there. */
+export const reaches = (pid, host = realHost) => answers(pid, host.signal);
 
 /**
  * Each process one read of the whole process table lists, by pid: its parent, its group, whether

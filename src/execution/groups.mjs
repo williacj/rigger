@@ -12,6 +12,28 @@ const RECORD = 'groups.json';
 const written = new Map();
 const failedWrites = new Map();
 
+/**
+ * L1's memory of each dispatch, command of a role's preparation and group ending it has under way,
+ * from its start until it settles (`holding` and `passing` in `src/execution/run.mjs`). Each names the
+ * `directory` of its record and, once it has a group, its `entry`; `view` answers that entry with the
+ * signs that stand, where a failed read of the dispatch may not yet; and `exit` is its step on Rigger's own exit.
+ */
+export const holds = new Set();
+
+/** Whether `one` and `other` are the entry of one dispatch's group: the system can give an emptied group's id to a later dispatch's. */
+export const sameEntry = (one, other) => one.group === other.group && one.dispatch === other.dispatch;
+
+/**
+ * `entries`, the record in `directory`'s, as L1's memory has their signs: an entry a dispatch still
+ * holds carries the signs that stand alone, whatever failed read or process the record names.
+ */
+export function viewed(directory, entries) {
+  const live = [...holds].filter((hold) => hold.directory === directory && hold.entry !== undefined && hold.view !== undefined);
+  const held = (entry) => live.find((hold) => sameEntry(hold.entry, entry));
+  return [...entries.map((entry) => held(entry)?.view(entry) ?? entry),
+    ...live.filter((hold) => !entries.some((entry) => sameEntry(hold.entry, entry))).map((hold) => hold.view(hold.entry))];
+}
+
 /** The record's file, inside the state directory the caller names. */
 export const recordPath = (directory) => join(directory, RECORD);
 
@@ -56,7 +78,8 @@ function readEntries(path) {
  * Whether `entry` names a group a dispatch can hold, the start of its leader, the dispatch's
  * directory by an absolute path where it has one, with its device and inode as decimal strings
  * where it has them, its scratch directory as `scratch`, an absolute `path` with its device and
- * inode likewise, where it has one, its tracked processes as `tracked` where it has any, the
+ * inode likewise, where it has one, its tracked processes as `tracked` where it has any, whether a
+ * read has shown the group empty since its command returned as `empty`, the
  * attempt at its card it was made for as `attemptId`, a string, where its caller named one, and a
  * dispatch the record can hold. No group
  * Rigger creates has an id of 1 or less, and L0 signals a group by its id negated, so 1, 0 or a
@@ -69,7 +92,7 @@ const isEntry = (entry) => typeof entry === 'object' && entry !== null
   && [entry.device, entry.inode].every(isDecimal)
   && (entry.scratch === undefined || (typeof entry.scratch === 'object' && entry.scratch !== null && typeof entry.scratch.path === 'string' && isAbsolute(entry.scratch.path) && [entry.scratch.device, entry.scratch.inode].every(isDecimal)))
   && (entry.tracked === undefined || (Array.isArray(entry.tracked) && entry.tracked.every(isTracked)))
-  && (entry.settled === undefined || typeof entry.settled === 'boolean')
+  && [entry.settled, entry.empty].every((mark) => mark === undefined || typeof mark === 'boolean')
   && (entry.unended === undefined || (Array.isArray(entry.unended) && entry.unended.every(isUnended)))
   && (entry.unread === undefined || (Array.isArray(entry.unread) && entry.unread.every(isUnread)))
   && (entry.attemptId === undefined || (typeof entry.attemptId === 'string' && entry.attemptId !== ''))
@@ -149,6 +172,7 @@ export function dispatchHeld(directory, { dispatch, scratch }, options = {}) {
   if (failed !== undefined) return `L1's record of process groups could not be written with a process of the dispatch, which still stands: ${failed.reason}`;
   const entries = readGroups(directory).filter(names);
   if (entries.some(({ settled }) => settled !== true)) return "L1's record of process groups holds an entry for it that is not settled";
+  // One a dispatch still holds is not settled, so these are of dispatches that have, whose signs all stand.
   const signs = entrySigns(entries.map((entry) => ({ ...entry, unended: entry.unended?.length > 0 ? processSigns(entry.unended, options).unended : [] })));
   return signs.length === 0 ? undefined : `signs of its processes stand: ${JSON.stringify(signs)}`;
 }
@@ -156,8 +180,11 @@ export function dispatchHeld(directory, { dispatch, scratch }, options = {}) {
 /** Adds `entry` to the record in `directory`. */
 export const addGroup = (directory, entry) => writeGroups(directory, [...readGroups(directory), entry]);
 
-/** Names the tracked processes `added` in the entry for `group` in the record in `directory`, after those it names. */
-export const addTracked = (directory, group, added, options) => writeGroups(directory, readGroups(directory).map((entry) => (entry.group === group ? { ...entry, tracked: [...(entry.tracked ?? []), ...added] } : entry)), options);
+/** Whether `entry` is `group`'s, and of the dispatch of `held` where the caller names that entry. */
+const isOf = (entry, group, held) => entry.group === group && (held === undefined || sameEntry(entry, held));
+
+/** Names the tracked processes `added` in the entry of `group`, or in `held` alone where named, in the record in `directory`, after those it names. */
+export const addTracked = (directory, group, added, { held, ...options } = {}) => writeGroups(directory, readGroups(directory).map((entry) => (isOf(entry, group, held) ? { ...entry, tracked: [...(entry.tracked ?? []), ...added] } : entry)), options);
 
 /** Signs held by entries, in L3's reporting vocabulary. */
 export const entrySigns = (entries) => entries.flatMap((entry) => [
@@ -171,31 +198,68 @@ export const SIGN_STOPPED = 'SIGN_STOPPED';
 /** A refusal distinct from an environment failure; L3 counts no attempt for it. */
 export const signFailure = (signs) => Object.assign(new Error(`signs of an earlier dispatch's process: ${JSON.stringify(signs)}`), { code: SIGN_STOPPED, signs });
 
+/** What `sign`, a failed read, could not read: the dispatch, its group or one of its directories. */
+export const partOf = ({ kind, group, directory }) => `${kind}:${group ?? directory ?? ''}`;
+const processOf = ({ pid }) => `process:${pid}`;
+
 /**
- * Keeps a dispatch's signs after its containment settles. `signs.answered` holds a failed read that a
- * later one settled only if the dispatch's ending left no other sign, so it is kept beside any other,
- * the entry's own included, and otherwise dropped.
+ * The signs of `entry` once its dispatch, which wrote those `wrote` names, has `unended` and `unread`
+ * instead. Any other sign the record holds stands beside them.
  */
-export function settleGroup(directory, group, signs = {}) {
-  const entries = readGroups(directory).flatMap((entry) => {
-    if (entry.group !== group) return [entry];
-    const unended = [...(entry.unended ?? []), ...(signs.unended ?? [])];
-    const unread = [...(entry.unread ?? []), ...(signs.unread ?? [])];
-    if (unended.length + unread.length > 0) unread.push(...(signs.answered ?? []));
-    return unended.length + unread.length === 0 ? [] : [{ ...entry, settled: true, ...(unended.length > 0 ? { unended } : {}), ...(unread.length > 0 ? { unread } : {}) }];
-  });
-  writeGroups(directory, entries);
+export const signsOf = (entry, wrote, { unended = [], unread = [] }) => {
+  const beside = (kept = [], own, key) => [...new Map([...kept.filter((sign) => !wrote.has(key(sign))), ...own].map((sign) => [key(sign), sign])).values()];
+  return { unended: beside(entry.unended, unended, processOf), unread: beside(entry.unread, unread, partOf) };
+};
+
+/**
+ * Writes `fields` over those of `held`'s entry in the record in `directory`, adding the entry where the
+ * record holds none. An empty list leaves the entry without that field, and any other field stays.
+ * Given `wrote`, the signs the entry's dispatch wrote before, `fields` replaces those signs alone,
+ * and `wrote` then names what they hold.
+ */
+export function keepEntry(directory, held, fields, { wrote, ...options } = {}) {
+  const entries = readGroups(directory);
+  const at = entries.findIndex((entry) => sameEntry(entry, held));
+  const before = at < 0 ? held : entries[at];
+  const kept = Object.fromEntries(Object.entries({ ...before, ...fields, ...(wrote === undefined ? {} : signsOf(before, wrote, fields)) }).filter(([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0)));
+  for (const sign of fields.unended ?? []) wrote?.add(processOf(sign));
+  for (const sign of fields.unread ?? []) wrote?.add(partOf(sign));
+  if (at < 0) entries.push(kept);
+  else if (JSON.stringify(entries[at]) === JSON.stringify(kept)) return;
+  else entries[at] = kept;
+  writeGroups(directory, entries, options);
 }
 
-/** The normal exit makes omitted processes durable, without marking budget-limited cleanup settled. */
+/**
+ * Settles the entry of `group`, or `held` alone where named, in the record in `directory`: marked
+ * `settled` with its `unended` and `unread` signs beside any other the record holds, or gone where
+ * there is none. A failed read a later one `answered` stands only beside another sign, since only
+ * an ending with none shows the group's processes gone. `held` is added where it has signs and the
+ * record refused it.
+ */
+export function settleGroup(directory, group, { unended = [], unread = [], answered = [], ...fields } = {}, { held, wrote = new Set(), ...options } = {}) {
+  const entries = readGroups(directory);
+  const entry = entries.find((each) => isOf(each, group, held)) ?? held;
+  const signs = signsOf(entry ?? {}, wrote, { unended, unread });
+  if (signs.unended.length + signs.unread.length === 0) writeGroups(directory, entries.filter((each) => !isOf(each, group, held)), options);
+  else if (entry !== undefined) keepEntry(directory, entry, { ...fields, settled: true, ...signsOf(signs, new Set(), { unread: answered }) }, options);
+}
+
+/**
+ * The normal exit takes the step of each dispatch, preparation and group ending L1 still holds, and
+ * then makes omitted processes durable, without marking budget-limited cleanup settled.
+ */
 atExit(() => {
+  for (const hold of [...holds]) {
+    try { hold.exit(); } catch (failure) { writeWhole(`L1's step on Rigger's exit: ${failure.message}\n`); }
+  }
   for (const directory of failedWrites.keys()) {
     const signs = failedWriteSigns(directory);
     if (signs.length === 0) continue;
     try {
       const entries = readGroups(directory);
       for (const { entry, processes } of failedWrites.get(directory)) {
-        let kept = entries.find(({ group }) => group === entry.group);
+        let kept = entries.find((each) => sameEntry(each, entry));
         if (kept === undefined) { kept = { ...entry }; entries.push(kept); }
         kept.unended = [...new Map([...(kept.unended ?? []), ...processes].map((each) => [keyOf(each), each])).values()];
       }
