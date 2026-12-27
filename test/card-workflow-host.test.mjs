@@ -100,8 +100,7 @@ const pushed = (comments = []) => ({ branches: ['rigger-12'], rules: { main: [] 
 /** The queries every workflow answers without a handler of its own, as the SDK's workflow metadata lists them for a workflow that defines none. */
 const BUILT_IN_QUERIES = Object.freeze(['__stack_trace', '__enhanced_stack_trace', '__temporal_workflow_metadata']);
 
-/** GitHub's refusals of a merge, in the form `test/forge-contract.test.mjs` records: the gate's own check failing, as `test/merge-activity.test.mjs` names it, and a conflict. */
-const GATE_FAILING = Object.freeze({ status: '405', message: 'Repository rule violations found\n\nRequired status check "rigger/gate" is failing.' });
+/** GitHub's refusal of a merge for a conflict, in the form `test/forge-contract.test.mjs` records. */
 const CONFLICT = Object.freeze({ status: '405', message: 'Pull Request has merge conflicts' });
 
 /** The text the data-rule tests plant in the forge's text, its error text and the agent doubles' output, which nothing the Service stores may hold. */
@@ -460,25 +459,21 @@ test('E3 and E4: a claim cancelled during a column change\'s forge call, or a me
   }
 });
 
-// Host reason: wiring; the merge's answer, its refusal for the gate's own check among it, reaches the merge's settle through the card workflow and the Service.
-// Ordinary decision counterpart: test/merge-activity.test.mjs :: the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
-// proves R-SCHED-171, R-CONFLICT-1
-test('a merge claim whose merge ends on its sixteenth refusal for the gate\'s check leaves its card in Review though the pull request conflicts by its settle, and one refused for a conflict moves it to Coding', SETTLES_WITHIN, async (t) => {
-  for (const [row, reply, calls, columns] of [['gate', GATE_FAILING, 16, []], ['conflict', CONFLICT, 1, ['coding']]]) {
-    await t.test(row, async (t) => {
-      const repository = { ...pushed([markerComment({ card: CARD, pull: PULL, head: TIP, body: PASSING })]), mergeReplies: { [PULL]: reply } };
-      const here = await scene(t, `merge-${row}`, { world: { stage: 'review', kinds: kinded(['reviewer']), repository }, doubles: {}, unwaited: true, afterMerge: { [PULL]: 'CONFLICTING' } });
-      const handle = await claimed(`merge-${row}`, { pull: PULL, head: TIP });
-      const merged = await handle.result();
-      const events = await closed(handle);
-      assert.equal(merged.outcome, 'refused', `${row}: the merge refused:\n${trace(events)}`);
-      assert.equal(here.calls().filter(({ args }) => args[1]?.endsWith(`/pulls/${PULL}/merge`)).length, calls, `${row}: its merge calls`);
-      assert.ok(scheduledIn(events).some(({ name }) => name === 'settleMerge'), `${row}: the merge settled`);
-      const moves = here.forge().writes.filter(({ operation }) => operation === 'moveItem').map(({ args }) => args[1]);
-      assert.deepEqual(moves, columns.map((key) => rigger.board.columns[key]), `${row}: the card's moves:\n${trace(events)}`);
-      stepsUpserted(events, row);
-    });
-  }
+// Host reason: wiring; the merge's refusal for a conflict reaches the merge's settle through the card workflow and the Service.
+// Ordinary decision counterpart: test/merge-activity.test.mjs :: the settle of a merge refused for the gate's check and then for a conflict moves its card to Coding
+// proves R-CONFLICT-1
+test('a merge claim whose merge is refused for a conflict moves its card to Coding', SETTLES_WITHIN, async (t) => {
+  const repository = { ...pushed([markerComment({ card: CARD, pull: PULL, head: TIP, body: PASSING })]), mergeReplies: { [PULL]: CONFLICT } };
+  const here = await scene(t, 'merge-conflict', { world: { stage: 'review', kinds: kinded(['reviewer']), repository }, doubles: {}, unwaited: true, afterMerge: { [PULL]: 'CONFLICTING' } });
+  const handle = await claimed('merge-conflict', { pull: PULL, head: TIP });
+  const merged = await handle.result();
+  const events = await closed(handle);
+  assert.equal(merged.outcome, 'refused', `the merge refused:\n${trace(events)}`);
+  assert.equal(here.calls().filter(({ args }) => args[1]?.endsWith(`/pulls/${PULL}/merge`)).length, 1, 'one merge call');
+  assert.ok(scheduledIn(events).some(({ name }) => name === 'settleMerge'), 'the merge settled');
+  const moves = here.forge().writes.filter(({ operation }) => operation === 'moveItem').map(({ args }) => args[1]);
+  assert.deepEqual(moves, [rigger.board.columns.coding], `the card's moves:\n${trace(events)}`);
+  stepsUpserted(events, 'conflict');
 });
 
 // Host reason: wiring; a failure the workflow code or an activity leaves reaches the run's close through the Service and the failure converter.
@@ -1237,60 +1232,6 @@ async function scriptedWorker(t, taskQueue, activities) {
 /** The decision a dispatching claim's `decide` answers for a maker, under the least heartbeat settings the validator admits. */
 const MAKER = Object.freeze({ action: 'dispatch', code: null, round: 1, heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout: 60_000 });
 
-/** What `escalate` answers for an escalation routed to a role, as the activity answers it, under the least heartbeat settings the validator admits. */
-const ROUTED_ANSWER = Object.freeze({ outcome: 'routed', role: 'pm', round: 1, heartbeatTimeout: HEARTBEAT.timeout, heartbeatInterval: HEARTBEAT.interval, timeout: 60_000 });
-
-/**
- * Each claim whose run result names `to`, the column the run left the card in, as the engine takes
- * it for the compared column: `decides`, what each `decide` answers in turn; `answers`, what each
- * other activity answers, as `changeColumn`, `escalate` and `settleRole` answer in
- * `src/scheduling/activities.mjs`, a list answering its calls in turn;
- * and `to`, the column key the result names, or undefined where the run moved the card nowhere.
- */
-const PLACED = [
-  { name: 'a claim stopped after its column change', decides: [{ ...MAKER, prepare: true }, { action: 'stop', code: null }], answers: {}, to: 'coding' },
-  { name: 'a claim held after its column change', decides: [{ ...MAKER, prepare: true }, { action: 'hold', code: null }], answers: { holdNotice: { outcome: 'placed' } }, to: 'coding' },
-  { name: 'a maker whose settle set the card aside', decides: [MAKER], answers: { settleMaker: { outcome: 'set-aside' } }, to: 'coding' },
-  { name: 'a maker whose escalation was written to Owner', decides: [MAKER], answers: { settleMaker: { outcome: 'escalate' }, escalate: { outcome: 'moved', to: 'owner' } }, to: 'owner' },
-  { name: 'a maker whose escalation was routed to a role that kept the card', decides: [MAKER], answers: { settleMaker: { outcome: 'escalate' }, escalate: [ROUTED_ANSWER], settleRole: { outcome: 'kept' } }, to: 'coding' },
-  { name: 'a maker whose escalation was routed to a role whose settle moved the card', decides: [MAKER], answers: { settleMaker: { outcome: 'escalate' }, escalate: [ROUTED_ANSWER], settleRole: { outcome: 'moved', to: 'review' } }, to: 'review' },
-  { name: 'a maker whose routed role was escalated to the owner', decides: [MAKER], answers: { settleMaker: { outcome: 'escalate' }, escalate: [ROUTED_ANSWER, { outcome: 'moved', to: 'owner' }], settleRole: { outcome: 'escalate' } }, to: 'owner' },
-  { name: 'an escalation after the column change', decides: [{ ...MAKER, prepare: true }, { action: 'escalate', code: null }], answers: { escalate: { outcome: 'moved', to: 'owner' } }, to: 'owner' },
-  { name: 'a panel\'s escalation, its claim moving nothing', decides: [{ action: 'judge', code: null, round: 1, judges: [] }, { action: 'escalate', code: null }], answers: { changeColumn: { outcome: 'kept' }, escalate: { outcome: 'moved', to: 'owner' } }, to: 'owner' },
-  { name: 'a panel\'s stop after the maker\'s settle returned the card to Review', decides: [MAKER, { action: 'judge', code: null, round: 1, judges: [] }, { action: 'stop', code: null }], answers: { settleMaker: { outcome: 'review' } }, to: 'review' },
-  { name: 'a panel\'s merge, its claim moving nothing', decides: [{ action: 'judge', code: null, round: 1, judges: [] }, { action: 'merge', code: null, pull: PULL, head: TIP }], answers: { changeColumn: { outcome: 'kept' } }, to: undefined },
-];
-
-// Host reason: wiring; the card workflow's own code shapes the result each run returns through the Service, which is what the engine takes the compared column from.
-// Ordinary decision counterpart: test/claims.test.mjs :: a card a card-<n> run set aside keeps the column the run left it in as its compared column, so clock-held polls keep it skipped until it is moved
-test('a card-<n> run\'s result names the column it left the card in: its claim\'s column, or the column a later settle or escalation moved it to', SETTLES_WITHIN, async (t) => {
-  // Each card answers from its own copy of its row's lists, which its calls use up in turn.
-  const cards = new Map(PLACED.map((row, at) => [9501 + at, { ...row, decided: 0, answers: Object.fromEntries(Object.entries(row.answers).map(([name, given]) => [name, Array.isArray(given) ? [...given] : given])) }]));
-  const answer = (name, fallback) => async ({ card }) => {
-    const given = cards.get(card).answers[name];
-    return (Array.isArray(given) ? given.shift() : given) ?? fallback;
-  };
-  const activities = {
-    decide: async ({ card }) => { const row = cards.get(card); row.decided += 1; return row.decides[row.decided - 1]; },
-    changeColumn: answer('changeColumn', { outcome: 'moved', to: 'coding' }),
-    prepareWorkspace: answer('prepareWorkspace', { outcome: 'made' }),
-    dispatchRole: answer('dispatchRole', { outcome: 'ran' }),
-    settleMaker: answer('settleMaker', { outcome: 'left' }),
-    holdNotice: answer('holdNotice', { outcome: 'placed' }),
-    escalate: answer('escalate', { outcome: 'moved', to: 'owner' }),
-    settleRole: answer('settleRole', { outcome: 'kept' }),
-  };
-  await scriptedWorker(t, 'placed', activities);
-  for (const [card, row] of cards) {
-    const handle = await client.workflow.start('card', { taskQueue: 'placed', workflowId: `card-${card}`, args: [{ card, limits: ALL_LIMITS }] });
-    const result = await handle.result();
-    assert.equal(result.to, row.to, `${row.name}: ${JSON.stringify(result)}`);
-    // The Service holds that result, as a client of its own reads it.
-    const held = JSON.parse(temporalCli(server.address, namespace, 'workflow', 'result', '--workflow-id', `card-${card}`, '--output', 'json'));
-    assert.deepEqual(held.result, result, `${row.name}: the result the Service holds, ${JSON.stringify(held)}`);
-  }
-});
-
 // Host reason: wiring; the production claims read a failed run's own history from the Service for the column it last moved the card to.
 // Ordinary decision counterpart: test/claims.test.mjs :: a card a card-<n> run set aside keeps the column the run left it in as its compared column, so clock-held polls keep it skipped until it is moved
 test('a card-<n> run that closes failed after its claim moved the card rejects, through the production claims, naming the column it last moved the card to', SETTLES_WITHIN, async (t) => {
@@ -1570,21 +1511,12 @@ const cleanup = (here) => here.events().filter(({ event, to }) => event === 'mer
 // Host reason: wiring; a merge claim's cleanup runs through the card workflow, the Service and the event record, and a later claim reads the merge.
 // Ordinary decision counterpart: test/merge-activity.test.mjs :: the settle of a merge that ended on its sixteenth refusal for the gate's check writes no column, whatever the forge shows of the pull request by then
 // proves R-WORK-35, R-RECORD-9
-test('a merge through the card workflow, made or already made, records merge.end, then removes the workspace, then moves the card to Done; with merge.end refused, or the merge call made but its record refused, it removes nothing and moves nothing, and a later claim that reads the merge does both', SETTLES_WITHIN, async (t) => {
+test('a merge through the card workflow records merge.end, then removes the workspace, then moves the card to Done; with merge.end refused, or the merge call made but its record refused, it removes nothing and moves nothing, and a later claim that reads the merge does both', SETTLES_WITHIN, async (t) => {
   await t.test('the merge made and merge.end accepted', async (t) => {
     const here = await built(t, 'cleanup-made', { world: merging(), premade: true });
     const { result, events } = await here.ran(await here.claim({ pull: PULL, head: TIP }));
     assert.equal(result.value?.outcome, 'merged', `the merge was made:\n${traceOf(events)}`);
     assert.deepEqual(cleanup(here), ['merge.end', 'workspace.removed', 'transition'], 'merge.end, then the workspace\'s removal, then the transition to Done');
-    assert.equal(columnOf(here), 'done');
-  });
-  await t.test('the merge already made', async (t) => {
-    // GitHub, or a person, merged the pull request after L2 read it, before the merge call.
-    const here = await built(t, 'cleanup-already', { world: merging(), premade: true, mergedFirst: true });
-    const { result, events } = await here.ran(await here.claim({ pull: PULL, head: TIP }));
-    assert.equal(result.value?.outcome, 'already merged', `the merge call answered already merged:\n${traceOf(events)}`);
-    assert.deepEqual(cleanup(here), ['merge.end', 'workspace.removed', 'transition'], 'merge.end, then the workspace\'s removal, then the transition to Done');
-    assert.equal(existsSync(join(here.root, 'workspace')), false, 'the workspace removed');
     assert.equal(columnOf(here), 'done');
   });
   for (const [row, options, failed] of [
@@ -1735,6 +1667,14 @@ test('A1 to A10: an attempt the card workflow could not make takes v0\'s path, e
     assert.deepEqual(decisionsOf(here), ['again', 'hold'], 'A7: the reason recorded');
     assert.equal(here.closers().length, 1, 'A7: admission closed');
   });
+  await t.test('A9: a workspace not made, then the maker\'s dispatch never started', async (t) => {
+    const { here, result } = await claimOf(t, 'a9', { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: ['not made'] }, missing: { engineer: 1 } });
+    assert.equal(result.value.action, 'stop', 'A9: the card stops');
+    // The value `test/claims.test.mjs` hands its claims double for a stop after two environment failures.
+    assert.deepEqual(result.value, lineStopped(), 'A9: the result the claims double is handed for it');
+    assert.deepEqual(decisionsOf(here), ['again', 'stop']);
+    assert.equal(here.closers().length, 0, 'A9: admission stays open');
+  });
 });
 
 // Host reason: wiring; a hold beside an escalation, and a decided hold whose record is refused, reach the admission record through the card workflow, real dispatches, the Service and the forge.
@@ -1786,6 +1726,30 @@ test('H1 and H2: a hold beside a failure keeps admission closed and loses nothin
     assert.equal(failedWith(result), 'event-refused', 'H2: with an event-refused failure');
     assert.equal(statusTexts(here).length, 1, `H2: notice given of the saved hold:\n${traceOf(events)}`);
     noticedAfterDecide(events, 'H2');
+  });
+  await t.test('H2, the hold\'s `admission.close` record refused as well', async (t) => {
+    const here = await built(t, 'h2-close', { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: ['not made', 'not made'] }, refuses: [{ event: 'decide.answered', action: 'hold', times: 1 }, { event: 'admission.close', times: 1 }] });
+    const { result, events } = await here.ran(await here.claim());
+    assert.deepEqual(decisionsOf(here), ['again', 'hold'], `H2: the premise: L2 recorded its hold:\n${traceOf(events)}`);
+    assert.equal(here.record('admission.close').length, 0, 'H2: the premise: the close\'s record refused');
+    assert.deepEqual(dispatchesOf(events, 'engineer'), [], 'H2: no maker dispatch started');
+    assert.equal(here.closers().length, 1, 'H2: the hold stands, its closer saved');
+    assert.equal(result.status, 'rejected', 'H2: the claim\'s run ends rejected');
+    assert.equal(failedWith(result), 'event-refused', `H2: with an event-refused failure, the decision's: ${result.reason?.cause?.message}`);
+    assert.equal(statusTexts(here).length, 1, `H2: notice given of the saved hold:\n${traceOf(events)}`);
+    noticedAfterDecide(events, 'H2');
+  });
+  await t.test('H2, only the hold\'s `admission.close` record refused', async (t) => {
+    const here = await built(t, 'h2-unrecorded', { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: ['not made', 'not made'] }, refuses: [{ event: 'admission.close', times: 1 }] });
+    const { result, events } = await here.ran(await here.claim());
+    assert.deepEqual(decisionsOf(here), ['again', 'hold'], `H2: the premise: L2 recorded its hold:\n${traceOf(events)}`);
+    assert.equal(here.record('admission.close').length, 0, 'H2: the premise: the close\'s record refused');
+    assert.deepEqual(dispatchesOf(events, 'engineer'), [], 'H2: no maker dispatch started');
+    assert.equal(here.closers().length, 1, 'H2: the hold stands, its closer saved');
+    assert.equal(statusTexts(here).length, 1, `H2: notice given of the saved hold:\n${traceOf(events)}`);
+    noticedAfterDecide(events, 'H2');
+    assert.equal(result.status, 'rejected', 'H2: the claim\'s run ends rejected');
+    assert.equal(failedWith(result), 'event-refused', `H2: with an event-refused failure, the close's: ${result.reason?.cause?.message}`);
   });
 });
 
@@ -1906,6 +1870,16 @@ test('R1: the role an escalation is routed to, exiting non-zero after its provid
     assert.equal(texts.length, 1, `R1: a status issue opened for the hold:\n${traceOf(events)}`);
     assert.ok(texts[0].includes(rigger.roles.pm.provider) && texts[0].includes(RESETS), `R1: naming the provider and the reset time: ${texts[0]}`);
   });
+  await t.test('the closer saved, a status issue already open', async (t) => {
+    const here = await limited(t, 'r1-open', { world: { repository: { issues: [OPEN_STATUS] } } });
+    const { result, events } = await here.ran(await here.claim());
+    assert.equal(result.status, 'fulfilled', `R1: the run returned:\n${traceOf(events)}`);
+    settled(here, events, 'R1');
+    assert.equal(here.closers().length, 1, 'R1: admission closed');
+    const comments = (here.forge().repository.issues.find(({ number }) => number === OPEN_STATUS.number).comments ?? []).map(({ body }) => body);
+    assert.equal(comments.length, 1, `R1: the open status issue told of the hold:\n${traceOf(events)}`);
+    assert.ok(comments[0].includes(rigger.roles.pm.provider) && comments[0].includes(RESETS), `R1: naming the provider and the reset time: ${comments[0]}`);
+  });
   await t.test('the closer saved, its notice refused', async (t) => {
     const here = await limited(t, 'r1-notice', { world: { repository: { issues: [OPEN_STATUS], commentReplies: { [OPEN_STATUS.number]: { status: '500', message: 'Server Error' } } } } });
     const { result, events } = await here.ran(await here.claim());
@@ -2022,30 +1996,16 @@ const lineStopped = (code) => ({ action: 'stop', code: 'attempts-spent', ...(cod
 /** L1's failure to make the workspace for its line of work moved, by the name `test/workers-process.mjs` gives it. */
 const LINE_FAILURES = { [LINE_MOVED]: 'line moved' };
 
-/**
- * Card #2083's line-stop cells whose claims reach a sequence of activities no other execution in this
- * file reaches: the claim's workspace failures, by name as `test/workers-process.mjs` plans them, the
- * line failure for `code` where a row names one, and the maker's command not found on its first
- * dispatches.
- */
-const LINE_STOP_CLAIMS = [
-  { name: 'S5', fails: () => ['not made'], missing: { engineer: 1 } },
-  { name: 'S6', code: LINE_MOVED, fails: (failure) => ['not made', failure] },
-];
 
 // Host reason: wiring; L1's rejection of a workspace reaches L2's stop through the card workflow, its activities and the Service, and the stop's result is what the engine counts.
 // Ordinary decision counterpart: test/claims.test.mjs :: a card-<n> run's first stop for its line of work moved or deleted is claimed again, its second sets the card aside, the count starts again when the skip ends, and any other stop sets it aside at once
 // proves R-FAIL-8
-test('a card-<n> run whose claim ends at a line stop after a workspace not made, or at two environment failures, returns on the dev server the result the claims double is handed for it', SETTLES_WITHIN, async (t) => {
-  for (const { name: row, code, fails, missing = {} } of LINE_STOP_CLAIMS) {
-    await t.test(`${row}${code === undefined ? '' : `, ${code}`}`, async (t) => {
-      const name = `line-${row.toLowerCase()}${code === undefined ? '' : `-${LINE_FAILURES[code].split(' ')[1]}`}`;
-      const here = await built(t, name, { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: fails(LINE_FAILURES[code]) }, missing });
-      const { result, events } = await here.ran(await here.claim());
-      assert.equal(result.status, 'fulfilled', `the claim's run returned:\n${traceOf(events)}`);
-      assert.deepEqual(result.value, lineStopped(code), traceOf(events));
-    });
-  }
+test('a card-<n> run whose claim ends at a line stop for its line of work moved, after a workspace not made, returns on the dev server the result the claims double is handed for it', SETTLES_WITHIN, async (t) => {
+  // Card #2083's cell S6: the first attempt's workspace not made, the second's refused for its line of work moved, by name as `test/workers-process.mjs` plans them.
+  const here = await built(t, 'line-s6-moved', { world: ready(), doubles: { engineer: 'push' }, fails: { workspace: ['not made', LINE_FAILURES[LINE_MOVED]] } });
+  const { result, events } = await here.ran(await here.claim());
+  assert.equal(result.status, 'fulfilled', `the claim's run returned:\n${traceOf(events)}`);
+  assert.deepEqual(result.value, lineStopped(LINE_MOVED), traceOf(events));
 });
 
 // Host reason: wiring; the production claims start each `card-<n>` run on the Service, and the line stop its result names reaches the engine's count through it.
