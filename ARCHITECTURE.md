@@ -5277,11 +5277,11 @@ CLI and config row.
 | L1 | 1,830 |
 | L2 | 2,370 |
 | The gate | 50 |
-| L3 | 2,810 |
+| L3 | 3,010 |
 | L5 | 550 |
 | L6 | 10 |
 | CLI and config | 3,140 |
-| **Package** | **14,900** |
+| **Package** | **15,100** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5306,6 +5306,12 @@ sizes are judgments. Their premise is the table in card 2072's journal entry: th
 path and the card workflow together until #2056. Work that table does not name is outside the premise.
 
 Setting judges aside when a maker answers by the pull request's description alone (#2100) raises L0's row by 10, L2's by 140 and L3's by 10, and the package total by 160. Each rise is the lines that card adds to the row, rounded up to the next ten.
+
+Moving the card workflow's choices into `src/scheduling/card-steps.mjs` under `D45`, the work of
+cards A and B in flight on 2026-12-27 (#2119, #2120), raises L3's row and the package total by 200
+each. The sizes are judgments. Their premise is card A's 72 lines, measured by `npm run
+budget:package` in its pull request, and an allowance for card B. Work those cards do not name is
+outside the premise.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
