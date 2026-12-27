@@ -641,6 +641,8 @@ export function columnChanges({
         const [timeline] = await Promise.allSettled([reading.readIssueTimeline(card.number)]);
         if (timeline.status === 'fulfilled') readAnswers(timeline.value, card.number, answers, sink);
       }
+      // Only a settle that moved the card answers facts, so they also say that its workspace is finished
+      // with, at the head `open` holds (`R-WORK-80`).
       return facts;
     },
 

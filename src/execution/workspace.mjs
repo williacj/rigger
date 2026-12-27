@@ -2,12 +2,13 @@
 // the provider's session folder after a dispatch settles.
 
 import { createHash } from 'node:crypto';
-import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { within as underOrAt } from './run.mjs';
-import { dispatchHeld } from './groups.mjs';
-import { EVENT_REFUSED, NOT_STARTED } from '../substrate/process.mjs';
+import { dispatchHeld, entriesHeld } from './groups.mjs';
+import { EVENT_REFUSED, NOT_STARTED, whenElapsed } from '../substrate/process.mjs';
+import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 import { ADDING, FETCH_FAILED as L0_FETCH_FAILED, LINE_DELETED as L0_LINE_DELETED, LINE_MOVED as L0_LINE_MOVED, workspaces } from '../substrate/worktrees.mjs';
 
 /**
@@ -334,6 +335,15 @@ const RETAINS = {
 /** The failure that retains a leftover for `reason`, under the row `RETAINS` names `row`. */
 const retains = (row, reason) => Object.assign(new Error(reason), { row });
 
+/** What makes, for a layer, an emitter that never throws: an event the sink refuses goes to `unrecorded`, with its card and role. */
+const notingIn = (sink, { card, role, dispatch }, unrecorded) => (layer) => ({ emit(event, fields) {
+  try {
+    sink.emitter({ layer, card, dispatch }).emit(event, fields);
+  } catch (cause) {
+    unrecorded.push({ event, card, role, reason: cause.message });
+  }
+} });
+
 /**
  * Removes the scratch directory at `path` of dispatch `dispatch`, of role `role` for card `card`,
  * once the dispatch has ended (`R-WORK-78`; `ARCHITECTURE.md`, "A dispatch's scratch directory").
@@ -354,13 +364,7 @@ const retains = (row, reason) => Object.assign(new Error(reason), { row });
  * refused, L0's for its git calls among them, is added to `unrecorded` and answered with it.
  */
 export async function removeScratch({ host, state, path, card, role, dispatch, escalated, repository, sink, record, timeout, readTimeout, unrecorded = [] }) {
-  const noting = (layer) => ({ emit(event, fields) {
-    try {
-      sink.emitter({ layer, card, dispatch }).emit(event, fields);
-    } catch (cause) {
-      unrecorded.push({ event, card, role, reason: cause.message });
-    }
-  } });
+  const noting = notingIn(sink, { card, role, dispatch }, unrecorded);
   const events = noting('L1');
   const left = [];
   const retained = (at, reason, row = 'failed') => {
@@ -1327,6 +1331,18 @@ async function cleared({ adapter, card, branch, path, repository, scratch }, bef
     await unlockedIfAdding(adapter, path, branch);
     return undefined;
   }
+  const { real } = await workspaceChecked({ adapter, card, branch, path, repository, scratch });
+  await beforeRemove();
+  await unlockedIfAdding(adapter, path, branch);
+  writable(real);
+  await adapter.remove(real);
+  // A workspace named through a symbolic link leaves the link behind, pointing at nothing.
+  if (present(path)) unlinkSync(path);
+  return real;
+}
+
+/** Checks what is at card `card`'s workspace path against the replace rule, changing nothing, and answers its real path and the reason it is `locked`. */
+async function workspaceChecked({ adapter, card, branch, path, repository, scratch }) {
   if (!(await adapter.isWorktree(path))) {
     throw replacementRefused(`${path} holds something that is not a workspace of the repository at ${repository}, so L1 leaves it as it is`, 'R-WORK-14');
   }
@@ -1343,13 +1359,134 @@ async function cleared({ adapter, card, branch, path, repository, scratch }, bef
   if (nested !== undefined) {
     throw replacementRefused(`${path} holds another worktree of the repository, at ${nested}, so L1 leaves it as it is`, 'R-WORK-17');
   }
-  await beforeRemove();
-  await unlockedIfAdding(adapter, path, branch);
-  writable(real);
-  await adapter.remove(real);
-  // A workspace named through a symbolic link leaves the link behind, pointing at nothing.
-  if (present(path)) unlinkSync(path);
-  return real;
+  return { real, locked: held.locked };
+}
+
+/**
+ * How long, in milliseconds, L1 takes at most over one emptying, its wait for git and its checks
+ * included. A judgment, whose premise `ARCHITECTURE.md`, "A directory Rigger has finished with",
+ * records.
+ */
+export const EMPTYING_BOUND = 120_000;
+
+/**
+ * Empties the directory Rigger has finished with (`R-WORK-80`; `ARCHITECTURE.md`, "A directory
+ * Rigger has finished with"): judge `role`'s of card `card`, or, with no `role`, the card's
+ * workspace, whose pull request's head L2 read as `head` and whose maker ran on `provider`. It
+ * deletes everything in each worktree there but its `.git`, and asks git for no removal, so the
+ * replace rule passes what is left as it passed the whole.
+ *
+ * It changes nothing until every check has passed: `escalated`, L2's latest answer on the card's
+ * escalation label, is not true; the record of process groups in `state` holds no process that may
+ * stand there; the replace rule passes the path, no link is there and nothing is locked; and a
+ * workspace holds no work the pull request lacks. `files` is the file system it deletes through.
+ *
+ * It answers within `EMPTYING_BOUND`, and never rejects, since nothing about an emptying changes what
+ * Rigger does next. A directory kept, or left partly emptied, is answered in `left`, with why, and
+ * recorded as `workspace.left`; one emptied is recorded as `workspace.emptied`; nothing at the path
+ * is neither. Each event the sink refused is answered in `unrecorded`.
+ */
+export async function emptyDirectory({ host, state, root, topic, card, role, head, provider, escalated, repository, sink, record, readTimeout, files = promises }) {
+  const name = topicFor(topic, card);
+  const path = role === undefined ? join(root, name) : join(root, 'judges', name, role);
+  const unrecorded = [];
+  const noting = notingIn(sink, { card, role }, unrecorded);
+  const named = { path, ...(role === undefined ? {} : { role }) };
+  const stop = { aborted: false };
+  const work = async () => {
+    const there = lstatOrAbsent(path);
+    if (there === undefined) return 'absent';
+    if (!there.isDirectory()) throw notDirectory(path, there);
+    if (escalated) throw new Error(`card #${card} carries the escalation label`);
+    const inside = (at) => at !== undefined && underOrAt(nearestReal(at), nearestReal(path));
+    const held = entriesHeld(state, ({ workspace, unread = [] }) => inside(workspace) || unread.some(({ directory }) => inside(directory)), { host, readTimeout });
+    if (held !== undefined) throw new Error(held);
+    // Past the bound no git call waiting in L0's queue starts, and one at work ends by its own timeout.
+    const adapter = workspaces({ host, repository, emitter: noting('L0'), timeout: EMPTYING_BOUND, rejectFailedChecks: true, stopping: { signal: stop, recorded: (start) => start({}) } });
+    const asked = { adapter, path, repository, scratch: join(root, 'scratch') };
+    let trees;
+    if (role === undefined) {
+      const { real, locked } = await workspaceChecked({ ...asked, card, branch: name });
+      if (locked !== undefined) throw new Error(`${path} is locked with the reason ${JSON.stringify(locked)}`);
+      const lacking = workLacking(await adapter.workspaceContents(real, name), head, ADAPTERS[provider]?.TMPDIR_NAME);
+      if (lacking.length > 0) throw new Error(`it holds work the pull request lacks: ${lacking.join('; ')}`);
+      trees = [real];
+    } else {
+      const found = await judgeChecked({ ...asked, only: JUDGE_TREES, record });
+      if (found.unlocking.length > 0) throw new Error(`${found.unlocking.join(' and ')} is locked with the reason ${JSON.stringify(ADDING)}`);
+      trees = found.trees;
+    }
+    const failures = [];
+    for (const tree of trees) await emptied(tree, { files, stop, failures });
+    if (failures.length > 0) throw new Error(`${failures[0]}${failures.length > 1 ? `, and ${failures.length - 1} more` : ''}`);
+    return 'emptied';
+  };
+  const late = Promise.withResolvers();
+  const cancel = whenElapsed(EMPTYING_BOUND, () => {
+    stop.aborted = true;
+    late.resolve({ reason: `the time L1 gives an emptying, ${EMPTYING_BOUND} ms, ran out` });
+  }, host?.clock);
+  const { outcome, reason } = await Promise.race([late.promise, work().then((ended) => ({ outcome: ended }), (failure) => ({ reason: failure.message }))]);
+  cancel();
+  if (outcome === 'emptied') noting('L1').emit('workspace.emptied', named);
+  if (reason !== undefined) noting('L1').emit('workspace.left', { ...named, reason });
+  return { left: reason === undefined ? [] : [{ card, ...named, reason }], unrecorded };
+}
+
+/** L1's emptying of a directory Rigger has finished with, as the verb hands it to L3: `emptyDirectory`, over what the verb holds. */
+export const emptyingHandle = (held) => (finished) => emptyDirectory({ ...held, ...finished });
+
+/** Why a workspace L0 read as `held` has work the pull request at `head` lacks, one reason each, untracked files under the CLI's own directory `temporary` left out. */
+function workLacking({ tip, changed, untracked }, head, temporary) {
+  const found = [...new Set([...changed, ...untracked.filter((file) => temporary === undefined || !file.startsWith(`${temporary}/`))])];
+  return [
+    ...(tip === head ? [] : [`its tip is ${tip}, not the pull request's head ${head}`]),
+    ...(found.length === 0 ? [] : [`uncommitted or untracked files ${found.slice(0, 3).join(', ')}${found.length > 3 ? ` and ${found.length - 3} more` : ''}`]),
+  ];
+}
+
+/**
+ * Deletes everything in the worktree `tree` but its `.git`, through asynchronous calls so that
+ * nothing else in the process waits, and adds to `failures` each path that would not go, with why.
+ * It follows no symbolic link, makes a directory owner-writable only where it is not, and passes
+ * over whatever is on another volume. It starts no change once `stop` has aborted, and rejects.
+ */
+async function emptied(tree, { files, stop, failures }) {
+  const top = await files.lstat(tree);
+  const git = await files.lstat(join(tree, '.git'));
+  if (!top.isDirectory()) throw new Error(`${tree} is not a directory`);
+  const changing = async (change) => {
+    if (stop.aborted) throw new Error(`the emptying of ${tree} was stopped`);
+    await change();
+  };
+  /** Deletes what is at `path` and answers whether it is gone. */
+  const gone = async (path) => {
+    try {
+      const there = await files.lstat(path);
+      if (there.dev !== top.dev) throw new Error(`${path} is on another volume`);
+      if (!there.isDirectory()) await changing(() => files.unlink(path));
+      else {
+        if ((there.mode & 0o700) !== 0o700) await changing(() => files.chmod(path, there.mode | 0o700));
+        let whole = true;
+        for (const each of await files.readdir(path)) {
+          // The worktree's own .git is known by its identity, since a volume may fold its case.
+          if (path === tree && (await files.lstat(join(path, each))).ino === git.ino) continue;
+          whole = (await gone(join(path, each))) && whole;
+        }
+        if (path === tree || !whole) return false;
+        await changing(() => files.rmdir(path));
+      }
+      return true;
+    } catch (error) {
+      if (stop.aborted) throw error;
+      if (error.code === 'ENOENT') return true;
+      failures.push(error.message);
+      return false;
+    }
+  };
+  await gone(tree);
+  const rest = (await files.readdir(tree)).length - 1;
+  if (rest > 0 && failures.length === 0) failures.push(`${tree} still holds ${rest} of its entries`);
 }
 
 /**

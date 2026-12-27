@@ -2212,3 +2212,91 @@ test('a no-clock run over the production claims leaves out the reviewer it ran a
   const heads = here.events().filter(({ event, layer }) => event === 'judge.failed' && layer === 'L2').map(({ head }) => head);
   assert.deepEqual(heads, [TIP, 'e'.repeat(40)], `the reviewer failed once at TIP and once at E, never again at TIP: ${JSON.stringify(reached)}`);
 });
+
+/** The decision a dispatching claim's `decide` answers for a panel of `judges`, under the least heartbeat settings the validator admits. */
+const PANEL = (...judges) => ({ ...MAKER, action: 'judge', judges: judges.map((role) => ({ role, steps: [] })) });
+
+/** What an activity that outlives its time waits for, which the test's end answers, so its worker can shut down. */
+const testEnded = Promise.withResolvers();
+const unanswering = async () => { await testEnded.promise; return { outcome: 'ran' }; };
+
+/**
+ * Each claim that meets, or does not meet, a moment `R-WORK-80` empties a directory at: `decides`
+ * and the other activities as `PLACED` has them, an `Error` among the answers being the failure the
+ * activity makes, and a function being called; `asked`, the removals asked for with `finished`, in
+ * order; and `sequence`, where the order among the other activities matters.
+ */
+const FINISHED = [
+  { name: 'a maker\'s settle that moved the card to Review, then a judge\'s that read its verdict', decides: [MAKER, PANEL('reviewer'), { action: 'ignore', code: null }],
+    answers: { settleMaker: { outcome: 'review' }, settleJudge: { outcome: 'ran', finished: true } }, asked: [{}, { judge: 'reviewer' }],
+    sequence: ['decide', 'changeColumn', 'dispatchRole', 'settleMaker', 'removeWorkspace', 'decide', 'prepareWorkspace', 'dispatchRole', 'settleJudge', 'removeWorkspace', 'decide'] },
+  { name: 'a panel of two, one verdict read', decides: [PANEL('reviewer', 'architect'), { action: 'ignore', code: null }], answers: { settleJudge: ({ judge }) => ({ outcome: 'ran', ...(judge === 'architect' && { finished: true }) }) }, asked: [{ judge: 'architect' }] },
+  { name: 'a judge whose dispatch the Service ended, its verdict read', decides: [PANEL('reviewer'), { action: 'ignore', code: null }], limits: { dispatchRole: { ...DISPATCH_LIMITS.dispatchRole, startToCloseTimeout: 2_000 - MAKER.timeout } }, answers: { dispatchRole: unanswering, settleJudge: { outcome: 'ran', finished: true } }, asked: [{ judge: 'reviewer' }], ends: 'activity-ended' },
+  { name: 'a judge whose settle failed', decides: [PANEL('reviewer')], answers: { settleJudge: new Error('the settle failed') }, asked: [], ends: 'activity-failed' },
+  { name: 'a judge whose settle read no verdict', decides: [PANEL('reviewer'), { action: 'ignore', code: null }], answers: { settleJudge: { outcome: 'ran' } }, asked: [] },
+  { name: 'a judge whose settle escalates the card', decides: [PANEL('reviewer'), { action: 'escalate', code: null }], answers: { settleJudge: { outcome: 'escalate' } }, asked: [] },
+  ...['left', 'set-aside', 'escalate'].map((outcome) => ({ name: `a maker's settle that answered ${outcome}`, decides: [MAKER], answers: { settleMaker: { outcome } }, asked: [] })),
+  { name: 'a maker\'s settle that failed', decides: [MAKER], answers: { settleMaker: new Error('the settle failed') }, asked: [], ends: 'activity-failed' },
+  { name: 'a maker whose escalation a role settled into Review', decides: [MAKER], answers: { settleMaker: { outcome: 'escalate' }, escalate: ROUTED_ANSWER, settleRole: { outcome: 'moved', to: 'review' } }, asked: [] },
+];
+
+// Host reason: wiring; the card workflow's own code asks the Service for each removal, and the Service ends one that times out.
+// Ordinary decision counterpart: test/finished-directory.test.mjs :: a judge's directory is emptied once its settle read its verdict, however the dispatch ended and whatever the verdict
+// proves R-WORK-80
+test('a card-<n> run asks for a finished directory to be emptied once settleMaker has moved the card to Review and once each settleJudge read a verdict and did not fail, and not otherwise; one that fails or times out leaves the run going on alike, and a cancel still ends it', SETTLES_WITHIN, async (t) => {
+  const failing = [
+    ['failed', new Error('the removal failed')],
+    ['timed out', unanswering, { removeWorkspace: { ...DISPATCH_LIMITS.removeWorkspace, startToCloseTimeout: 1_000 } }],
+  ];
+  const [whole] = FINISHED;
+  const rows = [
+    ...FINISHED.map((row) => ({ ...row, how: 'emptied', answers: { ...row.answers, removeWorkspace: { outcome: 'removed' } } })),
+    ...failing.map(([how, removeWorkspace, limits]) => ({ ...whole, how, limits, answers: { ...whole.answers, removeWorkspace } })),
+  ];
+  const cards = new Map(rows.map((row, at) => [9701 + at, { ...row, calls: [], decided: 0 }]));
+  const FALLBACK = { changeColumn: { outcome: 'moved', to: 'coding' }, prepareWorkspace: { outcome: 'made' }, dispatchRole: { outcome: 'ran' }, settleMaker: { outcome: 'left' }, settleJudge: { outcome: 'ran' }, escalate: { outcome: 'moved', to: 'owner' }, settleRole: { outcome: 'kept' }, removeWorkspace: { outcome: 'removed' } };
+  const scripted = (name) => async (input) => {
+    const row = cards.get(input.card);
+    row.calls.push({ name, input });
+    const given = row.answers[name] ?? FALLBACK[name];
+    if (given instanceof Error) throw ApplicationFailure.create({ type: 'activity-failed', message: given.message, nonRetryable: true });
+    return typeof given === 'function' ? given(input) : given;
+  };
+  t.after(() => testEnded.resolve());
+  await scriptedWorker(t, 'finished', {
+    ...Object.fromEntries(Object.keys(FALLBACK).map((name) => [name, scripted(name)])),
+    decide: async ({ card }) => { const row = cards.get(card); row.calls.push({ name: 'decide', input: {} }); row.decided += 1; return row.decides[row.decided - 1]; },
+  });
+  const start = (card, limits = {}) => client.workflow.start('card', { taskQueue: 'finished', workflowId: `card-${card}`, args: [{ card, limits: { ...ALL_LIMITS, ...limits } }] });
+  const results = new Map();
+  // The rows run beside each other, since each failed removal waits out its own limits.
+  await Promise.all([...cards].map(async ([card, row]) => {
+    const said = `${row.name}, ${row.how}`;
+    const [ended] = await Promise.allSettled([(await start(card, row.limits)).result()]);
+    assert.equal(ended.status, row.ends === undefined ? 'fulfilled' : 'rejected', `${said}: ${ended.reason?.cause}`);
+    if (row.ends !== undefined) assert.equal(ended.reason.cause.type, row.ends, said);
+    const removals = row.calls.filter(({ name }) => name === 'removeWorkspace').map(({ input }) => input);
+    assert.deepEqual(removals, row.asked.map((each) => ({ card, finished: true, ...each })), said);
+    if (row.sequence !== undefined) {
+      assert.deepEqual(row.calls.map(({ name }) => name), row.sequence, said);
+      results.set(row.how, ended.value);
+    }
+  }));
+  assert.deepEqual([...results.keys()].sort(), ['emptied', 'failed', 'timed out']);
+  for (const [how, result] of results) assert.deepEqual(result, results.get('emptied'), how);
+  // A cancel during the emptying.
+  const asked = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  t.after(() => released.resolve());
+  cards.set(9750, { ...whole, calls: [], decided: 0, answers: { ...whole.answers, removeWorkspace: async () => { asked.resolve(); await released.promise; return { outcome: 'removed' }; } } });
+  const handle = await start(9750);
+  await asked.promise;
+  await handle.cancel();
+  await untilHistory(handle, (history) => history.some((each) => each.activityTaskCancelRequestedEventAttributes), t);
+  released.resolve();
+  const [ended] = await Promise.allSettled([handle.result()]);
+  assert.equal(ended.status, 'rejected');
+  // The Service holds the run cancelled, as a client of its own reads it.
+  assert.match(temporalCli(server.address, namespace, 'workflow', 'describe', '--workflow-id', 'card-9750', '--output', 'json'), /EXECUTION_STATUS_CANCELED/);
+  assert.equal(cards.get(9750).calls.at(-1).name, 'removeWorkspace', 'the cancelled run schedules nothing more');
+});

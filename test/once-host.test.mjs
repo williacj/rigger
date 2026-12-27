@@ -244,3 +244,26 @@ test('the real maker receives the environment set only on the once bin', SETTLES
   assert.equal(status, 1);
   assert.deepEqual(agent.runs().map(run => run.env), [{ RIGGER_STAND_IN_MARK: 'from-the-bin' }]);
 });
+
+// Host reason: wiring; the real bin, real git and real agent processes leave each checkout as the next real command finds it.
+// Ordinary decision counterpart: test/finished-directory.test.mjs :: a card's workspace is emptied where its maker's settle moved the card to Review, for a maker starting the work and for one continuing it
+// proves R-WORK-80
+test('rigger once, taking a card from its maker to two sound verdicts, leaves nothing but .git in the workspace and in each judge\'s main and head, and the card\'s local branch where the maker left it', SETTLES_WITHIN, async () => {
+  const settings = config();
+  settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer', 'architect'] } };
+  const consumer = consumerRepository(settings);
+  const directory = temporaryDirectory('rigger-finished-once-');
+  const fake = installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] }, origin: join(dirname(consumer), 'origin.git') });
+  const agent = standInAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true }, architect: { findings: true } } });
+  const env = { ...process.env, PATH: agent.first(directory + delimiter + process.env.PATH), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-finished-home-') };
+  const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, env, encoding: 'utf8' });
+  const said = ran.stdout + ran.stderr;
+  assert.equal(ran.status, 0, said);
+  const [pull] = JSON.parse(readFileSync(join(directory, 'board.json'), 'utf8')).repository.pullRequests;
+  assert.equal(pull.comments.filter(({ body }) => body.includes('verdict: sound')).length, 2, said);
+  const root = join(dirname(consumer), 'widgets-worktrees');
+  const judges = ['reviewer', 'architect'].flatMap((role) => ['main', 'head'].map((tree) => join(root, 'judges', 'rigger-10', role, tree)));
+  for (const path of [join(root, 'rigger-10'), ...judges]) assert.deepEqual(readdirSync(path), ['.git'], `${path}\n${said}`);
+  assert.equal(gitIn(consumer, 'rev-parse', 'refs/heads/rigger-10').trim(), pull.sha);
+  assert.equal((await (await fake.model()).operations.readItems())[0].column, 'Review');
+});

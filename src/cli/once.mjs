@@ -9,7 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { OWNER, validate, worktreeTopic } from '../config/validate.mjs';
 import { killRecordedGroups } from '../execution/run.mjs';
-import { escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, scratchRemovalHandle, workspaceHandle } from '../execution/workspace.mjs';
+import { emptyingHandle, escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, scratchRemovalHandle, workspaceHandle } from '../execution/workspace.mjs';
 import { loop } from '../scheduling/loop.mjs';
 import { readEvents, streamPath } from '../observation/sink.mjs';
 import { failedPushLine } from '../observation/push.mjs';
@@ -307,15 +307,25 @@ async function claiming(verb, limit, opened, {
   const facts = factsCall({ config, reads, cardReads, decide, answers: { record: () => readRecord(), sink, refuse: (refusal) => refusals.push(refusal) }, readsBlockers: true });
   const state = join(named, STATE);
   const kill = () => killRecordedGroups({ directory: state, sink, host, readTimeout });
-  // What each dispatch's end left under its scratch directory, and what the record refused of that
-  // removal, as lines `freshRefusals` hands the next text written (`R-WORK-78`).
-  const scratchLines = [];
+  // What each dispatch's end left under its scratch directory, each directory Rigger finished with and
+  // kept, and what the record refused of either, as lines `freshRefusals` hands the next text written
+  // (`R-WORK-78`, `R-WORK-80`).
+  const directoryLines = [];
   const scratchRemoval = scratchRemovalHandle({ host, state, repository: named, sink, record, readTimeout });
   const removeScratch = async (ended) => {
     const { left, unrecorded } = await scratchRemoval(ended);
-    scratchLines.push(
+    directoryLines.push(
       ...left.map(({ card, role, path, row, reason }) => `rigger ${verb}: card #${card}'s role \`${role}\` left ${outsideText(path)} in its scratch directory, and Rigger keeps it as ${row}: ${outsideText(reason)}`),
       ...unrecorded.map(({ event, card, role, reason }) => `rigger ${verb}: the sink refused ${event} as card #${card}'s role \`${role}\` ended, so it went unrecorded: ${outsideText(reason)}`),
+    );
+  };
+  const emptying = emptyingHandle({ host, state, root, topic: worktreeTopic(config), repository: named, sink, record, readTimeout });
+  const emptyDirectory = async (finished) => {
+    const { left, unrecorded } = await emptying(finished);
+    const whose = `card #${finished.card}'s ${finished.role === undefined ? 'workspace' : `judge \`${finished.role}\`'s directory`}`;
+    directoryLines.push(
+      ...left.map(({ path, reason }) => `rigger ${verb}: ${whose}, ${outsideText(path)}, is finished with and was kept: ${outsideText(reason)}`),
+      ...unrecorded.map(({ event, reason }) => `rigger ${verb}: the sink refused ${event} as ${whose} was emptied, so it went unrecorded: ${outsideText(reason)}`),
     );
   };
   // L3's read of the event record, handed down as the sink is: its events in order, none where no
@@ -430,13 +440,13 @@ async function claiming(verb, limit, opened, {
   /**
    * The refusal lines met since the last render that no hand-over has written, once each. A pull
    * can ask L2 about an unchanged refusal on several pulls, and renders each distinct line once.
-   * What dispatches left under their scratch directories since then follows them.
+   * What dispatches left under their scratch directories, and the finished directories kept, since then follow them.
    */
   const freshRefusals = () => {
     const lines = refusals.splice(0).map(refusalLine);
     const fresh = [...new Set(lines)].filter((line) => !handedRefusals.has(line));
     for (const line of fresh) handedRefusals.add(line);
-    return [...fresh, ...scratchLines.splice(0)];
+    return [...fresh, ...directoryLines.splice(0)];
   };
   /**
    * What the board holds as `held`, L3's account of it as one pull that claimed no card read it, says
@@ -508,7 +518,7 @@ async function claiming(verb, limit, opened, {
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.
   const [settledRun] = await Promise.allSettled([(async () => {
     const drained = push === undefined ? undefined : (handOver) => push({ sink, run: opened.run, config, repository: named, directory: state, handOver });
-    const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, state, readRecord, environment: process.env, run: opened.run, clock, drained });
+    const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, state, readRecord, environment: process.env, run: opened.run, clock, drained });
     return verb === 'run' ? l3.run({ handOver, stop }) : l3.pull(limit, { seen: (held) => { seen = held; } });
   })()]);
   if (handed.code === undefined) return rendered(settledRun, undefined, boardLine(seen));

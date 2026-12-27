@@ -67,6 +67,26 @@ async function act(name, input, limits, step) {
   return answer;
 }
 
+/**
+ * Has L1 empty the directory of `card` that Rigger has finished with, judge `judge`'s or, with none,
+ * the workspace (`R-WORK-80`). An activity that failed or timed out leaves the run going on, and a
+ * cancel still ends it.
+ */
+async function emptying(card, limits, judge) {
+  try {
+    await act('removeWorkspace', { card, finished: true, judge }, limits.removeWorkspace);
+  } catch (failure) {
+    if (isCancellation(failure) || !(failure instanceof ActivityFailure || failure instanceof ApplicationFailure)) throw failure;
+  }
+}
+
+/** Has L2 settle judge `judge`'s dispatch, then its directory emptied where the settle read its verdict. */
+async function settlingJudge(card, limits, judge) {
+  const settled = await act('settleJudge', { card, judge }, limits.settleJudge);
+  if (settled.finished) await emptying(card, limits, judge);
+  return settled;
+}
+
 /** What `dispatched` answers for a dispatch the Service ended by its heartbeat timeout, so the run decides again. */
 const REDO = Object.freeze({ outcome: 'redo' });
 
@@ -92,7 +112,7 @@ async function dispatched(card, name, input, limits, decision, step) {
       throw new CancelledFailure(`${runOf()} was cancelled, and its timed-out dispatch's groups have ended`);
     }
     if (name === 'dispatchRole' && input.judge !== undefined) {
-      const settled = await act('settleJudge', { card, judge: input.judge }, limits.settleJudge);
+      const settled = await settlingJudge(card, limits, input.judge);
       return { outcome: settled.outcome, ended: type };
     }
     if (type === 'HEARTBEAT' && input.judge === undefined && input.escalation === undefined) return REDO;
@@ -121,7 +141,7 @@ async function judging(card, limits, decision, { role, steps }) {
   }
   const ran = await dispatched(card, 'dispatchRole', { judge: role }, limits, decision, step);
   // A dispatch the Service ended by a timeout was settled already.
-  return ran.outcome === 'ran' && ran.ended === undefined ? act('settleJudge', { card, judge: role }, limits.settleJudge) : ran;
+  return ran.outcome === 'ran' && ran.ended === undefined ? settlingJudge(card, limits, role) : ran;
 }
 
 /**
@@ -218,6 +238,7 @@ async function dispatching({ card, limits }) {
       const { outcome } = await act('settleMaker', { card }, limits.settleMaker);
       // A settle answering `review` returned the card to Review (`settled` in transitions.mjs).
       if (outcome === 'review') {
+        await emptying(card, limits);
         at = 'review';
         continue;
       }

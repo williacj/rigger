@@ -292,6 +292,41 @@ Rigger names the card and why ([`R-WORK-18`](spec/requirements/R-WORK-18.md)). T
 [README's](../README.md#install-and-usage) order, are in the reference's
 [verbs](reference.md#verbs).
 
+### When a card's directories are emptied
+
+Rigger does not keep a card's directories for you to look in. A card has a workspace, where its maker
+works, and a directory for each judge. Each holds a full checkout and whatever a build leaves there.
+
+- **The workspace** is emptied when Rigger moves the card to `review`.
+- **A judge's directory** is emptied when Rigger has read that judge's verdict.
+
+An empty checkout stays at the path, taking almost no space, until Rigger uses the path again or the
+pull request merges or closes.
+
+The maker's commits are on the pull request, and the verdict is there too. Do not keep a terminal, an
+editor or work of your own in either directory: Rigger does not look for it.
+
+Rigger keeps a workspace that holds work the pull request lacks: a change that is not committed, a new
+file that no .gitignore file in the checkout matches, or a commit that is not at the pull
+request's head. **These do not count as work, and go without a word:**
+
+- any file a .gitignore file in the checkout matches, whoever made it, and whether or not the
+  .gitignore file is committed: a local settings file such as .env, a local database, a log, a report, or a whole repository inside an ignored directory;
+- any new file a Claude Code maker left in .claude-tmp, its directory for temporary files;
+- an edit that git was told to hide, with `skip-worktree` or `assume-unchanged`;
+- a new file in a submodule that only your own ignore rules or the submodule's info/exclude file match;
+- a submodule's commit that the card's work records and nobody pushed.
+
+A judge's directory loses everything in its two checkouts, changed files included. Rigger keeps a
+judge's directory with no verdict, and what is still there of a card that carries the escalation label
+([`R-WORK-80`](spec/requirements/R-WORK-80.md)). When it has finished with a directory and keeps it,
+[`rigger once`](../README.md#install-and-usage) and [`rigger run`](../README.md#install-and-usage)
+print its path and why. If a workspace is kept on every card for files that a setup step or a build
+wrote, add those files to `.gitignore`. A rule in your own global ignore file does not do it.
+
+A kept directory goes when Rigger next uses its path, or when the card's pull request merges or closes
+([`R-WORK-79`](spec/requirements/R-WORK-79.md)).
+
 ### Keeping hand work and the engine apart
 
 While the launchd job is loaded ([Installing the launchd

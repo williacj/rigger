@@ -151,7 +151,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       result = error.result;
     }
     const { exit, timedOut, stdout, stderr } = result ?? {};
-    const operation = args.find((each, index) => !each.startsWith('-') && args[index - 1] !== '-C');
+    const operation = args.find((each, index) => !each.startsWith('-') && !['-C', '-c'].includes(args[index - 1]));
     const fields = { system: 'git', operation, ms: performance.now() - began, outcome: timedOut ? 'timed-out' : exit === 0 ? 'ok' : 'failed' };
     try {
       emitter.emit('call.end', fields);
@@ -173,6 +173,14 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
   const answer = async (args) => {
     const result = await call(args);
     if (result.exit !== 0) throw failed(git, result, timeout);
+    return result.stdout;
+  };
+
+  /** The same, rejecting also where git warned: git reports a directory it could not open there alone, and still exits 0. */
+  const plainAnswer = async (args) => {
+    const result = await call(args);
+    if (result.exit !== 0 || result.timedOut) throw failed(git, result, timeout);
+    if (result.stderr !== '') throw new Error(`\`${[git, ...args].join(' ')}\` warned: ${firstLine(withoutUserinfo(result.stderr))}`);
     return result.stdout;
   };
 
@@ -332,11 +340,32 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     },
 
     /** Reads the checked-out `branch`'s commit at the tip of its own linked workspace `path`. */
-    async tip(path, branch) {
+    async tip(path, branch, read = answer) {
       if (!(await this.isWorktree(path))) throw new Error(`${path} is not a linked worktree of this repository`);
-      const checkedOut = (await answer(['-C', path, 'symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
+      const checkedOut = (await read(['-C', path, 'symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
       if (checkedOut !== branch) throw new Error(`${path} holds branch ${checkedOut}, not ${branch}`);
-      return (await answer(['-C', path, 'rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+      return (await read(['-C', path, 'rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+    },
+
+    /**
+     * What the workspace `path` on `branch` holds: the `tip` of the branch, the tracked files git's
+     * status lists as `changed`, and the `untracked` files, each path relative to the workspace. Each
+     * is an answer only where git exits 0 and warns of nothing.
+     *
+     * The settings given hold whatever the repository's or the person's say. Measured with git 2.54.0
+     * under a person's `status.showUntrackedFiles=no` and `diff.ignoreSubmodules=all`, and a
+     * `.gitmodules` that ignores all of a submodule: status listed the submodule for a changed file in
+     * it, and for a new one. `--exclude-per-directory` alone has git leave out only what the
+     * `.gitignore` files match, never what `info/exclude` or a person's own rules do.
+     */
+    async workspaceContents(path, branch) {
+      const settings = ['core.fsmonitor=false', 'core.fileMode=true', 'core.trustctime=true', 'core.checkStat=default', 'status.showUntrackedFiles=normal', 'diff.ignoreSubmodules=none'];
+      const pathsNamed = async (args) => (await plainAnswer(['--no-optional-locks', '-C', path, ...settings.flatMap((each) => ['-c', each]), ...args])).split('\0').filter((line) => line !== '');
+      return {
+        tip: await this.tip(path, branch, plainAnswer),
+        changed: (await pathsNamed(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=no', '--ignore-submodules=none'])).map((line) => line.slice(3)),
+        untracked: await pathsNamed(['ls-files', '--others', '--exclude-per-directory=.gitignore', '-z']),
+      };
     },
 
     /** Makes a workspace at `path` with `branch` checked out at the main line's commit. */

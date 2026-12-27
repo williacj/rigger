@@ -870,7 +870,7 @@ Temporal").
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | `rigger` |
 | Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | `rigger` |
 | Merge | merge, with the re-reads `R-SCHED-26` and `R-SCHED-171` bound | `rigger-merge` |
-| Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, workspace removal, which has L1 remove the card's directories under its claim, and group ending. Group ending has L1 end the groups of a cancelled run's dispatch the Service ended by a timeout | `rigger` |
+| Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, workspace removal, which has L1 remove the card's directories, or empty one it has finished with, under its claim, and group ending. Group ending has L1 end the groups of a cancelled run's dispatch the Service ended by a timeout | `rigger` |
 
 Each class's start-to-close, heartbeat and cancellation type are set by the card that builds it,
 under the two rules below: #1747 for Decide and Writes, #1748 for Merge, and #1599 for Dispatch.
@@ -3444,6 +3444,8 @@ An attempt at a card runs in this order, under the card's one claim and slot:
 3. L3 dispatches the maker once L2 finds that no required step failed. Once a maker continuing the
    card's work exits 0, L3 has L1 read the tip of the card's line of work in the workspace.
 4. L3 dispatches every agent judge L2 names, at once, once L2 finds the maker's work delivered.
+   It first has L1 empty the workspace, where the maker's settle has moved the card to Review ("A
+   directory Rigger has finished with").
 
    In `src/workflow/judges.mjs`, L2 measures each judge's prompt as the adapter receives it on
    standard input, dispatch id included. L3 mints that id, and L2 fills it before measuring.
@@ -3461,7 +3463,8 @@ An attempt at a card runs in this order, under the card's one claim and slot:
    Once an agent judge's dispatch that started settles, L3 has L2 read the card's markers again
    under the same claim. L3 hands L2 L1's report of how the dispatch ended unread.
    L2 decides whether it failed under `R-LOOP-50`, at the head and acceptance digest it was
-   dispatched for.
+   dispatched for. Where L2 read its verdict there and the settle did not fail, L3 has L1 empty the
+   judge's directory.
 
    Where L2 instead routes the maker's note to a role, L3 dispatches that role in the judges' place, first having L1 make the
    role's escalation directory.
@@ -3500,7 +3503,7 @@ Where a continuing maker exits 0 at the head L2 gave it, L2 answers a loop-raise
 
 Where a maker that started a card's work from the beginning exits 0 and L2 reads no open pull request from its line of work, L2 answers a loop-raised `ambiguous` escalation in place of leaving the card in Coding. `R-LOOP-21` to `R-LOOP-24` require it. L3 hands L2 the tip L1 read of the workspace, and the workspace's path, unread. The answer lies within one settle, so it needs no memory.
 
-L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`.
+L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`. The emptying of one directory under `R-WORK-80` lives beside it ("A directory Rigger has finished with").
 
 Once L2 reads a card's pull request as merged, whoever merged it, L3 has L1 remove the card's
 directories: its workspace, each of its roles' judge and escalation directories, and each of its
@@ -4121,8 +4124,90 @@ The rules of the removal include the label read, except where `R-WORK-35` remove
 directories, as `R-WORK-78`'s table has it.
 
 **What `doctor` names.** `rigger doctor` names the retained directories (`R-WORK-49`) from the code
-of two layers. L1 lists the directories. L2 answers which row of `R-WORK-48` retains one, because
+of two layers. L1 lists the directories. L2 answers which row of `R-WORK-79` retains one, because
 only L2 has the facts for that, such as the card's column.
+
+### A directory Rigger has finished with
+
+Rigger makes a judge's directory and a card's workspace fresh at each use and reuses neither, so each
+only takes space once its work has ended. This section places their early emptying (`R-WORK-80`).
+Escalation directories and scratch directories are outside it.
+
+**Emptying.** L1 deletes everything in each worktree of the directory but its `.git`, and asks git for
+no removal. What is left takes almost no space, and is still a worktree of the repository, on its
+branch or its detached commit. The replace rule that serves its path passes it as it passed the full
+one (`R-WORK-13`, `R-WORK-20`). So the next attempt or judging replaces it, and `R-WORK-35` and
+`R-WORK-56` remove it, whether the emptying ended, failed partway or was cut short.
+
+Git's own removal cannot give that. Where it cannot delete the directory, it still drops the
+registration, and every later attempt then refuses what is left.
+
+**When.** L2 answers that a directory is finished with. L3 then has L1 empty it, under the card's
+claim, and waits for L1's answer:
+
+- **A judge's directory**, as that judge settles, where its settle read its verdict at the head and
+  acceptance digest it was dispatched for, and did not fail. How the dispatch ended plays no part.
+  L3 does not wait for the panel's other judges.
+- **The card's workspace**, once L2's settle of the maker has moved the card to Review and answered,
+  and before L3 has L1 make any judge's directory. The two then never hold a build each at the same
+  time. L2's answer carries the pull request's head it read for that move. No other move to Review
+  carries one, so none empties a workspace.
+
+**What keeps it whole.** L1 empties a directory only where it has shown that nothing below holds. A
+check it cannot make, or whose answer it cannot trust, keeps the directory as it is.
+
+- The latest read of the card's labels under the claim showed the escalation label. It is the read
+  "A dispatch's scratch directory" describes, and L3 makes no other for this.
+- An unsettled entry in L1's record of process groups, or a standing sign, names a directory that is
+  this one or lies in it.
+- The replace rule that serves its path refuses it, or a worktree in it is locked. A leftover
+  `R-WORK-67` keeps, and a tree the judge changed, are refused so.
+- Its own path, or that of a worktree in it, is a symbolic link. A link higher up the path keeps
+  nothing.
+- It is a workspace holding work the pull request lacks.
+
+**Work the pull request lacks.** L1 asks L0's workspace adapter for three reads. L0 answers each only
+where git exits 0 and writes nothing to standard error, because git reports a directory it could not
+open there alone, and still exits 0.
+
+1. **The tip** of the card's branch, checked out there, must be the head L2's answer carries.
+2. **The changes** git's status lists to tracked files, a submodule's among them, must be none. L0
+   asks for these whatever the repository's settings hide.
+3. **The untracked files** must be none. L0 has git leave out only what the repository's own
+   `.gitignore` files match. A person's own ignore rules, and those in the repository's
+   `info/exclude`, hide nothing from this read.
+
+An untracked file under the directory its provider adapter gives the agent CLI for temporary files
+does not count. The Claude Code adapter puts that directory in a maker's workspace, as
+`.claude-tmp`, so counting it would keep most workspaces. The adapter names the path, and L1 names
+no CLI's.
+
+What would reverse either exclusion: a file deleted under it that a person needed.
+
+**How L1 empties.** L1 makes a directory it may not write to writable as it comes to it. It follows no
+symbolic link, to delete or to change a mode, and deletes nothing on another volume. It uses
+asynchronous calls, so the engine is not paused, and makes no git call, so L0's one git queue stays
+free for other cards.
+
+L1 answers within two minutes of L3's request. The wait in L0's git queue, the reads and the emptying
+all count. Past that bound L1 starts no further delete. The bound is a judgment. Its premise is a
+measurement on one Mac on 2026-12-26: 60,000 files holding 10 GB took 4 to 7 seconds to empty, and
+200,000 small ones 14 to 16, with no pause of the event loop above 2 milliseconds. No session has
+measured it on Linux.
+
+**What follows.** L1 records `workspace.emptied`, or `workspace.left` with the path and why, and
+answers L3 without rejecting. Where nothing is at the path, it records nothing. L3 hands what was left
+to the verb, which prints each with its card. No answer reaches L2, so none changes a verdict, a
+column or the next action. Where the sink refuses one of these events, the verb says what went
+unrecorded, and the next event Rigger must record meets `R-RECORD-9` as any does.
+
+On Temporal, the card workflow goes on after a workspace removal activity asked for here that failed
+or timed out, as it does after L1's answer. A cancel still ends the run. The activity's start-to-close
+timeout is longer than L1's bound, so one that times out starts no further delete.
+
+Nothing tries again. A directory left here, or left by a Rigger stopped or killed before the emptying
+ended, stays until its next use replaces it or the card's directories are removed (`R-WORK-35`,
+`R-WORK-56`). What would reverse that: directories left this way often enough to fill a disk.
 
 ### Redo on Temporal
 
@@ -5174,15 +5259,15 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,130 |
-| L1 | 1,830 |
+| L0 | 4,150 |
+| L1 | 1,930 |
 | L2 | 2,230 |
 | The gate | 50 |
-| L3 | 2,800 |
+| L3 | 2,820 |
 | L5 | 550 |
 | L6 | 10 |
-| CLI and config | 3,140 |
-| **Package** | **14,740** |
+| CLI and config | 3,150 |
+| **Package** | **14,890** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5205,6 +5290,8 @@ CLI and config row by 10. L6's row gives 50 it does not spend, and the package t
 sizes are judgments. Their premise is the table in card 2072's journal entry: the lines measured on
 `main` and in the open pull requests, and an estimate for each other card it names. L3's row holds v0's
 path and the card workflow together until #2056. Work that table does not name is outside the premise.
+
+Emptying a card's working folders once Rigger has finished with them (#2117) raises L0's row by 20, L1's by 100, L3's by 20 and the CLI and config row by 10, and the package total by 150. Each rise is the lines that card adds to the row, rounded up to the next ten.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it

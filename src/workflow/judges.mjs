@@ -124,7 +124,8 @@ function standingAnswer(card) {
 /**
  * L2 records a started judge's failure after L3 obtains the settle read under its claim. A judge its
  * provider stopped at a usage limit, leaving no verdict L2 can read, has not failed: nothing is
- * recorded, and it owes its marker still (`R-LOOP-50`).
+ * recorded, and it owes its marker still (`R-LOOP-50`). Where it read the judge's verdict, its answer
+ * says the judge's directory is `finished` with (`R-WORK-80`).
  */
 export function settledJudge(card, { judge, outcome, comments, record: history }, sink) {
   if (comments.status !== 'fulfilled') return coded('judge-ended', { action: 'ignore' }, `judge ${judge.role}'s dispatch ended, and its pull request's comments could not be read: ${comments.reason?.message}`);
@@ -154,7 +155,7 @@ export function settledJudge(card, { judge, outcome, comments, record: history }
     if (failures.length > 0) return coded('judge-failed-twice', { action: 'escalate', category: 'ambiguous', raiser: 'loop', pull, head,
       reason: reasonNaming(`Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches ${ids.join(' and ')}.`, [...new Set(unread.flat())], `judge ${role}'s verdict`, unnamed) });
   }
-  return coded('judge-ended', { action: 'ignore' }, `judge ${role}'s dispatch finished at head ${head}, ${readable ? 'its marker read' : 'owing its marker still'}`);
+  return coded('judge-ended', { action: 'ignore', ...(readable ? { finished: true } : {}) }, `judge ${role}'s dispatch finished at head ${head}, ${readable ? 'its marker read' : 'owing its marker still'}`);
 }
 
 /**

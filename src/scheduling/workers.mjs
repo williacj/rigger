@@ -9,7 +9,7 @@ import { mergeWorker, temporalWorker } from '../substrate/temporal.mjs';
  * The activities both workers of one process run: L3's activities over `given`, as `activities`
  * takes it, and its Dispatch activities over `given` too, as `dispatchActivities` takes it, the two
  * sharing one map of L2's answers. `directories(sink)` builds L1's handles, `workspace`,
- * `judgeDirectory`, `escalationDirectory` and `removeDirectories`, recording through the `sink` it
+ * `judgeDirectory`, `escalationDirectory`, `removeDirectories` and `emptyDirectory`, recording through the `sink` it
  * is handed, so each event the sink refuses during them reaches the worker's log on the host
  * (`R-RECORD-9`).
  */
