@@ -293,12 +293,12 @@ test('which maker is told of a set, in each row R-WORK-83 gives for a card a per
   }
 });
 
-/** Runs `once` in `world` with each start of `program` made by `spawn`, which is handed the world's own start of it. */
+/** Runs `once` in `world` with each start of `program` made by `spawn`, which is handed the world's own start of it and its arguments. */
 async function spawningBy(world, spawn, program = 'claude') {
   const running = world.start();
   const installed = realHost.spawn;
   // `start` puts back what it replaced once the verb ends.
-  Object.defineProperty(realHost, 'spawn', { configurable: true, value: (command, ...rest) => (command === program ? spawn(() => installed(command, ...rest)) : installed(command, ...rest)) });
+  Object.defineProperty(realHost, 'spawn', { configurable: true, value: (command, ...rest) => (command === program ? spawn(() => installed(command, ...rest), rest[0]) : installed(command, ...rest)) });
   return running;
 }
 
@@ -329,7 +329,7 @@ async function outOfTime(world) {
 }
 
 // The break: a maker that never started uses the telling up, or one that may have run does not.
-// proves R-WORK-83, R-SAFE-1
+// proves R-WORK-83
 test('a set keeps its turn where a maker is refused before its command starts and the record says so, and loses it to a start that signs of an earlier dispatch\'s process stopped', async (t) => {
   const world = stopping(t, [leaves('one')]);
   await runs(world, 1, 'first');
@@ -493,45 +493,95 @@ test('once and run each print one line for each set they keep, naming the verb, 
   assert.deepEqual([...new Set(printed(world))], [`rigger once: card #10: kept 1 commit never pushed, at ${keptAt(world.tips[0])}`], 'the attempt failed after the keep');
 });
 
-/** Every call that appends `event` to the record refused, as a full disk refuses it, while `during` runs. */
-async function refusingToRecord(event, during) {
+/** Every call that appends a line `named` picks to the record refused, as a full disk refuses it, while `during` runs. */
+async function refusingToRecord(named, during) {
   const append = fs.appendFileSync;
   let refused = 0;
   fs.appendFileSync = (path, data, ...rest) => {
-    if (String(data).includes(`"event":"${event}"`)) { refused += 1; throw new Error('the disk refuses the record'); }
+    if (/^\{"ts"/.test(String(data)) && named(JSON.parse(data))) { refused += 1; throw new Error('the disk refuses the record'); }
     return append(path, data, ...rest);
   };
   syncBuiltinESMExports();
   try { await during(); } finally { fs.appendFileSync = append; syncBuiltinESMExports(); }
-  assert.ok(refused > 0, `the sink refused ${event}`);
+  return refused;
 }
 
 // The break: a maker runs over work Rigger never recorded, or the set is never told of.
 // proves R-WORK-82, R-WORK-83, R-RECORD-9
 test('where the record refuses a set, no maker runs, the refusal is reported and the earlier workspace stands, and the next attempt prints and records that set and tells the maker', async (t) => {
-  const world = stopping(t, [(cwd) => { const tip = commits(cwd, 'one'); writeFileSync(join(cwd, 'loose'), 'never added\n'); return tip; }]);
-  await runs(world, 1, 'first');
-  const path = join(world.workspaceRoot, 'rigger-10');
-  world.written.length = 0;
+  const refusals = {
+    'the set\'s own record': ({ event }) => event === 'workspace.kept',
+    'the record of the git call that wrote it': ({ event, operation, outcome }) => event === 'call.end' && operation === 'update-ref' && outcome === 'ok',
+  };
+  for (const [what, named] of Object.entries(refusals)) {
+    const world = stopping(t, [(cwd) => { const tip = commits(cwd, 'one'); writeFileSync(join(cwd, 'loose'), 'never added\n'); return tip; }]);
+    await runs(world, 1, 'first');
+    const path = join(world.workspaceRoot, 'rigger-10');
+    world.written.length = 0;
 
-  await refusingToRecord('workspace.kept', () => world.start().catch(() => {}));
+    assert.ok(await refusingToRecord(named, () => world.start().catch(() => {})) > 0, `the sink refused ${what}`);
 
-  assert.equal(world.makers().length, 1, 'no maker ran');
-  const said = world.failure()?.message ?? world.answer().text;
-  assert.match(said, /the disk refuses the record/);
-  if (world.failure() === undefined) assert.notEqual(world.answer().code, 0, said);
-  assert.equal(readFileSync(join(path, 'loose'), 'utf8'), 'never added\n');
-  assert.equal(gitIn(world.consumer, 'rev-parse', 'refs/heads/rigger-10').trim(), world.tips[0]);
-  assert.deepEqual(world.events().filter(({ event }) => event === 'workspace.kept'), []);
+    assert.equal(world.makers().length, 1, 'no maker ran');
+    const said = world.failure()?.message ?? world.answer().text;
+    assert.match(said, /the disk refuses the record/);
+    if (world.failure() === undefined) assert.notEqual(world.answer().code, 0, said);
+    assert.equal(readFileSync(join(path, 'loose'), 'utf8'), 'never added\n');
+    assert.equal(gitIn(world.consumer, 'rev-parse', 'refs/heads/rigger-10').trim(), world.tips[0]);
+    assert.deepEqual(world.events().filter(({ event }) => event === 'workspace.kept'), []);
 
-  const line = `rigger once: card #10: kept 1 commit never pushed, at ${keptAt(world.tips[0])}`;
-  assert.deepEqual([...new Set(printed(world))], [line], 'the refused attempt says where the commits are');
-  world.written.length = 0;
-  await runs(world, 2, 'second');
-  assert.deepEqual(keptIn(world.consumer), [keptAt(world.tips[0])]);
-  assert.equal(world.events().filter(({ event }) => event === 'workspace.kept').length, 1);
-  assert.deepEqual(printed(world), [line]);
-  told(world, world.tips[0], 'the next attempt');
+    const line = `rigger once: card #10: kept 1 commit never pushed, at ${keptAt(world.tips[0])}`;
+    assert.deepEqual(keptIn(world.consumer), [keptAt(world.tips[0])], what);
+    assert.deepEqual(printed(world), [line], `${what}: the refused attempt says where the commits are, once`);
+    world.written.length = 0;
+    await runs(world, 2, 'second');
+    assert.deepEqual(keptIn(world.consumer), [keptAt(world.tips[0])]);
+    assert.equal(world.events().filter(({ event }) => event === 'workspace.kept').length, 1);
+    assert.deepEqual(printed(world), [line]);
+    told(world, world.tips[0], 'the next attempt');
+  }
+});
+
+// The break: something fails between git's write of the ref and the verb's next text, and nobody learns where the commits are.
+// proves R-WORK-82
+test('whichever record is refused, or git call fails to start, after git has written a kept set and before its maker starts, the verb prints where the set is', async (t) => {
+  const failing = {
+    record: async (world, nth) => {
+      let failed;
+      await refusingToRecord((line) => nth(() => { failed = `${line.event} ${line.operation ?? ''}`; }), () => world.start().catch(() => {}));
+      return failed;
+    },
+    git: async (world, nth) => {
+      let failed;
+      await spawningBy(world, (start, args) => {
+        if (nth(() => { failed = args.find((arg) => !arg.startsWith('-')); })) throw Object.assign(new Error('git did not start'), { code: 'ENOENT' });
+        return start();
+      }, 'git').catch(() => {});
+      return failed;
+    },
+  };
+  for (const [kind, attempt] of Object.entries(failing)) {
+    const failures = [];
+    for (let at = 0; ; at += 1) {
+      const world = stopping(t, [leaves('one')]);
+      await runs(world, 1, 'first');
+      world.written.length = 0;
+      let met = 0;
+      const failed = await attempt(world, (hit) => {
+        if (!existsSync(join(world.consumer, '.git', keptAt(world.tips[0]))) || world.makers().length > 1) return false;
+        met += 1;
+        if (met !== at + 1) return false;
+        hit();
+        return true;
+      });
+      if (failed === undefined) break;
+      failures.push(failed);
+      // An attempt whose git call failed is made once more, and says the set again where it keeps it again.
+      const line = `rigger once: card #10: kept 1 commit never pushed, at ${keptAt(world.tips[0])}`;
+      const attempts = world.events().filter(({ event }) => event === 'workspace.kept').length;
+      assert.deepEqual(printed(world), Array(kind === 'record' ? 1 : attempts).fill(line), `${kind} ${at}, ${failed}`);
+    }
+    assert.ok(failures.includes(kind === 'record' ? 'workspace.made ' : 'worktree'), `the premise: ${failures}`);
+  }
 });
 
 // The break: a maker runs, and the old work goes, though git kept nothing.
@@ -545,7 +595,9 @@ test('where git refuses to keep the commits, no maker runs, the attempt is answe
 
   assert.equal(world.makers().length, 1, 'no maker ran');
   const failed = world.events().filter(({ event }) => event === 'workspace.failed');
-  assert.ok(failed.length > 0 && failed.every(({ reason }) => reason.includes(keptAt(world.tips[0]))), JSON.stringify(failed));
+  assert.equal(failed.length, 2, 'the attempt was made twice, as a workspace not made is');
+  assert.ok(failed.every(({ reason }) => reason.includes(keptAt(world.tips[0]))), JSON.stringify(failed));
+  assert.match(namesIn(join(world.consumer, '.rigger')).join(), /^hold-/, 'and the second, the same way, closed admission');
   assert.equal(readFileSync(join(world.workspaceRoot, 'rigger-10', 'loose'), 'utf8'), 'never added\n');
   assert.equal(gitIn(world.consumer, 'rev-parse', 'refs/heads/rigger-10').trim(), world.tips[0]);
   assert.deepEqual(printed(world), []);

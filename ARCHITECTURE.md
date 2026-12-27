@@ -5219,8 +5219,8 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,150 |
-| L1 | 1,850 |
+| L0 | 4,160 |
+| L1 | 1,840 |
 | L2 | 2,260 |
 | The gate | 50 |
 | L3 | 2,800 |
@@ -5251,7 +5251,7 @@ sizes are judgments. Their premise is the table in card 2072's journal entry: th
 `main` and in the open pull requests, and an estimate for each other card it names. L3's row holds v0's
 path and the card workflow together until #2056. Work that table does not name is outside the premise.
 
-Keeping the commits a stopped maker never pushed (#2131) raises L0's row by 20, L1's by 20, L2's by 30
+Keeping the commits a stopped maker never pushed (#2131) raises L0's row by 30, L1's by 10, L2's by 30
 and the CLI and config row by 10, and the package total by 80. Each rise is the lines that card adds to
 the row, rounded up to the next ten.
 

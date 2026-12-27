@@ -375,17 +375,22 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     /**
      * Gives the commits on the local `branch` that neither `start` nor any remote-tracking ref holds a
      * ref of their own, and answers it as `ref` with how many there are as `count`, or answers nothing
-     * where there are none (`R-WORK-82`). It changes no other ref.
+     * where there are none (`R-WORK-82`). It changes no other ref. `written` is handed that answer once
+     * git has written the ref, even where the sink refused a record of that call, which then rejects.
      */
-    async keepUnpushed(branch, start) {
+    async keepUnpushed(branch, start, written) {
       const [tip, name] = (await answer(['for-each-ref', '--format=%(objectname) %(refname)', `refs/heads/${branch}`])).split('\n')[0].split(' ');
       // A branch the card has not is answered as nothing, or as the branches under a directory of its name.
       if (name !== `refs/heads/${branch}`) return undefined;
       const count = Number(await answer(['rev-list', '--count', tip, '--not', start, '--remotes']));
       if (count === 0) return undefined;
-      const ref = `${keptUnder(branch)}${tip}`;
-      await answer(['update-ref', ref, tip]);
-      return { ref, count };
+      const set = { ref: `${keptUnder(branch)}${tip}`, count };
+      await answer(['update-ref', set.ref, tip]).catch((failure) => {
+        if (failure.result?.exit === 0) written(set);
+        throw failure;
+      });
+      written(set);
+      return set;
     },
 
     /**

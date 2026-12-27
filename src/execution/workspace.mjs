@@ -134,11 +134,8 @@ export async function makeWorkspace({ host, root, topic, card, head, repository,
       if (elsewhere !== undefined) throw Object.assign(new Error(`${branch} is checked out at ${elsewhere.at}, not ${path}, and L1 replaces no other worktree`), { code: BRANCH_ELSEWHERE });
     }, async () => {
       start ??= (await adapter.fetchMainLine()).commit;
-      const set = await adapter.keepUnpushed(branch, start);
-      if (set !== undefined) {
-        keeping({ card, ...set, start });
-        recorded(events, card, 'workspace.kept', { ...set, start });
-      }
+      const set = await adapter.keepUnpushed(branch, start, (written) => keeping({ card, ...written, start }));
+      if (set !== undefined) recorded(events, card, 'workspace.kept', { ...set, start });
       kept = (await adapter.unpushedKept(branch, start)).map((each) => ({ ...each, start }));
     });
   });
