@@ -66,7 +66,7 @@ the workflow code in one worker thread of the same process. `debugMode` runs it 
 $ suite-slot.sh --limit 300 2123-replay -- sh -c "./run.sh clean-threaded <scratch>/out/card-bundle.js <scratch>/out/histories.json; SPIKE_DEBUG=1 ./run.sh clean-debug <scratch>/out/card-bundle.js <scratch>/out/histories.json; ..."
 == clean-threaded: exit 0, pgrep -P polls 27, distinct children seen: 0
 replayed {"workflowId":"card-12","runId":"01a2b557-dacf-7956-8c12-25b18a0ba6cb","error":null}
-pid 43367 debugMode false elapsed 118 ms
+pid <replay> debugMode false elapsed 118 ms
 threads loaded: 2 worker threads created: 1
 starts (wrapper): 0 starts (diagnostics_channel): 0
 signals to other processes: 0
@@ -74,7 +74,7 @@ timers delay>0: 1 main thread: 1 worker threads: 0
    1 x main node:timers.setTimeout 10000 at <worktree>/node_modules/@temporalio/worker/lib/worker.js:2035:66
 == clean-debug: exit 0, pgrep -P polls 20, distinct children seen: 0
 replayed {"workflowId":"card-12","runId":"01a2b557-dacf-7956-8c12-25b18a0ba6cb","error":null}
-pid 43405 debugMode true elapsed 42 ms
+pid <replay> debugMode true elapsed 42 ms
 threads loaded: 1 worker threads created: 0
 starts (wrapper): 0 starts (diagnostics_channel): 0
 signals to other processes: 0
@@ -92,7 +92,7 @@ after its code here, because the rest quotes an event of the history.
 $ (same command, continued) ./run.sh diverge-threaded <scratch>/out/diverging-bundle.js <scratch>/out/histories.json; SPIKE_DEBUG=1 ./run.sh diverge-debug <scratch>/out/diverging-bundle.js <scratch>/out/histories.json
 == diverge-threaded: exit 0, pgrep -P polls 27, distinct children seen: 0
 replayed {"workflowId":"card-12","runId":"01a2b557-dacf-7956-8c12-25b18a0ba6cb","error":"DeterminismViolationError: Replay failed with a nondeterminism error. [...] [TMPRL1100] Nondeterminism error: [...]"}
-pid 43439 debugMode false elapsed 113 ms
+pid <replay> debugMode false elapsed 113 ms
 threads loaded: 2 worker threads created: 1
 starts (wrapper): 0 starts (diagnostics_channel): 0
 signals to other processes: 0
@@ -100,7 +100,7 @@ timers delay>0: 1 main thread: 1 worker threads: 0
    1 x main node:timers.setTimeout 10000 at <worktree>/node_modules/@temporalio/worker/lib/worker.js:2035:66
 == diverge-debug: exit 0, pgrep -P polls 20, distinct children seen: 0
 replayed {"workflowId":"card-12","runId":"01a2b557-dacf-7956-8c12-25b18a0ba6cb","error":"DeterminismViolationError: Replay failed with a nondeterminism error. [...] [TMPRL1100] Nondeterminism error: [...]"}
-pid 43478 debugMode true elapsed 38 ms
+pid <replay> debugMode true elapsed 38 ms
 threads loaded: 1 worker threads created: 0
 starts (wrapper): 0 starts (diagnostics_channel): 0
 signals to other processes: 0
