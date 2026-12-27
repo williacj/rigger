@@ -93,6 +93,8 @@ export function sightingPs(directory, { cell = 'B', afterKill = 'omit', prepared
     'printf "READ %s\\nPHASE %s\\n" "$args" "$phase" >> "$here/sighted-ps.log"',
     'if [ -f "$here/sighting-prepare" ] && [ "$phase" = before-kill ]; then printf "%s\\n" "$answer" | while IFS= read -r row; do printf "ROW %s\\n" "$row"; done >> "$here/sighted-ps.log"; else printf "%s\\n" "$answer" | /usr/bin/sed "s/^/ROW /" >> "$here/sighted-ps.log"; fi',
     'if [ -f "$here/sighting-prepare" ]; then printf "END\\n" >> "$here/sighted-ps.log"; fi',
+    // The real tool prints nothing and exits 1 where no row matches.
+    '[ -n "$answer" ] || exit 1',
     'printf "%s\\n" "$answer"',
   ].join('\n'));
 }
