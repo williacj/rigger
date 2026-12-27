@@ -98,7 +98,7 @@ took, not for a saved hold, so it is outside this card's class.
 | P8, both tests | The last hold kept instead of the first, a saved hold left without its notice, or a hold not whole reported after a later failure |
 | P9 | A failed `decide`'s notice owed by its wording rather than its mark |
 | `test/activities.test.mjs`, the hold-saved mark | The wrapper or the converter dropping the mark of a failure whose hold's closer was saved |
-| `test/failures.test.mjs`, no details where no mark | The converter passing a detail other than a mark into the Service (`R-SAFE-12`) |
+| `test/failures.test.mjs`, no details where no mark | The converter passing a detail other than a mark into the Service (`R-SAFE-14`) |
 
 The P7 and P9 tests, and the activities test, are the acceptance's tests of the mark being read.
 Each worded failure is the base's message for a saved hold with no mark, so a reader that searched
@@ -139,9 +139,9 @@ The first P1 receipt's anchor left `failure instanceof ActivityFailure &&` in pl
 turned a failure that is no activity failure into `false`. It was rerun with the whole expression as
 its anchor; the row above is the rerun.
 
-`npm run proof:diff -- test/failures.test.mjs` at e26cc3e9: the new test, which declares
-`R-SAFE-12`, has no verdict at the base, where the file cannot import `MARKS` and `holdSaved`, and
-passes at the head.
+`npm run proof:diff -- test/failures.test.mjs` at e26cc3e9: the new test, which declared
+`R-SAFE-12` there and declares `R-SAFE-14` at the head, has no verdict at the base, where the file
+cannot import `MARKS` and `holdSaved`, and passes at e26cc3e9.
 
 ## Replay of the base's histories
 
@@ -171,10 +171,52 @@ No host test is added, folded or removed.
 The card workflow's host file replays every history it made at the head against the head's bundle,
 and that test passed too.
 
-## The data rule and `R-SAFE-12`
+## The new id, `R-SAFE-14`
 
-The card changes `ARCHITECTURE.md`'s data rule to admit "a mark from a closed set" in a failure
-Rigger's code emits. `R-SAFE-12`'s own table, in `docs/spec/requirements/R-SAFE-12.md`, still reads
-"a type from a closed set, fixed wording with the run's ids, a log id, or more than one of these"
-for that row. The card's "Lands in" does not name the requirement, so this card leaves it, and the
-conflict goes to the owner.
+`R-SAFE-12`'s own table admitted only "a type from a closed set, fixed wording with the run's ids,
+a log id, or more than one of these" in a failure Rigger's code emits, and a requirement wins over
+`ARCHITECTURE.md`. The owner ruled at 2119#8122307526 that the amended requirement takes a new id
+and `R-SAFE-12` is withdrawn, as `docs/spec/requirements.md`'s preamble has it.
+
+- The branch first merged `origin/main` at b31de87f, where `R-SAFE-13` is the highest requirement
+  file and `R-SAFE-2` the highest retired `R-SAFE` row, so `R-SAFE-14` was free.
+  `npm run check:ids` reports 0 findings at the head.
+- `docs/spec/requirements/R-SAFE-14.md` is `R-SAFE-12.md` at the base with every `R-SAFE-12` read
+  as `R-SAFE-14` (its `ABOUTME:` line, its row's id, the row's pointer to its table, and the
+  table's heading) and its failures row given the card's pinned text.
+- `R-SAFE-12.md` is deleted. Its row, as at the base, from `D41`, withdrawn 2026-12-27 and
+  replaced by `R-SAFE-14`, closes the retired register's table, and its dimensions table follows
+  the register's last. The date is the day of this commit; where the merge falls on a later day,
+  that row's date is to change to it.
+- Every `R-SAFE-12` under `src/` and `test/` now reads `R-SAFE-14`: one comment in
+  `src/substrate/temporal.mjs`, and under `test/` seven `// proves` lines and five comments, in
+  `test/activities-host.test.mjs`, `test/activities.test.mjs`, `test/card-workflow-host.test.mjs`,
+  `test/failures.test.mjs` and `test/temporal-adapter.test.mjs`. Only the name changes in each
+  line, under the card's "The new id" grant. `ARCHITECTURE.md`, `README.md` and `docs/guide.md`
+  named none.
+- `git grep -l R-SAFE-12` at the head names only files under `docs/journal/` and
+  `docs/proposals/`, and `docs/spec/requirements-retired.md`.
+
+At 19e3b738, the commit carrying the new id on top of the merge of main, each ran on the maker's
+laptop through the suite slot:
+
+| Run | Tests | Passed | Seconds |
+|---|---|---|---|
+| `npm test` | 11085 | 11083, with 2 todo | |
+| `test/activities-host.test.mjs` | 4 | 4 | 34 |
+| `test/card-workflow-host.test.mjs` | 129 | 129 | 308 |
+| `test/dispatch-activities-host.test.mjs` | 15 | 15 | 312 |
+| `test/doctor-temporal-host.test.mjs` | 8 | 8 | 4 |
+| `test/merge-activity-host.test.mjs` | 6 | 6 | 73 |
+| `test/temporal-connection-host.test.mjs` | 8 | 8 | 34 |
+| `test/temporal-dev-server-host.test.mjs` | 6 | 6 | 4 |
+| `test/temporal-adapter.test.mjs`, whose `// proves` moved | 8 | 8 | 1 |
+
+`test/card-workflow-host.test.mjs` counts 129 here and 132 at e26cc3e9 because main's version of
+the file, which the merge brought in, has fewer subtests; the merge changed none of this card's
+lines in it. `npm run check:ids`, `check:references`, `lint:spec-style`, `matrix:check` and
+`budget:instructions` each exited 0 on the same tree.
+
+The merge's first commit attempt was refused by the commit hook: `test/attempt.test.mjs`'s "the
+maker's L3 dispatch event names card 7" failed when the process-table read timed out after
+5000 ms under load. It is unrelated to this card, and the second attempt passed the hook.
