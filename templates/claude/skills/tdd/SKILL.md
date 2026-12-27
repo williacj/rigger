@@ -30,7 +30,7 @@ for. Put it where `ARCHITECTURE.md` says it lives (`AGENTS.md`, "When you write 
 
 **Refactor.** Improve the code while the suite stays green, rerunning the affected tests after
 each step. Extract rather than copy-paste, by the Rule of Three (`AGENTS.md`, "Any role"). Follow
-`AGENTS.md`, "Before you start", for deterministic verification before commit and host evidence
+`AGENTS.md`, "Before you start", for deterministic verification before push and host evidence
 before handoff; a focused pass alone does not meet those obligations.
 
 Then the next test, and one slice at a time: finish red, green and refactor for one behaviour

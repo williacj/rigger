@@ -102,7 +102,8 @@ third treatment.
 ## Before you start
 
 `npm test` is deterministic verification; `npm run test:host` is host verification. Refer to
-`package.json` and `test/suite.sh` for execution. Hooks verify the deterministic tier only.
+`package.json` and `test/suite.sh` for execution. Hooks verify only the
+deterministic tests `D46` names.
 
 Before unrelated work establish a green deterministic baseline, and before external boundary
 changes a green affected host baseline too. An admitted baseline repair covers only its
@@ -110,7 +111,7 @@ recorded red failure and test faults `R-CARD-42` makes its own. Stop unrelated m
 That failure grounds repair and permits no new failure. Commit the repair separately. Both
 full baselines must pass before broader work resumes.
 
-Before commit or push, deterministic verification must pass. Never use `--no-verify` without
+Before push, deterministic verification must pass. Never use `--no-verify` without
 the owner's approval. Before handoff or PR review, deterministic and affected host checks must
 pass at the reviewed head. Supported-host checks unavailable locally remain explicitly unproved
 until CI supplies evidence. These checks do not replace the review and merge gates.
