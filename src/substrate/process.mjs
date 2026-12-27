@@ -2438,10 +2438,10 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
     const [pendingReads, kills] = [[], pass?.events ?? []];
     const groupRead = !vacated && (!settled || unread.some(({ kind }) => kind === 'group' || kind === 'dispatch'));
     let [starts, ours] = [new Map(), false];
-    // A read that says whose the group is answers whether it is the dispatch's, tells L1 of its members where it is, and, unless it is another's,
-    // of each member a read before it listed, by pid alone. One that fails says neither, so what was listed waits on.
+    // A read that says whose the group is answers whether it is the dispatch's, tells L1 of its members where it is, and of each member a read
+    // before it listed, by pid alone. One that shows another's leader has dropped those (`runFor`). One that fails says neither, so what was listed waits on.
     const told = (members, same) => {
-      if (same || members.size === 0) for (const each of watch?.listed?.values() ?? []) watch.seen(each);
+      for (const each of watch?.listed?.values() ?? []) watch.seen(each);
       watch?.listed?.clear();
       if (same && pass !== undefined) pass.confirmed = host.clock.now();
       if (same) for (const [pid, start] of members) watch?.seen({ pid, started: start });

@@ -285,10 +285,12 @@ test('a read of one part that fails as a dispatch ends is settled by a later rea
       for (const pid of listed) world.runsProcess(pid, { group, started: pid === group + 71 ? 'Thu Oct 29 13:00:00 2026' : 'Thu Oct 29 11:59:59 2026' });
     }, 1);
     world.finish();
+    await world.runsUntil(() => from !== undefined && world.passes() > 3, 'no later read was made');
+    assert.equal(world.ended, 0, 'the failure settled');
     await world.settled();
-    assert.equal(typeof from, 'number', 'the premise: a later read was made');
     assert.deepEqual(world.signals.slice(from).filter(({ target }) => [-group, ...listed].includes(target)), [], 'a process of the group was signalled');
     assert.deepEqual(readGroups(world.state).flatMap(({ unended = [] }) => unended.map(({ pid }) => pid)).sort((a, b) => a - b), listed, 'a process the read listed is no sign, by its number');
+    assert.ok(readGroups(world.state).some(({ unread = [] }) => unread.length > 0), 'the failure does not stand beside the signs');
   });
   for (const [when, part] of [['the ending', 'whole'], ['the ending', 'workspace'], ['a later pass', 'whole'], ['a later pass', 'workspace'], ['a later pass', 'group']]) await t.test(`L4: ${part}, with the group shown empty by the census of ${when}, and its id another's at the next read`, async (t) => {
     const world = failedReadWorld(t);
@@ -2937,5 +2939,92 @@ test("a dispatch's own group left running since its host's clock was moved back 
     for (const each of named) world.table.delete(each);
     await nextStart(world);
     assert.deepEqual(signedIn(world.state), [], 'one that has ended is still a sign');
+  });
+});
+
+// The defect: a process that joins the group after its host's clock was moved back reads as older than the leader, and one that joins once a read has confirmed the group is left running with nothing said.
+// Part of R-STATE-56, whose own test is above.
+test('a process that joins a group between two reads of one step, and reads as started before the recorded leader, is named by number and not signalled', { timeout: 60_000 }, async (t) => {
+  for (const by of ACTS.slice(0, 2)) await t.test(by, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const [member, joins] = [group + 70, group + 71];
+    let from;
+    const act = await acts(world, by, { begins() { world.table.delete(group); world.table.delete(group + 1); world.runsProcess(member, { group }); }, reads({ part }) {
+      if (part !== 'group' || from !== undefined) return;
+      from = world.signals.length;
+      world.runsProcess(joins, { group, started: 'Thu Oct 29 11:59:59 2026' });
+    } });
+    act.go();
+    await world.runsUntil(() => act.over, 'the act did not end');
+    assert.equal(typeof from, 'number', 'the premise: the group was listed after a read confirmed it');
+    // A pass ends the member by its own number, where a read shows it with the start it had.
+    assert.deepEqual(signedIn(world.state).sort((a, b) => a - b), [member, joins].filter((pid) => !world.isEnded(pid)), 'a process runs on, and no sign names it');
+    assert.deepEqual([world.isEnded(joins), world.signals.slice(from).filter(({ target, name }) => name !== 0 && [-group, joins].includes(target))], [false, []], 'it was signalled');
+  });
+});
+
+// The defect: what a listing showed in the group told as the dispatch's by the read that shows the group another's.
+// Part of R-STATE-56, whose own test is above.
+test("a process listed in a group another program had taken is not named once a later pass shows the group another's", { timeout: 30_000 }, async (t) => {
+  const world = failedReadWorld(t);
+  const [{ group }] = world.models;
+  const theirs = group + 70;
+  let taken = false;
+  const act = await acts(world, 'a pass', { begins() { world.runsProcess(group + 71, { group }); }, reads({ part }) {
+    if (part !== 'group' || taken) return;
+    taken = true;
+    world.table.delete(group + 71);
+    for (const pid of [group, theirs]) world.runsProcess(pid, { group, started: LATER });
+    world.fail('starts', undefined, 1);
+  } });
+  act.go();
+  await world.runsUntil(() => act.over, 'the pass did not end');
+  assert.deepEqual([taken, world.isEnded(theirs)], [true, false], 'the premise: a listing showed it');
+  assert.deepEqual(signedIn(world.state), [], "another program's process is named");
+});
+
+// The defect: a process a listing showed in the group, gone from it by the read that gives the group up, left running with no sign.
+// Part of R-STATE-56, whose own test is above.
+test('a process that left its group before a read shows a member older than the recorded leader is named by number, and not signalled', { timeout: 30_000 }, async (t) => {
+  const world = failedReadWorld(t);
+  const [{ group }] = world.models;
+  const [left, older] = [group + 70, group + 71];
+  let [listed, starts, from] = [false, 0, undefined];
+  const act = await acts(world, 'a pass', { begins() { world.runsProcess(older, { group }); }, reads({ part }) {
+    if (part === 'group' && !listed) { listed = true; world.runsProcess(left, { group }); world.fail('starts', undefined, 1); return; }
+    if (part !== 'starts' || !listed || from !== undefined) return;
+    if ((starts += 1) < 2) return;
+    from = world.signals.length;
+    world.runsProcess(left, {});
+    for (const row of world.table.values()) row.started = 'Thu Oct 29 11:59:59 2026';
+  } });
+  act.go();
+  await world.runsUntil(() => act.over, 'the pass did not end');
+  assert.equal(typeof from, 'number', 'the premise: a later read was made');
+  assert.ok(signedIn(world.state).includes(left), 'the process runs on, and no sign names it');
+  assert.deepEqual(world.signals.slice(from).filter(({ target, name }) => name !== 0 && [-group, left, older].includes(target)), [], 'it was signalled');
+});
+
+// The defect: a start names the processes of a group that reads as older than its recorded leader, though after the host restarts any program can have their numbers.
+// Part of R-STATE-56, whose own test is above.
+test('a start names and signals nothing in a group where a process reads as started before the recorded leader', { timeout: 30_000 }, async (t) => {
+  for (const leads of [true, false]) await t.test(`its leader ${leads ? 'alive' : 'gone'}`, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const pid = group + 70;
+    let from;
+    const act = await acts(world, 'a start', { begins() {
+      from = world.signals.length;
+      world.table.delete(group + 1);
+      if (leads) world.runsProcess(group, { group }); else world.table.delete(group);
+      world.runsProcess(pid, { group });
+      for (const row of world.table.values()) row.started = 'Thu Oct 29 11:59:59 2026';
+    } });
+    act.go();
+    await world.runsUntil(() => act.over, 'the start did not end');
+    assert.equal(act.failure, undefined, 'the start refused to begin work');
+    assert.deepEqual([signedIn(world.state), world.events.filter(({ event, pid: named }) => event.endsWith('.unended') && [group, pid].includes(named))], [[], []], 'a process was named');
+    assert.deepEqual(world.signals.slice(from).filter(({ target, name }) => name !== 0 && [-group, group, pid].includes(target)), [], 'a process was signalled');
   });
 });
