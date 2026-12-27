@@ -65,14 +65,20 @@ test('coordinator forges keep private seed files, refs, configuration and object
     const { bare } = forge(w);
     const seed = gitIn(bare, 'config', '--get', 'remote.origin.url').trim();
     assert.equal(dirname(seed), w.base);
-    const tip = gitIn(seed, 'rev-parse', 'main').trim();
-    const object = join(seed, '.git', 'objects', tip.slice(0, 2), tip.slice(2));
+    gitIn(seed, 'cat-file', '-e', 'main^{commit}');
+    const directory = join(seed, '.git', 'objects');
+    const objects = new Set();
+    for (const name of readdirSync(directory, { recursive: true })) {
+      const file = statSync(join(directory, name), { bigint: true });
+      if (file.isFile()) objects.add(String(file.dev) + ':' + file.ino);
+    }
+    assert.ok(objects.size > 0);
     assert.equal(readFileSync(join(seed, 'README'), 'utf8'), 'seed\n');
     assert.equal(gitIn(seed, 'branch', '--list').trim(), '* main');
     for (const [key, expected] of Object.entries({
       'user.name': 'fixture', 'user.email': 'fixture@example.invalid', 'maintenance.auto': 'false', 'gc.auto': '0',
     })) assert.equal(gitIn(seed, 'config', '--local', key).trim(), expected);
-    return { seed, object: statSync(object).ino, base: w.base };
+    return { seed, objects, base: w.base };
   }
 
   const first = prepare();
@@ -80,10 +86,10 @@ test('coordinator forges keep private seed files, refs, configuration and object
   gitIn(first.seed, 'branch', 'private');
   gitIn(first.seed, 'config', 'user.name', 'private');
   const second = prepare();
-  assert.notEqual(second.object, first.object);
+  assert.ok(second.objects.isDisjointFrom(first.objects));
   rmSync(first.base, { recursive: true });
   const third = prepare();
-  assert.notEqual(third.object, second.object);
+  assert.ok(third.objects.isDisjointFrom(second.objects));
   assert.equal(gitIn(second.seed, 'status', '--porcelain'), '');
 });
 
