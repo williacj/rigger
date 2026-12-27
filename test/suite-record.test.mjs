@@ -469,10 +469,10 @@ test('a push whose suite runs red is refused with the existing text', () => {
   refusedPush(f, ['origin', 'topic'], RED, 1);
 });
 
-// The commit and merge hooks run only the deterministic test files a change touches: card #1816,
-// temporary under owner ruling PV-U82. Each case below is a row of that card's table. Each runs
-// the real hook through `sh` and git, with the stub `npm` above; no deterministic test covers the
-// selection, because the hook is this repository's own tooling and not a decision Rigger makes.
+// The commit and merge hooks run only the deterministic test files a change touches (D46).
+// Each case below is a row of card #1816's table. Each runs the real hook through
+// `sh` and git, with the stub `npm` above; no deterministic test covers the selection, because the
+// hook is this repository's own tooling and not a decision Rigger makes.
 
 /**
  * A fixture holding a small module graph, committed without the hooks so no test starts from a
