@@ -55,6 +55,8 @@ async function heldTime(t, make, options) {
       await held.advance(100);
     }
   };
+  /** Waits, with the clock still, for the command of claimed card `card`: real git makes its workspace first, however long that takes. */
+  held.starts = (card) => until(() => held.model(card) !== undefined, t);
   return held;
 }
 
@@ -82,7 +84,7 @@ test('while a dispatch\'s reads fail for 30 s and then succeed, the run claims a
   const { world, held, from } = await waitingOnTen(t, ofGroup);
   await held.until(() => { held.model(11).finish(3); return held.named('pull', 12).length > 0; }, 'card 12 was not claimed');
   assert.equal(held.named('dispatch.end', 10).length, 0, 'the premise: card 10 still waits');
-  await held.until(() => held.model(12) !== undefined, 'card 12 did not run');
+  await held.starts(12);
   await held.until(() => world.clock.now() >= from + 30_000, 'the time did not pass');
   assert.ok(held.reads.filter(({ failed }) => failed).length > 2);
   assert.equal(held.named('dispatch.end', 10).length, 0);
@@ -208,7 +210,8 @@ test('a failure that stands while its command runs has the run claim nothing, le
   // Card 12 starts 30 s on, so its own failure has not stood when card 10's does.
   await held.advance(30_000);
   held.model(11).finish(3);
-  await held.until(() => held.model(12) !== undefined, 'card 12 did not start while the failures were pending');
+  await held.until(() => held.named('pull', 12).length > 0, 'card 12 was not claimed while the failures were pending');
+  await held.starts(12);
   await held.advance(BOUND - 28_000);
   held.model(12).finish(3);
   await held.until(() => held.named('dispatch.end', 12).length === 1, 'card 12 did not end');

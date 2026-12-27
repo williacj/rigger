@@ -4,7 +4,7 @@
 import { existsSync, realpathSync, writeSync } from 'node:fs';
 import { isAbsolute, join, sep } from 'node:path';
 
-import { addGroup, addTracked, holds, holdsDispatch, keepEntry, markEmpty, partOf, recordPath, sameEntry, signsOf, viewed, partialPath, readGroups, writeGroups } from './groups.mjs';
+import { addGroup, addTracked, holds, holdsDispatch, keepEntry, markVacated, partOf, recordPath, sameEntry, signsOf, viewed, partialPath, readGroups, writeGroups } from './groups.mjs';
 import { failedWriteSigns, readPartial, entrySigns, signFailure, settleGroup } from './groups.mjs';
 import { judgeSwept, listCliFolder, listJudgeDirectory, sweepCliFolder } from './workspace.mjs';
 import { gitEnvironment } from '../substrate/git-environment.mjs';
@@ -587,9 +587,6 @@ async function endedOrUnread(held, { directory, sink, host, readTimeout, under }
 /** Each process of `lists`, once by its pid, as the last to name it does, with what an earlier one alone says of it. */
 const byPid = (...lists) => [...lists.flat().reduce(sight, new Map()).values()];
 
-/** The mark an entry gets with its last write where a signal alone showed its group empty (`heard`). */
-const vacated = (watch) => (watch?.vacant ? { empty: true } : {});
-
 /** A process by its pid and start time, which no later process shares. */
 const keyOf = ({ pid, started }) => `${pid}:${started}`;
 
@@ -597,7 +594,7 @@ const keyOf = ({ pid, started }) => `${pid}:${started}`;
 function sight(seen, { pid, ...shown }) {
   const earlier = seen.get(pid);
   const same = earlier?.started === undefined || shown.started === undefined || earlier.started === shown.started;
-  return seen.set(pid, { ...(same ? earlier : {}), pid, ...Object.fromEntries(Object.entries(shown).filter(([, value]) => value !== undefined)) });
+  return seen.set(pid, { ...(same ? earlier : {}), pid, ...shown });
 }
 
 /**
@@ -617,7 +614,7 @@ function namedAtExit(entry, seen, signs, host) {
 const unrecordedKills = ({ unrecorded }, what, result) => Object.assign(new Error(`the sink refused ${unrecorded.length} kill(s) of ${what} as its stop or a later read ended it, so they went unrecorded:\n${unrecorded.join('\n')}`), { code: EVENT_REFUSED, unrecorded: [], result });
 
 /** `seen`, and by pid alone each process a read listed in a group that no read has since shown to be the dispatch's or another's, which L0 leaves in `watch`. */
-const alsoListed = (seen, watch) => new Map([...(watch.listed ?? []), ...seen]);
+const alsoListed = (seen, watch) => [...(watch.listed?.values() ?? [])].reduce(sight, new Map(seen));
 
 /** What L1 holds in `holds` of the group ending under way on `entry` in `directory`'s record, so no other begins on it, and an exit names what it had found. */
 function passing(directory, entry, host = realHost) {
@@ -630,8 +627,8 @@ function passing(directory, entry, host = realHost) {
     get view() { return signs.size === 0 ? undefined : (each) => ({ ...each, unended: byPid(each.unended ?? [], [...signs.values()]) }); },
     /** Each process a read showed and none has shown gone. */
     left: () => [...alsoListed(seen, hold.watch).values()],
-    watch: { failed: nothing, read: nothing, answered: nothing, over: () => false, empty: () => markEmpty(directory, entry, { host }), unended: ({ reason, ...each }) => { if (!unshown(reason)) sight(signs, each); }, seen: (each) => sight(seen, each), gone(pid) { for (const each of [seen, signs, hold.watch.listed]) each?.delete(pid); } },
-    exit() { hold.finish(); keepEntry(directory, entry, { ...namedAtExit(entry, alsoListed(seen, hold.watch), entrySigns([entry]).length + signs.size > 0, host), ...vacated(hold.watch) }); },
+    watch: { failed: nothing, read: nothing, answered: nothing, over: () => false, entry, vacate: () => entry.vacated === true || markVacated(directory, entry, { host }), unended: ({ reason, ...each }) => { if (!unshown(reason)) sight(signs, each); }, seen: (each) => sight(seen, each), gone(pid) { for (const each of [seen, hold.watch.listed]) each?.delete(pid); } },
+    exit() { hold.finish(); keepEntry(directory, entry, namedAtExit(entry, alsoListed(seen, hold.watch), entrySigns([entry]).length + signs.size > 0, host)); },
     finish() { holds.delete(hold); resolve(); },
   };
   holds.add(hold);
@@ -750,7 +747,8 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
     },
     seen: (each) => sight(seen, each),
     gone(pid) { over.add(keyOf({ ...seen.get(pid), pid })); for (const each of [seen, signs, watch.listed]) each?.delete(pid); },
-    empty() { if (held.entry !== undefined) markEmpty(directory, held.entry, options); },
+    get entry() { return held.entry; },
+    vacate() { if (held.entry !== undefined && held.entry.vacated !== true) markVacated(directory, held.entry, options); },
     unended({ reason, ...each }) { if (!unshown(reason)) sign({ ...each, reason }); },
     over() { cut ||= reading && stands(); return cut; },
   };
@@ -840,7 +838,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
       const unended = names();
       held.closed = true;
       disarm();
-      keepEntry(directory, held.entry, { unread: [...parts.values()], unended, ...vacated(watch) }, { ...options, wrote });
+      keepEntry(directory, held.entry, { unread: [...parts.values()], unended }, { ...options, wrote });
     },
     /**
      * Waits, once L0 has settled the command, for the stop's ending, and then, where L0 `contained`
@@ -870,7 +868,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
         while (!held.closed && !stands() && !(await pass()) && !held.closed && !stands()) await clock.pause(Math.max(1, Math.min(READ_AGAIN, bound() - clock.now())));
       }
       disarm();
-      return held.closed ? undefined : { unended: pending() ? names() : [...signs.values()], unread: pending() ? unreadParts() : [], ...(held.entry.empty === true ? { empty: true } : vacated(watch)) };
+      return held.closed ? undefined : { unended: pending() ? names() : [...signs.values()], unread: pending() ? unreadParts() : [], ...(held.entry.vacated === true ? { vacated: true } : {}) };
     },
     /**
      * Rigger's own exit: a pending failure stands at once, and the entry names it and each process
@@ -892,7 +890,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
       const entry = { ...held.entry, tracked: held.tracked, unended: [...signs.values()] };
       const left = pending() || underWay ? namedAtExit(entry, alsoListed(seen, watch), pending() || signs.size > 0, host) : { unended: entry.unended };
       if (settling) held.settles({ ...left, unread, answered: contained?.answered });
-      else keepEntry(directory, held.entry, { ...left, unread, ...vacated(watch) }, { ...options, wrote });
+      else keepEntry(directory, held.entry, { ...left, unread }, { ...options, wrote });
     },
     /** Lets a dispatch that has settled go, so an ending that waited on it goes on. */
     finish() {
@@ -1040,7 +1038,7 @@ async function endEntries(entries, { directory, sink, host, readTimeout, startin
       await killRecordedGroup({ ...recordedAs(entry), settled: entry.settled, unended: entry.unended, unread: entry.unread, onSigns: (_group, signs) => { observed = signs; }, watch, starting, host, readTimeout, emitter: emitterOf(entry) });
     } catch (failure) {
       if (failure.code !== EVENT_REFUSED) {
-        kept.push({ ...entry, ...vacated(watch), ...(left().length > 0 ? { unended: byPid(entry.unended ?? [], left()) } : {}) });
+        kept.push({ ...entry, ...(left().length > 0 ? { unended: byPid(entry.unended ?? [], left()) } : {}) });
         unconfirmed.push(`the entry for group ${group}, ${under}: ${failure.message}`);
         continue;
       }
@@ -1051,7 +1049,7 @@ async function endEntries(entries, { directory, sink, host, readTimeout, startin
     const failed = observed.unread ?? [];
     // One read of the whole dispatch settles every failure of it, so a part read well settles none beside a sign that stays.
     const unread = unended.length + failed.length === 0 ? [] : [...new Map([...(entry.unread ?? []), ...failed].map((sign) => [partOf(sign), sign])).values()];
-    if (unended.length + unread.length > 0) kept.push({ ...entry, settled: true, unended, unread, ...vacated(watch) });
+    if (unended.length + unread.length > 0) kept.push({ ...entry, settled: true, unended, unread });
   }
   return { kept, unconfirmed, unrecorded };
 }
@@ -1069,7 +1067,7 @@ async function underHolds(entries, options, then = () => {}) {
 }
 
 /** What L0 needs of the record's `entry` to act on its group, its tracked processes and its directories. */
-const recordedAs = ({ group, started, tracked, empty, workspace, device, inode, scratch }) => ({ group, started, tracked, empty, directory: workspace, identity: { device, inode }, scratch });
+const recordedAs = ({ group, started, tracked, vacated, workspace, device, inode, scratch }) => ({ group, started, tracked, vacated, directory: workspace, identity: { device, inode }, scratch });
 
 /** Each kill of `under` the sink refused, as `failure`, L0's, carries them, each as one line. */
 const refusedKills = (under, failure) => failure.unrecorded.map(({ event, cause, ...fields }) => `${under}: ${event} ${JSON.stringify(fields)}: ${cause.message}`);

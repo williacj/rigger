@@ -7,7 +7,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, realpathSync, renameSync, wri
 import { join } from 'node:path';
 
 import { partialPath, readGroups, writeGroups } from '../src/execution/groups.mjs';
-import { RECORD_REFUSED, earlierAttemptsEnded, endRecordedGroups, killRecordedGroups } from '../src/execution/run.mjs';
+import { RECORD_REFUSED, earlierAttemptsEnded, endRecordedGroups, killRecordedGroups, signsStanding } from '../src/execution/run.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { failedReadWorld, HANGS, STARTED, WAYS } from './failed-read-world.mjs';
 import { EXIT_BOUND, identityOf } from '../src/substrate/process.mjs';
@@ -188,6 +188,7 @@ test('a read of one part that fails as a dispatch ends is settled by a later rea
   });
   for (const [id, ends] of [['L3', true], ['L5', false]]) for (const part of PARTS) await t.test(`${id}: ${part}, whose process a read showed alive and which ${ends ? 'then ended' : 'a later read shows alive'}`, async (t) => {
     const world = failedReadWorld(t);
+    world.keeps = true;
     await world.start();
     await world.advance(1000);
     const pid = placed(world, part);
@@ -204,6 +205,7 @@ test('a read of one part that fails as a dispatch ends is settled by a later rea
   });
   await t.test('L5: workspace, whose process the ending listed, and which has left the directory since', async (t) => {
     const world = failedReadWorld(t);
+    world.keeps = true;
     await world.start();
     await world.advance(1000);
     const pid = placed(world, 'workspace');
@@ -243,6 +245,7 @@ test('a read of one part that fails as a dispatch ends is settled by a later rea
   });
   for (const part of ['group', 'workspace', 'scratch']) await t.test(`L4: ${part}, whose ${part === 'group' ? 'id' : 'path'} is another's by the later read`, async (t) => {
     const world = failedReadWorld(t);
+    world.keeps = true;
     await world.start();
     await world.advance(1000);
     const [{ group }] = world.models;
@@ -334,6 +337,7 @@ function failsOnceShown(world, part, then, nth = 2) {
 test('a part whose reads keep failing is not settled by good reads of the group, and stands with its process alive', { timeout: 60_000 }, async (t) => {
   for (const part of ['workspace', 'scratch', 'descendants']) await t.test(part, async (t) => {
     const world = failedReadWorld(t);
+    world.keeps = true;
     await world.start();
     await world.advance(1000);
     const pid = placed(world, part);
@@ -378,6 +382,7 @@ test('a process past the bound on its kill, or that Rigger may not signal, is a 
   });
   for (const shows of ['the ending', 'a later read']) await t.test(`refuses, found in a directory by ${shows}, with the read of its start time failing`, async (t) => {
     const world = failedReadWorld(t, { count: 2 });
+    world.keeps = true;
     await world.start();
     await world.advance(1000);
     const pid = 900_000_070;
@@ -398,6 +403,7 @@ test('a process past the bound on its kill, or that Rigger may not signal, is a 
   });
   for (const shows of ['the ending', 'a later read']) await t.test(`refuses, found in a directory by ${shows}, as the read of its start time hangs`, async (t) => {
     const world = failedReadWorld(t, { count: 2 });
+    world.keeps = true;
     await world.start();
     await world.advance(1000);
     const pid = 900_000_070;
@@ -715,7 +721,7 @@ test('a group a read shows empty once its command returned is never read or sign
     // The kill's zombie is reaped before a pass reads its group.
     world.onRead = ({ part }) => { if (part === 'starts') world.table.delete(group + 1); };
     world.finish();
-    await world.runsUntil(() => readGroups(world.state)[0]?.empty === true, 'no read showed the group empty');
+    await world.runsUntil(() => readGroups(world.state)[0]?.vacated === true, 'no read showed the group empty');
     // The system gives the id to another group.
     world.runsProcess(group, { group, started: 'Thu Oct 29 13:00:00 2026' });
     const before = reaches(world);
@@ -747,13 +753,13 @@ test('a group a read shows empty once its command returned is never read or sign
     let from;
     let other;
     world.onRead = ({ part }) => {
-      if (part !== 'starts' || other !== undefined) return;
+      if (part !== 'workspace' || world.passes() < 0 || other !== undefined) return;
       from = world.signals.length;
       other = world.runsProcess(theirs === 'a live leader' ? group : group + 70, { group, started: LATER });
     };
     world.finish();
     await world.settled();
-    assert.notEqual(other, undefined, 'the premise: a pass read the group');
+    assert.notEqual(other, undefined, 'the premise: a pass was made');
     assert.deepEqual(world.signals.slice(from).filter(({ target }) => [-group, other].includes(target)), [], 'another program was signalled');
     assert.deepEqual([world.isEnded(other), world.recorded()], [false, []]);
   });
@@ -763,7 +769,7 @@ test('a group a read shows empty once its command returned is never read or sign
     await world.start();
     await world.advance(1000);
     const exits = ends.startsWith('Rigger');
-    for (const part of exits ? ['group', 'starts'] : [ends.includes('group') ? 'group' : 'descendants']) world.fail(part);
+    for (const part of ['workspace', ...(exits ? ['group', 'starts'] : [ends.includes('group') ? 'group' : 'descendants'])]) world.fail(part);
     world.finish();
     if (exits) await world.runsUntil(() => world.passes() >= 2, 'no pass was made');
     else await world.settled();
@@ -786,7 +792,7 @@ test('a group a read shows empty once its command returned is never read or sign
     world.fail('group', { status: 1, stdout: '', stderr: '' });
     await world.runsUntil(() => world.clock.now() >= 25_000, 'the time did not pass');
     world.table.get(group + 1).outlives = false;
-    assert.notEqual(readGroups(world.state)[0].empty, true);
+    assert.notEqual(readGroups(world.state)[0].vacated, true);
     world.heal('group');
     const before = reaches(world);
     await world.runsUntil(() => world.isEnded(group + 1), 'no later pass ended the process');
@@ -822,6 +828,7 @@ test('a descendant that left its group is ended where a read showed it, and the 
 test('a recorded descendant that leaves a directory between two listings of a pass is ended by a later one', { timeout: 30_000 }, async (t) => {
   for (const place of ['workspaces', 'scratches']) await t.test(place, async (t) => {
     const world = failedReadWorld(t);
+    world.keeps = true;
     await world.start();
     await world.advance(1000);
     const [{ escaped }] = world.models;
@@ -907,6 +914,7 @@ test('a command that prepares a dispatch settles only once its failed read has, 
   const running = world.prepare('d-0', new AbortController().signal).then((result) => { prepared = true; return world.start({ id: 'd-0' }).then(() => result); });
   await world.settles();
   world.fail('group');
+  world.keepsGroup(world.models[0].group);
   world.models[0].finish(0);
   await pendsOn(world);
   assert.equal(prepared, false, 'the preparation went on beside the failed read');
@@ -1011,6 +1019,7 @@ test('ending an earlier attempt whose failure is pending begins only once that a
 // Part of R-STATE-42, whose own test is above.
 test('a pass whose read hangs lets another dispatch reach its time limit, and makes no read that blocks', { timeout: 30_000 }, async (t) => {
   const world = failedReadWorld(t, { count: 2 });
+  world.keeps = true;
   await world.start();
   await world.start({ timeout: 13_000 });
   await world.advance(1000);
@@ -1444,7 +1453,7 @@ test('no order of failed or hung reads, survivors, a stop and an exit leaves a p
     const confirmed = new Set();
     world.onRead = ({ part, args }) => {
       // Once a later read of the group has begun, the id of one that has emptied may go to another's at any read.
-      if (part === 'starts' && world.clock.now() >= returns) swept = true;
+      if (part === (lingers ? 'starts' : 'workspace') && world.clock.now() >= returns) swept = true;
       if (lingers && swept && next() < 0.2) freed(group + 1);
       if (passes && swept && theirs === undefined && next() < 0.4 && ![...world.table.values()].some((row) => row.group === group)) {
         passed += 1;
@@ -1556,7 +1565,7 @@ test('a pass whose read hangs signals nothing in a group that took the id meanwh
       world.onRead = ({ part }) => {
         if (part === 'starts' && from === undefined) {
           from = world.signals.length;
-          if (member) world.runsProcess(group + 1, { group, outlives: killed });
+          if (member) world.runsProcess(group + 1, { group, outlives: killed }); else world.table.delete(group + 9);
         } else if (from !== undefined && !hung && part === hangs && (!killed || world.signals.slice(from).some(({ target }) => target === -group))) {
           hung = true;
           world.fail(part, killed ? slow : HANGS, 1);
@@ -1564,7 +1573,7 @@ test('a pass whose read hangs signals nothing in a group that took the id meanwh
       };
       // The ending leaves the descendant running, so the pass reads it.
       world.fail('descendants', undefined, 1);
-      if (member) world.keepsGroup(group);
+      world.keepsGroup(group);
       world.finish();
       await world.runsUntil(() => hung, 'no read hung');
       from = world.signals.length;
@@ -1668,7 +1677,7 @@ test('a group ending whose confirming read fails signals nothing in a group that
     world.healAll();
     assert.equal(world.isEnded(escaped), false, 'the premise: the dispatch settled with a descendant running');
     // As a refused settle leaves it (W6): an unsettled entry and no sign, so another dispatch may start.
-    writeGroups(world.state, readGroups(world.state).map((entry) => ({ ...entry, settled: undefined, empty: undefined, unended: undefined, unread: undefined })));
+    writeGroups(world.state, readGroups(world.state).map((entry) => ({ ...entry, settled: undefined, vacated: undefined, unended: undefined, unread: undefined })));
     world.runsProcess(group + 1, { group });
     let hung = false;
     let read = false;
@@ -2129,7 +2138,7 @@ test('what a read or a signal has shown is kept whatever then ends the step, by 
     const other = { group: group + 20, started: STARTED, dispatch: 'd-other', card: 7 };
     const act = await acts(world, 'a start', {
       begins() { for (const pid of [group, group + 1]) world.table.delete(pid); },
-      reads({ part }) { if (part === 'workspace') marks ??= readGroups(world.state).map(({ dispatch, empty }) => [dispatch, empty]); },
+      reads({ part }) { if (part === 'workspace') marks ??= readGroups(world.state).map(({ dispatch, vacated }) => [dispatch, vacated]); },
     });
     const [entry] = readGroups(world.state);
     if (unfinished) writeFileSync(partialPath(world.state), JSON.stringify([entry, other]));
@@ -2148,18 +2157,19 @@ test('what a read or a signal has shown is kept whatever then ends the step, by 
     await world.start({ stopping: stop.signal });
     await world.advance(1000);
     world.fail('workspace', undefined, by === 'a pass' ? 1 : 0);
+    world.keeps = by === 'a pass';
     let begun = false;
     world.onRead = ({ part, blocking }) => {
-      if (part === 'starts' && !begun) { begun = true; refuse(); for (const pid of [group, group + 1]) world.table.delete(pid); }
+      if (!begun && part === 'starts') { begun = true; refuse(); for (const pid of [group, group + 1, group + 9]) world.table.delete(pid); }
       if (begun && part === 'workspace' && !held && !blocking) { held = true; world.fail(part, HANGS, 1); }
     };
     if (by === 'a pass') world.finish(); else stop.abort();
     await world.runsUntil(() => held, 'no directory was read');
     await world.settles();
     chmodSync(world.state, 0o700);
-    assert.notEqual(readGroups(world.state)[0].empty, true, 'the premise: the record refused the mark');
+    assert.notEqual(readGroups(world.state)[0].vacated, true, 'the premise: the record refused the mark');
     exitCleanup();
-    assert.deepEqual(readGroups(world.state).map(({ dispatch, empty }) => [dispatch, empty]), [['d-0', true]], 'the exit wrote the entry without the mark');
+    assert.deepEqual(readGroups(world.state).map(({ dispatch, vacated }) => [dispatch, vacated]), [['d-0', true]], 'the exit wrote the entry without the mark');
   });
 });
 
@@ -2518,19 +2528,21 @@ test('a process Rigger cannot tell is the dispatch\'s is recorded by its number 
     else assert.deepEqual([signs.map(({ started, name, cmd }) => ({ started, name, cmd })), world.isEnded(pid)], [[{ started: undefined, name: 'controlled', cmd: `controlled ${pid}` }], false], 'it is not recorded once, by its number, name and command line, with no start time');
   };
   const OWN = "the command's own ending";
-  for (const by of [OWN, ...ACTS.slice(0, 2)]) await t.test(`two listed in the group by ${by}, where the read that would confirm the group and every later read fail: each keeps the last name and command line read`, async (t) => {
+  for (const by of [OWN, ...ACTS.slice(0, 2)]) for (const exits of [false, true]) await t.test(`two listed in the group by ${by}, where the read that would confirm the group ${exits ? 'hangs and Rigger exits: each is named by its number' : 'and every later read fail: each keeps the last name and command line read'}`, async (t) => {
     const world = failedReadWorld(t);
     const [{ group }] = world.models;
     const pids = [group + 2, group + 3];
     let joined = false;
     let commands = 0;
     let left = false;
+    let held = false;
     const reads = ({ part, args }) => {
+      held ||= left && part === 'starts';
       if (part !== 'group' || left) return;
       if (!joined) {
         joined = true;
         for (const pid of pids) world.runsProcess(pid, { group, parent: group + 1 });
-        world.fail('starts');
+        world.fail('starts', exits ? HANGS : undefined);
         world.fail('standing');
         // The command's own ending reads no start times: this failure is what has a pass read the group.
         world.fail('workspace');
@@ -2547,6 +2559,8 @@ test('a process Rigger cannot tell is the dispatch\'s is recorded by its number 
       if (commands !== 4) return;
       left = true;
       for (const pid of pids) Object.assign(world.table.get(pid), { group: pid, parent: 1 });
+      // Its kill would empty the group, and no pass reads a group that has emptied.
+      if (by === OWN) world.keepsGroup(group);
     };
     let act;
     if (by === OWN) {
@@ -2555,9 +2569,14 @@ test('a process Rigger cannot tell is the dispatch\'s is recorded by its number 
       act = { over: false, go() { world.onRead = reads; world.finish(); world.settled().then(() => { act.over = true; }); } };
     } else act = await acts(world, by, { begins() { world.runsProcess(group + 1, { group }); }, reads });
     act.go();
-    await world.runsUntil(() => act.over, 'the act did not end');
-    assert.equal(left, true, 'the premise: each left the group before the read that would confirm it');
-    assert.deepEqual(readGroups(world.state).flatMap(({ unended = [] }) => unended).filter(({ pid }) => pids.includes(pid)).map(({ pid, started, name, cmd }) => ({ pid, started, name, cmd })), pids.map((pid) => ({ pid, started: undefined, name: 'renamed', cmd: `changed ${pid}` })));
+    await world.runsUntil(() => act.over || (exits && held), 'the act did not end');
+    if (exits) {
+      await world.settles();
+      exitCleanup();
+    }
+    assert.deepEqual([left, held], [true, true], 'the premise: each left the group before the read that would confirm it');
+    if (exits) assert.deepEqual(signedIn(world.state).filter((pid) => pids.includes(pid)), pids, 'the exit left one unnamed');
+    else assert.deepEqual(readGroups(world.state).flatMap(({ unended = [] }) => unended).filter(({ pid }) => pids.includes(pid)).map(({ pid, started, name, cmd }) => ({ pid, started, name, cmd })), pids.map((pid) => ({ pid, started: undefined, name: 'renamed', cmd: `changed ${pid}` })));
     assert.deepEqual(world.signals.filter(({ target }) => pids.includes(target)), [], 'one was signalled');
     assert.deepEqual(pids.map(world.isEnded), [false, false]);
   });
@@ -2636,4 +2655,220 @@ test('a start passes over a directory it may not search and begins work, except 
     assert.equal(readGroups(world.state).some(({ dispatch }) => dispatch === 'd-0'), begins);
     assert.equal(readGroups(world.state).some(({ dispatch }) => dispatch === 'd-earlier'), !begins);
   });
+});
+
+// The defect: a group's id, shown to have left the dispatch, taken for the dispatch's again once the program that has it is told by no leader.
+// Part of R-STATE-44, whose own test is above.
+test("a group whose id a read or a signal shows has left the dispatch is never signalled again, whatever later reads answer", { timeout: 240_000 }, async (t) => {
+  const lstart = (args) => String(args.at(-1)).endsWith('lstart=');
+  const [leader, member, child] = ["another program's leader", 'a member older than its own leader', 'no process'];
+  let learned = 0;
+  for (const by of ['an ending', ...ACTS]) for (const shows of [leader, member, child]) for (const after of by === 'an ending' ? ['answer', 'fail'] : ['answer', 'fail', 'hang, and Rigger exits']) await t.test(`${by}: a read shows ${shows}, and later reads ${after}`, async (t) => {
+    const from = learned;
+    // A member that outlives its kill holds the group past the reads that would empty it. Past the 30th read a pass only repeats those before it.
+    for (const stays of [false, true]) for (let at = 1, made = true; made && at <= 30; at += 1) {
+      const world = failedReadWorld(t);
+      const [{ group }] = world.models;
+      const [theirs, older] = [900_000_080, 900_000_081];
+      const order = { count: 0, made: false, passed: undefined, knew: false, stopped: false };
+      const takes = () => world.runsProcess(theirs, { group, started: LATER });
+      // The program that has the id then has no leader and no older member to tell it by.
+      const passes = () => {
+        order.passed = world.signals.length;
+        for (const pid of [group, older]) world.table.delete(pid);
+        takes();
+      };
+      const { signal } = world.host;
+      world.host.signal = (target, name) => {
+        try { return signal(target, name); } catch (error) { order.knew ||= order.made && order.passed === undefined && target === -group && error.code === 'ESRCH'; throw error; }
+      };
+      const reads = ({ args, blocking }) => {
+        if (order.stopped) return;
+        if (order.made && order.passed === undefined) {
+          passes();
+          if (after !== 'answer') for (const part of ['whole', 'standing', 'group', 'starts', 'descendants', 'workspace', 'scratch', 'other']) world.fail(part, after === 'fail' ? undefined : HANGS);
+        }
+        if (blocking || (order.count += 1) !== at) return;
+        order.made = true;
+        for (const row of [...world.table.values()]) if (row.group === group) world.table.delete(row.pid);
+        if (shows === child) return;
+        const whole = args.includes('-g') || args.includes('-A');
+        const asked = whole || (args.includes('-p') && String(args[args.indexOf('-p') + 1]).split(',').includes(String(group)));
+        if (shows === leader) world.runsProcess(group, { group, started: LATER }); else world.runsProcess(older, { group, started: 'Thu Oct 29 11:00:00 2026' });
+        takes();
+        order.knew = lstart(args) && (shows === leader ? asked : args.includes('-g') || String(args.at(-1)).includes('pgid='));
+      };
+      let act;
+      const begins = () => {
+        world.runsProcess(group + 1, { group, outlives: stays });
+        world.runsProcess(900_000_070, { cwd: act.workspace });
+        world.runsProcess(900_000_071, { cwd: act.scratch, refuses: true });
+        if (by === 'a pass') world.fail('scratch', undefined, 1);
+      };
+      if (by === 'an ending') {
+        await world.start();
+        await world.advance(1000);
+        world.fail('scratch', undefined, 1);
+        act = { workspace: world.workspaces[0], scratch: world.scratches[0], go() { begins(); world.onRead = reads; world.finish(); world.settled().then(() => { act.over = true; }); } };
+      } else act = await acts(world, by, { begins, reads });
+      act.go();
+      await world.runsUntil(() => act.over || (after.endsWith('exits') && order.passed !== undefined), 'the act did not end');
+      await world.settles();
+      order.stopped = true;
+      if (after.endsWith('exits')) exitCleanup();
+      const listed = signedIn(world.state).filter((pid) => [theirs, older].includes(pid));
+      made = order.made;
+      if (!made) break;
+      world.healAll();
+      if (order.passed === undefined) passes();
+      await nextStart(world);
+      if (!order.knew) continue;
+      learned += 1;
+      const sent = world.signals.slice(order.passed).filter(({ target, name }) => name !== 0 && [-group, group, theirs].includes(target));
+      assert.deepEqual([sent, listed, world.isEnded(theirs)], [[], [], false], `another program was signalled or named, its group shown by read number ${at}`);
+    }
+    assert.ok(learned > from, 'the premise: a read or a signal shows it');
+  });
+  assert.ok(learned > 100, `the premise: the orders are made, ${learned}`);
+});
+
+// The defect: the record names by its number and start time alone a process whose name and command line a read gave.
+// Part of R-STATE-56, whose own test is above.
+test('a member the start-time read confirmed keeps the name a later listing gave it, where every later read fails', { timeout: 60_000 }, async (t) => {
+  for (const by of ACTS.slice(0, 2)) await t.test(by, async (t) => {
+    const world = failedReadWorld(t);
+    const pid = world.models[0].group + 1;
+    let named = false;
+    const act = await acts(world, by, {
+      begins() { world.runsProcess(pid, { group: pid - 1, name: 'named', cmd: 'named --by-a-read' }); },
+      reads({ part, args }) {
+        if (part === 'group' && args.at(-1) === 'pid=,command=') named = true;
+        if (named && part === 'starts') for (const each of ['starts', 'standing', 'workspace']) world.fail(each);
+      },
+    });
+    act.go();
+    await world.runsUntil(() => act.over, 'the act did not end');
+    const held = readGroups(world.state).flatMap(({ unended = [] }) => unended).find((each) => each.pid === pid);
+    assert.deepEqual([named, held?.name, held?.cmd], [true, 'named', 'named --by-a-read']);
+  });
+});
+
+// The defect: a process the census listed, which left as its group emptied, forgotten with the group and so run on with no record.
+// Part of R-STATE-44, whose own test is above.
+test("a member the census alone listed, which leaves as its group empties, is named", { timeout: 30_000 }, async (t) => {
+  const world = failedReadWorld(t);
+  const [{ group }] = world.models;
+  const pid = group + 2;
+  let [joined, left] = [false, false];
+  const act = await acts(world, 'a pass', {
+    begins() { world.runsProcess(group + 1, { group }); },
+    reads({ part }) {
+      if (part === 'group' && !joined) { joined = true; world.runsProcess(pid, { group, parent: group + 1 }); }
+      if (part === 'starts' && joined && !left) { left = true; Object.assign(world.table.get(pid), { group: pid, parent: 1 }); world.table.delete(group + 1); }
+    },
+  });
+  act.go();
+  await world.runsUntil(() => act.over, 'the act did not end');
+  assert.deepEqual([joined, left], [true, true], 'the premise: it was listed, and left as the group emptied');
+  assert.ok(signedIn(world.state).includes(pid), 'the process runs on, and no sign names it');
+});
+
+// The defect: a stop refused in a group ending known to that ending alone, so Rigger's exit records nothing of the process.
+// Part of R-STATE-45, whose own test is above.
+test("a process a card's group ending could not stop or end is a sign in the record where Rigger exits during the next read", { timeout: 30_000 }, async (t) => {
+  for (const [what, dated] of [['a stop refused, its start time not yet read', false], ['one that outlives its kill, its start time read before', true]]) await t.test(what, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const pid = dated ? group + 1 : 900_000_070;
+    let held = false;
+    const act = await acts(world, "the card's group ending", {
+      begins() { world.runsProcess(pid, dated ? { group, outlives: true } : { cwd: act.workspace, refuses: true }); },
+      reads({ part, args }) {
+        const next = dated ? part === 'starts' && world.clock.now() >= 10_000 && world.standing().includes(`process ${pid}`) : part === 'descendants' && args[1] === String(pid);
+        if (!held && next) { held = true; world.fail(part, HANGS, 1); }
+      },
+    });
+    act.go();
+    await world.runsUntil(() => held || act.over, 'the ending did not go on');
+    await world.settles();
+    assert.equal(held, true, 'the premise: a read is in flight');
+    exitCleanup();
+    assert.ok(signedIn(world.state).includes(pid), 'the process is no sign');
+  });
+});
+
+// The defect: a later pass that cannot read the name puts in place of a sign one that names the process by its number alone.
+// Part of R-STATE-44, whose own test is above.
+test('a sign keeps the name a read gave as a later pass finds the process refused again', { timeout: 30_000 }, async (t) => {
+  const world = failedReadWorld(t);
+  const pid = 900_000_070;
+  const found = [];
+  const act = await acts(world, 'a pass', {
+    begins() { world.runsProcess(pid, { cwd: act.workspace, refuses: true, name: 'named', cmd: 'named --once' }); world.fail('scratch'); },
+    reads({ part, args }) { if (found.length > 0 && args.at(-1) === 'ucomm=') world.fail('other'); if (part === 'scratch') found.push(signsStanding(world.state, { host: world.host }).find((each) => each.pid === pid)); },
+  });
+  act.go();
+  await world.runsUntil(() => found.length > 4, 'no later pass was made');
+  assert.deepEqual(found.map((each) => each?.name), found.map(() => 'named'));
+  world.healAll();
+  world.table.delete(pid);
+  await world.runsUntil(() => act.over, 'the act did not end');
+});
+
+// The defect: only a read of the group itself says its id has gone, so one of the recorded processes that shows another leader is passed over.
+// Part of R-STATE-44, whose own test is above.
+test("a group whose id the read of the recorded processes shows is another's is never signalled again", { timeout: 60_000 }, async (t) => {
+  for (const by of ACTS.slice(0, 2)) await t.test(by, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const theirs = 900_000_080;
+    let [taken, from] = [false, undefined];
+    const act = await acts(world, by, {
+      begins() { world.runsProcess(group + 1, { group, outlives: true }); world.fail('scratch'); },
+      reads({ part, blocking }) {
+        if (taken && from === undefined) {
+          from = world.signals.length;
+          world.table.delete(group);
+          world.table.get(theirs).parent = 1;
+          world.heal('scratch');
+        }
+        if (blocking || part !== 'standing' || taken) return;
+        taken = true;
+        world.table.delete(group + 1);
+        world.runsProcess(group, { group, started: LATER });
+        world.runsProcess(theirs, { group, parent: group, started: LATER });
+      },
+    });
+    act.go();
+    await world.runsUntil(() => act.over, 'the act did not end');
+    world.healAll();
+    if (from === undefined) { from = world.signals.length; world.table.delete(group); }
+    await nextStart(world);
+    assert.equal(taken, true, 'the premise: the read showed the other leader');
+    assert.deepEqual([world.signals.slice(from).filter(({ target, name }) => name !== 0 && [-group, theirs].includes(target)), world.isEnded(theirs)], [[], false], 'another program was signalled');
+  });
+});
+
+// The defect: what a listing showed in the group kept, and named, once another read shows the group another's.
+// Part of R-STATE-44, whose own test is above.
+test("a process a listing showed in the group is not named once the read of the recorded processes shows the group another's", { timeout: 30_000 }, async (t) => {
+  const world = failedReadWorld(t);
+  const [{ group }] = world.models;
+  const theirs = group + 2;
+  let [listed, taken] = [false, false];
+  const act = await acts(world, 'a pass', {
+    begins() { world.runsProcess(group + 1, { group, outlives: true }); world.fail('scratch'); },
+    reads({ part }) {
+      if (part === 'group' && !listed) { listed = true; world.runsProcess(theirs, { group, started: LATER }); world.fail('starts'); }
+      if (part !== 'standing' || !listed || taken) return;
+      taken = true;
+      world.table.delete(group + 1);
+      world.runsProcess(group, { group, started: LATER });
+      for (const each of ['group', 'starts', 'workspace']) world.fail(each);
+    },
+  });
+  act.go();
+  await world.runsUntil(() => act.over, 'the act did not end');
+  assert.deepEqual([listed, taken, world.isEnded(theirs)], [true, true, false], 'the premise: a listing showed it, and the read the other leader');
+  assert.equal(signedIn(world.state).includes(theirs), false, "another program's process is named");
 });

@@ -83,7 +83,7 @@ function readEntries(path) {
  * directory by an absolute path where it has one, with its device and inode as decimal strings
  * where it has them, its scratch directory as `scratch`, an absolute `path` with its device and
  * inode likewise, where it has one, its tracked processes as `tracked` where it has any, whether a
- * read has shown the group empty since its command returned as `empty`, the
+ * read or a signal has shown that the group's id has left the dispatch as `vacated`, the
  * attempt at its card it was made for as `attemptId`, a string, where its caller named one, and a
  * dispatch the record can hold. No group
  * Rigger creates has an id of 1 or less, and L0 signals a group by its id negated, so 1, 0 or a
@@ -96,7 +96,7 @@ const isEntry = (entry) => typeof entry === 'object' && entry !== null
   && [entry.device, entry.inode].every(isDecimal)
   && (entry.scratch === undefined || (typeof entry.scratch === 'object' && entry.scratch !== null && typeof entry.scratch.path === 'string' && isAbsolute(entry.scratch.path) && [entry.scratch.device, entry.scratch.inode].every(isDecimal)))
   && (entry.tracked === undefined || (Array.isArray(entry.tracked) && entry.tracked.every(isTracked)))
-  && [entry.settled, entry.empty].every((mark) => mark === undefined || typeof mark === 'boolean')
+  && [entry.settled, entry.vacated].every((mark) => mark === undefined || typeof mark === 'boolean')
   && (entry.unended === undefined || (Array.isArray(entry.unended) && entry.unended.every(isUnended)))
   && (entry.unread === undefined || (Array.isArray(entry.unread) && entry.unread.every(isUnread)))
   && (entry.attemptId === undefined || (typeof entry.attemptId === 'string' && entry.attemptId !== ''))
@@ -231,7 +231,7 @@ export const signsOf = (entry, wrote, { unended = [], unread = [] }) => {
 export function keepEntry(directory, held, fields, { wrote, ...options } = {}) {
   const entries = readGroups(directory);
   const at = entries.findIndex((entry) => sameEntry(entry, held));
-  const before = { ...(at < 0 ? held : entries[at]), ...(held.empty === true ? { empty: true } : {}) };
+  const before = { ...(at < 0 ? held : entries[at]), ...(held.vacated === true ? { vacated: true } : {}) };
   const kept = Object.fromEntries(Object.entries({ ...before, ...fields, ...(wrote === undefined ? {} : signsOf(before, wrote, fields)) }).filter(([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0)));
   for (const sign of fields.unended ?? []) wrote?.add(processOf(sign));
   for (const sign of fields.unread ?? []) wrote?.add(partOf(sign));
@@ -241,9 +241,9 @@ export function keepEntry(directory, held, fields, { wrote, ...options } = {}) {
   writeGroups(directory, entries, options);
 }
 
-/** Marks `entry`, whose group a read has shown empty, so in memory and at once in the record in `directory`, whatever ends the step that read it. */
-export function markEmpty(directory, entry, options) {
-  entry.empty = true;
+/** Marks `entry`, whose group's id has left the dispatch, so in memory and at once in the record in `directory`, whatever ends the step that learned it. */
+export function markVacated(directory, entry, options) {
+  entry.vacated = true;
   try { keepEntry(directory, entry, {}, options); } catch { /* The next write of the entry carries the mark. */ }
 }
 

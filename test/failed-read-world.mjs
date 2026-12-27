@@ -141,8 +141,8 @@ export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
     const prepared = preparationStop({ id, card: 2105, stopping, directory: state, sink: world.sink, host });
     return runUntilStopped(prepared, { command: '/controlled/command', args: [], cwd: root, env: {}, timeout, host, emitter: world.sink.emitter({ layer: 'L0', card: 2105, dispatch: id }) });
   };
-  /** Ends dispatch `at`'s command. */
-  world.finish = (at = 0, ...how) => { listed = 'workspace'; models[at].finish(...how); };
+  /** Ends dispatch `at`'s command, its group kept from emptying where the test sets `world.keeps`, since no pass reads a group once it has emptied. */
+  world.finish = (at = 0, ...how) => { listed = 'workspace'; if (world.keeps) world.keepsGroup(models[at].group); models[at].finish(...how); };
   world.advance = async (by) => { clock.advance(clock.now() + by); await turn(t); };
   /** Lets every callback already due run, with the clock still. */
   world.settles = async () => { for (let turns = 0; turns < 40; turns += 1) await turn(t); };

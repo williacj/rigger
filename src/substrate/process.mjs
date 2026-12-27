@@ -290,10 +290,11 @@ function* tracking(dispatches, host) {
       const late = !serving.includes(call);
       // With its leader another's, the group is another's by now. Once the ending has emptied the group, that can be so with no
       // leader to show it, so what the group alone shows then is told by pid alone, and no pass ends it.
-      const lost = late && table.some(({ pid, started }) => pid === call.child.pid && started !== call.started);
+      const running = call.child.exitCode === null && call.child.signalCode === null;
+      const lost = !running && table.some(({ pid, group, started }) => (pid === call.child.pid && started !== call.started) || (group === call.child.pid && started < call.started));
+      if (lost) call.watch?.vacate();
       const tracked = late ? new Map(call.tracked) : call.tracked;
       if (!late && call.readFailure !== undefined && !call.exiting) {
-        const running = call.child.exitCode === null && call.child.signalCode === null;
         call.readFailure = running ? undefined : 'answered';
         if (running) call.watch?.answered();
       }
@@ -656,12 +657,12 @@ const occupied = (group, kill = SIGNAL) => answers(-group, kill);
 const SIGNAL = realHost.signal;
 
 /**
- * `kill`, which keeps at once, before anything else is awaited, what a signal alone shows: in `watch.vacant` that `group` holds
+ * `kill`, which keeps at once, before anything else is awaited, what a signal alone shows: with L1's `watch` that `group` holds
  * no process, so its id can only be another's from then on, and with L1's `watch` each process L0 may not stop or kill.
  */
 const heard = (kill, group, watch) => (watch === undefined ? kill : (target, name) => {
   try { return kill(target, name); } catch (error) {
-    if (error.code === 'ESRCH' && target === -group) watch.vacant = true;
+    if (error.code === 'ESRCH' && target === -group) watch.vacate();
     if (error.code === 'EPERM' && target > 0 && (name === 'SIGSTOP' || name === 'SIGKILL')) watch.unended({ pid: target, reason: 'EPERM' });
     throw error;
   }
@@ -1226,10 +1227,21 @@ async function reading(looks, ps, timeout, deadline, trace, host = realHost, wat
 /** Why a later read of a dispatch was not begun: its failure already stands, and no read after that is for it (`R-STATE-42`). */
 export const NOT_BEGUN = 'the failure of the dispatch already stands, so L0 began no later read for it';
 
+/**
+ * Whether `printed`, what a read given `args` answered, shows another process at the pid of the leader
+ * `entry` names, by its start time. The system gives no process the pid of a group that still has a
+ * member, so the dispatch's group has then gone, and its id with it. It throws where L0 cannot read the
+ * start, which shows nothing.
+ */
+const another = (entry, args, printed) => entry !== undefined && args.at?.(-1).endsWith('lstart=') && [...printed.matchAll(new RegExp(`^ *${entry.group} .*?(\\S+ \\S+ +\\d+ \\S+ \\d+) *$`, 'gm'))].some(([, start]) => secondsOf(start) !== entry.started);
+
 /** `run`, for a read `watch` is told of: it fails with nothing run once the failure the read is for stands. */
 async function runFor(watch, ...call) {
   if (watch?.over()) throw new Error(NOT_BEGUN);
-  return run(...call);
+  const printed = await run(...call);
+  // The system gives no process the pid of a group that has a member, so another process at the leader's shows the dispatch's group gone.
+  try { if (another(watch?.entry, call[1], printed)) { watch.listed?.clear(); watch.vacate(); } } catch { /* A start time L0 cannot read shows nothing. */ }
+  return printed;
 }
 
 /**
@@ -1239,28 +1251,30 @@ async function runFor(watch, ...call) {
  * the whole table that succeeded as the command ran; `seen`, a process of the dispatch a read showed
  * alive, by its `pid` and, where a read gave it, when it `started`; `gone`, the pid of one L0 has
  * shown ended since; `unended`, one L0 could not end, as it finds so, with why; and `over`, which
- * answers whether the failure a pass reads again for now stands, so that L0 begins no read for it.
+ * answers whether the failure a pass reads again for now stands, so that L0 begins no read for it. Beside them
+ * stand `vacate`, called once the group's id has left the dispatch for good, and `entry`, the dispatch's in
+ * the record, which then says so as `vacated`.
  *
  * A read whose answer cannot be used fails too, which only the step learns, so the step's `unread`
  * names the last read that ended as the one that failed, unless one already has.
  */
-function watched(watch, confirms = false, look = () => {}) {
+function watched(watch, confirms = false, look) {
   if (watch === undefined) return undefined;
   // With `confirms`, the members reads of the group listed, which wait here, across the watch's passes, on the next read that says whose the group is.
   const listed = (watch.listed ??= new Map());
-  let last;
-  let failed = false;
+  let [last, failed] = [undefined, false];
   const tell = (each) => (confirms ? listed.set(each.pid, { ...listed.get(each.pid), ...each }) : watch.seen(each));
-  const step = {
+  return {
     ...watch,
     failed(began, reason) { failed = true; watch.failed(began, reason); },
     read(began, args, printed) {
       last = began;
       watch.read(began);
+      // Once the group's id has left the dispatch, what a read of the group's processes shows is another's.
+      if (look !== undefined && ((args.includes('-g') && printed === '' && !look()) || watch.entry?.vacated)) return;
       // What a read says of a process is kept as it is read, since every later read can fail.
       if (args.at?.(-1) === 'ucomm=' && printed !== '') tell({ pid: Number(args[1]), name: printed.replace(/ *\n$/, '') });
       if (!args.includes?.('-g') && args.at?.(-1) !== 'pid=,command=') return;
-      if (printed === '' && args.includes('-g')) look();
       // Each process it lists: alive, or a zombie, which has ended, where the read shows its state.
       for (const line of printed.split('\n')) {
         const [, pid, rest] = /^\s*(\d+) (.*)$/.exec(line) ?? [];
@@ -1271,7 +1285,6 @@ function watched(watch, confirms = false, look = () => {}) {
     },
     unread(reason) { if (!failed) watch.failed(last, reason); },
   };
-  return step;
 }
 
 /** The tool a read `looks` yields runs in, and its arguments: `ps` for a list of them, or the `tool` it names. */
@@ -1443,7 +1456,7 @@ function runOnce(ps, args, remaining, timeout, spawn = realHost.spawnSync) {
  */
 async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = realHost, watch, pass, confirm }, killed) {
   if (!occupied(group, kill)) return [];
-  const step = watched(watch, confirm !== undefined, () => occupied(group, kill) || watch.empty());
+  const step = watched(watch, confirm !== undefined, () => occupied(group, kill));
   // Each step ends `readTimeout` after it begins, and its reads are given up `spare` after that.
   const within = (looks, spare = 0) => {
     const deadline = host.clock.now() + readTimeout;
@@ -1458,7 +1471,7 @@ async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = re
   // read that last confirmed it the one recorded, since a read that hangs can outlast the group.
   if (pass !== undefined) pass.end = () => {
     const called = [...calls.values()].some((call) => call.child.pid === group && !call.contained);
-    const sure = host.clock.now() - pass.confirmed <= UNREAPED_BOUND;
+    const sure = !watch.entry?.vacated && host.clock.now() - pass.confirmed <= UNREAPED_BOUND;
     if (!killing && (called || !sure || !occupied(group, kill))) return;
     if (!called && sure) signal(group, 'SIGKILL', kill);
     const reached = (named ?? []).filter(({ pid }) => answers(pid, kill));
@@ -1473,14 +1486,13 @@ async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = re
     step?.unread(error.message);
   }
   if (pass?.exited) throw leaving();
-  if (confirm !== undefined && !(await confirm())) return [];
+  if (watch?.entry?.vacated || (confirm !== undefined && !(await confirm()))) return [];
   if (pass?.exited) throw leaving();
   killing = true;
   const { stuck, joined, unread, unlisted, unconfirmed } = await ended(group, { ps, readTimeout, kill, host, step, confirm }, KILL_BOUND, listed);
   if (joined && unnamed === undefined) left ??= 'a read after the kill found a process in the group, alive or exited, that the read just before the kill had not listed: the kill of the group was sent while it may have been a member, though it may have exited on its own';
   if (unread !== undefined && unnamed === undefined) left ??= `the reads of the group after its kill failed, so the kill of the group may have ended a process no read before it had listed: ${unread}`;
   const unshown = [...stuck, ...reachedUnread(named, stuck, { unlisted, unconfirmed }, kill)];
-  for (const each of unshown) step?.unended(each);
   const unended = await reading(described(unshown, named), ps, readTimeout, undefined, undefined, host, step).catch(() => unshown);
   if (pass?.exited) throw leaving();
   // One the kill did not reach, since it had left the group, still answers signal 0, and L1 goes on holding it.
@@ -2405,16 +2417,16 @@ export async function runUntilStopped(stopping, options) {
  * `recorded.unended` with why. One no read lists has already ended, and it records nothing of it
  * (`ARCHITECTURE.md`, "Failure model").
  *
- * A read that lists no process of the group, while signal 0 does not reach it, shows it empty, and
- * L0 tells `onEmpty`. A group recorded as `empty` is neither read nor signalled, since its id can only
- * be another's now.
+ * A group whose id has left the dispatch, as a read or a signal shows it (`heard`, `runFor`), is told to
+ * `watch` as `vacate`, and one recorded as `vacated` is neither read nor signalled, since its id can
+ * only be another's now.
  * `watch`, which L1 gives, is told of the reads and of what they show (`watched`), and, but for a
  * call as Rigger is `starting`, has the exit cleanup end the call where Rigger exits meanwhile
  * (`endedPass`). `whole` says the call is a later read of a dispatch whose read failed ("Signs of an
  * earlier dispatch's process"): it goes on past a group it cannot read, and hands back each part it
  * could not read as unread. No read it makes blocks the event loop.
  */
-export async function killRecordedGroup({ group, started, tracked = [], emitter, directory, identity, scratch, settled = false, empty = false, unended: signProcesses = [], unread = [], onSigns, watch, starting = false, whole = false, host = realHost, readTimeout = READ_TIMEOUT }) {
+export async function killRecordedGroup({ group, started, tracked = [], emitter, directory, identity, scratch, settled = false, vacated = false, unended: signProcesses = [], unread = [], onSigns, watch, starting = false, whole = false, host = realHost, readTimeout = READ_TIMEOUT }) {
   requireHost(host);
   const { ps, lsof, signal } = host;
   const pass = watch === undefined || starting ? undefined : { host, group, emitter, events: [], end: undefined, exited: false };
@@ -2425,13 +2437,13 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
   passes.add(exiting);
   try {
     const pendingReads = [];
-    const groupRead = !empty && (!settled || unread.some(({ kind }) => kind === 'group' || kind === 'dispatch'));
-    let starts = new Map();
-    let ours = false;
+    const groupRead = !vacated && (!settled || unread.some(({ kind }) => kind === 'group' || kind === 'dispatch'));
+    let [starts, ours] = [new Map(), false];
     // A read that says whose the group is answers whether it is the dispatch's, tells L1 of its members where it is, and, unless it is another's,
     // of each member a read before it listed, by pid alone. One that fails says neither, so what was listed waits on.
     const told = (members, same) => {
-      if (same || members.size === 0 || watch?.vacant) for (const each of watch?.listed?.values() ?? []) watch.seen(each);
+      if (members.size > 0 && !same) watch?.vacate();
+      else for (const each of watch?.listed?.values() ?? []) watch.seen(each);
       watch?.listed?.clear();
       if (same && pass !== undefined) pass.confirmed = host.clock.now();
       if (same) for (const [pid, start] of members) watch?.seen({ pid, started: start });
@@ -2440,7 +2452,7 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
     if (groupRead) {
       try {
         starts = await startsIn(ps, group, readTimeout, host, watch, adapter.kill);
-        ours = told(starts, !watch?.vacant && recorded(group, started, starts));
+        ours = told(starts, recorded(group, started, starts));
       } catch (error) {
         // A pass over the whole dispatch goes on to its other parts, and hands back the group as unread.
         if (!whole || pass.exited) throw error;
@@ -2468,12 +2480,12 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
       // The reads since may have taken seconds, in which the group can empty and its id go to another's.
       const confirm = pass === undefined ? undefined : async () => {
         let now;
-        try { now = await startsIn(ps, group, readTimeout, host, watch, adapter.kill); } catch (error) {
+        try { now = watch.entry?.vacated ? new Map() : await startsIn(ps, group, readTimeout, host, watch, adapter.kill); } catch (error) {
           // The system gives no other the id of a child Rigger has not reaped. L1 has one `watch` for a dispatch, so this is its own leader.
           if (!pass.exited && [...calls.values()].some((call) => call.watch === watch && call.child.exitCode === null && call.child.signalCode === null)) return true;
           throw error;
         }
-        return told(now, now.size > 0 && !watch?.vacant && recorded(group, started, now));
+        return told(now, now.size > 0 && recorded(group, started, now));
       };
       try {
         const ended = await contain(group, { ...adapter, confirm }, 'recorded.killed');
@@ -2656,9 +2668,7 @@ async function startsIn(ps, group, timeout, host = realHost, watch, kill = host.
     if (short !== undefined) continue;
     const live = [...rows].map(([pid, row]) => [pid, /^(\S+)\s+(.*)$/.exec(row)]).filter(([, row]) => !row?.[1].startsWith('Z'));
     try {
-      const starts = new Map(live.map(([pid, row]) => [pid, secondsOf(row?.[2] ?? '')]));
-      if (rows.size === 0) watch?.empty();
-      return starts;
+      return new Map(live.map(([pid, row]) => [pid, secondsOf(row?.[2] ?? '')]));
     } catch (error) {
       watch?.failed(began, error.message);
       throw error;

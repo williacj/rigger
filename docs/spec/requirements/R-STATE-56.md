@@ -2,7 +2,7 @@ ABOUTME: Requirement R-STATE-56 of Rigger's requirement register, with any rows 
 
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
-| R-STATE-56 | As Rigger ends a dispatch, it cannot always tell whether a process its reads showed is the dispatch's. `### R-STATE-56 — A process Rigger cannot tell is the dispatch's` marks each such process in. Rigger does not signal a process so marked. It records that process as not ended, by its number, and by name and command line where a read gave them, and waits on it no further. | the engine | the test suite | |
+| R-STATE-56 | As Rigger ends a dispatch, it cannot always tell whether a process its reads showed is the dispatch's. `### R-STATE-56 — A process Rigger cannot tell is the dispatch's` marks each such process in. Rigger does not signal a process so marked. It records that process as not ended, by its number, and by name and command line where Rigger still holds them, and waits on it no further. The record never lacks the number, but it can lack a name or a command line that a read gave. | the engine | the test suite | |
 
 ### R-STATE-56 — A process Rigger cannot tell is the dispatch's
 

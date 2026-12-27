@@ -4048,12 +4048,16 @@ failed read until the failure is settled or stands:
   finds, one working in a directory among them. As a pass ends, and at Rigger's own exit, L1 names in
   the entry each such process not yet shown gone, with its start time where L0 holds one. That naming
   alone makes no sign while Rigger runs.
-- **A group shown empty.** Once the command has returned, a read that lists no process of the group,
-  while signal 0 does not reach it, shows the group empty. L1 then marks that in the entry. No later
-  pass or start reads or signals that group, whose id can then only be another's.
-- **A group a signal shows empty.** Where a signal L0 sends the group finds no process in it, no pass
-  or group ending signals that group again. A pass can still read it. L1 puts the mark in the entry
-  with the last write of that dispatch's ending, of the group ending or of Rigger's own exit.
+- **When the group's id leaves the dispatch.** The system gives the id to another program only once the
+  dispatch's group is empty. So once the command has returned, each of these shows that the id has left
+  the dispatch for good:
+  - A read lists no process of the group, while signal 0 does not reach it.
+  - A signal L0 sends the group finds no process in it.
+  - A read of start times shows, at the leader's pid, a process that started at another time.
+  - A read of start times shows a member of the group that started before the recorded leader.
+- **What L1 does then.** L1 marks the entry `vacated` as L0 learns it, before L0 waits on another read.
+  From then on no ending, pass or start kills that group, and no later pass or start reads it. Rigger's
+  own exit during a command's own ending does not ask the mark.
 - **A kill of the group.** In a pass and in a group ending, L0 reads the start times of the group's
   processes again just before each kill of the group, with no other read between. It kills only where
   that read shows the group still the one recorded. Where it shows the group empty or another's, L0
@@ -4063,10 +4067,10 @@ failed read until the failure is settled or stands:
   one step.
 - **A process listed in a group.** In a pass and in a group ending, a listing of the group counts once a
   read of its start times confirms the group. Until then L1 keeps each listed process by its pid,
-  across passes, with the last name and the last command line a read gave for that pid. L0 signals none
-  on those. Where the group proves empty, they stay known so until a read shows them gone. Where it
-  proves another's, L1 forgets them. Where no read answers, the entry names them beside the unread
-  group.
+  across passes, with the name and command line a read gave where L1 still holds them. The pid is never
+  lost, though a description can be. L0 signals none of them on a description. Where the group proves
+  empty, they stay known so until a read shows them gone. Where it proves another's, L1 forgets them.
+  Where no read answers, the entry names them beside the unread group.
 - **A whole-table read for another dispatch.** Until a dispatch's ending has settled, L0 tells L1 of
   each process such a read shows descended from it, except in a read exit cleanup makes. L1 acts on
   what it is told only where it holds a failure, and then waits for a read in flight before it
