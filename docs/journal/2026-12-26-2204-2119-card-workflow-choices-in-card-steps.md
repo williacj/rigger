@@ -95,7 +95,9 @@ took, not for a saved hold, so it is outside this card's class.
 | P5 | Retries going on past a failed retry, or out of the panel's order |
 | P6 | `decide` skipped in a cancelled run no judge failed in, or the wrong kept failure reported |
 | P7 | A notice owed by a failure's wording rather than its mark, or none owed for a held try |
-| P8, both tests | The last hold kept instead of the first, a saved hold left without its notice, or a hold not whole reported after a later failure |
+| P7, as the panel acts on it | `panelNext` asking `noticeOwed` without the tries or without the kept failures, so a held try or a marked judge's or `decide`'s failure goes without its notice |
+| P8, the first test | The last hold kept instead of the first, or a saved hold left without its notice |
+| P8, the second test | A hold not whole reported after a later failure, a cancellation not reported first, or a failed notice thrown at once instead of kept behind the hold's failure |
 | P9 | A failed `decide`'s notice owed by its wording rather than its mark |
 | `test/activities.test.mjs`, the hold-saved mark | The wrapper or the converter dropping the mark of a failure whose hold's closer was saved |
 | `test/failures.test.mjs`, no details where no mark | The converter passing a detail other than a mark into the Service (`R-SAFE-14`) |
@@ -142,6 +144,25 @@ its anchor; the row above is the rerun.
 `npm run proof:diff -- test/failures.test.mjs` at e26cc3e9: the new test, which declared
 `R-SAFE-12` there and declares `R-SAFE-14` at the head, has no verdict at the base, where the file
 cannot import `MARKS` and `holdSaved`, and passes at e26cc3e9.
+
+## Round 1's attack: the panel's notice choice and a kept notice failure
+
+The pre-round-1 attacker found that no test drove `panelNext` with row P7's inputs: handing
+`noticeOwed` no kept failures, or no tries, survived. It also found that the second P8 test proved a
+kept notice failure only through a cancellation, which is reported first in either order, so
+dropping `notice` from `KEPT` survived. The P7 test "as the panel acts on it" drives `panelNext`
+over L2's hold or `move`, a held try or none, and the mark on a judge's failure, on `decide`'s, or
+on neither. The second P8 test gains an unrecorded hold beside a notice failure that is no
+cancellation.
+
+Each is `npm run mutation:receipt` at 20f943d4, through the suite slot, with the anchor found once
+of once, exits 0, 1, 0, the source's hash the same before and after, and one test counted:
+
+| Mutation of `card-steps.mjs` | Status | The test failing, at its assertion |
+|---|---|---|
+| `noticeOwed({ decision, tries, failures: [] })` in `panelNext` | killed | P7 as the panel acts on it: "decide failed, held false, the mark on decide" |
+| `noticeOwed({ decision, tries: [], failures: … })` in `panelNext` | killed | P7 as the panel acts on it: "decide move, held true, the mark on none" |
+| `KEPT` to `['owner']` | killed | the second P8 test: "a failed notice is kept, and the hold's failure reported ahead of it" |
 
 ## Replay of the base's histories
 
