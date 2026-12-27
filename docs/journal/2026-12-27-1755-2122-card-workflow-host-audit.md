@@ -193,7 +193,19 @@ owed. The searches above are evidence only:
 - A count of each helper's uses after the edits.
 - The blame over removed lines.
 
-## Outside this card
+## Orphaned helper code deleted
 
-`test/workers-process.mjs` still takes `mergedFirst`, which only row 31's removed subtest used.
-That file is outside "Lands in", so the option is left for its own card.
+The card's revised "Lands in" admits deletions from `test/workers-process.mjs` of what this card's
+removals orphan, and nothing else. Each deletion below is code no test at the head calls, with the
+removed test that last called it:
+
+| Deleted from `test/workers-process.mjs` | Last called by |
+|---|---|
+| `UNMADE['line deleted']`, and its `LINE_DELETED` import | Row 37's S1/S2, S3 and S6 rows for a line deleted, and row 38's deleted row |
+| `UNMADE['branch refused']`, and its `BRANCH_REFUSED` import | Row 37's S4 row |
+| The `scratch` option, its refusal under `R-WORK-26`, and the `SCRATCH_REFUSED` import | Row 32's A8 |
+| The `mergedFirst` option and the forge read that merged the pull request | Row 31's "the merge already made" |
+| The `<role>.stopped` file a held role wrote once its dispatch was stopped | Row 36's two rows for a timeout before the judge's process started |
+
+`UNMADE['escalation not made']` has no caller at the base either, so it is not this card's
+orphan and stays.
