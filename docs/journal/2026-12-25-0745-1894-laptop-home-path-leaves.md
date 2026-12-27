@@ -5,15 +5,18 @@ the digests that moved, what the push check read and needed, and the private lis
 
 The owner ruled on 2026-12-22 that the path goes ([#1894](https://github.com/williacj/rigger/issues/1894#issuecomment-8066277860)),
 and approved new bytes for the audit file in
-[PV-U110](https://github.com/williacj/rigger/issues/1542#issuecomment-8066900709). This entry prints neither form of the
-path. Every figure here is a measurement made on 2026-12-25.
+[PV-U110](https://github.com/williacj/rigger/issues/1542#issuecomment-8066900709) and
+[PV-U123](https://github.com/williacj/rigger/issues/1542#issuecomment-8105774758). This entry prints neither form of the
+path. Every figure here is a measurement made on 2026-12-25, unless it says otherwise.
 
 ## What was replaced
 
-The script ran on `f47f4d5f628b681169dadb9d9188942908331309`, the commit each report names. `main` was merged later, at
-`5a47eb63ff3770c47f097bb1a7a8680ed14709ab`, which is the branch's base. Its commits between the two change none of the scrubbed
-files and add neither form of the path. `git grep -lF` at the first counted 319 files with the path, and 322 with the path or its
-dashed form, all under `docs/` and `test/`. The card's script changed those 322 files and no other.
+The script ran on `f47f4d5f628b681169dadb9d9188942908331309`, the commit each report names. `main` was merged twice
+later, last on 2026-12-26 at `d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7`, which is the branch's base. Between the first and
+the last, `main` changed two of the scrubbed files, `test/maker-git.test.mjs` and `test/provider-claude.test.mjs`, and
+added neither form of the path to any other file. The script changes the same 322 files on both.
+`git grep -lF` at the first counted 319 files with the path, and 322 with the path or its dashed form, all under
+`docs/` and `test/`. The card's script changed those 322 files and no other.
 
 At the head, counted by the same command over every tracked file:
 
@@ -39,7 +42,7 @@ perl -pi -e 's/CommandLine/<redacted>/g if $. == 320' docs/spikes/projects-v2-mi
 Then, in a clone that has both commits, with the head's SHA in `head`:
 
 ```sh
-base=5a47eb63ff3770c47f097bb1a7a8680ed14709ab
+base=d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7
 git worktree add --detach /tmp/scrub-check "$base" && cd /tmp/scrub-check
 sh /tmp/replace.sh "$base"
 git add -A && git write-tree
@@ -48,7 +51,7 @@ git diff -R --cached "$head" -- docs/spikes
 git diff -R --cached "$head" -- test
 ```
 
-`git write-tree` gives `d8e464639af9bfc02a92ad9b66959889b55354ed`. The `--stat` names every file the head changes by hand:
+`git write-tree` gives `e632bd0ec2cf0baaba02bb65c4c650677b554d84`. The `--stat` names every file the head changes by hand:
 
 - the 17 reports in `docs/spikes/`, where the next command shows the added sentences alone;
 - `test/provider-claude.test.mjs`, the only file under `test/`;
@@ -62,6 +65,10 @@ The script also redacts the login name `git` in eight sample addresses of the au
 changed line whole, so it would have refused both lines.
 
 ## The digests that moved
+
+The owner approved three changes to the audit file and nothing else: PV-U110 the path in 9 places and the login name in
+8 addresses, and PV-U123 the dashed form in 9 places. Those counts were read from the base's file, and making only those
+replacements in it, by a separate program, gave the head's file byte for byte.
 
 | `docs/spikes/existing-suite-audit.json` | Base | Head |
 |---|---|---|
@@ -99,7 +106,7 @@ declare `R-WORK-31`.
 ## The private list, on each host
 
 `rowsIn` and `readList` of `.githooks/refuse-private-content.mjs` read four made lines, each with that host's own list.
-The laptop's run used a worktree at the base, where the check's blob is the head's, `d9b98689d19090543c2166c92f89eaf7edb97372`.
+The laptop's run used a worktree at `f47f4d5f`, where the check's blob is the head's, `d9b98689d19090543c2166c92f89eaf7edb97372`.
 
 | Line holds | Studio | Laptop |
 |---|---|---|
@@ -129,11 +136,11 @@ for (const [name, line] of Object.entries(lines)) console.log(`${name}: ${rowsIn
 ## The push check, and the memory it needs
 
 On the Studio, with its private list, the check read every commit the branch adds before this entry's, up to
-`a017ccfef76d97bf005f72860c3e1299306a842e`. It exited 0 and refused nothing. Read by itself, the merge
-of `main`, `e3e328df426a0987c0b1166e4bbb47a0f3cde250`, was not refused either.
+`a017ccfef76d97bf005f72860c3e1299306a842e`. It exited 0 and refused nothing. Read by themselves, the merges
+of `main` were not refused either: `e3e328df426a0987c0b1166e4bbb47a0f3cde250` and `7dfa5909a3408fffcc4555a6f8894aef803806fc`.
 
-The card gives a heap limit of 24000 MB. This push uses `NODE_OPTIONS=--max-old-space-size=5000`, because 5000 is the
-smallest limit that was seen to pass:
+The card gives a heap limit of 24000 MB. The first push used `NODE_OPTIONS=--max-old-space-size=5000`, because 5000 is the
+smallest limit that was seen to pass. Later pushes do not read the audit file again and need no setting:
 
 | Limit in MB | Result |
 |---|---|
@@ -151,3 +158,16 @@ At `a017ccfef76d97bf005f72860c3e1299306a842e`, on the Studio with Node 26.15.1:
 - `npm run test:host -- test/in-process-fixtures-host.test.mjs test/stand-in-agent.test.mjs`: 45 passed, 0 failed. These
   start the stand-in Codex, whose recorded answer is one of the changed fixtures.
 - `npm run preflight -- 1894`: every check passed.
+
+On 2026-12-26, with `main` merged, at `7dfa5909a3408fffcc4555a6f8894aef803806fc`:
+
+- `npm test`, run whole by the merge's hook: 9808 tests, 9806 passed, 0 failed, 2 todo.
+- The same two host files: 46 passed, 0 failed.
+
+Two earlier runs of the same tree each failed one test, in a file this card does not change, on a host under load from
+other suites. The merge was committed only on the green run. Each file then passed three times by itself:
+
+- `test/provider-contract.test.mjs`: "C2 Claude streams initialization and a terminal result" got `EPIPE` as it wrote to
+  the stand-in;
+- `test/workspace.test.mjs`: "given a topic ps prints another way", case `linked`, got a refusal that named another live
+  process than the one it started.
