@@ -139,36 +139,59 @@ test('at the pseudo-terminal the verb is run at, a shell and a Node process give
 // Temporary, reverted by the next commit: card 2150's Linux red run and receipts, on CI's Ubuntu runner.
 test('card 2150 Linux evidence', async () => {
   if (process.platform !== 'linux') return;
-  const { symlinkSync, realpathSync } = await import('node:fs');
+  const { symlinkSync, realpathSync, readFileSync } = await import('node:fs');
   const { temporaryDirectory } = await import('./temporary-directory.mjs');
-  const { gzipSync } = await import('node:zlib');
   const { NODE_TEST_CONTEXT, ...env } = process.env;
-  const emit = (label, value) => {
-    const packed = gzipSync(JSON.stringify(value)).toString('base64');
-    for (let at = 0; at < packed.length; at += 2000) process.stderr.write('C2150 ' + label + ' ' + packed.slice(at, at + 2000) + '\n');
-  };
+  const emit = (label, text) => process.stderr.write('C2150 BEGIN ' + label + '\n' + text + '\nC2150 END ' + label + '\n');
   const call = (command, args, cwd = process.cwd()) => spawnSync(command, args, { cwd, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const head = call('git', ['rev-parse', 'HEAD']).stdout.trim();
-  const tree = join(realpathSync(temporaryDirectory('c2150-')), 'tree');
-  assert.equal(call('git', ['worktree', 'add', '--quiet', '--detach', tree, 'HEAD']).status, 0);
-  try {
-    symlinkSync(realpathSync('node_modules'), join(tree, 'node_modules'), 'dir');
-    assert.equal(call('git', ['checkout', '725faadd480d755d61e04e4dd00a649e60049ffc', '--', 'test/verdict-world.mjs'], tree).status, 0);
-    const red = call('sh', ['test/suite.sh', '--test-name-pattern=where script has ended', 'test/verdict-world.test.mjs'], tree);
-    emit('RED', { head, status: red.status, signal: red.signal, stdout: red.stdout, stderr: red.stderr });
-  } finally {
-    call('git', ['worktree', 'remove', '--force', tree]);
-  }
+  const suite = ['test/suite.sh', '--test-name-pattern=where script has ended', 'test/verdict-world.test.mjs'];
+  // Runs the Linux test in a disposable worktree of HEAD that `prepare` has changed.
+  const inTree = (label, prepare) => {
+    const tree = join(realpathSync(temporaryDirectory('c2150-')), 'tree');
+    assert.equal(call('git', ['worktree', 'add', '--quiet', '--detach', tree, 'HEAD']).status, 0);
+    try {
+      symlinkSync(realpathSync('node_modules'), join(tree, 'node_modules'), 'dir');
+      prepare(tree);
+      const ran = call('sh', suite, tree);
+      emit(label, 'head ' + head + '\nexit ' + ran.status + '\n' + call('git', ['diff', '--stat', 'HEAD'], tree).stdout + ran.stdout + ran.stderr);
+      return ran;
+    } finally {
+      call('git', ['worktree', 'remove', '--force', tree]);
+    }
+  };
+  const restore = (tree, ref, path) => assert.equal(call('git', ['checkout', ref, '--', path], tree).status, 0);
+
+  const red = inTree('RED', (tree) => restore(tree, '725faadd480d755d61e04e4dd00a649e60049ffc', 'test/verdict-world.mjs'));
+  const earlier = inTree('EARLIER', (tree) => {
+    restore(tree, '906b681c5dc563d95d68d462f6f3e1eb6af2dd1b', 'test/verdict-world.test.mjs');
+    const helper = join(tree, 'test/verdict-world.mjs');
+    const parts = readFileSync(helper, 'utf8').split('complained += chunk;');
+    assert.equal(parts.length, 2);
+    writeFileSync(helper, parts.join("complained += '';"));
+  });
+  const wrong = [];
+  const expect = (holds, what) => { if (!holds) wrong.push(what); };
+  expect(red.status !== 0 && /tests 1\n/.test(red.stdout) && /fail 1\n/.test(red.stdout), 'red: one test, failing');
+  expect(/write EPIPE/.test(red.stdout) && !/atTerminal could not write/.test(red.stdout), 'red: the unhandled EPIPE');
+  expect(earlier.status === 0 && /tests 1\n/.test(earlier.stdout) && /pass 1\n/.test(earlier.stdout), 'earlier test passes with standard error dropped');
+
   const mutations = [
-    ['V1', '`signal ${signal}`', '`ended by ${signal}`'],
-    ['K1', '`signal ${signal}`', "'a signal'"],
-    ['K2', 'complained += chunk;', "complained += '';"],
-    ['K3', 'showed:\\n${shown}', 'showed:\\n'],
-    ['K4', '${unwritten.message}', 'unsaid'],
+    ['V1', '`signal ${signal}`', '`ended by ${signal}`', null],
+    ['K1', '`signal ${signal}`', "'a signal'", 'SIGKILL'],
+    ['K2', 'complained += chunk;', "complained += '';", 'does not stand apart'],
+    ['K3', 'showed:\\n${shown}', 'showed:\\n', 'y\\/N'],
+    ['K4', '${unwritten.message}', 'unsaid', 'write EPIPE'],
   ];
-  for (const [name, anchor, replacement] of mutations) {
+  for (const [name, anchor, replacement, assertion] of mutations) {
     const ran = call('npm', ['run', '--silent', 'mutation:receipt', '--', '--source', 'test/verdict-world.mjs', '--anchor', anchor,
       '--count', '1', '--replacement=' + replacement, '--test', 'test/verdict-world.test.mjs', '--test-name-pattern', 'where script has ended']);
-    emit(name, { status: ran.status, stdout: ran.stdout, stderr: ran.stderr });
+    emit(name, ran.stdout + ran.stderr);
+    let report = {};
+    try { report = JSON.parse(ran.stdout); } catch {}
+    expect(ran.status === 0 && report.head === head && report.unmutated?.count === 1 && report.mutant?.count === 1, name + ': ran one test at head');
+    expect(report.status === (assertion === null ? 'survived' : 'killed'), name + ': ' + report.status);
+    if (assertion !== null) expect(report.failures?.length === 1 && report.failures[0].kind === 'assertion' && report.failures[0].error.message.includes(assertion), name + ': its assertion');
   }
+  assert.deepEqual(wrong, []);
 });
