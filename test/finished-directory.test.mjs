@@ -91,7 +91,7 @@ function claimed({ plan = { engineer: { pr: true }, reviewer: { findings: true }
   const root = join(dirname(built.consumer), 'widgets-worktrees');
   const events = () => readEvents(join(built.consumer, '.rigger'));
   return {
-    ...built, agent, root, events,
+    ...built, agent, during, root, events,
     workspace: join(root, LINE),
     judge: (role = 'reviewer') => join(root, 'judges', LINE, role),
     /** The events of L1's emptyings, each as its name, path and role, its reason beside them where kept. */
@@ -190,7 +190,7 @@ test('a judge\'s directory is kept, with nothing printed or recorded of it, wher
 
 // The break: emptying a workspace before the forge shows the card's work, or never for a continuing maker.
 // proves R-WORK-80
-test('a card\'s workspace is emptied where its maker\'s settle moved the card to Review, for a maker starting the work and for one continuing it', SETTLES_WITHIN, async () => {
+test('a card\'s workspace is emptied where its maker\'s settle moved the card to Review, for a maker starting the work and for one continuing it, by a commit or by the description alone', SETTLES_WITHIN, async () => {
   const build = ({ cwd }) => put(cwd, { 'venv/.gitignore': '*\n', 'venv/lib': 'built\n' });
   const here = claimed({ plan: { engineer: { pr: true } }, during: { engineer: build, reviewer: ({ post }) => post({ verdict: 'needs revision', items: ['unmet'], toSound: 'Say more.' }) } });
   const first = await here.ran;
@@ -204,6 +204,14 @@ test('a card\'s workspace is emptied where its maker\'s settle moved the card to
   assert.equal(here.agent.runs().slice(before).filter(({ role }) => role === 'engineer').length, 1, second.stdout + second.stderr);
   whole = here.emptyings().filter(({ role }) => role === undefined);
   assert.deepEqual(whole.map(({ event }) => event), ['workspace.emptied', 'workspace.emptied']);
+  assert.deepEqual(names(here.workspace), JUST_GIT);
+  // A maker that answers by the pull request's description alone (`R-LOOP-33`) pushes nothing, and its settle moves the card too.
+  here.agent.actions[NUMBER] = { engineer: {} };
+  here.during.engineer = (given) => { build(given); altered(here.fake, ({ pullRequests }) => { pullRequests[0].body += '\nWith more said.'; }); };
+  const third = await here.invoke();
+  assert.equal(here.events().filter(({ event }) => event === 'review.described').length, 1, third.stdout + third.stderr);
+  const last = here.emptyings().filter(({ role }) => role === undefined);
+  assert.deepEqual(last.map(({ event }) => event), ['workspace.emptied', 'workspace.emptied', 'workspace.emptied']);
   assert.deepEqual(names(here.workspace), JUST_GIT);
 });
 
