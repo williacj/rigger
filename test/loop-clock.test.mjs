@@ -29,7 +29,11 @@ test('a loop pause releases on its own deadline, independently of immediate paus
 // interpreting prose, CLI verb tables or unrelated options as clocks.
 test('clock construction guard follows spreads, methods and later writes within each scope', () => {
   for (const source of [
+    'function assemble(target) { target.now = read; const alias = target; alias.pause = wait; }',
     'const box = { timing: { now } }; box.timing.pause = wait;',
+    'const box = { timing: { now } }; const { timing } = box; timing.pause = wait;',
+    'const box = { inner: { timing: { now } } }; const { inner: { timing: t } } = box; t.pause = wait;',
+    'let target; ({ timing: target } = { timing: { now } }); target.pause = wait;',
     'const box = {}; box.timing = { now }; const copy = { ...box }; copy.timing.pause = wait;',
     'const box = { inner: { timing: { pause } } }; Object.assign(box.inner.timing, { now });',
     'use({ nested: { now, pause } });',
@@ -43,6 +47,7 @@ test('clock construction guard follows spreads, methods and later writes within 
     'const x = manualClock(); x.pause = wait;',
     'const x = { ...immediateClock(manualClock()) };',
     'const x = { ...clock, pause };',
+    'function trackerWorld(clock) { return { clock: { ...clock, pause: delay => clock.advance(clock.now() + delay) } }; }',
     'const x = { ...host.clock, now: read };',
     'const x = String.raw`const y = { now, pause };`;',
   ]) assert.equal(buildsClock(source), true, source);
@@ -56,6 +61,9 @@ test('clock construction guard follows spreads, methods and later writes within 
     'const verbs = { pause, resume }; const sink = { now };',
     'function f() { const x = { now }; } function g() { const x = { pause }; }',
     'const flags = { now: true, pause: false };',
+    'const flags = {}; flags.now = true; flags.pause = false;',
+    'function settings(clock) { return { ...clock, pause: false }; }',
+    'const read = { now }; const opts = { ...read, now: false, pause };',
     'const clock = manualClock(); clock.schedule = schedule;',
     'const x = manualClock(); x.pause(1); use({ clock: x });',
     'function settings(clock) { return { ...clock, poll: 2 }; }',

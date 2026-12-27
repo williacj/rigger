@@ -11,6 +11,14 @@ export function buildsClock(source) {
   if (!/pause|clock/i.test(source)) return false;
   const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowReturnOutsideFunction: true });
   let found = false;
+  const inputs = new WeakSet();
+
+  // A literal option cannot supply an operation and replaces an earlier spread.
+  function write(target, name, value, scope) {
+    if (typeof name !== 'string') return;
+    if (value.type === 'Literal') target.delete(name);
+    else target.set(name, fields(value, scope));
+  }
 
   function fields(node, scope) {
     if (!node) return new Map();
@@ -37,13 +45,14 @@ export function buildsClock(source) {
           if (property.type === 'SpreadElement') {
             const source = property.argument;
             const known = fields(source, scope);
-            if (source.name === 'clock' && !scope.has(source.name) && node.properties.some(p => ['now', 'pause'].includes(p.key?.name ?? p.key?.value))) {
+            if (source.name === 'clock' && (!scope.has(source.name) || inputs.has(known)) && node.properties.some(p =>
+              p.value && p.value.type !== 'Literal' && ['now', 'pause'].includes(p.key?.name ?? p.key?.value))) {
               for (const [name, value] of pair()) result.set(name, value);
             }
             for (const [name, value] of known) result.set(name, value);
-          } else if (property.value.type !== 'Literal') {
+          } else {
             const name = property.key.value ?? (!property.computed && property.key.name);
-            if (typeof name === 'string') result.set(name, fields(property.value, scope));
+            write(result, name, property.value, scope);
           }
         }
         if (both(result)) found = true;
@@ -53,20 +62,38 @@ export function buildsClock(source) {
     return new Map();
   }
 
+  // Destructuring binds the selected object itself, so writes through the
+  // local name also change what a later spread of the original object sees.
+  function bind(pattern, value, scope) {
+    if (pattern.type === 'Identifier') {
+      const object = value ?? new Map();
+      if (!value) inputs.add(object);
+      scope.set(pattern.name, object);
+    }
+    if (pattern.type === 'AssignmentPattern') bind(pattern.left, value ?? fields(pattern.right, scope), scope);
+    if (pattern.type === 'ObjectPattern') {
+      for (const property of pattern.properties) {
+        if (property.type === 'RestElement') continue;
+        const name = property.key.value ?? (!property.computed && property.key.name);
+        bind(property.value, value?.get(name), scope);
+      }
+    }
+  }
+
   function visit(node, scope) {
     if (!node?.type || found) return;
     if (node.type === 'BlockStatement' || node.params) {
       scope = new Map(scope);
-      for (const param of node.params ?? []) scope.set(param.name ?? param.left?.name, fields(param.right, scope));
+      for (const param of node.params ?? []) bind(param, undefined, scope);
     }
-    if (node.type === 'VariableDeclarator' && node.id.name) scope.set(node.id.name, fields(node.init, scope));
+    if (node.type === 'VariableDeclarator') bind(node.id, fields(node.init, scope), scope);
     if (node.type === 'ObjectExpression' || node.type === 'CallExpression') fields(node, scope);
     if (node.type === 'AssignmentExpression') {
       const { left, right } = node;
-      if (left.type === 'Identifier') scope.set(left.name, fields(right, scope));
+      if (left.type !== 'MemberExpression') bind(left, fields(right, scope), scope);
       if (left.type === 'MemberExpression' && typeof key(left) === 'string') {
         const target = fields(left.object, scope);
-        target.set(key(left), fields(right, scope));
+        write(target, key(left), right, scope);
         if (['now', 'pause'].includes(key(left)) && both(target)) found = true;
       }
     }
