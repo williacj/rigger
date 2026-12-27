@@ -227,12 +227,10 @@ test('each case of a failed whole-table read leaves the signs, the event and the
 // Part of R-STATE-44, which it alone does not prove.
 test('three dispatches ending together as every whole-table read hangs have each group killed at most 5 s later than one last read allowed', { timeout: 60_000 }, async (t) => {
   for (const { expires, base } of [
-    { expires: false, base: [5050, 10_050, 15_050] },
-    { expires: true, base: [5050, 10_050, 15_050] },
+    { expires: false, base: [5001, 10_015, 15_029] },
+    { expires: true, base: [5001, 10_028, 15_055] },
   ]) await t.test(expires ? 'stopped at their time limit' : 'returned', async (t) => {
     const world = settlingWorld(t, { count: 3, ...(expires ? { timeout: 1500 } : {}) });
-    // Each wait runs on its own, as on a host, so one dispatch's wait takes no time from another's.
-    world.worlds[0].host.clock.pause = world.clock.pause;
     for (let at = 0; at < 3; at += 1) await world.start();
     await world.advance(1000);
     world.answers = Array.from({ length: 50 }, () => HANGS);

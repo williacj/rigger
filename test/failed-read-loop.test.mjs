@@ -10,6 +10,13 @@ import { signLoopWorld, signVerbWorld, turn, until } from './process-fixtures.mj
 /** The most a failure stands after the first failed read began (`ARCHITECTURE.md`, "Signs of an earlier dispatch's process"). */
 const BOUND = 55_000;
 
+/** Each process of `world` that works in a directory, as `lsof` lists it. */
+function listing({ table, host }, args) {
+  const asked = args.includes('-p') ? args[args.indexOf('-p') + 1].split(',').map(Number) : undefined;
+  const rows = [...table.values()].filter(({ pid, cwd }) => cwd !== undefined && (asked === undefined || asked.includes(pid)));
+  return { status: rows.length > 0 ? 0 : 1, stdout: rows.map(({ pid, cwd }) => `p${pid}\nu${host.uid()}\nn${cwd}\n`).join(''), stderr: '' };
+}
+
 /** The world `make` builds from `options`, its pauses held to its clock, which only `advance` moves, and its reads failing while `fails` says so. */
 async function heldTime(t, make, options) {
   let world;
@@ -30,7 +37,8 @@ async function heldTime(t, make, options) {
   world.inject((tool, args) => {
     const failed = held.fails(tool, args);
     held.reads.push({ tool, args, at: world.clock.now(), after: world.events().length, failed });
-    return failed ? { status: 0, stdout: '', stderr: 'the controlled read failed' } : undefined;
+    if (failed) return { status: 0, stdout: '', stderr: 'the controlled read failed' };
+    return tool === world.host.lsof ? listing(world, args) : undefined;
   });
   held.advance = async (by) => {
     for (const to = world.clock.now() + by; world.clock.now() < to;) {
@@ -91,6 +99,25 @@ test('a process past the bound on its kill, or that Rigger may not signal, stops
   for (const how of ['outlives', 'refuses']) await t.test(how, async (t) => {
     const { world, held, from } = await waitingOnTen(t, (held) => { world10(held)[how] = true; return ofGroup(held); });
     await held.until(() => world.clock.now() >= from + 11_000, 'the time did not pass');
+    held.model(11).finish(3);
+    await held.until(() => world.clock.now() >= from + BOUND - 500, 'the time did not pass');
+    assert.equal(held.named('dispatch.end', 10).length, 0, 'the premise: the failure is still pending');
+    assert.equal(held.named('dispatch.end', 11).length, 1, 'the premise: a slot is free');
+    assert.deepEqual(held.named('pull').map(({ card }) => card), [10, 11], 'a card was claimed beside the sign');
+  });
+  await t.test('refuses, found in its directory by a later read, with the read of its start time failing', async (t) => {
+    const pid = 900_000_070;
+    let dated = 0;
+    const { world, held, from } = await waitingOnTen(t, (held) => {
+      const { cwd } = held.model(10).options;
+      return (tool, args) => {
+        // A later read begins with the group's start times.
+        if (args.at(-1) === 'pid=,stat=,lstart=' && !held.world.table.has(pid)) held.world.table.set(pid, { pid, parent: 1, group: pid, started: 'Thu Oct 29 12:00:00 2026', state: 'S', name: 'controlled', cmd: 'controlled', cwd, refuses: true });
+        return ofGroup(held)(tool, args) || (args.at(-1) === 'pid=,lstart=' && args[1] === String(pid) && (dated += 1) > 0);
+      };
+    });
+    await held.until(() => world.clock.now() >= from + 11_000, 'the time did not pass');
+    assert.ok(world.signals.some(({ target, name }) => target === pid && name === 'SIGSTOP') && dated > 0, 'the premise: the stop was refused, and the read of its start time failed');
     held.model(11).finish(3);
     await held.until(() => world.clock.now() >= from + BOUND - 500, 'the time did not pass');
     assert.equal(held.named('dispatch.end', 10).length, 0, 'the premise: the failure is still pending');

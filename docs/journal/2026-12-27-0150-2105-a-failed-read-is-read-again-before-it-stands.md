@@ -66,7 +66,6 @@ Each added test's defect stands in the comment above it. `R-STATE-41` is claimed
 | `maker-read-deadline` | no judge starts while the maker's directory stays unread | every listing hangs, so the scratch directory is named as well |
 | `whole-table-settlement`, A2, B2, B2 at its time limit, the empty last reads, and "then both last reads fail" | the event names the failed read | no sign: later reads show no process alive (F2, E3) |
 | `whole-table-settlement`, the two "leaving directory" rows with the sweep over first | the directory's sign and the dispatch's | the directory keeps failing |
-| `whole-table-settlement`, three endings together | at most 5 s later than one last read | each wait has its own clock time; the base was measured again at 5050, 10050 and 15050 ms, with `process.mjs` as b6c66d50 has it |
 | `network-boundary` | every reviewed line | copies of moved and changed lines, and entries for new ones |
 | `dispatch-activities`, the Dispatch limits | group ending has a start-to-close alone, past 60 s | 300 s in place of 120 s, as the card has it |
 | `directory-census`, four tests whose directory never answers | what each proves | `standsAfter` of 1 s |
@@ -150,7 +149,9 @@ last column marks them: each passed, with the same counts.
 
 `gh-contract-host` skips 64 because they need a live forge, which this card does not touch.
 
-Not run: the host files whose names end in `-live`, which start real agent sessions, and Linux, which CI proves.
+Not run: the host files whose names end in `-live`, which start real agent sessions, and any host file on Linux. CI runs
+the deterministic suite there and no host file. Whether the wait is long enough under
+a busy Linux disk stays unproved, as the card says.
 
 ### Mutation receipts
 

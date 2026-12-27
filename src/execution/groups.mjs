@@ -224,7 +224,7 @@ export const signsOf = (entry, wrote, { unended = [], unread = [] }) => {
 export function keepEntry(directory, held, fields, { wrote, ...options } = {}) {
   const entries = readGroups(directory);
   const at = entries.findIndex((entry) => sameEntry(entry, held));
-  const before = at < 0 ? held : entries[at];
+  const before = { ...(at < 0 ? held : entries[at]), ...(held.empty === true ? { empty: true } : {}) };
   const kept = Object.fromEntries(Object.entries({ ...before, ...fields, ...(wrote === undefined ? {} : signsOf(before, wrote, fields)) }).filter(([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0)));
   for (const sign of fields.unended ?? []) wrote?.add(processOf(sign));
   for (const sign of fields.unread ?? []) wrote?.add(partOf(sign));
@@ -232,6 +232,12 @@ export function keepEntry(directory, held, fields, { wrote, ...options } = {}) {
   else if (JSON.stringify(entries[at]) === JSON.stringify(kept)) return;
   else entries[at] = kept;
   writeGroups(directory, entries, options);
+}
+
+/** Marks `entry`, whose group a read has shown empty, so in memory and at once in the record in `directory`, whatever ends the step that read it. */
+export function markEmpty(directory, entry, options) {
+  entry.empty = true;
+  try { keepEntry(directory, entry, {}, options); } catch { /* The next write of the entry carries the mark. */ }
 }
 
 /**
