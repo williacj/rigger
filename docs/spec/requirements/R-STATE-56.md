@@ -1,0 +1,18 @@
+ABOUTME: Requirement R-STATE-56 of Rigger's requirement register, with any rows that continue it.
+
+| id | requirement | made true by | checked by | from |
+|---|---|---|---|---|
+| R-STATE-56 | As Rigger ends a dispatch, it cannot always tell whether a process its reads showed is the dispatch's. `### R-STATE-56 — A process Rigger cannot tell is the dispatch's` marks each such process in. Rigger does not signal a process so marked. It records that process as not ended, by its number, and by name and command line where a read gave them, and waits on it no further. | the engine | the test suite | |
+
+### R-STATE-56 — A process Rigger cannot tell is the dispatch's
+
+Each row is one process that Rigger's reads showed as Rigger ended a dispatch. The system can give the number of a process or a group to another program once it is free. A read shows descent only through the group where nothing but the group's number ties the process to the dispatch. A later row bounds the rows above it.
+
+| What the reads showed | Scope |
+|---|---|
+| a read listed it in the dispatch's process group, and no later read that confirmed the group as the one Rigger created listed it too | in |
+| a read that answered once Rigger had ended the dispatch's process group was the first to show it descended from the dispatch, and showed that only through the group | in |
+| either of the above, and a read shows it working in a directory Rigger made for the dispatch | out: Rigger ends it as `R-STATE-17` obliges |
+| either of the above, and a read shows no process with its number | out: it is gone |
+| either of the above, and a read shows that the group is another program's | out: it is not the dispatch's |
+| any other process | out |
