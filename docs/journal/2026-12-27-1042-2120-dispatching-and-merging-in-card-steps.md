@@ -1,0 +1,159 @@
+<!-- ABOUTME: Journal for card #2120, D45 card B: what moving dispatching() and merging()'s choices into src/scheduling/card-steps.mjs taught. -->
+
+# #2120: dispatching() and merging() act on step functions
+
+## Branch and route
+
+- Branch `rigger-2120`, which `rigger.config.mjs`'s topic rule `rigger-{number}` names.
+- Kind `change`, no `maker:codex` label: the maker is `engineer` on `claude`, by hand in the
+  coordinator's session, so the change kind's judges are `reviewer` and `architect`, each on
+  `codex`.
+- The branch starts from card A's branch, `rigger-2119`, because this card extends the module and
+  the test file card A adds. Until #2144 merges, the pull request carries card A's commits.
+
+## One function per row, and one the workflow drives
+
+`D45` rule 2 puts each choice in a pure function. Card A's sequence choices answer the next step
+from what every step so far came to, and `workflows.mjs`'s `driven` runs it. This card does the
+same for the last two:
+
+| Row | Function | What it answers |
+|---|---|---|
+| S1 | `decidedSteps` | the steps `decide`'s answer names, in order, given whether the run claimed already |
+| S2 | `dispatchedNext` | `settle` or `decide` after a maker's dispatch |
+| S3 | `settledNext` | `decide`, `escalate` or `return` after the maker's settle |
+| S4 | `placedOf` | the column the claim's change or a later `review` settle left the card in |
+| S5 | `mergingNext` | the next step of a merge claim, and its answer |
+
+`dispatchingNext` composes S1 to S4 into the next step of a dispatching claim, and
+`dispatching()` is now `driven(dispatchingNext, runs)`, as `merging()` is
+`driven(mergingNext, runs)`. Each test drives `dispatchingNext` or `mergingNext` with scripted
+answers, as `driven` does, rather than calling a row's function alone, so a mutant in the
+composition is caught by the same tests as one in a row's function.
+
+The workflow reads no row's input any more: `dispatching()` and `merging()` hold no `if`, `?:`,
+`switch`, loop condition or logical operator at all. Each entry of their step maps runs one
+activity, or card A's `deciding`, `dispatched`, `panel` or `escalated`, with the values the step
+names.
+
+### What stays exactly as it was
+
+- The claim's column change is made once in a run, before the step it precedes; a `remove` before
+  a move to Done removes the workspace twice, as at the base.
+- A settle answering `review` sets the column to Review, and a later claim's change sets it back;
+  `placedOf` keeps the last of these, as the base's `at` did.
+- A move's result names `decide`'s own `to` and not the claim's column, as at the base.
+- A step's dispatch answer is not read; a role's is read for its outcome. `dispatchedNext` takes
+  the answer and reads it only for the role, so a step's dispatch answering nothing still fails
+  nothing.
+
+## Rows, functions and the tests that cover them
+
+Each test drives `dispatchingNext` or `mergingNext` with scripted answers to every step, as
+`driven` does, and reads the whole sequence of steps and the end. The expected sequence and answer
+in each is written from the card's table, never from the functions.
+
+| Row | Test in `test/card-steps.test.mjs` | Combinations |
+|---|---|---|
+| S1 | "S1: `decide`'s answer has the workspace removed first ..." | `remove` or not, by each of ten actions (`dispatch`, `continue`, `again`, `settled`, `judge`, `hold`, `escalate`, `move` to Done, `move` to Review, and `wait` for any other), by claimed in this run or not; for `dispatch` and `continue`, by `prepare` absent, false or true, by a step named or not: 2 × (2 × 2 × 3 × 2 + 8 × 2) = 80 |
+| S2 | "S2: a maker's role dispatch that ran ..." | a step or the role, by the dispatch's outcome `ran`, `left` or `redo`: 6 |
+| S3 | "S3: the maker's settle answering `review` or `unstarted` ..." | the settle's outcome `review`, `unstarted`, `escalate` or `finished`, reached from `settled` or from a dispatch: 8 |
+| S4 | "S4: the result names as `to` the column ..." | the claim's change made or not, by a later `review` settle or not, by the run ending on a settle, a panel, a hold, an escalation, a move or any other answer, by that ending's own column named or not: 48, less the 4 a judge cannot reach without the claim's change, 44 |
+| S5 | "S5: a merge claim settles only ..." | the merge's outcome `merged`, `already merged`, `refused` or `conflicted`, by `unknown` absent, false or true, by `gateBehind` the same, by the settle's column named or not: 72; and a failed merge, removal and settle |
+| S1 to S4 | "S1 to S4: a step of a dispatching claim that failed fails the run ..." | each of the ten steps failing |
+
+The S1 to S4 failure test is the one place a failure enters a dispatching run; the other S tests
+answer every step with a value.
+
+## Tests this card adds, and the defect each catches
+
+| Test | Defect it catches |
+|---|---|
+| S1 | The claim's column changed twice in a run, or not before a judge; a workspace prepared and then dispatched in the same round; a `remove` not run first; a move to Done leaving the directories |
+| S2 | A step's dispatch settled as a maker's, or a role's dispatch that did not run settled |
+| S3 | A maker that never started ending the run, or a settle's `escalate` returned instead of written |
+| S4 | The claim's column named after a later `review` settle, or over a panel's, an escalation's or a move's own column |
+| S5 | A refused merge removing the directories, a mark handed the settle where the merge answered it false, or another outcome settled |
+| S1 to S4, failures | A failed step not ending the run, or a step after it scheduled |
+
+The tests read only the functions' answers: the steps and their order, what each step is handed,
+and the end. A step's name is the key `dispatching()`'s and `merging()`'s step maps run it by, so
+renaming one in `card-steps.mjs` alone breaks the workflow; no behaviour-keeping change moves a
+fact these tests read, and so no survivor receipt is owed for them.
+
+## Mutations
+
+Each is `npm run mutation:receipt` at 711dfb5d, base b31de87f, run through the suite slot, with
+`--source src/scheduling/card-steps.mjs --count 1 --test test/card-steps.test.mjs` and a
+`--test-name-pattern` naming the one test the row's column says. In each, the anchor was found
+once of once; the unmutated, mutant and restored runs exited 0, 1, 0, and each counted one
+top-level test, passing, failing and passing; and the source's hash was the same before and after
+the run. The full receipts stay in the maker's scratch records.
+
+| Row | Function | Mutation | Status | The test failing, at its assertion |
+|---|---|---|---|---|
+| S1 | `decidedSteps` | `if (!claimed && CLAIMING.includes(action))` to `if (CLAIMING.includes(action))` | killed | S1: "remove false, dispatch, claimed true, prepare none, step false: the steps" |
+| S2 | `dispatchedNext` | `step === undefined && ran.outcome === 'ran'` to `ran.outcome === 'ran'` | killed | S2: "step true, outcome ran: the steps" |
+| S3 | `settledNext` | `outcome === 'review' \|\| outcome === 'unstarted'` to `outcome === 'review'` | killed | S3: "settled, outcome unstarted: the steps" |
+| S4 | `placedOf` | a `review` settle's `at = 'review'` to `at = at` | killed | S4: "claim made false, reviewed true, settled, own column false: the column" |
+| S5 | `mergingNext` | `last.step === 'merge' && merged.outcome !== 'refused'` to `last.step === 'merge'` | killed | S5: "outcome refused, unknown none, gateBehind none, settle to false: the steps" |
+| S5 | `mergingNext` | `merged.unknown ?` to `merged.unknown !== undefined ?` | killed | S5: "outcome merged, unknown false, gateBehind none, settle to false: what the settle is handed" |
+| S1 | `decidedSteps` | `decision.prepare ?` to `decision.prepare !== undefined ?` | killed | S1: "remove false, dispatch, claimed false, prepare false, step false: the steps" |
+| S4 | `dispatchingNext` | the panel's answer `{ ...placed, ...last.value }` to `{ ...last.value, ...placed }` | killed | S4: "claim made true, reviewed false, judge, own column true: the column" |
+| S1 | `dispatchingNext` | the claim looked for before the last `decide`, `done.slice(0, start).some(`, to anywhere, `done.some(` | killed | S1: "remove false, dispatch, claimed false, prepare none, step false: the steps" |
+| S4 | `dispatchingNext` | the move's answer given `...placed` | killed | S4: "claim made false, reviewed true, move, own column false: the column" |
+| S1 to S4 | `dispatchingNext` | the failed step's `throw` removed | killed | S1 to S4: a `TypeError`, "Cannot read properties of undefined (reading 'action')", where a failed `decide` was read as an answer |
+
+The last mutant's test failed by a `TypeError`, not an assertion: with the `throw` gone, a failed
+`decide` is read as an answer. The run still counted one test, failing, so it reached a verdict.
+
+## Replay of the base's histories
+
+In a scratch worktree at the base, b31de87f, `test/card-workflow-host.test.mjs` ran through the
+suite slot with one scratch line added to its replay test, which wrote the card histories it
+replays to a file. It passed 129 of 129 tests in 307 seconds on the maker's laptop. The head's
+bundle, built by `workflowBundle` from 711dfb5d's `workflows.mjs` and `failures.mjs`, then replayed
+those 25 histories through `test/card-replay.mjs`: 25 `replayed` lines, each with `"error":null`,
+and the process exited 0. Their activity sequences include merge claims that removed and settled,
+that only settled and that settled nothing, and dispatching runs through the claim, prepared
+workspaces, dispatches, the maker's settle, judges and an escalation.
+
+The replay discriminates: a bundle built with S1's mutant above, which claims in every round,
+replayed the same 25 histories with a non-determinism error in 7.
+
+## Host files and checks at the head
+
+Each ran on the maker's laptop at 711dfb5d through the suite slot, `npm test -- --host <file>` for
+a host file. No host test is added, folded or removed, so no test is named under the grant.
+
+| Run | Tests | Passed | Seconds |
+|---|---|---|---|
+| `npm test` | 11092 | 11090, with 2 todo | 919 |
+| `test/activities-host.test.mjs` | 4 | 4 | 38 |
+| `test/card-workflow-host.test.mjs` | 129 | 129 | 369 |
+| `test/dispatch-activities-host.test.mjs` | 15 | 15 | 323 |
+| `test/doctor-temporal-host.test.mjs` | 8 | 8 | 7 |
+| `test/merge-activity-host.test.mjs` | 6 | 6 | 75 |
+| `test/temporal-connection-host.test.mjs` | 8 | 8 | 34 |
+| `test/temporal-dev-server-host.test.mjs` | 6 | 6 | 5 |
+
+`npm run lint:spec-style`, `check:references`, `check:ids`, `matrix:check` and
+`budget:instructions` each exited 0 on the same tree. `npm run matrix` changed nothing: no test
+this card adds declares a requirement, as the file's header says of all its tests, so
+`docs/derived/test-matrix.md` is unchanged.
+
+## Searches
+
+The acceptance's second item is a search of `dispatching()` and `merging()` at 711dfb5d:
+
+```text
+$ awk '/^async function (dispatching|merging)/,/^}/' src/scheduling/workflows.mjs | grep -nE "\bif\b|\?|switch|for *\(|while|&&|\|\|"
+$ echo $?
+1
+```
+
+No hit: neither function holds an `if`, `?:`, `switch`, loop or logical operator at all.
+
+`git diff b31de87f 711dfb5d -- test/suite.sh` is empty. Under `test/`, the one line this card
+changes that card A's branch holds is `test/card-steps.test.mjs`'s import from `card-steps.mjs`,
+which gains `dispatchingNext` and `mergingNext`; that file does not exist at the base.
