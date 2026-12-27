@@ -47,7 +47,7 @@ test('each failure the activity wrapper emits passes through the failure convert
   assert.deepEqual([...types].sort(), Object.values(FAILURE_TYPES).sort(), 'every type of the closed set is among the cases');
 });
 
-// proves R-SAFE-12
+// proves R-SAFE-14
 test('each failure the failure converter emits holds no stack trace and no cause, whatever the error it is handed carried', () => {
   // Each error carries a cause holding text no failure may, and a stack trace naming a path on the host.
   const cause = () => new Error('forge text at /Users/someone/work/x.mjs:1:1');
@@ -67,7 +67,7 @@ test('each failure the failure converter emits holds no stack trace and no cause
   }
 });
 
-// proves R-SAFE-12
+// proves R-SAFE-14
 test('a failure of a closed-set type passes through the failure converter carrying no details where it carries no mark, and the mark alone where it carries one beside other details', () => {
   // Details no failure may carry into the Service: forge text and a path on the host.
   const other = ['forge text', { path: '/Users/someone/work' }];

@@ -4,7 +4,7 @@
 
 // The tests of what the Writes activities do claim the rows they prove. The others, of the wrapper,
 // the limits, `decide`'s result, the fence before a write and the identity, declare no `// proves`:
-// card #1747 checked `R-SAFE-11`, `R-SAFE-12` and `R-STATE-55`, and none states these behaviours.
+// card #1747 checked `R-SAFE-11`, `R-SAFE-14` and `R-STATE-55`, and none states these behaviours.
 // Its mutation table shows each of those tests discriminates.
 
 import { test } from 'node:test';

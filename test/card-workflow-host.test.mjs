@@ -2,7 +2,7 @@
 // doubles L1 dispatches as real processes: a card carried from Ready to merged, a maker redone once
 // after its worker is killed, each ending during a run and each failure to the run's close, the
 // workflow's shape, a judge's prompt over its limit, `RiggerStep` before every activity, what the
-// Service stores of a card's runs under `R-SAFE-12`, and every history this file makes replayed
+// Service stores of a card's runs under `R-SAFE-14`, and every history this file makes replayed
 // against the bundle that made it.
 
 // The test of rows E3 and E4 declares no `// proves`: card #1600's "Tests with no requirement to
@@ -654,7 +654,7 @@ const NON_DETERMINISTIC = TASK_FAILED.WORKFLOW_TASK_FAILED_CAUSE_NON_DETERMINIST
 
 // Host reason: wiring; a failure the activity wrapper makes, and one the Temporal SDK's core composes for non-determinism, reach the Service's history through the worker and the failure converter.
 // Ordinary decision counterpart: test/failures.test.mjs :: each failure the failure converter emits holds no stack trace and no cause, whatever the error it is handed carried
-// proves R-SAFE-12
+// proves R-SAFE-14
 test('one card run\'s history holds a failure from Rigger\'s code and a non-determinism failure the SDK\'s core composes, each holding only what its row of the data rule admits, the second keeping the Service\'s non-determinism cause', SETTLES_WITHIN, async (t) => {
   const divergingBundle = await workflowBundle(DIVERGING, CONVERTER);
   // The card's activities in a worker process polling for activities alone: `decide` holds at its
@@ -750,7 +750,7 @@ function checkMarker(exported) {
 }
 
 /**
- * The kinds of value `R-SAFE-12`'s table admits in a payload, as the payload schema below uses them:
+ * The kinds of value `R-SAFE-14`'s table admits in a payload, as the payload schema below uses them:
  * card, pull request and issue numbers, SHAs, enums, counts and durations, each a check of a value.
  * An enum is one of a closed set the schema names; a flag is an enum of its own.
  */
@@ -891,7 +891,7 @@ const held = (value) => !(value === undefined || value === null || (Array.isArra
 const isDuration = (value) => value !== null && typeof value === 'object' && Object.keys(value).every((key) => ['seconds', 'nanos'].includes(key)) && Number(value.seconds ?? 0) >= 0 && Number(value.nanos ?? 0) >= 0;
 
 /**
- * What `R-SAFE-12`'s scheduling-fields row admits in each field of a stored activity's retry policy:
+ * What `R-SAFE-14`'s scheduling-fields row admits in each field of a stored activity's retry policy:
  * its count of attempts, its initial and maximum intervals, as durations, and its backoff
  * coefficient. No other retry field holds anything.
  */
@@ -939,7 +939,7 @@ function checkSchedulingFields({ runs }) {
 
 // Host reason: wiring; the real worker and Service store the planted card's history across a worker death and restart.
 // Ordinary decision counterpart: test/activities.test.mjs :: whatever an activity throws leaves as a failure of a closed type Temporal does not retry, holding nothing of it, and the worker's log holds what it says, in full, under the failure's log id
-// proves R-SAFE-12
+// proves R-SAFE-14
 test('the Service stores no planted marker and only admitted payloads, heartbeat details and scheduling fields across a worker death', SETTLES_WITHIN, async (t) => {
   const exported = await plant(t);
   // Each read-only observation must run even if an earlier assertion fails.
@@ -959,7 +959,7 @@ test('the Service stores no planted marker and only admitted payloads, heartbeat
 });
 
 /**
- * The identity `R-SAFE-12` admits for this file's clients and workers, derived apart from Rigger's
+ * The identity `R-SAFE-14` admits for this file's clients and workers, derived apart from Rigger's
  * code: `rigger-<version>-<code hash>`, the version Rigger's \`package.json\` gives and the SHA-256
  * of the code of the bundle this file's workers load.
  */
@@ -1020,7 +1020,7 @@ function onlyRiggerIdentities(events, expected, what) {
 
 // Host reason: wiring; the client Rigger constructs reaches the Service, which stores the identity a start, a cancel request and a termination carry on the event each writes.
 // Ordinary decision counterpart: test/temporal-adapter.test.mjs :: the client Rigger constructs makes its workflow calls under the identity rigger-<version>-<code hash> of the bundle it is handed, not the SDK's default naming the host
-// proves R-SAFE-12
+// proves R-SAFE-14
 test('a start, a cancel request and a termination through the client Rigger constructs each write their event carrying the identity rigger-<version>-<code hash> of the bundle the worker loads', SETTLES_WITHIN, async (t) => {
   const runs = await callRuns(t);
   const expected = riggerIdentity();
@@ -1041,7 +1041,7 @@ test('a start, a cancel request and a termination through the client Rigger cons
 
 // Host reason: wiring; the Service stores the identity of each client call and of the worker on every event of a run's history.
 // Ordinary decision counterpart: test/temporal-adapter.test.mjs :: the client Rigger constructs makes its workflow calls under the identity rigger-<version>-<code hash> of the bundle it is handed, not the SDK's default naming the host
-// proves R-SAFE-12
+// proves R-SAFE-14
 test('every identity in the full history of a run cancelled and of one terminated through the client Rigger constructs, the worker\'s included, is rigger-<version>-<code hash> and names no host', SETTLES_WITHIN, async (t) => {
   const runs = await callRuns(t);
   const expected = riggerIdentity();
