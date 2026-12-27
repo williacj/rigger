@@ -746,7 +746,9 @@ test('N5: the pull fired as a card frees its slot, finding nothing to pull, prin
   await t.test('a later poll that works a card', async (t) => {
     const world = heldWorld(t, [EPIC], {}, plan);
     await firstPoll(world);
-    changeForge(world, ({ model }) => model.items.push(card(10, 'Ready')));
+    // The forge holds the issue the card is.
+    const { title, body, labels } = card(10, 'Ready');
+    changeForge(world, ({ model, repository }) => { model.items.push(card(10, 'Ready')); repository.issues.push({ number: 10, title, body, labels }); });
     const before = world.written.length;
     await nextPoll(world);
     await optionalUntil(() => world.settled() || world.written.length > before);

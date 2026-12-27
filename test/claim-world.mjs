@@ -76,6 +76,12 @@ async function claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, 
       run.held.then(({ release }) => agent.held?.(release));
       await run.completed;
       for (const text of run.output()) child.stdout.write(text);
+      if (agent.signalled?.(request)) {
+        table.splice(table.findIndex(row => row.pid === pid), 1);
+        exit(child, null, 'SIGTERM');
+        close(child);
+        return;
+      }
       if (!run.exits().length) {
         // Only the deliberately held one-second reviewer can outlive its deadline.
         assert.equal(agent.runs().find(run => run.pid === pid)?.role, 'reviewer');
@@ -98,8 +104,11 @@ async function claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, 
   };
   const send = async (command, args) => {
     assert.equal(command, 'gh');
+    const given = await agent.answering?.(args);
+    if (given !== undefined) return given;
     const answer = await fake.store.answer(args, { cwd: consumer, now: () => new Date(host.clock.now()).toISOString() });
     afterAnswer?.(args);
+    await agent.answered?.(args);
     return answer;
   };
   const lines = [];
@@ -115,6 +124,8 @@ async function claim(consumer, fake, agent, { afterAnswer, beforeAgent, refuse, 
     return append(path, data, ...rest);
   });
   if (refusal) syncBuiltinESMExports();
+  // A test that watches or fails one of the host's calls is handed the host, and what moves its clock.
+  agent.observe?.({ host, advance });
   let answer;
   try {
     Object.assign(process.env, env);
@@ -214,6 +225,7 @@ function claimWithAgent(agent, board, { verb = onceVerb, settings = consumerConf
   const preparation = prepare({ consumer, origin, fake });
   const logical = logicalAgent(agent.actions, { store: fake.store, keepAlive: () => {}, now: () => '2026-10-29T12:00:00Z' });
   logical.refuseAfterJudgeMake = agent.refuseAfterJudgeMake;
+  for (const each of ['observe', 'answering', 'answered', 'signalled']) logical[each] = agent[each];
   agent.runs = logical.runs;
   const held = Promise.withResolvers();
   logical.held = held.resolve;

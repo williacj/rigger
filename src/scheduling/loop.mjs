@@ -604,6 +604,9 @@ function triggerRecord(readRecord) {
   return held;
 }
 
+/** Whether the latest read of a card's labels to end, by when it began, failed, by `latest` as `scratchEnded` keeps it. */
+export const labelsUnread = ({ failed = 0, read = 0 } = {}) => failed > read;
+
 /**
  * Has L1 remove the scratch directory at `path` of dispatch `dispatch`, of role `role` for card
  * `card`, once the dispatch has settled and before anything acts on its outcome, and answers what L1
@@ -623,6 +626,7 @@ export async function scratchEnded({ path, card, role, dispatch, latest, l2, rem
     if (read > (latest.read ?? 0)) Object.assign(latest, { read, escalated });
   } catch (failure) {
     escalated = latest.escalated ?? false;
+    latest.failed = Math.max(read, latest.failed ?? 0);
     try {
       sink.emitter({ layer: 'L3', card, dispatch }).emit('labels.unread', { reason: failure.message });
     } catch (cause) {
@@ -690,6 +694,7 @@ export async function scratchEnded({ path, card, role, dispatch, latest, l2, rem
  * deferred, barred }`, which the composer hands the activity factories as well, so a judge a
  * `card-<n>` run starts is left out of later pulls (the architect's ruling on #2083). A `run` uses
  * it in place of its own, and a loop declaring a clock trigger refuses one.
+ * `emptyDirectory`, where supplied, is L1's emptying of a directory L2 answered is finished with.
  * `drained`, where supplied, is L5's injected push step. A clock-held run calls it after a drain's
  * event is recorded, without waiting, handing it the verb's `handOver` unread.
  * `sink` is L5's, and L3 writes its own events through it under layer `L3`:
@@ -729,7 +734,7 @@ export async function scratchEnded({ path, card, role, dispatch, latest, l2, rem
  * the card through that handle on its first `hold` answer, as `holding` says. Where a hold's close
  * rejects, no pull of this loop claims a card after it, and claims already held finish.
  */
-export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch = async () => {}, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory, counting }) {
+export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch = async () => {}, emptyDirectory = async () => {}, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory, counting }) {
   if (invocationMemory !== undefined && Object.keys(config.clock?.triggers ?? {}).length > 0) {
     throw new Error('L3 was handed a no-clock memory, and the config declares a clock trigger, so a clock-held run would leave judges out by a memory none of its runs keeps: the memory is refused');
   }
@@ -885,6 +890,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     await limited(card, answer.role, ended);
     return ended;
   };
+
+  /**
+   * Has L1 empty the directory of `card` that L2 answered is finished with, judge `finished.role`'s
+   * or, with none, the workspace, by the latest read of the card's labels under the claim (`R-WORK-80`;
+   * `ARCHITECTURE.md`, "A directory Rigger has finished with"). What L1 answers decides nothing here.
+   */
+  const emptied = (card, finished) => emptyDirectory({ card: card.number, escalated: latestReads.get(card.number)?.escalated, unread: labelsUnread(latestReads.get(card.number)), ...finished });
 
   /** The facts call each claimed card was decided by at its pull, by card. */
   const asking = new Map();
@@ -1338,6 +1350,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         kept(ended);
         return ended;
       }
+      if (settled.value?.open !== undefined) await emptied(card, { dispatch, head: settled.value.open[0].head, provider: answer.maker.provider });
       // A settle that rejects after the board accepted its move carries that column (`change` in transitions.mjs).
       if (settled.status === 'rejected') placed(settled.reason?.column);
       if (settled.status === 'fulfilled' && !terminal) {
@@ -1445,6 +1458,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     const decision = ask({ judgeSettled: { judge: current, outcome, comments, record: history } });
     if (history.status === 'rejected') return { role, outcome, decision,
       failure: new Error(`the event record ${readRecord.stream ?? ''} could not be read: ${history.reason.message}`, { cause: history.reason }) };
+    if (decision.finished) await emptied(card, { role, dispatch: id });
     return { role, outcome, decision, ...(decision.action === 'escalate' ? { escalation: decision } : {}) };
   };
 
