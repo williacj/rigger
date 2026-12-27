@@ -449,7 +449,8 @@ closing read of the table now keep `watch.listed` as they keep `seen`.
 ### Three orders left as they are
 
 The attack found these last. The architect ran each on `main` at b31de87f and on this card's code: both do the same.
-#2107 takes them, and no test here covers them, because each would fail.
+#2161 takes the second, a kill at Rigger's own exit, and #2107 the other two. No test here covers them, because each would
+fail.
 
 - Rigger exits with two dispatches in flight. The first one's whole-table read fails and a member outlives its kill. The
   exit's next read, made for the second, shows a child of that member, and the record does not name the child.

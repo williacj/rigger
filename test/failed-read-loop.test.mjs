@@ -124,6 +124,29 @@ test('a process past the bound on its kill, or that Rigger may not signal, stops
     assert.equal(held.named('dispatch.end', 11).length, 1, 'the premise: a slot is free');
     assert.deepEqual(held.named('pull').map(({ card }) => card), [10, 11], 'a card was claimed beside the sign');
   });
+  await t.test('refuses, found in its directory by a later read, as the read of its start time hangs', async (t) => {
+    const { world, held } = await waitingOnTen(t, ofGroup);
+    const pid = 900_000_070;
+    const { cwd } = held.model(10).options;
+    let release;
+    const { execFile } = world.host;
+    world.host.execFile = (tool, args, options, done) => {
+      if (release !== undefined || args.at(-1) !== 'pid=,lstart=' || args[1] !== String(pid)) return execFile(tool, args, options, done);
+      release = () => done(new Error('the read was given up'), '', '');
+      return { stdout: { destroy() {} }, stderr: { destroy() {} } };
+    };
+    held.fails = (tool, args) => {
+      if (args.at(-1) === 'pid=,stat=,lstart=' && !world.table.has(pid)) world.table.set(pid, { pid, parent: 1, group: pid, started: 'Thu Oct 29 12:00:00 2026', state: 'S', name: 'controlled', cmd: 'controlled', cwd, refuses: true });
+      return ofGroup(held)(tool, args);
+    };
+    await held.until(() => release !== undefined, 'no read of its start time was made');
+    assert.ok(world.signals.some(({ target, name }) => target === pid && name === 'SIGSTOP'), 'the premise: the stop was refused');
+    held.model(11).finish(3);
+    await held.advance(4000);
+    assert.equal(held.named('dispatch.end', 11).length, 1, 'the premise: a slot is free');
+    assert.deepEqual(held.named('pull').map(({ card }) => card), [10, 11], 'a card was claimed beside the sign');
+    release();
+  });
 });
 const world10 = (held) => held.model(10).table.get(held.model(10).escaped);
 

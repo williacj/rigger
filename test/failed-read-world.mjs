@@ -74,7 +74,7 @@ export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
     world.onRead({ part, args });
     // The system reaps an exited process whose parent has gone: one read can still list it, and the next does not.
     for (const row of table.values()) {
-      if (row.state !== 'Z') continue;
+      if (row.state !== 'Z' || row.kept) continue;
       if (row.listed) table.delete(row.pid);
       row.listed = true;
     }
@@ -102,6 +102,7 @@ export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
     },
     signal(target, name) {
       if (name !== 0) signals.push({ target, name, at: clock.now() });
+      for (const row of [...table.values()]) if (row.state === 'Z' && row.listed && !row.kept) table.delete(row.pid);
       const owner = models.find(({ group }) => Math.abs(target) >= group && Math.abs(target) < group + 100) ?? first;
       // A zombie has ended, and no signal changes that (kill(2)); the shared table would have one continue.
       const zombies = [...table.values()].filter(({ state }) => state === 'Z');
@@ -155,9 +156,11 @@ export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
   };
   world.settled = async () => { await world.runsUntil(() => world.ended === world.runs.length, 'a dispatch did not settle'); return Promise.allSettled(world.runs); };
   /** Has a process run in a group of its own, a child of `parent`, working in `cwd`. */
-  world.runsProcess = (pid, { parent = 1, group = pid, ...row } = {}) => { table.set(pid, { pid, parent, group, started: 'Thu Oct 29 12:00:00 2026', state: 'S', name: 'controlled', cmd: `controlled ${pid}`, ...row }); return pid; };
+  world.runsProcess = (pid, { parent = 1, group = pid, ...row } = {}) => { if (!row.kept && table.get(group + 9)?.kept) table.delete(group + 9); table.set(pid, { pid, parent, group, started: 'Thu Oct 29 12:00:00 2026', state: 'S', name: 'controlled', cmd: `controlled ${pid}`, ...row }); return pid; };
   // The table of a running system always lists its first process.
   world.runsProcess(1, { parent: 0 });
+  /** Keeps `group` from emptying as its command ends: an exited member its parent never reaps, until the answer is called. */
+  world.keepsGroup = (group) => { const pid = world.runsProcess(group + 9, { group, state: 'Z', kept: true }); return () => table.delete(pid); };
   world.isEnded = (pid) => !table.has(pid) || table.get(pid).state === 'Z';
   /** The signs the record holds, by what each names, as a start reads them. */
   world.recorded = () => named(entrySigns(readGroups(state)));
