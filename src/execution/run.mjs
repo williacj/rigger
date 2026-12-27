@@ -228,7 +228,8 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
       },
       onSigns: (group, signs) => {
         containmentSigns = signs;
-        if (recorded === undefined && attemptedEntry !== undefined) {
+        // A read answered since, alone, is no sign to record.
+        if (recorded === undefined && attemptedEntry !== undefined && signs.answered === undefined) {
           try { writeGroups(directory, [...readGroups(directory), { ...attemptedEntry, ...signs, settled: true }], { host, readTimeout }); }
           catch { /* The writer retains the omitted processes in its failed-write memory. */ }
         }
@@ -249,7 +250,7 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
         if (judge !== undefined) fields.judgeLeft = keptOnExit(workspace, card, judge, judgeListing, 'Rigger exited while the judge ran');
         try {
           // A group L0 killed bare has directories nothing swept, so the next start's kill needs its entry.
-          if (unswept === undefined) settleGroup(directory, group, containmentSigns);
+          if (unswept === undefined) settleGroup(directory, group, exitSigns(containmentSigns));
           else fields.kept = keptEntry(directory, group, { message: unswept });
         } catch (cause) {
           fields.kept = keptEntry(directory, group, cause);
@@ -576,8 +577,11 @@ async function endedOrUnread({ entry, directory, sink, host, readTimeout, ending
 /** Adds `sign` to the unread signs of the entry for `group` in `directory`'s record, leaving the entry as unsettled as it was. */
 const markUnread = (directory, group, sign) => writeGroups(directory, readGroups(directory).map((entry) => (entry.group === group ? { ...entry, unread: [...(entry.unread ?? []), sign] } : entry)));
 
-/** The signs of `one` and `other`, either of which may be absent, as `settleGroup` keeps them. */
-const joinedSigns = (one, other) => ({ unended: [...(one?.unended ?? []), ...(other?.unended ?? [])], unread: [...(one?.unread ?? []), ...(other?.unread ?? [])] });
+/** The signs of L0's `one` and `other`'s sweep beside it, either of which may be absent, as `settleGroup` keeps them. */
+const joinedSigns = (one, other) => ({ unended: [...(one?.unended ?? []), ...(other?.unended ?? [])], unread: [...(one?.unread ?? []), ...(other?.unread ?? [])], answered: one?.answered });
+
+/** L0's `signs`, which may be absent, as Rigger's exit keeps them: an exit settles no failed read, so one answered stands. */
+const exitSigns = (signs) => ({ unended: signs?.unended, unread: [...(signs?.unread ?? []), ...(signs?.answered ?? [])] });
 
 /**
  * The stop of dispatch `id`'s role preparation, which L0's `runUntilStopped` hands each command the
