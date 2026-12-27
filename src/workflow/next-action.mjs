@@ -251,7 +251,7 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   /** Carries the ordinary answer through an eligible closed-card removal, preserving its origin. */
   const removing = (given, forgeRefusal = false) => {
     // An answered card's dispatch names the answers it carries, so a new answer makes a new action
-    // (`R-WORK-60`), and the head its maker continues from where L2's facts call read one (`R-WORK-66`).
+    // (`R-WORK-60`), and the head its maker continues from where L2's facts call read one (`R-WORK-84`).
     const ordinary = given.action === 'dispatch' && card.answered?.escalations !== undefined
       ? recoded(given, { ...given, answered: card.answered.escalations.map(({ ordinal }) => ordinal), ...(card.answered.head === undefined ? {} : { head: card.answered.head }), ...(card.answered.from === undefined ? {} : { from: card.answered.from }) }) : given;
     const facts = card.forge;
@@ -713,18 +713,19 @@ function makerAnswer(card, name, role, tier, line, continuing) {
 }
 
 /**
- * The lines of an answered card's maker's instruction saying where its work starts (`R-WORK-66`):
+ * The lines of an answered card's maker's instruction saying where its work starts (`R-WORK-84`):
  * from the line of work as the forge holds it, at the head L2 read, where the answer names one; or
- * from the beginning over a line the forge still holds, which its pushed line replaces, the push
- * leased on the head the forge holds. A continuing attempt, or a card the forge holds no line for,
- * needs neither.
+ * from the beginning over a line the forge still holds, whose commits its pushed line holds beneath
+ * its own, without their files, so an ordinary push is enough. A continuing attempt, or a card the
+ * forge holds no line for, needs neither.
  */
 function starting(card, line, continuing) {
   if (continuing !== undefined || card.answered === undefined) return [];
   if (card.answered.from !== undefined) return [`This workspace holds \`${line}\` as the forge holds it, at \`${card.answered.from}\`: continue the card's work from it.`];
   const earlier = card.answered.replaces;
   if (earlier === undefined) return [];
-  return [`This attempt starts the card's work again from the beginning. The forge still holds an earlier \`${line}\`, at \`${earlier}\`, which your line of work replaces: push it with exactly \`git push --force-with-lease=${line}:${earlier} origin ${line}\`.`];
+  const named = spanned(line);
+  return [`This attempt starts the card's work again from the beginning. The forge still holds an earlier ${named}, at \`${earlier}\`. Before you change anything, put its commits beneath your work without its files: run ${fetching(line)}, then \`git merge -s ours --no-edit ${earlier}\`. Push your work with ${pushing(line)}. Where the fetch or the merge fails, or the forge refuses the push because ${named} moved, stop: push nothing further, replace nothing there, and escalate the card as ambiguous, naming \`${earlier}\` and what the forge now holds at ${named}.`];
 }
 
 /**
@@ -758,18 +759,24 @@ function spanned(text) {
 const argument = (text) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
 
 /**
+ * The commands that fetch `branch` from the forge and push the line of work `line` to it, each a code
+ * span. Each ref is named in full, since a tag may share a branch's name.
+ */
+const fetching = (branch) => spanned(`git fetch origin ${argument(`refs/heads/${branch}`)}`);
+const pushing = (line) => spanned(`git push origin ${argument(`refs/heads/${line}:refs/heads/${line}`)}`);
+
+/**
  * The lines of a continuing maker's evidence naming each git command that brings the pull request's
  * base branch into the line of work `line`, for a conflict, which hands the maker no marker, and what
  * to do where it cannot be resolved (`R-CONFLICT-1`, `R-WORK-50`). The shipped Claude settings allow
- * each command, so a command added here needs its rule there. Each ref is named in full, since a tag
- * may share a branch's name, and the merge takes what the fetch brought, since the clone may not track
- * the base. `--ff` is git's default, given in case `merge.ff` is `only`, which refuses this merge.
+ * each command, so a command added here needs its rule there. The merge takes what the fetch brought,
+ * since the clone may not track the base. `--ff` is git's default, given in case `merge.ff` is `only`,
+ * which refuses this merge.
  */
 function merging(line, { markers, base }) {
   if (markers.length > 0) return [];
-  const [theirs, ours] = [base, line].map((name) => `refs/heads/${name}`);
   return [
-    `Merge the base branch into your line of work: run ${spanned(`git fetch origin ${argument(theirs)}`)}, then \`git merge --ff FETCH_HEAD\`. Where the merge stops, resolve each path in conflict, stage it by name with \`git add\`, and run \`git commit --no-edit\`. Then run ${spanned(`git push origin ${argument(`${ours}:${ours}`)}`)}.`,
+    `Merge the base branch into your line of work: run ${fetching(base)}, then \`git merge --ff FETCH_HEAD\`. Where the merge stops, resolve each path in conflict, stage it by name with \`git add\`, and run \`git commit --no-edit\`. Then run ${pushing(line)}.`,
     'Where you cannot resolve the conflict, run `git merge --abort` and escalate as `ambiguous`, naming each path in conflict.',
   ];
 }

@@ -1174,7 +1174,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * `placed` takes each column an L2 column change answered, as `work` says.
    */
   const attempt = async (card, next, kept, remember, placed, scope) => {
-    // An answered card's maker continues from the head of its line of work L2 names (`R-WORK-66`),
+    // An answered card's maker continues from the head of its line of work L2 names (`R-WORK-84`),
     // and is settled as an attempt that continues the card's work (`R-WORK-58`).
     if (next.head !== undefined) card = { ...card, head: next.head, ...(next.from === undefined ? {} : { from: next.from }) };
     const resuming = next.action === 'continue' || card.from !== undefined;
