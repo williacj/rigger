@@ -2,6 +2,7 @@
 // forge and logical agents: its issue's escalation history, its line of work on the forge, and what
 // each maker and judge was given and started from.
 
+import assert from 'node:assert/strict';
 import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 
 import { createFakeBoard } from './fake-board.mjs';
@@ -213,3 +214,29 @@ export function editAnswer(world, body, edited) {
 
 /** Whether `args`, a `gh` request, is the claim's move of a card into another column. */
 export const moving = (args) => args.some((arg) => String(arg).includes('updateProjectV2ItemFieldValue'));
+
+/**
+ * The three git commands a maker restarting `world`'s card is told to run, in order, once its
+ * instruction is seen to hold the text card #2160 gives, for a branch whose name bash reads as it is.
+ */
+export function restartCommands({ input }, { line, earlier }) {
+  const commands = [`git fetch origin refs/heads/${line}`, `git merge -s ours --no-edit ${earlier}`, `git push origin refs/heads/${line}:refs/heads/${line}`];
+  const [fetch, merge, push] = commands;
+  const text = `This attempt starts the card's work again from the beginning. The forge still holds an earlier \`${line}\`, at \`${earlier}\`. Before you change anything, put its commits beneath your work without its files: run \`${fetch}\`, then \`${merge}\`. Push your work with \`${push}\`. Where the fetch or the merge fails, or the forge refuses the push because \`${line}\` moved, stop: push nothing further, replace nothing there, and escalate the card as ambiguous, naming \`${earlier}\` and what the forge now holds at \`${line}\`.`;
+  assert.ok(input.split('\n').includes(text), `the maker is told how to start over the earlier line: ${input}`);
+  return commands;
+}
+
+/**
+ * Runs `command`, one `restartCommands` answered, in the workspace of `request`'s maker. It holds nothing
+ * bash reads otherwise, so its words are git's arguments; `test/command-gate.test.mjs` gives such commands to bash.
+ */
+export function runNamed({ cwd }, command) {
+  const [, subcommand, ...rest] = command.split(' ');
+  const run = { fetch: () => gitIn(cwd, 'fetch', ...rest), merge: () => gitIn(cwd, 'merge', ...rest), push: () => gitIn(cwd, 'push', ...rest) };
+  run[subcommand]();
+}
+
+/** Each file `world`'s forge holds on `branch`, by its path. */
+export const filesOn = (world, branch) => Object.fromEntries(gitIn(world.origin, 'ls-tree', '-r', '--name-only', `refs/heads/${branch}`).trim().split('\n')
+  .map((path) => [path, gitIn(world.origin, 'show', `refs/heads/${branch}:${path}`)]));

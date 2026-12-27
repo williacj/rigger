@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { cloneInto, gitIn, worktreeAt } from './git-repository.mjs';
 import {
   ANSWERED, ESCALATED, PERMISSIONS, answeredWorld, answering, by, cardOf, dispatchId, failedRead, inLine, issueOf, mainHead,
-  answerLater, editAnswer, moving, permitAgain, pushLine, recordBefore, lineHead, ruleAs, ruling,
+  answerLater, editAnswer, filesOn, moving, permitAgain, pushLine, recordBefore, restartCommands, runNamed, lineHead, ruleAs, ruling,
 } from './answered-escalation-world.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { markerComment } from './fake-repository.mjs';
@@ -87,28 +87,6 @@ async function escalatedNaming(world, names, what) {
   const comment = held.comments.at(-1);
   assert.match(comment, /^Rigger escalates card #\d+ to the owner \(ambiguous\)\./, what);
   for (const name of names) assert.ok(comment.includes(name), `${what}: the escalation names ${name}: ${comment}`);
-}
-
-/**
- * The three git commands a maker restarting `world`'s card is told to run, in order, once its
- * instruction is seen to hold the text card #2160 gives, for a branch whose name bash reads as it is.
- */
-function restartCommands({ input }, { line, earlier }) {
-  const commands = [`git fetch origin refs/heads/${line}`, `git merge -s ours --no-edit ${earlier}`, `git push origin refs/heads/${line}:refs/heads/${line}`];
-  const [fetch, merge, push] = commands;
-  const text = `This attempt starts the card's work again from the beginning. The forge still holds an earlier \`${line}\`, at \`${earlier}\`. Before you change anything, put its commits beneath your work without its files: run \`${fetch}\`, then \`${merge}\`. Push your work with \`${push}\`. Where the fetch or the merge fails, or the forge refuses the push because \`${line}\` moved, stop: push nothing further, replace nothing there, and escalate the card as ambiguous, naming \`${earlier}\` and what the forge now holds at \`${line}\`.`;
-  assert.ok(input.split('\n').includes(text), `the maker is told how to start over the earlier line: ${input}`);
-  return commands;
-}
-
-/**
- * Runs `command`, one `restartCommands` answered, in the workspace of `request`'s maker. It holds nothing
- * bash reads otherwise, so its words are git's arguments; `test/command-gate.test.mjs` gives such commands to bash.
- */
-function runNamed({ cwd }, command) {
-  const [, subcommand, ...rest] = command.split(' ');
-  const run = { fetch: () => gitIn(cwd, 'fetch', ...rest), merge: () => gitIn(cwd, 'merge', ...rest), push: () => gitIn(cwd, 'push', ...rest) };
-  run[subcommand]();
 }
 
 /**
@@ -987,7 +965,7 @@ test('a maker starting again over an earlier line pushes a line that holds the e
         gitIn(request.cwd, 'add', 'new.txt');
         gitIn(request.cwd, 'commit', '-q', '-m', 'The work, from the beginning.');
         runNamed(request, push);
-        pushed = files(world, world.line);
+        pushed = filesOn(world, world.line);
       } });
       writeFileSync(join(world.consumer, 'widget.txt'), 'first\n');
       gitIn(world.consumer, 'add', 'widget.txt');
@@ -1011,15 +989,11 @@ test('a maker starting again over an earlier line pushes a line that holds the e
 
       assert.deepEqual(world.fixtureErrors, [], answer.text);
       assert.ok(inLine(world, world.earlier), 'the pushed line holds the earlier commit');
-      assert.deepEqual(pushed, { ...files(world, 'main'), 'new.txt': 'the new work\n' }, 'the pushed line holds the main line\'s files and the new work alone');
+      assert.deepEqual(pushed, { ...filesOn(world, 'main'), 'new.txt': 'the new work\n' }, 'the pushed line holds the main line\'s files and the new work alone');
       assert.equal(pushed['widget.txt'], moved ? 'the main line\'s change\n' : 'first\n');
     });
   }
 });
-
-/** Each file `world`'s forge holds on `branch`, by its path. */
-const files = (world, branch) => Object.fromEntries(gitIn(world.origin, 'ls-tree', '-r', '--name-only', `refs/heads/${branch}`).trim().split('\n')
-  .map((path) => [path, gitIn(world.origin, 'show', `refs/heads/${branch}:${path}`)]));
 
 // proves R-WORK-57, R-WORK-84
 test('once a maker starting again has pushed only the merge of the earlier line and the owner answers its escalation, the next maker is told to continue from the line as the forge holds it', async (t) => {
