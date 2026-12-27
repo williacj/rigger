@@ -135,3 +135,40 @@ test('at the pseudo-terminal the verb is run at, a shell and a Node process give
   assert.ok(shell.shown.includes(`PATH=${where.env.PATH}\ngh=${where.gh}\n`), shell.shown);
   assert.ok(node.shown.includes(FAKE_ANSWER), node.shown);
 });
+
+// Temporary, reverted by the next commit: card 2150's Linux red run and receipts, on CI's Ubuntu runner.
+test('card 2150 Linux evidence', async () => {
+  if (process.platform !== 'linux') return;
+  const { mkdtempSync, symlinkSync, realpathSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { gzipSync } = await import('node:zlib');
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const emit = (label, value) => {
+    const packed = gzipSync(JSON.stringify(value)).toString('base64');
+    for (let at = 0; at < packed.length; at += 2000) process.stderr.write('C2150 ' + label + ' ' + packed.slice(at, at + 2000) + '\n');
+  };
+  const call = (command, args, cwd = process.cwd()) => spawnSync(command, args, { cwd, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const head = call('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const tree = join(mkdtempSync(join(realpathSync(tmpdir()), 'c2150-')), 'tree');
+  assert.equal(call('git', ['worktree', 'add', '--quiet', '--detach', tree, 'HEAD']).status, 0);
+  try {
+    symlinkSync(realpathSync('node_modules'), join(tree, 'node_modules'), 'dir');
+    assert.equal(call('git', ['checkout', '725faadd480d755d61e04e4dd00a649e60049ffc', '--', 'test/verdict-world.mjs'], tree).status, 0);
+    const red = call('sh', ['test/suite.sh', '--test-name-pattern=where script has ended', 'test/verdict-world.test.mjs'], tree);
+    emit('RED', { head, status: red.status, signal: red.signal, stdout: red.stdout, stderr: red.stderr });
+  } finally {
+    call('git', ['worktree', 'remove', '--force', tree]);
+  }
+  const mutations = [
+    ['V1', '`signal ${signal}`', '`ended by ${signal}`'],
+    ['K1', '`signal ${signal}`', "'a signal'"],
+    ['K2', 'complained += chunk;', "complained += '';"],
+    ['K3', 'showed:\\n${shown}', 'showed:\\n'],
+    ['K4', '${unwritten.message}', 'unsaid'],
+  ];
+  for (const [name, anchor, replacement] of mutations) {
+    const ran = call('npm', ['run', '--silent', 'mutation:receipt', '--', '--source', 'test/verdict-world.mjs', '--anchor', anchor,
+      '--count', '1', '--replacement=' + replacement, '--test', 'test/verdict-world.test.mjs', '--test-name-pattern', 'where script has ended']);
+    emit(name, { status: ran.status, stdout: ran.stdout, stderr: ran.stderr });
+  }
+});
