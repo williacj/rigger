@@ -300,12 +300,12 @@ export function pendingEscalation(events, stage) {
 
 /**
  * The newest `review.described` in `events`, a card's events in the record, whose set-aside comment
- * or move to Review did not finish, or undefined: no maker's dispatch, escalation or move to Review
- * follows it (`ARCHITECTURE.md`, "Failure model").
+ * or move to Review did not finish, or undefined: no maker's or judge's dispatch, escalation or
+ * recorded move of the card follows it (`ARCHITECTURE.md`, "Failure model").
  */
 export function pendingDescription(events) {
   const at = events.findLastIndex((event) => event.layer === 'L2' && event.event === 'review.described');
-  const past = (event) => makerDispatched(event) || (event.layer === 'L2' && (event.event === 'review.escalate' || (event.event === 'transition' && event.to === 'review')));
+  const past = (event) => (event.layer === 'L3' && event.event === 'dispatch' && event.role !== undefined) || (event.layer === 'L2' && ['review.escalate', 'transition'].includes(event.event));
   return at < 0 || events.slice(at + 1).some(past) ? undefined : events[at];
 }
 

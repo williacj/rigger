@@ -2915,7 +2915,10 @@ would otherwise be one of these:
 - a loop-raised escalation because the card's rounds are spent;
 - a loop-raised escalation for a verdict that the work has a fault that must not merge;
 - a loop-raised escalation the event record shows unfinished, which L2 tries again;
-- a dispatch of the card's judges.
+- a dispatch of the card's judges;
+- any other action, or none, where a maker's dispatch would take its place were every ruling to come
+  before an answer (`R-ESCALATE-34`), as where the forge cannot yet say whether a Coding card's pull
+  request can merge.
 
 But for the Owner card and the card whose escalation may be unfinished, both below, L2 makes it for
 no other action, so a card's moves and its merge cost
@@ -3534,7 +3537,9 @@ Where the comment or the move still did not land, a later run finishes them befo
 maker. The run whose settle ran out that wait has set the card aside, and takes it again only where an
 owner's answer or a person's move of the card ends that skip. L2 reads the Coding card's newest
 `review.described` from the events L3 hands it unread. The work is unfinished where none of these
-follows that event: a dispatch of the card's maker, a `review.escalate`, or a `transition` to Review.
+follows that event: a dispatch of the card's maker or of a judge of it, a `review.escalate`, or any
+`transition`. After the event, Rigger moves the card otherwise only once a person has moved it by hand,
+and the verdicts it then acts on stand.
 An unfinished escalation comes before it. A pull request at another head than the event names is
 answered as any other.
 

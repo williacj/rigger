@@ -464,14 +464,51 @@ test('in Coding, an owner\'s ruling that needs revision has the maker continued,
       const roles = [...asking, ...(['needs revision', 'sound with an item unmet'].includes(ruling) ? ['owner'] : [])];
       assert.deepEqual([action, markers?.map(({ role }) => role)], roles.length === 0 ? ['escalate', undefined] : ['continue', roles]);
     });
-    await t.test(`${judges.join(' and ')}, agent ${agent}, owner critical before the owner's answer`, async () => {
-      const built = scene({ column: COLUMNS.coding, kind: { judges }, standing: [['reviewer', agent], ['owner', 'critical']], makers: [{ sha: NEXT_HEAD }] });
-      await built.repository.addIssueLabel(CARD, 'rigger:escalated');
-      built.repository.removeLabelByHand(CARD, 'rigger:escalated');
-      await pulled(built);
-      assert.deepEqual([given(built), built.repository.merges()], [[[...asking, 'owner']], []]);
-    });
   }
+});
+
+/** What the forge answers of whether the pull request can merge, or that it cannot say. */
+const MERGEABILITY = ['mergeable', 'conflicting', 'unknown', 'unread'];
+
+// proves R-LOOP-51, R-ESCALATE-34
+test('every verdict that continues the maker does so from every column, whatever the forge says of merging, and a critical with no answer after it starts none', async (t) => {
+  const RULINGS = [['needs revision', 'sound'], ['sound', 'needs revision'], ['needs revision', 'needs revision'], ['sound', 'critical'], ['critical', 'sound'], ['needs revision', 'critical'], ['critical', 'critical']];
+  for (const column of ['coding', 'review', 'owner']) for (const judges of [['reviewer'], ['reviewer', 'owner']]) for (const mergeable of MERGEABILITY)
+    for (const [agent, owner] of RULINGS) for (const answered of [true, false])
+      await t.test(`${column}, ${judges.join(' and ')}, ${mergeable}, agent ${agent}, owner ${owner}, ${answered ? 'answered' : 'unanswered'}`, async () => {
+        const built = scene({ column: COLUMNS[column], kind: { judges }, pull: { mergeable: mergeable === 'unread' ? 'mergeable' : mergeable }, standing: [['reviewer', agent], ['owner', owner]], makers: [{ sha: NEXT_HEAD }] });
+        if (mergeable === 'unread') down(built, 'readMergeable');
+        if (answered) {
+          await built.repository.addIssueLabel(CARD, 'rigger:escalated');
+          built.repository.removeLabelByHand(CARD, 'rigger:escalated');
+        }
+        await ran(built);
+        assert.deepEqual(built.repository.merges(), []);
+        // A kind that names the owner has no owner's ruling heard in Review until its agents are sound,
+        // and a card whose agent needs revision goes back there from Owner. No card leaves Review for
+        // the owner while the forge's answer cannot be read.
+        const reviewed = judges.includes('owner') && (column === 'review' || (column === 'owner' && [agent, owner].every((ruling) => ruling === 'needs revision')));
+        const heard = owner !== 'sound' && !(reviewed && agent !== 'sound');
+        const waits = reviewed && agent === 'sound' && mergeable === 'unread';
+        const asked = [...(agent === 'sound' ? [] : ['reviewer']), ...(heard ? ['owner'] : [])];
+        if (answered || ![agent, owner].includes('critical')) assert.deepEqual(given(built)[0], waits ? undefined : asked);
+        // A conflict in Coding continues the maker whoever ruled, and gives it no critical ruling.
+        else assert.ok(given(built).flat().every((role) => role === 'reviewer' && agent === 'needs revision'), 'an unanswered critical is given to no maker');
+      });
+});
+
+// proves R-ESCALATE-33, R-ESCALATE-34
+test('a Coding card whose owner ruled a critical, and whose timeline cannot be read, is refused naming the read, whatever the forge says of merging', async (t) => {
+  for (const judges of [['reviewer'], ['reviewer', 'owner']]) for (const mergeable of MERGEABILITY)
+    await t.test(`${judges.join(' and ')}, ${mergeable}`, async () => {
+      const built = scene({ column: COLUMNS.coding, kind: { judges }, pull: { mergeable: mergeable === 'unread' ? 'mergeable' : mergeable }, standing: [['reviewer', 'sound'], ['owner', 'critical']] });
+      down(built, ...TIMELINE, ...(mergeable === 'unread' ? ['readMergeable'] : []));
+      await ran(built);
+      const [{ action }] = built.decisions;
+      assert.deepEqual([action.action, action.card], ['refuse', CARD]);
+      assert.match(action.reason, new RegExp(`the read of issue #${CARD}'s timeline failed: the forge is down`));
+      assert.deepEqual([await holds(built), built.repository.merges()], [inCoding(0, 0, 0), []]);
+    });
 });
 
 /** `expected`, with the earlier maker `answeredBefore` records counted among the events. */
@@ -701,6 +738,55 @@ test('a new start over the same forge and event record finishes what a stopped e
     await ran(later);
     assert.deepEqual(await holds(later), { dispatched: ['maker', 'maker'], asides: 0, described: 1, escalated: LOOPS, column: COLUMNS.owner });
     assert.ok(saysDescription(later.named('review.escalate')[0]));
+  });
+  // A description answer recorded and never commented on, then the card moved by hand to `column`.
+  const movedByHand = async (column, options = {}) => {
+    const built = await faulted(faultNamed('D-14 the forge refuses the comment'), options);
+    await ran(built);
+    built.mend();
+    assert.deepEqual([built.asides().length, built.named('review.described').length, await built.column()], [0, 1, COLUMNS.coding]);
+    await built.fake.operations.moveItem('item-1', column);
+    return built;
+  };
+  for (const column of ['review', 'owner']) for (const { who, judges, column: from, agent, owner, again } of ASKERS) for (const failures of [1, 2])
+    await t.test(`S5 a person moved the card to ${column}, where ${who} asked, and ${failures} of its makers could not start`, async () => {
+      const kind = { judges };
+      let built = await movedByHand(COLUMNS[column], { kind, column: from, standing: [['reviewer', agent], ...(owner === undefined ? [] : [['owner', owner]])] });
+      for (let failed = 1; failed <= failures; failed += 1) {
+        built = restarted(built, { kind, run: `r-unstarted-${failed}` });
+        const mend = down(built, 'readPullRequestBody');
+        assert.match(await ran(built), /the forge is down/);
+        assert.deepEqual(await holds(built), inCoding(1, 0, 1));
+        mend();
+      }
+      const later = restarted(built, { kind, run: 'r-last', makers: [{ body: 'Again.' }] });
+      await ran(later);
+      assert.deepEqual([await holds(later), given(later).at(-1)], [{ dispatched: ['maker', 'maker'], asides: 0, described: 1, escalated: LOOPS, column: COLUMNS.owner }, again]);
+      assert.ok(saysDescription(later.named('review.escalate')[0]));
+    });
+  for (const column of ['review', 'owner']) await t.test(`S5 a person moved the card to ${column}, where a judge still owes its first verdict`, async () => {
+    const built = await movedByHand(COLUMNS[column]);
+    const judged = restarted(built, { kind: PANEL, judge: () => 'sound', makers: [{ exit: 7 }] });
+    await ran(judged);
+    assert.deepEqual([judged.dispatched(), judged.asides().length, given(judged).at(-1)], [['maker', 'architect', 'maker'], 0, ['reviewer']]);
+  });
+  await t.test('S5 a judge sent after a person moved the card to Review leaves nothing to finish once a person moves it back', async () => {
+    const built = await movedByHand(COLUMNS.review);
+    built.sink.emitter({ layer: 'L3', card: CARD, dispatch: dispatchId(8) }).emit('dispatch', { role: 'architect' });
+    built.says(verdictBody('architect', 'needs revision'));
+    await built.fake.operations.moveItem('item-1', COLUMNS.coding);
+    const later = restarted(built, { kind: PANEL, makers: [{ exit: 7 }] });
+    await pulled(later);
+    assert.deepEqual([given(later), later.asides().length], [[['reviewer', 'architect']], 0]);
+  });
+  await t.test('S2 a description that cannot be read holds back no card nobody moved', async () => {
+    const built = await faulted(faultNamed('D-14 the forge refuses the comment'));
+    await ran(built);
+    built.mend();
+    const unread = restarted(built);
+    down(unread, 'readPullRequestBody');
+    await ran(unread);
+    assert.deepEqual(await holds(unread), FINISHES);
   });
   for (const [name, stopped] of [
     ['a description answer its judges followed', { judge: () => 'needs revision', makers: [{ body: 'Changed.' }, { exit: 7 }] }],
