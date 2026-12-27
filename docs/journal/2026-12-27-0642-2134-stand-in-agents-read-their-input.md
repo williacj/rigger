@@ -88,6 +88,13 @@ None is one of the two stand-ins this card names. I did not run the others with 
   it had not run that test. The second work commit repairs it.
 - **After the repair,** `npm test -- test/provider-contract.test.mjs test/git-environment.test.mjs`:
   34 passed, 0 failed.
+- **Second push,** at `7f966e3fab242289fccc2e1daa1947598f9cdc90`: the full suite failed on two tests in
+  `test/once.test.mjs` and one in `test/report.test.mjs`, two of them on a time limit, and nothing was
+  pushed. `npm test -- test/once.test.mjs test/report.test.mjs` then gave 276 passed, 0 failed, at load
+  averages of 22, 26 and 21. Neither file uses `stubClaude` or `stubCodex`. The cause is not known.
+  Filed as #2156.
+- **Preflight,** at the same commit: every check passed but `clean`, which named a scratch file that the
+  maker's own session writes under `.claude-tmp/` and the branch does not hold.
 - **Affected files,** `npm test -- test/provider-contract.test.mjs test/doctor.test.mjs
   test/in-process-fixtures.test.mjs test/stand-in-warming.test.mjs`: 414 passed, 0 failed.
 - **Host tier,** `npm run test:host -- test/in-process-fixtures-host.test.mjs`: 23 passed, 0 failed.
