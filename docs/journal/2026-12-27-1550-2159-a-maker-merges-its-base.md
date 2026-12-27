@@ -4,8 +4,9 @@ more. The hand run, the tests with their receipts, the changed tests, the runs a
 # 2159: a maker may merge its base branch
 
 - **Branch:** `rigger-2159`, from `b31de87f`.
-- **Work commits:** `ff3a18f5817d0a3b4add60e824bddf12a3d170ac`, the last commit that changes either settings file or either copy of the
-  hook, and `afdced9a4d9ca0a9397d2b8dede9571614b4750f`, which changes only how one added test asserts.
+- **Work commits:** `ff3a18f5817d0a3b4add60e824bddf12a3d170ac`, the last commit that changes either
+  settings file; `afdced9a4d9ca0a9397d2b8dede9571614b4750f`, which changes only how one added test
+  asserts; and `82cf69c0f11a620eb7a41e92453cbde5b11b2b94`, the last commit that changes either copy of the hook.
 - **Route:** kind `change`, by hand, maker `engineer` on `claude`; judges `reviewer` and `architect`,
   both on `codex`. The card's one label, `type:change`, moves neither.
 
@@ -19,9 +20,54 @@ for a conflict, and only for a conflict, now carries the name as `base`. `nextAc
 `card.forge.open[0].base`, in `src/workflow/next-action.mjs`. `src/scheduling/` needs no change,
 because it hands the answer back unread.
 
+## Round one: options and their values
+
+Both judges ruled `cccd1e7c` in need of revision, on one class of fault: the hook did not read an
+option's value where git does. It knew a value-taking option only by its whole name, and it read
+letters only in a word made of nothing but letters. What it got wrong:
+
+| Command | git | The hook at `cccd1e7c` | Found by |
+|---|---|---|---|
+| `git merge --mess "--no-verif" main` | the word is the message | refused | both judges |
+| `git commit -Skeym --no-verif -m x` | skips the hooks | permitted | the reviewer |
+| `git commit -nm"fix it"`, `git commit -nS0xAB -m x` | skips the hooks | permitted | the maker, by hand |
+| `git push -fo"a b" origin topic` | forces | permitted | the maker, by hand |
+| `git commit -uno -m x` | `no` is the value of `-u` | refused | the maker, by hand |
+| `git push --repo=other origin HEAD:main` | pushes to `main` on `origin` | permitted: it looked at `other` | reading each caller of the walker |
+
+The git column for the four commits is read from gitcli and `git commit --help-all`, and for the forced
+push from `git push --help-all`. None of the five was run: this repository's own hook refuses the maker a
+commit that skips the hooks, in a scratch repository too. For the merge, git was seen to read the word
+after `--mess` as its value, in the search below. The push with `--repo` was run with `--dry-run`, and
+git compared `main` with `origin`.
+
+`82cf69c0f11a620eb7a41e92453cbde5b11b2b94` holds, for each of the three subcommands, every option
+`git <subcommand> --help-all` lists in git 2.54.0, by how it takes its value: from the next word, only
+from its own word, or not at all. It resolves a shortening against them. It refuses a shortening that
+could be an option of the first sort or of another. `git branch` is read as before: only a whole name
+takes a value.
+
+**The search.** A scratch script took every long option `--help-all` lists for the three, with its
+`--no-` form, every prefix of each, and every letter. It gave each to git with an unknown option,
+`--zzz`, as the next word, in a scratch repository, with `--dry-run` on a commit and a push, and a
+remote or commit that does not exist. git names `--zzz` as unknown only where it reads it as an option.
+The script then gave the hook the same word with a reserved option after it. A mismatch is a reserved
+option permitted where git reads an option, or refused where git reads a value.
+
+| Hook | Words tried | Mismatches |
+|---|---|---|
+| `cccd1e7c` | 1,341 | 146, each a value refused as an option |
+| `82cf69c0` | 1,341 | 0 |
+
+git called 154 of the words ambiguous. The hook refuses 143 of them, and git itself refuses the other
+11. The script tries each word alone, so letters written together, and attached values, are held by the
+tests only.
+
 ## The hand run
 
 One unattended Claude Code session, run by the card's maker on 2026-12-27 at `ff3a18f5817d0a3b4add60e824bddf12a3d170ac`.
+Neither settings file has changed since. The hook has, so the session did not meet the head's hook. T14
+below gives the head's hook each git command the session ran.
 
 - **Repository:** a scratch repository with a local bare remote. Its `.claude/` was a copy of
   `templates/claude/`, whose `settings.json` and hook had the blob ids that commit holds:
@@ -96,47 +142,62 @@ reads a clock or arms a timer.
 | T7 "the commands a conflict names, run with git around a resolution, push a line holding the base's head and every commit it held" | the named commands do not bring the line up to date |
 | T8 "the shipped Claude settings allow a merge, and deny one spelled with --no-verify first" | the deny rule is missing, or denies every merge |
 
-T1 also holds `git merge -Skeym --no-verify main`. `-S` reads a key only from its own word, so a hook
-that took `m` for `-m` would step over the `--no-verify`. T3 also gives `--no-verify` as the value of
-each other merge option that git 2.54.0 was seen to read the next word for.
+| T9 to T11 "git commit", "git push" and "git merge", each "is refused for a reserved option after any option's value, and not for the same word as the value" | the hook reads any documented option's value as an option, or an option as a value, in the whole, shortened, attached or `=` form |
+| T12 "letters written together are read up to the first that takes a value, whatever the value holds" | a value that is not all letters hides the letters before it |
+| T13 "the word after a negated option is not its value" | an option after `--no-message` is stepped over |
+| T14 "no git command the unattended session ran, as the journal quotes it, is refused" | the hook comes to refuse what the session proved |
+| T15 "a push to the default branch is refused whatever remote --repo names, since git takes the remote before the refspec" | `--repo` hides a push to the default branch |
+| T16 "a shortened option that may or may not take the next word is refused" | the hook guesses |
 
-`npm run proof:diff -- test/command-gate.test.mjs` at `afdced9a4d9ca0a9397d2b8dede9571614b4750f`: T1, T2, T4, T5, T6, T8
-and T7's two subtests fail on an assertion at the base and pass at the head. T7 itself has no verdict
-at the base, only because its subtests failed there. T3 passes at both, since the base's hook reads no merge
-option. M6 below shows that it discriminates.
+`-S` reads a key only from its own word, so a hook that took the last letter of `-Skeym` for `-m` would
+step over the option after it. An attached value in T9 to T11 ends in such a letter for that reason.
+
+`npm run proof:diff -- test/command-gate.test.mjs` at `82cf69c0f11a620eb7a41e92453cbde5b11b2b94`: every added test but two fails on an
+assertion at the base and passes at the head. T7's two subtests do; T7 itself has no verdict at the
+base, only because they failed there. T3 and T14 pass at both, since the base's hook reads no merge
+option and refuses none of the session's commands. M6 and M20 below show that they discriminate.
 
 ### Receipts
 
-Each is `npm run mutation:receipt` on `test/command-gate.test.mjs`, with an anchor count of 1, and each
-restored its source. M1 to M7 and M9 to M12 ran at `ff3a18f5817d0a3b4add60e824bddf12a3d170ac`. M8 and the four that survived ran at
-`afdced9a4d9ca0a9397d2b8dede9571614b4750f`, whose test file is the head's.
+Each is `npm run mutation:receipt` on `test/command-gate.test.mjs` at `82cf69c0f11a620eb7a41e92453cbde5b11b2b94`, with an anchor count of 1,
+and each restored its source and passed again. They replace the earlier ones.
 
 | Receipt | Source | Anchor, and its replacement | Status | Tests that failed |
 |---|---|---|---|---|
-| M1 | hook | `merge: (option) => (spells(option, '--no-verify') ?` tests for `--none` | killed | T1 |
-| M2 | hook | `reserved.startsWith(option);` becomes `reserved === option;` | killed | T1, T2, and nine older tests, since `--force` is read as a prefix |
+| M1 | hook | `merge: (option) => (spells(option, '--no-verify') ?` tests for `--none` | killed | T1, T11, T13 |
+| M2 | hook | `reserved.startsWith(option);` becomes `reserved === option;` | killed | T1, T2, T9, T10, T13, and nine older tests, since `--force` is read as a prefix |
 | M3 | hook | `spells(option, '--mirror')` tests for `--none` | killed | T2 |
 | M4 | hook | `spells(option, '--prune')` tests for `--none` | killed | T2 |
-| M5 | hook | `stuck: new Set(['S']),` becomes empty | killed | T1 |
-| M6 | hook | `short: new Set(['m', 'F', 's', 'X']),` becomes empty | killed | T3 |
+| M5 | hook | merge's `stuck: 'S'` becomes empty | killed | T1, T11 |
+| M6 | hook | merge's `letters: 'mFsX'` becomes empty | killed | T3, T11 |
 | M7 | `next-action.mjs` | the fetch names `main` whatever the base | killed | T4 |
 | M8 | `next-action.mjs` | the fetch is left out | killed | T4, T7 |
 | M9 | `next-action.mjs` | the `continue` answer carries no `base` | killed | T4, T5, T6, T7 |
 | M10 | template settings | the `git fetch` rule is removed | killed | T5 |
 | M11 | template settings | `Bash(git:*)` is allowed too | killed | T6 |
 | M12 | template settings | the new deny rule is removed | killed | T8 |
+| M13 | hook | commit's `stuck: 'Su'` becomes empty | killed | T1, T9, T12 |
+| M14 | hook | in `takesNextWord`, `const value =` is `false`, so no shortening takes a value | killed | T3, T9, T10, T11, T16 |
+| M15 | hook | `n < word.length; n++` becomes `n < 2; n++` | killed | T12, and four older tests |
+| M16 | hook | push's `follows` loses `--recurse-submodules` | killed | T10 |
+| M17 | hook | `takesNextWord(word, values)` is given the word without its `--no-` | killed | T13 |
+| M18 | hook | `if (unclear) {` becomes `if (false) {` | killed | T16 |
+| M19 | hook | the remote is read from `--repo=` first | killed | T15 |
+| M20 | hook | commit's rule reserves `--no-edit` in place of `--no-verify` | killed | T1, T3, T9, T13, T14, and four older tests |
 | S1 | hook | the words of the merge refusal change | survived | none |
 | S2 | hook | the words of the mirror refusal change | survived | none |
 | S3 | `next-action.mjs` | "Merge the base branch into your line of work" becomes "Bring the base branch in" | survived | none |
 | S4 | template settings | two deny rules change places | survived | none |
+| S5 | hook | the words of the unclear refusal change around "more than one" | survived | none |
 
-The hook the receipts change is `.claude/hooks/`'s copy, which T1 to T3 run. T5 and T6 run the
+The hook the receipts change is `.claude/hooks/`'s copy, which T1 to T3 and T9 to T16 run. T5 and T6 run the
 template's. `test/init.test.mjs` holds the two alike. The fact each test reads that nothing fixes:
 
-- T1 and T2: the refusal's other words (S1, S2).
+- T1, T2, T9 to T13 and T16: the refusal's other words (S1, S2, S5). T15 reads one refusal whole,
+  whose words this card does not change.
 - T4, T5, T6 and T7: the evidence's words around the commands (S3).
 - T5, T6 and T8: the order of the rules (S4).
-- T3: none. It reads only that the hook does not refuse, which the acceptance fixes.
+- T3 and T14: none. Each reads only that the hook does not refuse, which the acceptance fixes.
 
 ## Changed tests
 
@@ -158,10 +219,11 @@ each keeps its declarations.
 - **First commit attempt:** the hook refused it, on the one test the first section names.
 - **Commit hook** on `ff3a18f5817d0a3b4add60e824bddf12a3d170ac`: exit 0, 8,316 tests, 8,314 passed, 0 failed, 2 to do.
 - **Commit hook** on `afdced9a4d9ca0a9397d2b8dede9571614b4750f`: exit 0, 37 tests, 37 passed.
-- **Host tier** at `ff3a18f5817d0a3b4add60e824bddf12a3d170ac`, on one macOS host: `npm run test:host --` with `init`, `command-gate-hook`,
+- **Commit hook** on `82cf69c0f11a620eb7a41e92453cbde5b11b2b94`: exit 0, 45 tests, 45 passed.
+- **Host tier** at `82cf69c0f11a620eb7a41e92453cbde5b11b2b94`, on one macOS host: `npm run test:host --` with `init`, `command-gate-hook`,
   `loop-host`, `loop-pull-host`, `maker-dispatch`, `card-workflow-host`, `dispatch-activities-host`,
   `judge-dispatch-host`, `activities-host`, `once-host` and `package`, each `.test.mjs`: 349 tests, 349
-  passed, 0 failed. The later commit changes no file they load.
+  passed, 0 failed.
 - **Package budget:** `npm run budget:package` counts 14,872 production lines against 14,900.
 
 ## Release note
@@ -169,9 +231,3 @@ each keeps its declarations.
 Checked against the files at the head. Nothing in it needed correcting.
 
 > **Makers can now resolve merge conflicts, if you update two files.** Rigger does not change the copies in your repository. The updated hook also refuses `git push --mirror` and `git push --prune`, and shortened spellings of the options it refuses, such as `--no-verif`. In `.claude/settings.json`, add `"Bash(git merge:*)"` to `permissions.allow` and `"Bash(git merge --no-verify:*)"` to `permissions.deny`. Then replace `.claude/hooks/refuse-reserved-git-commands.mjs` with this release's copy, from `templates/claude/hooks/` in the installed package. Commit both to your default branch. A card whose branch is older than that commit needs your default branch merged into it once by hand.
-
-## Left as it is
-
-`git commit -S<key> --no-verify`, where the key's id ends in a letter that `git commit` reads a value
-for, such as `m`, still passes the hook. It passed at the base too, and the card asks for this only of
-a merge.
