@@ -214,7 +214,9 @@ test('T11: the tracker reads every injected second and serializes a read that ou
     // Cleanup may spend injected time before the overdue read actually starts.
     const settledRead = starts.at(-1);
     const periodicNeeded = (late && (ending === 'after' || admission !== 'after')) || (ending === 'before' && admission === 'during');
-    if (peerEnding === 'after') assert.equal(starts.length, 2 + (ending === 'before' ? 1 : 0) + (periodicNeeded ? 1 : 0), 'turnover queued duplicate periodic service');
+    // A failed final read is followed by one more, which is C's own where no other read was due by then.
+    const again = kind === 'final' && failure && ending === 'after' && !late;
+    if (peerEnding === 'after') assert.equal(starts.length, 2 + (ending === 'before' ? 1 : 0) + (periodicNeeded ? 1 : 0) + (again ? 1 : 0), 'turnover queued duplicate periodic service');
     if (ending === 'after') { await advance(released + 50); finish(world.group); await turn(t); }
     if (admission === 'after') {
       await advance(released + 100); start(); await turn(t);
