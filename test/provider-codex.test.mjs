@@ -318,7 +318,7 @@ test('the probe reads Codex\'s own recorded answer: each skill its root table pl
   const { directory, scratch: made, agent, codex, onPath } = controlledLayout(t);
   const answer = readFileSync(new URL('./fixtures/codex-prompt-input-0.159.2.json', import.meta.url), 'utf8');
   onPath({ answer });
-  const probe = '/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe';
+  const probe = '/private/tmp/claude-501/-Users-example-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe';
 
   const { args } = await codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping() });
 
@@ -450,7 +450,7 @@ test('the invocation gives the session one writable temporary directory in its s
 test('given a Codex role dispatch through L1, L1 hands the stand-in codex TMPDIR and TMPPREFIX in the role\'s own scratch directory, and the session\'s --add-dir names that directory', async (t) => {
   const { directory, base, repository, state, sink, codex, onPath, host } = controlledDispatchLayout(t);
   const stand = onPath({ skills: [] });
-  const temporary = join(realpathSync.native(base), 'engineer', 'tmp');
+  const temporary = join(realpathSync.native(base), 'codex', 'tmp');
 
   const handed = await roleDispatch({ adapters: { codex }, answer: answerOf(), cwd: directory, directory, scratch: base, repository, reach: [], env: { PATH: stand.first(), TMPDIR: '/handed/tmp' }, sink, id: 'd-codex', card: 1412 });
   const result = await dispatch({ host, clock: host.clock.now, id: 'd-codex', card: 1412, directory: state, sink, ...handed });
@@ -529,7 +529,7 @@ test('given a role dispatch through L1 naming provider codex, the stand-in codex
   assert.equal(session.input, 'Make the change card #1412 asks for.\nCard #1412: the acceptance.\n');
   assert.equal(realpathSync.native(session.cwd), realpathSync.native(directory));
   assert.equal(session.home, probe.home);
-  assert.ok(session.home.startsWith(`${realpathSync.native(join(base, 'engineer'))}/`), session.home);
+  assert.ok(session.home.startsWith(`${realpathSync.native(join(base, 'codex'))}/`), session.home);
   assert.deepEqual(disabled(session.args).sort(), [...outside].sort());
 });
 

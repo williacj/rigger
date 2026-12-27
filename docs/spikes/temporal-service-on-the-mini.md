@@ -3,6 +3,10 @@ restore by two methods, an upgrade with a schema change, and a restart, measured
 
 # The Temporal Service on the mini, on PostgreSQL
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `439e597628f31f1aa645a8003a494c3acbd4b4a3`.
+
 ## The answer
 
 Run on the mini with PostgreSQL 16 as its storage, the Temporal Service kept every workflow through a logical backup and

@@ -206,12 +206,12 @@ bundle bytes 1803375
 load ok
 ===== FILE 0022-laptop-outside-before.txt bytes=357 sha256=b625272cf7cb77858ed0bda8003d74470f3eea0dee6ce8c92f218980f937885c =====
 ABOUTME: Card #1463 capture 0022-laptop-outside-before.txt: the masked output of command-record entry 0022.
-/Users/cjwilliams/Library/LaunchAgents: 0 matching
+~/Library/LaunchAgents: 0 matching
 /Library/LaunchDaemons: 0 matching
 /tmp: 0 matching
-/Users/cjwilliams/.config/temporalio: absent
-/Users/cjwilliams/.npm/_cacache: 0 matching
-/Users/cjwilliams/.temporalio: absent
+~/.config/temporalio: absent
+~/.npm/_cacache: 0 matching
+~/.temporalio: absent
 xdg dir in spike: 
 ===== FILE 0023-laptop-outside-before2.txt bytes=560 sha256=321a7c921706ccea7e313f157ac5302312d31c5f71f18c534f26e2b0803c1b44 =====
 ABOUTME: Card #1463 capture 0023-laptop-outside-before2.txt: the masked output of command-record entry 0023.
@@ -219,14 +219,14 @@ bin/outside-check: line 6: syntax error near unexpected token `)'
 bin/outside-check: line 6: `  if [ -e "$d" ]; then n=$(ls -A "$d" 2>/dev/null | grep -c -i -E "$pat"); m=$(find "$d" -maxdepth 1 -mindepth 1 -newermt "${SINCE:-2026-11-30 03:16:00 UTC}" 2>/dev/null | wc -l | tr -d " "); echo "$d: $n matching names, $m entries changed since ${SINCE:-2026-11-30 03:16:00 UTC}"| grep -c -i -E "$pat"); echo "$d: $n matching"; else echo "$d: absent"; fi'
 ===== FILE 0024-laptop-outside-before3.txt bytes=646 sha256=7597b72546e8260babcff43f0a1226b281a3253265445e9f2c2e188c2bf7883f =====
 ABOUTME: Card #1463 capture 0024-laptop-outside-before3.txt: the masked output of command-record entry 0024.
-/Users/cjwilliams/Library/LaunchAgents: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
+~/Library/LaunchAgents: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
 /Library/LaunchDaemons: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
 /tmp: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
-/Users/cjwilliams/.config/temporalio: absent
-/Users/cjwilliams/.npm: 0 matching names, 1 entries changed since 2026-11-30 03:16:00 UTC
-/Users/cjwilliams/.temporalio: absent
-/Users/cjwilliams/.pgpass: absent
-/Users/cjwilliams/.psql_history: absent
+~/.config/temporalio: absent
+~/.npm: 0 matching names, 1 entries changed since 2026-11-30 03:16:00 UTC
+~/.temporalio: absent
+~/.pgpass: absent
+~/.psql_history: absent
 spike xdg dir holds: 
 ===== FILE 0025-laptop-npm-changed.txt bytes=125 sha256=1aaccf0e214f507a09ce157fc31a966046cd5d05ae122db9da74999eb5b534cb =====
 ABOUTME: Card #1463 capture 0025-laptop-npm-changed.txt: the masked output of command-record entry 0025.

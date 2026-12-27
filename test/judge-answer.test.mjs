@@ -354,6 +354,17 @@ test('each judge\'s instruction tells the judge it may read beyond what it was g
 });
 
 // proves R-EVIDENCE-2
+test('each judge is told to change code only in a disposable copy of the head, and still never to edit the head directory', () => {
+  const { judges } = answer(card());
+  assert.deepEqual(judges.map(({ role }) => role), ['reviewer', 'engineer', 'architect']);
+  for (const { role, instruction } of judges) {
+    const lines = instruction.split('\n');
+    assert.ok(lines.includes('Where a check needs the code changed, change it in a disposable copy of the head under your temporary directory, test it there, and remove the copy when you finish.'), `${role}: ${instruction}`);
+    assert.ok(instruction.includes('Build and test in the `head` directory, and never edit it.'), `${role}: ${instruction}`);
+  }
+});
+
+// proves R-EVIDENCE-2
 test('each judge reads this pull request change with git diff on its base and head in the working directory', () => {
   for (const { instruction } of answer(card()).judges) {
     assert.ok(instruction.includes(`git diff ${BASE} ${HEAD}`), instruction);
