@@ -14,7 +14,7 @@ The guarded precommit unfinished-write reason mutation fails S15 on the missing 
 
 G4's changed inventory entries now name their actual source coordinates and operations. The removed early-retry reporting site loses its inventory entry, and the moved runCommand statement pin keeps its exact parser range. No inventory policy or Table S check changes. The generated matrix remains unchanged because no declaration was added or removed.
 
-The baseline at round-1 head 485b0e3fd3f0c7c875b5f0f421e608ede6662895, measured by the slotted npm test run passed with tests=6289, pass=6289, fail=0, cancelled=0, skipped=0; one-minute load 3.65 to 6.25. The focused sign run after the new assertions measured tests=98, pass=98, fail=0. Complete logs and load figures are retained under the dispatched scratch directory and /Users/cjwilliams/GitHub/rigger-evidence/1479. The PR carries the subsequent final-head deterministic, host, fresh-clone, mutation, differential and CI evidence.
+The baseline at round-1 head 485b0e3fd3f0c7c875b5f0f421e608ede6662895, measured by the slotted npm test run passed with tests=6289, pass=6289, fail=0, cancelled=0, skipped=0; one-minute load 3.65 to 6.25. The focused sign run after the new assertions measured tests=98, pass=98, fail=0. Complete logs and load figures are retained under the dispatched scratch directory and ~/GitHub/rigger-evidence/1479. The PR carries the subsequent final-head deterministic, host, fresh-clone, mutation, differential and CI evidence.
 
 Linux remains unproved under D13 and M8-U97. The authored architecture cell remains subject to the owner's marker at the final head. No label or TQ/M7 card was mutated, and no merge was attempted.
 

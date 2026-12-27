@@ -105,22 +105,22 @@ webpack 5.113.0 compiled successfully in 110 ms { sdkComponent: 'worker', taskQu
   workflowId: 'pin-stop-macos',
   runId: '01a1f66e-3f01-779c-8df1-d054797cf981',
   workflowType: 'card',
-  error: /Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037
+  error: ~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037
               throw this.workflowTaskError;
               ^
   
   TypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')
-      at pinnedDispatch (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)
+      at pinnedDispatch (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)
       at Script.runInContext (node:vm:150:12)
-      at Proxy.<anonymous> (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/reusable-vm.js:217:49)
-      at ReusableVMWorkflow.activate (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/vm-shared.js:468:37)
-      at handleRequest (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:73:47)
-      at MessagePort.<anonymous> (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:148:28)
+      at Proxy.<anonymous> (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/reusable-vm.js:217:49)
+      at ReusableVMWorkflow.activate (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/vm-shared.js:468:37)
+      at handleRequest (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:73:47)
+      at MessagePort.<anonymous> (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:148:28)
       at [nodejs.internal.kHybridDispatch] (node:internal/event_target:872:20)
       at MessagePort.<anonymous> (node:internal/per_context/messageport:23:28)
-      at Activator.startWorkflowNextHandler (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/workflow/src/internals.ts:677:11)
+      at Activator.startWorkflowNextHandler (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/workflow/src/internals.ts:677:11)
 }
-\x1b[2m2026-11-20T00:50:33.176817Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mtemporalio_sdk_core::worker::workflow\x1b[0m\x1b[2m:\x1b[0m Failing workflow task \x1b[3mrun_id\x1b[0m\x1b[2m=\x1b[0m01a1f66e-3f01-779c-8df1-d054797cf981 \x1b[3mfailure\x1b[0m\x1b[2m=\x1b[0mFailure { failure: Some(Failure { message: "Cannot read properties of undefined (reading 'SCHEDULE_TO_START')", source: "TypeScriptSDK", stack_trace: "/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037\n            throw this.workflowTaskError;\n            ^\n\nTypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')\n    at pinnedDispatch (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)", encoded_attributes: None, cause: None, failure_info: None }), force_cause: Unspecified }
+\x1b[2m2026-11-20T00:50:33.176817Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mtemporalio_sdk_core::worker::workflow\x1b[0m\x1b[2m:\x1b[0m Failing workflow task \x1b[3mrun_id\x1b[0m\x1b[2m=\x1b[0m01a1f66e-3f01-779c-8df1-d054797cf981 \x1b[3mfailure\x1b[0m\x1b[2m=\x1b[0mFailure { failure: Some(Failure { message: "Cannot read properties of undefined (reading 'SCHEDULE_TO_START')", source: "TypeScriptSDK", stack_trace: "~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037\n            throw this.workflowTaskError;\n            ^\n\nTypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')\n    at pinnedDispatch (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)", encoded_attributes: None, cause: None, failure_info: None }), force_cause: Unspecified }
 2026-11-20T00:50:33.250Z [WARN] Workflow failed {
   sdkComponent: 'worker',
   taskQueue: 'rigger-macos',
@@ -128,22 +128,22 @@ webpack 5.113.0 compiled successfully in 110 ms { sdkComponent: 'worker', taskQu
   workflowId: 'pin-stop-macos',
   runId: '01a1f66e-3f01-779c-8df1-d054797cf981',
   workflowType: 'card',
-  error: /Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037
+  error: ~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037
               throw this.workflowTaskError;
               ^
   
   TypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')
-      at pinnedDispatch (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)
+      at pinnedDispatch (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)
       at Script.runInContext (node:vm:150:12)
-      at Proxy.<anonymous> (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/reusable-vm.js:217:49)
-      at ReusableVMWorkflow.activate (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/vm-shared.js:468:37)
-      at handleRequest (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:73:47)
-      at MessagePort.<anonymous> (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:148:28)
+      at Proxy.<anonymous> (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/reusable-vm.js:217:49)
+      at ReusableVMWorkflow.activate (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/vm-shared.js:468:37)
+      at handleRequest (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:73:47)
+      at MessagePort.<anonymous> (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:148:28)
       at [nodejs.internal.kHybridDispatch] (node:internal/event_target:872:20)
       at MessagePort.<anonymous> (node:internal/per_context/messageport:23:28)
-      at Activator.startWorkflowNextHandler (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/workflow/src/internals.ts:677:11)
+      at Activator.startWorkflowNextHandler (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/workflow/src/internals.ts:677:11)
 }
-\x1b[2m2026-11-20T00:50:33.251117Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mtemporalio_sdk_core::worker::workflow\x1b[0m\x1b[2m:\x1b[0m Failing workflow task \x1b[3mrun_id\x1b[0m\x1b[2m=\x1b[0m01a1f66e-3f01-779c-8df1-d054797cf981 \x1b[3mfailure\x1b[0m\x1b[2m=\x1b[0mFailure { failure: Some(Failure { message: "Cannot read properties of undefined (reading 'SCHEDULE_TO_START')", source: "TypeScriptSDK", stack_trace: "/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037\n            throw this.workflowTaskError;\n            ^\n\nTypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')\n    at pinnedDispatch (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)", encoded_attributes: None, cause: None, failure_info: None }), force_cause: Unspecified }
+\x1b[2m2026-11-20T00:50:33.251117Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mtemporalio_sdk_core::worker::workflow\x1b[0m\x1b[2m:\x1b[0m Failing workflow task \x1b[3mrun_id\x1b[0m\x1b[2m=\x1b[0m01a1f66e-3f01-779c-8df1-d054797cf981 \x1b[3mfailure\x1b[0m\x1b[2m=\x1b[0mFailure { failure: Some(Failure { message: "Cannot read properties of undefined (reading 'SCHEDULE_TO_START')", source: "TypeScriptSDK", stack_trace: "~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037\n            throw this.workflowTaskError;\n            ^\n\nTypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')\n    at pinnedDispatch (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)", encoded_attributes: None, cause: None, failure_info: None }), force_cause: Unspecified }
 2026-11-20T00:50:33.313Z [WARN] Workflow failed {
   sdkComponent: 'worker',
   taskQueue: 'rigger-macos',
@@ -151,20 +151,20 @@ webpack 5.113.0 compiled successfully in 110 ms { sdkComponent: 'worker', taskQu
   workflowId: 'pin-stop-macos',
   runId: '01a1f66e-3f01-779c-8df1-d054797cf981',
   workflowType: 'card',
-  error: /Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037
+  error: ~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/workflow-bundle-08f225d81d3e20b76c5f.js:7037
               throw this.workflowTaskError;
               ^
   
   TypeError: Cannot read properties of undefined (reading 'SCHEDULE_TO_START')
-      at pinnedDispatch (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)
+      at pinnedDispatch (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/wf-common.js:20:0)
       at Script.runInContext (node:vm:150:12)
-      at Proxy.<anonymous> (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/reusable-vm.js:217:49)
-      at ReusableVMWorkflow.activate (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/vm-shared.js:468:37)
-      at handleRequest (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:73:47)
-      at MessagePort.<anonymous> (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:148:28)
+      at Proxy.<anonymous> (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/reusable-vm.js:217:49)
+      at ReusableVMWorkflow.activate (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/vm-shared.js:468:37)
+      at handleRequest (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:73:47)
+      at MessagePort.<anonymous> (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/worker/lib/workflow/workflow-worker-thread.js:148:28)
       at [nodejs.internal.kHybridDispatch] (node:internal/event_target:872:20)
       at MessagePort.<anonymous> (node:internal/per_context/messageport:23:28)
-      at Activator.startWorkflowNextHandler (/Users/cjwilliams/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/workflow/src/internals.ts:677:11)
+      at Activator.startWorkflowNextHandler (~/GitHub/rigger-worktrees/1429-spike-engineer/spikes/1429-spike-engineer/app/node_modules/@temporalio/workflow/src/internals.ts:677:11)
 }
 \x1b[2m2026-11-20T00:51:27.390876Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mtemporalio_sdk_core::worker::heartbeat\x1b[0m\x1b[2m:\x1b[0m Network error while sending worker heartbeat \x1b[3merror\x1b[0m\x1b[2m=\x1b[0mStatus { code: Cancelled, message: "Timeout expired", source: Some(tonic::transport::Error(Transport, TimeoutExpired(()))) }
 \x1b[2m2026-11-20T00:52:21.676373Z\x1b[0m \x1b[33m WARN\x1b[0m \x1b[2mtemporalio_sdk_core::worker::heartbeat\x1b[0m\x1b[2m:\x1b[0m Network error while sending worker heartbeat \x1b[3merror\x1b[0m\x1b[2m=\x1b[0mStatus { code: Unavailable, message: "http2 error", source: Some(tonic::transport::Error(Transport, hyper::Error(Http2, KeepAliveTimedOut))) }
