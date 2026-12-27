@@ -7,6 +7,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { setInterval } from 'node:timers/promises';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { statSync } from 'node:fs';
@@ -25,9 +26,10 @@ import { readGroups } from '../src/execution/groups.mjs';
 import { DISPATCH_LIMITS, LIMITS } from '../src/scheduling/activities.mjs';
 import { EXIT_BOUND } from '../src/substrate/process.mjs';
 import { clientConnection, serviceContact, temporalWorker, workerConnection, workflowBundle } from '../src/substrate/temporal.mjs';
+import { LEAST_HEARTBEAT_INTERVAL } from '../src/config/validate.mjs';
 import { liveHeartbeat } from '../src/config/live.mjs';
 import { activitiesWorld, CARD } from './activities-world.mjs';
-import { alive, fixture, until } from './process-fixtures.mjs';
+import { alive, fixture, processState, until } from './process-fixtures.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
 import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -401,15 +403,33 @@ test('E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat
     assert.equal(heartbeat, HEARTBEAT.timeout, `${row}: the dispatch was scheduled under the heartbeat timeout decide read`);
     const pids = await ready(t, here.workspace, here.state);
     const at = Date.now();
-    if (row === 'E7') here.relay.refuse();
-    if (row === 'E8') here.child.kill('SIGSTOP');
-    // Row E7's bound, counted from the last contact the worker recorded before the cut or the stop.
-    const contact = await endedByHeartbeat(row, event, here.contacts, at);
-    // Cut off or stopped for longer than the timeout, then back.
-    await elapsed(row.toLowerCase(), HEARTBEAT.timeout);
+    if (row === 'E7') {
+      here.relay.refuse();
+      assert.equal(here.relay.state.mode, 'refusing', 'E7: the relay cuts traffic');
+    } else {
+      assert.ok(here.child.kill('SIGSTOP'), 'E8: sent SIGSTOP');
+      await until(() => processState(here.child.pid).startsWith('T'), t);
+    }
+    // Time the interruption from the established cut or stop, independently
+    // of the dispatch's earlier last contact. Both Service events must arrive.
+    const interrupted = performance.now();
+    const [contact] = await Promise.all([
+      endedByHeartbeat(row, event, here.contacts, at),
+      elapsed(row.toLowerCase(), HEARTBEAT.timeout),
+    ]);
+    assert.ok(performance.now() - interrupted > HEARTBEAT.timeout, `${row}: interruption must outlast the heartbeat timeout`);
     const back = Date.now();
-    if (row === 'E7') here.relay.pass();
-    if (row === 'E8') here.child.kill('SIGCONT');
+    if (row === 'E7') {
+      here.relay.pass();
+      assert.equal(here.relay.state.mode, 'passing', 'E7: the relay passes traffic again');
+    } else {
+      assert.ok(here.child.kill('SIGCONT'), 'E8: sent SIGCONT');
+      await until(() => {
+        const state = processState(here.child.pid);
+        assert.ok(state && !state.startsWith('Z'), 'E8: the worker is alive');
+        return !state.startsWith('T');
+      }, t);
+    }
     const gone = await goneAt(t, Object.values(pids));
     if (row === 'E7') measured(row, gone - contact, HEARTBEAT.timeout + HEARTBEAT.interval + ENDING);
     else measured(row, gone - back, HEARTBEAT.interval + ENDING);
@@ -738,17 +758,24 @@ const configured = (target, heartbeat) => writeFileSync(join(target, 'rigger.con
 
 /**
  * The times the Service recorded `count` heartbeats of the pending activity `name` of `handle`'s run,
- * each a change in its last heartbeat time, read as often as the Service answers.
+ * each a change in its last heartbeat time, with ten polls per minimum interval for cadence.
+ * A single heartbeat still establishes readiness as soon as the Service reports it.
  */
 async function beats(t, handle, name, count) {
   const seen = [];
-  while (seen.length < count) {
-    if (t.signal.aborted) throw new Error('the test ended before the heartbeats it waited for');
-    const { raw } = await handle.describe();
-    const pending = raw.pendingActivities.find(({ activityType }) => activityType.name === name);
-    const last = pending?.lastHeartbeatTime;
-    const at = last ? Number(last.seconds) * 1_000 + last.nanos / 1e6 : undefined;
-    if (at !== undefined && at !== seen.at(-1)) seen.push(at);
+  const polls = count > 1 ? setInterval(LEAST_HEARTBEAT_INTERVAL / 10, undefined, { signal: t.signal }) : undefined;
+  try {
+    while (seen.length < count) {
+      if (t.signal.aborted) throw new Error('the test ended before the heartbeats it waited for');
+      const { raw } = await handle.describe();
+      const pending = raw.pendingActivities.find(({ activityType }) => activityType.name === name);
+      const last = pending?.lastHeartbeatTime;
+      const at = last ? Number(last.seconds) * 1_000 + last.nanos / 1e6 : undefined;
+      if (at !== undefined && at !== seen.at(-1)) seen.push(at);
+      if (polls && seen.length < count) await polls.next();
+    }
+  } finally {
+    await polls?.return();
   }
   return seen;
 }
@@ -764,7 +791,7 @@ function spaced(times, interval, what) {
 const BEFORE = Object.freeze({ timeout: 20_000, interval: 4_000 });
 const CHANGED = Object.freeze({ timeout: 12_000, interval: 2_000 });
 
-// Host reason: wiring; a running worker process reads its config file again for each dispatch it decides, with no restart.
+// Host reason: a real deadline; a running worker process reads its config file again for each dispatch it decides, with no restart.
 // Ordinary decision counterpart: test/live-settings.test.mjs :: each read takes the heartbeat values from the config file as it is then, with no restart, and keeps the last valid pair where the file's is refused.
 // proves R-CONFIG-12
 test('a change to the heartbeat values in the config file a running worker process reads schedules its next dispatch under the new timeout, heartbeating at the new interval', SETTLES_WITHIN, async (t) => {
@@ -782,7 +809,7 @@ test('a change to the heartbeat values in the config file a running worker proce
   assert.equal(here.child.exitCode, null, 'the worker process ran throughout, never restarted');
 });
 
-// Host reason: wiring; a dispatch the Service holds on a queue no worker polls keeps the values decide read for it.
+// Host reason: a real deadline; a dispatch the Service holds on a queue no worker polls keeps the values decide read for it.
 // Ordinary decision counterpart: test/dispatch-activities.test.mjs :: `decide` reads the heartbeat settings once for each dispatch it answers, as it answers it, answers the pair it read, and reads none for an answer that dispatches nothing.
 // proves R-CONFIG-12
 test('a dispatch scheduled on a queue no worker polls, whose heartbeat values change before a worker takes it, runs under the values `decide` read', SETTLES_WITHIN, async (t) => {
