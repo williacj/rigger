@@ -1380,9 +1380,9 @@ export const EMPTYING_BOUND = 120_000;
  * It changes nothing until every check has passed: `escalated`, L2's latest answer on the card's
  * escalation label, and `unread`, whether a later read of it failed, are not true; the record of
  * process groups in `state` holds no process that may stand there; the replace rule passes the path,
- * no link is there and nothing is locked; and a workspace holds nothing that may be another
- * repository's, and no work the pull request lacks. `files` is the file system it reads and deletes
- * through.
+ * no link is there and nothing is locked; and a workspace holds no submodule, no `.git` but its own
+ * file, and no work the pull request lacks. A read git warned at is no answer. `files` is the file
+ * system it reads and deletes through.
  *
  * It answers within `EMPTYING_BOUND`, and never rejects, since nothing about an emptying changes what
  * Rigger does next. A directory kept, or left partly emptied, is answered in `left`, with why, and
@@ -1406,16 +1406,16 @@ export async function emptyDirectory({ host, state, root, topic, card, role, dis
     const held = entriesHeld(state, ({ workspace, unread = [] }) => inside(workspace) || unread.some(({ directory }) => inside(directory)), { host, readTimeout });
     if (held !== undefined) throw new Error(held);
     // Past the bound no git call waiting in L0's queue starts, and one at work ends by its own timeout.
-    const adapter = workspaces({ host, repository, emitter: noting('L0'), timeout: EMPTYING_BOUND, rejectFailedChecks: true, stopping: { signal: stop, recorded: (start) => start({}) } });
+    const adapter = workspaces({ host, repository, emitter: noting('L0'), timeout: EMPTYING_BOUND, rejectFailedChecks: true, rejectWarnings: true, stopping: { signal: stop, recorded: (start) => start({}) } });
     const asked = { adapter, path, repository, scratch: join(root, 'scratch') };
     let trees;
     if (role === undefined) {
       const { real, locked } = await workspaceChecked({ ...asked, card, branch: name });
       if (locked !== undefined) throw new Error(`${path} is locked with the reason ${JSON.stringify(locked)}`);
-      const held = await adapter.workspaceContents(real, name);
-      const other = held.submodules[0] ?? await nestedGit(real, { files, stop });
-      if (other !== undefined) throw new Error(`it may hold another repository, at ${other}, whose work L1 cannot show is elsewhere`);
-      const lacking = workLacking(held, head, ADAPTERS[provider]?.TMPDIR_NAME);
+      // Found before git is asked for more, since git's status goes into a submodule.
+      const other = (await adapter.submodules(real))[0] ?? await nestedGit(real, { files, stop });
+      if (other !== undefined) throw new Error(`it holds a submodule, or a \`.git\` L1 cannot vouch for, at ${other}`);
+      const lacking = workLacking(await adapter.workspaceContents(real, name), head, ADAPTERS[provider]?.TMPDIR_NAME);
       if (lacking.length > 0) throw new Error(`it holds work the pull request lacks: ${lacking.join('; ')}`);
       trees = [real];
     } else {
@@ -1443,13 +1443,13 @@ export async function emptyDirectory({ host, state, root, topic, card, role, dis
 /** L1's emptying of a directory Rigger has finished with, as the verb hands it to L3: `emptyDirectory`, over what the verb holds. */
 export const emptyingHandle = (held) => (finished) => emptyDirectory({ ...held, ...finished });
 
-/** The first path in worktree `tree` named `.git`, in any case, but the worktree's own, relative to `tree`, or nothing. It follows no link, and rejects where a directory cannot be read. */
+/** The first path in worktree `tree` named `.git`, in any case, but the worktree's own file, relative to `tree`, or nothing. It follows no link, and rejects where a directory cannot be read. */
 async function nestedGit(tree, { files, stop }, below = '') {
   for (const entry of await files.readdir(join(tree, below), { withFileTypes: true })) {
     if (stop.aborted) throw new Error(`the reading of ${tree} was stopped`);
     const path = join(below, entry.name);
-    // The worktree's own is a file, and a volume that tells case apart may hold another beside it.
-    if (entry.name.toLowerCase() === '.git' && path !== '.git') return path;
+    // A volume that tells case apart may hold another beside the worktree's own, which is a file.
+    if (entry.name.toLowerCase() === '.git' && (path !== '.git' || !entry.isFile())) return path;
     const found = entry.isDirectory() ? await nestedGit(tree, { files, stop }, path) : undefined;
     if (found !== undefined) return found;
   }
@@ -1472,7 +1472,6 @@ function workLacking({ tip, changed, untracked }, head, temporary) {
  */
 async function emptied(tree, { files, stop, failures }) {
   const top = await files.lstat(tree);
-  const git = await files.lstat(join(tree, '.git'));
   if (!top.isDirectory()) throw new Error(`${tree} is not a directory`);
   const changing = async (change) => {
     if (stop.aborted) throw new Error(`the emptying of ${tree} was stopped`);
@@ -1488,8 +1487,8 @@ async function emptied(tree, { files, stop, failures }) {
         if ((there.mode & 0o700) !== 0o700) await changing(() => files.chmod(path, there.mode | 0o700));
         let whole = true;
         for (const each of await files.readdir(path)) {
-          // The worktree's own .git is known by its identity, since a volume may fold its case.
-          if (path === tree && (await files.lstat(join(path, each))).ino === git.ino) continue;
+          // The worktree's own .git, by its name: a hard link to it is another entry, and goes.
+          if (path === tree && each === '.git') continue;
           whole = (await gone(join(path, each))) && whole;
         }
         if (path === tree || !whole) return false;

@@ -4195,6 +4195,10 @@ check it cannot make, or whose answer it cannot trust, keeps the directory as it
   `R-WORK-67` keeps, and a tree the judge changed, are refused so.
 - Its own path, or that of a worktree in it, is a symbolic link. A link higher up the path keeps
   nothing.
+- The `.git` at a worktree's root is not an ordinary file. Were it a link into the worktree, deleting
+  the rest would break the registration. In a judge's directory, the check that L1 made the tree
+  (`R-WORK-67`) already refuses it.
+- Git warned at any read this check makes, those that identify the directory included.
 - It is a workspace that may hold another repository, or that holds work the pull request lacks.
 
 A failed label read keeps this directory, though it leaves a scratch directory to the last read that
@@ -4220,9 +4224,13 @@ A repository with submodules therefore keeps each card's finished workspace, bui
 would reverse it: a consumer whose submodules, or whose build's own checkouts, keep workspaces often
 enough to fill a disk.
 
-**Work the pull request lacks.** L1 asks L0's workspace adapter for three more reads. L0 answers these,
-and the index, only where git exits 0 and writes nothing to standard error, because git reports a
-directory it could not open there alone, and still exits 0.
+L0 reads the index first, and asks for no status where it records a submodule, because git's status
+starts a command inside each one. Status told to ignore submodules would also leave out one removed
+from the index.
+
+**Work the pull request lacks.** L1 asks L0's workspace adapter for three more reads. L0 answers every
+read of an emptying's check only where git exits 0 and writes nothing to standard error, because git
+reports a directory it could not open there alone, and still exits 0.
 
 1. **The tip** of the card's branch, checked out there, must be the head L2's answer carries.
 2. **The changes** git's status lists to tracked files must be none. L0 sets, for this read, the
@@ -4251,7 +4259,8 @@ as the repository has it. Set to false on a Mac, it would list a `Build/` that `
 and keep that project's workspace on every card. What would reverse the measure: a change deleted this
 way that a person needed.
 
-**How L1 empties.** L1 makes a directory it may not write to writable as it comes to it. It follows no
+**How L1 empties.** L1 spares the `.git` at a worktree's root by its name, so a hard link to that file
+goes with the rest. L1 makes a directory it may not write to writable as it comes to it. It follows no
 symbolic link it finds, to delete or to change a mode, and deletes nothing on another volume. It uses
 asynchronous calls, so the engine is not paused, and makes no git call while it deletes, so L0's one
 git queue stays free for other cards.

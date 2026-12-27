@@ -7,20 +7,25 @@ import assert from 'node:assert/strict';
 import { appendFileSync, chmodSync, existsSync, promises, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
+import { MockActivityEnvironment } from '@temporalio/testing';
+
 import { once as onceVerb } from '../src/cli/once.mjs';
 import { run as runVerb } from '../src/cli/run.mjs';
 import { recordPath } from '../src/execution/groups.mjs';
-import { emptyDirectory, makeEscalationDirectory, makeJudgeDirectory, makeWorkspace, workspaceHandle } from '../src/execution/workspace.mjs';
+import { emptyDirectory, emptyingHandle, makeEscalationDirectory, makeJudgeDirectory, makeWorkspace, workspaceHandle } from '../src/execution/workspace.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { labelsUnread, scratchEnded } from '../src/scheduling/loop.mjs';
+import { workspaces } from '../src/substrate/worktrees.mjs';
 import { composeMarker, parseMarker } from '../src/workflow/marker.mjs';
 import template from '../templates/rigger.config.mjs';
+import { activitiesWorld, NOW } from './activities-world.mjs';
 import { closerText, seed } from './admission-world.mjs';
 import { claimWithAgent, columnsOf, plannedAgent, refusingAppend } from './claim-world.mjs';
 import { held, names, put } from './directory-contents.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
+import { fakeHost } from './fake-host.mjs';
 import { markerComment } from './fake-repository.mjs';
-import { gitIn, lockWorktreeAt } from './git-repository.mjs';
+import { gitIn, lockWorktreeAt, worktreeList } from './git-repository.mjs';
 import { keptUpRunVerb } from './kept-up-verb-world.mjs';
 import { loopAgent } from './loop-agent.mjs';
 import { manualClock, START } from './loop-clock.mjs';
@@ -334,6 +339,56 @@ test('where the read of the labels as a dispatch ends fails, the directory it fi
   });
 });
 
+// The break: a read of the labels made for the emptying by a Temporal activity, or one that failed taken for no label.
+// proves R-WORK-80
+test('on Temporal\'s activities, one attempt with a maker and two judges reads the labels once after each dispatch and never for an emptying, and a failed read keeps the directory it finished with alone', async (t) => {
+  for (const [name, failing] of [['every read succeeds', 0], ['the maker\'s read fails', 1], ['the first judge\'s read fails', 2], ['the second judge\'s read fails', 3]]) await t.test(name, SETTLES_WITHIN, async () => {
+    const consumer = consumerRepository();
+    const head = pushed(consumer);
+    const { asked, workspace, judge } = await standing(consumer, { head });
+    rmSync(join(workspace, 'built.o'));
+    const { path: architect } = await makeJudgeDirectory({ ...asked, role: 'architect', head });
+    const paths = [workspace, judge, architect];
+    let reads = 0;
+    const kinds = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'architect'], provisioning: [] } };
+    const roles = Object.fromEntries(['engineer', 'reviewer', 'architect'].map((role) => [role, { agent: `.claude/agents/${role}.md`, timeout: 7_200_000 }]));
+    const here = activitiesWorld({ kinds, handed: { roles, provisioning: {} }, maker: () => ({ tip: head }), dispatching: {
+      workspace: async () => ({ path: workspace, branch: LINE, scratch: '/scratch', repository: consumer }),
+      judgeDirectory: async (card, role) => { const path = join(dirname(judge), role); return { path, main: join(path, 'main'), head: join(path, 'head'), scratch: '/scratch', repository: consumer }; },
+      removeDirectories: async () => {}, contact: async () => true, after: () => () => {}, emptyDirectory: emptyingHandle(asked),
+      role: async ({ answer, cwd }) => ({ command: '/agent', args: [], cwd, workspace: cwd, scratch: '/scratch/one', env: {}, timeout: answer.timeout }),
+      dispatch: async () => ({ exit: 0, stdout: Buffer.from(''), stderr: Buffer.from('') }),
+      l2: { carriesEscalation: async () => { reads += 1; if (reads === failing) throw new Error('HTTP 502'); return false; } },
+    } });
+    const env = new MockActivityEnvironment({ heartbeatTimeoutMs: 60_000, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: NOW });
+    const act = (activity, input = {}) => env.run(activity, { card: NUMBER, interval: 48_000, ...input });
+    await act(here.acts.decide);
+    await act(here.acts.changeColumn);
+    await act(here.dispatches.prepareWorkspace);
+    await act(here.dispatches.dispatchRole);
+    here.alter((repository) => Object.assign(repository, { branches: [LINE], rules: { main: [] }, mergeable: { 1012: 'MERGEABLE' }, pullRequests: [pullAt(consumer, head)] }));
+    assert.equal((await act(here.acts.settleMaker)).outcome, 'review');
+    await act(here.dispatches.removeWorkspace, { finished: true });
+    await act(here.acts.decide);
+    for (const role of ['reviewer', 'architect']) {
+      await act(here.dispatches.prepareWorkspace, { judge: role });
+      await act(here.dispatches.dispatchRole, { judge: role });
+      await act(here.acts.settleJudge, { judge: role });
+      await act(here.dispatches.removeWorkspace, { finished: true, judge: role });
+    }
+    assert.equal(here.events().filter(({ layer, event }) => layer === 'L3' && event === 'dispatch').length, 3, 'the premise, a maker and two judges');
+    assert.equal(reads, 3);
+    assert.deepEqual(here.calls.filter(({ args }) => readsLabels(args)), [], 'and nothing else read the card\'s labels by itself');
+    for (const [at, path] of paths.entries()) {
+      for (const tree of at === 0 ? [path] : [join(path, 'main'), join(path, 'head')]) {
+        if (at + 1 === failing) assert.ok(existsSync(join(tree, 'rigger.config.mjs')), `${tree} is kept`);
+        else assert.deepEqual(names(tree), JUST_GIT, tree);
+      }
+    }
+    assert.deepEqual(asked.record().filter(({ event }) => event === 'workspace.left').map(({ path, reason }) => [path, reason]), failing === 0 ? [] : [[paths[failing - 1], `the latest read of card #${NUMBER}'s labels failed`]]);
+  });
+});
+
 // proves R-WORK-80
 test('of a card\'s label reads made at once, the last begun of those that have ended says whether the labels were read', async (t) => {
   // Each read is named by its place in the order they began, and listed in the order they end.
@@ -413,6 +468,10 @@ async function outcomes(here) {
   };
 }
 
+/** What git lists of each worktree at or below `directory`, each read again from the worktree itself. */
+const registeredTrees = (here, directory) => worktreeList(here.consumer).split('\n\n').filter((each) => each.startsWith(`worktree ${directory}`))
+  .map((each) => [each, gitIn(each.split('\n')[0].slice('worktree '.length), 'rev-parse', '--absolute-git-dir', 'HEAD')]);
+
 /** Checks a run in which each step of emptying the directory `which` names fails, in turn, against one where it succeeds. */
 const failingSteps = (which) => async (t) => {
   /** One run, `fail` handed the host as the last forge command before this emptying is answered, and `heal` run as its event is recorded. */
@@ -472,7 +531,61 @@ const failingSteps = (which) => async (t) => {
   t.after(() => unlink?.mock.restore());
   await checked('a delete', { fail: () => { unlink = mock.method(promises, 'unlink', async () => { throw new Error('EPERM: operation not permitted'); }); }, heal: () => unlink.mock.restore() });
   await checked('the event', { refuse: true }, null);
-  await checked('its time ran out', { fail: ({ host, advance }) => { host.failGit = (count) => { if (count === whole.git) advance(120_000); }; } });
+  for (const phase of ['the wait for L0\'s git queue', 'the git reads', ...(which === 'workspace' ? ['the search for another repository'] : []), 'the emptying']) {
+    await t.test(`its time ran out in ${phase}`, SETTLES_WITHIN, async () => {
+      const changes = [];
+      const mocks = [];
+      let release = () => {};
+      let there;
+      const fail = ({ host, advance, here }) => {
+        const directory = which === 'workspace' ? here.workspace : here.judge();
+        there = { directory, before: held(directory), registered: registeredTrees(here, directory) };
+        const passed = () => advance(120_000);
+        const under = (path) => path === directory || String(path).startsWith(`${directory}/`);
+        for (const name of ['unlink', 'rmdir', 'chmod']) {
+          const real = promises[name];
+          mocks.push(mock.method(promises, name, async (path, ...rest) => {
+            if (under(path) && changes.push(`${name} ${path}`) === 2 && phase === 'the emptying') await passed();
+            return real(path, ...rest);
+          }));
+        }
+        if (phase === 'the search for another repository') {
+          const real = promises.readdir;
+          let searched = false;
+          mocks.push(mock.method(promises, 'readdir', async (path, ...rest) => {
+            if (under(path) && !searched) { searched = true; await passed(); }
+            return real(path, ...rest);
+          }));
+        }
+        if (phase === 'the git reads') host.failGit = (count) => { if (count === whole.git) advance(120_000); };
+        if (phase === 'the wait for L0\'s git queue') {
+          // Another git call holds the queue until this emptying has answered.
+          const other = fakeHost({ table: [{ pid: 41, group: 41, ppid: 17, state: 'S', name: 'git', command: 'git', started: 'Thu Oct 29 12:00:00 2026' }], starts: [{ pid: 41 }] });
+          Object.assign(other.host, { spawn: other.scriptedChild, stat: host.stat, realpath: host.realpath, access: host.access });
+          const running = workspaces({ host: other.host, repository: here.consumer, emitter: { emit() {} } }).listing().catch(() => {});
+          release = () => { other.host.signal(-41, 'SIGKILL'); return running; };
+          const { schedule } = host.clock;
+          host.clock.schedule = (done, delay) => {
+            const timer = schedule(done, delay);
+            if (delay === 120_000) { host.clock.schedule = schedule; setImmediate(passed); }
+            return timer;
+          };
+        }
+      };
+      try {
+        const { here, ran, outcome, event } = await running({ fail, heal: () => release() });
+        assert.equal(event?.reason, 'the time L1 gives an emptying, 120000 ms, ran out', here.said(ran).join('\n'));
+        assert.deepEqual(outcome, whole.outcome);
+        assert.ok(outcome.runs.includes('reviewer'), 'the judge was dispatched');
+        assert.equal(changes.length, phase === 'the emptying' ? 2 : 0, changes.join('\n'));
+        if (phase !== 'the emptying') assert.deepEqual(held(there.directory), there.before);
+        assert.deepEqual(registeredTrees(here, there.directory), there.registered);
+        assert.ok(there.registered.length > 0);
+      } finally {
+        for (const each of mocks) each.mock.restore();
+      }
+    });
+  }
 };
 
 // The break: a failure of the emptying thrown into the maker's settle.
@@ -675,7 +788,9 @@ test('an emptying stopped partway by the engine\'s own end is taken no further b
   let made;
   let partly;
   let head;
-  const here = claimed({ column: 'Review', plan: {}, judges: ['reviewer', 'owner'], during: { reviewer: ({ cwd }) => { judged = names(cwd); }, engineer: ({ cwd }) => { worked = names(cwd); } }, prepare: async ({ consumer, fake }) => {
+  /** The commit the worktree at `path` holds, and every file there that differs from it: gone, changed, or not in it, ignored or not. */
+  const checkout = (path) => ({ at: gitIn(path, 'rev-parse', 'HEAD').trim(), differing: [...gitIn(path, 'diff', '--name-only', 'HEAD').split('\n'), ...gitIn(path, 'ls-files', '--others').split('\n')].filter((each) => each !== '' && !each.startsWith('.claude-tmp/')) });
+  const here = claimed({ column: 'Review', plan: {}, judges: ['reviewer', 'owner'], during: { reviewer: ({ cwd }) => { judged = ['main', 'head'].map((tree) => checkout(join(dirname(cwd), tree))); }, engineer: ({ cwd }) => { worked = checkout(cwd); } }, prepare: async ({ consumer, fake }) => {
     head = pushed(consumer);
     made = await standing(consumer, { head });
     // The engine's process ends as its second delete is under way: that call never answers.
@@ -701,6 +816,7 @@ test('an emptying stopped partway by the engine\'s own end is taken no further b
       await Promise.race([reached.promise, running.then((answer) => { throw new Error(`the emptying answered ${JSON.stringify(answer)}`); })]);
     }
     partly = [made.workspace, made.judge].map((path) => held(path));
+    for (const tree of [made.workspace, join(made.judge, 'main'), join(made.judge, 'head')]) assert.ok(checkout(tree).differing.length > 0, `what is left at ${tree} is no fresh checkout`);
     seedRepositoryAt(fake.statePath, { branches: [LINE], issues: [issueOf(card(NUMBER, 'Review'))], pullRequests: [pullAt(consumer, head, { comments: [soundAt(head)] })] });
   } });
   let judged;
@@ -713,8 +829,9 @@ test('an emptying stopped partway by the engine\'s own end is taken no further b
     state.model.items[0].column = 'Review';
   });
   await here.invoke();
-  assert.ok(judged?.includes('rigger.config.mjs'), 'the judge\'s next directory is whole');
+  assert.deepEqual(judged?.map(({ differing }) => differing), [[], []], 'each worktree of the judge\'s next directory is a fresh checkout');
+  assert.equal(judged[1].at, head);
   altered(here.fake, ({ pullRequests: [pull] }) => { pull.comments = [markerComment({ card: NUMBER, pull: 1012, head, body: ADMITTED, verdict: 'needs revision', items: ['unmet'], toSound: 'Say more.' })]; });
   const again = await here.invoke();
-  assert.ok(worked?.includes('rigger.config.mjs'), `the card's next workspace is whole: ${again.stdout}${again.stderr}`);
+  assert.deepEqual(worked, { at: head, differing: [] }, `the card's next workspace is a fresh checkout: ${again.stdout}${again.stderr}`);
 });

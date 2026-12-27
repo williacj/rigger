@@ -1137,8 +1137,6 @@ Each row is one thing under a dispatch's scratch directory once the dispatch has
 | it never started | — | out: `### R-FAIL-8 — Environment failures and the hold` |
 | Rigger killed it at a later start, as a process a dead engine left | — | out: not the judge's failure |
 
-### R-WORK-48 — A card's directories once it stops being worked` names, Rigger removes or retains each directory it made for the card as that table states. Rigger keeps a retained one only until the event that table names. | the engine | the test suite | |
-
 ### R-WORK-48 — A card's directories once it stops being worked
 
 A card stops being worked when no dispatch of it runs, and Rigger starts none for it until a person, the forge or the board changes something. Each row is one such way. A card's directories are the ones `R-WORK-35` names. The table states only what becomes of them, never what Rigger next does with the card.

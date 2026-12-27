@@ -3,12 +3,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { addGroup, recordPath } from '../src/execution/groups.mjs';
+import { stepDispatch } from '../src/execution/step.mjs';
 import { EMPTYING_BOUND, emptyDirectory, makeJudgeDirectory, makeWorkspace, removeCardDirectories } from '../src/execution/workspace.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
+import { realHost } from '../src/substrate/host.mjs';
 import { workspaces } from '../src/substrate/worktrees.mjs';
 import { held, names, put } from './directory-contents.mjs';
 import { fakeHost } from './fake-host.mjs';
@@ -117,8 +119,8 @@ const ENTRY = { group: 999_004, started: 1, dispatch: 'd-another', card: 12 };
 
 const KEPT_FILES = (...files) => new RegExp(`uncommitted or untracked files ${files.map((file) => file.replaceAll('.', '\\.')).join(', ')}$`);
 
-/** Why a workspace is kept that may hold another repository, at `path`. */
-const OTHER = (path) => new RegExp(`it may hold another repository, at ${path.replaceAll('.', '\\.')}, whose work L1 cannot show is elsewhere$`);
+/** Why a workspace is kept that holds, at `path`, a submodule or a `.git` that may be another repository's or is no file. */
+const OTHER = (path) => new RegExp(`it holds a submodule, or a \`\\.git\` L1 cannot vouch for, at ${path.replaceAll('.', '\\.')}$`);
 
 /** Commits what is at `path`, and pushes it where that is the card's workspace. */
 const pushedMore = (here, path) => { commitAll(path); if (path === here.workspace) gitIn(path, 'push', '-q', 'origin', 'rigger-12'); };
@@ -181,6 +183,7 @@ const FOUND = {
     }, over: tipOf, workspace: OTHER('nested'), judge: true,
   },
   'X5: a submodule with nothing changed': { submodule: true, at: () => {}, workspace: OTHER('sub'), judge: true },
+  'X5: a submodule git cannot read': { submodule: true, at: (here, path) => writeFileSync(gitIn(join(path, 'sub'), 'rev-parse', '--path-format=absolute', '--git-path', 'index').trim(), 'truncated'), workspace: OTHER('sub'), judge: true },
   'X6: a repository made in a tracked directory': { at: (here, path) => { repositoryAt(join(path, 'src'), { 'verb.mjs': 'second\n' }); put(path, { 'src/verb.mjs': 'verb\n' }); }, workspace: OTHER('src/.git'), judge: true },
   'X7: a repository in an ignored directory': { at: (here, path) => repositoryAt(join(path, 'build/nested'), { a: 'a\n' }), workspace: OTHER('build/nested/.git'), judge: true },
   'X8: files under a directory named .git that is no repository': { at: (here, path) => put(path, { 'odd/.git/notes.txt': 'new\n' }), workspace: OTHER('odd/.git'), judge: true },
@@ -195,7 +198,11 @@ const FOUND = {
   'a merge under way that changed a file': { at: (here, path) => merging(path), workspace: KEPT_FILES('src/work.mjs'), judge: true },
   'a stash': { at: (here, path) => { put(path, { 'src/verb.mjs': 'stashed\n' }); gitIn(path, 'stash', '--quiet'); }, after: (here) => assert.match(gitIn(here.repository, 'stash', 'list'), /stash@\{0\}/), workspace: true, judge: true },
   'git gives no answer to a check': { at: (here, path) => put(path, { '.git': 'no git directory is named here\n' }), workspace: /git/, judge: /git/ },
-  'git warns of a directory it cannot open': { at: (here, path) => { put(path, { 'closed/a': 'a\n' }); chmodSync(join(path, 'closed'), 0o000); here.t.after(() => { if (existsSync(join(path, 'closed'))) chmodSync(join(path, 'closed'), 0o755); }); }, workspace: /warned: warning: could not open directory/ },
+  'an untracked directory neither git nor Rigger can read': { at: (here, path) => { put(path, { 'closed/a': 'a\n' }); chmodSync(join(path, 'closed'), 0o000); here.t.after(() => { if (existsSync(join(path, 'closed'))) chmodSync(join(path, 'closed'), 0o755); }); }, workspace: /EACCES: permission denied, scandir '.*closed'$/, judge: true },
+  'a .git that is a link into the worktree': { at: (here, path) => { put(path, { 'build/a': 'a\n' }); renameSync(join(path, '.git'), join(path, 'build/pointer')); symlinkSync('build/pointer', join(path, '.git')); assert.equal(gitIn(path, 'status', '--porcelain'), '', 'git still reads the worktree'); }, workspace: OTHER('.git'), judge: /not what L1 made there/ },
+  'an ignored hard link to the worktree\'s own .git': { at: (here, path) => { put(path, { 'build/a': 'a\n' }); linkSync(join(path, '.git'), join(path, 'build/pointer')); }, workspace: true, judge: /not what L1 made there/ },
+  'a hard link to the worktree\'s own .git beside it': { at: (here, path) => { put(path, { 'venv/.gitignore': '*\n', '.gitignore': 'build/\n*.log\n' }); if (path === here.workspace) pushedMore(here, path); linkSync(join(path, '.git'), join(path, 'pointer.log')); }, over: tipOf, workspace: true, judge: /not what L1 made there/ },
+  'a submodule removed from the index and not committed': { submodule: true, at: (here, path) => { gitIn(here.repository, 'config', 'diff.ignoreSubmodules', 'all'); gitIn(path, 'rm', '-q', '--cached', 'sub'); rmSync(join(path, 'sub'), { recursive: true }); }, workspace: KEPT_FILES('sub'), judge: true },
   'a leftover beside a judge\'s trees': { at: (here) => put(here.judge, { 'notes.txt': 'kept\n' }), judge: /notes\.txt/ },
   'a tree the judge made again': { at: (here, path) => { const { head } = here; removeWorktreeAt(here.repository, path, true); detachedWorktreeAt(here.repository, path, head); }, judge: /not what L1 made there/ },
   'another worktree of the repository inside the workspace': { at: (here, path) => detachedWorktreeAt(here.repository, join(path, 'build', 'inner'), here.head), workspace: /R-WORK-17|holds another worktree of the repository/ },
@@ -242,6 +249,34 @@ test('a finished workspace is emptied or kept whole as the second table of R-WOR
 
 // proves R-WORK-80
 test('a finished judge\'s directory is emptied or kept whole as the second table of R-WORK-80 says for what Rigger finds there', asFound('judge', (here) => join(here.judge, 'head')));
+
+// The break: a git command that goes into a submodule or a nested repository before L1 has found it.
+// proves R-WORK-80
+test('no git command of an emptying runs in another repository, nor starts one that does', async (t) => {
+  for (const [what, { submodule = false, at = () => {} }] of Object.entries({
+    'a submodule with a tracked file changed': { submodule: true, at: (path) => put(path, { 'sub/lib.mjs': 'changed\n' }) },
+    'a repository in an untracked directory': { at: (path) => repositoryAt(join(path, 'nested'), { a: 'a\n' }) },
+    'no other repository': {},
+  })) for (const which of ['workspace', 'judge']) await t.test(`${which}: ${what}`, async (t) => {
+    const here = await world(t, { submodule });
+    await here.makeJudge();
+    at(which === 'workspace' ? here.workspace : join(here.judge, 'head'));
+    const trace = join(here.directory, 'trace');
+    const asked = [];
+    // The fake host gives git an environment of its own, so this starts the real one, traced.
+    here.host.spawn = (command, args, options) => {
+      asked.push(args);
+      return realHost.spawn(command, args, { ...options, env: { ...options.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TRACE: trace } });
+    };
+    await (which === 'workspace' ? here.empty() : here.emptyJudge());
+    // Git traces each git command that starts, one another git command started among them.
+    const started = readFileSync(trace, 'utf8').split('\n').filter((line) => line.includes('trace: built-in: git '));
+    assert.ok(asked.length > 0);
+    assert.equal(started.length, asked.length, started.join('\n'));
+    assert.deepEqual(asked.filter((args) => args.some((arg) => /\/(sub|nested)(\/|$)/.test(arg))), [], 'and none is told to run there');
+    if (what !== 'no other repository' && which === 'workspace') assert.deepEqual(asked.filter((args) => args.includes('status') || args.includes('--others')), [], 'no read that looks past the index was made');
+  });
+});
 
 // proves R-WORK-80
 test('a finished directory with nothing at its path is neither emptied nor kept, and nothing is recorded of it', async (t) => {
@@ -328,6 +363,26 @@ test('a worktree holding directories its owner may not write to is emptied, and 
   assert.deepEqual((await here.empty()).left, []);
   assert.deepEqual((await here.emptyJudge()).left, []);
   for (const tree of [here.workspace, head]) assert.deepEqual(names(tree), ['.git']);
+});
+
+// The break: the setup step's process looked for at the directory alone, where its entry names `head`.
+// proves R-WORK-80
+test('a judge\'s directory is kept whole while a setup step\'s process stands in its head, though the step has settled, and is emptied once that process has gone', async (t) => {
+  const here = await world(t);
+  const { main, head } = await here.makeJudge();
+  put(head, { 'build/out.o': 'built\n' });
+  put(main, { 'build/out.o': 'built\n' });
+  const started = 'Thu Oct 29 12:00:00 2026';
+  for (const pid of [4243, 4244]) here.table.push({ pid, group: pid, ppid: 1, state: 'S', name: 'sh', command: 'sh', started });
+  const { workspace } = stepDispatch({ name: 'install', run: 'npm ci', timeout: 1 }, head, {});
+  addGroup(here.state, { ...ENTRY, workspace, settled: true, unended: [{ pid: 4243, started: Date.parse(`${started} UTC`) / 1000 }] });
+  const before = held(here.judge);
+  const { left } = await here.emptyJudge();
+  assert.match(left[0]?.reason, /4243/);
+  assert.deepEqual(held(here.judge), before);
+  here.table.splice(here.table.findIndex(({ pid }) => pid === 4243), 1);
+  assert.deepEqual((await here.emptyJudge()).left, []);
+  for (const tree of [main, head]) assert.deepEqual(names(tree), ['.git']);
 });
 
 /** The file system's asynchronous calls, each of `over` in place of its own. */
@@ -460,7 +515,12 @@ test('past two minutes in the wait for git, the git reads, the search for anothe
 
 // proves R-WORK-80
 test('each git read of an emptying that fails, or exits 0 with a warning, keeps the directory with why, and L1 answers without rejecting', async (t) => {
-  for (const which of ['workspace', 'judge']) {
+  const WARNING = 'warning: something is wrong';
+  const ways = {
+    fails: { args: () => ['no-such-command'], why: /no-such-command/ },
+    'exits 0 with a warning': { warned: (child) => { child.stderr.unshift(`${WARNING}\n`); return child; }, why: new RegExp(`warned: ${WARNING}$`) },
+  };
+  for (const [way, { args: changed = (args) => args, warned = (child) => child, why }] of Object.entries(ways)) for (const which of ['workspace', 'judge']) await t.test(`${which}: ${way}`, async (t) => {
     const here = await world(t);
     await here.makeJudge();
     const emptying = which === 'workspace' ? here.empty : here.emptyJudge;
@@ -468,25 +528,23 @@ test('each git read of an emptying that fails, or exits 0 with a warning, keeps 
     const { spawn } = here.host;
     let nth = 0;
     let count;
-    here.host.spawn = (command, args, options) => spawn(command, count++ === nth ? ['no-such-command'] : args, options);
-    // Each failing read keeps the directory as it was, so the next is failed over the same one, until
-    // none is left to fail and the directory is emptied.
+    // Every git call the emptying makes is counted, whatever it is, so one added later is covered.
+    here.host.spawn = (command, args, options) => {
+      const chosen = count === nth;
+      count += 1;
+      return chosen ? warned(spawn(command, changed(args), options)) : spawn(command, args, options);
+    };
+    // Each such read keeps the directory as it was, so the next is chosen over the same one, until
+    // none is left to choose and the directory is emptied.
     for (;; nth += 1) {
       count = 0;
       const { left } = await emptying();
       if (left.length === 0) break;
-      assert.deepEqual(held(here[which]), before, `${which}: git read ${nth + 1}`);
+      assert.match(left[0].reason, why, `git read ${nth + 1}`);
+      assert.deepEqual(held(here[which]), before, `git read ${nth + 1}`);
     }
-    assert.ok(nth >= 3, `${nth} git reads were failed`);
-    assert.equal(count, nth, 'every read was failed once');
-  }
-  for (const read of ['symbolic-ref', 'HEAD^{commit}', 'status', 'ls-files']) await t.test(`workspace: ${read} exits 0 with a warning`, async (t) => {
-    const here = await world(t);
-    here.git.on = (args, child) => { if (args.includes(read)) child.stderr.unshift('warning: something is wrong\n'); };
-    const before = held(here.workspace);
-    const { left } = await here.empty();
-    assert.match(left[0]?.reason, /warned: warning: something is wrong/);
-    assert.deepEqual(held(here.workspace), before);
+    assert.ok(nth >= 3, `${nth} git reads were chosen`);
+    assert.equal(count, nth, 'every read kept the directory once');
   });
 });
 

@@ -41,7 +41,9 @@ The first table says when the moment to empty a directory comes. The second says
 | a merge under way that changed a file | emptied | kept |
 | a stash, which the repository holds outside the directory | emptied | emptied |
 | git gives no answer to a check, or none in time | kept | kept |
-| git warns as it reads the workspace, or Rigger cannot read a directory in it | — | kept |
+| git warns at any read Rigger makes to check the directory | kept | kept |
+| Rigger cannot read a directory in the workspace | — | kept |
+| the `.git` at a worktree's root is not an ordinary file, as where it is a link | kept | kept |
 | something other than Rigger changes what is there while Rigger checks or empties it | out: Rigger may delete what it adds and, where it puts a symbolic link in a directory's place, what the link leads to | out: the same |
 | a leftover `R-WORK-67` keeps, or anything else `R-WORK-20` refuses | kept | — |
 | anything `R-WORK-13` refuses | — | kept |

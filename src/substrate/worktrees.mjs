@@ -135,10 +135,12 @@ function hookDirectoryOff(env) {
  * as `git`, for at most `timeout` milliseconds, with its kills recorded through `emitter`, and
  * under a dispatch's preparation stop `stopping` where it is given (`runUntilStopped`).
  * Removal sets `rejectFailedChecks`: a check that gives no answer then rejects, while a missing
- * .git entry or administrative directory still reads as no linked worktree. `spared` answers
- * whether no prune may run while git lists an unlocked worktree at a path (`pruned`).
+ * .git entry or administrative directory still reads as no linked worktree. An emptying's checks set
+ * `rejectWarnings`: every call then rejects where git exits 0 and warned, since git reports a
+ * directory it could not open there alone. `spared` answers whether no prune may run while git lists
+ * an unlocked worktree at a path (`pruned`).
  */
-export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, stopping, spared = () => false }) {
+export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, rejectWarnings = false, stopping, spared = () => false }) {
   /** Runs git one call at a time, records its end, and hands back its result or recording refusal. */
   const call = (args) => queued(async () => {
     const began = performance.now();
@@ -166,6 +168,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       });
     }
     if (failure) throw failure;
+    if (rejectWarnings && exit === 0 && stderr.length > 0) throw new Error(`\`${[git, ...args].join(' ')}\` warned: ${firstLine(withoutUserinfo(stderr.toString('utf8')))}`);
     return { args, exit, timedOut, stdout: stdout.toString('utf8'), stderr: stderr.toString('utf8') };
   });
 
@@ -173,14 +176,6 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
   const answer = async (args) => {
     const result = await call(args);
     if (result.exit !== 0) throw failed(git, result, timeout);
-    return result.stdout;
-  };
-
-  /** The same, rejecting also where git warned: git reports a directory it could not open there alone, and still exits 0. */
-  const plainAnswer = async (args) => {
-    const result = await call(args);
-    if (result.exit !== 0 || result.timedOut) throw failed(git, result, timeout);
-    if (result.stderr !== '') throw new Error(`\`${[git, ...args].join(' ')}\` warned: ${firstLine(withoutUserinfo(result.stderr))}`);
     return result.stdout;
   };
 
@@ -340,31 +335,35 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     },
 
     /** Reads the checked-out `branch`'s commit at the tip of its own linked workspace `path`. */
-    async tip(path, branch, read = answer) {
+    async tip(path, branch) {
       if (!(await this.isWorktree(path))) throw new Error(`${path} is not a linked worktree of this repository`);
-      const checkedOut = (await read(['-C', path, 'symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
+      const checkedOut = (await answer(['-C', path, 'symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
       if (checkedOut !== branch) throw new Error(`${path} holds branch ${checkedOut}, not ${branch}`);
-      return (await read(['-C', path, 'rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+      return (await answer(['-C', path, 'rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+    },
+
+    /** The path of each submodule the index of the worktree at `path` records, relative to it. This read starts no git command in one. */
+    async submodules(path) {
+      return (await answer(['--no-optional-locks', '-C', path, '-c', 'core.fsmonitor=false', 'ls-files', '--stage', '-z'])).split('\0').filter((line) => line.startsWith('160000 ')).map((line) => line.slice(line.indexOf('\t') + 1));
     },
 
     /**
      * What the workspace `path` on `branch` holds: the `tip` of the branch, the tracked files git's
-     * status lists as `changed`, the `untracked` files, and the `submodules` its index records, each
-     * path relative to the workspace. Each is an answer only where git exits 0 and warns of nothing.
+     * status lists as `changed`, and the `untracked` files, each path relative to the workspace. It is
+     * asked only of one whose `submodules` are none, since git's status starts a command in each.
      *
-     * The settings given hold whatever the repository's or the person's say. Of what is in a submodule,
-     * or under anything named `.git`, `changed` and `untracked` may leave some out, and git then warns of
-     * nothing. `--exclude-per-directory` alone has git leave out only what the `.gitignore` files match,
-     * never what `info/exclude` or a person's own rules do. Measured with git 2.54.0.
+     * The settings given hold whatever the repository's or the person's say. Status lists a submodule
+     * removed from the index, which it leaves out where told to ignore submodules. `--exclude-per-directory`
+     * alone has git leave out only what the `.gitignore` files match, never what `info/exclude` or a
+     * person's own rules do. Measured with git 2.54.0.
      */
     async workspaceContents(path, branch) {
       const settings = ['core.fsmonitor=false', 'core.fileMode=true', 'core.trustctime=true', 'core.checkStat=default', 'status.showUntrackedFiles=normal'];
-      const pathsNamed = async (args) => (await plainAnswer(['--no-optional-locks', '-C', path, ...settings.flatMap((each) => ['-c', each]), ...args])).split('\0').filter((line) => line !== '');
+      const pathsNamed = async (args) => (await answer(['--no-optional-locks', '-C', path, ...settings.flatMap((each) => ['-c', each]), ...args])).split('\0').filter((line) => line !== '');
       return {
-        tip: await this.tip(path, branch, plainAnswer),
-        changed: (await pathsNamed(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=no'])).map((line) => line.slice(3)),
+        tip: await this.tip(path, branch),
+        changed: (await pathsNamed(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=no', '--ignore-submodules=none'])).map((line) => line.slice(3)),
         untracked: await pathsNamed(['ls-files', '--others', '--exclude-per-directory=.gitignore', '-z']),
-        submodules: (await pathsNamed(['ls-files', '--stage', '-z'])).filter((line) => line.startsWith('160000 ')).map((line) => line.slice(line.indexOf('\t') + 1)),
       };
     },
 
