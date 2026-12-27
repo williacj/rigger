@@ -3831,7 +3831,7 @@ test('an attempt at card 42 that a check refuses keeps no set, though its branch
     const over = await prepared(here);
     const tip = branchAt(here.repository, 'rigger-42');
 
-    await assert.rejects(here.make(42, over), (failure) => failure.code === code || assert.fail(`${name}: ${failure.code} ${failure.message}`));
+    await assert.rejects(here.make(42, over), (failure) => (failure.code === code && failure.message.includes(/^R-WORK-\d+/.exec(name)?.[0] ?? '')) || assert.fail(`${name}: ${failure.code} ${failure.message}`));
 
     assert.deepEqual(keptIn(here.repository), {}, name);
     assert.equal(branchAt(here.repository, 'rigger-42'), tip, name);
