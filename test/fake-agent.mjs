@@ -17,10 +17,11 @@ import { stubGh } from './stub-gh.mjs';
  * and `calls()` lists what it was asked.
  *
  * It is `stubGh`'s stand-in under the other name, because the stand-in reads its record and its
- * answer beside its own path, whatever it is called.
+ * answer beside its own path, whatever it is called. Unlike `gh`, it is given a prompt on its
+ * standard input, so it reads that to its end: a writer to a stand-in that ended first can fail.
  */
 export function stubClaude(answer) {
-  const stub = stubGh(answer);
+  const stub = stubGh({ ...answer, readsInput: true });
   renameSync(join(stub.dir, 'gh'), join(stub.dir, 'claude'));
   return stub;
 }
@@ -30,7 +31,7 @@ export function stubClaude(answer) {
  * `answer`, as `stubClaude` builds one named `claude`.
  */
 export function stubCodex(answer) {
-  const stub = stubGh(answer);
+  const stub = stubGh({ ...answer, readsInput: true });
   renameSync(join(stub.dir, 'gh'), join(stub.dir, 'codex'));
   return stub;
 }
@@ -127,9 +128,14 @@ function contractAnswer(name, signedIn) {
 
 const scratch = () => realpathSync.native(temporaryDirectory('rigger-agent-contract-'));
 
-function execute(name, args, cwd, env, input, live, signedIn) {
+/** The stand-in agent the contract cases run in place of an installed `name`, by its path. */
+export function contractStandIn(name, signedIn) {
   const install = name === 'claude' ? stubClaude : stubCodex;
-  const command = live?.command ?? join(install(contractAnswer(name, signedIn)).dir, name);
+  return join(install(contractAnswer(name, signedIn)).dir, name);
+}
+
+function execute(name, args, cwd, env, input, live, signedIn) {
+  const command = live?.command ?? contractStandIn(name, signedIn);
   const request = { args: [...args], input: Buffer.from(input) };
   const result = spawnSync(command, request.args, {
     cwd, env, input: request.input, encoding: 'utf8', timeout: 300_000, maxBuffer: 16 * 1024 * 1024,

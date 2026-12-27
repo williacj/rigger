@@ -1249,3 +1249,52 @@ test('an answer whose first reading after a maker the event sink refuses to reco
   assert.ok(answer.text.includes(refusal.message), `the refusal is reported: ${answer.text}`);
   assert.equal(recorded(world).some((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role !== 'engineer'), false, 'no judge started');
 });
+
+// Fixture diagnostic. Observe Git's own command names while preparing repeated inputs.
+test('answered worlds prepare matching histories once and isolate every consumer and origin', async (t) => {
+  const settings = { ...minimalConfig(), concurrency: 3 };
+  const prepare = () => answeredWorld(t, { settings: structuredClone(settings) });
+  const first = prepare();
+  function repeat() {
+    const trace = join(temporaryDirectory('rigger-history-trace-'), 'events');
+    const previous = process.env.GIT_TRACE2_EVENT;
+    let world;
+    try {
+      process.env.GIT_TRACE2_EVENT = trace;
+      world = prepare();
+    } finally {
+      if (previous === undefined) delete process.env.GIT_TRACE2_EVENT;
+      else process.env.GIT_TRACE2_EVENT = previous;
+    }
+    const commands = readFileSync(trace, 'utf8').trim().split('\n')
+      .map(line => JSON.parse(line)).filter(row => row.event === 'cmd_name').map(row => row.name);
+    assert.ok(commands.length > 0, 'Git reported no commands for the repeated world');
+    assert.deepEqual(commands.filter(name => name === 'commit' || name === 'commit-tree'), []);
+    return world;
+  }
+  const second = repeat();
+  const file = 'rigger.config.mjs';
+  const original = readFileSync(join(first.consumer, file), 'utf8');
+  writeFileSync(join(first.consumer, file), 'changed');
+  gitIn(first.consumer, 'branch', 'private-line');
+  gitIn(first.origin, 'branch', 'private-origin');
+  // Exercise physical isolation whether the objects are loose or packed.
+  const store = join(first.consumer, '.git', 'objects');
+  const objects = fs.readdirSync(store, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile());
+  assert.ok(objects.length > 0);
+  for (const entry of objects) {
+    const path = join(entry.parentPath, entry.name);
+    fs.chmodSync(path, 0o600);
+    writeFileSync(path, 'changed');
+  }
+  for (const world of [second, repeat()]) {
+    assert.equal(readFileSync(join(world.consumer, file), 'utf8'), original);
+    assert.equal(gitIn(world.consumer, 'show', 'HEAD:' + file), original);
+    assert.equal(gitIn(world.consumer, 'branch', '--list', 'private-line'), '');
+    assert.equal(gitIn(world.origin, 'branch', '--list', 'private-origin'), '');
+    assert.equal(gitIn(world.consumer, 'remote', 'get-url', 'origin').trim(), world.origin);
+    assert.equal(gitIn(world.origin, 'remote', 'get-url', 'origin').trim(), world.consumer);
+  }
+  const other = answeredWorld(t, { settings: { ...settings, concurrency: 4 } });
+  assert.match(gitIn(other.origin, 'show', 'main:' + file), /"concurrency"\s*:\s*4\b/);
+});
