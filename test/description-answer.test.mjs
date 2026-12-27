@@ -389,13 +389,13 @@ const STOPS = [
   { name: 'the maker fails', exit: 7, now: inCoding(1, 0, 0), next: RESTARTS },
 ];
 
-/** Each fault at the run that finishes what a refused post left: what the output names, what that run leaves, and what the next does, where that run did not finish. */
+/** Each fault at the run that finishes what a refused post left: what the output names, the pull request after a refusal where a read followed it, what that run leaves, and what the next does, where that run did not finish. */
 const FINISHING = [
   { name: 'the comments cannot be read', begin: (built) => down(built, 'readComments'), says: /the forge is down/, now: inCoding(1, 0, 1), next: MOVES },
-  { name: 'the post is refused', begin: refusedPost, says: /the forge refuses the comment.*does not show/, now: inCoding(1, 0, 1), next: MOVES },
+  { name: 'the post is refused', begin: refusedPost, says: /the forge refuses the comment.*#961/, now: inCoding(1, 0, 1), next: MOVES },
   { name: 'the post is refused and landed', begin: landsRefused, now: MOVES },
-  { name: 'the post is refused, landed and hidden', begin: landsUnseen, says: /the forge timed out.*does not show/, now: inCoding(1, 1, 1), next: MOVES },
-  { name: 'the comment is hidden', begin: HIDDEN, says: /does not show/, now: inCoding(1, 1, 1), next: MOVES },
+  { name: 'the post is refused, landed and hidden', begin: landsUnseen, says: /the forge timed out.*#961/, now: inCoding(1, 1, 1), next: MOVES },
+  { name: 'the comment is hidden', begin: HIDDEN, says: /#961.*set-aside comment/, now: inCoding(1, 1, 1), next: MOVES },
   { name: 'the comments once it is posted', begin: faultNamed('D-16 the comments cannot be read once it is posted').begin, says: /the forge is down/, now: inCoding(1, 1, 1), next: MOVES },
   { name: 'the event record refuses the landed post\'s call', begin: (built) => altered(built.repository, 'postComment', async (actual, ...args) => { await actual(...args); throw Object.assign(new Error('the call is unrecorded'), { made: true, unrecorded: [{ event: 'forge.call', cause: new Error('the disk is full') }] }); }), says: /set-aside comment.*the disk is full/, now: inCoding(1, 1, 1), next: MOVES },
   { name: 'the board refuses the move', begin: boardRefuses, says: /the board refuses the move/, now: inCoding(1, 1, 1), next: MOVES },
