@@ -129,8 +129,11 @@ function hookDirectoryOff(env) {
   return { ...env, GIT_CONFIG_COUNT: String(count + 1), [`GIT_CONFIG_KEY_${count}`]: 'core.hooksPath', [`GIT_CONFIG_VALUE_${count}`]: '/dev/null' };
 }
 
-/** What every ref Rigger keeps for `branch` starts with, the tip's commit id following it (`R-WORK-82`). */
-const keptUnder = (branch) => `refs/rigger/kept/${branch}/`;
+/**
+ * What every ref Rigger keeps for `branch` starts with, the tip's commit id following it (`R-WORK-82`). It is
+ * composed, since git on macOS lists a decomposed name composed.
+ */
+const keptUnder = (branch) => `refs/rigger/kept/${branch.normalize('NFC')}/`;
 
 /**
  * The adapter over the repository whose working tree is at `repository`. Every git call it makes
@@ -380,13 +383,15 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * call, which then rejects. Any other end of it is no answer, whatever it wrote, and keeps nothing.
      */
     async keepUnpushed(branch, start, written) {
-      const [tip, name] = (await answer(['for-each-ref', '--format=%(objectname) %(refname)', `refs/heads/${branch}`])).split('\n')[0].split(' ');
-      // A branch the card has not is answered as nothing, or as the branches under a directory of its name.
-      if (name !== `refs/heads/${branch}`) return undefined;
+      // Git resolves the name here as it does where the branch is reset, whatever spelling it holds it in.
+      const held = await call(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
+      if (held.exit === 1) return undefined;
+      if (held.exit !== 0) throw failed(git, held, timeout);
+      const tip = held.stdout.trim();
       const count = Number(await answer(['rev-list', '--count', tip, '--not', start, '--remotes']));
       if (count === 0) return undefined;
       const set = { ref: `${keptUnder(branch)}${tip}`, count };
-      await answer(['update-ref', set.ref, tip]).catch((failure) => {
+      await answer(['update-ref', '--no-deref', set.ref, tip]).catch((failure) => {
         if (failure.result?.exit === 0) written(set);
         throw failure;
       });

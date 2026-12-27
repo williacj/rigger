@@ -17,3 +17,5 @@ A set is what Rigger keeps at one making of a workspace. Commits kept again afte
 | commits never pushed, and Rigger cannot record the set | in: the set kept, the branch and the earlier workspace unchanged, and `R-RECORD-9` binds; the next attempt keeps and records it as the same set |
 | commits pushed that neither the starting commit nor the repository's own record of the forge's branches holds, as once a deleted branch is pruned | out: kept, as if never pushed |
 | a card that merged, closed or left the board | out: its sets stay until a person removes them |
+| commits on a branch git lists under another spelling of the card's branch name, as in letter case, where git finds no branch by the card's name | out: nothing; Rigger does not reset that branch, and git still lists the commits on it |
+| commits made on the card's branch after Rigger reads it to keep its commits and before it resets it, as by a process that outlived the maker | out: nothing; they can be lost |

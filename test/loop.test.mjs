@@ -1715,7 +1715,8 @@ function pendingMergeVerb(t) {
     if (args[0] === 'ls-remote') return { stdout: `ref: refs/heads/main\tHEAD\n${main}\tHEAD\n` };
     if (['fetch', 'worktree'].includes(args[0]) && (args[0] === 'fetch' || args[1] === 'prune')) return {};
     if (args[0] === 'cat-file') return { stdout: 'commit\n' };
-    // This repository holds no branch of the card and no ref Rigger kept, which git lists as nothing.
+    // This repository holds no branch of the card, which git resolves as nothing, and no ref Rigger kept.
+    if (args[0] === 'rev-parse' && args.at(-1).startsWith('refs/heads/')) return { exit: 1 };
     if (args[0] === 'for-each-ref') return { stdout: '' };
     if (args[0] === 'rev-parse') return { stdout: `${args.includes('--verify') ? head : consumer}\n` };
     if (args[0] === 'worktree' && args[1] === 'list') return { stdout: worktrees.map((tree) => `worktree ${tree.path}\0HEAD ${tree.head}\0${tree.branch ? `branch refs/heads/${tree.branch}` : 'detached'}\0\0`).join('') };

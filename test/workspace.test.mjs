@@ -3664,6 +3664,34 @@ test('commits never pushed on card 42\'s branch are kept as its next workspace i
   }
 });
 
+// The break: git answers another spelling of the branch, or the kept name already follows it, so the reset takes the commits.
+// proves R-WORK-82
+test('commits never pushed are still there once git has collected what nothing names, however git spells the card\'s branch and whatever already holds the kept name', async (t) => {
+  const gone = (here, path) => removeWorktreeAt(here.repository, path);
+  const cases = {
+    'a name with a decomposed accent, which git on macOS answers composed': { topic: 'rigger-{number}-e\u0301', prepared: gone },
+    'the kept name a symbolic ref to the card\'s branch': { prepared: (here, path, tip) => gitIn(here.repository, 'symbolic-ref', `${KEPT}/${tip}`, 'refs/heads/rigger-42') },
+    'the branch made in another case, by an earlier topic': { before: 'Rigger-{number}', prepared: gone },
+  };
+  const lost = [];
+  for (const [name, { topic = 'rigger-{number}', before = topic, prepared }] of Object.entries(cases)) {
+    const here = untimedWorld(t);
+    const { path } = await here.make(42, { topic: before });
+    const tip = unpushed(path, 'one');
+    prepared(here, path, tip);
+
+    const { kept } = await here.make(42, { topic });
+
+    assert.deepEqual(kept.map(({ ref }) => ref), l1(here.events(), 42, 'workspace.kept').map(({ ref }) => ref), `${name}: the set recorded is the one answered, so a maker is told of it`);
+    assert.equal(kept.length, 1, name);
+    assert.equal(gitIn(here.repository, 'rev-parse', kept[0].ref).trim(), tip, name);
+    gitIn(here.repository, 'reflog', 'expire', '--expire=now', '--all');
+    gitIn(here.repository, 'gc', '-q', '--prune=now');
+    if (!gitIn(here.repository, 'cat-file', '--batch-all-objects', '--batch-check').includes(`${tip} commit`)) lost.push(name);
+  }
+  assert.deepEqual(lost, []);
+});
+
 // The break: a second set takes the first one's place, or moves it.
 // proves R-WORK-82
 test('a card that already has a kept set gets another beside it, and the first stays as it was', async (t) => {

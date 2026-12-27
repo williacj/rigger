@@ -660,6 +660,25 @@ test('where git is ended just after it writes the ref and before it answers, the
   }
 });
 
+// The break: a branch git was stopped from resolving is read as one the card has not, so its commits go.
+// proves R-WORK-82, R-FAIL-8
+test('where git is ended before it answers what the card\'s branch holds, no maker runs, nothing is kept, and the branch and the earlier workspace stand', async (t) => {
+  for (const how of Object.keys(ENDINGS)) {
+    const world = stopping(t, [(cwd) => { const tip = commits(cwd, 'one'); writeFileSync(join(cwd, 'loose'), 'never added\n'); return tip; }]);
+    await runs(world, 1, 'first');
+    let asked = 0;
+
+    await endingGit(world, how, (args) => args[0] === 'rev-parse' && args.at(-1) === 'refs/heads/rigger-10' && (asked += 1)).catch(() => {});
+
+    assert.equal(asked, 2, `the premise: ${how} ended the question at both tries`);
+    assert.equal(world.makers().length, 1, `${how}: no maker ran`);
+    assert.equal(world.events().filter(({ event }) => event === 'workspace.failed').length, 2, how);
+    assert.deepEqual(keptIn(world.consumer), [], how);
+    assert.equal(gitIn(world.consumer, 'rev-parse', 'refs/heads/rigger-10').trim(), world.tips[0], how);
+    assert.equal(readFileSync(join(world.workspaceRoot, 'rigger-10', 'loose'), 'utf8'), 'never added\n', how);
+  }
+});
+
 // The break: Rigger pushes what it kept, or takes it away with the card's directories.
 // proves R-WORK-82
 test('a kept set stays in the repository, and never reaches the forge, once its card\'s next maker pushes and its pull request merges, and once a pull request closes unmerged', async (t) => {
