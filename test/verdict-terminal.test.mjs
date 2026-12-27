@@ -139,8 +139,8 @@ test('at the pseudo-terminal the verb is run at, a shell and a Node process give
 // Temporary, reverted by the next commit: card 2150's Linux red run and receipts, on CI's Ubuntu runner.
 test('card 2150 Linux evidence', async () => {
   if (process.platform !== 'linux') return;
-  const { mkdtempSync, symlinkSync, realpathSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
+  const { symlinkSync, realpathSync } = await import('node:fs');
+  const { temporaryDirectory } = await import('./temporary-directory.mjs');
   const { gzipSync } = await import('node:zlib');
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   const emit = (label, value) => {
@@ -149,7 +149,7 @@ test('card 2150 Linux evidence', async () => {
   };
   const call = (command, args, cwd = process.cwd()) => spawnSync(command, args, { cwd, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const head = call('git', ['rev-parse', 'HEAD']).stdout.trim();
-  const tree = join(mkdtempSync(join(realpathSync(tmpdir()), 'c2150-')), 'tree');
+  const tree = join(realpathSync(temporaryDirectory('c2150-')), 'tree');
   assert.equal(call('git', ['worktree', 'add', '--quiet', '--detach', tree, 'HEAD']).status, 0);
   try {
     symlinkSync(realpathSync('node_modules'), join(tree, 'node_modules'), 'dir');
