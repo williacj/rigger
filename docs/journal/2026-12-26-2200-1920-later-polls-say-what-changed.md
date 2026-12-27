@@ -96,5 +96,10 @@ none failed or cancelled, at `4fff5ee6`.
 - A full run failed some 25 tests.
 - A second full run passed 9,830 of 9,841, with 9 failures. The one failure read in detail was the process-table read timing out after
   5,000 ms. All 9 failed tests passed on their one rerun, of `attempt` and `environment-retry`: 237 of 237.
+- A third full run, at the round-two journal commit, passed 9,835 of 9,841, with 4 failures in `environment-retry`, `lane` and
+  `mixed-judges`. The first rerun of those three files exited 1, and its failures were not read. The second passed 314 of 314.
+- A fourth passed 9,833 of 9,841, with 6 failures in `attempt` and `environment-retry`. Those read report the same process-table
+  timeout.
 
-The load as the cause is a judgment, not a measurement.
+The load as the cause is a judgment, not a measurement. `main` holds card 2104's change to how a failed process-table read is
+settled, which this branch lacks.
