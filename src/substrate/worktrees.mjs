@@ -378,7 +378,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * where there are none (`R-WORK-82`). It changes no other ref.
      */
     async keepUnpushed(branch, start) {
-      const [tip, name] = (await answer(['for-each-ref', '--format=%(objectname) %(refname)', `refs/heads/${branch}`])).trim().split(' ');
+      const [tip, name] = (await answer(['for-each-ref', '--format=%(objectname) %(refname)', `refs/heads/${branch}`])).split('\n')[0].split(' ');
       // A branch the card has not is answered as nothing, or as the branches under a directory of its name.
       if (name !== `refs/heads/${branch}`) return undefined;
       const count = Number(await answer(['rev-list', '--count', tip, '--not', start, '--remotes']));

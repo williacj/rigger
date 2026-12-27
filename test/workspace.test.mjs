@@ -3839,6 +3839,22 @@ test('an attempt at card 42 that a check refuses keeps no set, though its branch
   }
 });
 
+// The break: a name git takes and JavaScript trims is read as another, so its commits are passed over and lost.
+// proves R-WORK-82
+test('commits never pushed are kept on a branch whose name ends in a space git allows there', async (t) => {
+  for (const [name, space] of Object.entries({ 'a no-break space, U+00A0': '\u00a0', 'an ideographic space, U+3000': '\u3000' })) {
+    const here = untimedWorld(t);
+    const topic = `rigger-{number}${space}`;
+    const tip = unpushed((await here.make(42, { topic })).path, 'one');
+
+    const { kept } = await here.make(42, { topic });
+
+    const ref = `refs/rigger/kept/rigger-42${space}/${tip}`;
+    assert.deepEqual(kept.map((each) => each.ref), [ref], name);
+    assert.equal(gitIn(here.repository, 'rev-parse', ref).trim(), tip, name);
+  }
+});
+
 // The break: another branch's commits are kept under card 42's name.
 // proves R-WORK-82
 test('commits on a branch under a directory of card 42\'s branch name are not card 42\'s to keep', async (t) => {
