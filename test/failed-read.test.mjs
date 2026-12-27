@@ -1792,6 +1792,7 @@ test('a group whose id another program takes as the last read after its kill beg
         taken = true;
         for (const pid of [group, group + 1]) world.table.delete(pid);
         world.runsProcess(group, { group, started: LATER });
+        world.runsProcess(group + 2, { group, started: LATER });
         if (!answers) world.fail('starts');
       },
     });
@@ -1803,6 +1804,9 @@ test('a group whose id another program takes as the last read after its kill beg
     if (answers || by !== ACTS[0]) assert.equal(sign, undefined, 'the record names another program');
     else assert.deepEqual([sign?.pid, sign?.started], [group, undefined], 'a process no read said was the dispatch\'s is not named, or is named with a start time');
     assert.equal(world.table.get(group).state, 'S', 'another program was signalled');
+    // No read before the kill had listed this one, so nothing says Rigger tried to end it.
+    assert.deepEqual(world.events.filter(({ pid }) => pid === group + 2), [], 'an event names a process of another program that no read before the kill had listed');
+    assert.equal(world.table.get(group + 2).state, 'S', 'another program was signalled');
   });
 });
 
