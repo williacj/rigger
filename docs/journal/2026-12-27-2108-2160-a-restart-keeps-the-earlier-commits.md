@@ -7,6 +7,7 @@ pushes normally. What the restart does in each clone tried, the tests, their rec
 - **Work commits:** `1b4ca089acc9b1c454be3af84074750d5a8fdaa4`, the change. `3add5904a9eb8cab8ffd6db7cb32de97eb0e5cd8`
   merges `main` at `b64a8291`, which holds #2131 and #2117. Only the generated matrix conflicted, and it was
   generated again. `91c61a09cb7a275f7c227a7c29583115bd1e3fc4` adds the test of a restart with a kept set.
+  `415f50fd46983ae86bf0f912fe45c680e1622255` changes how that test calls `git log`, and nothing else.
 - **Route:** kind `change`, by hand, maker `engineer` on `claude`; judges `reviewer` and `architect`,
   both on `codex`. The card's one label, `type:change`, moves neither.
 - **Owner marker:** needed, for `docs/spec/`.
@@ -129,6 +130,8 @@ and M13 `test/kept-commits.test.mjs`. M9 and M11 fail on the instruction's text,
 In the names rows a short push would still work, since the clone does not hold the forge's tag. The row
 with a tag in the clone holds that case.
 
+M12 and M13 ran at `415f50fd46983ae86bf0f912fe45c680e1622255`, whose only change is to the file they run.
+
 A first try at M12 survived. It read `card.answered.replaces` in `composed`, whose card does not hold
 that fact, so it changed nothing. M12 reads the instruction instead.
 
@@ -140,7 +143,7 @@ that fact, so it changed nothing. M12 reads the instruction instead.
 T2 and the older row in M10 catch one fault at one place in the code. The card asks for T2, which
 reaches that state as a maker would: through the restart, its merge alone pushed, and a real escalation.
 
-`npm run proof:diff` at the same commit, for the three files: T1's two subtests, T2, T3's 18 rows, T6's two subtests, the changed
+`npm run proof:diff` at the same commits, for the three files: T1's two subtests, T2, T3's 18 rows, T6's two subtests, the changed
 row in its four columns, and T4 with its companion fail on an assertion at the base and pass at the head. T1, T3, T6 and the
 table that holds the changed row have no verdict of their own at the base, only because their subtests
 failed there.
@@ -150,6 +153,10 @@ failed there.
 - **Commit hook** on the merge, before a trailer was added to its message: exit 0, 9,916 tests, 9,913
   passed, 0 failed, 1 skipped, 2 to do. On `91c61a09cb7a275f7c227a7c29583115bd1e3fc4`, which changes tests and
   the matrix alone: 547 tests, all passed.
+- **A refused push:** the first push after the merge ran the whole deterministic suite, and one test failed.
+  "every repository a test builds is built in the one fixture, and no other route reaches git blind" reads
+  each git subcommand from its call, and T6 hid `log` in a variable. `415f50fd46983ae86bf0f912fe45c680e1622255`
+  names it. With that, `test/kept-commits.test.mjs` and `test/git-environment.test.mjs` pass, 57 of 57.
 - **Host tier** at `91c61a09cb7a275f7c227a7c29583115bd1e3fc4`, on one macOS host: `npm run test:host --` with `init`,
   `command-gate-hook`, `loop-host`, `loop-pull-host`, `maker-dispatch`, `card-workflow-host`,
   `dispatch-activities-host`, `judge-dispatch-host`, `activities-host`, `once-host`,
