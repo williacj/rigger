@@ -9,7 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { OWNER, validate, worktreeTopic } from '../config/validate.mjs';
 import { killRecordedGroups } from '../execution/run.mjs';
-import { escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, workspaceHandle } from '../execution/workspace.mjs';
+import { escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, scratchRemovalHandle, workspaceHandle } from '../execution/workspace.mjs';
 import { loop } from '../scheduling/loop.mjs';
 import { readEvents, streamPath } from '../observation/sink.mjs';
 import { failedPushLine } from '../observation/push.mjs';
@@ -317,6 +317,17 @@ async function claiming(verb, limit, opened, {
   } });
   const state = join(named, STATE);
   const kill = () => killRecordedGroups({ directory: state, sink, host, readTimeout });
+  // What each dispatch's end left under its scratch directory, and what the record refused of that
+  // removal, as lines `freshRefusals` hands the next text written (`R-WORK-78`).
+  const scratchLines = [];
+  const scratchRemoval = scratchRemovalHandle({ host, state, repository: named, sink, record, readTimeout });
+  const removeScratch = async (ended) => {
+    const { left, unrecorded } = await scratchRemoval(ended);
+    scratchLines.push(
+      ...left.map(({ card, role, path, row, reason }) => `rigger ${verb}: card #${card}'s role \`${role}\` left ${outsideText(path)} in its scratch directory, and Rigger keeps it as ${row}: ${outsideText(reason)}`),
+      ...unrecorded.map(({ event, card, role, reason }) => `rigger ${verb}: the sink refused ${event} as card #${card}'s role \`${role}\` ended, so it went unrecorded: ${outsideText(reason)}`),
+    );
+  };
   // L3's read of the event record, handed down as the sink is: its events in order, none where no
   // stream exists yet, as `report` reads it, and otherwise what `readEvents` throws. `stream`
   // names the stream, so L3 can name the line it refuses.
@@ -454,12 +465,13 @@ async function claiming(verb, limit, opened, {
   /**
    * The refusal lines met since the last render that no hand-over has written, once each. A pull
    * can ask L2 about an unchanged refusal on several pulls, and renders each distinct line once.
+   * What dispatches left under their scratch directories since then follows them.
    */
   const freshRefusals = () => {
     const lines = refusals.splice(0).map(refusalLine);
     const fresh = [...new Set(lines)].filter((line) => !handedRefusals.has(line));
     for (const line of fresh) handedRefusals.add(line);
-    return fresh;
+    return [...fresh, ...scratchLines.splice(0)];
   };
   /**
    * What the board holds as `held`, L3's account of it as one pull that claimed no card read it, says
@@ -497,8 +509,11 @@ async function claiming(verb, limit, opened, {
       const named = new Set(holds.map(({ id }) => id));
       const read = failure.admission?.state === 'closed' ? failure.admission.closers : undefined;
       const closers = closersToSay(read, holds, accounted).filter(({ id }) => !named.has(id));
+      // A run polls while it works, and a read that keeps failing fails each poll the same way, so
+      // each distinct failure is said once.
+      const failed = [...new Set(failuresIn(failure).filter((held) => !carried.has(held)).map(failureLine))];
       return {
-        text: textOf([...said(outcomes(reachedCards)), ...failuresIn(failure).filter((held) => !carried.has(held)).map(failureLine), ...holdLines(holding), ...closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...onBoard, ...(failure.notices ?? []).map((failed) => noticeLine(verb, failed.id, failed))]),
+        text: textOf([...said(outcomes(reachedCards)), ...failed, ...holdLines(holding), ...closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...onBoard, ...(failure.notices ?? []).map((failed) => noticeLine(verb, failed.id, failed))]),
         code: 1,
       };
     }
@@ -548,7 +563,7 @@ async function claiming(verb, limit, opened, {
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.
   const [settledRun] = await Promise.allSettled([(async () => {
     const drained = push === undefined ? undefined : (handOver) => push({ sink, run: opened.run, config, repository: named, directory: state, handOver });
-    const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord, environment: process.env, run: opened.run, clock, drained, counting });
+    const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, state, readRecord, environment: process.env, run: opened.run, clock, drained, counting });
     return verb === 'run' ? l3.run({ handOver, stop }) : l3.pull(limit, { seen: (held) => { seen = held; } });
   })()]);
   if (handed.code === undefined) return rendered(settledRun, { onBoard: boardLine(seen) });

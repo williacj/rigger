@@ -35,6 +35,7 @@ import { spawn } from 'node:child_process';
 import * as L1 from '../src/execution/workspace.mjs';
 import { openSink } from '../src/observation/sink.mjs';
 import { ended, holdingCheckout } from './process-fixtures.mjs';
+import { hidingOtherAdds } from './process-fixtures.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, in a scratch directory torn down with
@@ -43,6 +44,7 @@ import { ended, holdingCheckout } from './process-fixtures.mjs';
  */
 function world(t) {
   const directory = scratch(t);
+  hidingOtherAdds(directory);
   const { source, origin, repository } = clonedFromOrigin(directory);
   const push = (message, branch = 'main') => {
     gitIn(source, 'commit', '-q', '--allow-empty', '-m', message);
@@ -795,7 +797,7 @@ test('only src/execution/ imports the workspace adapter: an import from any othe
     const found = boundaryMessages({ [file]: `import { workspaces } from '${up}substrate/worktrees.mjs';\nexport const peek = workspaces;` });
     assert.ok(found.some((message) => message.startsWith(`${file} `) && message.includes('breaks rule 10:')), `${file}:\n${found.join('\n') || '(nothing)'}`);
   }
-  assert.deepEqual(boundaryMessages({ 'src/execution/workspace.mjs': "import { workspaces } from '../substrate/worktrees.mjs';\nexport const make = workspaces;\nexport const WORKSPACE_NOT_MADE = 'WORKSPACE_NOT_MADE';\nexport const WORKSPACE_REFUSED = 'WORKSPACE_REFUSED';\nexport const BRANCH_ELSEWHERE = 'BRANCH_ELSEWHERE';\nexport const SCRATCH_REFUSED = 'SCRATCH_REFUSED';\nexport const LINE_MOVED = 'LINE_MOVED';\nexport const LINE_DELETED = 'LINE_DELETED';\nexport const FETCH_FAILED = 'FETCH_FAILED';\nexport const BRANCH_REFUSED = 'BRANCH_REFUSED';\nexport const ROOT_NOT_ABSOLUTE = 'ROOT_NOT_ABSOLUTE';\nexport function workspaceHandle() {}\nexport const topicFor = () => '';\nexport function cardOfBranch() {}\nexport function makeScratch() {}\nexport function judgeDirectoryHandle() {}\nexport function makeEscalationDirectory() {}\nexport function escalationDirectoryHandle() {}\nexport function removeCardDirectories() {}\nexport function listCliFolder() {}\nexport function sweepCliFolder() {}\nexport function judgeSwept() {}\nexport function listJudgeDirectory() {}\nexport function changedTreesKept() {}" }), []);
+  assert.deepEqual(boundaryMessages({ 'src/execution/workspace.mjs': "import { workspaces } from '../substrate/worktrees.mjs';\nexport const make = workspaces;\nexport const WORKSPACE_NOT_MADE = 'WORKSPACE_NOT_MADE';\nexport const WORKSPACE_REFUSED = 'WORKSPACE_REFUSED';\nexport const BRANCH_ELSEWHERE = 'BRANCH_ELSEWHERE';\nexport const SCRATCH_REFUSED = 'SCRATCH_REFUSED';\nexport const LINE_MOVED = 'LINE_MOVED';\nexport const LINE_DELETED = 'LINE_DELETED';\nexport const FETCH_FAILED = 'FETCH_FAILED';\nexport const BRANCH_REFUSED = 'BRANCH_REFUSED';\nexport const ROOT_NOT_ABSOLUTE = 'ROOT_NOT_ABSOLUTE';\nexport function workspaceHandle() {}\nexport const topicFor = () => '';\nexport function cardOfBranch() {}\nexport function makeScratch() {}\nexport function judgeDirectoryHandle() {}\nexport function makeEscalationDirectory() {}\nexport function escalationDirectoryHandle() {}\nexport function removeCardDirectories() {}\nexport function listCliFolder() {}\nexport function sweepCliFolder() {}\nexport function judgeSwept() {}\nexport function listJudgeDirectory() {}\nexport function changedTreesKept() {}\nexport function scratchRemovalHandle() {}" }), []);
 });
 
 test('rule 10 follows a namespace import, an import binding no name, a dynamic import, and a re-export relayed through src/execution/', () => {

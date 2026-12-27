@@ -3,6 +3,10 @@ a stand-in agent do through an outage of the Service, with two activity workers 
 
 # A worker, its supervisor and a stand-in agent through an outage of the Service
 
+[#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
+report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
+stood at `439e597628f31f1aa645a8003a494c3acbd4b4a3`.
+
 ## The answer
 
 **A worker cut off from the Service is not told that its activity timed out, with one exception.**

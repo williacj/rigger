@@ -21,6 +21,7 @@ import { statusNotice } from './status-issue.mjs';
 import { kindOf, providerOf, tierOf, recordingHalt } from './next-action.mjs';
 import { composeClockMark, carriesClockMark } from './clock-mark.mjs';
 import { clockAuthor } from './clock-mark.mjs';
+import { escalationStatus } from './next-action.mjs';
 import { firstAbove } from './first-above.mjs';
 
 /**
@@ -295,6 +296,16 @@ export function columnChanges({
   };
 
   const changed = {
+    /**
+     * Whether card `card` carries the escalation label, by a read of its labels now, made under
+     * dispatch `dispatch`. A read the forge does not answer with the issue throws.
+     */
+    carriesEscalation: async (card, dispatch) => {
+      const issue = await cardReads(card, dispatch).readIssue(card);
+      if (issue === null) throw new Error(`the forge answered no issue #${card}, so its labels are unread`);
+      return escalationStatus(issue) !== undefined;
+    },
+
     /** The fence the firing records before it opens its card. */
     clockCardNumber: () => (reads ?? cardReads()).readNewestNumber(),
     openClockCard,
