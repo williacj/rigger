@@ -58,3 +58,7 @@ No judge was dispatched with the new instruction, so no run shows one making a c
   34 passed and `test/network-boundary.test.mjs` 15 passed, with 0 failed in each.
 - The commit hook at `a5931a62` ran the deterministic test files the change touches: 7,104 tests, 7,102
   passed, 0 failed, and 2 marked todo, which are `test/loop-world.mjs`'s expected teardown cases.
+- `main` at `439e5976` was then merged. Of this card's files it changed the generated matrix, which was rebuilt,
+  and lines of `test/maker-git.test.mjs` other than the record. Against it, that file still differs by the
+  record's one line. It changed no instruction file and neither file the receipts used, so those stand.
+  The merge hook ran the test files the merge touches: 8495 tests, 8493 passed, 0 failed, 2 marked todo.
