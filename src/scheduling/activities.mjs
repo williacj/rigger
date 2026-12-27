@@ -85,15 +85,16 @@ const BEYOND = 300_000;
  * role's timeout is extended by, and `dispatchLimits` sets both of their own. Workspace preparation
  * and removal never heartbeat, so a cancel reaches neither and each runs to its end; a quarter of
  * an hour holds L1's git calls, as Writes' does its forge calls, a judgment. Group ending has only
- * a start-to-close, past the 60 seconds `R-STATE-50` allows L1 to end a group, with room for its
- * reads (`READ_TIMEOUT`) on each entry: two minutes, a judgment.
+ * a start-to-close, past the 60 seconds `R-STATE-50` allows L1 to end a group. L1 also waits there on
+ * each of the card's dispatches whose failed read is pending, and on each process that outlives its
+ * kill: under a test's clock, three stuck dispatches took 195.6 s. Five minutes, a judgment.
  */
 export const DISPATCH_LIMITS = Object.freeze({
   dispatchStep: Object.freeze({ ...SETTLES, startToCloseTimeout: BEYOND }),
   dispatchRole: Object.freeze({ ...SETTLES, startToCloseTimeout: BEYOND }),
   prepareWorkspace: Object.freeze({ ...SETTLES, startToCloseTimeout: 900_000 }),
   removeWorkspace: Object.freeze({ ...SETTLES, startToCloseTimeout: 900_000 }),
-  endGroups: Object.freeze({ ...SETTLES, startToCloseTimeout: 120_000 }),
+  endGroups: Object.freeze({ ...SETTLES, startToCloseTimeout: 300_000 }),
 });
 
 /**

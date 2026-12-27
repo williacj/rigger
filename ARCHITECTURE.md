@@ -3925,6 +3925,11 @@ failed read until the failure is settled or stands:
   hides no sign. Every reader of the record's signs in L1 asks that same memory.
 - **While the command still runs.** A failure that stands then goes into the entry, under `unread`. A
   later whole-table read that succeeds while the command runs takes it out.
+- **A settle the record refuses.** Where the record refuses the write that settles a dispatch, L1 keeps
+  in memory the signs that write would have left. While the record still holds the entry as it was then,
+  every reader of the record's signs in L1 takes that entry's signs from this memory. So a failure that
+  stands stays a sign, and one a read settled is none. A start has no such memory, and acts on the entry
+  as the record holds it.
 
 L1 settles the dispatch only once its failure is settled or stands, and any pass in flight has ended.
 Until then L1 leaves the entry unmarked, keeps the dispatch's directories, and records no end. So no
@@ -5262,14 +5267,14 @@ CLI and config row.
 | Budget | Production lines |
 |---|---|
 | L0 | 4,310 |
-| L1 | 2,110 |
+| L1 | 2,120 |
 | L2 | 2,230 |
 | The gate | 50 |
 | L3 | 2,800 |
 | L5 | 550 |
 | L6 | 10 |
 | CLI and config | 3,140 |
-| **Package** | **15,200** |
+| **Package** | **15,210** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5294,7 +5299,7 @@ sizes are judgments. Their premise is the table in card 2072's journal entry: th
 path and the card workflow together until #2056. Work that table does not name is outside the premise.
 
 Reading again after a failed process read, before it counts as a sign (#2105), raises L0's row by 180
-and L1's by 280, and the package total by 460. Each rise is the lines that card adds to the row,
+and L1's by 290, and the package total by 470. Each rise is the lines that card adds to the row,
 rounded up to the next ten.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers

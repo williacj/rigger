@@ -617,7 +617,7 @@ function passing(directory, entry, host = realHost) {
   const nothing = () => {};
   const hold = {
     directory, entry, done, runs: false,
-    watch: { failed: nothing, read: nothing, answered: nothing, unended: nothing, over: () => false, seen: (each) => sight(seen, each), gone: (pid) => seen.delete(pid) },
+    watch: { failed: nothing, read: nothing, answered: nothing, unended: nothing, over: () => false, seen: (each) => sight(seen, each), gone: (pid) => seen.delete(pid), undated: (pid) => seen.set(pid, { pid }) },
     exit() { hold.finish(); keepEntry(directory, entry, namedAtExit(entry, seen, entrySigns([entry]).length > 0, host)); },
     finish() { holds.delete(hold); resolve(); },
   };
@@ -737,6 +737,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
     },
     seen: (each) => sight(seen, each),
     gone(pid) { over.add(keyOf({ ...seen.get(pid), pid })); seen.delete(pid); },
+    undated: (pid) => seen.set(pid, { pid }),
     unended({ reason, ...each }) { if (!unshown(reason)) signs.set(each.pid, { ...seen.get(each.pid), ...each, reason }); },
     over() { cut ||= reading && stands(); return cut; },
   };
@@ -849,6 +850,8 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
       open = false;
       take(contained);
       take(swept);
+      // An ending settles no failure while a process a read showed alive is not shown gone.
+      if (since !== undefined && seen.size > 0) open = true;
       // A failure a last read answered is settled only where every part of the ending left no sign.
       if (parts.size + signs.size > 0 || open) take({ unread: contained?.answered });
       if (parts.size === 0 && !open) settledNow();

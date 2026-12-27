@@ -1183,8 +1183,9 @@ async function runFor(watch, ...call) {
  * the tracker's, the sign of it; `read`, one that ended otherwise, by when it began; `answered`, a read of
  * the whole table that succeeded as the command ran; `seen`, a process of the dispatch a read showed
  * alive, by its `pid` and, where a read gave it, when it `started`; `gone`, the pid of one L0 has
- * shown ended since; `unended`, one L0 could not end, as it finds so, with why; and `over`, which answers
- * whether the failure a pass reads again for now stands, so that L0 begins no read for it.
+ * shown ended since; `undated`, the pid of one whose start time may be another process's by now;
+ * `unended`, one L0 could not end, as it finds so, with why; and `over`, which answers whether the
+ * failure a pass reads again for now stands, so that L0 begins no read for it.
  *
  * A read whose answer cannot be used fails too, which only the step learns, so the step's `unread`
  * names the last read that ended as the one that failed, unless one already has.
@@ -1211,7 +1212,7 @@ function watched(watch) {
     },
     unread(reason) { if (!failed) watch.failed(last, reason); },
     seen: (each) => watch.seen(each),
-    undated(pid) { watch.gone(pid); watch.seen({ pid }); },
+    undated: (pid) => watch.undated(pid),
     gone: (pid) => watch.gone(pid),
     unended: (each) => watch.unended(each),
     over: () => watch.over(),
@@ -1851,7 +1852,8 @@ function* reaped(pids, kill, bound, observed = new Map(), now = realHost.clock.n
     if (living?.length === 0) return [];
     if (living !== undefined && now() - since >= bound) return living.map((pid) => [pid, `still alive ${bound} ms after L0's kill`]);
     if (living === undefined && now() - since >= UNREAPED_BOUND) return left.map((pid) => [pid, `not shown to have ended ${UNREAPED_BOUND} ms after L0's kill: the process table could not be read`]);
-    yield wait;
+    // An exit fails the pause as it fails a read, and the next look answers it.
+    try { yield wait; } catch { continue; }
   }
 }
 

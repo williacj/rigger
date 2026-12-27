@@ -11,6 +11,9 @@ import { isAbsolute, join } from 'node:path';
 const RECORD = 'groups.json';
 const written = new Map();
 const failedWrites = new Map();
+/** The signs each write that settles a dispatch would have left where the record refused it, by the entry as the record then held it. */
+const refusedSettles = new Map();
+const asHeld = (directory, entry) => `${directory}\n${JSON.stringify(entry)}`;
 
 /**
  * L1's memory of each dispatch, command of a role's preparation and group ending it has under way,
@@ -25,12 +28,13 @@ export const sameEntry = (one, other) => one.group === other.group && one.dispat
 
 /**
  * `entries`, the record in `directory`'s, as L1's memory has their signs: an entry a dispatch still
- * holds carries the signs that stand alone, whatever failed read or process the record names.
+ * holds carries the signs that stand alone, whatever failed read or process the record names, and one
+ * the record refused to settle those its settling would have left, for as long as the record holds it unchanged.
  */
 export function viewed(directory, entries) {
   const live = [...holds].filter((hold) => hold.directory === directory && hold.entry !== undefined && hold.view !== undefined);
   const held = (entry) => live.find((hold) => sameEntry(hold.entry, entry));
-  return [...entries.map((entry) => held(entry)?.view(entry) ?? entry),
+  return [...entries.map((entry) => held(entry)?.view(entry) ?? { ...entry, ...refusedSettles.get(asHeld(directory, entry)) }),
     ...live.filter((hold) => !entries.some((entry) => sameEntry(hold.entry, entry))).map((hold) => hold.view(hold.entry))];
 }
 
@@ -235,14 +239,21 @@ export function keepEntry(directory, held, fields, { wrote, ...options } = {}) {
  * `settled` with its `unended` and `unread` signs beside any other the record holds, or gone where
  * there is none. A failed read a later one `answered` stands only beside another sign, since only
  * an ending with none shows the group's processes gone. `held` is added where it has signs and the
- * record refused it.
+ * record refused it. Where the record refuses this write, L1 keeps the signs it would have left (`viewed`).
  */
 export function settleGroup(directory, group, { unended = [], unread = [], answered = [], ...fields } = {}, { held, wrote = new Set(), ...options } = {}) {
   const entries = readGroups(directory);
   const entry = entries.find((each) => isOf(each, group, held)) ?? held;
   const signs = signsOf(entry ?? {}, wrote, { unended, unread });
-  if (signs.unended.length + signs.unread.length === 0) writeGroups(directory, entries.filter((each) => !isOf(each, group, held)), options);
-  else if (entry !== undefined) keepEntry(directory, entry, { ...fields, settled: true, ...signsOf(signs, new Set(), { unread: answered }) }, options);
+  const none = signs.unended.length + signs.unread.length === 0;
+  const left = none ? signs : signsOf(signs, new Set(), { unread: answered });
+  try {
+    if (none) writeGroups(directory, entries.filter((each) => !isOf(each, group, held)), options);
+    else if (entry !== undefined) keepEntry(directory, entry, { ...fields, settled: true, ...left }, options);
+  } catch (refusal) {
+    refusedSettles.set(asHeld(directory, entry), left);
+    throw refusal;
+  }
 }
 
 /**

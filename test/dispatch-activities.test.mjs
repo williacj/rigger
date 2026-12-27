@@ -97,7 +97,7 @@ test('each Dispatch activity is scheduled with one attempt and a cancellation th
     assert.deepEqual(limits, { ...settles, startToCloseTimeout: 900_000 }, `${name}: no heartbeat, so a cancel reaches it never`);
   }
   const ending = dispatchLimits('endGroups', { heartbeatTimeout: READ.timeout, timeout: ROLE });
-  assert.deepEqual(ending, { ...settles, startToCloseTimeout: 120_000 });
+  assert.deepEqual(ending, { ...settles, startToCloseTimeout: 300_000 });
   assert.ok(ending.startToCloseTimeout > 60_000, 'group ending runs past the 60 seconds R-STATE-50 allows L1');
   for (const limit of ['heartbeatTimeout', 'scheduleToStartTimeout', 'scheduleToCloseTimeout']) assert.equal(Object.hasOwn(ending, limit), false, `group ending has no ${limit}`);
 });

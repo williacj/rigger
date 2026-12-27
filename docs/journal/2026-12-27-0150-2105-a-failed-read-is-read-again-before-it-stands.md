@@ -13,9 +13,9 @@ whole dispatch again a second after each try, and the failure stands 55 s after 
 
 ## Budget
 
-`npm run budget:package` counts 14601 lines at the merge 54491b75, 15047 at this card's commit 6f5fd960 and
-15134 at the merge of `main`, 6151cffa, against 15,200. This card's own 446 lines are L0's 173 and L1's 273,
-so their rows rise by 180 and 280.
+`npm run budget:package` counts 14601 lines at the merge 54491b75, and 15145 with this card's work and the
+merge of `main`, against 15,210. This card's own 457 lines are L0's 173 and L1's 284, so their rows rise by 180
+and 290, and the package by 470.
 
 ## Each item and its test
 
@@ -37,16 +37,16 @@ so their rows rise by 180 and 280.
 | 12 | FR "a command that prepares a dispatch settles only once" |
 | 13 | FR "a scratch directory stays while its dispatch's failure is pending" |
 | 14 | FL "two passes that cannot read a live descendant's start time" |
-| 15 | FR "a failure that stood while the command ran goes from the record" |
+| 15 | FR "a failure that stood while the command ran goes from the record"; W6, FR "where the record refuses the write that settles a dispatch" |
 | 16 | FR "ending an earlier attempt whose failure is pending" |
-| 17 | FR "O1 to O5" and "O6 to O9" |
+| 17 | FR "O1 to O5" and "O6 to O9"; FR "ending three dispatches of one card settles within group ending's start-to-close" |
 | 18 | FR "a pass whose read hangs lets another dispatch reach its time limit" |
 | 19 | FR "acting on one of two dispatches whose groups have the same id" |
 | 20 | FR "a group a read shows empty" |
 | 21 | FR "an ending waiting for its second whole-table read" |
 | 22 | FR "a failed read of when the command's process started rejects at once" |
 | 23 | FR "Rigger's exit makes a pending failure stand at once" |
-| 24 | FR "an exit during a pass leaves no process stopped" and "an exit at any read of an ending" |
+| 24 | FR "an exit during a pass leaves no process stopped", "an exit at any read of an ending" and "an exit at any moment a pass waits" |
 | 25 | FR "a dispatch whose failure is pending is still in the record" |
 | 26 | FR "a start that finds a recorded failure begins work only" |
 | 27 | FL "a failure that stands while its command runs" |
@@ -68,6 +68,7 @@ Each added test's defect stands in the comment above it. `R-STATE-41` is claimed
 | `whole-table-settlement`, the two "leaving directory" rows with the sweep over first | the directory's sign and the dispatch's | the directory keeps failing |
 | `whole-table-settlement`, three endings together | at most 5 s later than one last read | each wait has its own clock time; the base was measured again at 5050, 10050 and 15050 ms, with `process.mjs` as b6c66d50 has it |
 | `network-boundary` | every reviewed line | copies of moved and changed lines, and entries for new ones |
+| `dispatch-activities`, the Dispatch limits | group ending has a start-to-close alone, past 60 s | 300 s in place of 120 s, as the card has it |
 | `directory-census`, four tests whose directory never answers | what each proves | `standsAfter` of 1 s |
 
 ## Runs
@@ -90,3 +91,22 @@ Each added test's defect stands in the comment above it. `R-STATE-41` is claimed
 - L1's record of the names it has told wrapped L0's emitter in one that always had an `emit`, so a
   dispatch given none was no longer refused before it started (`judge-start-source`, R24). One with
   no `emit` now goes to L0 as it is.
+
+## Faults an independent attack found at c10491e2
+
+Each has a test that was red before its fix, in `test/failed-read.test.mjs`.
+
+| Order | Went wrong | Fix | Search for the rest of its class |
+|---|---|---|---|
+| a read fails and the ending itself reads it again; a process a listing showed has left the directory | the failure settled with the process running | an ending settles no failure while a process a read showed is not shown gone | every call of `settledNow`: a pass checks each such process, and a read as the command runs settles by L1 of the card's table |
+| Rigger exits as a pass waits between two looks at a process it killed | the kill's events were lost and the process stayed stopped | the wait ends as a failed read does | every `yield` of a pause: `sweeping`'s is inside its `try`; `census` and `beforeKill` stop no process, and `contain` has its own step for an exit |
+| no read of the recorded descendants succeeds, and one leaves a directory a pass listed it in | no later pass ended it, and it stood as a sign | leaving a directory takes back the start time that listing gave, and no longer marks the process ended | every call of `gone`: each other one follows a read that shows the process ended, or its pid another's |
+
+While fixing the third, a group ending's own watcher lacked the new step, so a process that left a directory made
+that directory unread. "a process that leaves a directory between two listings of a group ending" covers it.
+
+"no order of failed reads, survivors, a stop and an exit" runs 300 orders from fixed seeds. With each of the three
+fixes taken out in turn it fails, at seeds 93, 38 and 13.
+
+Two more points went to the architect, and the card then gained them: a settle the record refuses (W6), and group
+ending's 300 s. Three stuck dispatches of one card took 195.6 s under the test's clock.
