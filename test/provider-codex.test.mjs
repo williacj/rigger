@@ -408,6 +408,60 @@ test('a skill outside the directory is disabled by its whole path where a Unicod
   }
 });
 
+// Each case is one skill, `m`, under one root, `/r`, unless its text says otherwise. A text that can
+// be read as one entry or as two is refused, since reading it wrongly would leave a skill loaded.
+test('a Unicode line or paragraph separator joins two entries only where a second one begins after it, so one entry is read whole and two are refused', async (t) => {
+  const one = ({ root = '/r', name = 'm', description = 'A skill.' }) => ({ root, line: `- m: ${description} (file: r0/${name}/SKILL.md)`, path: `${root}/${name}/SKILL.md` });
+  const refused = ({ path, ...entry }) => entry;
+  for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) {
+    const cases = {
+      'a version in a path': one({ name: `m(v1)${mark}m` }),
+      'a file named in a description': one({ description: `See (file: README)${mark}then go on.` }),
+      'a dash that starts no skill': one({ description: `One${mark}- two: three.` }),
+      'a dash after a bracket in a path': one({ name: `m)${mark}- m` }),
+      'a dash after a backtick in a root': one({ root: `/r\`${mark}- r` }),
+      'a dash after a file named in a description, with no name after it': one({ description: `Takes (file: name)${mark}- and a mode` }),
+      'text after a skill': refused({ root: '/r', line: `- a: A. (file: r0/a/SKILL.md)${mark}(3 more skills not shown)` }),
+      'two skills, two separators between them': refused({ root: '/r', line: `- a: A. (file: a.md)${mark}${mark}- b: B. (file: r0/b/SKILL.md)` }),
+      'two roots, two separators between them': refused(one({ root: `/r\`${mark}${mark}- \`r1\` = \`/s` })),
+      'two skills': refused({ root: '/r', line: `- a: A. (file: r0/a/SKILL.md)${mark}- b: B. (file: r0/b/SKILL.md)` }),
+      'two skills, the first in no known root': refused({ root: '/r', line: `- a: A. (file: a.md)${mark}- b: B. (file: r0/b/SKILL.md)` }),
+      'two skills, the second with no description': refused({ root: '/r', line: `- a: A. (file: r0/a/SKILL.md)${mark}- b (file: r0/b/SKILL.md)` }),
+      'two skills, each with an absolute file': refused({ root: '/r', line: `- a: A. (file: /a/SKILL.md)${mark}- b: B. (file: /b/SKILL.md)` }),
+      'two roots': refused(one({ root: `/r\`${mark}- \`r1\` = \`/s` })),
+      'a description that reads as a skill': refused(one({ description: `See (file: README)${mark}- then: go on.` })),
+      'a description that names a skill file': refused(one({ description: `See (file: /r/a/SKILL.md)${mark}then go on.` })),
+    };
+    for (const token of ['(', ')', '`', '- ', ': ', '(file: ', '.md)']) {
+      for (const [side, text] of [['before', `${token}${mark}`], ['after', `${mark}${token}`]]) {
+        cases[`${token} ${side} it in a description`] = one({ description: `a${text}b` });
+        cases[`${token} ${side} it in a root`] = one({ root: `/r${text}r` });
+        // A path holding `(file: ` may be a description's end and a shorter path.
+        const inPath = one({ name: `m${text}m` });
+        cases[`${token} ${side} it in a path`] = token === '(file: ' ? refused(inPath) : inPath;
+      }
+    }
+    for (const [name, { root, line, path }] of Object.entries(cases)) await t.test(`${label}: ${name}`, async (t) => {
+      const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+      onPath({ answer: probeAnswer([line], { sections: ['### Skill roots', `- \`r0\` = \`${root}\``, '### Available skills'] }) });
+      const answer = await codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host })
+        .then(({ args }) => disabled(args), (failure) => failure);
+      if (path !== undefined) assert.deepEqual(answer, [path]);
+      else assert.match(String(answer), /in no shape this adapter reads|under no root its table holds/);
+    });
+  }
+});
+
+// A search nested in another took over 8 s on this line, blocking the engine, where one pass takes
+// a few milliseconds. The limit is far from both, so a busy host does not decide it.
+test('a long skill line that opens many files and many dashes after a separator is refused without a search that blocks the engine', async (t) => {
+  const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+  onPath({ answer: probeAnswer([`- a: ${'(file: '.repeat(1200)}${')\u2028- '.repeat(1800)}x`]) });
+  const began = performance.now();
+  await assert.rejects(codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host }), /in no shape this adapter reads/);
+  assert.ok(performance.now() - began < 2_000, 'the line was searched again and again');
+});
+
 test('given a probe whose table of roots holds two roots a Unicode line or paragraph separator joins, the invocation rejects rather than read one path from both', async (t) => {
   for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) await t.test(label, async (t) => {
     const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
