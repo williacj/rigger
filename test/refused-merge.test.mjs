@@ -5,7 +5,8 @@
 import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
 
@@ -288,6 +289,27 @@ test('once the owner removes the label, the next invocation asks for the merge a
     assert.equal(world.merges(), 3, row);
     assert.equal((await escalations(world)).length, 2, row);
   }
+});
+
+// The break: a refused merge removes the card's directories as a merge does, so what an escalation kept is lost.
+// proves R-WORK-78, R-SCHED-173
+test('a scratch directory kept for the escalation label stays while the forge refuses the card\'s merge, and goes with the merge', async (t) => {
+  const world = soundCard(t, { reply: () => refusal(405, 'Pull Request is still a draft') });
+  // The config names no root, so it is beside the checkout, under the repository's name.
+  const base = join(world.consumer, '..', `${world.settings.repo.split('/')[1]}-worktrees`, 'scratch', 'rigger-10');
+  const kept = join(base, '0a1b2c3d', 'work.txt');
+  mkdirSync(join(base, '0a1b2c3d'), { recursive: true });
+  writeFileSync(kept, 'kept\n');
+  for (const round of [1, 2]) {
+    await world.start();
+    assert.equal((await escalations(world)).length, round, world.answer().text);
+    assert.equal(existsSync(kept) && readFileSync(kept, 'utf8'), 'kept\n', `refusal ${round}`);
+    await ownerRemovesLabel(world);
+  }
+  world.reply = (forge) => forge();
+  await world.start();
+  assert.equal(merged(world), true, world.answer().text);
+  assert.equal(existsSync(base), false, 'the merge removes the card\'s directories');
 });
 
 /** Whether `args` ask to label the card's issue, read its board item with its labels, or read its issue's timeline. */
