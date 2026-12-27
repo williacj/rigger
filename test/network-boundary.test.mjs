@@ -690,6 +690,7 @@ import { consumerConfig } from '../src/cli/doctor.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { TEMPORAL_SDK } from './layer-boundaries.mjs';
 import { TEMPORAL_ACTIVITIES, TEMPORAL_FAILURES, TEMPORAL_L3, TEMPORAL_WORKFLOW, UNREVIEWED_ACTIVITY } from './layer-boundaries.mjs';
+import { TEMPORAL_CARD_STEPS } from './layer-boundaries.mjs';
 import { existsSync } from 'node:fs';
 import { dirname, relative, sep } from 'node:path';
 import { productionFiles } from '../scripts/package-budget.mjs';
@@ -2182,6 +2183,7 @@ const TEMPORAL_IMPORTS = [
   { file: TEMPORAL_ACTIVITIES.file, text: TEMPORAL_ACTIVITIES.text, reason: 'What an activity reads of its own run and leaves it with; it reaches no Service.' },
   { file: TEMPORAL_WORKFLOW.file, text: TEMPORAL_WORKFLOW.text, reason: 'What workflow code schedules and reads of its own run, inside the worker\'s sandbox; it reaches no Service.' },
   { file: TEMPORAL_FAILURES.file, text: TEMPORAL_FAILURES.text, reason: 'The failure types and default converter the failure converter builds on; it reaches no Service.' },
+  { file: TEMPORAL_CARD_STEPS.file, text: TEMPORAL_CARD_STEPS.text, reason: 'The failure types the card workflow\'s choices read and make; it reaches no Service.' },
 ];
 
 /**

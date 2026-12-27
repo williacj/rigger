@@ -149,7 +149,7 @@ occurrences fire, firing one the Schedule did not deliver ("Clock triggers on Te
    | Workflow ids, types, task queues, identities | Fixed literals, card numbers, trigger names from the config, Rigger's package version, and the hash of its bundled workflow code |
    | An activity's scheduling fields: its id, its type name, its timeouts and its retry policy | The activity's id, made only of fixed literals, card numbers and counts. Its type name, from the closed set of Rigger's activities. Any of its timeouts, as durations. Its retry policy: its count of attempts, and the intervals and backoff coefficient Temporal's SDK or Service sets by default, and no other retry field. Each value is a duration, count, coefficient or name, fixed by Rigger's code, read from Rigger's configuration or set by Temporal by default. No consumer content goes there |
    | Search attributes | `RiggerStep` alone, holding an enum with a round number |
-   | Failures Rigger's code emits | A type from a closed set, fixed wording with the run's ids, a log id, or more than one of these, with no stack trace and no cause |
+   | Failures Rigger's code emits | A type from a closed set, fixed wording with the run's ids, a log id, a mark from a closed set, or more than one of these, with no stack trace and no cause |
    | A workflow task failure the Temporal SDK's core composes, such as non-determinism | Its cause from the Service's closed set, and the core's own wording over activity types, ids and history event ids, and nothing else |
    | A cancel or terminate reason Rigger gives | A string Rigger composes only from fixed wording, its package version, a failure type from a closed set, and ids, as the release check's is |
    | What the connection itself carries: the Service's address, the TLS server name, the SDK's own protocol metadata, the Namespace and the credentials | Outside this rule. None of it carries the owner's work, and the `temporal` key's connection settings govern it (#1598) |
@@ -168,7 +168,7 @@ occurrences fire, firing one the Schedule did not deliver ("Clock triggers on Te
    [`worker.ts`](https://github.com/temporalio/sdk-typescript/blob/6f38a51a0b3cea6eb412bf392644522c1607e49a/packages/worker/src/worker.ts#L1806-L1812)
    shows. Its rules:
 
-   - A failure the activity wrapper made passes with its type, wording and log id.
+   - A failure the activity wrapper made passes with its type, wording, log id and mark.
    - Any other error becomes the type `workflow-code`, with fixed wording and the run's ids.
    - It drops every stack trace and every cause, and writes no encoded attributes.
    - It turns a failure back into an error as the SDK's default converter does.

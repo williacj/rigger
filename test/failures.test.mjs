@@ -13,6 +13,7 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 
 import { bounded } from '../src/scheduling/activities.mjs';
 import { FAILURE_TYPES, failureConverter, WORKFLOW_CODE } from '../src/scheduling/failures.mjs';
+import { holdSaved, MARKS } from '../src/scheduling/failures.mjs';
 import './gh-guard.mjs';
 
 /** A failure the wrapper makes of what `act` throws, as activity `name`, in an activity cancelled first where `cancel` says so. */
@@ -63,5 +64,23 @@ test('each failure the failure converter emits holds no stack trace and no cause
     const stored = failureConverter.errorToFailure(error, defaultPayloadConverter);
     assert.equal(stored.stackTrace, '', `${what}: no stack trace`);
     assert.equal(stored.cause ?? null, null, `${what}: no cause`);
+  }
+});
+
+// proves R-SAFE-12
+test('a failure of a closed-set type passes through the failure converter carrying no details where it carries no mark, and the mark alone where it carries one beside other details', () => {
+  // Details no failure may carry into the Service: forge text and a path on the host.
+  const other = ['forge text', { path: '/Users/someone/work' }];
+  for (const type of Object.values(FAILURE_TYPES)) {
+    for (const [what, details, expected] of [
+      ['no details', undefined, []],
+      ['details with no mark', other, []],
+      ['the mark beside other details', [...other, MARKS.holdSaved], [MARKS.holdSaved]],
+    ]) {
+      const stored = failureConverter.errorToFailure(ApplicationFailure.create({ message: `a failure of type ${type}`, type, details }), defaultPayloadConverter);
+      const read = failureConverter.failureToError(stored, defaultPayloadConverter);
+      assert.deepEqual(read.details, expected, `${type}, ${what}: its details`);
+      assert.equal(holdSaved(read), expected.length > 0, `${type}, ${what}: the mark read`);
+    }
   }
 });

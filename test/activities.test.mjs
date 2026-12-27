@@ -16,6 +16,7 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import { DefaultLogger } from '@temporalio/worker';
 
 import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activities.mjs';
+import { failureConverter, holdSaved, MARKS } from '../src/scheduling/failures.mjs';
 import { tookMove } from '../src/scheduling/activities.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { activityAwaited, workerIdentity } from '../src/substrate/temporal.mjs';
@@ -848,4 +849,18 @@ test('handed no memory, `decide` answers L2\'s panel of the reviewer and the arc
   const here = activitiesWorld(PAIRED);
   const answered = await context().env.run(here.acts.decide, { card: CARD });
   assert.deepEqual(answered.judges, [{ role: 'reviewer', steps: [] }, { role: 'architect', steps: [] }]);
+});
+
+// No `// proves`: no registered requirement states how a failure tells the card workflow that its
+// hold's closer was saved. The journal's mutation of the wrapper's mark shows the test discriminates.
+test('a decision whose record the sink refuses leaves, once through Rigger\'s failure converter, carrying the hold-saved mark where it closed admission for a hold, and no mark where it held nothing', async () => {
+  for (const [what, world, saved] of [['a hold decided', HELD, true], ['no hold decided', {}, false]]) {
+    const here = activitiesWorld({ ...world, refuses: (event) => event === 'decide.answered' });
+    const { thrown } = await left(context().env, here.acts.decide, { card: CARD });
+    const stored = failureConverter.errorToFailure(thrown, defaultPayloadConverter);
+    const read = failureConverter.failureToError(stored, defaultPayloadConverter);
+    assert.equal(stored.applicationFailureInfo.type, FAILURE_TYPES.unrecorded, `${what}: the premise: the decision's record was refused`);
+    assert.deepEqual(read.details, saved ? [MARKS.holdSaved] : [], `${what}: the failure's details after the converter`);
+    assert.equal(holdSaved(read), saved, `${what}: the workflow's reading of the mark`);
+  }
 });
