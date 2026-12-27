@@ -23,7 +23,7 @@ import { FAILURE_TYPES, MARKS } from './failures.mjs';
 import { CODES, coded, recoded } from '../workflow/next-action.mjs';
 import { limitReason } from '../workflow/status-issue.mjs';
 import { REVIEW_WITHHELD, unrecordedNamed, usageLimitAnswer } from '../workflow/transitions.mjs';
-import { eligible, scratchEnded } from './loop.mjs';
+import { eligible, labelsUnread, scratchEnded } from './loop.mjs';
 import { mergeWaits } from './merge-wait.mjs';
 
 /**
@@ -280,7 +280,7 @@ function storable(fields, columns, names = { roles: [], steps: [] }) {
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
     heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
     role: among(names.roles), step: among(names.steps), round: numbered, prepare: (value) => value === true, judges: listOf(judge),
-    withheld: listOf(among(names.roles)), lineStop: among([LINE_MOVED, LINE_DELETED]),
+    withheld: listOf(among(names.roles)), finished: (value) => value === true, lineStop: among([LINE_MOVED, LINE_DELETED]),
   };
   const held = Object.entries(fields).filter(([, value]) => value !== undefined);
   for (const [field, value] of held) {
@@ -390,7 +390,7 @@ async function concluding(held, role, judge, outcome) {
   if (unstarted(outcome)) return unmadeJudge(held, role, outcome, { retried: true });
   const ran = held.panel[role];
   ran.decision = await held.settleJudge(judge, outcome);
-  return { outcome: ran.decision.action === 'escalate' ? 'escalate' : 'ran' };
+  return { outcome: ran.decision.action === 'escalate' ? 'escalate' : 'ran', finished: ran.decision.finished };
 }
 
 /**
@@ -1062,7 +1062,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
  *
  * - `prepareWorkspace({ card, judge })` has L1 make the attempt's workspace, through `workspace(card,
  *   head)`, or judge `judge`'s directory, through `judgeDirectory(card, role, head)`;
- * - `removeWorkspace({ card })` has L1 remove the card's directories, through `removeDirectories(card)`;
+ * - `removeWorkspace({ card, finished, judge })` has L1 remove the card's directories, through
+ *   `removeDirectories(card)`, or, where `finished`, empty judge `judge`'s directory, or, with none,
+ *   the workspace, through `emptyDirectory`, L1's (`R-WORK-80`);
  * - `dispatchStep({ card, judge, step, interval })` dispatches the provisioning step `decide`
  *   answered, in the attempt's workspace, or judge `judge`'s step named `step`, in its `head`;
  * - `dispatchRole({ card, judge, interval })` dispatches the maker `decide` answered, in the attempt's
@@ -1091,7 +1093,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
  * labels, as `scratchEnded` says (`R-WORK-78`). `memory`, a no-clock run's memory,
  * shared with `loop()` and `activities`, takes the identity of each judge L1 settled with a result.
  */
-export function dispatchActivities({ answers, memory, columns, state, sink: recording, environment, workspace, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, l2, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
+export function dispatchActivities({ answers, memory, columns, state, sink: recording, environment, workspace, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, l2, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
   // Each record these activities, or L1 and L0 under them, ask for through the `sink` handed here
   // passes through this one, so each the sink refuses reaches the worker's log on the host as it is
   // refused, whatever later wraps or replaces the failure (`R-RECORD-9`). The injected `workspace`,
@@ -1316,10 +1318,13 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
       return { outcome: 'made' };
     },
 
-    /** Has L1 remove the card's directories under its claim. */
-    removeWorkspace: async ({ card }) => {
-      kept(card);
-      await removeDirectories(card);
+    /** Has L1 remove the card's directories under its claim, or empty the one Rigger has `finished` with, what L1 left going to the worker's log. */
+    removeWorkspace: async ({ card, finished, judge }) => {
+      const held = kept(card);
+      if (finished) {
+        const { left, unrecorded } = await emptyDirectory({ card, role: judge, dispatch: judge === undefined ? held.attempt?.maker?.dispatch : held.panel?.[judge]?.concluded?.dispatch, escalated: held.labelReads.escalated, unread: labelsUnread(held.labelReads), head: held.settle?.open[0].head, provider: held.attempt?.provider });
+        for (const each of [...left, ...unrecorded]) log.warn(`card #${card} has a directory Rigger finished with that it kept, or whose emptying went unrecorded`, each);
+      } else await removeDirectories(card);
       return { outcome: 'removed' };
     },
 
@@ -1387,7 +1392,7 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
         l1.resolve({ status: 'rejected', reason: Object.assign(new Error(`dispatch ${id} started nothing`), { code: NOT_STARTED }) });
       }
       if (judge === undefined) {
-        held.attempt.maker = { ...outcome, dispatch: id };
+        Object.assign(held.attempt, { maker: { ...outcome, dispatch: id }, provider: answer.provider });
         return { outcome: 'ran' };
       }
       // One that never started is concluded at once; one that ran, by its settle.

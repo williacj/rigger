@@ -4,7 +4,8 @@
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, existsSync, openSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { constants } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -183,16 +184,37 @@ export function run(where, args, { stdin = 'ignore' } = {}) {
 export const ASKED = '[y/N] ';
 
 /**
+ * Runs `cat` and, once it has ended, writes to the file its first argument names whether a signal
+ * or an exit ended it. It gives up its own standard input first, so `cat` alone holds what is typed
+ * and a write after `cat` has ended fails at once. A shell cannot do both: `$?` spells a signal as
+ * an exit status, and a shell that waits for `cat` keeps its input open.
+ */
+const CARRIER = 'defined(my $pid = fork) or die "fork: $!"; if (!$pid) { exec "cat"; die "cat: $!" } close STDIN; '
+  + 'waitpid($pid, 0) == $pid or die "waitpid: $!"; open(my $to, ">", $ARGV[0]) or die "cat record: $!"; '
+  + 'print $to ($? & 127 ? "signal " . ($? & 127) : "status " . ($? >> 8))';
+
+const signalName = (number) => Object.keys(constants.signals).find((name) => constants.signals[name] === number) ?? `signal ${number}`;
+
+/** How `cat` ended, as `CARRIER` recorded it at `record`. */
+function catEnd(record) {
+  const [, how, number] = /^(signal|status) (\d+)$/.exec(existsSync(record) ? readFileSync(record, 'utf8') : '') ?? [];
+  if (how === undefined) return 'how it ended could not be told';
+  return how === 'signal' ? `signal ${signalName(Number(number))}` : `status ${number}`;
+}
+
+/**
  * The verb run as its own process with `args` at a pseudo-terminal, which `script` opens and gives
  * as its standard input, standard output and standard error. `stty -onlcr` leaves each line ending
  * as the verb wrote it. Once the question has been printed, `atPrompt` runs, and then `answer` is
  * typed, a line and its ending; `null` types nothing and ends the input instead. `command`, the
  * verb's own command line unless given, is what runs at the terminal. Where the verb
  * ends before it asks, nothing is typed. It answers the exit status and everything the terminal
- * showed, the typed answer's echo included.
+ * showed, the typed answer's echo included. Where a write to the child's input fails, it sends
+ * nothing again and, once the child has closed, rejects with a record of the write's error, how the
+ * child ended, what the terminal showed, the child's standard error and, on a Mac, how `cat` ended.
  *
  * macOS's BSD `script` needs a pipe rather than Node's socket stdin, so bash's process
- * substitution makes one through `cat`. The test ends the pipe when `script`'s output ends, so
+ * substitution makes one through `cat`, run by `CARRIER`. The test ends the pipe when `script`'s output ends, so
  * `cat` ends with it. Bash reads no startup file (`--norc`, `--noprofile`), since one could put
  * another `gh` ahead of the relay. Ubuntu's util-linux tool accepts Node's socket directly,
  * takes a shell command with `-c`, and needs `-e` to return its status.
@@ -206,8 +228,11 @@ export function atTerminal(where, args, { answer = 'y', atPrompt = () => {}, com
   const terminal = process.platform === 'linux'
     ? ['/usr/bin/script', '-q', '-e', '-c', [raw, ...command].map(shellQuote).join(' '), '/dev/null']
     : ['/usr/bin/script', '-q', '/dev/null', raw, ...command];
+  const record = join(where.path, 'cat-end');
+  rmSync(record, { force: true });
+  const throughCat = 'program=$1 record=$2; shift 2; exec "$@" < <(exec /usr/bin/perl -e "$program" "$record")';
   const launch = process.platform === 'linux' ? terminal
-    : ['/bin/bash', '--norc', '--noprofile', '-c', 'exec "$@" < <(exec cat)', 'bash', ...terminal];
+    : ['/bin/bash', '--norc', '--noprofile', '-c', throughCat, 'bash', CARRIER, record, ...terminal];
   const child = spawn(launch[0], launch.slice(1), {
     cwd: where.cwd,
     env: where.env,
@@ -216,7 +241,11 @@ export function atTerminal(where, args, { answer = 'y', atPrompt = () => {}, com
   return new Promise((resolve, reject) => {
     let shown = '';
     let typed = false;
+    let complained = '';
+    let unwritten;
     child.on('error', reject);
+    child.stdin.on('error', (error) => { unwritten ??= error; });
+    child.stderr.on('data', (chunk) => { complained += chunk; });
     child.stdout.on('data', (chunk) => {
       shown += chunk;
       if (typed || !shown.endsWith(ASKED)) return;
@@ -232,7 +261,19 @@ export function atTerminal(where, args, { answer = 'y', atPrompt = () => {}, com
       else child.stdin.write(`${answer}\n`);
     });
     child.stdout.on('end', () => child.stdin.end());
-    child.on('close', (status) => resolve({ status, shown, asked: typed }));
+    child.on('close', (status, signal) => {
+      if (unwritten === undefined) {
+        resolve({ status, shown, asked: typed });
+        return;
+      }
+      reject(new Error([
+        `atTerminal could not write to the child's input: ${unwritten.message}`,
+        `the child: ${signal === null ? `status ${status}` : `signal ${signal}`}`,
+        `the terminal showed:\n${shown}`,
+        `the child's standard error:\n${complained}`,
+        ...process.platform === 'linux' ? [] : [`cat: ${catEnd(record)}`],
+      ].join('\n'), { cause: unwritten }));
+    });
   });
 }
 

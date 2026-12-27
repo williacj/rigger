@@ -571,6 +571,9 @@ export function world({ controlled,
     return action;
   };
   const facts = factsCall({ config: settings, reads: repository.operations, decide, readsBlockers: true, ...(record === undefined ? {} : { answers: { record, sink } }) });
+  // What an idle poll counts a set-aside card through, which, as the verb's, records and decides nothing (`R-SCHED-158`).
+  const counting = factsCall({ config: settings, reads: repository.operations, readsBlockers: true, ...(record === undefined ? {} : { answers: { record } }),
+    decide: (card) => nextAction(card, kinds, undefined, { roles: settings.roles, provisioning, sink: { emitter: () => ({ emit: () => {} }) } }) });
   /** Opens a pull request from card `number`'s line of work, where none is open from it yet. */
   const openFrom = (number) => {
     const head = topicFor(worktreeTopic(settings), number);
@@ -719,7 +722,7 @@ export function world({ controlled,
     events: recorded,
     /** The events L3 recorded so far, in order. */
     l3Events: () => recorded().filter((event) => event.layer === 'L3'),
-    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, readRecord: record, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims, memory }),
+    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, readRecord: record, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims, memory, counting }),
   };
 }
 

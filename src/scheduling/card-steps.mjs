@@ -198,3 +198,12 @@ export function escalationNext({ card, decision, placed = {}, done }) {
  * it failed after it saved its hold's closer, as the `holdSaved` mark tells.
  */
 export const decideNoticeOwed = (failure) => holdSaved(failure);
+
+/** Whether a judge's directory is finished with, by `settled`, what `settleJudge` answered (`R-WORK-80`). */
+export const judgeFinished = (settled) => settled.finished === true;
+
+/**
+ * Whether a run goes on past `failure`, with which the emptying of a finished directory failed: past
+ * an activity's failure or timeout, and past nothing where `cancelled` says it is a cancellation.
+ */
+export const pastEmptying = (failure, cancelled) => !cancelled && (failure instanceof ActivityFailure || failure instanceof ApplicationFailure);
