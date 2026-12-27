@@ -5,7 +5,7 @@ workflows. Drift reconcile, signal-borne answers, the four edit/mirror interleav
 
 [#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
 report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
-stood at `f47f4d5f628b681169dadb9d9188942908331309`. #1894 also
+stood at `d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7`. #1894 also
 put `<redacted>` in place of the property name `CommandLine`, which was not private, both times it stood in a
 quoted command on line 320 of
 [`docs/spikes/projects-v2-mirror/transcript.txt`](projects-v2-mirror/transcript.txt).

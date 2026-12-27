@@ -3,7 +3,7 @@
 
 [#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
 report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
-stood at `f47f4d5f628b681169dadb9d9188942908331309`. #1894 also
+stood at `d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7`. #1894 also
 put `<redacted>` in place of the login name `git`, which was not private, in eight quoted `ssh` addresses of a
 sample repository in the JSON ledger.
 

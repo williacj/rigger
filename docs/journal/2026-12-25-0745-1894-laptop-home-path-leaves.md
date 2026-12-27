@@ -11,9 +11,11 @@ path. Every figure here is a measurement made on 2026-12-25, unless it says othe
 
 ## What was replaced
 
-The script ran on `f47f4d5f628b681169dadb9d9188942908331309`, the commit each report names. `main` was merged twice
-later, last on 2026-12-26 at `d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7`, which is the branch's base. Between the first and
-the last, `main` changed two of the scrubbed files, `test/maker-git.test.mjs` and `test/provider-claude.test.mjs`, and
+The script first ran on 2026-12-25, on `f47f4d5f628b681169dadb9d9188942908331309`. `main` was merged twice later,
+last on 2026-12-26 at `d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7`, which is the branch's base. Each report's note names that
+base, and so does `docs/testing-suite-health.md`. The tree of `docs/spikes` is
+`feef35bfb4c3bac191cde634f97fcfb2b52e0a53` at both commits, so every digest and byte count holds for either. Between the
+two, `main` changed two of the scrubbed files, `test/maker-git.test.mjs` and `test/provider-claude.test.mjs`, and
 added neither form of the path to any other file. The script changes the same 322 files on both.
 `git grep -lF` at the first counted 319 files with the path, and 322 with the path or its dashed form, all under
 `docs/` and `test/`. The card's script changed those 322 files and no other.
@@ -171,3 +173,9 @@ other suites. The merge was committed only on the green run. Each file then pass
   the stand-in;
 - `test/workspace.test.mjs`: "given a topic ps prints another way", case `linked`, got a refusal that named another live
   process than the one it started.
+
+## Round 1: the notes named the wrong commit
+
+Both judges found that the 17 notes still named the commit of the first run after `main` was merged, where the card asks
+for the base. A merge of `main` moves the base, so the notes have to be written again after one. No file pins one of the
+17 reports: `git grep` for each one's SHA-256 and blob, before and after the scrub, found nothing.
