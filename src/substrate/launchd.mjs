@@ -14,8 +14,8 @@ export async function loadedJob(label, { uid = process.getuid(), emitter, timeou
   if (result.exit === 113) return null;
   if (result.exit !== 0) throw new Error(`launchctl print exited ${result.exit}`);
   const output = result.stdout.toString('utf8');
-  const programs = [...output.matchAll(/^\tprogram = (.+)$/gm)];
-  const timeouts = [...output.matchAll(/^\texit timeout = (\d+)$/gm)];
+  const programs = [...output.matchAll(/(?<![^\n])\tprogram = ([^\n]+)/g)];
+  const timeouts = [...output.matchAll(/(?<![^\n])\texit timeout = (\d+)(?![^\n])/g)];
   if (programs.length !== 1 || timeouts.length !== 1 || !isAbsolute(programs[0][1]) || !Number.isSafeInteger(Number(timeouts[0][1]))) {
     throw new Error('launchctl print cannot read one absolute program and one whole exit timeout');
   }

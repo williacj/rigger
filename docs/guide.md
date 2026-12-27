@@ -345,6 +345,53 @@ it defers because their start could not be recorded. The next invocation, which 
 interval later ([`ARCHITECTURE.md`, "Supervising `run`"](../ARCHITECTURE.md#supervising-run)),
 starts without that memory, so it may retry or take up what was deferred.
 
+### Work a maker cannot do
+
+A maker is a headless session on your host, so it can do only what that session is permitted to do
+and what the host provides. Settle what a card needs before you put it in `ready`.
+
+#### Writes under `.claude/`
+
+Claude Code refuses a headless session's writes under `.claude/`. Put a hand label on every card
+whose work writes there, including a card whose pull request a person made. A hand label is one your
+config's `handLabels` declares, and the config `rigger init` writes declares `hand-work`. Rigger then
+sends the card no maker in any column ([`R-SCHED-44`](spec/requirements/R-SCHED-44.md),
+[`R-SCHED-48`](spec/requirements/R-SCHED-48.md)). Its judges still rule on its pull request
+([`R-SCHED-49`](spec/requirements/R-SCHED-49.md)).
+
+When a judge asks for a revision and rounds remain, the card waits in Review. Rigger adds no comment,
+label or escalation ([`R-SCHED-47`](spec/requirements/R-SCHED-47.md)).
+[`rigger plan`](../README.md#install-and-usage) prints a `refuse` line for the waiting card, naming
+its hand label, and [`rigger run`](../README.md#install-and-usage) and
+[`rigger once`](../README.md#install-and-usage) print the refusal too. A person makes the change on
+the card's branch and pushes it, and the judges rule on the new head. Once its rounds are spent, the
+card escalates as any other does ([`R-LOOP-9`](spec/requirements/R-LOOP-9.md)).
+
+A project whose config already exists adds `handLabels` itself, as the "Kinds of work" row of
+[`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) gives it:
+`handLabels: ['hand-work'],`. [`rigger setup-board`](../README.md#install-and-usage) creates the
+label.
+
+#### A command that is not granted
+
+Grant a command a maker needs in `.claude/settings.json`, in its `permissions` allow list, and merge that
+change into your default branch. A person makes it, since it is a write under `.claude/`. A grant
+covers every Claude role, judges included. Grant the narrowest command that does the job, such as
+`Bash(gh run download:*)` for reading a CI artifact, and not `gh api`, which can also write.
+
+#### A tool the host lacks
+
+Install a tool your project's suites need, such as a browser, in an optional provisioning step: one
+that does not declare `required: true` ([`R-PROV-1`](spec/requirements/R-PROV-1.md)), listed in the
+`provisioning` of each kind of work that needs it. An optional step that fails is recorded and the
+work proceeds ([`R-PROV-2`](spec/requirements/R-PROV-2.md)). A required step that fails twice the same
+way closes admission for the whole board ([`R-FAIL-8`](spec/requirements/R-FAIL-8.md)).
+
+#### Evidence no judge can get
+
+An acceptance item asks only for evidence a judge can get. A judge that cannot run a check cannot
+rule on it, so ask for something else.
+
 ## Answering escalations
 
 Every escalation is in one of the categories Rigger fixes, and a consumer adds none
