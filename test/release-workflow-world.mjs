@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -116,17 +116,20 @@ export function pinFile(key, value) {
   return lines.join('\n');
 }
 
-/**
- * A new world: a source repository on `main` whose first commit, `P`, holds `files`, the bare
- * repository the forge serves at `file://<forge>/acme/widgets`, cloned from it, the forge's REST
- * state, and an RSA key pair in the PKCS#1 PEM form GitHub hands an App's private key in.
- */
-export function createWorld(files) {
+const copy = (from, to) => cpSync(from, to, {
+  recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true,
+});
+
+// Each bare forge still starts at P. Only the source has O, T and A before
+// publishing, and neither the forge nor its origin points into the template.
+function createWorld(prefix) {
   const root = temporaryDirectory('rigger-release-world-');
-  const source = repositoryAt(join(root, 'source'), files);
-  gitIn(source, 'branch', '-M', 'main');
+  const source = join(root, 'source');
+  copy(prefix.initial, source);
   mkdirSync(join(root, 'forge', OWNER), { recursive: true });
   const bare = bareCloneInto(source, join(root, 'forge', OWNER, NAME));
+  renameSync(source, join(root, 'initial'));
+  copy(prefix.source, source);
   const { privateKey, publicKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
     privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
@@ -135,7 +138,7 @@ export function createWorld(files) {
   const statePath = join(root, 'forge-state.json');
   const world = {
     root, source, bare, statePath, privateKey,
-    commits: { P: gitIn(source, 'rev-parse', 'HEAD').trim() },
+    commits: { ...prefix.commits },
     state: {
       api: API, repository: REPOSITORY, bare, publicKey, appId: '424242', installation: 77,
       token: 'ghs_mintedReleaseAppToken000000000000000', next: 1,
@@ -178,23 +181,43 @@ export function publishMain(world) {
  * `tag`; then `A`, a commit after `T`; then `M` on `main`, setting each pin to the commit `pins`
  * names for it (`P`, `O`, `T` or `A`) or to a literal value. Answers the world with its commits named.
  */
-export function standardWorld({ pins = { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT: 'P' }, tag = 'v0.1.1', version = '0.1.1', release = {} } = {}) {
+export const standardWorld = standardWorlds();
+
+const pinned = (values) => Object.fromEntries(Object.keys(PINS).map((key) => [PINS[key], pinFile(key, values[key])]));
+
+function releasePrefix(root, build, version, tag) {
   const zero = '0'.repeat(40);
   const manifest = (at) => `${JSON.stringify({ name: 'widgets', version: at }, null, 2)}\n`;
-  const pinned = (values) => Object.fromEntries(Object.keys(PINS).map((key) => [PINS[key], pinFile(key, values[key])]));
-  const world = createWorld({
+  const initial = build(join(root, 'initial'), {
     'package.json': manifest('0.1.0'), 'README.md': 'widgets\n', 'rigger.config.mjs': readFileSync(join(ROOT, 'rigger.config.mjs'), 'utf8'),
     ...pinned({ RIGGER_COMMIT: zero, SELF_HOSTING_COMMIT: zero }),
   });
+  gitIn(initial, 'branch', '-M', 'main');
+  const source = join(root, 'source');
+  copy(initial, source);
+  const world = { initial, source, commits: { P: gitIn(source, 'rev-parse', 'HEAD').trim() } };
   commit(world, 'O', { 'README.md': 'widgets, before the release\n' });
   commit(world, 'T', { 'package.json': manifest(version), ...pinned({ RIGGER_COMMIT: world.commits.P, SELF_HOSTING_COMMIT: world.commits.P }) });
   gitIn(world.source, 'tag', tag, world.commits.T);
   commit(world, 'A', { 'README.md': 'widgets, after the release\n' });
-  const value = (named) => world.commits[named] ?? named;
-  commit(world, 'M', pinned(Object.fromEntries(Object.keys(PINS).map((key) => [key, value(pins[key])]))));
-  publishMain(world);
-  addRelease(world, { id: 1001, tag, ...release });
   return world;
+}
+
+// Register teardown in the scope that owns the factory, before any caller
+// borrows a copy. Custom tags and versions must never enter another history.
+export function standardWorlds(build = repositoryAt) {
+  const root = temporaryDirectory('rigger-release-prefix-');
+  const prefixes = new Map();
+  return ({ pins = { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT: 'P' }, tag = 'v0.1.1', version = '0.1.1', release = {} } = {}) => {
+    const key = JSON.stringify([version, tag]);
+    if (!prefixes.has(key)) prefixes.set(key, releasePrefix(join(root, String(prefixes.size)), build, version, tag));
+    const world = createWorld(prefixes.get(key));
+    const value = (named) => world.commits[named] ?? named;
+    commit(world, 'M', pinned(Object.fromEntries(Object.keys(PINS).map((key) => [key, value(pins[key])]))));
+    publishMain(world);
+    addRelease(world, { id: 1001, tag, ...release });
+    return world;
+  };
 }
 
 /** Adds a release object for `tag` to the forge, published unless `draft` or `prerelease` says. */
