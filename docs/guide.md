@@ -292,6 +292,19 @@ Rigger names the card and why ([`R-WORK-18`](spec/requirements/R-WORK-18.md)). T
 [README's](../README.md#install-and-usage) order, are in the reference's
 [verbs](reference.md#verbs).
 
+### When a maker stops before it pushes
+
+Rigger keeps the commits that maker made, in your repository on that machine, and prints where. It tells
+the next maker about them as unfinished work ([`R-WORK-82`](spec/requirements/R-WORK-82.md),
+[`R-WORK-83`](spec/requirements/R-WORK-83.md)). Edits the maker never committed are lost.
+
+To list kept commits, run `git for-each-ref refs/rigger/kept`. Rigger never removes them. To remove one
+set, run `git update-ref -d <ref>`. If you stopped Rigger because a maker was going wrong, remove its set
+before you start Rigger again, or the next maker is told of it.
+
+Rigger tells one maker of a set, and no maker after it. To give a later maker a set, name it in a comment
+on the card.
+
 ### Keeping hand work and the engine apart
 
 While the launchd job is loaded ([Installing the launchd

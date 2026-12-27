@@ -3076,7 +3076,22 @@ outlive a restart outside it: a card's workspace, and the markers on its pull re
 the forge holds. Nothing reads a workspace back once its attempt has ended. An attempt that starts
 a card's work from the beginning replaces it, as `R-WORK-10` and `R-WORK-13` require. An attempt that continues a card's
 work, after a judge returns it to its maker, starts in a workspace at the head of the card's line of
-work. Rigger writes no other state. Recovery machinery
+work. Rigger writes one more thing, in the consumer's repository: a ref for commits a maker left
+unpushed (`R-WORK-82`). Before an attempt's workspace replaces the last one, L0 looks for commits on
+the card's branch that neither the new starting commit nor any remote-tracking ref holds. Where
+there are any, it writes `refs/rigger/kept/<branch>/<tip>`. L1 has it do so once every check that
+could refuse the replacement has passed, and before anything is removed or reset. L1 then reports
+the ref to the verb and records it. Where the write or the record fails, the attempt fails, with the
+old workspace and the branch as they were, and the next attempt keeps and records the same ref
+again. With the workspace, L1 answers the card's kept refs, whether each builds on the starting
+commit, and whether it holds commits the starting commit lacks. L3 hands that answer to L2 unread.
+L2 decides which ref the maker's instruction names (`R-WORK-83`), and takes no other action from
+them. It reads whose turn a set is from the event record: each recorded set, and each of the card's
+maker dispatches that has a `dispatch.start` and no `maker.failed`, in the record's order. It
+records nothing of its own for this. Where there is no kept ref, it does not read the record for
+one. So a redo still starts where `R-WORK-10` or `R-WORK-25` says, and Rigger resumes nothing.
+Rigger never pushes or removes such a ref. What would reverse this: makers told of kept commits that
+mostly redo the work or are misled by it, or losses that are mostly uncommitted edits. Recovery machinery
 enters L1 only after a recorded production incident in which redo was demonstrably insufficient.
 
 Admission lives in the directory `.rigger/admission/`, which holds one file per closer. Admission is

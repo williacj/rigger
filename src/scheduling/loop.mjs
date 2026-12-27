@@ -1109,12 +1109,12 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
 
   /**
    * Has L1 make `card`'s workspace for the attempt numbered `number`, and answers it as `{ path,
-   * scratch, repository }`, the card's scratch base and repository beside it as L1 answered them,
+   * scratch, repository, kept }`, all but the path beside it as L1 answered them,
    * or, where L1 could not make it, L2's answer for that attempt, handed the failure unread.
    */
   const made = async (card, number, continuing, firstFailure) => {
     const [outcome] = await Promise.allSettled([new Promise((resolve) => resolve(workspace(card.number, continuing?.head ?? card.from)))]);
-    if (outcome.status === 'fulfilled') return { path: outcome.value.path, branch: outcome.value.branch, scratch: outcome.value.scratch, repository: outcome.value.repository };
+    if (outcome.status === 'fulfilled') return { path: outcome.value.path, branch: outcome.value.branch, scratch: outcome.value.scratch, repository: outcome.value.repository, kept: outcome.value.kept };
     return { answer: answerFrom(decide, card, [], { attempt: number, firstFailure, workspace: outcome, continuing }) };
   };
 
@@ -1189,7 +1189,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     };
     let answer = next;
     for (let number = 1; ; number += 1) {
-      const { path, branch, scratch, repository, answer: unmade } = await made(card, number, continuing, failures[0]);
+      const { path, branch, scratch, repository, kept: sets, answer: unmade } = await made(card, number, continuing, failures[0]);
       if (unmade !== undefined) {
         answer = unmade;
       } else {
@@ -1209,11 +1209,12 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       // L2 composes each maker from the timeline read it makes now, and records the answers it gives
       // under the maker's dispatch id before L3 dispatches it (`R-ESCALATE-31`). A line it finds
       // moved or gone is handed back to L2 as L1's line check is, and L3 follows the attempt
-      // decision L2 records for it, for the run's next pull to read again (`R-FAIL-8`).
+      // decision L2 records for it, for the run's next pull to read again (`R-FAIL-8`). L2 is handed
+      // the card's kept commits as L1 answered them, unread (`R-WORK-83`).
       const makerId = `d-${randomUUID()}`;
       if (typeof l2.composed === 'function') {
         try {
-          answer = { ...answer, maker: await l2.composed(card, answer.maker, makerId, continuing?.head ?? card.head) };
+          answer = { ...answer, maker: await l2.composed(card, answer.maker, makerId, continuing?.head ?? card.head, { kept: sets, continued: resuming }) };
         } catch (failure) {
           if (![LINE_MOVED, LINE_DELETED].includes(failure.code)) throw failure;
           answer = askAttempt([], { attempt: number, workspace: { status: 'rejected', reason: Object.assign(failure, { path }) } });

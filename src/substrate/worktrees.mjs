@@ -129,6 +129,9 @@ function hookDirectoryOff(env) {
   return { ...env, GIT_CONFIG_COUNT: String(count + 1), [`GIT_CONFIG_KEY_${count}`]: 'core.hooksPath', [`GIT_CONFIG_VALUE_${count}`]: '/dev/null' };
 }
 
+/** What every ref Rigger keeps for `branch` starts with, the tip's commit id following it (`R-WORK-82`). */
+const keptUnder = (branch) => `refs/rigger/kept/${branch}/`;
+
 /**
  * The adapter over the repository whose working tree is at `repository`. Every git call it makes
  * runs through L0's process adapter under `hookDirectoryOff(gitEnvironment())`, in `repository`,
@@ -369,7 +372,36 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       if (kind !== 'commit') throw Object.assign(new Error(`${ORIGIN}'s ${branch} at ${expected} names a ${kind}, not a commit`), { code: FETCH_FAILED });
     },
 
-    /** Makes the card's worktree at the already fetched forge head. */
+    /**
+     * Gives the commits on the local `branch` that neither `start` nor any remote-tracking ref holds a
+     * ref of their own, and answers it as `ref` with how many there are as `count`, or answers nothing
+     * where there are none (`R-WORK-82`). It changes no other ref.
+     */
+    async keepUnpushed(branch, start) {
+      const [tip, name] = (await answer(['for-each-ref', '--format=%(objectname) %(refname)', `refs/heads/${branch}`])).trim().split(' ');
+      // A branch the card has not is answered as nothing, or as the branches under a directory of its name.
+      if (name !== `refs/heads/${branch}`) return undefined;
+      const count = Number(await answer(['rev-list', '--count', tip, '--not', start, '--remotes']));
+      if (count === 0) return undefined;
+      const ref = `${keptUnder(branch)}${tip}`;
+      await answer(['update-ref', ref, tip]);
+      return { ref, count };
+    },
+
+    /**
+     * Each ref `keepUnpushed` has given `branch`, by what follows the whole branch name being one full commit
+     * id, with whether it `builds` on `start` and whether it holds commits `start` lacks, `ahead`.
+     */
+    async unpushedKept(branch, start) {
+      const listed = async (...only) => (await answer(['for-each-ref', '--format=%(refname)', ...only, keptUnder(branch)])).split('\n')
+        .filter((ref) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(ref.slice(keptUnder(branch).length)));
+      const refs = await listed();
+      if (refs.length === 0) return [];
+      const [building, ahead] = [await listed(`--contains=${start}`), await listed(`--no-merged=${start}`)];
+      return refs.map((ref) => ({ ref, builds: building.includes(ref), ahead: ahead.includes(ref) }));
+    },
+
+    /** Makes the card's worktree at the already fetched commit `commit`, main's or its forge line's. */
     async makeAt(path, branch, commit) {
       await addAt(path, branch, commit);
     },

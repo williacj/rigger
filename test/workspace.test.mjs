@@ -3622,3 +3622,245 @@ test('given an unreadable worktree a person made in the directory L1 is about to
     }
   }
 });
+
+/** Commits a file named and holding `name` in the checkout at `path`, on whatever it has checked out, and answers the commit. */
+function unpushed(path, name) {
+  writeFileSync(join(path, name), `${name}\n`);
+  gitIn(path, 'add', name);
+  gitIn(path, 'commit', '-qm', name);
+  return headOf(path);
+}
+
+/** Every ref Rigger keeps in `repository`, with the commit each is at, as git lists them. */
+const keptIn = (repository) => Object.fromEntries(gitIn(repository, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/rigger/kept').split('\n').filter((line) => line !== '').map((line) => line.split(' ')));
+const KEPT = 'refs/rigger/kept/rigger-42';
+
+/** The two starts an attempt at card 42 has, each as what `make` is handed once the forge holds what it starts from, and the commit it starts at. */
+const ATTEMPTS = {
+  'a fresh start': (here) => ({ over: {}, start: here.push('main moved on') }),
+  'a continued start': (here) => { const head = publishCard(here); return { over: { head }, start: head }; },
+};
+
+// The break: git names nothing for the commits a stopped maker left, so its next garbage collection may delete them.
+// proves R-WORK-82, R-WORK-10, R-WORK-25
+test('commits never pushed on card 42\'s branch are kept as its next workspace is made, each unchanged and still there once git has collected what nothing names, and the workspace starts clean', async (t) => {
+  for (const [name, started] of Object.entries(ATTEMPTS)) {
+    const here = untimedWorld(t);
+    const { path } = await here.make(42);
+    const [first, tip] = [unpushed(path, 'one'), unpushed(path, 'two')];
+    writeFileSync(join(path, 'one'), 'edited, not committed\n');
+    writeFileSync(join(path, 'loose'), 'never added\n');
+    const { over, start } = started(here);
+
+    const made = await here.make(42, over);
+
+    assert.deepEqual(keptIn(here.repository), { [`${KEPT}/${tip}`]: tip }, name);
+    gitIn(here.repository, 'reflog', 'expire', '--expire=now', '--all');
+    gitIn(here.repository, 'gc', '-q', '--prune=now');
+    assert.equal(gitIn(here.repository, 'rev-parse', `${KEPT}/${tip}~1`).trim(), first, name);
+    assert.deepEqual(['one', 'two'].map((file) => gitIn(here.repository, 'show', `${KEPT}/${tip}:${file}`)), ['one\n', 'two\n'], `${name}: the commits alone, and not the edit`);
+    assert.equal(headOf(made.path), start, name);
+    assert.deepEqual(['one', 'two', 'loose'].filter((file) => existsSync(join(made.path, file))), [], `${name}: no file of the earlier attempt`);
+  }
+});
+
+// The break: a second set takes the first one's place, or moves it.
+// proves R-WORK-82
+test('a card that already has a kept set gets another beside it, and the first stays as it was', async (t) => {
+  const here = untimedWorld(t);
+  const { path } = await here.make(42);
+  const first = unpushed(path, 'one');
+  await here.make(42);
+  assert.deepEqual(keptIn(here.repository), { [`${KEPT}/${first}`]: first });
+
+  const second = unpushed(path, 'two');
+  const { kept } = await here.make(42);
+
+  assert.deepEqual(keptIn(here.repository), { [`${KEPT}/${first}`]: first, [`${KEPT}/${second}`]: second });
+  assert.deepEqual(kept.map(({ ref }) => ref).sort(), Object.keys(keptIn(here.repository)));
+});
+
+// The break: Rigger keeps what is not a loss, so each maker is told of work it already has.
+// proves R-WORK-82
+test('no set is kept where card 42 has no branch, no commit past its start, or only commits that were pushed, whether or not the next start holds them', async (t) => {
+  const cases = {
+    'no branch': async () => ({}),
+    'a branch with no commit of its own': async (here) => { await here.make(42); return {}; },
+    'uncommitted edits alone': async (here) => { writeFileSync(join((await here.make(42)).path, 'loose'), 'loose\n'); return {}; },
+    'pushed, and the next start is a fresh one': async (here) => {
+      const { path } = await here.make(42);
+      unpushed(path, 'one');
+      gitIn(path, 'push', '-q', 'origin', 'rigger-42');
+      return {};
+    },
+    'pushed, and the next start is at them': async (here) => {
+      const { path } = await here.make(42);
+      const head = unpushed(path, 'one');
+      gitIn(path, 'push', '-q', 'origin', 'rigger-42');
+      return { head };
+    },
+    'pushed to another branch of the forge': async (here) => {
+      const { path } = await here.make(42);
+      unpushed(path, 'one');
+      gitIn(path, 'push', '-q', 'origin', 'HEAD:refs/heads/elsewhere');
+      return {};
+    },
+  };
+  for (const [name, prepared] of Object.entries(cases)) {
+    const here = untimedWorld(t);
+    const over = await prepared(here);
+
+    const { kept } = await here.make(42, over);
+
+    assert.deepEqual(keptIn(here.repository), {}, name);
+    assert.deepEqual(kept, [], name);
+    assert.deepEqual(here.events().filter(({ event }) => event === 'workspace.kept'), [], name);
+  }
+});
+
+// The break: a deleted branch's commits go unkept for good, or are kept while git's own record still holds them.
+// proves R-WORK-82
+test('commits pushed and then deleted from the forge are not kept while git\'s record of that branch stands, and are kept once it is pruned', async (t) => {
+  const here = untimedWorld(t);
+  const { path } = await here.make(42);
+  const tip = unpushed(path, 'one');
+  gitIn(path, 'push', '-q', 'origin', 'rigger-42');
+  gitIn(here.origin, 'update-ref', '-d', 'refs/heads/rigger-42');
+  await here.make(42);
+  assert.deepEqual(keptIn(here.repository), {}, 'the remote-tracking ref stands');
+
+  gitIn(path, 'reset', '-q', '--hard', tip);
+  gitIn(here.repository, 'fetch', '-q', '--prune', 'origin');
+  await here.make(42);
+
+  assert.deepEqual(keptIn(here.repository), { [`${KEPT}/${tip}`]: tip });
+});
+
+/** What a failed attempt at card 42 must leave as it was: its branch, its worktrees and every file at its workspace path. */
+const standing = (here) => ({ branch: branchAt(here.repository, 'rigger-42'), worktrees: worktreeList(here.repository), contents: contents(join(here.root, 'rigger-42')) });
+
+// The break: the old workspace goes, or its branch is reset, though git kept nothing.
+// proves R-WORK-82, R-FAIL-8
+test('where git refuses to keep the commits, the attempt fails as a workspace not made, naming why, with the branch and the earlier workspace as they were', async (t) => {
+  for (const [name, started] of Object.entries(ATTEMPTS)) {
+    const here = untimedWorld(t);
+    const { path } = await here.make(42);
+    const tip = unpushed(path, 'one');
+    writeFileSync(join(path, 'loose'), 'never added\n');
+    gitIn(here.repository, 'update-ref', KEPT, headOf(here.repository));
+    const { over } = started(here);
+    const before = standing(here);
+
+    await assert.rejects(here.make(42, over), (failure) => failure.code === WORKSPACE_NOT_MADE && failure.message.includes(path) && failure.message.includes(`${KEPT}/${tip}`), name);
+
+    assert.deepEqual(standing(here), before, name);
+    assert.equal(before.branch, tip, name);
+    assert.deepEqual(Object.keys(keptIn(here.repository)), [KEPT], name);
+    assert.deepEqual(here.events().filter(({ event }) => event === 'workspace.kept'), [], name);
+  }
+});
+
+// The break: what a refused record leaves is cleared, or the next attempt makes a second set of it.
+// proves R-WORK-82, R-RECORD-9
+test('where the sink refuses workspace.kept, the attempt fails as a refused event with the branch and the earlier workspace as they were, and the next attempt keeps and records the same set', async (t) => {
+  for (const [name, started] of Object.entries(ATTEMPTS)) {
+    const here = untimedWorld(t);
+    const { path } = await here.make(42);
+    const tip = unpushed(path, 'one');
+    writeFileSync(join(path, 'loose'), 'never added\n');
+    const { over, start } = started(here);
+    const before = standing(here);
+    const said = [];
+    const keeping = (set) => said.push(set);
+
+    await assert.rejects(here.make(42, { ...over, keeping, sink: refusing(here.sink, 'workspace.kept') }), (failure) => failure.code === EVENT_REFUSED && failure.unrecorded.some(({ event }) => event === 'workspace.kept'), name);
+
+    assert.deepEqual(standing(here), before, name);
+    assert.deepEqual(keptIn(here.repository), { [`${KEPT}/${tip}`]: tip }, name);
+    const set = { ref: `${KEPT}/${tip}`, count: 1, start };
+    assert.deepEqual(said, [{ card: 42, ...set }], `${name}: the set is handed on though its record is refused`);
+
+    await here.make(42, { ...over, keeping });
+
+    assert.deepEqual(keptIn(here.repository), { [`${KEPT}/${tip}`]: tip }, name);
+    assert.deepEqual(l1(here.events(), 42, 'workspace.kept').map(({ ref, count, start: from }) => ({ ref, count, start: from })), [set], name);
+    assert.deepEqual(said, [{ card: 42, ...set }, { card: 42, ...set }], name);
+  }
+});
+
+// The break: the count is of every commit the branch has, or leaves out what only main's new start lacks.
+// proves R-WORK-82
+test('a kept set is counted by the commits that neither the starting commit nor a remote-tracking ref holds', async (t) => {
+  const here = untimedWorld(t);
+  const { path } = await here.make(42);
+  unpushed(path, 'one');
+  gitIn(path, 'push', '-q', 'origin', 'rigger-42');
+  unpushed(path, 'two');
+  unpushed(path, 'three');
+
+  await here.make(42);
+
+  assert.deepEqual(l1(here.events(), 42, 'workspace.kept').map(({ count, start }) => ({ count, start })), [{ count: 2, start: gitIn(here.origin, 'rev-parse', 'main').trim() }]);
+});
+
+// The break: a refused attempt changes git's refs, or prints a set though nothing was at risk.
+// proves R-WORK-82, R-WORK-14, R-WORK-15, R-WORK-16, R-WORK-17, R-FAIL-8
+test('an attempt at card 42 that a check refuses keeps no set, though its branch holds commits never pushed', async (t) => {
+  const at = (here) => join(here.root, 'rigger-42');
+  /** Card 42's workspace gone, and its branch left with a commit never pushed. */
+  const branchAlone = async (here) => { const { path } = await here.make(42); unpushed(path, 'one'); removeWorktreeAt(here.repository, path); };
+  const cases = {
+    'R-WORK-14, a plain directory': { code: 'WORKSPACE_REFUSED', prepared: async (here) => { await branchAlone(here); mkdirSync(at(here)); return {}; } },
+    'R-WORK-15, another branch': { code: 'WORKSPACE_REFUSED', prepared: async (here) => { await branchAlone(here); worktreeAt(here.repository, at(here), 'owner-42'); return {}; } },
+    'R-WORK-16, the worktree handed as the repository': { code: 'WORKSPACE_REFUSED', prepared: async (here) => { const { path } = await here.make(42); unpushed(path, 'one'); return { repository: path }; } },
+    'R-WORK-17, a worktree inside it': { code: 'WORKSPACE_REFUSED', prepared: async (here) => { const { path } = await here.make(42); unpushed(path, 'one'); worktreeAt(here.repository, join(path, 'inner'), 'inner'); return {}; } },
+    'the branch checked out elsewhere': { code: 'BRANCH_ELSEWHERE', prepared: async (here) => { unpushed(worktreeAt(here.repository, join(here.directory, 'elsewhere'), 'rigger-42'), 'one'); return {}; } },
+    'the forge line moved': { code: 'LINE_MOVED', prepared: async (here) => { const { path } = await here.make(42); unpushed(path, 'one'); publishCard(here); return { head: headOf(here.repository) }; } },
+    'a person\'s lock, its directory gone': { code: WORKSPACE_NOT_MADE, prepared: async (here) => { const { path } = await here.make(42); unpushed(path, 'one'); lockWorktreeAt(here.repository, path, 'a person\'s own'); rmSync(path, { recursive: true }); return {}; } },
+  };
+  for (const [name, { code, prepared }] of Object.entries(cases)) {
+    const here = untimedWorld(t);
+    const over = await prepared(here);
+    const tip = branchAt(here.repository, 'rigger-42');
+
+    await assert.rejects(here.make(42, over), (failure) => failure.code === code || assert.fail(`${name}: ${failure.code} ${failure.message}`));
+
+    assert.deepEqual(keptIn(here.repository), {}, name);
+    assert.equal(branchAt(here.repository, 'rigger-42'), tip, name);
+    assert.deepEqual(here.events().filter(({ event }) => event === 'workspace.kept'), [], name);
+  }
+});
+
+// The break: another branch's commits are kept under card 42's name.
+// proves R-WORK-82
+test('commits on a branch under a directory of card 42\'s branch name are not card 42\'s to keep', async (t) => {
+  const here = untimedWorld(t);
+  const other = join(here.directory, 'other');
+  unpushed(worktreeAt(here.repository, other, 'rigger-42/other'), 'theirs');
+
+  await assert.rejects(here.make(42), (failure) => failure.code === WORKSPACE_NOT_MADE);
+
+  assert.deepEqual(keptIn(here.repository), {});
+  assert.deepEqual(here.events().filter(({ event }) => event === 'workspace.kept'), []);
+});
+
+// The break: card 1 answers card 10's sets, or a ref somebody wrote beside Rigger's own.
+// proves R-WORK-82, R-WORK-83
+test('the sets a workspace answers are its own card\'s alone, each with whether it builds on the start and holds commits the start lacks', async (t) => {
+  const here = untimedWorld(t);
+  const main = gitIn(here.origin, 'rev-parse', 'main').trim();
+  for (const card of [1, 10]) unpushed((await here.make(card)).path, `card-${card}`);
+  await here.make(10);
+  gitIn(here.repository, 'update-ref', 'refs/rigger/kept/rigger-1/notes', main);
+  gitIn(here.repository, 'update-ref', `refs/rigger/kept/rigger-1/0/${main}`, main);
+  const tip = branchAt(here.repository, 'rigger-1');
+  const ref = `refs/rigger/kept/rigger-1/${tip}`;
+
+  assert.deepEqual((await here.make(1)).kept, [{ ref, builds: true, ahead: true, start: main }]);
+  const moved = here.push('main moved on');
+  assert.deepEqual((await here.make(1)).kept, [{ ref, builds: false, ahead: true, start: moved }]);
+  gitIn(here.source, 'fetch', '-q', here.repository, ref);
+  gitIn(here.source, 'merge', '-q', '-m', 'merged', 'FETCH_HEAD');
+  const merged = here.push('and on');
+  assert.deepEqual((await here.make(1)).kept, [{ ref, builds: false, ahead: false, start: merged }]);
+});

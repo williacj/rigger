@@ -235,8 +235,11 @@ async function claiming(verb, limit, opened, {
   const inside = await rootInsideTree(verb, root, named, { ask, emitter: sink.emitter({ layer: 'L0' }) });
   if (inside !== undefined) return { text: inside, code: 1 };
   let workspace;
+  // Each set of commits L1 kept as it made a workspace, as a line `freshRefusals` hands the next text written (`R-WORK-82`).
+  const keptLines = [];
+  const keeping = ({ card, ref, count }) => { keptLines.push(`rigger ${verb}: card #${card}: kept ${count} commit${count === 1 ? '' : 's'} never pushed, at ${ref}`); };
   try {
-    workspace = await workspaceHandle({ host, root, topic: worktreeTopic(config), repository: named, sink });
+    workspace = await workspaceHandle({ host, root, topic: worktreeTopic(config), repository: named, sink, keeping });
   } catch (failure) {
     return { text: `rigger ${verb}: ${failure.message}`, code: 1 };
   }
@@ -430,13 +433,14 @@ async function claiming(verb, limit, opened, {
   /**
    * The refusal lines met since the last render that no hand-over has written, once each. A pull
    * can ask L2 about an unchanged refusal on several pulls, and renders each distinct line once.
-   * What dispatches left under their scratch directories since then follows them.
+   * The commits Rigger kept since then follow them, and then what dispatches left under their scratch
+   * directories.
    */
   const freshRefusals = () => {
     const lines = refusals.splice(0).map(refusalLine);
     const fresh = [...new Set(lines)].filter((line) => !handedRefusals.has(line));
     for (const line of fresh) handedRefusals.add(line);
-    return [...fresh, ...scratchLines.splice(0)];
+    return [...fresh, ...keptLines.splice(0), ...scratchLines.splice(0)];
   };
   /**
    * What the board holds as `held`, L3's account of it as one pull that claimed no card read it, says
