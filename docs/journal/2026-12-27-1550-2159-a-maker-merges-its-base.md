@@ -6,7 +6,8 @@ more. The hand run, the tests with their receipts, the changed tests, the runs a
 - **Branch:** `rigger-2159`, from `b31de87f`.
 - **Work commits:** `ff3a18f5817d0a3b4add60e824bddf12a3d170ac`, the last commit that changes either
   settings file; `afdced9a4d9ca0a9397d2b8dede9571614b4750f`, which changes only how one added test
-  asserts; and `82cf69c0f11a620eb7a41e92453cbde5b11b2b94`, the last commit that changes either copy of the hook.
+  asserts; `82cf69c0f11a620eb7a41e92453cbde5b11b2b94`, the last commit that changes either copy of the hook;
+  and `3c1df52046696818f9e62b2cbe76c48c30256b4b`, the last that changes `src/` or `test/`.
 - **Route:** kind `change`, by hand, maker `engineer` on `claude`; judges `reviewer` and `architect`,
   both on `codex`. The card's one label, `type:change`, moves neither.
 
@@ -63,11 +64,41 @@ git called 154 of the words ambiguous. The hook refuses 143 of them, and git its
 11. The script tries each word alone, so letters written together, and attached values, are held by the
 tests only.
 
+## Round two: commands that do what they say
+
+Both judges found, at `b3385f09`, that a command the evidence names can do something else than its words
+say in a valid clone. `merging` in `src/workflow/next-action.mjs` named `git fetch origin main`,
+`git merge origin/main`, `git commit --no-edit` and `git push origin rigger-7`. Each case below was run
+with git 2.54.0 in a scratch clone:
+
+| Clone | What the old commands did | Found by |
+|---|---|---|
+| it does not track the base | the fetch wrote only `FETCH_HEAD`, and the merge took an old tip | the reviewer |
+| a name holds what bash reads as syntax, as `release(2026)` does | bash refused the command, or ran part of the name | the architect |
+| the remote has a tag of the base's name | the fetch brought the tag | the maker |
+| the base's name starts with `+` | the fetch looked for the name without it | the maker |
+| the clone has a tag of the branch's name | the push failed as ambiguous | the maker |
+| `remote.origin.push` is set | the push went to another ref, and the branch stayed | the maker |
+| `merge.ff` is `only` | the merge refused | the maker |
+
+The evidence now names `git fetch origin refs/heads/main`, `git merge --ff FETCH_HEAD`,
+`git commit --no-edit` and `git push origin refs/heads/rigger-7:refs/heads/rigger-7`. A ref is in single
+quotes where it holds a character outside a plain set, and a command that holds a backtick is in a
+longer code span. It asks for the commit only where the merge stops, since a merge that does not stop
+leaves nothing to commit.
+
+These settings changed nothing: `merge.ff=false`, `fetch.prune`, `fetch.all`, `remote.origin.tagOpt`, a
+negative `remote.origin.fetch`, `merge.autoStash`, `core.editor`, `push.default` and `push.followTags`.
+Not covered, as the person's own choice of what git does: `branch.<name>.mergeOptions`, `alias`,
+`url.<base>.insteadOf`, `remote.origin.mirror`, and signing or signature checks. The restart push, which
+the card leaves out, still names its refs short and unquoted.
+
 ## The hand run
 
 One unattended Claude Code session, run by the card's maker on 2026-12-27 at `ff3a18f5817d0a3b4add60e824bddf12a3d170ac`.
 Neither settings file has changed since. The hook has, so the session did not meet the head's hook. T14
-below gives the head's hook each git command the session ran.
+below gives the head's hook each git command the session ran. The evidence it was given named the
+commands as they were before round two.
 
 - **Repository:** a scratch repository with a local bare remote. Its `.claude/` was a copy of
   `templates/claude/`, whose `settings.json` and hook had the blob ids that commit holds:
@@ -139,28 +170,35 @@ reads a clock or arms a timer.
 | T4 "a maker continuing on a conflict is told each git command that merges the base branch, and one continuing on a ruling is told none" | a command is missing, names the wrong base, or reaches a maker with no conflict |
 | T5 "every command L2 tells a maker or judge to run is one the shipped Claude settings and hook let it run, but the restart push" | L2 names a command the shipped settings or hook refuse |
 | T6 "without the rule allowing a merge, the check of the commands L2 names fails, naming the merge" | T5's check cannot see a missing rule |
-| T7 "the commands a conflict names, run with git around a resolution, push a line holding the base's head and every commit it held" | the named commands do not bring the line up to date |
+| T7 "the commands a conflict names, run by bash around a resolution, push a line holding the base's head and every commit it held", a table of 13 clones | a named command is refused by the settings or the hook, is not one bash runs as meant, or does not bring the line up to date |
 | T8 "the shipped Claude settings allow a merge, and deny one spelled with --no-verify first" | the deny rule is missing, or denies every merge |
-
 | T9 to T11 "git commit", "git push" and "git merge", each "is refused for a reserved option after any option's value, and not for the same word as the value" | the hook reads any documented option's value as an option, or an option as a value, in the whole, shortened, attached or `=` form |
 | T12 "letters written together are read up to the first that takes a value, whatever the value holds" | a value that is not all letters hides the letters before it |
 | T13 "the word after a negated option is not its value" | an option after `--no-message` is stepped over |
 | T14 "no git command the unattended session ran, as the journal quotes it, is refused" | the hook comes to refuse what the session proved |
 | T15 "a push to the default branch is refused whatever remote --repo names, since git takes the remote before the refspec" | `--repo` hides a push to the default branch |
 | T16 "a shortened option that may or may not take the next word is refused" | the hook guesses |
+| T17 "a push spelled with full names on both sides is refused where it targets the default branch, and not where it targets a topic" | the form the evidence now names passes the hook to the default branch |
 
 `-S` reads a key only from its own word, so a hook that took the last letter of `-Skeym` for `-m` would
 step over the option after it. An attached value in T9 to T11 ends in such a letter for that reason.
 
-`npm run proof:diff -- test/command-gate.test.mjs` at `82cf69c0f11a620eb7a41e92453cbde5b11b2b94`: every added test but two fails on an
-assertion at the base and passes at the head. T7's two subtests do; T7 itself has no verdict at the
-base, only because they failed there. T3 and T14 pass at both, since the base's hook reads no merge
-option and refuses none of the session's commands. M6 and M20 below show that they discriminate.
+T7 gives bash each command as the text the evidence holds. Its rows are the two histories the card names,
+each clone in "Round two", names that hold a command substitution, a single quote or a backtick, and a
+line that already holds the base.
+
+`npm run proof:diff -- test/command-gate.test.mjs` at `3c1df52046696818f9e62b2cbe76c48c30256b4b`: every added test but three fails on an
+assertion at the base and passes at the head. T7's 13 subtests do; T7 itself has no verdict at the
+base, only because they failed there. T3, T14 and T17 pass at both. The base's hook reads no merge
+option, refuses none of the session's commands, and already refused that push. M6, M20 and M28 below
+show that they discriminate.
 
 ### Receipts
 
-Each is `npm run mutation:receipt` on `test/command-gate.test.mjs` at `82cf69c0f11a620eb7a41e92453cbde5b11b2b94`, with an anchor count of 1,
-and each restored its source and passed again. They replace the earlier ones.
+Each is `npm run mutation:receipt` on `test/command-gate.test.mjs`, with an anchor count of 1, and each
+restored its source and passed again. M7, M8, M21 to M28 and S3 ran at `3c1df52046696818f9e62b2cbe76c48c30256b4b`,
+whose lines and rows they test. The others ran at `82cf69c0f11a620eb7a41e92453cbde5b11b2b94`, and the source each
+changes has not changed since.
 
 | Receipt | Source | Anchor, and its replacement | Status | Tests that failed |
 |---|---|---|---|---|
@@ -170,8 +208,8 @@ and each restored its source and passed again. They replace the earlier ones.
 | M4 | hook | `spells(option, '--prune')` tests for `--none` | killed | T2 |
 | M5 | hook | merge's `stuck: 'S'` becomes empty | killed | T1, T11 |
 | M6 | hook | merge's `letters: 'mFsX'` becomes empty | killed | T3, T11 |
-| M7 | `next-action.mjs` | the fetch names `main` whatever the base | killed | T4 |
-| M8 | `next-action.mjs` | the fetch is left out | killed | T4, T7 |
+| M7 | `next-action.mjs` | the fetch names `refs/heads/main` whatever the base | killed | T4, and T7's five rows with another base |
+| M8 | `next-action.mjs` | the fetch is left out | killed | T4, and every row of T7 |
 | M9 | `next-action.mjs` | the `continue` answer carries no `base` | killed | T4, T5, T6, T7 |
 | M10 | template settings | the `git fetch` rule is removed | killed | T5 |
 | M11 | template settings | `Bash(git:*)` is allowed too | killed | T6 |
@@ -184,17 +222,25 @@ and each restored its source and passed again. They replace the earlier ones.
 | M18 | hook | `if (unclear) {` becomes `if (false) {` | killed | T16 |
 | M19 | hook | the remote is read from `--repo=` first | killed | T15 |
 | M20 | hook | commit's rule reserves `--no-edit` in place of `--no-verify` | killed | T1, T3, T9, T13, T14, and four older tests |
+| M21 | `next-action.mjs` | `refs/heads/${name}` becomes `name` | killed | T4, and T7's rows with a `+` and with either tag |
+| M22 | `next-action.mjs` | the merge names `origin/${base}` | killed | T4, T5, T6, and T7's rows with an untracked base or a name bash reads |
+| M23 | `next-action.mjs` | the merge loses `--ff` | killed | T4, T5, T6, and T7's row that only fast-forwards |
+| M24 | `next-action.mjs` | in `argument`, no name is quoted | killed | T7's four rows with a name bash reads |
+| M25 | `next-action.mjs` | in `argument`, a single quote is not escaped | killed | T7's row with a single quote |
+| M26 | `next-action.mjs` | in `spanned`, the fence stays one backtick | killed | T7's row with a backtick |
+| M27 | `next-action.mjs` | the push names no destination | killed | T4, and T7's row with a push setting |
+| M28 | hook | the check for `refs/heads/<default>` is removed | killed | T17 |
 | S1 | hook | the words of the merge refusal change | survived | none |
 | S2 | hook | the words of the mirror refusal change | survived | none |
 | S3 | `next-action.mjs` | "Merge the base branch into your line of work" becomes "Bring the base branch in" | survived | none |
 | S4 | template settings | two deny rules change places | survived | none |
 | S5 | hook | the words of the unclear refusal change around "more than one" | survived | none |
 
-The hook the receipts change is `.claude/hooks/`'s copy, which T1 to T3 and T9 to T16 run. T5 and T6 run the
+The hook the receipts change is `.claude/hooks/`'s copy, which T1 to T3 and T9 to T17 run. T5 to T7 run the
 template's. `test/init.test.mjs` holds the two alike. The fact each test reads that nothing fixes:
 
-- T1, T2, T9 to T13 and T16: the refusal's other words (S1, S2, S5). T15 reads one refusal whole,
-  whose words this card does not change.
+- T1, T2, T9 to T13 and T16: the refusal's other words (S1, S2, S5). T15 and T17 read
+  one refusal whole, whose words this card does not change.
 - T4, T5, T6 and T7: the evidence's words around the commands (S3).
 - T5, T6 and T8: the order of the rules (S4).
 - T3 and T14: none. Each reads only that the hook does not refuse, which the acceptance fixes.
@@ -224,7 +270,10 @@ each keeps its declarations.
   `loop-host`, `loop-pull-host`, `maker-dispatch`, `card-workflow-host`, `dispatch-activities-host`,
   `judge-dispatch-host`, `activities-host`, `once-host` and `package`, each `.test.mjs`: 349 tests, 349
   passed, 0 failed.
-- **Package budget:** `npm run budget:package` counts 14,872 production lines against 14,900.
+- **Commit hook** on `3c1df52046696818f9e62b2cbe76c48c30256b4b`: exit 0, 8,336 tests, 8,334 passed, 0 failed, 2 to do.
+- **Host tier** at `3c1df52046696818f9e62b2cbe76c48c30256b4b`, the same 11 files on the same host: 349 tests, 349
+  passed, 0 failed.
+- **Package budget:** `npm run budget:package` counts 14,879 production lines against 14,900.
 
 ## Release note
 
