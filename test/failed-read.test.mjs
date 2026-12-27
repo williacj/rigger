@@ -437,6 +437,33 @@ test('a failure no read settles stands 55 s after the first failed read began, o
     await world.start({ card: 7 });
     assert.equal(entryOf(world, 'd-1'), undefined, 'a dispatch started beside it');
   });
+  // Each read here is the last before L0 reads the name of a process that no earlier read could name.
+  for (const [read, held] of [['the whole table', 'standing'], ['the group its kill did not end', 'starts']]) await t.test(`a read of ${read} that began before it stands ends after it, and no read of a name follows`, async (t) => {
+    const world = failedReadWorld(t);
+    await world.start();
+    await world.advance(1000);
+    const [{ group }] = world.models;
+    const pid = world.runsProcess(group + 1, held === 'standing' ? { group: 900_000_070, cwd: world.workspaces[0], refuses: true } : { group, outlives: true });
+    let release;
+    let stands = Infinity;
+    world.onRead = ({ part, args }) => {
+      if (release !== undefined) return;
+      if (['ucomm=', 'pid=,command='].includes(args.at(-1))) world.fail('other', undefined, 1);
+      stands = (firstFailed(world) ?? Infinity) + BOUND;
+      const { part: before, at } = world.reads.at(-1);
+      // L0 confirms the group a last time at once after the read that found the member alive past the bound on its kill.
+      if (part !== held || world.clock.now() < stands - 4000 || (held === 'starts' && (before !== 'group' || at !== world.clock.now()))) return;
+      world.fail(part, { hold(done) { release = done; }, status: 0, stdout: `${pid} S Thu Oct 29 12:00:00 2026\n`, stderr: '' }, 1);
+    };
+    world.fail('scratch');
+    world.finish();
+    await world.runsUntil(() => release !== undefined, 'no read was held');
+    await world.advance(stands + 1 - world.clock.now());
+    release();
+    await world.settled();
+    assert.equal(world.isEnded(pid), false, 'the premise: the process runs on');
+    assert.deepEqual(readsAfter(world, stands).map(({ args }) => args.at(-1)), [], 'a read began once the failure stood');
+  });
   for (const part of ['starts', 'group', 'descendants', 'workspace', 'scratch', 'other', 'standing']) await t.test(`a read of ${part} that began before it stands ends after it, and no read follows`, async (t) => {
     const world = failedReadWorld(t);
     await world.start();
