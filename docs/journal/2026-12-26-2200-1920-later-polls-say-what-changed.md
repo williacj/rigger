@@ -27,18 +27,74 @@ Each passed at the base and failed against the change.
 | `test/drain-push.test.mjs` D10 and D12, through their world | The same drain pushes. The world now hands L3 the call that counts a set-aside card. |
 | `test/network-boundary.test.mjs` | The reviewed inventory holds the changed source lines and the one added line that reads `config.provisioning`. |
 
-## Evidence
+## Round two: the rulings at head `f655a013`
 
-No deterministic baseline was run before the change, and `main`'s CI result was not read, so the baseline is unproved.
+A clock trigger's report, its failed firing and a failed telemetry push now carry the refused cards' reasons not yet said. The L3,
+CLI and config and Package rows rose by 20, 40 and 60: `npm run budget:package` counts `loop.mjs` at 1,262 lines at the merge base and
+1,275 now, `once.mjs` at 306 and 341, and the package at 14,332 and 14,380.
 
-With the change, `npm test` exited 0. An earlier full run, on a loaded machine and before two test worlds were fixed, exited 1.
-The host tier was not run.
+`main` moved on to `060e67d6`. This session was refused permission to merge it, so the merge base stays `d35f8e46`.
 
-`npm run proof:diff -- test/stranded-cards.test.mjs --timeout 1800`, head `fb3077faa17b0d05ac6fc0cb1f56308cc0f92756`, base
-`d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7`: 169 tests, all passing at the head. No dependency changed.
+### Fault classes searched
+
+| Fault | Search of the head | Hits and ruling |
+|---|---|---|
+| Output printed without the reasons not yet said | `write(` in `src/cli/once.mjs` and `src/observation/push.mjs`, and `handOver(` in `src/scheduling/loop.mjs` and `push.mjs` | The presenter's two `write(` calls, both fixed or already flushing. `loop.mjs`'s `handOver({ failure })`, `({ report })` and `({ settled })`, and `push.mjs`'s `handOver({ failure })`, twice, and `({ push })`, all reach that presenter. `push.mjs`'s `write(failedPushLine(answered))` is the push at a verb's return: no instance, since the verb's answer, holding the reasons, is printed with it. |
+| A ratified budget figure not applied | The rows of "Budgets" against `budget:package` | L3, CLI and config, Package. Fixed. |
+
+### The tests this change adds
+
+All in `test/stranded-cards.test.mjs`. N1, N2, N4 and N5 are retitled rewrites, listed because their titles are new.
+
+| Test | Defect it catches |
+|---|---|
+| N1 | A later poll stays silent of a changed board, or names a new refusal nowhere. |
+| N2 | A later poll repeats an unchanged closer, or drops the unreadable path after one poll. |
+| N4 | The first poll to find nothing after a refused claim move says no board line. |
+| N5 | The pull a freed slot fires speaks of the board, or repeats the card's outcome. |
+| Rows B1 to B6, B11 to B13, B16, B17, B20 | The run compares printed words, a file name or a count the line does not give, and so repeats or withholds an account. |
+| Row B18 | A failed notice makes the closer or the board be said again. |
+| Row B21 | A closer named as a hold closed admission is named again. |
+| Row B22 | The account is taken as it is printed rather than as the poll read it. |
+| Rows B7 to B10, B19 | A set-aside card is left out of the count, or counting it writes, records or claims. |
+| Row B14 | The set-aside card is read with the offered ones, so its failed read stops a claim. |
+| Row B15 | A failed read of a set-aside card is swallowed, or a partial account is said. |
+| Rows C1 to C3 | The poll after a working run counts only the cards it offered. |
+| Row C4 | A first poll that failed leaves the next one silent. |
+| A reason first met at a silent poll | An output that is no poll's account drops the reason, or a later one repeats it. |
+
+Two `mutation:receipt` receipts at `4fff5ee69b19360d1823a11e8427fdcc7e72f8b4`, the test file unchanged since, each `survived`. Each ran
+42 named tests, every row above among them, in the unmutated, mutant and restored runs, with the anchor found once, the source
+restored byte for byte and its status clean. Both ran
+`--test test/stranded-cards.test.mjs --test-name-pattern '^(N1:|N2:|N4:|N5:|rows? B|rows? C|a reason first met)' --timeout 1200`
+on `--source src/cli/once.mjs --count 1`.
+
+| `--anchor` and `--replacement` | Unfixed fact changed |
+|---|---|
+| `[line, ...freshRefusals()]` to `[...freshRefusals(), line]`, on the line declaring `beside` | Whether a report, a failed firing or a failed push precedes the reasons carried with it |
+| the closed-admission hand-over's closer lines moved after `...onBoard` | Whether a closer's line precedes the board's line in one hand-over |
+
+### Runs
+
+No deterministic baseline was run before the first round's change, so the baseline is unproved.
+
+`npm run proof:diff -- test/stranded-cards.test.mjs --timeout 1800`, head `4fff5ee6`, base `d35f8e46`: 173 tests, all passing at the
+head. No dependency changed.
 
 | Status | Tests |
 |---|---|
-| Proves (fails at the base by assertion, passes at the head) | 28: N1, N2's `closed`, N4, N5's three subtests, rows B3 to B5, B6's status issue, B7 to B11, B14 to B22 and C1 to C4 |
-| No verdict at the base, only because subtests failed | 5: the parents of N2, N5, the B1 table, the B7 table and the C1 table |
-| Passes at the base | 136, among them rows B1, B2, B12 and B13, whose later poll was silent before the change and stays silent |
+| Proves (fails at the base, passes at the head) | 31: N1, N2's `closed`, N4, N5's three subtests, the B and C rows that changed behaviour, and the three cases of the reason test |
+| No verdict at the base, only because subtests failed | 6 parents |
+| Passes at the base | 136, among them rows B1, B2, B12 and B13 |
+
+`npm run test:host` over `once-host`, `loop-host`, `loop-pull-host`, `hold-close-verbs`, `printable-closer-verbs` and `run`: 111 passed,
+none failed or cancelled, at `4fff5ee6`.
+
+`npm test` at `4fff5ee6` did not exit 0 on the shared, loaded machine (load averages of 16 to 32 by `uptime`):
+
+- The first commit attempt's hook failed. Which test failed was not read.
+- A full run failed some 25 tests.
+- A second full run passed 9,830 of 9,841, with 9 failures. The one failure read in detail was the process-table read timing out after
+  5,000 ms. All 9 failed tests passed on their one rerun, of `attempt` and `environment-retry`: 237 of 237.
+
+The load as the cause is a judgment, not a measurement.
