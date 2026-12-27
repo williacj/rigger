@@ -1,0 +1,5 @@
+ABOUTME: Requirement R-SCHED-158 of Rigger's requirement register, with any rows that continue it.
+
+| id | requirement | made true by | checked by | from |
+|---|---|---|---|---|
+| R-SCHED-158 | After its first poll, a run a clock trigger keeps up says two things at each poll that finds no card to pull, unless that poll fails or the run is stopped before the poll ends. They are why admission is closed, and what R-SCHED-150 would have `rigger plan` say the board holds. A poll fails where Rigger cannot read the board, admission, or what it needs to answer for a card it counts. A card Rigger refuses for a failed read counts as refused. Each is as that poll read it, and the run says so of the board. It says each only where what that poll read differs from what the run last said of it. A card the run set aside counts as `rigger plan` would count it. Where `rigger plan` would pull that card, the run still says the board holds work, and counts the card under no who-acts-next. | the engine | the test suite | |
