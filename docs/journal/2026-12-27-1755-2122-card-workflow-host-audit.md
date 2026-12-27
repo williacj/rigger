@@ -195,5 +195,5 @@ owed. The searches above are evidence only:
 
 ## Outside this card
 
-- `test/workers-process.mjs` still takes `mergedFirst`, which only row 31's removed subtest used.
-  That file is outside "Lands in", so the option is left for its own card.
+`test/workers-process.mjs` still takes `mergedFirst`, which only row 31's removed subtest used.
+That file is outside "Lands in", so the option is left for its own card.
