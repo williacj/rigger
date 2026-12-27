@@ -29,6 +29,8 @@ test('a loop pause releases on its own deadline, independently of immediate paus
 // interpreting prose, CLI verb tables or unrelated options as clocks.
 test('clock construction guard follows spreads, methods and later writes within each scope', () => {
   for (const source of [
+    'function acceptanceFirst(manual) { const clock = { ...manual, pause: async () => {} }; }',
+    'const x = { now: Date.now }; const { ...y } = x; y.pause = async () => {};',
     'function assemble(target) { target.now = read; const alias = target; alias.pause = wait; }',
     'const box = { timing: { now } }; box.timing.pause = wait;',
     'const box = { timing: { now } }; const { timing } = box; timing.pause = wait;',
@@ -60,6 +62,9 @@ test('clock construction guard follows spreads, methods and later writes within 
     'const text = "clock: {now,pause}";',
     'const verbs = { pause, resume }; const sink = { now };',
     'function f() { const x = { now }; } function g() { const x = { pause }; }',
+    'const flags = { now: false }; const x = { now, ...flags, pause };',
+    'const x = { now }; const { now: read, ...y } = x; y.pause = wait;',
+    'const x = { now }; const { ...y } = x; y.now = false; y.pause = wait;',
     'const flags = { now: true, pause: false };',
     'const flags = {}; flags.now = true; flags.pause = false;',
     'function settings(clock) { return { ...clock, pause: false }; }',

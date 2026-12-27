@@ -3,7 +3,7 @@ import { parse } from 'acorn';
 
 const key = node => node.computed ? node.property.value : node.property.name;
 const pair = () => new Map([['now', new Map()], ['pause', new Map()]]);
-const both = keys => keys.has('now') && keys.has('pause');
+const both = keys => keys.get('now') && keys.get('pause');
 
 // Track the statically named capabilities of each object. An alias shares writes,
 // while a spread takes the fields available at the point of the copy.
@@ -16,7 +16,7 @@ export function buildsClock(source) {
   // A literal option cannot supply an operation and replaces an earlier spread.
   function write(target, name, value, scope) {
     if (typeof name !== 'string') return;
-    if (value.type === 'Literal') target.delete(name);
+    if (value.type === 'Literal') target.set(name, null);
     else target.set(name, fields(value, scope));
   }
 
@@ -45,7 +45,7 @@ export function buildsClock(source) {
           if (property.type === 'SpreadElement') {
             const source = property.argument;
             const known = fields(source, scope);
-            if (source.name === 'clock' && (!scope.has(source.name) || inputs.has(known)) && node.properties.some(p =>
+            if (['clock', 'manual'].includes(source.name) && (!scope.has(source.name) || inputs.has(known)) && node.properties.some(p =>
               p.value && p.value.type !== 'Literal' && ['now', 'pause'].includes(p.key?.name ?? p.key?.value))) {
               for (const [name, value] of pair()) result.set(name, value);
             }
@@ -72,9 +72,14 @@ export function buildsClock(source) {
     }
     if (pattern.type === 'AssignmentPattern') bind(pattern.left, value ?? fields(pattern.right, scope), scope);
     if (pattern.type === 'ObjectPattern') {
+      const rest = new Map(value);
       for (const property of pattern.properties) {
-        if (property.type === 'RestElement') continue;
+        if (property.type === 'RestElement') {
+          bind(property.argument, rest, scope);
+          break;
+        }
         const name = property.key.value ?? (!property.computed && property.key.name);
+        rest.delete(name);
         bind(property.value, value?.get(name), scope);
       }
     }
