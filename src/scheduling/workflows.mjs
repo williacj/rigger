@@ -5,6 +5,7 @@
 
 import { ActivityFailure, ApplicationFailure, CancellationScope, CancelledFailure, isCancellation, proxyActivities, TimeoutFailure, upsertSearchAttributes, workflowInfo } from '@temporalio/workflow';
 
+import { judgeFinished, pastEmptying } from './card-steps.mjs';
 import { FAILURE_TYPES, WORKFLOW_CODE } from './failures.mjs';
 
 /** The activities the card workflow schedules, by type name: the closed set `RiggerStep` names. */
@@ -76,14 +77,14 @@ async function emptying(card, limits, judge) {
   try {
     await act('removeWorkspace', { card, finished: true, judge }, limits.removeWorkspace);
   } catch (failure) {
-    if (isCancellation(failure) || !(failure instanceof ActivityFailure || failure instanceof ApplicationFailure)) throw failure;
+    if (!pastEmptying(failure, isCancellation(failure))) throw failure;
   }
 }
 
 /** Has L2 settle judge `judge`'s dispatch, then its directory emptied where the settle read its verdict. */
 async function settlingJudge(card, limits, judge) {
   const settled = await act('settleJudge', { card, judge }, limits.settleJudge);
-  if (settled.finished) await emptying(card, limits, judge);
+  if (judgeFinished(settled)) await emptying(card, limits, judge);
   return settled;
 }
 

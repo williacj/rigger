@@ -689,7 +689,7 @@ import { parseExpressionAt } from 'acorn';
 import { consumerConfig } from '../src/cli/doctor.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { TEMPORAL_SDK } from './layer-boundaries.mjs';
-import { TEMPORAL_ACTIVITIES, TEMPORAL_FAILURES, TEMPORAL_L3, TEMPORAL_WORKFLOW, UNREVIEWED_ACTIVITY } from './layer-boundaries.mjs';
+import { TEMPORAL_ACTIVITIES, TEMPORAL_CARD_STEPS, TEMPORAL_FAILURES, TEMPORAL_L3, TEMPORAL_WORKFLOW, UNREVIEWED_ACTIVITY } from './layer-boundaries.mjs';
 import { existsSync } from 'node:fs';
 import { dirname, relative, sep } from 'node:path';
 import { productionFiles } from '../scripts/package-budget.mjs';
@@ -1256,10 +1256,10 @@ const REVIEWED_SITES = [
   { file: 'src/execution/workspace.mjs', text: '      const { real, locked } = await workspaceChecked({ ...asked, card, branch: name });', mentions: 1, reason: 'Check a finished workspace under its replace rule before emptying it.', line: 1409, programs: ['git'] },
   { file: 'src/execution/workspace.mjs', text: '      const found = await judgeChecked({ ...asked, only: JUDGE_TREES, record });', mentions: 1, reason: 'Check a finished judge\'s directory under its replace rule before emptying it.', line: 1415, programs: ['git'] },
   { file: 'src/execution/workspace.mjs', text: 'function workLacking({ tip, changed, untracked }, head, temporary) {', mentions: 1, reason: 'Receive the tip git read of a finished workspace.', line: 1440 },
-  { file: 'src/execution/workspace.mjs', text: 'export async function emptyDirectory({ host, state, root, topic, card, role, dispatch, head, provider, escalated, repository, sink, record, readTimeout, files = promises }) {', mentions: 2, reason: 'Declare the emptying of a finished directory.', line: 1390 },
+  { file: 'src/execution/workspace.mjs', text: 'export async function emptyDirectory({ host, state, root, topic, card, role, dispatch, head, provider, escalated, unread, repository, sink, record, readTimeout, files = promises }) {', mentions: 2, reason: 'Declare the emptying of a finished directory.', line: 1392 },
   { file: 'src/execution/workspace.mjs', text: '  const noting = notingIn(sink, { card, role, dispatch }, unrecorded);', mentions: 1, reason: 'Scope each event of the emptying to the dispatch that finished with the directory.', line: 1394 },
   { file: 'src/execution/workspace.mjs', text: '  const work = async () => {', mentions: 1, reason: 'Declare the checks and deletes that the emptying\'s bound runs beside.', line: 1396 },
-  { file: 'src/execution/workspace.mjs', text: '      const lacking = workLacking(await adapter.workspaceContents(real, name), head, ADAPTERS[provider]?.TMPDIR_NAME);', mentions: 1, reason: 'Read what a finished workspace holds before emptying it.', line: 1411, programs: ['git'] },
+  { file: 'src/execution/workspace.mjs', text: '      const held = await adapter.workspaceContents(real, name);', mentions: 1, reason: 'Read what a finished workspace holds before emptying it.', line: 1415, programs: ['git'] },
   { file: 'src/execution/workspace.mjs', text: '  const { outcome, reason } = await Promise.race([late.promise, work().then((ended) => ({ outcome: ended }), (failure) => ({ reason: failure.message }))]);', mentions: 1, reason: 'Run the emptying against its bound.', line: 1429, programs: ['git', '/bin/ps', 'src/substrate/process-table.sh', '/usr/sbin/lsof', '/usr/bin/lsof'] },
   { file: 'src/execution/workspace.mjs', text: 'export const emptyingHandle = (held) => (finished) => emptyDirectory({ ...held, ...finished });', mentions: 2, reason: 'Bind what the verb holds to the reviewed emptying.', line: 1437, programs: ['git', '/bin/ps', 'src/substrate/process-table.sh', '/usr/sbin/lsof', '/usr/bin/lsof'] },
   { file: 'src/execution/workspace.mjs', text: '    await unlockedIfAdding(adapter, path, branch);', mentions: 1, reason: 'Recover a verified interrupted registration before clearing the workspace.', line: 585, programs: ['git'] },
@@ -1614,9 +1614,10 @@ const REVIEWED_SITES = [
   { file: 'src/substrate/worktrees.mjs', text: '      const [own, common] = (await answer([\'-C\', path, \'rev-parse\', \'--path-format=absolute\', \'--git-dir\', \'--git-common-dir\'])).replace(/\\n$/, \'\').split(\'\\n\');', mentions: 1, reason: 'Read the workspace\'s own and common git directories.', line: 234, programs: ['git'] },
   { file: 'src/substrate/worktrees.mjs', text: '    async tip(path, branch, read = answer) {', mentions: 2, reason: 'Declare the checked linked-worktree tip wrapper.', line: 343 },
   { file: 'src/substrate/worktrees.mjs', text: '    async workspaceContents(path, branch) {', mentions: 1, reason: 'Declare the read of a workspace\'s tip, changes and untracked files.', line: 361 },
-  { file: 'src/substrate/worktrees.mjs', text: '      const pathsNamed = async (args) => (await plainAnswer([\'--no-optional-locks\', \'-C\', path, ...settings.flatMap((each) => [\'-c\', each]), ...args])).split(\'\\0\').filter((line) => line !== \'\');', mentions: 2, reason: 'Send each read of a workspace\'s state through the git-answer wrapper that a warning fails.', line: 363, programs: ['git'] },
-  { file: 'src/substrate/worktrees.mjs', text: '        changed: (await pathsNamed([\'status\', \'--porcelain=v1\', \'-z\', \'--no-renames\', \'--untracked-files=no\', \'--ignore-submodules=none\'])).map((line) => line.slice(3)),', mentions: 1, reason: 'Read the tracked files git\'s status lists as changed.', line: 366, programs: ['git'] },
-  { file: 'src/substrate/worktrees.mjs', text: '        untracked: await pathsNamed([\'ls-files\', \'--others\', \'--exclude-per-directory=.gitignore\', \'-z\']),', mentions: 1, reason: 'Read the untracked files the ignore files in the workspace do not match.', line: 367, programs: ['git'] },
+  { file: 'src/substrate/worktrees.mjs', text: '      const pathsNamed = async (args) => (await plainAnswer([\'--no-optional-locks\', \'-C\', path, ...settings.flatMap((each) => [\'-c\', each]), ...args])).split(\'\\0\').filter((line) => line !== \'\');', mentions: 2, reason: 'Send each read of a workspace\'s state through the git-answer wrapper that a warning fails.', line: 362, programs: ['git'] },
+  { file: 'src/substrate/worktrees.mjs', text: '        changed: (await pathsNamed([\'status\', \'--porcelain=v1\', \'-z\', \'--no-renames\', \'--untracked-files=no\'])).map((line) => line.slice(3)),', mentions: 1, reason: 'Read the tracked files git\'s status lists as changed.', line: 365, programs: ['git'] },
+  { file: 'src/substrate/worktrees.mjs', text: '        untracked: await pathsNamed([\'ls-files\', \'--others\', \'--exclude-per-directory=.gitignore\', \'-z\']),', mentions: 1, reason: 'Read the untracked files the ignore files in the workspace do not match.', line: 366, programs: ['git'] },
+  { file: 'src/substrate/worktrees.mjs', text: '        submodules: (await pathsNamed([\'ls-files\', \'--stage\', \'-z\'])).filter((line) => line.startsWith(\'160000 \')).map((line) => line.slice(line.indexOf(\'\\t\') + 1)),', mentions: 1, reason: 'Read the submodules the workspace\'s index records.', line: 367, programs: ['git'] },
   { file: 'src/substrate/worktrees.mjs', text: '        tip: await this.tip(path, branch, plainAnswer),', mentions: 3, reason: 'Read a workspace\'s tip through the git-answer wrapper that a warning fails.', line: 365, programs: ['git'] },
   { file: 'src/substrate/worktrees.mjs', text: '      if (!(await this.isWorktree(path))) throw new Error(`${path} is not a linked worktree of this repository`);', mentions: 1, reason: 'Verify that the directory is a linked worktree before reading its head.', line: 249, programs: ['git'] },
   { file: 'src/substrate/worktrees.mjs', text: '    async make(path, branch) {', mentions: 1, reason: 'Declare creation of a maker worktree from the fetched main line.', line: 256 },
@@ -2253,6 +2254,7 @@ const TEMPORAL_IMPORTS = [
   { file: TEMPORAL_ACTIVITIES.file, text: TEMPORAL_ACTIVITIES.text, reason: 'What an activity reads of its own run and leaves it with; it reaches no Service.' },
   { file: TEMPORAL_WORKFLOW.file, text: TEMPORAL_WORKFLOW.text, reason: 'What workflow code schedules and reads of its own run, inside the worker\'s sandbox; it reaches no Service.' },
   { file: TEMPORAL_FAILURES.file, text: TEMPORAL_FAILURES.text, reason: 'The failure types and default converter the failure converter builds on; it reaches no Service.' },
+  { file: TEMPORAL_CARD_STEPS.file, text: TEMPORAL_CARD_STEPS.text, reason: 'The failure types the card workflow\'s choices tell apart; it reaches no Service.' },
 ];
 
 /**

@@ -4186,23 +4186,47 @@ claim, and waits for L1's answer:
 **What keeps it whole.** L1 empties a directory only where it has shown that nothing below holds. A
 check it cannot make, or whose answer it cannot trust, keeps the directory as it is.
 
-- The latest read of the card's labels under the claim showed the escalation label. It is the read
-  "A dispatch's scratch directory" describes, and L3 makes no other for this.
+- The latest read of the card's labels under the claim showed the escalation label, or failed. It is
+  the read "A dispatch's scratch directory" describes, and L3 makes no other for this. Of reads made
+  at once, the latest is the last begun of those that have ended.
 - An unsettled entry in L1's record of process groups, or a standing sign, names a directory that is
   this one or lies in it.
 - The replace rule that serves its path refuses it, or a worktree in it is locked. A leftover
   `R-WORK-67` keeps, and a tree the judge changed, are refused so.
 - Its own path, or that of a worktree in it, is a symbolic link. A link higher up the path keeps
   nothing.
-- It is a workspace holding work the pull request lacks.
+- It is a workspace that may hold another repository, or that holds work the pull request lacks.
 
-**Work the pull request lacks.** L1 asks L0's workspace adapter for three reads. L0 answers each only
-where git exits 0 and writes nothing to standard error, because git reports a directory it could not
-open there alone, and still exits 0.
+A failed label read keeps this directory, though it leaves a scratch directory to the last read that
+succeeded. A workspace holds the card's own work, and keeping one costs only its space until the next
+use. What would reverse it: failed reads keeping directories often enough to fill a disk.
+
+**Another repository.** Git's status and its list of untracked files leave out some of what another
+repository holds, and still exit 0. Measured with git on macOS on 2026-12-26, they left out:
+
+- a new file in the folder of a submodule never checked out;
+- a change in a submodule whose `.git` was gone;
+- everything under any path named `.git`.
+
+So L1 vouches for no second repository, and asks git nothing about one. It keeps the workspace whole
+where either of these holds:
+
+- the workspace's index records a submodule, which L0's workspace adapter reads;
+- anything below the workspace's root is named `.git`, whatever the case of its letters. L1 looks in
+  every directory, an ignored one too, and follows no link. A directory it cannot read keeps the
+  workspace.
+
+A repository with submodules therefore keeps each card's finished workspace, build included. What
+would reverse it: a consumer whose submodules, or whose build's own checkouts, keep workspaces often
+enough to fill a disk.
+
+**Work the pull request lacks.** L1 asks L0's workspace adapter for three more reads. L0 answers these,
+and the index, only where git exits 0 and writes nothing to standard error, because git reports a
+directory it could not open there alone, and still exits 0.
 
 1. **The tip** of the card's branch, checked out there, must be the head L2's answer carries.
-2. **The changes** git's status lists to tracked files, a submodule's among them, must be none. L0
-   asks for these whatever the repository's settings hide.
+2. **The changes** git's status lists to tracked files must be none. L0 asks for these whatever the
+   repository's settings hide.
 3. **The untracked files** must be none. L0 has git leave out only what the repository's own
    `.gitignore` files match. A person's own ignore rules, and those in the repository's
    `info/exclude`, hide nothing from this read.
@@ -4215,9 +4239,14 @@ no CLI's.
 What would reverse either exclusion: a file deleted under it that a person needed.
 
 **How L1 empties.** L1 makes a directory it may not write to writable as it comes to it. It follows no
-symbolic link, to delete or to change a mode, and deletes nothing on another volume. It uses
-asynchronous calls, so the engine is not paused, and makes no git call, so L0's one git queue stays
-free for other cards.
+symbolic link it finds, to delete or to change a mode, and deletes nothing on another volume. It uses
+asynchronous calls, so the engine is not paused, and makes no git call while it deletes, so L0's one
+git queue stays free for other cards.
+
+L1 checks what each path is, then acts on the path. Node offers no call that deletes inside a directory
+it holds open, so a directory another process swaps for a link between the two can lead L1 outside.
+Rigger accepts that limit. It empties a directory only once its own dispatches' processes there have
+ended, and it looks for no other's. What would reverse it: a file outside a worktree deleted this way.
 
 L1 answers within two minutes of L3's request. The wait in L0's git queue, the reads and the emptying
 all count. Past that bound L1 starts no further delete. The bound is a judgment. Its premise is a
@@ -5290,14 +5319,14 @@ CLI and config row.
 | Budget | Production lines |
 |---|---|
 | L0 | 4,150 |
-| L1 | 1,930 |
+| L1 | 1,940 |
 | L2 | 2,230 |
 | The gate | 50 |
-| L3 | 2,820 |
+| L3 | 2,830 |
 | L5 | 550 |
 | L6 | 10 |
 | CLI and config | 3,150 |
-| **Package** | **14,890** |
+| **Package** | **14,910** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5321,7 +5350,7 @@ sizes are judgments. Their premise is the table in card 2072's journal entry: th
 `main` and in the open pull requests, and an estimate for each other card it names. L3's row holds v0's
 path and the card workflow together until #2056. Work that table does not name is outside the premise.
 
-Emptying a card's working folders once Rigger has finished with them (#2117) raises L0's row by 20, L1's by 100, L3's by 20 and the CLI and config row by 10, and the package total by 150. Each rise is the lines that card adds to the row, rounded up to the next ten.
+Emptying a card's working folders once Rigger has finished with them (#2117) raises L0's row by 20, L1's by 110, L3's by 30 and the CLI and config row by 10, and the package total by 170. Each rise is the lines that card adds to the row, rounded up to the next ten.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it

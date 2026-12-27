@@ -1373,21 +1373,23 @@ export const EMPTYING_BOUND = 120_000;
  * Empties the directory Rigger has finished with (`R-WORK-80`; `ARCHITECTURE.md`, "A directory
  * Rigger has finished with"): judge `role`'s of card `card`, or, with no `role`, the card's
  * workspace, whose pull request's head L2 read as `head` and whose maker ran on `provider`. Its
- * events name `dispatch`, whose end finished with the directory. It
- * deletes everything in each worktree there but its `.git`, and asks git for no removal, so the
- * replace rule passes what is left as it passed the whole.
+ * events name `dispatch`, whose end finished with the directory. It deletes everything in each
+ * worktree there but its `.git`, and asks git for no removal, so the replace rule passes what is left
+ * as it passed the whole.
  *
  * It changes nothing until every check has passed: `escalated`, L2's latest answer on the card's
- * escalation label, is not true; the record of process groups in `state` holds no process that may
- * stand there; the replace rule passes the path, no link is there and nothing is locked; and a
- * workspace holds no work the pull request lacks. `files` is the file system it deletes through.
+ * escalation label, and `unread`, whether a later read of it failed, are not true; the record of
+ * process groups in `state` holds no process that may stand there; the replace rule passes the path,
+ * no link is there and nothing is locked; and a workspace holds nothing that may be another
+ * repository's, and no work the pull request lacks. `files` is the file system it reads and deletes
+ * through.
  *
  * It answers within `EMPTYING_BOUND`, and never rejects, since nothing about an emptying changes what
  * Rigger does next. A directory kept, or left partly emptied, is answered in `left`, with why, and
  * recorded as `workspace.left`; one emptied is recorded as `workspace.emptied`; nothing at the path
  * is neither. Each event the sink refused is answered in `unrecorded`.
  */
-export async function emptyDirectory({ host, state, root, topic, card, role, dispatch, head, provider, escalated, repository, sink, record, readTimeout, files = promises }) {
+export async function emptyDirectory({ host, state, root, topic, card, role, dispatch, head, provider, escalated, unread, repository, sink, record, readTimeout, files = promises }) {
   const name = topicFor(topic, card);
   const path = role === undefined ? join(root, name) : join(root, 'judges', name, role);
   const unrecorded = [];
@@ -1399,6 +1401,7 @@ export async function emptyDirectory({ host, state, root, topic, card, role, dis
     if (there === undefined) return 'absent';
     if (!there.isDirectory()) throw notDirectory(path, there);
     if (escalated) throw new Error(`card #${card} carries the escalation label`);
+    if (unread) throw new Error(`the latest read of card #${card}'s labels failed`);
     const inside = (at) => at !== undefined && underOrAt(nearestReal(at), nearestReal(path));
     const held = entriesHeld(state, ({ workspace, unread = [] }) => inside(workspace) || unread.some(({ directory }) => inside(directory)), { host, readTimeout });
     if (held !== undefined) throw new Error(held);
@@ -1409,7 +1412,10 @@ export async function emptyDirectory({ host, state, root, topic, card, role, dis
     if (role === undefined) {
       const { real, locked } = await workspaceChecked({ ...asked, card, branch: name });
       if (locked !== undefined) throw new Error(`${path} is locked with the reason ${JSON.stringify(locked)}`);
-      const lacking = workLacking(await adapter.workspaceContents(real, name), head, ADAPTERS[provider]?.TMPDIR_NAME);
+      const held = await adapter.workspaceContents(real, name);
+      const other = held.submodules[0] ?? await nestedGit(real, { files, stop });
+      if (other !== undefined) throw new Error(`it may hold another repository, at ${other}, whose work L1 cannot show is elsewhere`);
+      const lacking = workLacking(held, head, ADAPTERS[provider]?.TMPDIR_NAME);
       if (lacking.length > 0) throw new Error(`it holds work the pull request lacks: ${lacking.join('; ')}`);
       trees = [real];
     } else {
@@ -1436,6 +1442,18 @@ export async function emptyDirectory({ host, state, root, topic, card, role, dis
 
 /** L1's emptying of a directory Rigger has finished with, as the verb hands it to L3: `emptyDirectory`, over what the verb holds. */
 export const emptyingHandle = (held) => (finished) => emptyDirectory({ ...held, ...finished });
+
+/** The first path in worktree `tree` named `.git`, in any case, but the worktree's own, relative to `tree`, or nothing. It follows no link, and rejects where a directory cannot be read. */
+async function nestedGit(tree, { files, stop }, below = '') {
+  for (const entry of await files.readdir(join(tree, below), { withFileTypes: true })) {
+    if (stop.aborted) throw new Error(`the reading of ${tree} was stopped`);
+    const path = join(below, entry.name);
+    // The worktree's own is a file, and a volume that tells case apart may hold another beside it.
+    if (entry.name.toLowerCase() === '.git' && path !== '.git') return path;
+    const found = entry.isDirectory() ? await nestedGit(tree, { files, stop }, path) : undefined;
+    if (found !== undefined) return found;
+  }
+}
 
 /** Why a workspace L0 read as `held` has work the pull request at `head` lacks, one reason each, untracked files under the CLI's own directory `temporary` left out. */
 function workLacking({ tip, changed, untracked }, head, temporary) {

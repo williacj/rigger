@@ -117,6 +117,15 @@ const ENTRY = { group: 999_004, started: 1, dispatch: 'd-another', card: 12 };
 
 const KEPT_FILES = (...files) => new RegExp(`uncommitted or untracked files ${files.map((file) => file.replaceAll('.', '\\.')).join(', ')}$`);
 
+/** Why a workspace is kept that may hold another repository, at `path`. */
+const OTHER = (path) => new RegExp(`it may hold another repository, at ${path.replaceAll('.', '\\.')}, whose work L1 cannot show is elsewhere$`);
+
+/** Commits what is at `path`, and pushes it where that is the card's workspace. */
+const pushedMore = (here, path) => { commitAll(path); if (path === here.workspace) gitIn(path, 'push', '-q', 'origin', 'rigger-12'); };
+
+/** The tip at `path`, given as the head the pull request has. */
+const tipOf = (path) => ({ head: gitIn(path, 'rev-parse', 'HEAD').trim() });
+
 /**
  * Rows of `R-WORK-80`'s second table, by the row, or the way a row comes about. `at` is handed the
  * world and the checkout it changes: the workspace, or the judge's `head`. `workspace` and `judge`
@@ -132,29 +141,51 @@ const FOUND = {
   'a tracked file changed and staged': { at: (here, path) => { put(path, { 'src/verb.mjs': 'changed\n' }); gitIn(path, 'add', '-A'); }, workspace: KEPT_FILES('src/verb.mjs'), judge: true },
   'a tracked file deleted': { at: (here, path) => rmSync(join(path, 'src/verb.mjs')), workspace: KEPT_FILES('src/verb.mjs'), judge: true },
   'a tracked file whose mode alone changed': { at: (here, path) => { gitIn(here.repository, 'config', 'core.fileMode', 'false'); chmodSync(join(path, 'src/verb.mjs'), 0o755); }, workspace: KEPT_FILES('src/verb.mjs'), judge: true },
-  'a submodule\'s tracked file changed': { submodule: true, at: (here, path) => put(path, { 'sub/lib.mjs': 'changed\n' }), workspace: KEPT_FILES('sub'), judge: true },
-  'a submodule at another commit than the work records': { submodule: true, at: (here, path) => { put(path, { 'sub/lib.mjs': 'changed\n' }); commitAll(join(path, 'sub')); }, workspace: KEPT_FILES('sub'), judge: true },
-  'a new file in a submodule that nothing ignores': { submodule: true, at: (here, path) => put(path, { 'sub/new.txt': 'new\n' }), workspace: KEPT_FILES('sub'), judge: true },
   'an untracked file no rule matches': { at: (here, path) => put(path, { 'notes/new file.txt': 'new\n' }), workspace: KEPT_FILES('notes/new file.txt'), judge: true },
   'five untracked files': { at: (here, path) => put(path, Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((name) => [`${name}.txt`, name]))), workspace: /uncommitted or untracked files a\.txt, b\.txt, c\.txt and 2 more$/, judge: true },
-  'an untracked repository no rule matches': { at: (here, path) => repositoryAt(join(path, 'nested'), { a: 'a\n' }), workspace: KEPT_FILES('nested/'), judge: true },
   'only files in the CLI\'s directory for temporary files': { at: (here, path) => put(path, { '.claude-tmp/tasks/one.output': 'one\n' }), workspace: true, judge: true },
   'only files a committed .gitignore matches': { at: (here, path) => put(path, { 'build/deep/out.o': 'built\n' }), workspace: true, judge: true },
   'only files a .gitignore nobody committed matches, itself among them': { at: (here, path) => put(path, { 'venv/.gitignore': '*\n', 'venv/bin/tool': 'tool\n' }), workspace: true, judge: true },
   'an untracked file a person\'s own ignore rules match': { at: (here, path) => { put(here.directory, { mine: 'local.txt\n' }); gitIn(here.repository, 'config', 'core.excludesFile', join(here.directory, 'mine')); put(path, { 'local.txt': 'mine\n' }); }, workspace: KEPT_FILES('local.txt'), judge: true },
   'an untracked file info/exclude matches': { at: (here, path) => { put(here.repository, { '.git/info/exclude': 'local.txt\n' }); put(path, { 'local.txt': 'mine\n' }); }, workspace: KEPT_FILES('local.txt'), judge: true },
   'an untracked file, where the repository\'s settings hide them from git\'s status': { at: (here, path) => { gitIn(here.repository, 'config', 'status.showUntrackedFiles', 'no'); put(path, { 'new.txt': 'new\n' }); }, workspace: KEPT_FILES('new.txt'), judge: true },
-  'a submodule\'s changes, where the repository\'s settings ignore them': { submodule: true, at: (here, path) => { gitIn(here.repository, 'config', 'diff.ignoreSubmodules', 'all'); gitIn(here.repository, 'config', 'submodule.sub.ignore', 'all'); put(path, { 'sub/lib.mjs': 'changed\n' }); }, workspace: KEPT_FILES('sub'), judge: true },
-  'a new file in a submodule, where the repository\'s settings hide untracked files': { submodule: true, at: (here, path) => { gitIn(join(path, 'sub'), 'config', 'status.showUntrackedFiles', 'no'); put(path, { 'sub/new.txt': 'new\n' }); }, workspace: KEPT_FILES('sub'), judge: true },
   'only an edit git was told to skip': { at: (here, path) => { gitIn(path, 'update-index', '--skip-worktree', 'src/verb.mjs'); put(path, { 'src/verb.mjs': 'hidden\n' }); }, workspace: true, judge: true },
   'only an edit git was told to assume unchanged': { at: (here, path) => { gitIn(path, 'update-index', '--assume-unchanged', 'src/verb.mjs'); put(path, { 'src/verb.mjs': 'hidden\n' }); }, workspace: true, judge: true },
-  'only a repository inside an ignored directory': { at: (here, path) => repositoryAt(join(path, 'build/nested'), { a: 'a\n' }), workspace: true, judge: true },
-  'only a submodule\'s commit the work records and nobody pushed': {
-    submodule: true, at: (here, path) => { put(path, { 'sub/lib.mjs': 'unpushed\n' }); commitAll(join(path, 'sub')); commitAll(path); if (path === here.workspace) gitIn(path, 'push', '-q', 'origin', 'rigger-12'); },
-    over: (path) => ({ head: gitIn(path, 'rev-parse', 'HEAD').trim() }), workspace: true, judge: true,
+  'the latest read of the escalation label failed': { at: () => {}, over: { escalated: false, unread: true }, workspace: /the latest read of card #12's labels failed/, judge: /the latest read of card #12's labels failed/ },
+  'X1: a submodule never checked out, a new file in its folder': { submodule: true, at: (here, path) => { rmSync(join(path, 'sub'), { recursive: true }); put(path, { 'sub/new.txt': 'new\n' }); }, workspace: OTHER('sub'), judge: true },
+  'X2: a submodule whose .git file is gone, a tracked file changed': { submodule: true, at: (here, path) => { rmSync(join(path, 'sub/.git')); put(path, { 'sub/lib.mjs': 'changed\n' }); }, workspace: OTHER('sub'), judge: true },
+  'X3: a submodule\'s own submodule, a tracked file changed, where git is told to ignore it': {
+    at: (here, path) => {
+      const adding = (at, from, name) => gitIn(at, '-c', 'protocol.file.allow=always', 'submodule--helper', 'add', '--quiet', '--', from, name);
+      const outer = repositoryAt(join(here.directory, 'outer'), { 'out.mjs': 'out\n' });
+      adding(outer, repositoryAt(join(here.directory, 'inner'), { 'in.mjs': 'in\n' }), 'inner');
+      gitIn(outer, 'config', '-f', '.gitmodules', 'submodule.inner.ignore', 'all');
+      commitAll(outer);
+      adding(path, outer, 'outer');
+      pushedMore(here, path);
+      gitIn(join(path, 'outer'), '-c', 'protocol.file.allow=always', 'submodule--helper', 'update', '--quiet', '--init');
+      put(path, { 'outer/inner/in.mjs': 'changed\n' });
+    }, over: tipOf, workspace: OTHER('outer'), judge: true,
   },
-  'only a new file in a submodule that a person\'s own ignore rules match': { submodule: true, at: (here, path) => { put(here.directory, { mine: 'local.txt\n' }); gitIn(join(path, 'sub'), 'config', 'core.excludesFile', join(here.directory, 'mine')); put(path, { 'sub/local.txt': 'mine\n' }); }, workspace: true, judge: true },
-  'only a new file in a submodule that its info/exclude matches': { submodule: true, at: (here, path) => { put(gitIn(join(path, 'sub'), 'rev-parse', '--path-format=absolute', '--git-dir').trim(), { 'info/exclude': 'local.txt\n' }); put(path, { 'sub/local.txt': 'mine\n' }); }, workspace: true, judge: true },
+  'X4: a submodule whose .git is a directory, holding a stash and an unpushed branch': {
+    at: (here, path) => {
+      const nested = repositoryAt(join(path, 'nested'), { 'lib.mjs': 'lib\n' });
+      pushedMore(here, path);
+      const branch = gitIn(nested, 'symbolic-ref', '--short', 'HEAD').trim();
+      put(nested, { 'lib.mjs': 'stashed\n' });
+      gitIn(nested, '-c', 'user.name=maker', '-c', 'user.email=maker@example.invalid', 'stash', '--quiet');
+      gitIn(nested, 'checkout', '-q', '-b', 'side');
+      put(nested, { 'lib.mjs': 'side\n' });
+      commitAll(nested);
+      gitIn(nested, 'checkout', '-q', branch);
+    }, over: tipOf, workspace: OTHER('nested'), judge: true,
+  },
+  'X5: a submodule with nothing changed': { submodule: true, at: () => {}, workspace: OTHER('sub'), judge: true },
+  'X6: a repository made in a tracked directory': { at: (here, path) => { repositoryAt(join(path, 'src'), { 'verb.mjs': 'second\n' }); put(path, { 'src/verb.mjs': 'verb\n' }); }, workspace: OTHER('src/.git'), judge: true },
+  'X7: a repository in an ignored directory': { at: (here, path) => repositoryAt(join(path, 'build/nested'), { a: 'a\n' }), workspace: OTHER('build/nested/.git'), judge: true },
+  'X8: files under a directory named .git that is no repository': { at: (here, path) => put(path, { 'odd/.git/notes.txt': 'new\n' }), workspace: OTHER('odd/.git'), judge: true },
+  'X8: files under a directory named .GIT': { at: (here, path) => put(path, { 'odd/.GIT/notes.txt': 'new\n' }), workspace: OTHER('odd/.GIT'), judge: true },
+  'an ignored directory Rigger cannot read': { at: (here, path) => { put(path, { 'build/closed/a': 'a\n' }); chmodSync(join(path, 'build/closed'), 0o000); here.t.after(() => { if (existsSync(join(path, 'build/closed'))) chmodSync(join(path, 'build/closed'), 0o755); }); }, workspace: /EACCES: permission denied, scandir '.*build\/closed'$/, judge: true },
   'a process Rigger did not start working in the directory': { at: (here, path) => here.table.push({ pid: 999_100, group: 999_100, ppid: 1, state: 'S', name: 'zsh', command: 'zsh', started: 'Thu Oct 29 12:00:00 2026', cwd: path }), workspace: true, judge: true },
   'a tip ahead of the pull request\'s head': { at: (here, path) => { put(path, { 'src/work.mjs': 'more\n' }); commitAll(path); }, workspace: /its tip is [0-9a-f]{40}, not the pull request's head [0-9a-f]{40}$/ },
   'a tip behind the pull request\'s head': { at: (here, path) => gitIn(path, 'reset', '-q', '--hard', 'HEAD~1'), workspace: /its tip is [0-9a-f]{40}, not the pull request's head [0-9a-f]{40}$/ },
@@ -288,12 +319,15 @@ test('emptying a worktree follows no symbolic link: a file and a read-only direc
 });
 
 // proves R-WORK-80
-test('a worktree holding directories its owner may not write to, search or read is emptied', async (t) => {
+test('a worktree holding directories its owner may not write to is emptied, and a judge\'s also where it may not search or read them', async (t) => {
   const here = await world(t);
-  put(here.workspace, Object.fromEntries(['0', '1', '2'].map((name) => [`build/${name}/deep/file`, name])));
-  for (const [name, mode] of [['0', 0o500], ['1', 0o600], ['2', 0o000]]) chmodSync(join(here.workspace, 'build', name), mode);
+  const { head } = await here.makeJudge();
+  const closing = (tree, modes) => modes.forEach((mode, at) => { put(tree, { [`build/${at}/deep/file`]: 'x' }); chmodSync(join(tree, 'build', String(at)), mode); });
+  closing(here.workspace, [0o500]);
+  closing(head, [0o500, 0o600, 0o000]);
   assert.deepEqual((await here.empty()).left, []);
-  assert.deepEqual(names(here.workspace), ['.git']);
+  assert.deepEqual((await here.emptyJudge()).left, []);
+  for (const tree of [here.workspace, head]) assert.deepEqual(names(tree), ['.git']);
 });
 
 /** The file system's asynchronous calls, each of `over` in place of its own. */
@@ -368,10 +402,10 @@ test('while L1 empties a worktree of 2,000 files, a callback queued with setImme
 });
 
 // proves R-WORK-80
-test('past two minutes in the wait for git, the git reads or the emptying, L1 answers that the time ran out, starts no further delete and leaves .git', async (t) => {
+test('past two minutes in the wait for git, the git reads, the search for another repository or the emptying, L1 answers that the time ran out, starts no further delete and leaves .git', async (t) => {
   const OUT = `the time L1 gives an emptying, ${EMPTYING_BOUND} ms, ran out`;
   assert.equal(EMPTYING_BOUND, 120_000);
-  for (const which of ['workspace', 'judge']) for (const phase of ['the wait for L0\'s git queue', 'the git reads', 'the emptying']) await t.test(`${which}: ${phase}`, async (t) => {
+  for (const which of ['workspace', 'judge']) for (const phase of ['the wait for L0\'s git queue', 'the git reads', ...(which === 'workspace' ? ['the search for another repository'] : []), 'the emptying']) await t.test(`${which}: ${phase}`, async (t) => {
     const here = await world(t);
     await here.makeJudge();
     const tree = which === 'workspace' ? here.workspace : join(here.judge, 'main');
@@ -388,6 +422,7 @@ test('past two minutes in the wait for git, the git reads or the emptying, L1 an
       under.resolve(deleting(name, args));
       return under.promise;
     }])));
+    if (phase === 'the search for another repository') files.readdir = async (path, options) => { if (path === join(tree, 'build')) await passed(); return promises.readdir(path, options); };
     let release = () => {};
     if (phase === 'the wait for L0\'s git queue') {
       const other = fakeHost({ table: [{ pid: 41, group: 41, ppid: 17, state: 'S', name: 'git', command: 'git', started: 'Thu Oct 29 12:00:00 2026' }], starts: [{ pid: 41 }] });

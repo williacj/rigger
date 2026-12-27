@@ -324,11 +324,13 @@ file that no .gitignore file in the checkout matches, or a commit that is not at
 request's head. **These do not count as work, and go without a word:**
 
 - any file a .gitignore file in the checkout matches, whoever made it, and whether or not the
-  .gitignore file is committed: a local settings file such as .env, a local database, a log, a report, or a whole repository inside an ignored directory;
+  .gitignore file is committed: a local settings file such as .env, a local database, a log or a report;
 - any new file a Claude Code maker left in .claude-tmp, its directory for temporary files;
-- an edit that git was told to hide, with `skip-worktree` or `assume-unchanged`;
-- a new file in a submodule that only your own ignore rules or the submodule's info/exclude file match;
-- a submodule's commit that the card's work records and nobody pushed.
+- an edit that git was told to hide, with `skip-worktree` or `assume-unchanged`.
+
+**If your project has git submodules, Rigger keeps every workspace**, because it cannot tell whether a
+submodule holds work of its own. It also keeps one where anything named .git lies below the top level,
+even in an ignored directory. Judges' directories are still emptied.
 
 A judge's directory loses everything in its two checkouts, changed files included. Rigger keeps a
 judge's directory with no verdict, and what is still there of a card that carries the escalation label

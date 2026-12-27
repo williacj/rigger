@@ -25,14 +25,14 @@ The first table says when the moment to empty a directory comes. The second says
 
 | What Rigger finds at that moment | A judge's directory | A card's workspace |
 |---|---|---|
-| the card carried the escalation label at Rigger's latest successful read of its labels | kept | kept |
+| the card carried the escalation label at Rigger's latest read of its labels, or that read failed | kept | kept |
 | a process Rigger started may still be working in the directory or below it, or Rigger cannot read its record of them | kept | kept |
-| a change to a tracked file that is not committed, a submodule's among them, or an untracked file that no `.gitignore` file in the checkout matches | emptied | kept |
+| a change to a tracked file that is not committed, or an untracked file that no `.gitignore` file in the checkout matches | emptied | kept |
 | only untracked files in the directory Rigger gave the agent CLI for its temporary files | emptied | emptied |
 | only files a `.gitignore` file in the checkout matches, whether or not that file is committed, a build's output among them | emptied | emptied |
-| an untracked file, outside any submodule, that only a person's own ignore rules match, or those in the repository's info/exclude file | emptied | kept |
-| only work git's status does not show: an edit git was told to hide, a repository inside an ignored directory, or a submodule's commit the card's work records and nobody pushed | emptied | emptied |
-| only a new file in a submodule that a person's own ignore rules match, or the submodule's info/exclude file | emptied | emptied |
+| an untracked file that only a person's own ignore rules match, or those in the repository's info/exclude file | emptied | kept |
+| only an edit git was told to hide, which its status does not show | emptied | emptied |
+| something that may belong to another repository: the index of the worktree records a submodule, or anything below the worktree's root is named `.git`, in capitals or not, inside an ignored directory or not | emptied | kept |
 | a process Rigger did not start working in the directory | emptied, as when Rigger replaces it | emptied, as when Rigger replaces it |
 | the tip of the card's line of work there is not the pull request's head Rigger read when it moved the card, whether ahead of it or behind it | — | kept |
 | the pull request's head moved after that read | emptied | emptied |
@@ -41,7 +41,8 @@ The first table says when the moment to empty a directory comes. The second says
 | a merge under way that changed a file | emptied | kept |
 | a stash, which the repository holds outside the directory | emptied | emptied |
 | git gives no answer to a check, or none in time | kept | kept |
-| git warns as it reads the workspace, as for a directory it cannot open | — | kept |
+| git warns as it reads the workspace, or Rigger cannot read a directory in it | — | kept |
+| something other than Rigger replaces a directory there with a symbolic link while Rigger empties it | out: Rigger may delete what the link leads to | out: the same |
 | a leftover `R-WORK-67` keeps, or anything else `R-WORK-20` refuses | kept | — |
 | anything `R-WORK-13` refuses | — | kept |
 | a locked worktree in it, whoever locked it | kept | kept |

@@ -23,7 +23,7 @@ import { FAILURE_TYPES } from './failures.mjs';
 import { CODES, coded, recoded } from '../workflow/next-action.mjs';
 import { limitReason } from '../workflow/status-issue.mjs';
 import { REVIEW_WITHHELD, unrecordedNamed, usageLimitAnswer } from '../workflow/transitions.mjs';
-import { eligible, scratchEnded } from './loop.mjs';
+import { eligible, labelsUnread, scratchEnded } from './loop.mjs';
 import { mergeWaits } from './merge-wait.mjs';
 
 /**
@@ -1327,7 +1327,7 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
     removeWorkspace: async ({ card, finished, judge }) => {
       const held = kept(card);
       if (finished) {
-        const { left, unrecorded } = await emptyDirectory({ card, role: judge, dispatch: judge === undefined ? held.attempt?.maker?.dispatch : held.panel?.[judge]?.concluded?.dispatch, escalated: held.labelReads.escalated, head: held.settle?.open[0].head, provider: held.attempt?.provider });
+        const { left, unrecorded } = await emptyDirectory({ card, role: judge, dispatch: judge === undefined ? held.attempt?.maker?.dispatch : held.panel?.[judge]?.concluded?.dispatch, escalated: held.labelReads.escalated, unread: labelsUnread(held.labelReads), head: held.settle?.open[0].head, provider: held.attempt?.provider });
         for (const each of [...left, ...unrecorded]) log.warn(`card #${card} has a directory Rigger finished with that it kept, or whose emptying went unrecorded`, each);
       } else await removeDirectories(card);
       return { outcome: 'removed' };

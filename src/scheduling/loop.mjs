@@ -587,6 +587,9 @@ function triggerRecord(readRecord) {
   return held;
 }
 
+/** Whether the latest read of a card's labels to end, by when it began, failed, by `latest` as `scratchEnded` keeps it. */
+export const labelsUnread = ({ failed = 0, read = 0 } = {}) => failed > read;
+
 /**
  * Has L1 remove the scratch directory at `path` of dispatch `dispatch`, of role `role` for card
  * `card`, once the dispatch has settled and before anything acts on its outcome, and answers what L1
@@ -606,6 +609,7 @@ export async function scratchEnded({ path, card, role, dispatch, latest, l2, rem
     if (read > (latest.read ?? 0)) Object.assign(latest, { read, escalated });
   } catch (failure) {
     escalated = latest.escalated ?? false;
+    latest.failed = Math.max(read, latest.failed ?? 0);
     try {
       sink.emitter({ layer: 'L3', card, dispatch }).emit('labels.unread', { reason: failure.message });
     } catch (cause) {
@@ -875,7 +879,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * or, with none, the workspace, by the latest read of the card's labels under the claim (`R-WORK-80`;
    * `ARCHITECTURE.md`, "A directory Rigger has finished with"). What L1 answers decides nothing here.
    */
-  const emptied = (card, finished) => emptyDirectory({ card: card.number, escalated: latestReads.get(card.number)?.escalated, ...finished });
+  const emptied = (card, finished) => emptyDirectory({ card: card.number, escalated: latestReads.get(card.number)?.escalated, unread: labelsUnread(latestReads.get(card.number)), ...finished });
 
   /** The facts call each claimed card was decided by at its pull, by card. */
   const asking = new Map();

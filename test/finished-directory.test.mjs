@@ -12,6 +12,7 @@ import { run as runVerb } from '../src/cli/run.mjs';
 import { recordPath } from '../src/execution/groups.mjs';
 import { emptyDirectory, makeEscalationDirectory, makeJudgeDirectory, makeWorkspace, workspaceHandle } from '../src/execution/workspace.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
+import { labelsUnread, scratchEnded } from '../src/scheduling/loop.mjs';
 import { composeMarker, parseMarker } from '../src/workflow/marker.mjs';
 import template from '../templates/rigger.config.mjs';
 import { closerText, seed } from './admission-world.mjs';
@@ -310,6 +311,49 @@ test('one attempt with a maker and two judges reads the card\'s labels once afte
   assert.equal(here.agent.runs().length, 3);
   assert.equal(here.emptyings().length, 3);
   assert.equal(reads.length, 3);
+});
+
+// proves R-WORK-80
+test('where the read of the labels as a dispatch ends fails, the directory it finished with is kept, and the next is emptied once a later read succeeds', async (t) => {
+  for (const [name, failing, events] of [
+    ['the maker\'s', 1, [['workspace.left', undefined], ['workspace.emptied', 'reviewer']]],
+    ['the judge\'s', 2, [['workspace.emptied', undefined], ['workspace.left', 'reviewer']]],
+  ]) await t.test(name, SETTLES_WITHIN, async () => {
+    let working = false;
+    let reads = 0;
+    const answering = (args) => {
+      if (!working || !readsLabels(args)) return undefined;
+      reads += 1;
+      return reads === failing ? { status: 1, stdout: '', stderr: 'HTTP 502' } : undefined;
+    };
+    const here = claimed({ during: { engineer: () => { working = true; }, reviewer: ({ post }) => post() }, answering });
+    const ran = await here.ran;
+    assert.equal(here.events().filter(({ event }) => event === 'labels.unread').length, 1, here.said(ran).join('\n'));
+    assert.deepEqual(here.emptyings().map(({ event, role }) => [event, role]), events);
+    assert.equal(here.emptyings().find(({ event }) => event === 'workspace.left').reason, `the latest read of card #${NUMBER}'s labels failed`);
+  });
+});
+
+// proves R-WORK-80
+test('of a card\'s label reads made at once, the last begun of those that have ended says whether the labels were read', async (t) => {
+  // Each read is named by its place in the order they began, and listed in the order they end.
+  for (const [name, ends, unread] of [
+    ['an earlier fails after a later succeeded', [[2, true], [1, false]], [false, false]],
+    ['an earlier succeeds after a later failed', [[2, false], [1, true]], [true, true]],
+    ['a later succeeds after an earlier failed', [[1, false], [2, true]], [true, false]],
+    ['a later fails after an earlier succeeded', [[1, true], [2, false]], [false, true]],
+    ['the first fails last, after the third failed and the second succeeded', [[3, false], [2, true], [1, false]], [true, true, true]],
+  ]) await t.test(name, async () => {
+    const latest = {};
+    const reads = ends.map(() => Promise.withResolvers());
+    const ended = reads.map(({ promise }, at) => scratchEnded({ path: '/scratch', card: NUMBER, role: 'reviewer', dispatch: `d-${at + 1}`, latest, l2: { carriesEscalation: () => promise }, removeScratch: async () => {}, sink: { emitter: () => ({ emit() {} }) } }));
+    for (const [at, [began, succeeds]] of ends.entries()) {
+      if (succeeds) reads[began - 1].resolve(false);
+      else reads[began - 1].reject(new Error('HTTP 502'));
+      await ended[began - 1];
+      assert.equal(labelsUnread(latest), unread[at], `once read ${began} ended`);
+    }
+  });
 });
 
 // proves R-WORK-80

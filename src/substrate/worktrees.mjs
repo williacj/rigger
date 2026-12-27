@@ -349,22 +349,22 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
 
     /**
      * What the workspace `path` on `branch` holds: the `tip` of the branch, the tracked files git's
-     * status lists as `changed`, and the `untracked` files, each path relative to the workspace. Each
-     * is an answer only where git exits 0 and warns of nothing.
+     * status lists as `changed`, the `untracked` files, and the `submodules` its index records, each
+     * path relative to the workspace. Each is an answer only where git exits 0 and warns of nothing.
      *
-     * The settings given hold whatever the repository's or the person's say. Measured with git 2.54.0
-     * under a person's `status.showUntrackedFiles=no` and `diff.ignoreSubmodules=all`, and a
-     * `.gitmodules` that ignores all of a submodule: status listed the submodule for a changed file in
-     * it, and for a new one. `--exclude-per-directory` alone has git leave out only what the
-     * `.gitignore` files match, never what `info/exclude` or a person's own rules do.
+     * The settings given hold whatever the repository's or the person's say. Of what is in a submodule,
+     * or under anything named `.git`, `changed` and `untracked` may leave some out, and git then warns of
+     * nothing. `--exclude-per-directory` alone has git leave out only what the `.gitignore` files match,
+     * never what `info/exclude` or a person's own rules do. Measured with git 2.54.0.
      */
     async workspaceContents(path, branch) {
-      const settings = ['core.fsmonitor=false', 'core.fileMode=true', 'core.trustctime=true', 'core.checkStat=default', 'status.showUntrackedFiles=normal', 'diff.ignoreSubmodules=none'];
+      const settings = ['core.fsmonitor=false', 'core.fileMode=true', 'core.trustctime=true', 'core.checkStat=default', 'status.showUntrackedFiles=normal'];
       const pathsNamed = async (args) => (await plainAnswer(['--no-optional-locks', '-C', path, ...settings.flatMap((each) => ['-c', each]), ...args])).split('\0').filter((line) => line !== '');
       return {
         tip: await this.tip(path, branch, plainAnswer),
-        changed: (await pathsNamed(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=no', '--ignore-submodules=none'])).map((line) => line.slice(3)),
+        changed: (await pathsNamed(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=no'])).map((line) => line.slice(3)),
         untracked: await pathsNamed(['ls-files', '--others', '--exclude-per-directory=.gitignore', '-z']),
+        submodules: (await pathsNamed(['ls-files', '--stage', '-z'])).filter((line) => line.startsWith('160000 ')).map((line) => line.slice(line.indexOf('\t') + 1)),
       };
     },
 
