@@ -743,15 +743,11 @@ function placesOf({ runs, pollers }) {
   };
 }
 
-// Host reason: wiring; the forge's text, its error text and the agent doubles' output meet the card workflow, its activities and the Service's own stores through real dispatches.
-// Ordinary decision counterpart: test/activities.test.mjs :: whatever an activity throws leaves as a failure of a closed type Temporal does not retry, holding nothing of it, and the worker's log holds what it says, in full, under the failure's log id
-// proves R-SAFE-12
-test('a card carried to merged with a marker planted in the forge\'s text, its error text and the agent doubles\' output leaves no marker in the histories, failures, workflow and activity ids, search attributes, memos or worker identities the Service stores', SETTLES_WITHIN, async (t) => {
-  const exported = await plant(t);
+function checkMarker(exported) {
   const places = placesOf(exported);
   for (const [place, held] of Object.entries(places)) assert.ok(held.length > 0, `the Service stores something at ${place} for the planted card`);
   assert.deepEqual(Object.entries(places).filter(([, held]) => held.some(marked)).map(([place]) => place), [], 'no place the Service stores holds the marker');
-});
+}
 
 /**
  * The kinds of value `R-SAFE-12`'s table admits in a payload, as the payload schema below uses them:
@@ -856,9 +852,7 @@ function payloadProblems(path, payload) {
 
 // Host reason: wiring; the payloads the Service stores are what the card workflow, its activities and the SDK's data converter write through a real card run.
 // Ordinary decision counterpart: test/activities.test.mjs :: an activity fails where its result carries no code, no reason, or a value the Service may not store, one of another type that reads as an admitted one among them
-// proves R-SAFE-12
-test('each payload in a card run\'s history decodes to a kind the payload schema declares, each holding only what the data rule admits, and a heartbeat detail holding a field beside its role and round is no kind of it', SETTLES_WITHIN, async (t) => {
-  const { runs } = await plant(t);
+function checkPayloads({ runs }) {
   const payloads = runs.flatMap(({ events }) => payloadsIn(events));
   for (const kind of Object.keys(PAYLOAD_KINDS)) assert.ok(payloads.some(({ path }) => PAYLOAD_SITES[path] === kind), `the planted card's runs hold a payload of kind ${kind}`);
   assert.deepEqual(payloads.flatMap(({ path, event, payload }) => payloadProblems(path, payload).map((problem) => `event ${event}: ${problem}`)), [], 'every payload is of a kind the schema declares');
@@ -869,13 +863,11 @@ test('each payload in a card run\'s history decodes to a kind the payload schema
   for (const extra of [{ pgid: 4242 }, { group: 4242 }, { sent: 1_797_328_800_000 }]) {
     assert.equal(payloadProblems(heartbeat, encoded({ role: 'engineer', round: 1, ...extra })).length, 1, `a heartbeat holding ${Object.keys(extra)} beside its role and round fails the schema`);
   }
-});
+}
 
 // Host reason: wiring; a dispatch's heartbeat details reach the Service's history through the worker when the Service ends the dispatch by its heartbeat timeout.
 // Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a dispatch heartbeats `role` and `round` alone: the role it runs, or the role a step prepares for, and the round `decide` answered for it
-// proves R-SAFE-12
-test('each dispatch\'s heartbeat details in a card run\'s history hold exactly its role and its round, and no process-group id', SETTLES_WITHIN, async (t) => {
-  const { runs } = await plant(t);
+function checkHeartbeatDetails({ runs }) {
   const details = runs.flatMap(({ events }) => {
     const scheduled = new Map(scheduledIn(events).map((each) => [each.id, each]));
     return events.filter((each) => each.activityTaskTimedOutEventAttributes)
@@ -890,7 +882,7 @@ test('each dispatch\'s heartbeat details in a card run\'s history hold exactly i
       assert.deepEqual(value, { role: activity.input.judge ?? 'engineer', round: 1 }, `${activity.name} at event ${activity.id}: the role it ran and its round`);
     }
   }
-});
+}
 
 /** Whether a field of a decoded message holds anything: a repeated field the Service stores empty holds nothing. */
 const held = (value) => !(value === undefined || value === null || (Array.isArray(value) && value.length === 0));
@@ -912,9 +904,7 @@ const RETRY_FIELDS = Object.freeze({
 
 // Host reason: wiring; the Service stores an activity's scheduling fields as Rigger's limits and the Temporal SDK's defaults reach it through a real card run.
 // Ordinary decision counterpart: test/activities.test.mjs :: each activity but the merge is scheduled under its class's limits: one attempt, no heartbeat timeout, and a cancellation that waits for it to end
-// proves R-SAFE-12
-test('each activity a card run schedules with one attempt is stored with its id, type name, timeouts and retry policy within the data rule\'s scheduling-fields row, and every other field it is sent with within another of its rows', SETTLES_WITHIN, async (t) => {
-  const { runs } = await plant(t);
+function checkSchedulingFields({ runs }) {
   const scheduled = runs.flatMap(({ events }) => events.filter((each) => each.activityTaskScheduledEventAttributes));
   assert.ok(scheduled.length > 0, 'the planted card\'s runs scheduled activities');
   for (const event of scheduled) {
@@ -945,6 +935,27 @@ test('each activity a card run schedules with one attempt is stored with its id,
       assert.ok(checks[key](value), `${what}: ${key} holds ${JSON.stringify(value)}, which no row of the data rule admits there`);
     }
   }
+}
+
+// Host reason: wiring; the real worker and Service store the planted card's history across a worker death and restart.
+// Ordinary decision counterpart: test/activities.test.mjs :: whatever an activity throws leaves as a failure of a closed type Temporal does not retry, holding nothing of it, and the worker's log holds what it says, in full, under the failure's log id
+// proves R-SAFE-12
+test('the Service stores no planted marker and only admitted payloads, heartbeat details and scheduling fields across a worker death', SETTLES_WITHIN, async (t) => {
+  const exported = await plant(t);
+  // Each read-only observation must run even if an earlier assertion fails.
+  const failures = [];
+  function observe(title, check) {
+    try {
+      check(exported);
+    } catch (cause) {
+      failures.push(new Error(title, { cause }));
+    }
+  }
+  observe('a card carried to merged with a marker planted in the forge\'s text, its error text and the agent doubles\' output leaves no marker in the histories, failures, workflow and activity ids, search attributes, memos or worker identities the Service stores', checkMarker);
+  observe('each payload in a card run\'s history decodes to a kind the payload schema declares, each holding only what the data rule admits, and a heartbeat detail holding a field beside its role and round is no kind of it', checkPayloads);
+  observe('each dispatch\'s heartbeat details in a card run\'s history hold exactly its role and its round, and no process-group id', checkHeartbeatDetails);
+  observe('each activity a card run schedules with one attempt is stored with its id, type name, timeouts and retry policy within the data rule\'s scheduling-fields row, and every other field it is sent with within another of its rows', checkSchedulingFields);
+  if (failures.length) throw new AggregateError(failures, failures.map(error => error.message).join('\n'));
 });
 
 /**

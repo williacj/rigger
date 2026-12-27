@@ -212,6 +212,20 @@ test('the config validator refuses each starter config for its placeholders and 
   }
 });
 
+test('the config each starter writes declares hand-work as its only hand label, and is accepted once its board number is filled in', async () => {
+  // The defect this catches is a new project given no label to hold back work no maker can do, or one
+  // whose hand label makes Rigger refuse the config.
+  for (const [args] of SETS) {
+    const dir = consumer();
+    await initIn(dir, args);
+
+    const written = await configIn(dir);
+
+    assert.deepEqual(written.handLabels, ['hand-work'], args.join(' '));
+    assert.deepEqual(validate({ ...written, board: { ...written.board, project: 12 } }), [], args.join(' '));
+  }
+});
+
 /** Each file under a directory of `templates` but the host's that neither set forks, as a path under it. */
 function unforked(templates) {
   const forked = new Set([undefined, 'engineering'].flatMap((starter) => plan({ templates, starter, commit: COMMIT }).map(({ path }) => path)));

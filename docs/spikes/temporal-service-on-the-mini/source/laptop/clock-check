@@ -1,7 +1,7 @@
 #!/bin/bash
 # ABOUTME: Sleep check for one case: on each host, compares the span between its first and last state readings on the
 # wall clock and on a clock that stops in sleep. Usage: clock-check <case-id>
-A=/Users/cjwilliams/rigger-spike-archive/1463/captures
+A=~/rigger-spike-archive/1463/captures
 id=$1
 for h in laptop mini; do
   s=$(ls $A/*-$h-$id-state-start.txt 2>/dev/null | tail -1); e=$(ls $A/*-$h-$id-state-end.txt 2>/dev/null | tail -1)

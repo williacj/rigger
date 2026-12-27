@@ -23,7 +23,7 @@ M8), using Emend #119, #120 and #121.
 ## The commit under test
 
 The commit under test was `c40377dac3143f6ca3d51c99622ded2a8d61888f`, the same commit as #1415.
-The installed package is at `/Users/cjwilliams/rigger-builds/emend-c40377da`, and the engine clone
+The installed package is at `~/rigger-builds/emend-c40377da`, and the engine clone
 was at `080eff372e1cb6417a2ada712a5eca9675ee561f` (A5).
 
 A1 at 17:26:16Z and Z5 at 18:09:12Z each read the installed package's `src/package-commit.json` as:
@@ -100,7 +100,7 @@ drwxr-xr-x@  2 cjwilliams  staff   64 Nov 16 22:34 scratch
 ```
 	environment = {
 		OSLogRateLimit => 64
-		PATH => /Users/cjwilliams/.cargo/bin:/opt/homebrew/bin:/Users/cjwilliams/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+		PATH => ~/.cargo/bin:/opt/homebrew/bin:~/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 		GGML_CCACHE => OFF
 		XPC_SERVICE_NAME => com.williacj.rigger
 	}
@@ -120,11 +120,11 @@ drwxr-xr-x@  2 cjwilliams  staff   64 Nov 16 22:34 scratch
 
 ```
 {"ts":"2026-11-18T17:29:38.910Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L3","event":"dispatch","card":121,"dispatch":"d-286f18e1-20eb-4ae6-aab8-c88c61676152","step":"cargo-build","attempt":1}
-{"ts":"2026-11-18T17:29:38.910Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L1","event":"dispatch.start","card":121,"dispatch":"d-286f18e1-20eb-4ae6-aab8-c88c61676152","command":"/bin/sh","timeout":2700000,"workspace":"/Users/cjwilliams/GitHub/emend-engine-worktrees/rigger-121"}
+{"ts":"2026-11-18T17:29:38.910Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L1","event":"dispatch.start","card":121,"dispatch":"d-286f18e1-20eb-4ae6-aab8-c88c61676152","command":"/bin/sh","timeout":2700000,"workspace":"~/GitHub/emend-engine-worktrees/rigger-121"}
 {"ts":"2026-11-18T17:29:39.910Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L3","event":"dispatch","card":119,"dispatch":"d-dbc679e6-f8e5-48a1-81fd-2a69915c5077","step":"cargo-build","attempt":1}
-{"ts":"2026-11-18T17:29:39.910Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L1","event":"dispatch.start","card":119,"dispatch":"d-dbc679e6-f8e5-48a1-81fd-2a69915c5077","command":"/bin/sh","timeout":2700000,"workspace":"/Users/cjwilliams/GitHub/emend-engine-worktrees/rigger-119"}
+{"ts":"2026-11-18T17:29:39.910Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L1","event":"dispatch.start","card":119,"dispatch":"d-dbc679e6-f8e5-48a1-81fd-2a69915c5077","command":"/bin/sh","timeout":2700000,"workspace":"~/GitHub/emend-engine-worktrees/rigger-119"}
 {"ts":"2026-11-18T17:29:39.926Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L3","event":"dispatch","card":120,"dispatch":"d-6cf7ed67-e3ea-4345-a31f-8fb611680549","step":"cargo-build","attempt":1}
-{"ts":"2026-11-18T17:29:39.926Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L1","event":"dispatch.start","card":120,"dispatch":"d-6cf7ed67-e3ea-4345-a31f-8fb611680549","command":"/bin/sh","timeout":2700000,"workspace":"/Users/cjwilliams/GitHub/emend-engine-worktrees/rigger-120"}
+{"ts":"2026-11-18T17:29:39.926Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L1","event":"dispatch.start","card":120,"dispatch":"d-6cf7ed67-e3ea-4345-a31f-8fb611680549","command":"/bin/sh","timeout":2700000,"workspace":"~/GitHub/emend-engine-worktrees/rigger-120"}
 {"ts":"2026-11-18T17:31:47.302Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L1","event":"dispatch.end","card":119,"dispatch":"d-dbc679e6-f8e5-48a1-81fd-2a69915c5077","exit":0,"ms":127392}
 {"ts":"2026-11-18T17:31:47.559Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L1","event":"dispatch.end","card":120,"dispatch":"d-6cf7ed67-e3ea-4345-a31f-8fb611680549","exit":0,"ms":127633}
 {"ts":"2026-11-18T17:31:47.802Z","run":"4d757b17-95c6-4cf7-b984-6715e7b11e7f","layer":"L1","event":"dispatch.end","card":121,"dispatch":"d-286f18e1-20eb-4ae6-aab8-c88c61676152","exit":0,"ms":128892}
@@ -172,7 +172,7 @@ with `groups.at-kill.json` and the census listing, is in
 ```
 2026-11-18T17:32:00.030+00:00 launchctl print gui/501/com.williacj.rigger exit 0; its pid line, raw:
 	pid = 29355
-29355 29355 Wed Nov 18 11:29:24 2026     node /Users/cjwilliams/rigger-builds/emend-c40377da/node_modules/.bin/rigger run
+29355 29355 Wed Nov 18 11:29:24 2026     node ~/rigger-builds/emend-c40377da/node_modules/.bin/rigger run
 2026-11-18T17:32:00.094+00:00 kill -KILL 29355 exit 0 (time read before the kill: epoch ms 1795023120057; after: 1795023120075)
 2026-11-18T17:32:00.311+00:00 recorded process groups: 82096 82114 82126
 2026-11-18T17:32:00.642+00:00 launchctl kickstart -k gui/501/com.williacj.rigger exit 0 (at most 605 ms after the kill)
@@ -219,7 +219,7 @@ command. The evidence for the redo item is a read-only rerun over the finished s
 card clause ending `[,}]`, disclosed under U56:
 
 ```
-cd /Users/cjwilliams/GitHub/emend-engine && tail -c +547678 .rigger/events.jsonl | command grep -E '"layer":"L3","event":"(pull|dispatch|slot\.release|merge\.start)","card":(119|120|121)[,}]'
+cd ~/GitHub/emend-engine && tail -c +547678 .rigger/events.jsonl | command grep -E '"layer":"L3","event":"(pull|dispatch|slot\.release|merge\.start)","card":(119|120|121)[,}]'
 ```
 
 It printed 66 event lines at 18:35:08Z. Rerunning R3's pattern as posted printed 59, and they
@@ -369,8 +369,8 @@ memory files during the run.
 [Bookkeeping writes, outcome](https://github.com/williacj/rigger/issues/1416#issuecomment-6987307123),
 [M8-U55](https://github.com/williacj/rigger/issues/1293#issuecomment-6984845435).
 
-**Z7's removal.** `/Users/cjwilliams/rigger-scratch/1416` is outside the session scratchpad, so
-removing it is not bookkeeping. `rm -rf /Users/cjwilliams/rigger-scratch/1416` is posted as its
+**Z7's removal.** `~/rigger-scratch/1416` is outside the session scratchpad, so
+removing it is not bookkeeping. `rm -rf ~/rigger-scratch/1416` is posted as its
 own amendment, ahead of the command. It runs only once this card's journal PR has merged.
 [Addendum R3](https://github.com/williacj/rigger/issues/1416#issuecomment-6987932366).
 
@@ -403,7 +403,7 @@ one claim the table relies on: R3's "no `slot.release`", recorded under "Item 2"
 > | S1 | 17:27:32 | `547677 .rigger/events.jsonl` |
 > | S2 (O2) | ~17:29:24 | the owner bootstrapped the job. The coordinator relayed "It is run". Engine pid 29355 started at 11:29:24 CST, per K2's `ps` |
 > | S3 | 17:29:38 | `state = running`, `runs = 1`, `pid = 29355` |
-> | S4 | 17:29:41 | `PATH => /Users/cjwilliams/.cargo/bin:/opt/homebrew/bin:/Users/cjwilliams/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, `GGML_CCACHE => OFF`; no `CARGO_TARGET_DIR` or `RUSTC_WRAPPER` |
+> | S4 | 17:29:41 | `PATH => ~/.cargo/bin:/opt/homebrew/bin:~/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, `GGML_CCACHE => OFF`; no `CARGO_TARGET_DIR` or `RUSTC_WRAPPER` |
 > | K0 | S5 at 17:31:53 | all three engineers live (below) |
 > | K1 | 17:31:59–17:32:10 | `exit 0` |
 > | R1 | 17:32:16 | `state = running`, `runs = 2`, `pid = 82440` |
@@ -419,4 +419,4 @@ one claim the table relies on: R3's "no `slot.release`", recorded under "Item 2"
 > | Z4 | 18:09:01 / :08 | Ready empty; `119 Done`, `120 Done`, `121 Owner` |
 > | Z5 | 18:09:12 | `{"commit":"c40377dac3143f6ca3d51c99622ded2a8d61888f"}` |
 > | Z6 | 18:09:15 | `[]` |
-> | Z7 | 18:09:19 | `cp -R` `exit 0`. `/Users/cjwilliams/rigger-scratch/1416` is kept until the journal entry is committed |
+> | Z7 | 18:09:19 | `cp -R` `exit 0`. `~/rigger-scratch/1416` is kept until the journal entry is committed |

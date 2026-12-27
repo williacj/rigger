@@ -117,6 +117,16 @@ test('L0 refuses missing duplicate nested or malformed program and exit timeout 
   }
 });
 
+// Card #2135 did not measure whether `launchctl print` prints either character as itself; this is its
+// answer if it does.
+test('L0 reads whole a program whose path holds a Unicode line or paragraph separator', async (t) => {
+  for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) await t.test(`S9 ${label}`, async () => {
+    const text = JOB.replace('/installed/rigger', `/a${mark}b/rigger`);
+    const { program } = await loadedJob('com.williacj.rigger', { uid: 501, run: async () => printed(text) });
+    assert.equal(program, `/a${mark}b/rigger`);
+  });
+});
+
 test('doctor reports every unread launchd cause as not asked and fails its exit', async () => {
   const { options } = configured();
   const missing = Object.assign(new Error('launchctl could not be run: not found'), { code: NOT_STARTED });

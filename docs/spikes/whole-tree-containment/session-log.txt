@@ -6,7 +6,7 @@ Redactions: one Microsoft account name and its SID, wherever whoami /groups outp
 Scope: only calls the record holds up to the time it was generated. A result the harness saved to a file holds only a preview here, and a background command holds only its launch notice. The report, under "The transcript", lists those calls and what the log lacks.
 
 ### 1. 2026-11-20T00:40:35.925Z -> 2026-11-20T00:40:37.789Z  host=laptop  tool=Bash  {"description": "Read card, revision hash and shared brief"}
-gh issue view 1430 --json body -q .body | shasum | cut -c1-12; gh issue view 1430; cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/temporal-spike-common.md
+gh issue view 1430 --json body -q .body | shasum | cut -c1-12; gh issue view 1430; cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/temporal-spike-common.md
 --- result ---
 d6218025c943
 title:	Temporal spike: whether cgroup v2 under WSL2 and Job Objects on Windows end an agent's whole process tree
@@ -834,13 +834,13 @@ chmod +x mac-run.sh; ./t.sh laptop './mac-run.sh e1 m1'
 supervisor pid 22195 (started by mac-run.sh pid 22190)
 supervisor exited 1
 ---- supervisor log
-file:///Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.js:5
+file://~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.js:5
 const { spawn, spawnSync } = require('node:child_process');
                              ^
 
 ReferenceError: require is not defined in ES module scope, you can use import instead
-This file is being treated as an ES module because it has a '.js' file extension and '/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/package.json' contains "type": "module". To treat it as a CommonJS script, rename it to use the '.cjs' file extension.
-    at file:///Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.js:5:30
+This file is being treated as an ES module because it has a '.js' file extension and '~/GitHub/rigger-worktrees/1430-spike-engineer/package.json' contains "type": "module". To treat it as a CommonJS script, rename it to use the '.cjs' file extension.
+    at file://~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.js:5:30
     at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
     at async node:internal/modules/esm/loader:650:26
     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5)
@@ -860,22 +860,22 @@ supervisor exited 0
 2026-11-20T00:43:44.219Z BEFORE ENDING
 listing run=m1 at 2026-11-20T00:43:44.3NZ on Darwin
 PID     PPID    PGID    SID     STAT  ARGS                         CWD                                      CGROUP
-22305   22303   22294   22294   S     node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1 m1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer -
-22311   22305   22311   22311   Ss    bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
-22312   22311   22311   22311   S     fx-m1-M1 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
-22313   22311   22313   22313   Ss    fx-m1-M3 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
-22315   22311   22311   22311   S     fx-m1-M5 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22305   22303   22294   22294   S     node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1 m1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer -
+22311   22305   22311   22311   Ss    bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22312   22311   22311   22311   S     fx-m1-M1 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22313   22311   22313   22313   Ss    fx-m1-M3 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22315   22311   22311   22311   S     fx-m1-M5 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
 22316   22311   22316   22316   Ss    fx-m1-M6 300                 /                                        -
-22317   22312   22311   22311   S     fx-m1-M2 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
-22318   1       22311   22311   S     fx-m1-M4 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22317   22312   22311   22311   S     fx-m1-M2 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22318   1       22311   22311   S     fx-m1-M4 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
 count=8
 
 2026-11-20T00:43:44.659Z E1 SIGKILL sent to process group 22311
 2026-11-20T00:43:56.661Z AFTER ENDING (+12 s)
 listing run=m1 at 2026-11-20T00:43:56.3NZ on Darwin
 PID     PPID    PGID    SID     STAT  ARGS                         CWD                                      CGROUP
-22305   22303   22294   22294   S     node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1 m1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer -
-22313   1       22313   22313   Ss    fx-m1-M3 300                 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
+22305   22303   22294   22294   S     node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1 m1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer -
+22313   1       22313   22313   Ss    fx-m1-M3 300                 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m1 -
 22316   1       22316   22316   Ss    fx-m1-M6 300                 /                                        -
 count=3
 [exit 0]
@@ -908,22 +908,22 @@ supervisor exited 0
 2026-11-20T00:44:12.022Z BEFORE ENDING
 listing run=m2 at 2026-11-20T00:44:12Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-23286   23284   23280   23280   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1c m2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
-23291   23286   23291   23291   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m2
-23292   23291   23291   23291   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M1 300
-23293   23291   23293   23293   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M3 300
-23295   23291   23291   23291   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M5 300
+23286   23284   23280   23280   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1c m2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
+23291   23286   23291   23291   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m2
+23292   23291   23291   23291   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M1 300
+23293   23291   23293   23293   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M3 300
+23295   23291   23291   23291   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M5 300
 23296   23291   23296   23296   Ss    / | - | fx-m2-M6 300
-23297   23292   23291   23291   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M2 300
-23298   1       23291   23291   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M4 300
+23297   23292   23291   23291   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M2 300
+23298   1       23291   23291   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 | - | fx-m2-M4 300
 count=8
 
 2026-11-20T00:44:12.417Z E1c SIGKILL sent to process group 23291
-2026-11-20T00:44:12.537Z E1c census under /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 found and SIGKILLed 23293
+2026-11-20T00:44:12.537Z E1c census under ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 found and SIGKILLed 23293
 2026-11-20T00:44:24.539Z AFTER ENDING (+12 s)
 listing run=m2 at 2026-11-20T00:44:24Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-23286   23284   23280   23280   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1c m2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
+23286   23284   23280   23280   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e1c m2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m2 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
 23296   1       23296   23296   Ss    / | - | fx-m2-M6 300
 count=2
 [exit 0]
@@ -940,13 +940,13 @@ supervisor pid 23758 (started by mac-run.sh pid 23756)
 2026-11-20T00:44:45Z listing +12 s after kill -9
 listing run=m3 at 2026-11-20T00:44:45Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-23765   1       23765   23765   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m3
-23766   23765   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M1 300
-23767   23765   23767   23767   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M3 300
-23769   23765   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M5 300
+23765   1       23765   23765   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m3
+23766   23765   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M1 300
+23767   23765   23767   23767   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M3 300
+23769   23765   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M5 300
 23770   23765   23770   23770   Ss    / | - | fx-m3-M6 300
-23771   23766   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M2 300
-23772   1       23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M4 300
+23771   23766   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M2 300
+23772   1       23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M4 300
 count=7
 ---- supervisor log
 2026-11-20T00:44:29.646Z supervisor pid 23758 pgid/sid see listing; mode e2
@@ -954,14 +954,14 @@ count=7
 2026-11-20T00:44:32.649Z BEFORE ENDING
 listing run=m3 at 2026-11-20T00:44:32Z on Darwin
 PID     PPID    PGID    SID     STAT  CWD | CGROUP | ARGS
-23758   23756   23734   23734   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e2 m3 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
-23765   23758   23765   23765   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m3
-23766   23765   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M1 300
-23767   23765   23767   23767   Ss    /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M3 300
-23769   23765   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M5 300
+23758   23756   23734   23734   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer | - | node ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/supervisor.cjs e2 m3 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture
+23765   23758   23765   23765   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/fixture/fixture.sh m3
+23766   23765   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M1 300
+23767   23765   23767   23767   Ss    ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M3 300
+23769   23765   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M5 300
 23770   23765   23770   23770   Ss    / | - | fx-m3-M6 300
-23771   23766   23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M2 300
-23772   1       23765   23765   S     /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M4 300
+23771   23766   23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M2 300
+23772   1       23765   23765   S     ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/mac/d-m3 | - | fx-m3-M4 300
 count=8
 
 2026-11-20T00:44:33.038Z waiting to be killed outright
@@ -1032,8 +1032,8 @@ a551558c385dc0f0abab176f7e47eeae34a6641376246b42ca6f126d3ffcde12  fixture/superv
 ### 19. 2026-11-20T00:45:13.399Z -> 2026-11-20T00:48:15.026Z  host=laptop -> hostpc -> WSL  tool=Bash  {"description": "Run WSL E1 cgroup.kill"}
 cd ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer && ./t.sh wsl-via-hostpc 'ssh hostpc wsl.exe -e bash -lc "~/1430-spike-engineer/wsl-run.sh e1 w1"'
 --- result ---
-Command was moved to the background (ID: b5fawsiyr) after running for 180s. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/b5fawsiyr.output. You will be notified when it completes. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes. To check interim output, use Read on that file path.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command was moved to the background (ID: b5fawsiyr) after running for 180s. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/b5fawsiyr.output. You will be notified when it completes. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes. To check interim output, use Read on that file path.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 20. 2026-11-20T00:48:21.257Z -> 2026-11-20T00:48:21.792Z  host=laptop -> hostpc -> WSL  tool=Bash  ERROR  {"description": "Inspect stuck WSL E1 run state"}
 ssh hostpc wsl.exe -e bash -c '"cat ~/1430-spike-engineer/w1.log; systemctl --user status fx1430-w1 --no-pager | head -20; ps -eo pid,ppid,args | grep -E \"wsl-run|fx-w1|supervisor\" | grep -v grep"'
@@ -1170,7 +1170,7 @@ count=2
 cd ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer && printf 'kill -9 2024; bash ~/1430-spike-engineer/fixture/list.sh w2\n~/1430-spike-engineer/wsl-run.sh e2 w3\n' > p9.sh && ./wsl.sh p9.sh
 --- result ---
 <persisted-output>
-Output too large (2.7MB). Full output saved to: /Users/cjwilliams/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tool-results/bnl0xfzwd.txt
+Output too large (2.7MB). Full output saved to: ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tool-results/bnl0xfzwd.txt
 
 Preview (first 2KB):
 listing run=w2 at 2026-11-20T00:49:22Z on Linux
@@ -1198,7 +1198,7 @@ Result=signal
 </persisted-output>
 
 ### 26. 2026-11-20T00:51:47.609Z -> 2026-11-20T00:51:47.820Z  host=laptop  tool=Bash  {"description": "Inspect large E2 output"}
-f=/Users/cjwilliams/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tool-results/bnl0xfzwd.txt; sed -n 20,30p $f | cut -c1-300; echo ...; sort $f | uniq -c | sort -rn | head -3 | cut -c1-200; echo; tail -45 $f | cut -c1-400
+f=~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tool-results/bnl0xfzwd.txt; sed -n 20,30p $f | cut -c1-300; echo ...; sort $f | uniq -c | sort -rn | head -3 | cut -c1-200; echo; tail -45 $f | cut -c1-400
 --- result ---
 SubState=failed
 Result=signal
@@ -2028,10 +2028,10 @@ document-checks.test.mjs
 preflight.test.mjs
 
 ### 46. 2026-11-20T00:59:21.225Z -> 2026-11-20T00:59:21.519Z  host=laptop  tool=Bash  {"description": "Run deterministic baseline test suite", "run_in_background": true}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && (npm ci --silent >/dev/null 2>&1; npm test > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt 2>&1; echo "exit $?" >> /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt)
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && (npm ci --silent >/dev/null 2>&1; npm test > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt 2>&1; echo "exit $?" >> /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt)
 --- result ---
-Command running in background with ID: b98mjppdt. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/b98mjppdt.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command running in background with ID: b98mjppdt. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/b98mjppdt.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 47. 2026-11-20T00:59:27.016Z -> 2026-11-20T00:59:27.314Z  host=laptop  tool=Bash  {"description": "Copy fixture sources into evidence dir and find PII"}
 cd ~/GitHub/rigger-worktrees/1430-spike-engineer && E=docs/spikes/whole-tree-containment && mkdir -p $E/fixture $E/fixture-win $E/runners && S=spikes/1430-spike-engineer && cp $S/fixture/{fixture.sh,list.sh,supervisor.cjs} $E/fixture/ && cp $S/fixture-win/*.cjs $E/fixture-win/ && cp $S/t.sh $S/wsl.sh $S/mac-run.sh $S/wsl-run.sh $E/runners/ && grep -c "[name withheld]\|S-1-11-96" $S/transcript.md; grep -o "[name withheld][^ ]*@[^ ]*" $S/transcript.md | sort -u
@@ -2090,7 +2090,7 @@ T=$HOME/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/t
 f="$1";
 
 ### 50. 2026-11-20T01:00:08.084Z -> 2026-11-20T01:00:08.574Z  host=laptop  tool=Bash  {"description": "Fetch libuv Windows process.c to verify job handling"}
-cd /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad && mkdir -p libuv && cd libuv && curl -fsSL -o process.c https://raw.githubusercontent.com/libuv/libuv/v1.51.0/src/win/process.c && grep -n -E "KILL_ON_JOB_CLOSE|BREAKAWAY|AssignProcessToJobObject|UV_PROCESS_DETACHED|DETACHED_PROCESS" process.c
+cd /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad && mkdir -p libuv && cd libuv && curl -fsSL -o process.c https://raw.githubusercontent.com/libuv/libuv/v1.51.0/src/win/process.c && grep -n -E "KILL_ON_JOB_CLOSE|BREAKAWAY|AssignProcessToJobObject|UV_PROCESS_DETACHED|DETACHED_PROCESS" process.c
 --- result ---
 75:   * spawned with the UV_PROCESS_DETACHED flag are assigned to this job.
 77:   * We're setting the JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK flag so only the
@@ -2112,7 +2112,7 @@ cd /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af
 1100:        uv_fatal_error(err, "AssignProcessToJobObject");
 
 ### 51. 2026-11-20T01:00:16.453Z -> 2026-11-20T01:00:16.639Z  host=laptop  tool=Bash  {"description": "Read libuv global job comments"}
-cd /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/libuv && sed -n 70,122p process.c; sed -n 1050,1065p process.c
+cd /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/libuv && sed -n 70,122p process.c; sed -n 1050,1065p process.c
 --- result ---
   /* Create a job object and set it up to kill all contained processes when
    * it's closed. Since this handle is made non-inheritable and we're not
@@ -2323,7 +2323,7 @@ Verdict: "WSL2 hosts provisioning and Engineer dispatch for all cards except <li
 because <suite or tool>".
 
 ### 55. 2026-11-20T01:01:18.226Z -> 2026-11-20T01:01:18.570Z  host=laptop  tool=Bash  {"description": "Extract listing blocks from transcript"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/blocks.py <<'EOF'
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/blocks.py <<'EOF'
 import re,sys,json
 s=open('docs/spikes/whole-tree-containment/transcript.md').read()
 blocks={}
@@ -2337,7 +2337,7 @@ if len(sys.argv)>1:
         for i,(ts,b) in enumerate(blocks[r]): print(r,i,ts,b.count('\n'))
 json.dump(blocks, open(sys.argv[0].replace('blocks.py','blocks.json'),'w'))
 EOF
-python3 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/blocks.py m1 m2 m3 w1 w2 w3 w5 w6 x1 x2 x3 x4
+python3 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/blocks.py m1 m2 m3 w1 w2 w3 w5 w6 x1 x2 x3 x4
 --- result ---
 m1 0 2026-11-20T00:43:44.3NZ 10
 m1 1 2026-11-20T00:43:56.3NZ 5
@@ -2515,7 +2515,7 @@ ls: cannot access '/home/user/1430-spike-engineer': No such file or directory
 [exit 2]
 
 ### 60. 2026-11-20T01:02:24.231Z -> 2026-11-20T01:02:24.575Z  host=laptop  tool=Bash  {"description": "Update runner copy and check baseline progress"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cp spikes/1430-spike-engineer/wsl-run.sh docs/spikes/whole-tree-containment/runners/wsl-run.sh && sed -i '' '2s/^# /# ABOUTME: /' docs/spikes/whole-tree-containment/runners/wsl-run.sh && head -3 docs/spikes/whole-tree-containment/runners/wsl-run.sh; cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt 2>/dev/null | tail -5
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cp spikes/1430-spike-engineer/wsl-run.sh docs/spikes/whole-tree-containment/runners/wsl-run.sh && sed -i '' '2s/^# /# ABOUTME: /' docs/spikes/whole-tree-containment/runners/wsl-run.sh && head -3 docs/spikes/whole-tree-containment/runners/wsl-run.sh; cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt 2>/dev/null | tail -5
 --- result ---
 #!/bin/bash
 # ABOUTME: wsl-run.sh <mode> <run> [killmode]: inside WSL, starts the supervisor as a transient systemd user service
@@ -2528,11 +2528,11 @@ cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cp spikes/1430-spike-enginee
 
 ### 61. 2026-11-20T01:04:42.782Z -> 2026-11-20T01:04:42.988Z  host=laptop  tool=Write
 {
- "file_path": "/Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/docs/spikes/whole-tree-containment.md.tmpl",
+ "file_path": "~/GitHub/rigger-worktrees/1430-spike-engineer/docs/spikes/whole-tree-containment.md.tmpl",
  "content": "ABOUTME: Spike findings for card #1430: whether cgroup v2 under WSL2 and Job Objects on Windows end an\nagent's whole process tree, measured against the macOS baseline and today's route.\n\n# Whole-tree containment on Linux under WSL2 and on Windows\n\n## The answer\n\nOn Linux under WSL2, the answer is yes. An unprivileged supervisor obtained a cgroup it could write\nto from the systemd user manager, with no root. Writing `cgroup.kill` ended all six fixture\nmembers, including the two that left the session and the one that moved to `/`. The cgroup reported\nno live process 1.66 ms after the write, in both runs that measured it. When the supervisor was\nkilled outright, all six members lived on in the orphaned cgroup. A fresh process that wrote\n`cgroup.kill` to that cgroup ended every one of them.\n\nOn native Windows, the answer is also yes, with one condition. A Node supervisor reached Job Objects\nthrough koffi, an FFI package with a prebuilt binary. Every member it started, M1 to M4 and M6, was\nin its job. `TerminateJobObject` ended all of them. With kill-on-job-close set, killing the\nsupervisor with `taskkill /F` ended every member too. Without kill-on-job-close, every member\noutlived the supervisor. A fresh process could not then reach the job, because its name disappeared\nwith the supervisor's last handle. The condition is that this supervisor ran elevated (High\nMandatory Level). A non-elevated supervisor was not measured.\n\nToday's route (`R-STATE-17`) left M6 alive on both macOS and Linux. M6 is the member that starts a\nnew session and changes its working directory to `/`. The group kill and the working-directory\ncensus found every other member. On macOS, the process-group kill alone also left M3 alive, the\nmember that starts a new session. Killing the supervisor outright left every member alive on macOS,\nas `R-STATE-9` and `R-STATE-10` expect.\n\nI recommend a delegated cgroup ended by `cgroup.kill` for Linux under WSL2, and a Job Object with\nkill-on-job-close for native Windows. Both are under \"Recommendations\", with what would reverse\neach. This report hands over evidence. It changes no code, requirement or recorded decision.\n\n## What ran, and where\n\n| Run | Host | Ending | Route the supervisor was started by |\n|---|---|---|---|\n| m1 | laptop (macOS) | E1, process-group kill | `runners/mac-run.sh`, run locally on the laptop |\n| m2 | laptop | E1c, today's route | the same |\n| m3 | laptop | E2, `kill -9` of the supervisor | the same |\n| w1, w7 | WSL2 | E1, `cgroup.kill` | `ssh hostpc wsl.exe -e bash -s` ran `runners/wsl-run.sh` inside WSL. That started the supervisor inside WSL as a transient systemd user service (`systemd-run --user`) |\n| w2 | WSL2 | E1c, today's route | the same |\n| w5 | WSL2 | E2, `kill -9` of the supervisor, then a fresh `cgroup.kill` writer | the same |\n| w3 | WSL2 | E2, a first attempt | the same. Its fresh-writer loop ran on after the cgroup was removed (under \"What failed\"). w5 replaced it |\n| w6 | WSL2 | E2 with systemd's default `KillMode` (supplementary) | the same |\n| x1, x2 | Windows | E1, `TerminateJobObject` | `ssh hostpc` ran `node win-run.cjs` in the SSH session. That started the supervisor detached |\n| x3 | Windows | E2, `taskkill /F`, kill-on-job-close set | the same |\n| x4 | Windows | E2, `taskkill /F`, kill-on-job-close not set, then a fresh process's reach | the same |\n\nWSL was reached only through `ssh hostpc wsl.exe -e …`, because `wsl-hostpc` did not answer. In every\nWSL run, the process that launched the tree, the Node supervisor, lived inside WSL. It was a child\nof the user's systemd manager (pid 339), as each listing's parent pid column shows. It was never a\nWindows process.\n\n`docs/spikes/whole-tree-containment/` holds the evidence:\n\n- `transcript.md`, the full transcript.\n- `fixture/`, the fixture source for macOS and Linux.\n- `fixture-win/`, the fixture source for Windows.\n- `runners/`, the scripts that drove the runs.\n\n## Hosts and versions\n\nEach value below is quoted from the command that printed it. Every command is in\n`transcript.md` at the time given.\n\n| Host | Operating system | Kernel | Node |\n|---|---|---|---|\n| Laptop (00:41:03Z) | `sw_vers`: `ProductName: macOS`, `ProductVersion: 27.2.1`, `BuildVersion: 26B131` | `uname -a`: `Darwin Kernel Version 27.2.0 … RELEASE_ARM64_T6041 arm64` | `node --version`: `v26.13.0` |\n| WSL2 machine (00:41:04Z, 00:41:39Z) | `/etc/os-release`: `PRETTY_NAME=\"Ubuntu 26.04.1 LTS\"` | `uname -r`: `6.18.58.1-microsoft-standard-WSL2` | `node --version`: `v24.19.0`, the official linux-x64 tarball unpacked in the spike's own directory |\n| Windows machine (00:41:04Z) | `ver`: `Microsoft Windows [Version 10.0.26300.9974]` | none separate from the OS build | `node --version`: `v24.19.0` |\n\nOther tools the runs used: `lsof` 4.91 on macOS and 4.99.4 on Ubuntu, perl 5.40.1 on Ubuntu, systemd\n259 (259.5-0ubuntu3.4), npm 11.17.0 on Windows, and koffi 3.3.8.\n\n## The fixture\n\nThe fixture is one process tree started in a dispatch directory the spike made: `mac/d-<run>` in\nthe laptop's spike directory, `~/1430-spike-engineer/d-<run>` in WSL, and\n`C:\\Users\\user\\1430-spike-engineer\\d-<run>` on Windows. Each member sleeps 300 s unless ended. On\nmacOS and Linux, `argv[0]` is `fx-<run>-M<n>`. On Windows, the command line carries\n`fx1430-<run>-M<n>`.\n\n### How each member was started\n\n| Member | macOS and Linux (`fixture/fixture.sh`, run by `bash` as the supervised command) | Windows (`fixture-win/fixture-win.cjs`, run by `node` as the supervised command) |\n|---|---|---|\n| M1 | `bash -c \"(exec -a fx-R-M2 sleep 300) & exec -a fx-R-M1 sleep 300\" &`: a direct child of the supervised command | `spawn(node, [member-win.cjs, …-M1, 'M1'])`: a direct child |\n| M2 | the subshell M1 forks before it execs, a grandchild whose parent is M1 | M1 runs `spawn(node, [member-win.cjs, …-M2, 'leaf'])`, a grandchild whose parent is M1 |\n| M3 | `perl -MPOSIX -e 'POSIX::setsid(); exec {\"sleep\"} \"fx-R-M3\", \"300\"' &`: a new session | `spawn(node, […-M3], { detached: true })`. libuv makes this `DETACHED_PROCESS \\| CREATE_NEW_PROCESS_GROUP`, a new process group |\n| M4 | `bash -c \"(exec -a fx-R-M4 sleep 300) & exit 0\" &`: its parent exits at once, so it is reparented | `cmd.exe /d /c start \"\" /b node member-win.cjs …-M4 leaf`. Its parent `cmd.exe` exits at once |\n| M5 | `bash -c \"trap '' TERM; exec -a fx-R-M5 sleep 300\" &`: `SIGTERM` is ignored, and `SIG_IGN` survives `exec` | not applicable: `TerminateProcess` cannot be ignored |\n| M6 | `perl -MPOSIX -e 'POSIX::setsid(); chdir \"/\"; exec {\"sleep\"} \"fx-R-M6\", \"300\"' &`: a new session working in `/` | `spawn(node, […-M6, 'M6'], { detached: true })`. The member runs `process.chdir()` to the drive root, `C:\\` |\n\nThe supervised command waits on stdin for one line before it starts any member. The supervisor moves\nit into the cgroup or job first, and then writes the line. That closes the race between spawning\nand assigning. Every supervisor spawned the supervised command with `detached: true`, as\n`runCommand` in `src/substrate/process.mjs` does, so that command leads a process group of its own.\n\n### The supervisors\n\n- **macOS and Linux:** `fixture/supervisor.cjs <e1|e1c|e2> <run> <dispatch> <fixture-dir>`.\n  - On Linux, it reads its own cgroup from `/proc/self/cgroup` and creates a child cgroup `tree`\n    under it. It writes the supervised command's pid into `tree/cgroup.procs`.\n  - E1 on Linux writes `1` to `tree/cgroup.kill`. It then polls `tree/cgroup.events` every 1 ms\n    until it reads `populated 0`.\n  - E1 on macOS sends `SIGKILL` to the process group.\n  - E1c, on both, sends `SIGKILL` to the process group. It then runs\n    `lsof -w -n -P -a -d cwd -u <uid> -F pun`, the argument list `listing` in\n    `src/substrate/process.mjs` builds, and sends `SIGKILL` to every pid whose working directory\n    lies under the dispatch directory's real path.\n  - It lists 3 s after the start and 12 s after the ending.\n- **Windows:** `fixture-win/supervisor-win.cjs <e1|e2k|e2n> fx1430-<run>-sup <dispatch>`.\n  - It creates a job named `Local\\fx1430-<run>` with `CreateJobObjectW`. For e1 and e2k, it sets\n    `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` with `SetInformationJobObject(JobObjectExtendedLimitInformation)`.\n    For e2n it leaves the limit unset.\n  - It assigns the supervised command with `AssignProcessToJobObject`.\n  - E1 calls `TerminateJobObject`. It then polls `JobObjectBasicAccountingInformation.ActiveProcesses`\n    until the count is 0.\n  - It lists 5 s after the start and 12 s after the ending.\n- **The listings:**\n  - `fixture/list.sh` uses `ps` for pid, parent pid, group and state, and `os.getsid` for the\n    session. It takes the working directory from `/proc/<pid>/cwd` on Linux and from `lsof -d cwd`\n    on macOS, and the cgroup from `/proc/<pid>/cgroup` on Linux.\n  - `fixture-win/win32.cjs` uses `Win32_Process` for pid, parent pid and session. It calls\n    `IsProcessInJob` against the spike's job and against any job. It reads the working directory\n    from the process's PEB (`RTL_USER_PROCESS_PARAMETERS.CurrentDirectory`).\n\n## Linux under WSL2\n\n### The user, cgroup v2, systemd and `cgroup.kill`\n\n**The user (w7, 01:01:53Z).** The unit's `ExecStart` ran `id`, and then `exec`ed into the Node\nsupervisor in the same process. It printed:\n\n```\nuid=1000(user) gid=1000(user) groups=1000(user),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),100(users)\n```\n\nRuns w1 to w6 started the supervisor the same way, without the `id` prefix. Their runner printed the\nsame `id` line. The supervisor ran as the unprivileged user `user`, not root. The user is in `sudo`,\nbut nothing used it.\n\n**cgroup v2 is mounted, and the unified hierarchy is in use (00:41:17Z).** `mount | grep cgroup`\nprinted one line, a `cgroup2` mount at `/sys/fs/cgroup` and no v1 hierarchy:\n\n```\ncgroup2 on /sys/fs/cgroup type cgroup2 (rw,nosuid,nodev,noexec,relatime,nsdelegate)\n```\n\n`cat /sys/fs/cgroup/cgroup.controllers` printed `cpuset cpu io memory hugetlb pids rdma`. At\n00:41:04Z, `stat -fc %T /sys/fs/cgroup` printed `cgroup2fs`.\n\n**systemd runs as pid 1 (00:41:04Z).** `ps -p 1 -o pid,comm` printed:\n\n```\n    PID COMMAND\n      1 systemd\n```\n\nAt 00:41:17Z, `systemctl is-system-running` printed `running`, and `systemctl --user is-system-running`\nalso printed `running`. `loginctl show-user user` showed `Service=user@1000.service` and `State=active`.\n\n**`cgroup.kill` exists (00:41:17Z).** `ls /sys/fs/cgroup` listed `cgroup.kill` at the root.\n`ls -l /sys/fs/cgroup/non-systemd` showed `--w------- 1 root root 0 Nov 19 18:41 cgroup.kill`. The\ndelegated cgroup in the next item holds a `cgroup.kill` owned by `user`.\n\n**An unprivileged user can obtain a writable cgroup subtree, through the systemd user manager\n(00:42:55Z).** Two routes worked, and the runs used the second:\n\n```\n$ systemd-run --user --scope -p Delegate=yes cat /proc/self/cgroup\nRunning as unit: run-p511-i2417.scope; invocation ID: f03feebebecb4105b3116a22f05c16e8\n0::/user.slice/user-1000.slice/user@1000.service/app.slice/run-p511-i2417.scope\n$ systemd-run --user --wait --pipe -q -p Delegate=yes bash -c \"cat /proc/self/cgroup; c=$(cut -d: -f3 /proc/self/cgroup); ls -l /sys/fs/cgroup$c | grep -E \\\"procs|kill|subtree\\\"; id\"\n0::/user.slice/user-1000.slice/user@1000.service/app.slice/run-p512-i2418.service\n--w------- 1 user user 0 Nov 19 18:42 cgroup.kill\n-rw-r--r-- 1 user user 0 Nov 19 18:42 cgroup.procs\n-rw-r--r-- 1 user user 0 Nov 19 18:42 cgroup.subtree_control\nuid=1000(user) gid=1000(user) groups=1000(user),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),100(users)\n```\n\nThe shell that `wsl.exe -e` starts is not in systemd's tree. Its `/proc/self/cgroup` read\n`0::/non-systemd` at 00:41:04Z, a root-owned cgroup it cannot write to. The scope route moved even\nthat process into a unit of the user manager. The service route starts the process inside the\nunit. Neither needed root, so the root route was not measured.\n\n### Before any ending\n\n@@w1:0@@\n\nThe fixture root, 1844, is the supervised command. M3 (1846) and M6 (1849) lead sessions of their\nown. M4 (1851) was reparented to the user manager, 339. Every member is in the `tree` cgroup.\n\n### E1, `cgroup.kill` (w1)\n\nThe supervisor wrote `1` to `tree/cgroup.kill` at 00:48:40.761Z. It logged `E1 cgroup.kill written;\ncgroup.events populated 0 after 1.66 ms`, and w7 logged the same figure, 1.66 ms. That is a\nmeasurement: two samples, each taken by the supervisor's 1 ms poll of `cgroup.events`. Twelve\nseconds after the write:\n\n@@w1:1@@\n\nNo member was alive: M1 to M6 had all ended. Only the supervisor remained, and `tree/cgroup.procs`\nread `\"\"`. w7 repeated this with the same result. Its listings are in the transcript at 01:01:53Z.\n\n### E1c, today's route (w2)\n\n@@w2:0@@\n\nThe supervisor logged:\n\n```\n2026-11-20T00:49:01.927Z E1c SIGKILL sent to process group 2019\n2026-11-20T00:49:01.984Z E1c census under /home/user/1430-spike-engineer/d-w2 found and SIGKILLed 2021\n```\n\nTwelve seconds after the ending:\n\n@@w2:1@@\n\nM1, M2, M4 and M5 ended with the group, and M3 (2021) ended by the census. M6 (2024) was alive. It\nwas neither in the group nor working under the dispatch directory.\n\n### E2, the supervisor killed outright (w5)\n\nThe supervisor ran with `KillMode=process`, so systemd sends no signal to the rest of the unit's\ncgroup when the main process dies, and nothing else acted. Before:\n\n@@w5:0@@\n\nAt 00:52:13.959Z, the runner sent `kill -9 103719`. Twelve seconds after:\n\n@@w5:1@@\n\nM1 to M6 were all alive, still in the orphaned `tree` cgroup. systemd reported the unit as\n`ActiveState=failed` with `Result=signal`.\n\n**The fresh writer.** A new `bash`, pid 103890, which was no part of the supervisor, wrote `1` to\n`…/fx1430-w5.service/tree/cgroup.kill`. It found the path from the unit's `ControlGroup` property.\nIt reported `tree cgroup empty or removed (exists: no) after 6019 us`. Once the cgroup emptied,\nsystemd removed the failed unit's cgroup, and that is why the cgroup no longer existed. Ten seconds\nlater:\n\n@@w5:2@@\n\nEvery remaining member had ended. The first attempt, w3, gave the same before and after readings.\nIts listing at 00:51:55Z read `count=0`.\n\n### A supplementary reading: E2 under systemd's default `KillMode` (w6)\n\nThis run is outside the card's endings, because systemd acts in it. Under the default\n`KillMode=control-group`, systemd sent `SIGTERM` to the unit's cgroup when the supervisor died.\nTwelve seconds after `kill -9 103945`:\n\n@@w6:1@@\n\nOnly M5, which ignores `SIGTERM`, was alive, and the unit was still in `stop-sigterm`. The fresh\n`cgroup.kill` writer then ended it, and the listing 10 s later read `count=0`. A unit used as a\ndispatch's container therefore needs `KillSignal=SIGKILL`, or an explicit `cgroup.kill`, to close M5.\n\n## Native Windows\n\n### The user and elevation (00:56:09Z)\n\n`whoami` printed `host-pc10\\user` at 00:41:04Z. `whoami /groups`, run in an SSH session as the user\nthat ran every supervisor, printed the following. Lines are trimmed to the group name and\nattributes, and one account line is redacted, as the transcript notes:\n\n```\nBUILTIN\\Administrators                                        Alias            S-1-5-32-544   Mandatory group, Enabled by default, Enabled group, Group owner\nNT AUTHORITY\\Local account and member of Administrators group Well-known group S-1-5-114      Mandatory group, Enabled by default, Enabled group\nMandatory Label\\High Mandatory Level                          Label            S-1-16-12288\n```\n\nThe supervisor ran elevated. Windows OpenSSH gave this administrator's session a full token at\nHigh integrity. An attempt to run a reduced token with `runas /trustlevel:0x20000` failed at\n00:58:20Z with `The system cannot find the path specified.`, so no non-elevated run was made.\n\n### Routes from Node to a Job Object\n\n| Route | What it installs or builds | Weighed |\n|---|---|---|\n| **koffi** (FFI), used | `npm install koffi` added 2 packages in the spike's directory: `koffi@3.3.8` and the prebuilt `@koromix/koffi-win32-x64`. Nothing was compiled. npm 11.17.0 did not run koffi's install script, which was not yet covered by `allowScripts`, and the prebuilt binary loaded without it | Calls `kernel32` and `ntdll` directly from the supervisor's own process, so the job handle lives and dies with the supervisor. That is the property E2 measures. Adds a native dependency per platform |\n| A node-gyp native addon | Visual Studio Build Tools with the C++ workload, and Python, on every host that builds it. It builds a `.node` binary | The same in-process handle as koffi, at the cost of a compiler toolchain on the host. Not built |\n| A PowerShell or C# helper process (`Add-Type` P/Invoke) spawned by Node | Nothing: PowerShell ships with Windows | The job handle lives in the helper, not the supervisor, so killing the supervisor tests the helper's lifetime instead. Every call also pays a PowerShell start. Not built |\n\n### Was Node already in a job (00:56:46Z)\n\nBefore it created a job, the supervisor called `IsProcessInJob(GetCurrentProcess(), NULL, &r)`:\n\n```\n2026-11-20T00:56:46.318Z IsProcessInJob(GetCurrentProcess(), NULL) before creating a job: returned 1, Result=TRUE (already in a job)\n```\n\nThe SSH session's processes already sat in a job. After x4, with the session closed, the members x4\nleft had ended. That is evidence that the session's job ends its members on disconnect. Every\nreading below was taken inside one SSH session, before it closed.\n\n### Before any ending, with job membership\n\n@@x2:0@@\n\n`IN_SPIKE_JOB` is `IsProcessInJob(member, spike job)`. M1 to M4 and M6 each read `yes`, and the\nsupervisor reads `no`. The job's own process list also showed them, with two `conhost.exe` the\nmembers started:\n\n```\njob process id list (JobObjectBasicProcessIdList): [\"1304:conhost.exe(ppid 21128)\",\"1480:node.exe(ppid 30952)\",\"8140:conhost.exe(ppid 37664)\",\"36504:node.exe(ppid 30952)\",\"32708:node.exe(ppid 37664)\",\"30952:node.exe(ppid 2652)\",\"21128:node.exe(ppid 30952)\",\"36552:node.exe(ppid 21128)\"] accounting: {\"total\":9,\"active\":8,\"terminated\":0}\n```\n\nM4's parent, 37664, is the `cmd.exe` that had already exited. x1, x3 and x4 show the same\nmembership. Their listings are in the transcript at 00:56:14Z, 00:57:10Z and 00:57:33Z.\n\n### The job's limits in each run\n\n| Run | Logged limit line |\n|---|---|\n| x1, E1 | `LimitFlags=0x2000 KILL_ON_JOB_CLOSE=set` |\n| x2, E1 | `LimitFlags=0x2000 KILL_ON_JOB_CLOSE=set` |\n| x3, E2 with kill-on-job-close | `LimitFlags=0x2000 KILL_ON_JOB_CLOSE=set` |\n| x4, E2 without kill-on-job-close | `LimitFlags=0x0000 KILL_ON_JOB_CLOSE=not set` |\n\nEach row is read back with `QueryInformationJobObject(JobObjectExtendedLimitInformation)`. No\nbreakaway limit was set in any run.\n\n### E1, `TerminateJobObject` (x2)\n\nThe supervisor logged `TerminateJobObject: ok` and then `job ActiveProcesses reached 0 after 0.24 ms`.\nIn x1 the same reading was 0.31 ms. Twelve seconds after:\n\n@@x2:1@@\n\nM1, M2, M3, M4 and M6 had all ended, and the job's `ActiveProcesses` read 0.\n\n### E2 with kill-on-job-close set (x3)\n\nThe runner killed the supervisor with `taskkill /F /PID 32600` at 00:57:16.324Z, and `taskkill`\nprinted `SUCCESS`. Twelve seconds later, a fresh process listed:\n\n@@x3:1@@\n\nM1, M2, M3, M4 and M6 had all ended. The supervisor's handle was the job's last, so closing it ended\nthe job. That same process's `OpenJobObjectW` returned `NULL` with `GetLastError=2`.\n\n### E2 without kill-on-job-close (x4)\n\n`taskkill /F /PID 2092` ran at 00:57:39.980Z. Twelve seconds later:\n\n@@x4:1@@\n\nM1, M2, M3, M4 and M6 were all alive. `IN_ANY_JOB` still reads `yes`.\n\n**Could a fresh process reach the orphaned job?** No. The fresh process, pid 9496, called\n`OpenJobObjectW(JOB_OBJECT_ALL_ACCESS, FALSE, \"Local\\fx1430-x4\")`:\n\n```\n2026-11-20T00:57:52.049Z fresh process pid 9496: OpenJobObjectW(JOB_OBJECT_ALL_ACCESS, FALSE, \"Local\\fx1430-x4\") -> NULL, GetLastError=2\n```\n\nError 2 is `ERROR_FILE_NOT_FOUND`. The job still held five live members, but its name went with the\nsupervisor's handle, the last one open. The runner's call to `TerminateJobObject` was gated on the\nopen succeeding, so it never ran. Ten seconds later, the members were unchanged:\n\n@@x4:2@@\n\nHolding a handle in a second process, which would keep the name open, was not tried. The members\nended only when the SSH session closed, through the session's own job (00:58:08Z, `count=0`).\n\n## macOS, the baseline\n\n### Before any ending (m1)\n\n@@m1:0@@\n\n### E1, the process-group kill (m1)\n\n`E1 SIGKILL sent to process group 22311`. Twelve seconds after:\n\n@@m1:1@@\n\nM1, M2, M4 and M5 ended. M3 and M6 were alive. Each leads a session, and so a process group, of its\nown.\n\n### E1c, today's route (m2)\n\n`E1c SIGKILL sent to process group 23291`, then `E1c census under …/mac/d-m2 found and SIGKILLed 23293`.\nTwelve seconds after:\n\n@@m2:1@@\n\nM1 to M5 ended, and M3 ended by the census. M6 was alive.\n\n### E2, the supervisor killed outright (m3)\n\n`kill -9 23758` ran at 00:44:33Z. Twelve seconds after:\n\n@@m3:1@@\n\nM1 to M6 were all alive, along with the supervised command.\n\n## The table\n\nEach cell gives the state at least 10 s after the ending, and the run whose listing shows it.\nWindows has two E2 rows, because the card runs E2 there twice.\n\n| Member | Ending | macOS (laptop) | Linux (WSL2) | Windows |\n|---|---|---|---|---|\n| M1 | E1 | ended (m1) | ended (w1, w7) | ended (x2, x1) |\n| M2 | E1 | ended (m1) | ended (w1, w7) | ended (x2, x1) |\n| M3 | E1 | **alive** (m1) | ended (w1, w7) | ended (x2, x1) |\n| M4 | E1 | ended (m1) | ended (w1, w7) | ended (x2, x1) |\n| M5 | E1 | ended (m1) | ended (w1, w7) | not applicable (`TerminateProcess` cannot be ignored) |\n| M6 | E1 | **alive** (m1) | ended (w1, w7) | ended (x2, x1) |\n| M1 | E1c | ended (m2) | ended (w2) | not run (the card runs E1c on macOS and Linux) |\n| M2 | E1c | ended (m2) | ended (w2) | not run (the same) |\n| M3 | E1c | ended (m2, by the census) | ended (w2, by the census) | not run (the same) |\n| M4 | E1c | ended (m2) | ended (w2) | not run (the same) |\n| M5 | E1c | ended (m2) | ended (w2) | not applicable |\n| M6 | E1c | **alive** (m2) | **alive** (w2) | not run (the same) |\n| M1 | E2 (Windows: kill-on-job-close set) | **alive** (m3) | **alive** (w5) | ended (x3) |\n| M2 | E2 (the same) | **alive** (m3) | **alive** (w5) | ended (x3) |\n| M3 | E2 (the same) | **alive** (m3) | **alive** (w5) | ended (x3) |\n| M4 | E2 (the same) | **alive** (m3) | **alive** (w5) | ended (x3) |\n| M5 | E2 (the same) | **alive** (m3) | **alive** (w5) | not applicable |\n| M6 | E2 (the same) | **alive** (m3) | **alive** (w5) | ended (x3) |\n| M1 | E2, kill-on-job-close not set | not applicable (a Windows job limit) | not applicable (the same) | **alive** (x4) |\n| M2 | E2, the same | not applicable | not applicable | **alive** (x4) |\n| M3 | E2, the same | not applicable | not applicable | **alive** (x4) |\n| M4 | E2, the same | not applicable | not applicable | **alive** (x4) |\n| M5 | E2, the same | not applicable | not applicable | not applicable |\n| M6 | E2, the same | not applicable | not applicable | **alive** (x4) |\n\nAfter E2 on Linux, a fresh `cgroup.kill` writer ended every member (w5). After E2 without\nkill-on-job-close on Windows, a fresh process could not reach the job (x4).\n\n## Recommendations\n\n### Linux under WSL2: a delegated cgroup per dispatch, ended by `cgroup.kill`\n\nThe next card should do these things:\n\n- Obtain a delegated cgroup from the systemd user manager, with `systemd-run --user -p Delegate=yes`\n  or an equivalent D-Bus call.\n- Give each dispatch a child cgroup in it, and place the dispatch's command there before the command\n  starts anything.\n- End the dispatch by writing `cgroup.kill`, and treat the cgroup as ended when `cgroup.events`\n  reads `populated 0` or the cgroup is gone.\n- Record the cgroup's path durably, so that the next start can write `cgroup.kill` to the orphan.\n  That is the cgroup analogue of `R-STATE-10`, which w5's fresh writer showed works.\n\nThis closed every escape the fixture tried, including M6, which today's route left alive (w2). It\nended M5 without a `SIGTERM` stage, and it took 1.66 ms. It needed no root.\n\nThe next card must not assume the following:\n\n- That the systemd user manager exists. Here systemd was pid 1, and `user@1000.service` was running\n  while a login session was open. Neither was tested without a session, nor with WSL's systemd\n  turned off.\n- That systemd's default `KillMode` is harmless. It sends `SIGTERM`, which M5 survived (w6).\n- That a cgroup holds what an agent hands to another manager. A process the agent starts through\n  `systemd-run --user`, or through D-Bus activation, lands in another unit. That was not measured.\n  Moving a member out deliberately is outside this card.\n- That WSL keeps a cgroup across WSL stopping. The brief says WSL stops when idle, and a cgroup does\n  not survive that.\n\n**What would reverse it:**\n\n- A target host without the systemd user manager, or with it but without a delegated subtree.\n- A kernel without `cgroup.kill`.\n- An agent workload shown to escape the dispatch's cgroup through a route Rigger cannot close.\n\nIn the first two cases, the fallback is today's route plus the gap at M6, or a route that needs\nroot.\n\n### Native Windows: a Job Object per dispatch, with kill-on-job-close\n\nThe next card should do these things:\n\n- Create one job per dispatch from the supervisor's own process, through koffi or an equivalent\n  in-process FFI.\n- Set `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and set no breakaway limit.\n- Assign the dispatch's root before it starts children. Node's `spawn` offers no suspended start,\n  so this needs a gate like the fixture's, or `CreateProcessW` with `CREATE_SUSPENDED` through the\n  FFI.\n- End the dispatch with `TerminateJobObject`.\n\nKill-on-job-close then ends the whole tree when the supervisor is killed outright (x3). That is\nstronger than macOS and Linux, where E2 leaves the tree for the next start.\n\nThe next card must not assume the following:\n\n- That a non-elevated supervisor can do the same. Only an elevated one was measured.\n- That a job without kill-on-job-close can be reached after the supervisor dies. Its name goes with\n  the last handle (x4), so a \"next start ends the remains\" design, as `R-STATE-10` has, does not\n  carry over without a second handle holder. That was not measured.\n- That the outer job a host puts Rigger in is benign. Under SSH, the session's job ended every member\n  on disconnect, which is a containment Rigger did not choose.\n\n**What would reverse it:**\n\n- A non-elevated supervisor that cannot create or assign the job.\n- An agent tool that starts processes with `CREATE_BREAKAWAY_FROM_JOB` under a job that allows it.\n- Resume across a supervisor restart (the Temporal track) turning out to need dispatches that\n  outlive the supervisor, because kill-on-job-close forbids exactly that.\n\n## What this would change, as a proposal\n\nThis section is a proposal for the PM and the architect. The report changes none of these.\n\n| Document | What the recommendation would change |\n|---|---|\n| `D13` | Rule 1 makes macOS v0's only host and bars Windows-specific code before the WSL2 spike reports. A Linux or Windows host with its own containment backend is the deferred row \"A native Windows host, with its own containment backend\" |\n| `R-STATE-17` | Containment is defined as a process group plus a census of the dispatch's directory. A cgroup or a job would be a containment unit that also holds M6, which the definition leaves outside |\n| `R-STATE-9`, `R-STATE-10` and `R-STATE-11` | The killed-outright path: the next start ends each recorded process group, and must confirm that the group is still Rigger's. On Linux the recorded thing would be a cgroup path. On Windows, kill-on-job-close would end the tree at once, and nothing would be left for the next start |\n| `R-STATE-19` and `R-STATE-26` | What Rigger records when it cannot read a group. A cgroup's `cgroup.procs` and a job's process list are different reads |\n| `ARCHITECTURE.md`, \"Failure model\" | L0's containment paragraph: \"A process that leaves its group is outside this containment\" |\n| `src/substrate/process.mjs` (`runCommand`) | The code the paragraph describes. This is a pointer for the architect, not a requirement |\n\n## `docs/v0-build-plan.md` §5\n\nThis spike ran none of §5's steps. It ran no `wsl --status` or `wsl -l -v`, no rustup, `gh`, Claude\nCLI or Tauri libraries, no Emend suite, no `cargo` build, no `claude -p` dispatch, and no Windows\nnative test comparison.\n\nIt did unpack a pinned Node in WSL, which resembles part of step 2, but only as the fixture's\nruntime, in the spike's own directory, and removed afterwards. It answers nothing of §5's verdict.\n\n## What failed\n\n- **The first WSL run lost its arguments.** `ssh hostpc wsl.exe -e bash -lc \"… e1 w1\"` passed\n  through `cmd.exe`, and the runner started with no arguments. It started a supervisor (pid 630)\n  that crashed, and a unit `fx1430-.service` that failed. I then ended the runner (pid 618). From\n  then on, every WSL command went in as a script on stdin.\n- **A direct inspection command broke in `cmd.exe`.** `cmd.exe` split it at its pipes, and it\n  returned `'fx-w1' is not recognized`. It was run outside the transcript wrapper, so the\n  transcript's appendix records it.\n- **w3's fresh-writer loop never ended.** It polled `cgroup.events` until `populated 0`, but systemd\n  removed the cgroup once it emptied. The loop then spun on `grep` errors (20,209 lines) until I\n  ended it (pid 2377). It forked many short processes, which is why WSL's pids jumped from about\n  2,400 to 103,000. Its reading stood, because w3's listing at 00:51:55Z read `count=0`. w5 reran\n  E2 with a loop that also stops when the cgroup is gone.\n- **The first macOS run failed to start.** The worktree's `package.json` sets `\"type\": \"module\"`, so\n  `supervisor.js` failed to load. It was renamed to `supervisor.cjs`.\n- **`list.sh` printed a literal `3N` in its first timestamps**, because macOS `date` has no `%N`. It\n  was fixed after m1. m1's listings carry `.3NZ`.\n- **`win-run.cjs` relayed `$$` into a systemd `ExecStart` for w7.** systemd read it as a literal `$`,\n  so the line `supervisor-process pid $` carries no pid. The `id` line above it is still the\n  supervisor process's own, because `ExecStart` `exec`s into Node. The unit's main pid, 104328, is\n  the supervisor's pid in the listing.\n\n## Custody\n\n### The transcript\n\n`docs/spikes/whole-tree-containment/transcript.md` holds every command run through `runners/t.sh`,\neach with its UTC start time and host. Its appendix lists the commands run without the wrapper,\nwith the UTC window each fell in, and two marked edits: a redaction, and the collapsed loop output.\n\n### The credential scan\n\n@@scan@@\n\n### Files written outside the spike's own directories\n\n| Host | File | Reason | Removed |\n|---|---|---|---|\n| WSL2 | `/run/user/1000/systemd/transient/fx1430-*.service`, one per run (`fx1430-`, w1 to w3, w5 to w7), and those for the probe units `run-p511-i2417.scope` and `run-p512-i2418.service` | systemd writes a runtime file for each transient unit `systemd-run --user` starts. It was not planned | Yes. Each was removed when its unit was collected, after `systemctl --user reset-failed` for the failed ones. At 00:58:39Z, `ls /run/user/1000/systemd/transient/ \\| grep fx1430` printed nothing, and at 01:02:17Z its count was 0 |\n| WSL2 | the units' cgroups under `/sys/fs/cgroup/user.slice/…/app.slice/`, with the `tree` children the supervisors made | a cgroup is the subject of the test. They are kernel state, not files on disk | Yes. At 01:02:17Z, `ls -d …/app.slice/fx1430*` printed `No such file or directory` |\n| WSL2 | the user's systemd journal entries for the units | systemd logs unit starts and stops. It was not planned | No. Removing them means editing the user's journal, so they are left |\n| Windows | none found. The npm cache was pointed at the spike's own directory. At 00:59:00Z, a check of `%LOCALAPPDATA%\\npm-cache\\_logs`, `%APPDATA%\\npm` and `%USERPROFILE%\\.npmrc` for writes in the last hour returned nothing | — | — |\n| Laptop | none outside the gitignored `spikes/1430-spike-engineer/`, the worktree, and this pull request | — | — |\n\nThe spike's own directories were these:\n\n- `~/1430-spike-engineer/` in WSL, removed at 00:58:51Z, recreated for w7, and removed at 01:02:17Z.\n- `C:\\Users\\user\\1430-spike-engineer\\` on Windows, removed at 00:59:00Z, after which `Test-Path`\n  printed `False`.\n- `spikes/1430-spike-engineer/` in the laptop's worktree, which is gitignored.\n\n### Host-configuration changes\n\nThe stated-intent comment went up before any install:\n[1430#7026629400](https://github.com/williacj/rigger/issues/1430#issuecomment-7026629400). It\ndeclared no host-configuration change, and none was made: no package install, firewall rule, WSL or\nsystemd setting, or registry key. The transient units above are runtime state that vanishes with\nthe unit, not configuration. Nothing was reverted, because nothing was changed. No WSL restart, no\n`.wslconfig` or `/etc/wsl.conf` change, and no reboot was made, so no sibling card needed to clear\none.\n\n### Every process the spike started\n\nThe pids below are every long-lived process the runs started, each read from a listing or a log.\nThe short-lived helpers ran synchronously and exited before their command returned: `ps`, `lsof`,\n`python3`, `powershell`, `taskkill`, `ssh`, `wsl.exe`, `npm`, and the listing scripts. Each M4's\nintermediate `bash`, and each `cmd.exe` on Windows, exited at once. On Linux and macOS that\nintermediate's pid was never printed. On Windows it was: 34852, 37664, 37080 and 12108.\n\n| Host | Run | Pids |\n|---|---|---|\n| Laptop | first try, failed to load | runner 22190, supervisor 22195 |\n| Laptop | m1 | runner 22303, supervisor 22305, root 22311, M1 22312, M3 22313, M5 22315, M6 22316, M2 22317, M4 22318 |\n| Laptop | m2 | runner 23284, supervisor 23286, root 23291, M1 23292, M3 23293, M5 23295, M6 23296, M2 23297, M4 23298 |\n| Laptop | m3 | runner 23756, supervisor 23758, root 23765, M1 23766, M3 23767, M5 23769, M6 23770, M2 23771, M4 23772 |\n| WSL2 | failed first run | runner 618, supervisor 630 |\n| WSL2 | w1 | runner 1829, supervisor 1834, root 1844, M1 1845, M3 1846, M5 1848, M6 1849, M2 1850, M4 1851 |\n| WSL2 | w2 | runner 2004, supervisor 2009, root 2019, M1 2020, M3 2021, M5 2023, M6 2024, M2 2025, M4 2026 |\n| WSL2 | w3 | runner 2200, supervisor 2205, root 2215, M1 2216, M3 2217, M5 2219, M6 2220, M2 2221, M4 2222, fresh writer 2377 |\n| WSL2 | w5 | runner 103714, supervisor 103719, root 103729, M1 103730, M3 103731, M5 103733, M6 103734, M2 103735, M4 103736, fresh writer 103890 |\n| WSL2 | w6 | runner 103939, supervisor 103945, root 103955, M1 103956, M3 103957, M5 103959, M6 103960, M2 103961, M4 103962, fresh writer 104103 |\n| WSL2 | w7 | runner 104323, supervisor 104328, root 104339, M1 104340, M3 104341, M5 104343, M6 104344, M2 104345, M4 104346 |\n| Windows | x1 | runner 12284, supervisor 32860, root 31132, M1 37476, M2 11444, M3 23952, M4 12344, M6 37836, cmd 34852, conhost 12000 and 36920 |\n| Windows | x2 | runner 32616, supervisor 2652, root 30952, M1 21128, M2 36552, M3 1480, M4 32708, M6 36504, cmd 37664, conhost 1304 and 8140 |\n| Windows | x3 | runner 35696, supervisor 32600, root 37088, M1 37000, M2 18884, M3 21348, M4 35804, M6 36804, cmd 37080, conhost 18988 and 31656, fresh lister 12620 |\n| Windows | x4 | runner 9408, supervisor 2092, root 12972, M1 36704, M2 33440, M3 5208, M4 34948, M6 21380, cmd 12108, conhost 36612 and 5972, fresh listers 9496, 17412 and 7956 |\n\nSurvivors were ended by the spike, each one a descendant of a supervisor it had started and\nrecorded:\n\n- On the laptop: 22313, 22316, 23296, the group -23765, 23767 and 23770.\n- In WSL: 2024.\n\nThe SSH session's job ended x4's survivors. Every other member ended under its run's own ending.\n\n### After the last run, none of these pids is alive\n\n- **Laptop (00:58:51Z).** `ps -o pid,lstart,args -p <the laptop pids above>` printed only its header,\n  `PID STARTED ARGS`. `ps -axo args | grep -c 'fx-m[0-9]-M'` printed `0`.\n- **WSL2 (01:02:17Z).** `ps -o pid,lstart,args -p <the WSL pids above>` printed only its header,\n  `PID STARTED COMMAND`. Its count of fixture members printed `matching-members: 0`.\n- **Windows (00:59:00Z).** `Get-Process -Id <the Windows pids above>` printed\n  `live pids from the started list: 0`. A search for fixture command lines printed\n  `matching fx1430 command lines: 0` (00:58:52Z).\n\n## Questions this leaves open, and what would settle them\n\n| Open question | What would settle it |\n|---|---|\n| Can a non-elevated Windows supervisor create and assign a job? | Run `fixture-win/` from a standard user's SSH session. That needs a non-admin account on the Windows machine, which is a host-configuration change for the owner to approve |\n| Does the systemd user manager, and so the delegated cgroup, exist without an open login session? | Rerun w1 with every session closed and `loginctl enable-linger` unset. Enabling linger would be a configuration change |\n| Does a second handle holder keep an orphaned Windows job reachable without kill-on-job-close? | One run with a holder process that opens the named job and outlives the supervisor |\n| Does a real agent session stay in its cgroup or job? | That is outside this card, by its scope edges |\n"
 }
 --- result ---
-File created successfully at: /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/docs/spikes/whole-tree-containment.md.tmpl (file state is current in your context — no need to Read it back)
+File created successfully at: ~/GitHub/rigger-worktrees/1430-spike-engineer/docs/spikes/whole-tree-containment.md.tmpl (file state is current in your context — no need to Read it back)
 
 ### 62. 2026-11-20T01:04:57.623Z -> 2026-11-20T01:04:57.818Z  host=laptop  tool=Bash  {"description": "Fix two errors in report draft"}
 cd ~/GitHub/rigger-worktrees/1430-spike-engineer/docs/spikes && python3 - <<'EOF'
@@ -2547,7 +2547,7 @@ grep -n "wsl-run.sh. relayed\|condensed" whole-tree-containment.md.tmpl
 546:- **`wsl-run.sh` relayed `$$` into a systemd `ExecStart` for w7.** systemd read it as a literal `$`,
 
 ### 63. 2026-11-20T01:05:02.335Z -> 2026-11-20T01:05:02.458Z  host=laptop  tool=Bash  {"description": "Check baseline test result"}
-tail -12 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt
+tail -12 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt
 --- result ---
   ✔ fresh-maker/deferred/single (689.192167ms)
   ✔ fresh-maker/deferred/mixed (1120.32625ms)
@@ -2563,7 +2563,7 @@ tail -12 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-4
   ✔ continuing-maker/deferred/mixed (1177.912583ms)
 
 ### 64. 2026-11-20T01:05:22.402Z -> 2026-11-20T01:05:22.551Z  host=laptop -> hostpc -> WSL  tool=Bash  {"description": "Draft transcript appendix of unwrapped commands"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/appendix.md <<'EOF'
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/appendix.md <<'EOF'
 
 ## Appendix: commands run without the wrapper
 
@@ -2673,7 +2673,7 @@ hdr=('ABOUTME: Full transcript of every command the #1430 spike engineer ran, ea
  'Edits after the fact, each marked where made: one Microsoft account name and its SID in `whoami /groups` output are redacted; 20,209 repeated `grep` error lines from a runaway polling loop are collapsed to a note. '
  'Commands run without the wrapper are in the appendix at the end.\n\n')
 s=s.replace('# Transcript, card #1430\n', hdr+'# Transcript, card #1430\n',1)
-s+=open('/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/appendix.md').read()
+s+=open('/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/appendix.md').read()
 open(dst,'w').write(s)
 print(len(s), s.count('\n### '))
 EOF
@@ -2682,9 +2682,9 @@ docs/journal/2026-11-20-0105-1430-whole-tree-containment.md:36:  I ended it. WSL
 81285 41
 
 ### 67. 2026-11-20T01:06:01.294Z -> 2026-11-20T01:06:01.488Z  host=laptop  tool=Bash  {"description": "Fill report listings from transcript"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && python3 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/blocks.py w7 >/dev/null && python3 - <<'EOF'
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && python3 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/blocks.py w7 >/dev/null && python3 - <<'EOF'
 import json,re
-b=json.load(open('/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/blocks.json'))
+b=json.load(open('/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/blocks.json'))
 t=open('docs/spikes/whole-tree-containment.md.tmpl').read()
 def rep(m):
     if m.group(1)=='scan': return m.group(0)
@@ -2749,7 +2749,7 @@ name `user@1000.service`. The one account address `whoami /groups` printed was r
 was committed.'''
 s=s.replace('@@scan@@',scan); open(p,'w').write(s)
 EOF
-grep -n "@@" docs/spikes/whole-tree-containment.md; tail -3 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt
+grep -n "@@" docs/spikes/whole-tree-containment.md; tail -3 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt
 --- result ---
 ✔ the owner label control updates seeded issue facts by repository and issue identity (185.799583ms)
 ✔ once reports the ordinary refusal after closed cleanup exactly once with the existing refusal exit status (1026.1625ms)
@@ -2815,7 +2815,7 @@ cd ~/GitHub/rigger-worktrees/1430-spike-engineer && sed -i '' 's/Its listings ar
 221:read `""`. w7 repeated this with the same result. Its listings are in the transcript entry at 01:01:51Z.
 
 ### 74. 2026-11-20T01:06:40.035Z -> 2026-11-20T01:06:40.157Z  host=laptop  tool=Bash  {"description": "Check whether baseline finished"}
-grep -E "^exit|^# (pass|fail|tests)|✖" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt | head
+grep -E "^exit|^# (pass|fail|tests)|✖" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt | head
 --- result ---
 (Bash completed with no output)
 
@@ -3015,7 +3015,7 @@ node scripts/path-check.mjs 2>&1 | tail -3; grep -n "docs/spikes/whole-tree-cont
      0  missing paths, across the documents doc-references.json names
 
 ### 80. 2026-11-20T01:07:22.629Z -> 2026-11-20T01:07:22.815Z  host=laptop  tool=Bash  {"description": "Check baseline completion"}
-grep -E "^exit|^ℹ (pass|fail|tests)|✖" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt | head
+grep -E "^exit|^ℹ (pass|fail|tests)|✖" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt | head
 --- result ---
 (Bash completed with no output)
 
@@ -3041,7 +3041,7 @@ cd ~/GitHub/rigger-worktrees/1430-spike-engineer && git status --short
  A docs/spikes/whole-tree-containment/transcript.md
 
 ### 82. 2026-11-20T01:07:33.232Z -> 2026-11-20T01:07:33.405Z  host=laptop  tool=Bash  {"description": "Read baseline result"}
-tail -12 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt; grep -c "✖" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt
+tail -12 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt; grep -c "✖" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-baseline.txt
 --- result ---
 ✔ openIssue marks a refused kill event on its write call made, with its parsed answer, only where the result passes its success check (not on a non-zero exit, not on a timeout, not on an answer that does not parse), and never one on a read before its write, the side's or its runner's own (1.60575ms)
 ✔ closeIssue marks a refused kill event on its write call made, with its parsed answer, only where the result passes its success check (not on a non-zero exit, not on a timeout, not on an answer that does not parse), and never one on a read before its write, the side's or its runner's own (0.567708ms)
@@ -3071,8 +3071,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
 git log --oneline -1
 --- result ---
-Command was moved to the background (ID: bj0efeuah) after running for 180s. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output. You will be notified when it completes. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes. To check interim output, use Read on that file path.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command was moved to the background (ID: bj0efeuah) after running for 180s. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output. You will be notified when it completes. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. No output had been read from it when it was moved. A program that buffers its output, or a pipe into one such as tail, can keep the output file empty until the command finishes. To check interim output, use Read on that file path.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 84. 2026-11-20T01:10:49.061Z -> 2026-11-20T01:10:49.337Z  host=laptop  tool=Bash  {"description": "Check commit state"}
 cd ~/GitHub/rigger-worktrees/1430-spike-engineer && git log --oneline -1; git status --short | head -3
@@ -3083,7 +3083,7 @@ A  docs/journal/2026-11-20-0105-1430-whole-tree-containment.md
 A  docs/spikes/whole-tree-containment.md
 
 ### 85. 2026-11-20T01:10:55.040Z -> 2026-11-20T01:10:55.194Z  host=laptop  tool=Bash  {"description": "Peek at commit hook output"}
-cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output | tail -5
+cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output | tail -5
 --- result ---
 (Bash completed with no output)
 
@@ -3097,7 +3097,7 @@ cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-a
 
 ### 87. 2026-11-20T01:11:05.542Z -> 2026-11-20T01:11:05.686Z  host=laptop  tool=Monitor
 {
- "command": "cd ~/GitHub/rigger-worktrees/1430-spike-engineer; until [ \"$(git log -1 --format=%h)\" != \"ebe7949e\" ] || ! pgrep -f \"suite.sh\" >/dev/null; do sleep 5; done; git log --oneline -1; tail -15 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output",
+ "command": "cd ~/GitHub/rigger-worktrees/1430-spike-engineer; until [ \"$(git log -1 --format=%h)\" != \"ebe7949e\" ] || ! pgrep -f \"suite.sh\" >/dev/null; do sleep 5; done; git log --oneline -1; tail -15 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output",
  "description": "commit hook for #1430 report finishes",
  "timeout_ms": 1800000
 }
@@ -3105,7 +3105,7 @@ cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-a
 Monitor started (task b8m1bbs8j, expires in 30m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply.
 
 ### 88. 2026-11-20T01:15:37.167Z -> 2026-11-20T01:15:37.395Z  host=laptop  tool=Bash  {"description": "Check commit result"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output | tail -8; git log --oneline -2; git status --short | head
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output | tail -8; git log --oneline -2; git status --short | head
 --- result ---
   }
 
@@ -3129,7 +3129,7 @@ A  docs/spikes/whole-tree-containment/fixture-win/winlist.cjs
 A  docs/spikes/whole-tree-containment/fixture/fixture.sh
 
 ### 89. 2026-11-20T01:15:42.173Z -> 2026-11-20T01:15:42.396Z  host=laptop  tool=Bash  {"description": "Find failing test"}
-grep -n "✖\|not ok" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output | head; grep -n -B5 "expected: 'strict'" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output | head -30
+grep -n "✖\|not ok" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output | head; grep -n -B5 "expected: 'strict'" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output | head -30
 --- result ---
 3-      at Test.run (node:internal/test_runner/test:1467:12)
 4-      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
@@ -3221,7 +3221,7 @@ grep exit 1
       14
 
 ### 95. 2026-11-20T01:16:29.565Z -> 2026-11-20T01:16:29.832Z  host=laptop  tool=Bash  {"description": "Commit with hook verification", "run_in_background": true}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && git commit -q -F - <<'EOF' > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt 2>&1; echo "exit $?" >> /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && git commit -q -F - <<'EOF' > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt 2>&1; echo "exit $?" >> /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt
 Report #1430: whole-tree containment under WSL2 cgroups and Windows jobs
 
 The spike measured whether cgroup v2 under WSL2 and Job Objects on native
@@ -3233,11 +3233,11 @@ harness stays in the gitignored spikes/ directory.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
 --- result ---
-Command running in background with ID: blk1e15se. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/blk1e15se.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command running in background with ID: blk1e15se. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/blk1e15se.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 96. 2026-11-20T01:26:26.003Z -> 2026-11-20T01:26:26.216Z  host=laptop  tool=Bash  {"description": "Check commit landed"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && tail -4 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt; git log --oneline -1; git status --short | head -3
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && tail -4 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt; git log --oneline -1; git status --short | head -3
 --- result ---
 refused: the suite is not green.
 Fix it and commit the fix on its own before you go on (AGENTS.md, Before you start).
@@ -3249,7 +3249,7 @@ A  docs/journal/2026-11-20-0105-1430-whole-tree-containment.md
 A  docs/spikes/whole-tree-containment.md
 
 ### 97. 2026-11-20T01:26:31.140Z -> 2026-11-20T01:26:31.405Z  host=laptop  tool=Bash  {"description": "Find failing test this time"}
-grep -n "✖" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt | head; grep -n -A25 "failing tests" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt | head -50
+grep -n "✖" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt | head; grep -n -A25 "failing tests" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt | head -50
 --- result ---
 4487:✖ every backticked path in the checked documents exists or is exempt (18.895333ms)
 10892:✖ failing tests:
@@ -3300,7 +3300,7 @@ node scripts/path-check.mjs | tail -1; node --test test/path-check.test.mjs 2>&1
 ℹ fail 0
 
 ### 99. 2026-11-20T01:26:46.184Z -> 2026-11-20T01:26:46.363Z  host=laptop  tool=Bash  {"description": "Commit again with hook", "run_in_background": true}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && git commit -q -F - <<'EOF' > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt 2>&1; echo "exit $?" >> /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && git commit -q -F - <<'EOF' > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt 2>&1; echo "exit $?" >> /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt
 Report #1430: whole-tree containment under WSL2 cgroups and Windows jobs
 
 The spike measured whether cgroup v2 under WSL2 and Job Objects on native
@@ -3312,11 +3312,11 @@ harness stays in the gitignored spikes/ directory.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
 --- result ---
-Command running in background with ID: bosaytijg. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bosaytijg.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command running in background with ID: bosaytijg. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bosaytijg.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 100. 2026-11-20T01:38:04.661Z -> 2026-11-20T01:38:04.862Z  host=laptop  tool=Bash  {"description": "Check commit result"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && tail -3 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt; git log --oneline -1; git status --short | head -3
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && tail -3 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt; git log --oneline -1; git status --short | head -3
 --- result ---
 Fix it and commit the fix on its own before you go on (AGENTS.md, Before you start).
 --no-verify needs the owner's approval first.
@@ -3327,15 +3327,15 @@ A  docs/journal/2026-11-20-0105-1430-whole-tree-containment.md
 A  docs/spikes/whole-tree-containment.md
 
 ### 101. 2026-11-20T01:38:09.171Z -> 2026-11-20T01:38:09.424Z  host=laptop  tool=Bash  {"description": "Read failure"}
-f=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt; grep -n -A30 "failing tests" $f | head -50
+f=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt; grep -n -A30 "failing tests" $f | head -50
 --- result ---
 9266:✖ failing tests:
 9267-
 9268-test at test/loop.test.mjs:5559:1
 9269-✖ L7: through the run verb, a clock-held run fires a pull at its slot release (11220.27975ms)
 9270-  Error: the condition () => pulls() === 2 did not hold within 5000 ms
-9271-      at waitFor (file:///Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/test/loop-world.mjs:70:40)
-9272-      at async TestContext.<anonymous> (file:///Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/test/loop.test.mjs:5567:5)
+9271-      at waitFor (file://~/GitHub/rigger-worktrees/1430-spike-engineer/test/loop-world.mjs:70:40)
+9272-      at async TestContext.<anonymous> (file://~/GitHub/rigger-worktrees/1430-spike-engineer/test/loop.test.mjs:5567:5)
 9273-      at async Test.run (node:internal/test_runner/test:1409:7)
 9274-      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
 9275-
@@ -3353,7 +3353,7 @@ cd ~/GitHub/rigger-worktrees/1430-spike-engineer && for i in 1 2 3; do node --te
 19:38  up 8 days, 11:44, 2 users, load averages: 51.82 107.81 97.29
 
 ### 103. 2026-11-20T01:38:39.082Z -> 2026-11-20T01:38:39.380Z  host=laptop  tool=Bash  {"description": "Retry commit with hook", "run_in_background": true}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && git commit -q -F - <<'EOF' > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt 2>&1; echo "exit $?" >> /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && git commit -q -F - <<'EOF' > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt 2>&1; echo "exit $?" >> /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt
 Report #1430: whole-tree containment under WSL2 cgroups and Windows jobs
 
 The spike measured whether cgroup v2 under WSL2 and Job Objects on native
@@ -3365,18 +3365,18 @@ harness stays in the gitignored spikes/ directory.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 EOF
 --- result ---
-Command running in background with ID: bshm3ztl4. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bshm3ztl4.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command running in background with ID: bshm3ztl4. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bshm3ztl4.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 104. 2026-11-20T01:49:14.729Z -> 2026-11-20T01:49:14.954Z  host=laptop  tool=Bash  {"description": "Check commit result"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && tail -2 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt; grep -A3 "failing tests" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt | head -5; git log --oneline -1
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && tail -2 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt; grep -A3 "failing tests" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit.txt | head -5; git log --oneline -1
 --- result ---
 ℹ duration_ms 623450.070958
 exit 0
 241e48a3 Report #1430: whole-tree containment under WSL2 cgroups and Windows jobs
 
 ### 105. 2026-11-20T01:49:27.866Z -> 2026-11-20T01:49:33.163Z  host=laptop  tool=Bash  {"description": "Push branch and open PR"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && git show --stat --format= HEAD | tail -3; git show --name-only --format= HEAD | grep -c "^spikes/"; git push -q -u origin rigger-1430 2>&1 | tail -3; cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-pr.md <<'EOF'
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && git show --stat --format= HEAD | tail -3; git show --name-only --format= HEAD | grep -c "^spikes/"; git push -q -u origin rigger-1430 2>&1 | tail -3; cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-pr.md <<'EOF'
 Closes nothing; spike report for #1430 (card revision `d6218025c943`). Docs-only.
 
 **Findings**
@@ -3390,7 +3390,7 @@ Closes nothing; spike report for #1430 (card revision `d6218025c943`). Docs-only
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 EOF
-gh pr create --base main --head rigger-1430 --title "Spike #1430: whole-tree containment under WSL2 cgroups and Windows Job Objects" --body-file /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-pr.md
+gh pr create --base main --head rigger-1430 --title "Spike #1430: whole-tree containment under WSL2 cgroups and Windows Job Objects" --body-file /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-pr.md
 --- result ---
  docs/spikes/whole-tree-containment/runners/wsl.sh  |    4 +
  docs/spikes/whole-tree-containment/transcript.txt  | 1205 ++++++++++++++++++++
@@ -3451,7 +3451,7 @@ cd ~/GitHub/rigger-worktrees/1430-spike-engineer && mv spikes spikes.hidden-1430
 ℹ tests 14
 ℹ pass 14
 ℹ fail 0
-/Users/cjwilliams/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh
+~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh
 
 ### 110. 2026-11-20T15:50:01.404Z -> 2026-11-20T15:50:01.872Z  host=laptop  tool=Bash  {"description": "Record fix in transcript and stage"}
 cd ~/GitHub/rigger-worktrees/1430-spike-engineer && python3 - <<'EOF'
@@ -3471,13 +3471,13 @@ cd ~/GitHub/rigger-worktrees/1430-spike-engineer && ~/GitHub/rigger-worktrees/co
 On a clean checkout the gitignored directory does not exist, so the path
 check read its backticked name as a missing path and failed CI.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit2.txt 2>&1; echo "exit $?" >> /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit2.txt
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit2.txt 2>&1; echo "exit $?" >> /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit2.txt
 --- result ---
-Command running in background with ID: by07a2wk5. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/by07a2wk5.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command running in background with ID: by07a2wk5. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/by07a2wk5.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 112. 2026-11-20T16:00:46.260Z -> 2026-11-20T16:00:46.559Z  host=laptop  tool=Bash  {"description": "Check commit result"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && f=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit2.txt; tail -3 $f; grep -A4 "failing tests" $f | head -6; git log --oneline -2; git status --short | head -3
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && f=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit2.txt; tail -3 $f; grep -A4 "failing tests" $f | head -6; git log --oneline -2; git status --short | head -3
 --- result ---
 [rigger-1430 3791412d] Write the gitignored spike directory in prose in the #1430 report
  2 files changed, 3 insertions(+), 2 deletions(-)
@@ -3486,15 +3486,15 @@ exit 0
 241e48a3 Report #1430: whole-tree containment under WSL2 cgroups and Windows jobs
 
 ### 113. 2026-11-20T16:00:50.340Z -> 2026-11-20T16:03:50.812Z  host=laptop  tool=Bash  {"description": "Push fix through the slot", "timeout": 1800000}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && grep -E "^ℹ (pass|fail)" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit2.txt; ~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh 1430-maker -- git push -q origin rigger-1430 2>&1 | tail -3; git rev-parse HEAD origin/rigger-1430
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && grep -E "^ℹ (pass|fail)" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit2.txt; ~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh 1430-maker -- git push -q origin rigger-1430 2>&1 | tail -3; git rev-parse HEAD origin/rigger-1430
 --- result ---
 ℹ pass 5965
 ℹ fail 0
-Command was moved to the background (ID: b530p1a6a) after running for 180s. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/b530p1a6a.output. You will be notified when it completes. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command was moved to the background (ID: b530p1a6a) after running for 180s. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/b530p1a6a.output. You will be notified when it completes. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 114. 2026-11-20T16:08:26.432Z -> 2026-11-20T16:08:27.935Z  host=laptop  tool=Bash  {"description": "Confirm push and read CI status"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && tail -3 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/b530p1a6a.output; git fetch -q origin; git rev-parse HEAD origin/rigger-1430; gh pr checks 1432 2>&1 | head -20
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && tail -3 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/b530p1a6a.output; git fetch -q origin; git rev-parse HEAD origin/rigger-1430; gh pr checks 1432 2>&1 | head -20
 --- result ---
 3791412de7fc8d6db2142c99d84278252a4d29c7
 
@@ -3636,7 +3636,7 @@ For the table below, **R** means `docs/spikes/whole-tree-containment.md`; **T** 
 **B1 — The purported full transcript is incomplete (item 34).** Location: T:1182 and 1204–1206, and R:701–705. Reading-only finding, corroborated by the following read-only probe at the judged head:
 
 ```sh
-export TMPDIR=/Users/cjwilliams/GitHub/rigger-worktrees/judge-1432-codex-r1/tmp
+export TMPDIR=~/GitHub/rigger-worktrees/judge-1432-codex-r1/tmp
 sed -n '1180,1206p' docs/spikes/whole-tree-containment/transcript.txt
 ```
 
@@ -3645,7 +3645,7 @@ The output says commands “carry no exact time,” labels groups “before 00:4
 **B2 — The process census and final cleanup evidence cover a subset (items 41 and 42).** Location: R:748–790; F/fixture/fixture.sh:9–10; T final checks at 00:58:51/00:59:00/01:02:17. Reading-only finding. Exact read-only probe:
 
 ```sh
-export TMPDIR=/Users/cjwilliams/GitHub/rigger-worktrees/judge-1432-codex-r1/tmp
+export TMPDIR=~/GitHub/rigger-worktrees/judge-1432-codex-r1/tmp
 sed -n '748,790p' docs/spikes/whole-tree-containment.md
 sed -n '1072,1121p' docs/spikes/whole-tree-containment/transcript.txt
 sed -n '1166,1178p' docs/spikes/whole-tree-containment/transcript.txt
@@ -3662,13 +3662,13 @@ The Windows/WSL2 empirical portions of items 1, 3–24, 28–31 and 36–42 rest
 
 **Independent verification**
 
-All reviewer runs below were at `3791412de7fc8d6db2142c99d84278252a4d29c7` in the dispatched fresh clone on [laptop host].local, macOS 27.2.1 (26B131), Darwin 27.2.0 arm64, Node v26.13.0. `TMPDIR` was `/Users/cjwilliams/GitHub/rigger-worktrees/judge-1432-codex-r1/tmp`; the completed install and suite also set `npm_config_cache=/Users/cjwilliams/GitHub/rigger-worktrees/judge-1432-codex-r1/npm-cache`. Load figures are measurements from the slot wrapper's `sysctl -n vm.loadavg` at command start/end, not queue-entry loads.
+All reviewer runs below were at `3791412de7fc8d6db2142c99d84278252a4d29c7` in the dispatched fresh clone on [laptop host].local, macOS 27.2.1 (26B131), Darwin 27.2.0 arm64, Node v26.13.0. `TMPDIR` was `~/GitHub/rigger-worktrees/judge-1432-codex-r1/tmp`; the completed install and suite also set `npm_config_cache=~/GitHub/rigger-worktrees/judge-1432-codex-r1/npm-cache`. Load figures are measurements from the slot wrapper's `sysctl -n vm.loadavg` at command start/end, not queue-entry loads.
 
 The exact setup and full-suite commands, each piped through `tee` with `set -o pipefail`, were:
 
 ```sh
-/Users/cjwilliams/GitHub/rigger/tools/coordinator/suite-slot.sh 1432-reviewer-r1 -- caffeinate -dims npm ci
-/Users/cjwilliams/GitHub/rigger/tools/coordinator/suite-slot.sh 1432-reviewer-r1 -- caffeinate -dims npm test
+~/GitHub/rigger/tools/coordinator/suite-slot.sh 1432-reviewer-r1 -- caffeinate -dims npm ci
+~/GitHub/rigger/tools/coordinator/suite-slot.sh 1432-reviewer-r1 -- caffeinate -dims npm test
 ```
 
 | Run | UTC start → end | One-minute load start → end | Outcome and counts | Retained output in review scratch |
@@ -3760,7 +3760,7 @@ toSound: Supply complete command/time/host and failed-run transcript evidence, p
 ```
 
 ### 124. 2026-11-20T16:27:31.618Z -> 2026-11-20T16:27:31.757Z  host=laptop  tool=Bash  {"description": "Locate this session's retained tool log"}
-ls -la ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/ 2>&1 | head; ls ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents 2>/dev/null | head -30
+ls -la ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/ 2>&1 | head; ls ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents 2>/dev/null | head -30
 --- result ---
 total 0
 drwxr-xr-x@  4 cjwilliams  staff  128 Nov 19 09:10 .
@@ -3779,7 +3779,7 @@ agent-aff36391499164029.jsonl
 agent-aff36391499164029.meta.json
 
 ### 125. 2026-11-20T16:27:36.109Z -> 2026-11-20T16:27:37.904Z  host=laptop  tool=Bash  {"description": "Identify which subagent log is this session"}
-cd ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && for f in *.meta.json; do echo "$f: $(head -c 300 $f)"; done; grep -l "1430-spike-engineer" *.jsonl
+cd ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && for f in *.meta.json; do echo "$f: $(head -c 300 $f)"; done; grep -l "1430-spike-engineer" *.jsonl
 --- result ---
 agent-a9987cb5c145a20ca.meta.json: {"agentType":"spike-engineer","isBuiltIn":false,"description":"Spike #1429 durable dispatch","toolUseId":"toolu_01UzZjJhVPmSSpmvDG3H52Fk","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"opus","pickedEffortModel":"claude-opus-5-5"}
 agent-a9a3ffa429348b341.meta.json: {"agentType":"spike-engineer","isBuiltIn":false,"description":"Spike #1430 per-OS containment","toolUseId":"toolu_015F8uEQNEtZfr9bR7NSytEG","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"opus","pickedEffortModel":"claude-opus-5-5"}
@@ -3791,7 +3791,7 @@ agent-a9987cb5c145a20ca.jsonl
 agent-a9ff8ffeb5a15463e.jsonl
 
 ### 126. 2026-11-20T16:27:42.732Z -> 2026-11-20T16:27:44.303Z  host=laptop  tool=Bash  {"description": "Inspect retained session log structure"}
-cd ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && wc -l agent-a9a3ffa429348b341.jsonl && python3 - <<'EOF'
+cd ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents && wc -l agent-a9a3ffa429348b341.jsonl && python3 - <<'EOF'
 import json
 n=0
 for line in open('agent-a9a3ffa429348b341.jsonl'):
@@ -3807,13 +3807,13 @@ print(n)
 EOF
 --- result ---
      541 agent-a9a3ffa429348b341.jsonl
-2026-11-20T00:40:35.925Z assistant tool_use {'type': 'tool_use', 'id': 'toolu_012rhARAMDHxJ8GKzbfnzsrP', 'name': 'Bash', 'input': {'command': 'gh issue view 1430 --json body -q .body | shasum | cut -c1-12; gh issue view 1430; cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/temporal-s
+2026-11-20T00:40:35.925Z assistant tool_use {'type': 'tool_use', 'id': 'toolu_012rhARAMDHxJ8GKzbfnzsrP', 'name': 'Bash', 'input': {'command': 'gh issue view 1430 --json body -q .body | shasum | cut -c1-12; gh issue view 1430; cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/temporal-s
 2026-11-20T00:40:37.789Z user tool_result {'tool_use_id': 'toolu_012rhARAMDHxJ8GKzbfnzsrP', 'type': 'tool_result', 'content': 'd6218025c943\ntitle:\tTemporal spike: whether cgroup v2 under WSL2 and Job Objects on Windows end an agent\'s whole process tree\nstate:\tOPEN\nauthor:\twilliacj (USER Williams)\nlabels:\ttype:spike\ncomments:\t1\nass
-None api-request-blob tool_use {'type': 'tool_use', 'id': 'toolu_012rhARAMDHxJ8GKzbfnzsrP', 'name': 'Bash', 'input': {'command': 'cd /Users/cjwilliams/GitHub/rigger && gh issue view 1430 --json body -q .body | shasum | cut -c1-12; gh issue view 1430; cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-a
+None api-request-blob tool_use {'type': 'tool_use', 'id': 'toolu_012rhARAMDHxJ8GKzbfnzsrP', 'name': 'Bash', 'input': {'command': 'cd ~/GitHub/rigger && gh issue view 1430 --json body -q .body | shasum | cut -c1-12; gh issue view 1430; cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-a
 256
 
 ### 127. 2026-11-20T16:27:56.976Z -> 2026-11-20T16:28:05.168Z  host=laptop -> hostpc -> WSL  tool=Bash  {"description": "Check WSL sshd, tracing tools, retained task outputs"}
-ssh -o ConnectTimeout=8 wsl-hostpc 'echo wsl-ssh-ok; uname -r; which strace bpftrace; cat /proc/sys/kernel/yama/ptrace_scope' 2>&1 | head; ls /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/ | head -30
+ssh -o ConnectTimeout=8 wsl-hostpc 'echo wsl-ssh-ok; uname -r; which strace bpftrace; cat /proc/sys/kernel/yama/ptrace_scope' 2>&1 | head; ls /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/ | head -30
 --- result ---
 Connection timed out during banner exchange
 Connection to 10.0.0.29 port 2222 timed out
@@ -4192,7 +4192,7 @@ count=0
 listing run=mr2 at 2026-11-20T16:33:32.633Z on Darwin
 count=8
 2026-11-20T16:33:32.633Z E1c SIGKILL sent to process group 99236
-2026-11-20T16:33:32.813Z E1c census under /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 found and SIGKILLed 99254
+2026-11-20T16:33:32.813Z E1c census under ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-mr2 found and SIGKILLed 99254
 listing run=mr2 at 2026-11-20T16:33:44.900Z on Darwin
 count=2
 2026-11-20T16:33:46.035Z === run mr3 mode e2
@@ -4200,7 +4200,7 @@ count=2
 2026-11-20T16:34:01.273Z listing +12 s after the kill
 listing run=mr3 at 2026-11-20T16:34:01.362Z on Darwin
 count=7
-2026-11-20T16:34:01.434Z ended survivor 21315 bash /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr3
+2026-11-20T16:34:01.434Z ended survivor 21315 bash ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/fixture.sh mr3
 2026-11-20T16:34:01.434Z ended survivor 21317 fx-mr3-M1 300
 2026-11-20T16:34:01.434Z ended survivor 21318 fx-mr3-M3 300
 2026-11-20T16:34:01.434Z ended survivor 21319 fx-mr3-M2 300
@@ -4295,11 +4295,11 @@ B64=$(iconv -f utf-8 -t utf-16le watcher.ps1 | base64); echo ${#B64}; echo "$B64
 ### 140. 2026-11-20T16:34:24.281Z -> 2026-11-20T16:34:25.110Z  host=laptop -> hostpc  tool=Bash  {"description": "Start Windows watcher session in background", "run_in_background": true}
 cd ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 && FX_REC=$PWD/rec-laptop.jsonl FX_HOST=laptop node orch.cjs hostpc - -- ssh hostpc powershell -NoProfile -NonInteractive -EncodedCommand $(cat watcher.b64)
 --- result ---
-Command running in background with ID: bkte9nlh7. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bkte9nlh7.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command running in background with ID: bkte9nlh7. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bkte9nlh7.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 141. 2026-11-20T16:34:29.403Z -> 2026-11-20T16:34:29.693Z  host=laptop  tool=Bash  {"description": "Wait for watcher ready line"}
-for i in $(seq 1 30); do grep -q "watcher ready" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bkte9nlh7.output && break; perl -e 'select(undef,undef,undef,1)'; done; cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bkte9nlh7.output
+for i in $(seq 1 30); do grep -q "watcher ready" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bkte9nlh7.output && break; perl -e 'select(undef,undef,undef,1)'; done; cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bkte9nlh7.output
 --- result ---
 #< CLIXML
 watcher ready pid=21884
@@ -5345,12 +5345,12 @@ cd ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 &
 2026-11-20T01:58:23.7042435Z Cleaning up orphan processes
 
 ### 176. 2026-11-20T16:43:51.959Z -> 2026-11-20T16:43:52.222Z  host=laptop  tool=Bash  {"description": "Check retained pre-commit hook outputs"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 && T=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks; wc -l $T/bj0efeuah.output $T/blk1e15se.output $T/bosaytijg.output $T/bshm3ztl4.output 2>&1; ls -la /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/ | grep 1430
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 && T=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks; wc -l $T/bj0efeuah.output $T/blk1e15se.output $T/bosaytijg.output $T/bshm3ztl4.output 2>&1; ls -la /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/ | grep 1430
 --- result ---
-      18 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output
-       2 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/blk1e15se.output
-       2 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bosaytijg.output
-       2 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bshm3ztl4.output
+      18 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bj0efeuah.output
+       2 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/blk1e15se.output
+       2 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bosaytijg.output
+       2 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bshm3ztl4.output
       24 total
 -rw-r--r--@  1 cjwilliams  wheel  8016221 Nov 19 19:07 1430-baseline.txt
 -rw-r--r--@  1 cjwilliams  wheel  7949996 Nov 19 19:49 1430-commit.txt
@@ -5408,7 +5408,7 @@ for n, i in enumerate(order, 1):
 open(dst, 'w').write('\n'.join(out))
 print(len(order), 'calls')
 EOF
-python3 gen-session-log.py ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9a3ffa429348b341.jsonl session-log.txt && wc -c session-log.txt && grep -c "[name withheld]\|S-1-11-96-3" session-log.txt; grep -c "  ERROR" session-log.txt
+python3 gen-session-log.py ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9a3ffa429348b341.jsonl session-log.txt && wc -c session-log.txt && grep -c "[name withheld]\|S-1-11-96-3" session-log.txt; grep -c "  ERROR" session-log.txt
 --- result ---
 176 calls
   455804 session-log.txt
@@ -5823,7 +5823,7 @@ cd ~/GitHub/rigger-worktrees/1430-spike-engineer && grep -n "After E2 on Linux" 
 34:2026-11-20T16:33:16.190Z E1 SIGKILL sent to process group 74511
 57:2026-11-20T16:33:29.600Z supervisor pid 98929 
 64:2026-11-20T16:33:29.550Z supervisor pid 98929 ppid 74267 uid 501 mode e1c
-79:2026-11-20T16:33:32.813Z E1c census under /Users/cjwilliams/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-m
+79:2026-11-20T16:33:32.813Z E1c census under ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2/d-m
 101:2026-11-20T16:33:46.237Z supervisor pid 21189 
 126:2026-11-20T16:33:46.133Z supervisor pid 21189 ppid 74267 uid 501 mode e2
 223:2026-11-20T16:35:16.305Z supervisor pid 19668
@@ -5840,7 +5840,7 @@ cd ~/GitHub/rigger-worktrees/1430-spike-engineer && grep -n "After E2 on Linux" 
 581:2026-11-20T16:37:37.756Z E1c census under /home/user/1430-r2/d-wr2 found and SIGKILLed 653
 
 ### 190. 2026-11-20T16:46:40.701Z -> 2026-11-20T16:46:40.891Z  host=laptop -> hostpc -> WSL  tool=Bash  {"description": "Insert the round-2 section into the report"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cat > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/round2.md <<'EOF'
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cat > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/round2.md <<'EOF'
 ## Round 2: every measurement repeated, with every process recorded
 
 The round-1 judge found that round 1 recorded only the long-lived processes. It never recorded the
@@ -5891,7 +5891,7 @@ session and cgroup (macOS and Linux), as each run's `BEFORE ENDING` listing show
 EOF
 python3 - <<'EOF'
 p='docs/spikes/whole-tree-containment.md'; s=open(p).read()
-r=open('/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/round2.md').read()
+r=open('/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/round2.md').read()
 i=s.index('## The table'); s=s[:i]+r+s[i:]; open(p,'w').write(s)
 EOF
 grep -n "^## " docs/spikes/whole-tree-containment.md
@@ -6330,7 +6330,7 @@ was committed.
 ### Files written outside the spike's own directories
 
 ### 200. 2026-11-20T17:07:52.994Z -> 2026-11-20T17:07:56.124Z  host=laptop  tool=Bash  {"description": "Generate the session log into the evidence directory"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && python3 spikes/1430-spike-engineer/r2/gen-session-log.py ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9a3ffa429348b341.jsonl docs/spikes/whole-tree-containment/session-log.txt && tail -c 400 docs/spikes/whole-tree-containment/session-log.txt; grep -c "[name withheld]\|S-1-11-96-3" docs/spikes/whole-tree-containment/session-log.txt; date -u +%FT%TZ
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && python3 spikes/1430-spike-engineer/r2/gen-session-log.py ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9a3ffa429348b341.jsonl docs/spikes/whole-tree-containment/session-log.txt && tail -c 400 docs/spikes/whole-tree-containment/session-log.txt; grep -c "[name withheld]\|S-1-11-96-3" docs/spikes/whole-tree-containment/session-log.txt; date -u +%FT%TZ
 --- result ---
 199 calls
 t; echo "grep exit $?"
@@ -6350,12 +6350,12 @@ was committed.
 cd ~/GitHub/rigger-worktrees/1430-spike-engineer && grep -n "[name withheld]\|S-1-11-96-3" docs/spikes/whole-tree-containment/session-log.txt | cut -c1-220
 --- result ---
 2046:assert '[name withheld]' not in s and 'S-1-11-96-3' not in s
-5410:python3 gen-session-log.py ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9a3ffa429348b341.jsonl session-log.txt && wc -c session-log.txt && grep -c "[name withheld]
+5410:python3 gen-session-log.py ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9a3ffa429348b341.jsonl session-log.txt && wc -c session-log.txt && grep -c "[name withheld]
 5418:cd ~/GitHub/rigger-worktrees/1430-spike-engineer/spikes/1430-spike-engineer/r2 && grep -n "[name withheld]\|S-1-11-96-3" session-log.txt | cut -c1-200
 5421:2046:assert '[name withheld]' not in s and 'S-1-11-96-3' not in s
 
 ### 202. 2026-11-20T17:08:06.721Z -> 2026-11-20T17:08:06.970Z  host=laptop  tool=Bash  {"description": "Run credential scan over all evidence files"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && find docs/spikes/whole-tree-containment -type f | wc -l; grep -rnIiE 'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|sk-ant-|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-|BEGIN [A-Z ]*PRIVATE KEY|bearer [A-Za-z0-9._-]{20,}|(password|passwd|secret|token|api[_-]?key)[[:space:]]*[:=]' docs/spikes/whole-tree-containment > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/scan.txt; echo "grep exit $?"; wc -l < /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/scan.txt; cut -c1-220 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/scan.txt
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && find docs/spikes/whole-tree-containment -type f | wc -l; grep -rnIiE 'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|sk-ant-|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-|BEGIN [A-Z ]*PRIVATE KEY|bearer [A-Za-z0-9._-]{20,}|(password|passwd|secret|token|api[_-]?key)[[:space:]]*[:=]' docs/spikes/whole-tree-containment > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/scan.txt; echo "grep exit $?"; wc -l < /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/scan.txt; cut -c1-220 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/scan.txt
 --- result ---
       41
 grep exit 0
@@ -6480,17 +6480,17 @@ repeats each measurement with every process recorded by pid and lists
 each one absent afterwards, naming what the measuring sessions could
 not record.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit3.txt 2>&1; echo "exit $?"; grep -E "^ℹ (pass|fail)" /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit3.txt; git log --oneline -1
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit3.txt 2>&1; echo "exit $?"; grep -E "^ℹ (pass|fail)" /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit3.txt; git log --oneline -1
 --- result ---
      0  missing paths, across the documents doc-references.json names
-Command was moved to the background (ID: bux1qp6tn) after running for 180s. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bux1qp6tn.output. You will be notified when it completes. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command was moved to the background (ID: bux1qp6tn) after running for 180s. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bux1qp6tn.output. You will be notified when it completes. It is running now: do not start a second copy while it runs. If it is no longer needed, stop it with TaskStop. To check interim output, use Read on that file path.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 207. 2026-11-20T17:21:39.468Z -> 2026-11-20T17:21:39.755Z  host=laptop  tool=Bash  {"description": "Check round-2 commit result"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bux1qp6tn.output; f=/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit3.txt; grep -E "^ℹ (pass|fail)|refused" $f; grep -A6 "failing tests" $f | head -8; git log --oneline -1; git status --short | head -3
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bux1qp6tn.output; f=/private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-commit3.txt; grep -E "^ℹ (pass|fail)|refused" $f; grep -A6 "failing tests" $f | head -8; git log --oneline -1; git status --short | head -3
 --- result ---
 <persisted-output>
-Output too large (146.7KB). Full output saved to: /Users/cjwilliams/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tool-results/be0ubz4gp.txt
+Output too large (146.7KB). Full output saved to: ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tool-results/be0ubz4gp.txt
 
 Preview (first 2KB):
      0  missing paths, across the documents doc-references.json names
@@ -6522,13 +6522,13 @@ exit 0
 </persisted-output>
 
 ### 208. 2026-11-20T17:21:45.030Z -> 2026-11-20T17:21:45.162Z  host=laptop  tool=Bash  {"description": "Push round 2 through the suite slot", "timeout": 1800000, "run_in_background": true}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && ~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh 1430-maker -- caffeinate -dims git push -q origin rigger-1430 > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-push3.txt 2>&1; echo "exit $?"; tail -3 /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-push3.txt; git fetch -q origin; git rev-parse HEAD origin/rigger-1430
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && ~/GitHub/rigger-worktrees/coordinator-tools/suite-slot.sh 1430-maker -- caffeinate -dims git push -q origin rigger-1430 > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-push3.txt 2>&1; echo "exit $?"; tail -3 /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/1430-push3.txt; git fetch -q origin; git rev-parse HEAD origin/rigger-1430
 --- result ---
-Command running in background with ID: bofmooaid. Output is being written to: /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bofmooaid.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
-Session cwd remains /Users/cjwilliams/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
+Command running in background with ID: bofmooaid. Output is being written to: /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bofmooaid.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
+Session cwd remains ~/GitHub/rigger; directory changes made by the backgrounded command do not apply to subsequent commands.
 
 ### 209. 2026-11-20T17:28:52.271Z -> 2026-11-20T17:28:53.421Z  host=laptop  tool=Bash  {"description": "Confirm push and read CI status"}
-cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bofmooaid.output | tail -4; gh pr checks 1432 2>&1 | head -20
+cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/tasks/bofmooaid.output | tail -4; gh pr checks 1432 2>&1 | head -20
 --- result ---
 7358dad3ba24e2eead392153cc807d968df20cec
 7358dad3ba24e2eead392153cc807d968df20cec
@@ -6562,7 +6562,7 @@ The coordinator's own ruling, also from 2026-11-20: command and heredoc bodies q
 56:**B1 — Two evidence references break deterministic verification.** R:886–887 names `docs/spikes/whole-tree-containment/rerun/sh-laptop.log` and `docs/spikes/whole-tree-containment/rerun/sh-wsl.log`; neither exists at this head. Reading found the defect; the existing path check reproduces it:
 57-
 58-```sh
-59-export TMPDIR=/Users/cjwilliams/GitHub/rigger-worktrees/judge-1432-codex-r2/tmp
+59-export TMPDIR=~/GitHub/rigger-worktrees/judge-1432-codex-r2/tmp
 60-node scripts/path-check.mjs
 61-```
 62-
@@ -6578,7 +6578,7 @@ The coordinator's own ruling, also from 2026-11-20: command and heredoc bodies q
 74-Read-only probe at the judged head:
 75-
 76-```sh
-77-export TMPDIR=/Users/cjwilliams/GitHub/rigger-worktrees/judge-1432-codex-r2/tmp
+77-export TMPDIR=~/GitHub/rigger-worktrees/judge-1432-codex-r2/tmp
 78-sed -n '788,814p' docs/spikes/whole-tree-containment.md
 79-sed -n '1,5p' docs/spikes/whole-tree-containment/transcript.txt
 80-sed -n '1180,1185p' docs/spikes/whole-tree-containment/transcript.txt
@@ -6740,7 +6740,7 @@ cp docs/spikes/whole-tree-containment/rerun/gen-session-log.py spikes/1430-spike
 (Bash completed with no output)
 
 ### 217. 2026-11-20T21:41:59.269Z -> None  host=laptop  tool=Bash  {"description": "Regenerate session log and list its truncated calls"}
-cd ~/GitHub/rigger-worktrees/1430-spike-engineer && GEN=$(date -u +%FT%TZ) && echo $GEN > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/gen-time && python3 docs/spikes/whole-tree-containment/rerun/gen-session-log.py ~/.claude/projects/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9a3ffa429348b341.jsonl docs/spikes/whole-tree-containment/session-log.txt && python3 - <<'EOF' > /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/gaps.json
+cd ~/GitHub/rigger-worktrees/1430-spike-engineer && GEN=$(date -u +%FT%TZ) && echo $GEN > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/gen-time && python3 docs/spikes/whole-tree-containment/rerun/gen-session-log.py ~/.claude/projects/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/subagents/agent-a9a3ffa429348b341.jsonl docs/spikes/whole-tree-containment/session-log.txt && python3 - <<'EOF' > /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/gaps.json
 import re, json
 s=open('docs/spikes/whole-tree-containment/session-log.txt').read()
 calls=re.split(r'\n(?=### \d+\. 20)', s)
@@ -6755,6 +6755,6 @@ for c in calls:
     if 'moved to the background' in r or 'Command running in background' in r: bg.append((m.group(1),m.group(2)[:19],inp))
 print(json.dumps({'pers':pers,'bg':bg,'last':last}))
 EOF
-cat /private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/gaps.json | python3 -m json.tool | cut -c1-140; grep -c "[name withheld]" docs/spikes/whole-tree-containment/session-log.txt
+cat /private/tmp/claude-501/-Users-example-GitHub-rigger/17bfb854-c7ed-40ce-af2d-5578b0a83820/scratchpad/gaps.json | python3 -m json.tool | cut -c1-140; grep -c "[name withheld]" docs/spikes/whole-tree-containment/session-log.txt
 --- result ---
 [no result recorded: the session record ends before it]

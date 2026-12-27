@@ -89,6 +89,7 @@ export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', lab
     answers, columns: config.board.columns, state: join(directory, 'state'), sink, environment: {}, now,
     makerOf: (item) => config.kinds[kindOf(item, config.kinds, config.epicLabel).kind].maker,
     ...Object.fromEntries(['workspace', 'judgeDirectory', 'removeDirectories', 'contact'].map((name) => [name, () => { throw new Error(`this world has no ${name} unless its test gives one`); }])),
+    removeScratch: async () => ({ left: [], unrecorded: [] }), l2: { carriesEscalation: async () => false },
     ...dispatching,
   });
   const held = () => JSON.parse(readFileSync(statePath, 'utf8'));

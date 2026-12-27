@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readdirSync } from 'node:fs';
 import { stepEnvironment, survivingOutcome } from './maker-observations.mjs';
 import config from '../rigger.config.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
@@ -252,8 +253,8 @@ test('a held second maker completes its write after refusal of the first', SETTL
   assert.equal(failure.reached[0]?.outcome.value?.exit, 0, JSON.stringify(failure.reached));
 });
 
-/** The maker's scratch directory in a maker world for card `number`: `scratch/rigger-<number>/engineer` beside the workspaces. */
-const makerScratch = (built, number) => join(built.directory, 'workspaces', 'scratch', `rigger-${number}`, 'engineer');
+/** The scratch directory of dispatch `id` in a maker world for card `number`: `scratch/rigger-<number>/<its id's first eight digits>` beside the workspaces. */
+const makerScratch = (built, number, id) => join(built.directory, 'workspaces', 'scratch', `rigger-${number}`, id.slice(2, 10));
 
 /** Whether `each` is L1's start of the maker's dispatch, which runs the agent CLI `claude`. */
 const isMakerStart = (each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.command === 'claude';
@@ -273,20 +274,20 @@ test('given a card whose maker L3 dispatches through roleDispatch, L1 makes the 
   const made = events.findIndex((each) => each.layer === 'L1' && each.event === 'workspace.made' && each.role === 'engineer');
   const start = events.findIndex(isMakerStart);
   assert.ok(l3 >= 0 && l3 < made && made < start, JSON.stringify(events));
-  assert.deepEqual({ card: events[made].card, path: events[made].path }, { card: 1, path: makerScratch(built, 1) });
+  assert.deepEqual({ card: events[made].card, path: events[made].path }, { card: 1, path: makerScratch(built, 1, events[l3].dispatch) });
   const maker = entries.filter((entry) => entry.dispatch === events[start].dispatch);
-  assert.deepEqual(maker.map((entry) => entry.scratch?.path), [realpathSync.native(makerScratch(built, 1))]);
+  assert.deepEqual(maker.map((entry) => entry.scratch?.path), [realpathSync.native(makerScratch(built, 1, events[l3].dispatch))]);
 });
 
-test('given a maker\'s second attempt at one card, L1 makes the scratch directory fresh again, and a file left there during the first attempt is gone before the second attempt\'s dispatch.start', SETTLES_WITHIN, async () => {
+test('given a maker\'s second attempt at one card, L1 makes it a scratch directory of its own, holding nothing of the first attempt\'s', SETTLES_WITHIN, async () => {
   const seen = [];
   let built;
   built = makerWorld({
     onAppend: (context, event, fields) => {
       if (!isMakerStart({ layer: context.layer, event, command: fields.command })) return;
-      const left = join(makerScratch(built, 1), 'left.txt');
-      seen.push(existsSync(left));
-      writeFileSync(left, 'the first attempt\'s\n');
+      const at = makerScratch(built, 1, context.dispatch);
+      seen.push([at, readdirSync(at)]);
+      writeFileSync(join(at, 'left.txt'), 'the first attempt\'s\n');
     },
   });
 
@@ -295,8 +296,9 @@ test('given a maker\'s second attempt at one card, L1 makes the scratch director
   await built.fake.operations.moveItem(item.id, COLUMNS.ready);
   await built.loop.pull();
 
-  assert.deepEqual(seen, [false, false], 'the second attempt\'s maker started with the first attempt\'s file in its scratch directory');
-  assert.equal(named(built.events(), 'L1', 'workspace.removed').filter((each) => each.path === makerScratch(built, 1)).length, 1);
+  const makers = named(built.events(), 'L3', 'dispatch').filter((each) => each.role === 'engineer').map((each) => makerScratch(built, 1, each.dispatch));
+  assert.equal(new Set(makers).size, 2, JSON.stringify(makers));
+  assert.deepEqual(seen, makers.map((at) => [at, []]), 'an attempt\'s maker started with a file in its scratch directory');
 });
 
 import { publishedRuns } from './stub-claude.mjs';
