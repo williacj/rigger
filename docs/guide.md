@@ -326,7 +326,9 @@ request's head. **These do not count as work, and go without a word:**
 - any file a .gitignore file in the checkout matches, whoever made it, and whether or not the
   .gitignore file is committed: a local settings file such as .env, a local database, a log or a report;
 - any new file a Claude Code maker left in .claude-tmp, its directory for temporary files;
-- an edit that git was told to hide, with `skip-worktree` or `assume-unchanged`.
+- any other change that git status does not show. Examples are an edit git was told to hide, with
+  `skip-worktree` or `assume-unchanged`, an edit that a clean filter hides, and a new file whose name
+  git takes for a tracked file's. There may be others.
 
 **If your project has git submodules, Rigger keeps every workspace**, because it cannot tell whether a
 submodule holds work of its own. It also keeps one where anything named .git lies below the top level,

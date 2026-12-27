@@ -27,11 +27,11 @@ The first table says when the moment to empty a directory comes. The second says
 |---|---|---|
 | the card carried the escalation label at Rigger's latest read of its labels, or that read failed | kept | kept |
 | a process Rigger started may still be working in the directory or below it, or Rigger cannot read its record of them | kept | kept |
-| a change to a tracked file that is not committed, or an untracked file that no `.gitignore` file in the checkout matches | emptied | kept |
+| a change to a tracked file that is not committed, or an untracked file that no `.gitignore` file in the checkout matches, where git shows Rigger the change or the file | emptied | kept |
 | only untracked files in the directory Rigger gave the agent CLI for its temporary files | emptied | emptied |
 | only files a `.gitignore` file in the checkout matches, whether or not that file is committed, a build's output among them | emptied | emptied |
 | an untracked file that only a person's own ignore rules match, or those in the repository's info/exclude file | emptied | kept |
-| only an edit git was told to hide, which its status does not show | emptied | emptied |
+| only a change git does not show Rigger, for whatever reason, where no other row here keeps the directory. Examples are an edit git was told to hide, an edit a clean filter hides, and a new file whose name git takes for a tracked one's | emptied | emptied |
 | something that may belong to another repository: the index of the worktree records a submodule, or anything below the worktree's root is named `.git`, in capitals or not, inside an ignored directory or not | emptied | kept |
 | a process Rigger did not start working in the directory | emptied, as when Rigger replaces it | emptied, as when Rigger replaces it |
 | the tip of the card's line of work there is not the pull request's head Rigger read when it moved the card, whether ahead of it or behind it | — | kept |
@@ -42,7 +42,7 @@ The first table says when the moment to empty a directory comes. The second says
 | a stash, which the repository holds outside the directory | emptied | emptied |
 | git gives no answer to a check, or none in time | kept | kept |
 | git warns as it reads the workspace, or Rigger cannot read a directory in it | — | kept |
-| something other than Rigger replaces a directory there with a symbolic link while Rigger empties it | out: Rigger may delete what the link leads to | out: the same |
+| something other than Rigger changes what is there while Rigger checks or empties it | out: Rigger may delete what it adds and, where it puts a symbolic link in a directory's place, what the link leads to | out: the same |
 | a leftover `R-WORK-67` keeps, or anything else `R-WORK-20` refuses | kept | — |
 | anything `R-WORK-13` refuses | — | kept |
 | a locked worktree in it, whoever locked it | kept | kept |

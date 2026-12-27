@@ -4225,8 +4225,8 @@ and the index, only where git exits 0 and writes nothing to standard error, beca
 directory it could not open there alone, and still exits 0.
 
 1. **The tip** of the card's branch, checked out there, must be the head L2's answer carries.
-2. **The changes** git's status lists to tracked files must be none. L0 asks for these whatever the
-   repository's settings hide.
+2. **The changes** git's status lists to tracked files must be none. L0 sets, for this read, the
+   settings its code names, whatever the repository gives them.
 3. **The untracked files** must be none. L0 has git leave out only what the repository's own
    `.gitignore` files match. A person's own ignore rules, and those in the repository's
    `info/exclude`, hide nothing from this read.
@@ -4238,6 +4238,19 @@ no CLI's.
 
 What would reverse either exclusion: a file deleted under it that a person needed.
 
+**What git does not show.** These reads are the measure of work outside another repository, so a change
+they do not list is deleted, whatever hid it. Three examples were measured on macOS on 2026-12-26:
+
+- an edit git was told to hide, whether by a person or by `core.ignoreStat`;
+- an edit a clean filter hides, where the file's size stays the same;
+- a new file whose name differs from a tracked one's in case alone, on a volume that tells the two
+  apart, under `core.ignoreCase=true`.
+
+The list is not complete. L1 compares no file with the commit itself, and L0 leaves `core.ignoreCase`
+as the repository has it. Set to false on a Mac, it would list a `Build/` that `build/` ignores there,
+and keep that project's workspace on every card. What would reverse the measure: a change deleted this
+way that a person needed.
+
 **How L1 empties.** L1 makes a directory it may not write to writable as it comes to it. It follows no
 symbolic link it finds, to delete or to change a mode, and deletes nothing on another volume. It uses
 asynchronous calls, so the engine is not paused, and makes no git call while it deletes, so L0's one
@@ -4246,13 +4259,20 @@ git queue stays free for other cards.
 L1 checks what each path is, then acts on the path. Node offers no call that deletes inside a directory
 it holds open, so a directory another process swaps for a link between the two can lead L1 outside.
 Rigger accepts that limit. It empties a directory only once its own dispatches' processes there have
-ended, and it looks for no other's. What would reverse it: a file outside a worktree deleted this way.
+ended, and it looks for no other's. What another process adds once the checks have begun may go with
+the rest, a repository among it. What would reverse the limit: a file outside a worktree deleted this
+way.
 
 L1 answers within two minutes of L3's request. The wait in L0's git queue, the reads and the emptying
-all count. Past that bound L1 starts no further delete. The bound is a judgment. Its premise is a
-measurement on one Mac on 2026-12-26: 60,000 files holding 10 GB took 4 to 7 seconds to empty, and
-200,000 small ones 14 to 16, with no pause of the event loop above 2 milliseconds. No session has
-measured it on Linux.
+all count. Past that bound L1 starts no further delete. The bound is a judgment. Its premise is two
+measurements on 2026-12-26:
+
+- On one Mac, 60,000 files holding 10 GB took 4 to 7 seconds to empty, and 200,000 small ones 14 to
+  16, with no pause of the event loop above 2 milliseconds.
+- On Linux, in a container in a virtual machine, 60,000 files holding 983 MB took 4.2 seconds, with a
+  longest pause of 18.5 milliseconds.
+
+Linux outside a virtual machine is unmeasured.
 
 **What follows.** L1 records `workspace.emptied`, or `workspace.left` with the path and why, and
 answers L3 without rejecting. Where nothing is at the path, it records nothing. L3 hands what was left
