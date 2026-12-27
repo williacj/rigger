@@ -241,3 +241,16 @@ lines in it. `npm run check:ids`, `check:references`, `lint:spec-style`, `matrix
 The merge's first commit attempt was refused by the commit hook: `test/attempt.test.mjs`'s "the
 maker's L3 dispatch event names card 7" failed when the process-table read timed out after
 5000 ms under load. It is unrelated to this card, and the second attempt passed the hook.
+
+## The budget
+
+CI's fast job on PR #2144 failed at `npm run budget:package`: 14,936 production lines against
+14,900. Under the owner's ruling at 2119#8125380590 the card was revised, and this card raises L3's
+row in `ARCHITECTURE.md`'s "Budgets" from 2,810 to 3,010 and the package total from 14,900 to
+15,100, with the paragraph the card pins before the one on #2056. The 200 for each is the card's
+judgment, not mine. Its premise is a measurement: `npm run budget:package` counts 14,864 lines at
+`origin/main` `1e8b532e`, and card A adds 72 net.
+
+After merging `origin/main` at `1e8b532e` (#2145 touched only `test/dispatch-activities-host.test.mjs`),
+`npm run budget:package` in this worktree reports "14936 production lines, against a budget of
+15100" and exits 0. That is 14,864 plus 72, so the merge added no production lines.
