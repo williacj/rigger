@@ -1091,6 +1091,16 @@ test('a push to the default branch is refused whatever remote --repo names, sinc
   }
 });
 
+test('a push spelled with full names on both sides is refused where it targets the default branch, and not where it targets a topic', () => {
+  const clone = cloneWithDefault(temporaryDirectory('rigger-command-gate-full-names-'), 'main', 'main');
+  for (const refspec of ['refs/heads/rigger-7:refs/heads/main', 'refs/heads/main:refs/heads/main', "'refs/heads/rigger(7):refs/heads/main'"]) {
+    const { code, reason } = rule(`git push origin ${refspec}`, clone);
+    assert.equal(code, 2, refspec);
+    assert.ok(reason.includes('a push to the default branch main'), reason);
+  }
+  assert.equal(rule('git push origin refs/heads/rigger-7:refs/heads/rigger-7', clone).code, 0);
+});
+
 test('a shortened option that may or may not take the next word is refused', () => {
   // git 2.54.0 answers each as ambiguous.
   for (const command of ['git commit --re HEAD', 'git merge --s ours main']) refusesWith(command, 'more than one');
@@ -1139,23 +1149,26 @@ const ruledAt = (head, verdict, more = {}) => written(composeMarker({
 const l2Answer = (card, options = {}) => nextAction(card, CARD_KINDS, undefined, { roles: CARD_ROLES, sink: { emitter: () => ({ emit() {} }) }, ...options });
 
 /** L2's maker for `card`. Where L2 answers it `continue`, L3's loop hands that answer back with the card less its forge facts. */
-function makerOf(card) {
-  const next = l2Answer(card);
+function makerOf(card, options = {}) {
+  const next = l2Answer(card, options);
   const { forge, ...item } = card;
-  const { maker } = next.action === 'continue' ? l2Answer(item, { provisioning: {}, continuing: next }) : l2Answer(card, { provisioning: {} });
+  const { maker } = next.action === 'continue' ? l2Answer(item, { ...options, provisioning: {}, continuing: next }) : l2Answer(card, { ...options, provisioning: {} });
   const escalations = card.answered?.escalations;
   return dispatchedEscalation(escalations === undefined ? maker : answeredInstruction(maker, escalations), DISPATCH);
 }
 
-/** L2's maker for a card every judge ruled sound whose pull request the forge reads as conflicting with `base`. */
-const conflictMaker = (base, head = CARD_HEAD) => makerOf(cardSeven({ base, head, comments: [ruledAt(head, 'sound')], mergeable: 'conflicting' }));
+/** L2's maker for a card every judge ruled sound whose pull request the forge reads as conflicting with `base`, under `topic`. */
+const conflictMaker = (base, head = CARD_HEAD, topic = 'rigger-{number}') => makerOf(
+  cardSeven({ base, head, line: topic.replace('{number}', '7'), comments: [ruledAt(head, 'sound')], mergeable: 'conflicting' }), { topic },
+);
 
 /**
  * Each complete command `text` names in backticks: every span of more than one word, outside a
- * fenced block, but the pattern a judge is given for any command it runs in `head`.
+ * fenced block, but the pattern a judge is given for any command it runs in `head`. A span closes
+ * with as many backticks as opened it, so one opened with more can hold a backtick.
  */
-const commandsNamed = (text) => [...text.replace(/^```[^]*?^```$/gm, '').matchAll(/`([^`\n]+)`/g)]
-  .map(([, span]) => span).filter((span) => /\s/.test(span) && span !== 'cd ../head && <command>');
+const commandsNamed = (text) => [...text.replace(/^```[^]*?^```$/gm, '').matchAll(/(?<!`)(`+)(?!`) ?([^\n]+?) ?(?<!`)\1(?!`)/g)]
+  .map(([,, span]) => span).filter((span) => /\s/.test(span) && span !== 'cd ../head && <command>');
 
 // `R-WORK-50`, in part, and not claimed: these tests prove what a Claude maker is told and may run,
 // and that the commands bring its line of work up to date, not that a live session does so.
@@ -1164,7 +1177,7 @@ test('a maker continuing on a conflict is told each git command that merges the 
     const { evidence } = conflictMaker(base);
     assert.ok(evidence.includes(`The forge reads pull request #70 as conflicting with its base at head ${CARD_HEAD}.`), evidence);
     const named = commandsNamed(evidence);
-    for (const command of [`git fetch origin ${base}`, `git merge origin/${base}`, 'git add', 'git commit --no-edit', 'git push origin rigger-7', 'git merge --abort']) {
+    for (const command of [`git fetch origin refs/heads/${base}`, 'git merge --ff FETCH_HEAD', 'git add', 'git commit --no-edit', 'git push origin refs/heads/rigger-7:refs/heads/rigger-7', 'git merge --abort']) {
       assert.ok(named.includes(command), `the evidence names no \`${command}\`:\n${evidence}`);
     }
     assert.match(evidence, /cannot resolve.*`git merge --abort`.*escalate/);
@@ -1185,7 +1198,7 @@ function composedTexts() {
   return [
     ['a first attempt', makerOf(cardSeven({ stage: 'ready', branch: false, open: [] })), note],
     ['a continuing attempt with rulings', makerOf(cardSeven({ comments: [ruledAt(CARD_HEAD, 'needs revision', { toSound: 'Print the help.' })] })), note],
-    ['a continuing attempt on a conflict', conflictMaker('main'), 'git merge origin/main'],
+    ['a continuing attempt on a conflict', conflictMaker('main'), 'git merge --ff FETCH_HEAD'],
     ['an answered card continuing from its line', makerOf(answeredCard({ from: earlier })), note],
     ['an answered card starting again', makerOf(answeredCard({ replaces: earlier })), `git push --force-with-lease=rigger-7:${earlier} origin rigger-7`],
     ['a judge', judgeOf([]), 'gh pr comment 70 --body-file .rigger-verdict.md'],
@@ -1255,56 +1268,83 @@ test('every command L2 tells a maker or judge to run is one the shipped Claude s
 test('without the rule allowing a merge, the check of the commands L2 names fails, naming the merge', async () => {
   const settings = shippedSettings();
   settings.permissions.allow = settings.permissions.allow.filter((rule) => rule !== 'Bash(git merge:*)');
-  await assert.rejects(assertCommandsRunnable(settings), /a continuing attempt on a conflict: no rule allows `git merge origin\/main`/);
+  await assert.rejects(assertCommandsRunnable(settings), /a continuing attempt on a conflict: no rule allows `git merge --ff FETCH_HEAD`/);
 });
 
-test('the commands a conflict names, run with git around a resolution, push a line holding the base\'s head and every commit it held', async (t) => {
-  for (const [name, theirs, resolved] of [
-    ['both sides changed one file', 'the base\'s\n', 'both\n'],
-    ['the base deleted a file the card changed', undefined, undefined],
+test('the commands a conflict names, run by bash around a resolution, push a line holding the base\'s head and every commit it held', async (t) => {
+  const { allow, deny } = shippedSettings().permissions;
+  const edited = { theirs: 'the base\'s\n', resolved: 'both\n' };
+  // Each row is a clone git and Rigger's config both accept. `setUp` is what sets it apart.
+  for (const [name, { base = 'main', topic = 'rigger-{number}', theirs, resolved, merged = false, setUp = () => {} }] of [
+    ['both sides changed one file', edited],
+    ['the base deleted a file the card changed', {}],
+    ['the clone tracks only the card\'s branch', { ...edited, setUp: ({ clone }) => gitIn(clone, 'remote', 'set-branches', 'origin', 'rigger-7') }],
+    ['both names hold what bash reads as syntax', { ...edited, base: 'release(2026)', topic: 'rigger({number})' }],
+    ['both names would run a command', { ...edited, base: 'a$(id)&b;c', topic: '$(id)-{number}' }],
+    ['both names hold a single quote', { ...edited, base: 'o\'neil', topic: 'o\'neil-{number}' }],
+    ['both names hold a backtick', { ...edited, base: 'a`id`', topic: 'a`id`-{number}' }],
+    ['the base\'s name starts with what git reads as a force', { ...edited, base: '+main' }],
+    ['the remote has an older tag of the base\'s name', { ...edited, setUp: ({ remote }) => gitIn(remote, 'tag', 'main', 'main~1') }],
+    ['the clone has a tag of the card\'s branch\'s name', { ...edited, setUp: ({ clone }) => gitIn(clone, 'tag', 'rigger-7', 'HEAD~1') }],
+    ['the remote\'s push setting names another destination', { ...edited, setUp: ({ clone }) => gitIn(clone, 'config', 'remote.origin.push', 'refs/heads/*:refs/for/*') }],
+    ['git is set to only fast-forward', { ...edited, setUp: ({ clone }) => gitIn(clone, 'config', 'merge.ff', 'only') }],
+    ['the line already holds the base', { merged: true }],
   ]) await t.test(name, (context) => {
+    const card = topic.replace('{number}', '7');
     const directory = temporaryDirectory('rigger-command-gate-conflict-', { context });
-    const base = repositoryAt(join(directory, 'base'), { 'verb.txt': 'first\n', 'other.txt': 'other\n' });
-    gitIn(base, 'branch', '-M', 'main');
-    const remote = bareCloneInto(base, join(directory, 'remote.git'));
+    const source = repositoryAt(join(directory, 'base'), { 'verb.txt': 'first\n', 'other.txt': 'other\n' });
+    gitIn(source, 'branch', '-M', base);
+    const remote = bareCloneInto(source, join(directory, 'remote.git'));
     const clone = cloneInto(remote, join(directory, 'clone'));
-    gitIn(clone, 'switch', '-qc', 'rigger-7');
+    gitIn(clone, 'switch', '-qc', card);
     writeFileSync(join(clone, 'verb.txt'), 'the card\'s\n');
     gitIn(clone, 'commit', '-qam', 'the card');
-    gitIn(clone, 'push', '-q', 'origin', 'rigger-7');
+    gitIn(clone, 'push', '-q', 'origin', `refs/heads/${card}`);
     const line = gitIn(clone, 'rev-parse', 'HEAD').trim();
-    // The base moves on after the clone last read it, so only the named fetch brings its head.
-    if (theirs === undefined) rmSync(join(base, 'verb.txt'));
-    else writeFileSync(join(base, 'verb.txt'), theirs);
-    gitIn(base, 'commit', '-qam', 'the base');
-    gitIn(base, 'push', '-q', remote, 'main');
-    const head = gitIn(base, 'rev-parse', 'HEAD').trim();
+    if (!merged) {
+      // The base moves on after the clone last read it, so only the named fetch brings its head.
+      if (theirs === undefined) rmSync(join(source, 'verb.txt'));
+      else writeFileSync(join(source, 'verb.txt'), theirs);
+      gitIn(source, 'commit', '-qam', 'the base');
+      gitIn(source, 'push', '-q', remote, `refs/heads/${base}`);
+    }
+    const head = gitIn(source, 'rev-parse', 'HEAD').trim();
+    setUp({ clone, remote });
 
-    // Each named command, run as it is named; the file is resolved between the merge and the add.
-    const runs = {
-      fetch: (...rest) => gitIn(clone, 'fetch', ...rest),
-      merge: (...rest) => {
-        assert.throws(() => gitIn(clone, 'merge', ...rest), 'the merge meets no conflict, so nothing is resolved');
-        assert.match(gitIn(clone, 'status', '--porcelain'), /^(UU|UD) verb\.txt$/m);
-        if (resolved === undefined) rmSync(join(clone, 'verb.txt'));
-        else writeFileSync(join(clone, 'verb.txt'), resolved);
-      },
-      add: () => gitIn(clone, 'add', 'verb.txt'),
-      commit: (...rest) => gitIn(clone, 'commit', ...rest),
-      push: (...rest) => gitIn(clone, 'push', ...rest),
-    };
-    for (const command of commandsNamed(conflictMaker('main', line).evidence)) {
-      if (command === 'git merge --abort') continue;
-      const [program, subcommand, ...rest] = command.split(' ');
-      assert.ok(program === 'git' && Object.hasOwn(runs, subcommand), `this test runs no \`${command}\``);
-      runs[subcommand](...rest);
+    const named = commandsNamed(conflictMaker(base, line, topic).evidence);
+    assert.deepEqual(named.map((command) => command.split(' ')[1]), ['fetch', 'merge', 'add', 'commit', 'push', 'merge']);
+    for (const command of named) {
+      assert.ok(matchedBy(allow, command) && !matchedBy(deny, command), `the shipped settings do not let ${command} run`);
+      assert.equal(shippedHook(command, clone), 0, `the shipped hook refuses ${command}`);
     }
 
-    const pushed = gitIn(remote, 'rev-list', 'rigger-7').split('\n');
+    // Each command runs as the text bash is given; the file is resolved between the merge and the add.
+    const run = (command) => spawnSync('bash', ['-c', command], { cwd: clone, encoding: 'utf8', env: gitEnvironment() });
+    const succeeds = (command) => {
+      const { status, stderr } = run(command);
+      assert.equal(status, 0, `${command}: ${stderr}`);
+    };
+    const [fetch, merge, add, commit, push] = named;
+    succeeds(fetch);
+    if (merged) succeeds(merge);
+    else {
+      assert.equal(run(merge).status, 1, 'the merge meets no conflict, so nothing is resolved');
+      assert.match(gitIn(clone, 'status', '--porcelain'), /^(UU|UD) verb\.txt$/m);
+      if (resolved === undefined) rmSync(join(clone, 'verb.txt'));
+      else writeFileSync(join(clone, 'verb.txt'), resolved);
+      succeeds(`${add} verb.txt`);
+      succeeds(commit);
+    }
+    succeeds(push);
+
+    const pushed = gitIn(remote, 'rev-list', `refs/heads/${card}`).split('\n');
     assert.ok(pushed.includes(head), 'the pushed line lacks the base\'s head');
     assert.ok(pushed.includes(line), 'the pushed line lost a commit it held');
-    assert.equal(gitIn(remote, 'ls-tree', '--name-only', 'rigger-7').includes('verb.txt'), resolved !== undefined);
-    if (resolved !== undefined) assert.equal(gitIn(remote, 'show', 'rigger-7:verb.txt'), resolved);
+    if (merged) assert.equal(pushed[0], line, 'a line that held the base already is pushed changed');
+    else {
+      assert.equal(gitIn(remote, 'ls-tree', '--name-only', `refs/heads/${card}`).includes('verb.txt'), resolved !== undefined);
+      if (resolved !== undefined) assert.equal(gitIn(remote, 'show', `refs/heads/${card}:verb.txt`), resolved);
+    }
     assert.equal(existsSync(join(clone, '.git', 'MERGE_HEAD')), false, 'the merge was left unfinished');
   });
 });

@@ -745,15 +745,31 @@ function rulings({ pull, head, markers }) {
 }
 
 /**
+ * `text` as a Markdown code span, opened with more backticks than it holds together, since a branch
+ * name may hold one.
+ */
+function spanned(text) {
+  let fence = '`';
+  while (text.includes(fence)) fence += '`';
+  return fence === '`' ? `\`${text}\`` : `${fence} ${text} ${fence}`;
+}
+
+/** `text` as one literal bash argument, quoted only where bash could read a character of it otherwise. */
+const argument = (text) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
+
+/**
  * The lines of a continuing maker's evidence naming each git command that brings the pull request's
  * base branch into the line of work `line`, for a conflict, which hands the maker no marker, and what
  * to do where it cannot be resolved (`R-CONFLICT-1`, `R-WORK-50`). The shipped Claude settings allow
- * each command, so a command added here needs its rule there.
+ * each command, so a command added here needs its rule there. Each ref is named in full, since a tag
+ * may share a branch's name, and the merge takes what the fetch brought, since the clone may not track
+ * the base. `--ff` is git's default, given in case `merge.ff` is `only`, which refuses this merge.
  */
 function merging(line, { markers, base }) {
   if (markers.length > 0) return [];
+  const [theirs, ours] = [base, line].map((name) => `refs/heads/${name}`);
   return [
-    `Merge the base branch into your line of work: run \`git fetch origin ${base}\`, then \`git merge origin/${base}\`. Resolve each path in conflict and stage it by name with \`git add\`. Then run \`git commit --no-edit\`, and \`git push origin ${line}\`.`,
+    `Merge the base branch into your line of work: run ${spanned(`git fetch origin ${argument(theirs)}`)}, then \`git merge --ff FETCH_HEAD\`. Where the merge stops, resolve each path in conflict, stage it by name with \`git add\`, and run \`git commit --no-edit\`. Then run ${spanned(`git push origin ${argument(`${ours}:${ours}`)}`)}.`,
     'Where you cannot resolve the conflict, run `git merge --abort` and escalate as `ambiguous`, naming each path in conflict.',
   ];
 }
