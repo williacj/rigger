@@ -30,3 +30,15 @@ Each passed at the base and failed against the change.
 ## Evidence
 
 No deterministic baseline was run before the change, and `main`'s CI result was not read, so the baseline is unproved.
+
+With the change, `npm test` exited 0. An earlier full run, on a loaded machine and before two test worlds were fixed, exited 1.
+The host tier was not run.
+
+`npm run proof:diff -- test/stranded-cards.test.mjs --timeout 1800`, head `fb3077faa17b0d05ac6fc0cb1f56308cc0f92756`, base
+`d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7`: 169 tests, all passing at the head. No dependency changed.
+
+| Status | Tests |
+|---|---|
+| Proves (fails at the base by assertion, passes at the head) | 28: N1, N2's `closed`, N4, N5's three subtests, rows B3 to B5, B6's status issue, B7 to B11, B14 to B22 and C1 to C4 |
+| No verdict at the base, only because subtests failed | 5: the parents of N2, N5, the B1 table, the B7 table and the C1 table |
+| Passes at the base | 136, among them rows B1, B2, B12 and B13, whose later poll was silent before the change and stays silent |
