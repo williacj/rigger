@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,33 +14,40 @@ import { PIN, parsePin } from '../src/config/pin.mjs';
 import { acceptanceItems, checkAcceptanceForm } from '../src/workflow/form-check.mjs';
 import {
   FIXED, PINS, addRelease, branchExists, cardsFor, changeForge, commit, forgeState,
-  pinFile, publishMain, pullsFor, releaseJob, releaseWorkflow, runRelease, standardWorld, standardWorlds, startRun, substitute, topicBranch,
+  pinFile, publishMain, pullsFor, releaseJob, releaseWorkflow, runRelease, standardWorld, startRun, substitute, topicBranch,
 } from './release-workflow-world.mjs';
-import { gitIn, repositoryAt } from './git-repository.mjs';
+import { gitIn } from './git-repository.mjs';
 import { cloneInto } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 // Host reason: wiring; verify real Git object storage, refs and independent forge state.
 // Rigger decision: none; this checks the release fixture itself.
 test('release histories build a common prefix once and keep each source and forge private', () => {
-  let builds = 0;
-  const prepare = standardWorlds((...args) => {
-    builds++;
-    return repositoryAt(...args);
-  });
-  const first = prepare();
-  const second = prepare();
-  assert.equal(builds, 1);
-  const object = ({ source, commits: { T } }) => statSync(join(source, '.git', 'objects', T.slice(0, 2), T.slice(2))).ino;
-  assert.notEqual(object(first), object(second));
+  const first = standardWorld();
+  const second = standardWorld();
+  const original = readFileSync(join(first.source, 'README.md'), 'utf8');
+  assert.equal(typeof first.prefixId, 'symbol');
+  const storage = ({ source }) => {
+    const objects = join(source, '.git', 'objects');
+    const files = readdirSync(objects, { recursive: true }).map(name => statSync(join(objects, name), { bigint: true }))
+      .filter(entry => entry.isFile());
+    assert.ok(files.length > 0);
+    return new Set(files.map(entry => entry.dev + ':' + entry.ino));
+  };
+  const used = storage(first);
   assert.ok(first.privateKey !== second.privateKey);
   writeFileSync(join(first.source, 'README.md'), 'changed');
   gitIn(first.source, 'branch', 'private');
   gitIn(first.bare, 'branch', 'private');
   changeForge(first, state => { state.next = 9; });
   first.commits.T = 'changed';
-  for (const other of [second, prepare()]) {
-    assert.equal(readFileSync(join(other.source, 'README.md'), 'utf8'), 'widgets, after the release\n');
+  for (const other of [second, standardWorld()]) {
+    assert.equal(other.prefixId, first.prefixId);
+    for (const id of storage(other)) {
+      assert.ok(!used.has(id), 'each source owns its Git objects');
+      used.add(id);
+    }
+    assert.equal(readFileSync(join(other.source, 'README.md'), 'utf8'), original);
     assert.equal(forgeState(other).next, 1);
     for (const repo of [other.source, other.bare]) {
       assert.equal(gitIn(repo, 'branch', '--list', 'private'), '');
@@ -49,7 +56,6 @@ test('release histories build a common prefix once and keep each source and forg
         ['M', 'A', 'T', 'O', 'P'].map(name => other.commits[name]).join('\n'));
     }
   }
-  assert.equal(builds, 1);
 });
 
 /** The release's open promotion cards and the open pull requests from their branches. */

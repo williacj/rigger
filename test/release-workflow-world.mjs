@@ -138,7 +138,7 @@ function createWorld(prefix) {
   const statePath = join(root, 'forge-state.json');
   const world = {
     root, source, bare, statePath, privateKey,
-    commits: { ...prefix.commits },
+    prefixId: prefix.id, commits: { ...prefix.commits },
     state: {
       api: API, repository: REPOSITORY, bare, publicKey, appId: '424242', installation: 77,
       token: 'ghs_mintedReleaseAppToken000000000000000', next: 1,
@@ -176,26 +176,19 @@ export function publishMain(world) {
   gitIn(world.source, 'push', '-q', '--tags', world.bare, 'main:main');
 }
 
-/**
- * The standard history: `P`, holding this repository's `rigger.config.mjs`, then `O`, then `T` at `version`, its own copy of each pin naming `P`, tagged
- * `tag`; then `A`, a commit after `T`; then `M` on `main`, setting each pin to the commit `pins`
- * names for it (`P`, `O`, `T` or `A`) or to a literal value. Answers the world with its commits named.
- */
-export const standardWorld = standardWorlds();
-
 const pinned = (values) => Object.fromEntries(Object.keys(PINS).map((key) => [PINS[key], pinFile(key, values[key])]));
 
-function releasePrefix(root, build, version, tag) {
+function releasePrefix(root, version, tag) {
   const zero = '0'.repeat(40);
   const manifest = (at) => `${JSON.stringify({ name: 'widgets', version: at }, null, 2)}\n`;
-  const initial = build(join(root, 'initial'), {
+  const initial = repositoryAt(join(root, 'initial'), {
     'package.json': manifest('0.1.0'), 'README.md': 'widgets\n', 'rigger.config.mjs': readFileSync(join(ROOT, 'rigger.config.mjs'), 'utf8'),
     ...pinned({ RIGGER_COMMIT: zero, SELF_HOSTING_COMMIT: zero }),
   });
   gitIn(initial, 'branch', '-M', 'main');
   const source = join(root, 'source');
   copy(initial, source);
-  const world = { initial, source, commits: { P: gitIn(source, 'rev-parse', 'HEAD').trim() } };
+  const world = { id: Symbol(), initial, source, commits: { P: gitIn(source, 'rev-parse', 'HEAD').trim() } };
   commit(world, 'O', { 'README.md': 'widgets, before the release\n' });
   commit(world, 'T', { 'package.json': manifest(version), ...pinned({ RIGGER_COMMIT: world.commits.P, SELF_HOSTING_COMMIT: world.commits.P }) });
   gitIn(world.source, 'tag', tag, world.commits.T);
@@ -203,21 +196,25 @@ function releasePrefix(root, build, version, tag) {
   return world;
 }
 
-// Register teardown in the scope that owns the factory, before any caller
-// borrows a copy. Custom tags and versions must never enter another history.
-export function standardWorlds(build = repositoryAt) {
-  const root = temporaryDirectory('rigger-release-prefix-');
-  const prefixes = new Map();
-  return ({ pins = { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT: 'P' }, tag = 'v0.1.1', version = '0.1.1', release = {} } = {}) => {
-    const key = JSON.stringify([version, tag]);
-    if (!prefixes.has(key)) prefixes.set(key, releasePrefix(join(root, String(prefixes.size)), build, version, tag));
-    const world = createWorld(prefixes.get(key));
-    const value = (named) => world.commits[named] ?? named;
-    commit(world, 'M', pinned(Object.fromEntries(Object.keys(PINS).map((key) => [key, value(pins[key])]))));
-    publishMain(world);
-    addRelease(world, { id: 1001, tag, ...release });
-    return world;
-  };
+// Register teardown at file scope. Every caller, including the isolation
+// diagnostic, uses the same prefix for a matching version and tag.
+const prefixRoot = temporaryDirectory('rigger-release-prefix-');
+const prefixes = new Map();
+
+/**
+ * The standard history: `P`, holding this repository's `rigger.config.mjs`, then `O`, then `T` at `version`, its own copy of each pin naming `P`, tagged
+ * `tag`; then `A`, a commit after `T`; then `M` on `main`, setting each pin to the commit `pins`
+ * names for it (`P`, `O`, `T` or `A`) or to a literal value. Answers the world with its commits named.
+ */
+export function standardWorld({ pins = { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT: 'P' }, tag = 'v0.1.1', version = '0.1.1', release = {} } = {}) {
+  const key = JSON.stringify([version, tag]);
+  if (!prefixes.has(key)) prefixes.set(key, releasePrefix(join(prefixRoot, String(prefixes.size)), version, tag));
+  const world = createWorld(prefixes.get(key));
+  const value = (named) => world.commits[named] ?? named;
+  commit(world, 'M', pinned(Object.fromEntries(Object.keys(PINS).map((key) => [key, value(pins[key])]))));
+  publishMain(world);
+  addRelease(world, { id: 1001, tag, ...release });
+  return world;
 }
 
 /** Adds a release object for `tag` to the forge, published unless `draft` or `prerelease` says. */
