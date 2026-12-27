@@ -846,6 +846,11 @@ const COMMANDS = {
     return { repository: { ref: head && { target: { oid: head } } } };
   },
   [graphql(repositoryShape(`object(oid: _) { ... on Commit { oid file(path: _) { ${ENTRY} } } }`))]: fileAt,
+  // A seeded pull request giving no body holds the empty string: GitHub's GraphQL schema documents `PullRequest.body` as `String!`, never null.
+  [graphql(repositoryShape('pullRequest(number: _) { body }'))]: async (board, state, operation) => {
+    inTheRepository(state, operation);
+    return { repository: { pullRequest: { body: pullNamed(state, operation).body ?? '' } } };
+  },
   // Where real gh can differ (D29 rule 12.5): the value is the test's seed, `UNKNOWN` where none is
   // given; GitHub computes it. The contract ties its form only.
   [graphql(repositoryShape('pullRequest(number: _) { mergeable }'))]: async (board, state, operation) => {

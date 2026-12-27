@@ -2100,6 +2100,34 @@ export const FORGE_MANIFEST = {
    "after": "unchanged"
   },
   {
+   "id": "F1-78",
+   "key": 78,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { pullRequest(number: 301) { body } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"pullRequest\":{\"body\":\"Topic body\"}}}}\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-78b",
+   "key": 78,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { pullRequest(number: 302) { body } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"pullRequest\":{\"body\":\"\"}}}}\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
    "id": "F1-40",
    "key": 40,
    "args": [

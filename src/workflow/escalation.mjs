@@ -298,6 +298,17 @@ export function pendingEscalation(events, stage) {
   return stage === 'coding' && forLineHeld(escalation) ? undefined : { retry };
 }
 
+/**
+ * The newest `review.described` in `events`, a card's events in the record, whose set-aside comment
+ * or move to Review did not finish, or undefined: no maker's or judge's dispatch, escalation or
+ * recorded move of the card follows it (`ARCHITECTURE.md`, "Failure model").
+ */
+export function pendingDescription(events) {
+  const at = events.findLastIndex((event) => event.layer === 'L2' && event.event === 'review.described');
+  const past = (event) => (event.layer === 'L3' && event.event === 'dispatch' && event.role !== undefined) || (event.layer === 'L2' && ['review.escalate', 'transition'].includes(event.event));
+  return at < 0 || events.slice(at + 1).some(past) ? undefined : events[at];
+}
+
 /** Whether `changes`, an issue's label changes as the read side answers them, ever added or removed the escalation label. */
 export const everLabelled = (changes) => changes.some(({ label }) => sameLabel(label, FIXED_LABELS.escalated));
 
