@@ -415,6 +415,7 @@ function judgeOf(role, declared, tier, provider, pull, evidence, facts, items) {
     `Rigger dispatched this session, unattended, as the judge \`${role}\` of pull request #${pull.number}, at head \`${pull.head}\`.`,
     'What follows is a floor, never a limit: you may read beyond what you were given.',
     'The pull request\'s head, with the card\'s provisioning steps run in it, is in the `head` directory beside your working directory. Build and test in the `head` directory, and never edit it.',
+    'Where a check needs the code changed, change it in a disposable copy of the head under your temporary directory, test it there, and remove the copy when you finish.',
     `Before ruling, run \`git diff ${pull.base} ${pull.head}\` in your working directory as its own tool call, even when the evidence below includes the diff.`,
     'Run any command in `head` as one line: `cd ../head && <command>`.',
     'Never run git in `head`; run git commands in your working directory.',

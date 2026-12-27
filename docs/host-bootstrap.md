@@ -370,11 +370,11 @@ acceptance, and its judges rule on it. This guide binds nobody by itself.
    - facts the card predeclares;
    - this repository's owner and name, the logins that work on it, and the commit identity the
      owner configured;
-   - the owner's laptop login name, and paths under its home directory, in citations and evidence;
+   - the owner's laptop login name, written alone;
    - public product and vendor names.
 
-   The entry for the owner's laptop login name and home paths makes no other account, device or
-   name publishable, in such a path or elsewhere. Work may link a comment of this repository that
+   That entry makes no other account, device or name publishable. A path under the laptop's home
+   directory is written with `~` for that directory. Work may link a comment of this repository that
    was public before #1485's rules, as linking it is not publishing. Copying private content out of
    such a comment stays barred.
 2. **Collection.** This rule binds the output of a command run to make evidence or to look at the

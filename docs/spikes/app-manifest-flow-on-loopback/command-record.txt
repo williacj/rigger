@@ -105,7 +105,7 @@ n=$(( $(cat "$A/.seq" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$A/.seq"
 start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 out="$A/private/E$n.out"
-( cd /Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer && /bin/bash -c "$cmd" ) >"$out" 2>&1
+( cd ~/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer && /bin/bash -c "$cmd" ) >"$out" 2>&1
 code=$?
 end="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 {
@@ -433,7 +433,7 @@ R3 arrived
   },
 pid=99906 exited at 2026-12-03T17:09:13Z
 fake code occurrences in listener log: 0
-{"at":"2026-12-03T17:09:12.702Z","event":"started","pid":99906,"node":"v26.13.0","bound":["127.0.0.1:47580 (form page)","127.0.0.1:47581 (r1)","127.0.0.1:47582 (r2)","[::1]:47582 (r2)","[::1]:47583 (r3)"],"control":"/Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer/ctl.sock","apps":{"r1":{"name":"rigger-1582-spike-1","redirect_url":"http://127.0.0.1:47581/r1"},"r2":{
+{"at":"2026-12-03T17:09:12.702Z","event":"started","pid":99906,"node":"v26.13.0","bound":["127.0.0.1:47580 (form page)","127.0.0.1:47581 (r1)","127.0.0.1:47582 (r2)","[::1]:47582 (r2)","[::1]:47583 (r3)"],"control":"~/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer/ctl.sock","apps":{"r1":{"name":"rigger-1582-spike-1","redirect_url":"http://127.0.0.1:47581/r1"},"r2":{
 {"at":"2026-12-03T17:09:12.826Z","event":"callback","cell":"r1","app":"rigger-1582-spike-1","path":"/r1","params":["code","state"],"code_present":true,"state_present":true,"state_matches_sent":false,"local_address":"127.0.0.1","local_port":47581,"remote_address":"127.0.0.1","host_header":"127.0.0.1:47581","user_agent":"curl/8.7.1"}
 {"at":"2026-12-03T17:09:12.832Z","event":"callback","cell":"r2","app":"rigger-1582-spike-2","path":"/r2","params":["code","state"],"code_present":true,"state_present":true,"state_matches_sent":false,"local_address":"127.0.0.1","local_port":47582,"remote_address":"127.0.0.1","host_header":"localhost:47582","user_agent":"curl/8.7.1"}
 {"at":"2026-12-03T17:09:12.837Z","event":"callback","cell":"r2","app":"rigger-1582-spike-2","path":"/r2","params":["code","state"],"code_present":true,"state_present":true,"state_matches_sent":false,"local_address":"::1","local_port":47582,"remote_address":"::1","host_header":"localhost:47582","user_agent":"curl/8.7.1"}
@@ -552,7 +552,7 @@ ps -o pid=,lstart=,command= -p 241
 exit 0, ended 2026-12-03T17:11:00Z
 
 ```text
-  241 <private: local time>     /opt/homebrew/bin/node /Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer/listener.mjs
+  241 <private: local time>     /opt/homebrew/bin/node ~/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer/listener.mjs
 6
 ```
 
@@ -574,7 +574,7 @@ awk '/"event":"started","pid":241/{f=1} f' "$HOME/rigger-spike-archive/1582/list
 exit 0, ended 2026-12-04T22:27:51Z
 
 ```text
-  241 <private: local time>     /opt/homebrew/bin/node /Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer/listener.mjs
+  241 <private: local time>     /opt/homebrew/bin/node ~/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer/listener.mjs
 6
        1
 {"at":"2026-12-03T17:10:26.729Z","event":"started","pid":241,"node":"v26.13.0","bound":["127.0.0.1:47580 (form page)","127.0.0.1:47581 (r1)","127.0.0.1:47582 (r
@@ -1216,7 +1216,7 @@ Output: private item P2 (the full output of the failed E2 attempt, secrets alrea
 The wait loop meant to hold W11 (E2) until 23:37:05Z ran in zsh, whose `[` builtin does not support `\<` ("(eval):1: condition expected: <"). The test failed, the loop exited at once, and rec.sh ran W11 at 2026-12-04T22:43:57Z (E28), when E1's code was 456 seconds old, not more than one hour. This contradicts the stated intent 1582#7426273268 ("at 23:37:05Z or later"). GitHub returned 201 and created rigger-1582-spike-5 (id 6065540, created_at 22:43:57Z). The wait loop itself is not a rec.sh entry; its exact text was:
 
 ```sh
-cd /Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer && while [ "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \< "2026-12-04T23:37:05Z" ]; do /bin/sleep 5; done; ./rec.sh "W11 (E2, ...)" <<CMD ... CMD
+cd ~/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer && while [ "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \< "2026-12-04T23:37:05Z" ]; do /bin/sleep 5; done; ./rec.sh "W11 (E2, ...)" <<CMD ... CMD
 ```
 
 No further write is made until the owner rules.
@@ -1393,7 +1393,7 @@ exit 0, ended 2026-12-05T04:59:11Z
 Secrets search after cleanup, counts only: private-key headers, and secret or code fields holding anything but the removal marker, over the spike directory, the archive, the pull request's files (the branch's changed files and the PR body draft) and every comment on #1582 (the pull request has no comments yet)
 
 ```sh
-W=/Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582
+W=~/GitHub/rigger-worktrees/rigger-1582
 gh api repos/williacj/rigger/issues/1582/comments --paginate --jq '.[].body' > comments.txt
 gh issue view 1582 --repo williacj/rigger --json body --jq .body >> comments.txt
 files=$(cd $W && git ls-files -mo --exclude-standard docs doc-references.json | sed "s|^|$W/|")
@@ -1429,7 +1429,7 @@ pr files searched: 4 plus pr-body.md
 Secrets search, refined: private-key headers as PEM writes them (-----BEGIN ... KEY-----), and where each literal '-----BEGIN' of E36 stands (file and line, the line cut to 100 characters)
 
 ```sh
-W=/Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582
+W=~/GitHub/rigger-worktrees/rigger-1582
 gh api repos/williacj/rigger/issues/1582/comments --paginate --jq '.[].body' > comments.txt
 gh issue view 1582 --repo williacj/rigger --json body --jq .body >> comments.txt
 files=$(cd $W && git ls-files -mo --exclude-standard docs doc-references.json | sed "s|^|$W/|")
@@ -1474,7 +1474,7 @@ comments: PEM key headers 0
 Secrets search on the final content after the owner's privacy ruling: PEM key headers, secret or code JSON fields not <removed>, code= query values, and where every literal '-----BEGIN' stands; over the spike directory, the archive, the four branch files as they stand in the worktree, the PR title and body drafts, and every comment on #1582 with its body (the PR does not exist yet)
 
 ```sh
-W=/Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582
+W=~/GitHub/rigger-worktrees/rigger-1582
 gh api repos/williacj/rigger/issues/1582/comments --paginate --jq '.[].body' > comments.txt
 gh issue view 1582 --repo williacj/rigger --json body --jq .body >> comments.txt
 files=$(cd $W && git diff --name-only origin/main...HEAD | sed "s|^|$W/|")
@@ -1558,20 +1558,20 @@ branch files searched: 4
 These are the commands the spike engineer ran that `rec.sh` did not record, in order. Where the command left no
 timestamp of its own, its time is bounded by the neighbouring entries. Such a time is a judgment, and the bound is its
 premise. Every path is under the laptop login's home directory. `<spike>` stands for
-`/Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer`, and `<A>` for
+`~/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer`, and `<A>` for
 `~/rigger-spike-archive/1582`.
 
 ### Before E1, 2026-12-03, before 17:07:40Z: reading the card and setting up the worktree
 
 1. `gh issue view 1582 --comments; echo ======; gh issue view 1581 --comments`
 2. `gh issue view 1582 --json title,body,comments,labels,state 2>&1 | head -c 30000`
-3. `grep -n "^#" docs/host-bootstrap.md | head -50; ls /Users/cjwilliams/GitHub/rigger-worktrees/ 2>&1 | head; git worktree list | grep 1582`.
+3. `grep -n "^#" docs/host-bootstrap.md | head -50; ls ~/GitHub/rigger-worktrees/ 2>&1 | head; git worktree list | grep 1582`.
    The `ls` showed this repository's own worktree names, which are card numbers and roles. None is copied here.
 4. `sed -n 205,400p docs/host-bootstrap.md`
 5. `ls docs/spikes/ | tail -30; grep -rln "archive" docs/spikes/*.md | head; grep -rhn "spike-archive\|\.config/rigger/spikes\|archive is\|archive at\|archive, " docs/spikes/ | head -20`
-6. `grep -n "spikes" .gitignore; git fetch -q origin main && git worktree add -b rigger-1582 /Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582 origin/main 2>&1 | tail -2; ls -ld ~/rigger-spike-archive ~/rigger-spike-archive/1582 2>&1`
-7. `mkdir -p <spike> && cd /Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582 && git check-ignore -v spikes/1582-spike-engineer/x && git branch --unset-upstream && git status --short`
-8. `chmod +x /Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer/rec.sh`. It ran in the same call as E1, just before it.
+6. `grep -n "spikes" .gitignore; git fetch -q origin main && git worktree add -b rigger-1582 ~/GitHub/rigger-worktrees/rigger-1582 origin/main 2>&1 | tail -2; ls -ld ~/rigger-spike-archive ~/rigger-spike-archive/1582 2>&1`
+7. `mkdir -p <spike> && cd ~/GitHub/rigger-worktrees/rigger-1582 && git check-ignore -v spikes/1582-spike-engineer/x && git branch --unset-upstream && git status --short`
+8. `chmod +x ~/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer/rec.sh`. It ran in the same call as E1, just before it.
 
 ### 2026-12-03, between E3 and E11
 
@@ -1601,7 +1601,7 @@ premise. Every path is under the laptop login's home directory. `<spike>` stands
 19. Between 22:43:25Z and 22:43:49Z: a `gh api … --paginate` read of #1582's comments posted after 22:31Z.
 20. At 22:43:5xZ, run in the background (this is the defect the disclosure after E28 records):
     ```sh
-    cd /Users/cjwilliams/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer && while [ "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \< "2026-12-04T23:37:05Z" ]; do /bin/sleep 5; done; ./rec.sh "W11 (E2, stated in 1582#7426273268): the listener exchanges rigger-1582-spike-5's code, never exchanged, more than one hour after its arrival; sanitized status and body with the code's age" <<'CMD'
+    cd ~/GitHub/rigger-worktrees/rigger-1582/spikes/1582-spike-engineer && while [ "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \< "2026-12-04T23:37:05Z" ]; do /bin/sleep 5; done; ./rec.sh "W11 (E2, stated in 1582#7426273268): the listener exchanges rigger-1582-spike-5's code, never exchanged, more than one hour after its arrival; sanitized status and body with the code's age" <<'CMD'
     ./ctl.sh 'exchange?cell=e1'
     CMD
     ```

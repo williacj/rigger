@@ -4,10 +4,10 @@ ABOUTME: Card #1460 commit attempt 3, refused by the commit hook: the suite's fa
 test at test/loop.test.mjs:5559:1
 ✖ L7: through the run verb, a clock-held run fires a pull at its slot release (10378.60575ms)
   Error: the condition () => pulls() === 2 did not hold within 5000 ms
-      at waitFor (file:///Users/cjwilliams/GitHub/rigger-worktrees/1460-spike-engineer/test/loop-world.mjs:70:40)
+      at waitFor (file://~/GitHub/rigger-worktrees/1460-spike-engineer/test/loop-world.mjs:70:40)
       at runNextTicks (node:internal/process/task_queues:65:5)
       at process.processImmediate (node:internal/timers:541:9)
-      at async TestContext.<anonymous> (file:///Users/cjwilliams/GitHub/rigger-worktrees/1460-spike-engineer/test/loop.test.mjs:5567:5)
+      at async TestContext.<anonymous> (file://~/GitHub/rigger-worktrees/1460-spike-engineer/test/loop.test.mjs:5567:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
 

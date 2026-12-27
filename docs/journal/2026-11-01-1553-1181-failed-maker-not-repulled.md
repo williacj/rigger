@@ -40,7 +40,7 @@ It passed 28/28, exit 0, at measured loads 9.80/9.43. Its full output is
 ## Red and green
 
 F1 was written before its production change. The command was
-`TMPDIR=/Users/cjwilliams/GitHub/rigger-worktrees/codex-1181-tmp caffeinate -i npm test -- test/failed-maker.test.mjs`.
+`TMPDIR=~/GitHub/rigger-worktrees/codex-1181-tmp caffeinate -i npm test -- test/failed-maker.test.mjs`.
 The genuine red, in `1181-F1-red-2.log`, was:
 
 ```text
@@ -120,7 +120,7 @@ eb16be39d8a6 names it F1c. At reviewed head bdc2012f73f83789763bef0fb3217384615d
 before changing production, the new F1c test failed with
 `a refused end must not redispatch a maker that ran and left the forge empty`,
 `2 !== 1`. The command was
-`TMPDIR=/Users/cjwilliams/GitHub/rigger-worktrees/codex-1181-tmp caffeinate -i npm test -- --test-name-pattern='^F1c:' test/failed-maker.test.mjs`.
+`TMPDIR=~/GitHub/rigger-worktrees/codex-1181-tmp caffeinate -i npm test -- --test-name-pattern='^F1c:' test/failed-maker.test.mjs`.
 Full output is `1181-F1c-red.log` in that TMPDIR; one-minute loads were
 11.49 at start and end, with 470 user processes at start. This red came before
 its fix; the same test then passed (`1181-F1c-green.log`, loads 10.97/10.97).
@@ -182,7 +182,7 @@ At reviewed head 2c1d21d8196d738207ab68b7defbda8d7e8a1b9c, before this correctio
 the new genuine-needs-revision regression had a passing fresh cell and a failing
 continuing cell. Its assertion was `R-WORK-34: only a fresh failed maker reads
 forge work`, actual `['readBranches']`, expected `[]`. It ran with
-`TMPDIR=/Users/cjwilliams/GitHub/rigger-worktrees/codex-1181-tmp caffeinate -i npm test -- --test-name-pattern='^F4 continuing:' test/failed-maker.test.mjs`.
+`TMPDIR=~/GitHub/rigger-worktrees/codex-1181-tmp caffeinate -i npm test -- --test-name-pattern='^F4 continuing:' test/failed-maker.test.mjs`.
 `1181-r3-continuing-red.log` retains all output: total/pass/fail 3/1/2, no
 cancel/skip/todo, loads 12.62/12.81, 429 user processes at start. The identical
 named target passed 3/3 after correction (`1181-r3-continuing-green.log`,
