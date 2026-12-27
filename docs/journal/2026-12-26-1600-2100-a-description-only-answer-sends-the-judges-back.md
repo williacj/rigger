@@ -54,7 +54,7 @@ A, B and C and their parents. A receipt then found three of the new rows matchin
 show", so they now match what is named instead. No row of D fails there, as the ruling says. The first draft of D's fix
 made the settle wait for the timeline. It was taken out on the ruling, before any commit.
 
-The same agent attacked A to D again at `926373fe`, whose source `H` still holds. It
+The same agent attacked A to D again at `926373fe`, whose source stood until round two. It
 reported no wrong behaviour in 5,850 histories: the five ways a revision is asked for, two faulted runs
 in a row, and an owner's verdict arriving before the second or the third run. It says it did not run a
 pull request replaced between two faults, or an owner's verdict that lands during a run.
@@ -87,7 +87,7 @@ E has one effect more. Where such a card's timeline cannot be read, L2 now refus
 the read, where at an unknown mergeability it took no action. The architect confirmed it, since it is
 what L2 does at a known mergeability (`R-ESCALATE-33`). A test holds it.
 
-The same agent attacked both fixes at `H`. It ran 4,250 random histories of two to six faulted runs
+The same agent attacked both fixes at `M`. It ran 4,250 random histories of two to six faulted runs
 and then clean ones, and 1,600 directed cases from a refused comment and a move by hand. It reported
 nothing that needs a change. The same checks over the source at `41e55042` raise both old faults.
 
@@ -99,6 +99,44 @@ the judges are sent back and nothing merges.
 It says it did not run an event the record refuses, "Limits" 5 included, a person who acts during a
 run, a pull request or an acceptance changed partway, a run a clock trigger keeps up, the Temporal
 path or a real forge.
+
+## Round three
+
+Both judges ruled `needs revision` at `284a4d89` on item 24 alone, and reported that the code passed
+every case they tried. Both faults were in `test/description-answer.test.mjs`, and `src/` did not change:
+
+- An owner's `sound` with an item unmet met a mergeable pull request alone. A mutation that drops it
+  at an unknown mergeability survived the file.
+- The row "insufficient on coverage" held a marker with no `coverageReason`. No reader takes that, so
+  the row repeated the unreadable one.
+
+The table for Coding now runs whole scenes. This is what covers each combination item 24 names, each
+at two panels, one naming the owner, and at an agent judge that is sound and one that needs revision:
+
+| The owner's ruling | Mergeable | Conflicting | Unknown | The read fails | After a maker that exited non-zero, at all four | Held by |
+|---|---|---|---|---|---|---|
+| `needs revision` | yes | yes | yes | yes | yes | m61 to m64 |
+| `sound` with an item unmet | yes | yes | yes | yes | yes | m65 to m68 |
+| `critical`, then the owner's answer | yes | yes | yes | yes | yes | m69 to m72, m78 |
+| `critical` with no answer after it | yes | yes | yes | yes | asks for no maker | m57 |
+| insufficient on coverage, readable | yes | yes | yes | yes | asks for no maker | m73 |
+| unreadable | yes | yes | yes | yes | asks for no maker | m74 |
+| edited | yes | yes | yes | yes | asks for no maker | m74, m75 |
+| naming a provider | yes | yes | yes | yes | asks for no maker | m76 |
+| sound | yes | yes | yes | yes | asks for no maker | m77 |
+| absent | yes | yes | yes | yes | asks for no maker | the rows compare with it |
+
+That is 160 rows for the rulings and 48 for the failed maker. Each compares the makers started, the
+rulings each was given, the escalations and the merges, of which there are none.
+
+Each verdict body in the file now goes through `reading`, which fails the test unless it parses to the
+state and the fields its name claims. With the former fixture put back, the file fails at once with
+"a fixture should read as marker: coverage is ruled insufficient with no coverageReason".
+
+The architect also noted, without blocking, that the first Coding test claimed `R-ESCALATE-34` though
+round two had left the answered `critical` to the test beside it. The table above holds that case
+itself, so the claim stays. The architect's own mutation, which 37 passing tests had let through, is
+m78, and the table fails on it.
 
 ## Where it meets #2071
 
@@ -112,17 +150,21 @@ case was taken again after the merge.
 
 ## Verification
 
-Measured on one macOS host. `B` is the merge base, `439e5976`; `H` is `4da6e9ca`, the commit that merges
-`B` in, where only the generated test matrix conflicted. The commit after `H` changes only this file.
+Measured on one macOS host. `B` is the merge base, `439e5976`. `M` is `4da6e9ca`, the commit that merges
+`B` in, where only the generated test matrix conflicted. `H` is `4923e65e`, round three's tests. After `M`
+only `test/description-answer.test.mjs`, the generated matrix and this file change, so `src/` is the
+same at both. The commit after `H` changes only this file.
 
 | Command | At | Result |
 |---|---|---|
 | `npm test` | `b6c66d50`, the base the work started from | exit 0; 9778 tests, 9776 pass, 0 fail, 2 todo |
 | the commit hook, which runs only the deterministic test files a commit touches | `926373fe`, the round-one fixes | exit 0; 7345 tests, 7343 pass, 0 fail, 2 todo |
 | the commit hook, the same way | `c7956bc7`, the round-two fixes | exit 0; 7711 tests, 7709 pass, 0 fail, 2 todo |
-| the merge commit's hook, which since #1820 runs the whole deterministic tier | the tree of `H` | exit 0; 10640 tests, 10638 pass, 0 fail, 2 todo |
-| `npm run test:host --` the eleven host files below | `H` | exit 0; 298 tests, 233 pass, 65 skipped |
-| `npm test -- test/run-host.test.mjs` | `H` | exit 0; 1 tests, 1 pass |
+| the merge commit's hook, which since #1820 runs the whole deterministic tier | the tree of `M` | exit 0; 10640 tests, 10638 pass, 0 fail, 2 todo |
+| `npm run test:host --` the eleven host files below | `M` | exit 0; 298 tests, 233 pass, 65 skipped |
+| `npm test -- test/run-host.test.mjs` | `M` | exit 0; 1 test, 1 pass |
+| the push hook, the whole deterministic tier | `284a4d89` | exit 0; 10640 tests, 10638 pass, 0 fail, 2 todo |
+| the commit hook, which runs the touched test file | `H` | exit 0; 935 tests, 935 pass |
 | `RIGGER_LIVE_GH=1 npm run test:host -- --test-name-pattern="gh contract against real gh: a pull request's description" test/gh-contract-host.test.mjs` | `c682074b`; no later commit touches this read or its case | exit 0; 1 pass |
 | `npm run matrix:check`, and each of `check:references`, `check:paths`, `check:ids`, `check:words`, `check:headers`, `lint:spec-style`, `budget:package`, `budget:instructions` | `H` | exit 0 |
 | `npm run preflight -- 2100` | `H`, with this file still uncommitted | every check passes but `clean`, which names this file; run again on the commit that holds it |
@@ -156,8 +198,8 @@ to 14,900.
 
 | Verdict | Tests, subtests included |
 |---|---|
-| proves | 298 |
-| passes at the base | 348 |
+| proves | 418 |
+| passes at the base | 496 |
 | no verdict at the base | 21 |
 | fails at the head | 0 |
 
@@ -166,18 +208,20 @@ are the rows of the unread timeline where the mergeability read fails too, one f
 base L2 decides nothing for them, so the test meets a missing decision before its assertion. The rows
 beside them, at an unknown mergeability, prove the same rule.
 
-The 348 are rows whose required outcome is the base's own:
+The 496 are rows whose required outcome is the base's own:
 
-- 280 rows of "every verdict that continues the maker": all 224 of Review and Owner, which that fault
+- 344 rows of "every verdict that continues the maker": all 288 of Review and Owner, which that fault
   never reached, and the 56 of Coding that the base already answers so.
+- 112 rows of "in Coding, an owner's ruling": those whose owner's ruling asks for no maker.
 - 4 rows of the unread timeline, at a mergeability the forge knows.
-- 64 from round one: the description untouched (`D-1`, `D-4`), the answers with a rule of their own
+- 36 from round one: the description untouched (`D-1`, `D-4`), the answers with a rule of their own
   (`D-9` to `D-11`), the comments that must have no effect (`W2` to `W4`), an unasked owner's verdict
-  (`W5`), a judge that no comment names, a stop before the event (the first `S1` row), an answer already
-  finished, and, in 28 rows, an owner's ruling that asks for nothing in Coding.
+  (`W5`), a judge that no comment names, a stop before the event (the first `S1` row) and an answer
+  already finished.
 
-The mutations below show that the 64 discriminate, m57 the last of them. The other 284 guard what
-already held. The rows that E concerns are among the 298, and m60 fails them.
+The mutations below show that the 36 discriminate, and the 112 but for the rows with no owner's ruling,
+which the others are compared with. The 348 others guard what already held.
+The rows that E concerns are among the 418, and m60 fails them.
 
 The same command over `test/set-aside-memory.test.mjs` gives 2 `proves`, the changed row's two cases,
 178 that pass at the base and 1 parent with no verdict.
@@ -224,7 +268,7 @@ In `test/description-answer.test.mjs`:
 | whoever asked for the revision … | a stop or a failed read loses a maker the owner asked for, withholds a ruling from it, or drops the owner's say at the end | s01, s07 |
 | every verdict that continues the maker does so from every column … | a verdict that asks for a maker is lost at some column, panel or mergeability, or an unanswered `critical` starts one | none |
 | a Coding card whose owner ruled a critical, and whose timeline cannot be read … | the unread answer is passed over, and nothing names the read | none |
-| in Coding, an owner's ruling … | a ruling that asks for nothing starts a maker, or one that asks for revision starts none | none |
+| in Coding, an owner's ruling … | a ruling that asks for nothing starts a maker, or one that asks for revision starts none, at some panel, agent's ruling or mergeability, or once a maker has failed | none |
 | a judge sent back is told … | the judge rules again without knowing what changed, or the wrong judge is told | s03 |
 | the event is recorded before the comment is posted … | a stop between the two leaves a comment no event explains | s01 |
 
@@ -251,7 +295,7 @@ replacement rewrites words no requirement, card item or test title fixes. All se
 
 ## Mutations each new behaviour is held by
 
-`npm run mutation:receipt` at `H`, over the tests its defect concerns. All 60 are `killed`: the
+`npm run mutation:receipt` at `H`, over the tests its defect concerns. All 78 are `killed`: the
 anchor was found once, an assertion failed, and the file was restored and passed again. ⏎ is a line break.
 
 | Id | The defect made | Source | Anchor | Replacement | First test to fail its assertion |
@@ -311,11 +355,29 @@ anchor was found once, an assertion failed, and the file was restored and passed
 | m54 | a maker a conflict sent escalates as critical | `transitions.mjs` | <code>category: 'ambiguous', pull: open[0].number</code> | <code>category: rulings.length ? 'ambiguous' : 'critical', pull: open[0].number</code> | D-1 |
 | m55 | the reviewer alone is told | `judges.mjs` | <code>setAside.has(role) &amp;&amp; !governing.has(role)</code> | <code>role === 'reviewer' &amp;&amp; setAside.has(role) &amp;&amp; !governing.has(role)</code> | set aside in a panel, the architect is told so in one line, and in nothing else that differs |
 | m56 | the notice names no ruling at this head | `judges.mjs` | <code>Since the last ruling at this head, the</code> | <code>The</code> | set aside in a panel, the reviewer is told so in one line, and in nothing else that differs |
-| m57 | any owner's ruling in Coding continues the maker | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState !== undefined ? ownerSends(</code> | reviewer, agent sound, owner sound |
+| m57 | any owner's ruling in Coding continues the maker | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState !== undefined ? ownerSends(</code> | reviewer, mergeable, agent sound, owner critical |
 | m45 | a set-aside comment is not seen once the forge refuses a merge | `marker.mjs` | <code>(aside === undefined &#124;&#124; before(aside, comment))</code> | <code>true</code> | the verdicts follow the comment, and the owner's answer has the merge asked for again |
 | m58 | only a move to Review ends an unfinished answer | `escalation.mjs` | <code>['review.escalate', 'transition'].includes(event.event)</code> | <code>(event.event === 'review.escalate' &#124;&#124; (event.event === 'transition' &amp;&amp; event.to === 'review'))</code> | S5 a person moved the card to review, where an agent asked, and 1 of its makers could not start |
 | m59 | a judge sent since does not end an unfinished answer | `escalation.mjs` | <code>(event.layer === 'L3' &amp;&amp; event.event === 'dispatch' &amp;&amp; event.role !== undefined)</code> | <code>(event.layer === 'L3' &amp;&amp; event.event === 'dispatch' &amp;&amp; event.role !== undefined &amp;&amp; event.attempt !== undefined)</code> | S5 a judge sent after a person moved the card to Review leaves nothing to finish once a person moves it back |
 | m60 | the owner's answer is not read where no action shows that it matters | `facts.mjs` | <code> &#124;&#124; makerAction(nextFor({ ...card, answered: { starts: {} } }))</code> | (nothing) | coding, reviewer, unknown, agent sound, owner critical, answered |
+| m61 | in Coding an owner's needs revision is dropped where the mergeability is mergeable | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'needs revision' &amp;&amp; card.forge.mergeable?.value === 'mergeable') ? ownerSends(</code> | reviewer, mergeable, agent sound, owner needs revision |
+| m62 | in Coding an owner's needs revision is dropped where the mergeability is conflicting | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'needs revision' &amp;&amp; card.forge.mergeable?.value === 'conflicting') ? ownerSends(</code> | reviewer, conflicting, agent sound, owner needs revision |
+| m63 | in Coding an owner's needs revision is dropped where the mergeability is unknown | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'needs revision' &amp;&amp; card.forge.mergeable?.value === 'unknown') ? ownerSends(</code> | reviewer, unknown, agent sound, owner needs revision |
+| m64 | in Coding an owner's needs revision is dropped where the mergeability is unread | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'needs revision' &amp;&amp; card.forge.mergeable?.status === 'rejected') ? ownerSends(</code> | reviewer, unread, agent sound, owner needs revision |
+| m65 | in Coding an owner's sound with an item unmet is dropped where the mergeability is mergeable | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'sound' &amp;&amp; card.forge.mergeable?.value === 'mergeable') ? ownerSends(</code> | reviewer, mergeable, agent sound, owner sound with an item unmet |
+| m66 | in Coding an owner's sound with an item unmet is dropped where the mergeability is conflicting | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'sound' &amp;&amp; card.forge.mergeable?.value === 'conflicting') ? ownerSends(</code> | reviewer, conflicting, agent sound, owner sound with an item unmet |
+| m67 | in Coding an owner's sound with an item unmet is dropped where the mergeability is unknown | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'sound' &amp;&amp; card.forge.mergeable?.value === 'unknown') ? ownerSends(</code> | reviewer, unknown, agent sound, owner sound with an item unmet |
+| m68 | in Coding an owner's sound with an item unmet is dropped where the mergeability is unread | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'sound' &amp;&amp; card.forge.mergeable?.status === 'rejected') ? ownerSends(</code> | reviewer, unread, agent sound, owner sound with an item unmet |
+| m69 | in Coding an owner's answered critical is dropped where the mergeability is mergeable | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'critical' &amp;&amp; card.forge.mergeable?.value === 'mergeable') ? ownerSends(</code> | reviewer, mergeable, agent sound, owner critical, then answered |
+| m70 | in Coding an owner's answered critical is dropped where the mergeability is conflicting | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'critical' &amp;&amp; card.forge.mergeable?.value === 'conflicting') ? ownerSends(</code> | reviewer, conflicting, agent sound, owner critical, then answered |
+| m71 | in Coding an owner's answered critical is dropped where the mergeability is unknown | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'critical' &amp;&amp; card.forge.mergeable?.value === 'unknown') ? ownerSends(</code> | reviewer, unknown, agent sound, owner critical, then answered |
+| m72 | in Coding an owner's answered critical is dropped where the mergeability is unread | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState === 'revision' &amp;&amp; !(heard.marker.verdict === 'critical' &amp;&amp; card.forge.mergeable?.status === 'rejected') ? ownerSends(</code> | reviewer, unread, agent sound, owner critical, then answered |
+| m73 | an owner's insufficient coverage continues the maker | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>['revision', 'insufficient'].includes(ownerState) ? ownerSends(</code> | reviewer, mergeable, agent sound, owner insufficient on coverage |
+| m74 | an owner's unreadable or edited ruling continues the maker | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>['revision', 'owed'].includes(ownerState) ? ownerSends(</code> | reviewer, mergeable, agent sound, owner unreadable |
+| m75 | an edited ruling is read as written | `judges.mjs` | <code>governing?.state !== 'marker' &#124;&#124; governing.edited</code> | <code>governing?.state !== 'marker'</code> | reviewer, mergeable, agent sound, owner edited |
+| m76 | an owner's ruling that names a provider is heard | `judges.mjs` | <code>heard !== undefined &amp;&amp; !namesProvider(heard) ?</code> | <code>heard !== undefined ?</code> | reviewer, mergeable, agent sound, owner naming a provider |
+| m77 | an owner's sound ruling continues the maker | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>['revision', 'sound'].includes(ownerState) ? ownerSends(</code> | reviewer, mergeable, agent sound, owner sound |
+| m78 | an owner's critical ruled before the answer is read as one ruled after it | `judges.mjs` | <code>const ownerState = before(OWNER, ruling) ? 'revision' : ruling;</code> | <code>const ownerState = ruling;</code> | reviewer, mergeable, agent sound, owner critical, then answered |
 
 An earlier round of these found one mutation alive, m37. The row "a description answer whose card
 moved to Review, and that a person moved back to Coding" was added for it.
@@ -384,6 +446,13 @@ was run again at `H`.
   at a maker's dispatch alone, but it finishes an escalation, which `ARCHITECTURE.md` rules on by
   itself ("An unfinished escalation") and this card does not change. The other lines count or find an
   event and end nothing.
+- **Round three, a fixture that is not what its name says, or a table that leaves out an input its item
+  names.** `grep -rn "coverage: 'insufficient'" test --include=*.mjs | grep -v coverageReason` gives one
+  line, `owner-stop.test.mjs:37`, a row named `unreadable` that means it. `grep -n "verdictBody(\|unreadableBody("
+  test/description-answer.test.mjs` gives every verdict the file builds, and all go through `reading`.
+  An edited verdict sets `edited` on the comment itself, not in its body, and m75 shows that the scene's
+  is read. The table above is the search for left-out inputs. It found one the ruling did not name: a
+  maker that exited non-zero had been tried for `needs revision` alone.
 
 ## Left as the card's "Limits" say
 
