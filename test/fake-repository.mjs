@@ -279,6 +279,8 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
       if (mergeBase === null) throw new Error(`the fake repository holds no merge base for pull request #${number}`);
       return { base, head: sha, mergeBase };
     },
+    /** The description, the empty string where the seed gives none: GitHub's GraphQL schema documents `PullRequest.body` as `String!`. */
+    readPullRequestBody: async (number) => known('readPullRequestBody', number).body ?? '',
     readMergeable: async (number) => known('readMergeable', number).mergeable ?? 'unknown',
     readCheckStates: async (sha, required) => {
       const checks = held.pullRequests.find((candidate) => current(candidate).sha === sha)?.checks ?? {};
