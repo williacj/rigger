@@ -693,14 +693,14 @@ test('the fake repository answers in process what the fake gh answers for the sa
   const main = gitIn(origin, 'rev-parse', 'refs/heads/main').trim();
   const seed = {
     branches: ['rigger-214'],
-    pullRequests: [{ number: 301, head: 'rigger-214', sha: sha(301), diff: 'd', mergeBase: sha(1), comments: [{ body: 'x', createdAt: '2026-10-01T09:30:00Z' }] }, { number: 299, head: 'rigger-214', sha: sha(299), merged: true }],
+    pullRequests: [{ number: 301, head: 'rigger-214', sha: sha(301), diff: 'd', mergeBase: sha(1), body: 'What and why.', comments: [{ body: 'x', createdAt: '2026-10-01T09:30:00Z' }] }, { number: 299, head: 'rigger-214', sha: sha(299), merged: true }],
     issues: [{ number: 214, body: 'Why.', labels: ['type:change', 'area:forge'] }, { number: 216, body: '', labels: [], repository: 'someone/elsewhere' }],
     origin,
     repo: WHERE.repo,
   };
   const fake = installed({ columns: ['Review'], items: CARDS });
   seedRepository(fake, seed);
-  const calls = [['readPullRequests', 'rigger-214'], ['readBranches', ['rigger-214', 'rigger-216']], ['readDiff', 301], ['readMergeBase', 301], ['readComments', 301], ['readDefaultBranch'], ['readIssue', 214], ['readIssue', 216], ['readIssue', 301], ['readPullRequestByNumber', 301], ['readPullRequestByNumber', 299], ['readFileAt', main, 'README'], ['readFileAt', main, 'absent.txt']];
+  const calls = [['readPullRequests', 'rigger-214'], ['readBranches', ['rigger-214', 'rigger-216']], ['readDiff', 301], ['readMergeBase', 301], ['readPullRequestBody', 301], ['readPullRequestBody', 299], ['readComments', 301], ['readDefaultBranch'], ['readIssue', 214], ['readIssue', 216], ['readIssue', 301], ['readPullRequestByNumber', 301], ['readPullRequestByNumber', 299], ['readFileAt', main, 'README'], ['readFileAt', main, 'absent.txt']];
   calls.push(['readIssueComments', 214]);
 
   const { operations } = createFakeRepository(seed);

@@ -38,6 +38,12 @@ export async function optionalUntil(condition) {
 
 const gone = () => { throw Object.assign(new Error('controlled group is absent'), { code: 'ESRCH' }); };
 
+export function prepareConsumer(path, files) {
+  const consumer = repositoryAt(path, files);
+  gitIn(consumer, 'branch', '-M', 'main');
+  return consumer;
+}
+
 /**
  * Fake agent effects reuse the same logicalAgent contract as the executable stand-in.
  * EventEmitter/PassThrough supply ChildProcess's contract (process-host.test.mjs).
@@ -47,18 +53,17 @@ export function optionalWorld(t, key, {
   settings = key === 'minimal' ? minimalConfig() : absentConfig(key),
   items = [card(10, 'Ready', { labels: ['type:change', 'area:probe'] })],
   plan = Object.fromEntries(items.map(({ number }) => [number, { engineer: { pr: true }, reviewer: { findings: true } }])),
-  stepExit = 0, beforeAgent = async () => {}, clock = manualClock(),
+  prepare = prepareConsumer, stepExit = 0, beforeAgent = async () => {}, clock = manualClock(),
 } = {}) {
   assert.deepEqual(validate(settings), [], key + ': the verb receives an admitted config');
   const directory = realpathSync.native(temporaryDirectory('rigger-optional-config-'));
-  const consumer = repositoryAt(join(directory, 'consumer'), {
+  const consumer = prepare(join(directory, 'consumer'), {
     'rigger.config.mjs': 'export default ' + JSON.stringify(settings) + ';\n',
     '.gitignore': '.rigger/\n',
     '.claude/agents/engineer.md': '# Engineer\nMake the widget blue.\n',
     '.claude/agents/reviewer.md': '# Reviewer\nCheck the widget.\n',
     'build/.keep': '',
   });
-  gitIn(consumer, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   withOrigin(consumer, origin);
   const statePath = join(directory, 'board.json');
