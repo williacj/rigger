@@ -306,12 +306,13 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     }
     /**
      * What the whole board holds as this pull read it, for a pull that claims nothing: nothing that
-     * changes on the board later changes it (`R-SCHED-151`). A `poll` counts each card the run set
-     * aside as well, on what `counting` reads of it now, which claims nothing and ends no skip
-     * (`R-SCHED-158`); a read of those that fails rejects, and so fails the poll.
+     * changes on the board later changes it (`R-SCHED-151`). A clock-held run's
+     * `poll` counts each card the run set aside as well, on what `counting` reads of it now, which
+     * claims nothing and ends no skip (`R-SCHED-158`); a read of those that fails rejects, and so
+     * fails the poll. No other run says what a poll read of the board, so its polls read none of them.
      */
     const holding = async () => {
-      const aside = poll ? items.filter((item) => !offered.includes(item) && !atWork.has(item.number) && !claims.has(item.number)) : [];
+      const aside = poll && setAsides?.clockHeld ? items.filter((item) => !offered.includes(item) && !atWork.has(item.number) && !claims.has(item.number)) : [];
       if (aside.length === 0) return boardHeld({ items, columns, order: ordered, answers, admission: admissionState });
       const count = await counting(aside);
       const counted = new Map(answers);

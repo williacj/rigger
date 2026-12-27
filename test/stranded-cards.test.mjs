@@ -1433,6 +1433,29 @@ test('row B15: a later poll that cannot read a set-aside card says that failure 
 });
 
 // proves R-SCHED-158
+test('a poll of a run with no clock trigger never reads a card the run set aside to count it, so one that can no longer be read fails no poll', async (t) => {
+  const items = [STRANDED.card, card(10, 'Ready')];
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let working = false;
+  const world = optionalWorld(t, 'minimal', { settings: { ...settings(), clock: { poll: 1000, triggers: {} } }, items,
+    plan: { 10: { engineer: { exit: 1 } } }, beforeAgent: () => { working = true; return held; } });
+  seedRepositoryAt(world.statePath, strandedRepository(items));
+  const running = world.start(optionalRun);
+  await optionalUntil(() => world.settled() || (working && pullsOf(world) === 2 && world.clock.pending() > 0));
+  failReads(world, /headRefName:\s*\\?"rigger-1\\?"/);
+
+  await nextPoll(world);
+  assert.equal(pullsOf(world), 3, 'the first pull, the one card #1\'s freed slot fired, and the poll beside card #10\'s maker');
+  release();
+  const ran = await running;
+
+  assert.match(ran.text, /card #1's return comment on its issue, .* was refused/);
+  assert.equal(claimsOf(world, 1), 1, 'the run set card #1 aside');
+  assert.doesNotMatch(ran.text, /the forge is unavailable/, ran.text);
+});
+
+// proves R-SCHED-158
 test('rows C1 to C3: the first poll after a run that set a card aside and worked another says the board holds what plan says', async (t) => {
   for (const { row, change, what } of [
     { row: 'C1', change: returnSaid, what: "work: 1 card waits on its author, 1 card is not Rigger's work" },
