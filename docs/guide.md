@@ -289,11 +289,16 @@ epic ([`R-SCHED-11`](spec/requirements/R-SCHED-11.md)), and refuses one that two
      "Markers"](../ARCHITECTURE.md#markers) defines one;
    - **[`rigger report`](../README.md#install-and-usage)**, for the signals across cards.
 
-Rigger reads `rigger.config.mjs`, and `rigger.pin.json` where you have one, from the checkout it runs
-in, and never updates that checkout. The gate reads both from the default branch. So after a change to
-either merges, run `git pull` in the engine's checkout, with the default branch checked out. The change
-takes effect when `rigger run` next starts. Until you pull, `rigger doctor` checks the old copy and does
-not say that it is old.
+Rigger reads its config from the checkout it runs in, and never updates that checkout. The gate reads it
+from the default branch. In each place, `rigger.pin.json` decides which config is used:
+
+- **Without that file,** it is `rigger.config.mjs` as it stands there.
+- **With it,** it is `rigger.config.mjs` at the commit the pin names. A change to `rigger.config.mjs`
+  alone then changes nothing. The pin must also change, to name a commit that holds the new config.
+
+After a change to either file merges, run `git pull` in the engine's checkout, with the default branch
+checked out. The gate uses the change once it merges. Rigger uses it when `rigger run` next starts after
+your pull. Until you pull, `rigger doctor` checks the old config and does not say that it is old.
 
 A maker that exits successfully without an open pull request leaves its card where it was, and
 Rigger names the card and why ([`R-WORK-18`](spec/requirements/R-WORK-18.md)). The verbs, in the
@@ -440,6 +445,8 @@ job](../README.md#installing-the-launchd-job) names.
 3. Install the new version where your engine is installed, as [Installing the
    package](../README.md#installing-the-package) says, naming the version you want.
 4. Run `rigger doctor` in the engine's checkout, and correct what it names.
+   With a `rigger.pin.json`, it checks the config at the commit the pin names, so correcting
+   `rigger.config.mjs` alone changes nothing.
 5. Run `rigger resume`. It also lifts a hold Rigger made and closes its status issue, so read any open
    one first.
 6. Load the launchd job again, or start `rigger run`.
