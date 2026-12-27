@@ -300,6 +300,28 @@ The commit hook at `2c240af8` ran 9830 tests: 9828 passed, 0 failed, 2 todo. At 
 5369 passed, 0 failed, 2 todo. `lane`, `partly-busy`, `network-boundary`, `refused-merge` and `claims`
 together gave 186 of 186.
 
-The affected host files had not run on these commits when they were pushed. They run on another
-machine, and the tool that starts them there takes only a pushed branch. "Host tier" above is from
-before the merge.
+### Checks at `06586f05b46eda6602d63d5f1db1336b703ac797`
+
+This entry's last commit follows that head and changes this journal alone.
+
+- The push hook ran 9844 tests: 9842 passed, 0 failed, 2 todo.
+- `npm run preflight -- 2008` passed every check, `clean` among them.
+- The host command below passed 329 of 329, with none skipped, on a second Mac, on 2026-12-26. These
+  are the 15 affected host files. "Host tier" above is from before the merge.
+
+```
+npm run test:host -- test/loop-pull-host.test.mjs test/loop-host.test.mjs test/once-host.test.mjs \
+  test/escalation-once-host.test.mjs test/escalation-loop-host.test.mjs test/loop-world-host.test.mjs \
+  test/printable-closer-verbs.test.mjs test/hold-close-verbs.test.mjs test/card-workflow-host.test.mjs \
+  test/merge-activity-host.test.mjs test/run.test.mjs test/restart-concurrency.test.mjs \
+  test/verb-forge-kill.test.mjs test/step-restart-kill.test.mjs test/restart-kill.test.mjs
+```
+
+Three files "Host tier" lists did not run again after the merge: `maker-dispatch`, `judge-leftovers`
+and `worktrees`. The fix changes one condition, read only once a merge in the lane has ended refused.
+None of the three gets that far, as read from their source:
+
+- `maker-dispatch` pulls cards for their makers and holds no merge.
+- `judge-leftovers` runs judges, and in `once` and `run` its stand-in judges leave no verdict, so L2
+  never answers `merge`. Its one test through the loop itself makes a single pull, which judges.
+- `worktrees` never loads the loop.
