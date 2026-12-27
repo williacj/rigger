@@ -18,7 +18,7 @@ operating system, a TLS stack or the helper's own process does. That is the inte
 layer's claim under `ARCHITECTURE.md`, "Testing Temporal components", or the test reaches no dev
 server and names no real deadline.
 
-One pair of tests broke the acceptance's sixth item: two tests in
+One pair of tests broke the acceptance's fifth item: two tests in
 `test/dispatch-activities-host.test.mjs` each started a first attempt whose worker SIGKILL ended. Both
 used the default scene, the same steps and the same kill, to the same end: a dispatch the Service ends
 by its heartbeat timeout, in a run no worker polls again. These were the killed-worker row of the E7
@@ -46,7 +46,7 @@ inputs, except as follows:
   timed from the moment it starts, inside the test that needs that wait. One test observing the other's
   would not wait, so they are not the same execution.
 - Within the second-attempt test, the role row starts its own killed first attempt, because the step
-  row's second attempt ends the first attempt's processes. The acceptance's sixth item binds two tests,
+  row's second attempt ends the first attempt's processes. The acceptance's fifth item binds two tests,
   so this is not an instance of it.
 
 ## One row for each test at the base
@@ -73,7 +73,7 @@ Layers are those of `ARCHITECTURE.md`, "Testing Temporal components", at the hea
 | W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off until the Service timed it out, closes only after the last process of its groups has ended | resilience | kept | The run closes only after real processes slower than the heartbeat deadline have ended. |
 | W3 and W4: a run cancelled during a workspace preparation or removal closes only after the workspace's last change is made | integration | kept | The Service's cancel waits for an activity with no heartbeat until its workspace change is made. |
 | a card's second attempt starts no process until the first attempt's process in its group, the one outside it working in its directory, and the one descended from it outside both, have all ended | resilience | kept; its step row observes `firstAttemptKilled`, shared with the E7 test | A second attempt ends the real processes a killed first attempt left before it starts one. |
-| a judge's dispatch starting while another judge of the same card runs in the same attempt ends no process of that other dispatch, and a later run's judges on the same worker start only once an earlier run's maker has ended | none: it reaches no dev server and names no real deadline | kept | It runs under Temporal's mock activity environment, against real processes. |
+| a judge's dispatch starting while another judge of the same card runs in the same attempt ends no process of that other dispatch, and a later run's judges on the same worker start only once an earlier run's maker has ended | resilience | kept | A dispatch activity's effect on real processes: an earlier run's maker's processes have ended before the judges start, and a running judge's processes stay alive while another judge's dispatch starts. It runs under Temporal's mock activity environment and reaches no dev server, but its claim is what the operating system did. Its counterpart in `test/dispatch-activities.test.mjs` compares attempt ids, and cannot show either. |
 | a change to the heartbeat values in the config file a running worker process reads schedules its next dispatch under the new timeout, heartbeating at the new interval | integration | kept | A running worker process's change of config reaches the Service's scheduling and heartbeat record. |
 | a dispatch scheduled on a queue no worker polls, whose heartbeat values change before a worker takes it, runs under the values `decide` read | integration | kept | The Service holds a dispatch under the values `decide` read until a worker takes it. |
 | under the workers `src/scheduling/workers.mjs` builds, an event the sink refuses during an attempt's workspace preparation, a judge's directory, a routed role's escalation directory or the removal of the card's directories reaches the worker's log on the host, with its fields and the refusal | none: it reaches no dev server and names no real deadline | kept | It runs under Temporal's mock activity environment, against real git worktrees. |
@@ -197,7 +197,7 @@ the owner's ruling 4 are met for it as for a fold.
 }
 ```
 
-The mutant schedules `dispatchStep` and `dispatchRole` with no heartbeat timeout, so the Service would end a killed worker's dispatch only at its start-to-close timeout. The one test the pattern selects ran in each run and failed on its first heartbeat assertion, not as a file. The source was restored byte for byte, and the test passed again.
+The mutant makes `dispatchLimits` answer no heartbeat timeout for `dispatchStep` and `dispatchRole`. The receipt shows only that the deterministic test catches that helper losing the field. `src/scheduling/workflows.mjs` and `test/activity-workflow.mjs` each schedule a dispatch under `decide`'s heartbeat timeout directly, so it says nothing about either workflow. The one test the pattern selects ran in each run and failed on its first heartbeat assertion, not as a file. The source was restored byte for byte, and the test passed again.
 
 ## Each file's time
 
