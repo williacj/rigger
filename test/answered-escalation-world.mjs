@@ -2,14 +2,27 @@
 // forge and logical agents: its issue's escalation history, its line of work on the forge, and what
 // each maker and judge was given and started from.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 
 import { createFakeBoard } from './fake-board.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { gitIn } from './git-repository.mjs';
-import { optionalWorld } from './optional-config-world.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
+import { optionalWorld, prepareConsumer } from './optional-config-world.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { card } from './verb-consumer.mjs';
+
+// Only the committed files are common. Attach the bare origin after copying
+// so each repository points to its own peer, never to a shared directory.
+const histories = temporaryDirectory('rigger-answered-histories-');
+const sources = new Map();
+
+function privateConsumer(path, files) {
+  const key = JSON.stringify(files);
+  if (!sources.has(key)) sources.set(key, prepareConsumer(join(histories, String(sources.size)), files));
+  cpSync(sources.get(key), path, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+  return path;
+}
 
 /** The escalation label, as `ARCHITECTURE.md`'s "Escalation" names it. */
 export const ESCALATED = 'rigger:escalated';
@@ -55,6 +68,7 @@ export function answeredWorld(t, { number = 10, column = 'Ready', labels = ['typ
   const requests = [];
   let world;
   world = optionalWorld(t, 'minimal', {
+    prepare: privateConsumer,
     settings,
     items: [card(number, column, { labels })],
     plan: { [number]: plan },
