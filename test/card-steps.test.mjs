@@ -213,50 +213,53 @@ const keptFailure = (from, cancelling) => {
   return { failure, cancellation: cancelling };
 };
 
-test('P6: a panel asks `decide` unless a judge failed in a cancelled run, writes the escalation L2 answers, joins a hold\'s notice to its answer, and ends with the first cancellation kept, else the first failure kept, else a start-to-close timeout\'s typed failure, else the answer', () => {
+test('P6: a panel asks `decide` unless a judge failed in a cancelled run, writes the escalation L2 answers, gives a hold notice where L2 decided a hold or a try held, joins a hold\'s notice to its answer, and ends with the first cancellation kept, else the first failure kept, else a start-to-close timeout\'s typed failure, else the answer', () => {
   const FAILS = [false, true].map((cancelling) => ({ fails: true, cancelling }));
   const DECIDES = [...FAILS, { action: 'escalate' }, { action: 'hold' }, { action: 'move' }];
   let cases = 0;
-  for (const judges of [0, 1, 2, 3]) {
-    for (const judgesCancelling of listsOf([false, true], judges)) {
-      for (const decide of DECIDES) {
-        for (const escalation of decide.action === 'escalate' ? [...FAILS, { fails: false }] : [undefined]) {
-          for (const notice of decide.action === 'hold' ? [...FAILS, { fails: false }] : [undefined]) {
-            const keptCount = judges + [decide, escalation, notice].filter((each) => each?.fails).length;
-            if (keptCount > 3) continue;
-            for (const cancelled of [false, true]) {
-              for (const ended of [false, true]) {
-                cases += 1;
-                const judged = judgesCancelling.map((cancelling, at) => keptFailure(`judge ${at}`, cancelling));
-                const tries = [...judged, { value: { outcome: 'ran', ...(ended ? { ended: 'START_TO_CLOSE' } : {}) } }];
-                const decision = decide.fails ? undefined : { action: decide.action, code: 'c' };
-                const sources = {
-                  decide: decide.fails ? keptFailure('decide', decide.cancelling) : { value: decision },
-                  escalate: escalation?.fails ? keptFailure('the escalation', escalation.cancelling) : { value: { action: 'escalate', outcome: 'routed', to: 'owner' } },
-                  notice: notice?.fails ? keptFailure('the notice', notice.cancelling) : { value: { outcome: 'opened' } },
-                };
-                const { steps, done, end } = drive((sofar) => panelNext({ tries, done: sofar, cancelled, run: RUN }), (step) => sources[step.step]);
-                const at = `judges failed ${JSON.stringify(judgesCancelling)}, decide ${JSON.stringify(decide)}, escalation ${JSON.stringify(escalation)}, notice ${JSON.stringify(notice)}, cancelled ${cancelled}, ended ${ended}`;
-                if (judges > 0 && cancelled) {
-                  assert.deepEqual(steps, [], `${at}: decide not asked`);
-                  assert.ok(end.step === 'throw' && end.failure instanceof CancelledFailure, `${at}: the run's cancellation`);
-                  assert.equal(end.failure.message, `${RUN} was cancelled, and each of its judges' dispatches has settled`, at);
-                  continue;
-                }
-                const expectedSteps = ['decide', ...(decide.action === 'escalate' ? ['escalate'] : []), ...(decide.action === 'hold' ? ['notice'] : [])];
-                assert.deepEqual(steps, expectedSteps, `${at}: the steps`);
-                if (decide.action === 'escalate') assert.deepEqual(done[1].decision, decision, `${at}: the escalation written is L2's`);
-                const kept = [...judged, ...expectedSteps.map((step) => sources[step]).filter((each) => each.failure !== undefined)];
-                if (kept.length > 0) {
-                  const first = kept.find((each) => each.cancellation) ?? kept[0];
-                  assert.deepEqual(end, { step: 'throw', failure: first.failure }, `${at}: the first cancellation kept, else the first failure`);
-                } else if (ended) {
-                  assert.equal(end.step, 'throw', at);
-                  assert.equal(end.failure.type, FAILURE_TYPES.ended, `${at}: the typed failure`);
-                  assert.equal(end.failure.message, `activity dispatchRole of ${RUN} was ended by its start-to-close timeout`, at);
-                } else {
-                  const answer = { escalate: sources.escalate.value, hold: { ...decision, outcome: 'opened' }, move: decision }[decide.action];
-                  assert.deepEqual(end, { step: 'return', answer }, `${at}: the answer`);
+  for (const held of [false, true]) {
+    for (const judges of [0, 1, 2, 3]) {
+      for (const judgesCancelling of listsOf([false, true], judges)) {
+        for (const decide of DECIDES) {
+          const owed = held || decide.action === 'hold';
+          for (const escalation of decide.action === 'escalate' ? [...FAILS, { fails: false }] : [undefined]) {
+            for (const notice of owed ? [...FAILS, { fails: false }] : [undefined]) {
+              const keptCount = judges + [decide, escalation, notice].filter((each) => each?.fails).length;
+              if (keptCount > 3) continue;
+              for (const cancelled of [false, true]) {
+                for (const ended of [false, true]) {
+                  cases += 1;
+                  const judged = judgesCancelling.map((cancelling, at) => keptFailure(`judge ${at}`, cancelling));
+                  const tries = [...judged, { value: { outcome: held ? 'held' : 'ran', ...(ended ? { ended: 'START_TO_CLOSE' } : {}) } }];
+                  const decision = decide.fails ? undefined : { action: decide.action, code: 'c' };
+                  const sources = {
+                    decide: decide.fails ? keptFailure('decide', decide.cancelling) : { value: decision },
+                    escalate: escalation?.fails ? keptFailure('the escalation', escalation.cancelling) : { value: { action: 'escalate', outcome: 'routed', to: 'owner' } },
+                    notice: notice?.fails ? keptFailure('the notice', notice.cancelling) : { value: { outcome: 'opened' } },
+                  };
+                  const { steps, done, end } = drive((sofar) => panelNext({ tries, done: sofar, cancelled, run: RUN }), (step) => sources[step.step]);
+                  const at = `try held ${held}, judges failed ${JSON.stringify(judgesCancelling)}, decide ${JSON.stringify(decide)}, escalation ${JSON.stringify(escalation)}, notice ${JSON.stringify(notice)}, cancelled ${cancelled}, ended ${ended}`;
+                  if (judges > 0 && cancelled) {
+                    assert.deepEqual(steps, [], `${at}: decide not asked`);
+                    assert.ok(end.step === 'throw' && end.failure instanceof CancelledFailure, `${at}: the run's cancellation`);
+                    assert.equal(end.failure.message, `${RUN} was cancelled, and each of its judges' dispatches has settled`, at);
+                    continue;
+                  }
+                  const expectedSteps = ['decide', ...(decide.action === 'escalate' ? ['escalate'] : []), ...(owed ? ['notice'] : [])];
+                  assert.deepEqual(steps, expectedSteps, `${at}: the steps`);
+                  if (decide.action === 'escalate') assert.deepEqual(done[1].decision, decision, `${at}: the escalation written is L2's`);
+                  const kept = [...judged, ...expectedSteps.map((step) => sources[step]).filter((each) => each.failure !== undefined)];
+                  if (kept.length > 0) {
+                    const first = kept.find((each) => each.cancellation) ?? kept[0];
+                    assert.deepEqual(end, { step: 'throw', failure: first.failure }, `${at}: the first cancellation kept, else the first failure`);
+                  } else if (ended) {
+                    assert.equal(end.step, 'throw', at);
+                    assert.equal(end.failure.type, FAILURE_TYPES.ended, `${at}: the typed failure`);
+                    assert.equal(end.failure.message, `activity dispatchRole of ${RUN} was ended by its start-to-close timeout`, at);
+                  } else {
+                    const answer = { escalate: sources.escalate.value, hold: { ...decision, outcome: 'opened' }, move: decision }[decide.action];
+                    assert.deepEqual(end, { step: 'return', answer }, `${at}: the answer`);
+                  }
                 }
               }
             }
