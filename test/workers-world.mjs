@@ -120,7 +120,8 @@ export function workersWorld({ at, stage = 'ready', title = 'Add a verb', labels
     },
     state,
     environment: {},
-    directories,
+    // L1's emptying of a directory answers what it left and what went unrecorded, here neither, unless the test hands its own.
+    directories: async (through) => ({ emptyDirectory: async () => ({ left: [], unrecorded: [] }), ...await directories(through) }),
     ...dispatching,
   };
   const held = () => JSON.parse(readFileSync(statePath, 'utf8'));

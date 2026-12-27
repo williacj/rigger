@@ -679,7 +679,8 @@ export function panelOf(card, kind, roles = {}) {
  * instruction is Rigger's contract with every maker, so no role prompt spends words on it (the M4
  * decomposition's §2.5, on #467). It says Rigger dispatched
  * the session, which a role prompt can condition on. A maker that cannot meet an item receives
- * the escalation note instruction. L2 gives the owner's answers where L3 composes the maker's
+ * the escalation note instruction. Every maker is told how long its dispatch may run, and what a stop
+ * keeps (`R-WORK-83`). L2 gives the owner's answers where L3 composes the maker's
  * dispatch (`composed` in `transitions.mjs`, `R-ESCALATE-31`).
  *
  * Handed `continuing`, L2's continuing-attempt answer, the instruction names the open pull request
@@ -701,6 +702,7 @@ function makerAnswer(card, name, role, tier, line, continuing) {
       ]),
     `Never switch this workspace off \`${line}\`, never detach \`HEAD\`, and never add a worktree inside this workspace.`,
     ...starting(card, line, continuing),
+    `This dispatch is stopped after ${wholeMinutes(roleTimeout(role))}. Commit as you go: a stop keeps your commits on this machine, and loses edits you have not committed.`,
     escalationInstruction(card),
     '',
     '',
@@ -710,6 +712,12 @@ function makerAnswer(card, name, role, tier, line, continuing) {
     ...(continuing === undefined ? [] : [...rulings(continuing), ...merging(line, continuing), '']),
   ].join('\n');
   return { role: name, agent, provider, tier, timeout: roleTimeout(role), instruction, evidence, digest: evidenceDigest(evidence) };
+}
+
+/** `time`, in milliseconds, in the whole minutes a maker is told its dispatch may run for (`R-WORK-83`). */
+function wholeMinutes(time) {
+  const minutes = Math.floor(time / 60_000);
+  return minutes < 1 ? 'less than 1 minute' : `${minutes} minute${minutes === 1 ? '' : 's'}`;
 }
 
 /**

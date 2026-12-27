@@ -1,10 +1,10 @@
-ABOUTME: Requirement R-WORK-48 of Rigger's requirement register, with any rows that continue it.
+ABOUTME: Requirement R-WORK-79 of Rigger's requirement register, with any rows that continue it.
 
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
-| R-WORK-48 | Where a card stops being worked in a way `### R-WORK-48 — A card's directories once it stops being worked` names, Rigger removes or retains each directory it made for the card as that table states. Rigger keeps a retained one only until the event that table names. | the engine | the test suite | |
+| R-WORK-79 | Where a card stops being worked in a way `### R-WORK-79 — A card's directories once it stops being worked` names, Rigger removes or retains, as that table states, each directory it made for the card that is still there. `R-WORK-80` says which it empties before that. Rigger keeps a retained one only until the event that table names. | the engine | the test suite | |
 
-### R-WORK-48 — A card's directories once it stops being worked
+### R-WORK-79 — A card's directories once it stops being worked
 
 A card stops being worked when no dispatch of it runs, and Rigger starts none for it until a person, the forge or the board changes something. Each row is one such way. A card's directories are the ones `R-WORK-35` names. The table states only what becomes of them, never what Rigger next does with the card.
 

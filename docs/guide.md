@@ -305,6 +305,63 @@ Rigger names the card and why ([`R-WORK-18`](spec/requirements/R-WORK-18.md)). T
 [README's](../README.md#install-and-usage) order, are in the reference's
 [verbs](reference.md#verbs).
 
+### When a maker stops before it pushes
+
+When Rigger next starts work on the card, it keeps the unpushed commits on the card's branch, in your
+repository on that machine, and prints where. It tells the next maker about them as unfinished work ([`R-WORK-82`](spec/requirements/R-WORK-82.md),
+[`R-WORK-83`](spec/requirements/R-WORK-83.md)). Edits the maker never committed are lost.
+
+To list kept commits, run `git for-each-ref refs/rigger/kept`. Rigger never removes them. To remove one
+set, run `git update-ref -d <ref>`.
+
+Rigger keeps a stopped maker's commits when it next starts work on the card, not when the maker stops. If
+you stopped Rigger because a maker was going wrong, there is no set to remove yet. To drop that maker's
+unpushed work, run `git -C <workspace> reset --hard origin/main` before you start Rigger again, with your
+own main branch in place of `main`. `git worktree list` shows the workspace. Nothing is then kept, and the
+next maker is not told of that work. Look at the commits first, because this throws them away.
+
+Rigger tells one maker of a set, and no maker after it. To give a later maker a set, name it in a comment
+on the card.
+
+### When a card's directories are emptied
+
+Rigger does not keep a card's directories for you to look in. A card has a workspace, where its maker
+works, and a directory for each judge. Each holds a full checkout and whatever a build leaves there.
+
+- **The workspace** is emptied when Rigger moves the card to `review`.
+- **A judge's directory** is emptied when Rigger has read that judge's verdict.
+
+An empty checkout stays at the path, taking almost no space, until Rigger uses the path again or the
+pull request merges or closes.
+
+The maker's commits are on the pull request, and the verdict is there too. Do not keep a terminal, an
+editor or work of your own in either directory: Rigger does not look for it.
+
+Rigger keeps a workspace that holds work the pull request lacks: a change that is not committed, a new
+file that no .gitignore file in the checkout matches, or a commit that is not at the pull
+request's head. **These do not count as work, and go without a word:**
+
+- any file a .gitignore file in the checkout matches, whoever made it, and whether or not the
+  .gitignore file is committed: a local settings file such as .env, a local database, a log or a report;
+- any new file a Claude Code maker left in .claude-tmp, its directory for temporary files;
+- any other change that git status does not show. Examples are an edit git was told to hide, with
+  `skip-worktree` or `assume-unchanged`, an edit that a clean filter hides, and a new file whose name
+  git takes for a tracked file's. There may be others.
+
+**If your project has git submodules, Rigger keeps every workspace**, because it cannot tell whether a
+submodule holds work of its own. It also keeps one where anything named .git lies below the top level,
+even in an ignored directory. Judges' directories are still emptied.
+
+A judge's directory loses everything in its two checkouts, changed files included. Rigger keeps a
+judge's directory with no verdict, and what is still there of a card that carries the escalation label
+([`R-WORK-80`](spec/requirements/R-WORK-80.md)). When it has finished with a directory and keeps it,
+[`rigger once`](../README.md#install-and-usage) and [`rigger run`](../README.md#install-and-usage)
+print its path and why. If a workspace is kept on every card for files that a setup step or a build
+wrote, add those files to `.gitignore`. A rule in your own global ignore file does not do it.
+
+A kept directory goes when Rigger next uses its path, or when the card's pull request merges or closes
+([`R-WORK-79`](spec/requirements/R-WORK-79.md)).
+
 ### Keeping hand work and the engine apart
 
 While the launchd job is loaded ([Installing the launchd
