@@ -4,7 +4,9 @@ failure before the repair, its receipts, and the search for other places the fau
 # 2134: a stand-in that never reads its input
 
 - **Branch:** `rigger-2134`, from `725faadd480d755d61e04e4dd00a649e60049ffc`.
-- **Work commit:** `bac6b89175ec6701c6763565fca3f047e64c6a85`.
+- **Work commits:** `bac6b89175ec6701c6763565fca3f047e64c6a85`, and
+  `adb256289086b32d8410d2b938150acce6229ed2`, which names the environment the test's `spawnSync` is
+  handed. See "Runs".
 - **Route:** kind `change`, maker `engineer` on `claude`; judges `reviewer` and `architect`, both on
   `codex`. The card's one label, `type:change`, moves neither.
 
@@ -46,7 +48,7 @@ merge base's stand-ins: exit 1, 15 tests, 14 passed, 1 failed.
 that ends with input unread, which fails its writer with `EPIPE`. No other test in the file gives a
 stand-in more than a pipe holds. It claims no requirement, as the card says.
 
-Both receipts are `npm run mutation:receipt` at the work commit, on `test/stub-gh.mjs`, with anchor
+Both receipts are `npm run mutation:receipt` at `adb256289086b32d8410d2b938150acce6229ed2`, on `test/stub-gh.mjs`, with anchor
 `['/bin/cat > /dev/null'] : []`, count 1, and test `test/provider-contract.test.mjs`.
 
 | Replacement | What the mutant does | Status | Result |
@@ -78,7 +80,14 @@ None is one of the two stand-ins this card names. I did not run the others with 
 
 ## Runs
 
-- **Commit hook,** on the work: exit 0, 6,140 tests, 6,138 passed, 0 failed, 2 to do.
+- **Commit hook,** on the first work commit: exit 0, 6,140 tests, 6,138 passed, 0 failed, 2 to do.
+- **Full suite,** run by the first push at `584d39d46b98332c981c9d0771f0e45bcabeb1a2`: it failed, and
+  nothing was pushed. A rerun of `npm test` there gave 10,134 tests, 10,131 passed, 1 failed, 2 to do.
+  The failure was "every git this repository spawns is handed an environment the call names", on the
+  new test's `spawnSync`, which named none. The commit hook runs only the files a change touches, so
+  it had not run that test. The second work commit repairs it.
+- **After the repair,** `npm test -- test/provider-contract.test.mjs test/git-environment.test.mjs`:
+  34 passed, 0 failed.
 - **Affected files,** `npm test -- test/provider-contract.test.mjs test/doctor.test.mjs
   test/in-process-fixtures.test.mjs test/stand-in-warming.test.mjs`: 414 passed, 0 failed.
 - **Host tier,** `npm run test:host -- test/in-process-fixtures-host.test.mjs`: 23 passed, 0 failed.
