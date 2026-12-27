@@ -3686,6 +3686,14 @@ test('no set is kept where card 42 has no branch, no commit past its start, or o
   const cases = {
     'no branch': async () => ({}),
     'a branch with no commit of its own': async (here) => { await here.make(42); return {}; },
+    'pushed, and the next start is at them, though no remote-tracking ref names them, as in a clone of one branch': async (here) => {
+      gitIn(here.repository, 'config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main');
+      const { path } = await here.make(42);
+      const head = unpushed(path, 'one');
+      gitIn(path, 'push', '-q', 'origin', 'rigger-42');
+      assert.equal(gitIn(here.repository, 'for-each-ref', '--contains', head, 'refs/remotes'), '', 'the premise: git keeps no record of the push');
+      return { head };
+    },
     'uncommitted edits alone': async (here) => { writeFileSync(join((await here.make(42)).path, 'loose'), 'loose\n'); return {}; },
     'pushed, and the next start is a fresh one': async (here) => {
       const { path } = await here.make(42);

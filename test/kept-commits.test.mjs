@@ -472,6 +472,20 @@ test('once and run each print one line for each set they keep, naming the verb, 
         [{ layer: 'L1', card: 10, ref, count, start: main(world) }], verb);
     }
   }
+  // A clock keeps the run up, so it writes once its cards have settled and answers again as it is stopped.
+  const both = optionalWorld(t, 'minimal', {
+    settings: { ...minimalConfig(), clock: { poll: 1000, triggers: { report: { interval: 60000, anchor: '2099-01-01T00:00Z', catchUp: 'skip', job: 'report' } } } },
+    items: [10, 11].map((number) => boardCard(number, 'Ready')), plan: { 10: { engineer: { exit: 1 } }, 11: { engineer: { exit: 1 } } },
+    beforeAgent: (request) => { commits(request.cwd, `work-${both.starts.length}`); },
+  });
+  for (const number of [10, 11]) { boardSet(both, { 10: 'Backlog', 11: 'Backlog', [number]: 'Coding' }); await both.start(); }
+  boardSet(both, { 10: 'Coding', 11: 'Coding' });
+  both.written.length = 0;
+  both.start(optionalRun);
+  await optionalUntil(() => both.written.length > 0);
+  await both.stop();
+  assert.deepEqual(printed(both).map((line) => /card #\d+/.exec(line)[0]).sort(), ['card #10', 'card #11'], 'a run says each set once, and not again as it is stopped');
+
   const world = stopping(t, [leaves('one')]);
   await runs(world, 1, 'first');
   world.written.length = 0;
