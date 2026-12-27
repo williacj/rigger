@@ -305,6 +305,24 @@ Rigger names the card and why ([`R-WORK-18`](spec/requirements/R-WORK-18.md)). T
 [README's](../README.md#install-and-usage) order, are in the reference's
 [verbs](reference.md#verbs).
 
+### When a maker stops before it pushes
+
+When Rigger next starts work on the card, it keeps the unpushed commits on the card's branch, in your
+repository on that machine, and prints where. It tells the next maker about them as unfinished work ([`R-WORK-82`](spec/requirements/R-WORK-82.md),
+[`R-WORK-83`](spec/requirements/R-WORK-83.md)). Edits the maker never committed are lost.
+
+To list kept commits, run `git for-each-ref refs/rigger/kept`. Rigger never removes them. To remove one
+set, run `git update-ref -d <ref>`.
+
+Rigger keeps a stopped maker's commits when it next starts work on the card, not when the maker stops. If
+you stopped Rigger because a maker was going wrong, there is no set to remove yet. To drop that maker's
+unpushed work, run `git -C <workspace> reset --hard origin/main` before you start Rigger again, with your
+own main branch in place of `main`. `git worktree list` shows the workspace. Nothing is then kept, and the
+next maker is not told of that work. Look at the commits first, because this throws them away.
+
+Rigger tells one maker of a set, and no maker after it. To give a later maker a set, name it in a comment
+on the card.
+
 ### Keeping hand work and the engine apart
 
 While the launchd job is loaded ([Installing the launchd
@@ -412,6 +430,9 @@ To answer the escalations waiting on you:
    "Escalation"](../ARCHITECTURE.md#escalation) names from the card; Rigger reads the escalation as
    answered once that label is gone, and never removes it itself
    ([`R-ESCALATE-11`](spec/requirements/R-ESCALATE-11.md); [`D27`](spec/decisions/D27.md)).
+   Where a clock trigger is declared, a `rigger run` that is already up does not take the card up
+   again when the label goes. Start `rigger run` again or, where the card has no open pull request,
+   move it to Ready.
 
 A card carrying the label [`ARCHITECTURE.md`, "Escalation"](../ARCHITECTURE.md#escalation) names,
 whose pull request the forge holds as merged, is the exception, which

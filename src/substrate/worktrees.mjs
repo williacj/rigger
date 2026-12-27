@@ -130,6 +130,12 @@ function hookDirectoryOff(env) {
 }
 
 /**
+ * What every ref Rigger keeps for `branch` starts with, the tip's commit id following it (`R-WORK-82`). It is
+ * composed, since git on macOS lists a decomposed name composed.
+ */
+const keptUnder = (branch) => `refs/rigger/kept/${branch.normalize('NFC')}/`;
+
+/**
  * The adapter over the repository whose working tree is at `repository`. Every git call it makes
  * runs through L0's process adapter under `hookDirectoryOff(gitEnvironment())`, in `repository`,
  * as `git`, for at most `timeout` milliseconds, with its kills recorded through `emitter`, and
@@ -369,7 +375,44 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       if (kind !== 'commit') throw Object.assign(new Error(`${ORIGIN}'s ${branch} at ${expected} names a ${kind}, not a commit`), { code: FETCH_FAILED });
     },
 
-    /** Makes the card's worktree at the already fetched forge head. */
+    /**
+     * Gives the commits on the local `branch` that neither `start` nor any remote-tracking ref holds a
+     * ref of their own, and answers it as `ref` with how many there are as `count`, or answers nothing
+     * where there are none (`R-WORK-82`). It changes no other ref. `written` is handed that answer once
+     * git has answered, by exiting 0, that it wrote the ref, even where the sink refused a record of that
+     * call, which then rejects. Any other end of it is no answer, whatever it wrote, and keeps nothing.
+     */
+    async keepUnpushed(branch, start, written) {
+      // `show-ref --verify` looks up this one name, where `rev-parse` alone would also try it inside other refs' names.
+      const held = await call(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+      if (held.exit === 1) return undefined;
+      if (held.exit !== 0) throw failed(git, held, timeout);
+      const tip = (await answer(['rev-parse', '--verify', `refs/heads/${branch}`])).trim();
+      const count = Number(await answer(['rev-list', '--count', tip, '--not', start, '--remotes']));
+      if (count === 0) return undefined;
+      const set = { ref: `${keptUnder(branch)}${tip}`, count };
+      await answer(['update-ref', '--no-deref', set.ref, tip]).catch((failure) => {
+        if (failure.result?.exit === 0) written(set);
+        throw failure;
+      });
+      written(set);
+      return set;
+    },
+
+    /**
+     * Each ref `keepUnpushed` has given `branch`, by what follows the whole branch name being one full commit
+     * id, with whether it `builds` on `start` and whether it holds commits `start` lacks, `ahead`.
+     */
+    async unpushedKept(branch, start) {
+      const listed = async (...only) => (await answer(['for-each-ref', '--format=%(refname)', ...only, keptUnder(branch)])).split('\n')
+        .filter((ref) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(ref.slice(keptUnder(branch).length)));
+      const refs = await listed();
+      if (refs.length === 0) return [];
+      const [building, ahead] = [await listed(`--contains=${start}`), await listed(`--no-merged=${start}`)];
+      return refs.map((ref) => ({ ref, builds: building.includes(ref), ahead: ahead.includes(ref) }));
+    },
+
+    /** Makes the card's worktree at the already fetched commit `commit`, main's or its forge line's. */
     async makeAt(path, branch, commit) {
       await addAt(path, branch, commit);
     },

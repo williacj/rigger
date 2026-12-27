@@ -1526,7 +1526,8 @@ fires").
 
 | State | What happens |
 |---|---|
-| admission closed | the poll claims nothing (`R-SCHED-3`), and names each closer as "Failure model" says |
+| admission closed | the poll claims nothing (`R-SCHED-3`), and `run` hands the verb each closer and what the board holds, as set out below |
+| admission open, and no card to pull | the poll claims nothing, and `run` hands the verb what the board holds, as set out below |
 | a read of the board, the priority, the facts or admission fails | the next poll fires on schedule, and `run` hands the failure to the verb as set out below |
 | the sink refuses the poll's `trigger` event | the poll claims nothing, under the halt ("Failure model"); the next poll fires on schedule, and `run` hands the refusal to the verb |
 | a hold's closer could not be saved | `run` polls no more. It ends once the claims it holds finish, and exits non-zero naming the failure, as "Failure model" says |
@@ -1547,10 +1548,26 @@ answered once it ends. The verb prints it and picks the exit status. While a clo
 - A poll that fails, or whose `trigger` event the sink refuses, hands its failure to the verb as
   that poll settles. The failure is among that idle period's outcomes, and the next drain does not
   hand it again.
+- A poll that finds no card to pull, and does not fail, hands the verb, as that poll settles, two
+  accounts. One is each closer of a closed admission. The other is what the board holds (`R-SCHED-150`). Each is fixed as
+  the poll ends its reads, and nothing that happens afterwards changes it, whoever does it.
+- At the run's first poll the verb says both (`R-SCHED-151`). At a later poll it says each only where
+  it differs from the last one the verb gave, and says of the board that it is as that poll read it
+  (`R-SCHED-158`). Where admission is open, it says nothing of admission.
+- The verb makes that comparison, because it alone knows what it has said. It compares the accounts
+  and never the words. For admission it compares each closer's kind, reason and time, in whatever order they were read, and for the
+  board whether it holds work and, where it does, its counts. A closer the verb named at a drain, or
+  as a hold closed admission, is part of the last account it gave.
+- A read that fails the poll, a refused `trigger` event, an unreadable admission and a hold's notice that failed
+  are each printed at every poll that meets them. None of them makes the verb say either account
+  again.
+- A refused card's reason that the verb has not yet printed goes with the next lines it prints, and
+  never makes it print by itself. The verb says that no card was pullable only at a drain with
+  nothing else to hand over.
 - A clock trigger's firing hands the verb, as it settles, each failure "How a clock trigger fires"
   names. A `report` firing hands it the report L5 returned, unread, as one hand-over.
-- The verb prints each hand-over as it prints a whole run with no clock trigger declared, and exits
-  at none of them.
+- But for those rules, the verb prints each hand-over as it prints a whole run with no clock trigger
+  declared. It exits at none of them.
 - A `run` ended by a signal while its launchd job stays loaded runs L0's exit cleanup, which sets
   the exit status ("Failure model"). launchd relaunches it at the job's next `StartInterval`. Under
   the systemd unit, `Restart=` starts it again once `RestartSec` has passed, unless the owner
@@ -1563,6 +1580,17 @@ answered once it ends. The verb prints it and picks the exit status. While a clo
   drain and was not yet handed, and the verb exits non-zero, as above.
 - A `run` ended on a sign hands the verb what settled since the previous drain and each sign, and
   the verb exits non-zero ("Signs of an earlier dispatch's process").
+
+**Counting a card this run set aside.** What a later poll says the board holds counts each card the
+run set aside (`R-SCHED-158`). L3 has L2 read those cards' facts only once the poll has found no card
+to pull, as the last step of the poll's turn ("Triggers"), so a failed read of one stops no claim.
+Where L2 cannot answer the card for a failed read, that failure is the poll's, and the poll then
+hands over neither account. Where L2 refuses the card for a failed read, the card counts as
+refused, as `plan` counts it. The poll's reads end with this one, so the board's items can be older
+than those facts. L2 answers for such a card as it does for `plan`: it writes nothing and records no
+event of its own. L0 still records that read's forge calls. L3 claims no card on that answer, and the
+skip stands. What would reverse the verb making the comparison: a second reader of `run`'s hand-overs
+that needs only what changed.
 
 **Cards this run set aside.** A card L3 excludes outright under "Failure model"'s direct set-aside
 table is **set aside**. No-clock action memory excludes an identity, not its card. With no clock
@@ -1641,15 +1669,20 @@ holds the memory. What would reverse it: a second reader of the memory, such as 
 showing which cards are skipped.
 
 **What a poll costs.** One idle poll is one `take`. With admission open, it makes about 3 + *a* +
-6*r* + *o* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of those, *r*
-counts the ones in Coding, Review or Owner holding exactly one open pull request. Of those, *o*
-counts the ones in Owner that show no escalation label. It also counts each card whose timeline
-step 4 of "An unfinished escalation" reads. This figure is a judgment,
+*b* + *c* + 6*r* + *o* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of
+those, *b* counts the ones in Ready, and *r* the ones in Coding, Review or Owner holding exactly one
+open pull request. Of the cards *r* counts, *c* counts the ones in Review or Owner whose acceptance
+a judge returned, whether or not Rigger has said so. Of the cards *r* counts, *o* counts the ones in
+Owner that show no escalation label. *o* also counts each card whose timeline step 4 of "An
+unfinished escalation" reads. This figure is a judgment,
 not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 
 - `readColumns` and `readPriority`, once each, with one more page of `readPriority` per 100 items;
 - `readBranches`, once, where any card is in one of those four columns;
 - one read of each such card's pull requests;
+- `readBlockers`, once for each card *b* counts;
+- `readIssueComments`, once for each card *c* counts, where L2 looks for the return on the card's
+  issue (`R-LOOP-45`);
 - for each card *r* counts, `readMergeBase`, `readDiff`, `readComments`, `readMergeable` and
   `readEffectiveRules`, then `readCheckStates`;
 - for each card *o* counts, `readIssueTimeline` ("An escalation whose label never landed" and "An
@@ -1658,9 +1691,15 @@ not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 Apart from those pages of `readPriority`, the figure counts each read as one call, however many
 requests it sends. A further page, and the read of a comment author's permission, are such requests.
 
+In a run a clock trigger keeps up, a poll that finds no card to pull reads the cards the run set
+aside after the others. The figures *a*, *b*, *c*, *r* and *o* count them, and that second read adds
+one more `readBranches`.
+
 The figure leaves out admission's reads, which read the state directory and not the forge. It also
 leaves out the read of a card's body-edit history, which L2 makes at a column change, and which
-neither `take` nor `facts.mjs` makes ("L2's acceptance, escalation and merge events"). A card
+neither `take` nor `facts.mjs` makes ("L2's acceptance, escalation and merge events"). And, beyond
+the timelines *o* counts, it leaves out the reads L2 makes for the owner's answers ("An answered
+escalation"). A card
 in Done costs nothing. M7-24 on #1009 measures the figure on a fake forge.
 
 ### How a clock trigger fires
@@ -3105,7 +3144,22 @@ outlive a restart outside it: a card's workspace, and the markers on its pull re
 the forge holds. Nothing reads a workspace back once its attempt has ended. An attempt that starts
 a card's work from the beginning replaces it, as `R-WORK-10` and `R-WORK-13` require. An attempt that continues a card's
 work, after a judge returns it to its maker, starts in a workspace at the head of the card's line of
-work. Rigger writes no other state. Recovery machinery
+work. Rigger writes one more thing, in the consumer's repository: a ref for commits a maker left
+unpushed (`R-WORK-82`). Before an attempt's workspace replaces the last one, L0 looks for commits on
+the card's branch that neither the new starting commit nor any remote-tracking ref holds. Where
+there are any, it writes `refs/rigger/kept/<branch>/<tip>`. L1 has it do so once every check that
+could refuse the replacement has passed, and before anything is removed or reset. L1 then reports
+the ref to the verb and records it. Where the write or the record fails, the attempt fails, with the
+old workspace and the branch as they were, and the next attempt keeps and records the same ref
+again. With the workspace, L1 answers the card's kept refs, whether each builds on the starting
+commit, and whether it holds commits the starting commit lacks. L3 hands that answer to L2 unread.
+L2 decides which ref the maker's instruction names (`R-WORK-83`), and takes no other action from
+them. It reads whose turn a set is from the event record: each recorded set, and each of the card's
+maker dispatches that has a `dispatch.start` and no `maker.failed`, in the record's order. It
+records nothing of its own for this. Where there is no kept ref, it does not read the record for
+one. So a redo still starts where `R-WORK-10` or `R-WORK-25` says, and Rigger resumes nothing.
+Rigger never pushes or removes such a ref. What would reverse this: makers told of kept commits that
+mostly redo the work or are misled by it, or losses that are mostly uncommitted edits. Recovery machinery
 enters L1 only after a recorded production incident in which redo was demonstrably insufficient.
 
 Admission lives in the directory `.rigger/admission/`, which holds one file per closer. Admission is
@@ -3146,8 +3200,9 @@ already held finish (`R-SCHED-3`). `plan` and `doctor` read the directory throug
 they print. No reader counts an unreadable closer as open: L3 claims nothing and names it, as a
 start does for an unreadable record of process groups. A closed admission is no failure of the
 pull. `take` claims nothing and answers the closers it read, and `once` and `run` say whether each
-closer is the owner's or a hold's, name its reason and time, and exit 0. An unreadable admission is
-a failure of the pull. `take` claims nothing and rejects, naming each unreadable path and its cause,
+closer is the owner's or a hold's, name its reason and time, and exit 0. After its first poll, a
+`run` that a clock trigger keeps up names them as "Where `run`'s outcomes go" says. An unreadable
+admission is a failure of the pull. `take` claims nothing and rejects, naming each unreadable path and its cause,
 and the verb exits non-zero naming them. Under a closed admission, `plan` names each closer's kind,
 whether the owner's or a hold's, and its reason and time. A closed admission is no failure of
 `plan`, which exits as it would with admission open. Under an unreadable admission, `plan` names
@@ -3993,6 +4048,9 @@ failed read until the failure is settled or stands:
 - **A group shown empty.** Once the command has returned, a read that lists no process of the group,
   while signal 0 does not reach it, shows the group empty. L1 then marks that in the entry. No later
   pass or start reads or signals that group, whose id can then only be another's.
+- **A group a signal shows empty.** Where a signal L0 sends the group finds no process in it, no pass
+  or group ending signals that group again. A pass can still read it. L1 puts the mark in the entry
+  with the last write of that dispatch's ending, of the group ending or of Rigger's own exit.
 - **A kill of the group.** In a pass and in a group ending, L0 reads the start times of the group's
   processes again just before each kill of the group, with no other read between. It kills only where
   that read shows the group still the one recorded. Where it shows the group empty or another's, L0
@@ -4001,10 +4059,11 @@ failed read until the failure is settled or stands:
   The id can still pass to another program while that read answers, since a read and a signal are never
   one step.
 - **A process listed in a group.** In a pass and in a group ending, a listing of the group counts once a
-  read of its start times confirms the group. Until then L1 keeps each listed process by its pid
-  alone, across passes. Where the group proves empty, they stay known so until a read shows them gone.
-  Where it proves another's, L1 forgets them. Where no read answers, the entry names them beside the
-  unread group.
+  read of its start times confirms the group. Until then L1 keeps each listed process by its pid,
+  across passes, with the last name and the last command line a read gave for that pid. L0 signals none
+  on those. Where the group proves empty, they stay known so until a read shows them gone. Where it
+  proves another's, L1 forgets them. Where no read answers, the entry names them beside the unread
+  group.
 - **A whole-table read for another dispatch.** Until a dispatch's ending has settled, L0 tells L1 of
   each process such a read shows descended from it, except in a read exit cleanup makes. L1 acts on
   what it is told only where it holds a failure, and then waits for a read in flight before it
@@ -4015,7 +4074,7 @@ failed read until the failure is settled or stands:
   shows no process at that pid, so it can stand for another program given the pid since.
 - **A process not ended.** One named so only because a read failed is part of the pending failure, and
   no sign of its own. One that L0 may not signal, or that a read shows alive past the bound on its
-  kill, is a sign at once (`R-STATE-31`).
+  kill, is a sign at once (`R-STATE-31`). L0 tells L1 of it before it waits on another read.
 - **What a pass records.** For one failure, the event record names each process, group and directory
   once, however many passes name it.
 - **What settles it.** An ending or a pass settles the failure only where it read every part of the
@@ -5378,15 +5437,15 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,380 |
-| L1 | 2,120 |
-| L2 | 2,370 |
+| L0 | 4,410 |
+| L1 | 2,130 |
+| L2 | 2,400 |
 | The gate | 50 |
-| L3 | 2,810 |
+| L3 | 2,830 |
 | L5 | 550 |
 | L6 | 10 |
-| CLI and config | 3,140 |
-| **Package** | **15,430** |
+| CLI and config | 3,190 |
+| **Package** | **15,570** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5411,6 +5470,14 @@ sizes are judgments. Their premise is the table in card 2072's journal entry: th
 path and the card workflow together until #2056. Work that table does not name is outside the premise.
 
 Setting judges aside when a maker answers by the pull request's description alone (#2100) raises L0's row by 10, L2's by 140 and L3's by 10, and the package total by 160. Each rise is the lines that card adds to the row, rounded up to the next ten.
+
+Saying what the board holds after the first poll (#1920) raises L3's row by 20 and the CLI and config
+row by 40, and the package total by 60. Each rise is the lines that card adds to the row, rounded up
+to the next ten.
+
+Keeping the commits a stopped maker never pushed (#2131) raises L0's row by 30, L1's by 10, L2's by 30
+and the CLI and config row by 10, and the package total by 80. Each rise is the lines that card adds to
+the row, rounded up to the next ten.
 
 Reading again after a failed process read, before it counts as a sign (#2105), raises L0's row by 240
 and L1's by 290, and the package total by 530. Each rise is the lines that card adds to the row,
