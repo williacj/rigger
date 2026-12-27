@@ -11,12 +11,12 @@ path. Every figure here is a measurement made on 2026-12-25, unless it says othe
 
 ## What was replaced
 
-The script first ran on 2026-12-25, on `f47f4d5f628b681169dadb9d9188942908331309`. `main` was merged twice later,
-last on 2026-12-26 at `d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7`, which is the branch's base. Each report's note names that
+The script first ran on 2026-12-25, on `f47f4d5f628b681169dadb9d9188942908331309`. `main` was merged three times later,
+last on 2026-12-26 at `439e597628f31f1aa645a8003a494c3acbd4b4a3`, which is the branch's base. Each report's note names that
 base, and so does `docs/testing-suite-health.md`. The tree of `docs/spikes` is
 `feef35bfb4c3bac191cde634f97fcfb2b52e0a53` at both commits, so every digest and byte count holds for either. Between the
-two, `main` changed two of the scrubbed files, `test/maker-git.test.mjs` and `test/provider-claude.test.mjs`, and
-added neither form of the path to any other file. The script changes the same 322 files on both.
+two, `main` changed three of the scrubbed files, `test/maker-git.test.mjs`, `test/provider-claude.test.mjs` and
+`test/provider-codex.test.mjs`, and added neither form of the path to any other file. The script changes the same 322 files on both.
 `git grep -lF` at the first counted 319 files with the path, and 322 with the path or its dashed form, all under
 `docs/` and `test/`. The card's script changed those 322 files and no other.
 
@@ -44,7 +44,7 @@ perl -pi -e 's/CommandLine/<redacted>/g if $. == 320' docs/spikes/projects-v2-mi
 Then, in a clone that has both commits, with the head's SHA in `head`:
 
 ```sh
-base=d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7
+base=439e597628f31f1aa645a8003a494c3acbd4b4a3
 git worktree add --detach /tmp/scrub-check "$base" && cd /tmp/scrub-check
 sh /tmp/replace.sh "$base"
 git add -A && git write-tree
@@ -53,7 +53,7 @@ git diff -R --cached "$head" -- docs/spikes
 git diff -R --cached "$head" -- test
 ```
 
-`git write-tree` gives `e632bd0ec2cf0baaba02bb65c4c650677b554d84`. The `--stat` names every file the head changes by hand:
+`git write-tree` gives `9ce01c318ffe967949c6bc10d94b3c514f44a601`. The `--stat` names every file the head changes by hand:
 
 - the 17 reports in `docs/spikes/`, where the next command shows the added sentences alone;
 - `test/provider-claude.test.mjs`, the only file under `test/`;
@@ -139,7 +139,8 @@ for (const [name, line] of Object.entries(lines)) console.log(`${name}: ${rowsIn
 
 On the Studio, with its private list, the check read every commit the branch adds before this entry's, up to
 `a017ccfef76d97bf005f72860c3e1299306a842e`. It exited 0 and refused nothing. Read by themselves, the merges
-of `main` were not refused either: `e3e328df426a0987c0b1166e4bbb47a0f3cde250` and `7dfa5909a3408fffcc4555a6f8894aef803806fc`.
+of `main` were not refused either: `e3e328df426a0987c0b1166e4bbb47a0f3cde250`,
+`7dfa5909a3408fffcc4555a6f8894aef803806fc` and `be74119a5557f26dcfec0372bdee2e1843443e75`.
 
 The card gives a heap limit of 24000 MB. The first push used `NODE_OPTIONS=--max-old-space-size=5000`, because 5000 is the
 smallest limit that was seen to pass. Later pushes do not read the audit file again and need no setting:
@@ -179,3 +180,10 @@ other suites. The merge was committed only on the green run. Each file then pass
 Both judges found that the 17 notes still named the commit of the first run after `main` was merged, where the card asks
 for the base. A merge of `main` moves the base, so the notes have to be written again after one. No file pins one of the
 17 reports: `git grep` for each one's SHA-256 and blob, before and after the scrub, found nothing.
+
+## The merge for #2007
+
+#2007 and this branch both changed the generated test matrix, so `npm run matrix` wrote it again in the merge,
+`be74119a5557f26dcfec0372bdee2e1843443e75`. The base moved to `439e597628f31f1aa645a8003a494c3acbd4b4a3`, so the 17 notes and
+`docs/testing-suite-health.md` name that commit now. At that merge, `npm test` ran whole in its hook: 9970 tests, 9968 passed,
+0 failed, 2 todo.

@@ -5,7 +5,7 @@ whole process tree in a Job Object and end it, both by ending the job and after 
 
 [#1894](https://github.com/williacj/rigger/issues/1894) replaced the laptop's home path in this
 report and its evidence, and a digest, byte count or statement of exactness here describes the files as they
-stood at `d35f8e46a6415508ff164c5d53c2ff4e2ea4d3b7`.
+stood at `439e597628f31f1aa645a8003a494c3acbd4b4a3`.
 
 ## The answer
 
