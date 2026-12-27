@@ -44,6 +44,7 @@ The first table says when the moment to empty a directory comes. The second says
 | git warns at any read Rigger makes to check the directory | kept | kept |
 | Rigger cannot read a directory in the workspace | — | kept |
 | the `.git` at a worktree's root is not an ordinary file, as where it is a link | kept | kept |
+| the `.git` at a worktree's root is an ordinary file whose text something other than git changed | kept | out: Rigger may empty the workspace, and what is left may be one it can neither use nor replace |
 | something other than Rigger changes what is there while Rigger checks or empties it | out: Rigger may delete what it adds and, where it puts a symbolic link in a directory's place, what the link leads to | out: the same |
 | a leftover `R-WORK-67` keeps, or anything else `R-WORK-20` refuses | kept | — |
 | anything `R-WORK-13` refuses | — | kept |
@@ -53,4 +54,4 @@ The first table says when the moment to empty a directory comes. The second says
 | nothing is at the path | nothing done, printed or recorded | nothing done, printed or recorded |
 | Rigger cannot record an event of the emptying once it has deleted anything | nothing put back; Rigger says what went unrecorded, and `R-RECORD-9` binds | the same |
 
-What is left of a directory, emptied, partly emptied or whole, is still one Rigger may replace where it was one before. It stays until the next dispatch that uses its path replaces it, or until `R-WORK-35` or `R-WORK-56` removes it.
+Except where a row above says "out", what is left of a directory, emptied, partly emptied or whole, is still one Rigger may replace where it was one before. It stays until the next dispatch that uses its path replaces it, or until `R-WORK-35` or `R-WORK-56` removes it.

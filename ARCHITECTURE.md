@@ -4390,6 +4390,11 @@ ended, and it looks for no other's. What another process adds once the checks ha
 the rest, a repository among it. What would reverse the limit: a file outside a worktree deleted this
 way.
 
+L1 keeps a worktree's `.git` and not what a path in it leads through. Git writes a path there with no
+symbolic link in it, measured with git 2.54.0 on macOS on 2026-12-27. An edited one may lead through
+a link in the workspace. Emptying deletes that link, and the replace rule then refuses what is left.
+Rigger accepts that limit. What would reverse it: a tool in use that writes such a path.
+
 L1 answers within two minutes of L3's request. The wait in L0's git queue, the reads and the emptying
 all count. Past that bound L1 starts no further delete. The bound is a judgment. Its premise is two
 measurements on 2026-12-26:

@@ -527,6 +527,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * After a non-zero exit, only ENOENT from lstat of the `gitdir:` target in the .git file
      * answers no: an existing but unreadable administrative directory must leave the check failed.
      * This distinguishes a dropped registration without interpreting git's diagnostic text.
+     * Only a regular file is opened, because a read of a FIFO there would hold the engine.
      * A timeout rejects in either mode. A path holding a newline would split the answer, and so
      * is read as no.
      */
@@ -548,7 +549,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       if (there.timedOut) throw failed(git, there, timeout);
       if (there.exit !== 0) {
         if (rejectFailedChecks) {
-          const target = /^gitdir: ([^\r]+)$/.exec(readFileSync(join(real, '.git'), 'utf8').split('\n')[0])?.[1];
+          const target = statSync(join(real, '.git')).isFile() ? /^gitdir: ([^\r]+)$/.exec(readFileSync(join(real, '.git'), 'utf8').split('\n')[0])?.[1] : undefined;
           if (target !== undefined) {
             try {
               lstatSync(resolve(real, target));
