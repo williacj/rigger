@@ -75,11 +75,11 @@ numbers are the base's. Receipt ids are in "Receipts".
 | 29 | 1654 | #1663 row J … | integration | removed | A's end. 1663 row J, R18. |
 | 30 | 1700 | P1 to P3 … | integration | kept as "P1", retitled; P2 and P3 removed | P1: the panel's escalation beside a peer's refused record, now with row 21's peer-row assertions. P2 and P3 end as P1 does, a timeout in place of an exit. Their choices are P3 (R04) and P6 (R06). |
 | 31 | 1754 | a merge through the card workflow, made or already made … | integration | kept, retitled; "the merge already made" removed | It ends as "made" does. An already-made merge removing and settling is S5, R41. |
-| 32 | 1812 | A1 to A10 … | integration | kept; A3-lost, A5, A8 and A2-before-notice removed | A3-lost ends as A3 does: P5, R11. A5 ends as A6 does: L2's card-local refusal, R22. A8 ends as J1 does: R23b. A2-before-notice is A2's run; the close at the decision is R24. A9 is kept, and takes the line-stop S5 row's result check, which had A9's inputs. |
+| 32 | 1812 | A1 to A10 … | integration | kept; A3-lost, A5, A8 and A2-before-notice removed | A3-lost ends as A3 does: P5, R11. Its lost completion also had `settleJudge` reach a dispatch `dispatchRole` had already concluded; that L2 decides it once is the added concluded-once test's, R43. A5 ends as A6 does: L2's card-local refusal, R22. A8 ends as J1 does: R23b. A2-before-notice is A2's run; the close at the decision is R24. A9 is kept, and takes the line-stop S5 row's result check, which had A9's inputs. |
 | 33 | 1957 | H1 and H2 … | integration | kept whole | Two H2 rows end as the first H2 row does. R25 and R26 `survived`: no deterministic test was shown to tell which refused record fails the run, or that a refused `admission.close` keeps the hold saved. The rows stay live. |
 | 34 | 2039 | E1 to E8 routed … | integration | kept; E5 removed | E5 ends as E4 does. The role's non-zero exit is `test/escalation-role.test.mjs`, R27. |
 | 35 | 2116 | R1 … | integration | kept; "its admission.close record and its notice refused" removed | That row ends as "its notice refused" does. The order of kept failures is P8, R29. "A status issue already open" is kept, because R28 `survived`. |
-| 36 | 2234 | a judge's dispatch the Service ends by a timeout … | resilience | kept with three rows, retitled | Three real deadlines, each on its own path: a judge's heartbeat timeout with no verdict, a start-to-close timeout with a verdict, and the engine dying. Removed rows: a heartbeat timeout with a verdict (P3, R04); start-to-close tried again (P6, R05); beside a refused peer (P6, R06); the two unstarted rows (R07); completion lost (R08). |
+| 36 | 2234 | a judge's dispatch the Service ends by a timeout … | resilience | kept with three rows, retitled | Three real deadlines, each on its own path: a judge's heartbeat timeout with no verdict, a start-to-close timeout with a verdict, and the engine dying. Removed rows: a heartbeat timeout with a verdict (P3, R04); start-to-close tried again (P6, R05; L2 deciding the unstarted dispatch once as both `dispatchRole` and `settleJudge` reach it is the added concluded-once test's, R43); beside a refused peer (P6, R06); the two unstarted rows (R07); completion lost (R08). |
 | 37 | 2375 | a card-<n> run whose claim ends at a line stop … | integration | kept as S6 with its line moved, retitled | S1/S2 and S3 had the same inputs as each other. S4 and the deleted rows end as S1 or S6 does. S5 had A9's inputs and joins row 32. `decide`'s `lineStop` for each code is the added test, R30, R31 and R33. |
 | 38 | 2392 | a no-clock run over the production claims claims a card again … | integration | kept for a line moved, retitled | The deleted row was the same execution with the other code. The count is `test/claims.test.mjs`, R32; the value is the added test, R30. |
 | 39 | 2447 | a no-clock run … its one memory … | integration | kept | One memory shared by the loop and both activity factories on a real worker. |
@@ -96,6 +96,9 @@ By file and title, against the base:
 - Row 2's test, which moved below row 9's but kept its title.
 - In `test/activities.test.mjs`, "`decide`'s stop for a workspace refused because its line of work
   moved or was deleted names that code as `lineStop`, and a stop for a branch refused names none".
+- In `test/dispatch-activities.test.mjs`, "a judge's dispatch that never started is concluded once:
+  a settle of it after `dispatchRole` concluded it answers the same and has L2 decide nothing
+  more".
 
 Each retitled host test keeps its `D29` rule 11 declaration. Its claim is the one its row above
 names.
@@ -103,6 +106,7 @@ names.
 | Test | Defect it catches | Discrimination |
 |---|---|---|
 | The `lineStop` test | `decide` stores the wrong `lineStop`: none for a line deleted, or one for a branch refused. The engine would then claim a card again that it should set aside, or set aside one it should claim. | R30, R31 and R33 are each `killed`. It reads only `decide`'s stored answer, and each field of that answer is fixed by R-FAIL-8's stop and its code. |
+| The concluded-once test | `concluded` concludes a judge's unstarted dispatch again when `settleJudge` reaches it after `dispatchRole` did. L2 then counts one failure twice and holds a card it should try once more. Rows 32 and 36 removed the only tests of this. | R43, `killed`: the settle answers `held` where `again` was concluded. It drives the activities over the worlds the file already uses, and its expected `again` follows from `R-FAIL-2`'s one more try. |
 | Row 2's folded test | The maker's redo after a heartbeat timeout missing from a real run. | R01, `killed`, on P3. |
 
 Each other added title's assertions were the base's, or were moved from a removed row with the
@@ -151,6 +155,12 @@ exited 0. "Failed" names the last two tests the mutant failed.
 | R41-already | `src/scheduling/card-steps.mjs` | `` if (last.step === 'merge' && merged.outcome !== 'refused') return { step: 'remove' }; `` → `` if (last.step === 'merge' && merged.outcome === 'merged')… `` | `test/card-steps.test.mjs` ``^S5:`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: S5: a merge claim settles only a merge merged, already merged or re… |
 | R42-placed | `src/scheduling/card-steps.mjs` | `` else if (each.step === 'settle' && each.value.outcome === 'review') at = 'review'; `` → `` (removed) `` | `test/card-steps.test.mjs` ``^S4:`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: S4: the result names as `to` the column of the claim's change, or R… |
 
+R43 was taken the same way at 8d25a620, the commit that adds its test. The tool's base was 1e8b532e.
+
+| Id | Source | Mutation | Test | Status |
+|---|---|---|---|---|
+| R43-concluded | `src/scheduling/activities.mjs` | `` if (ran.concluded?.dispatch !== outcome.dispatch) ran.concluded = `` → `` ran.concluded = `` | `test/dispatch-activities.test.mjs` ``concluded once`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: a judge's dispatch that never started is concluded once… |
+
 R25, R26 and R28 `survived` at 5e06292f. Their rows were restored, as row 33 and row 35 say, and
 are not in the table. So was R21, the first anchor tried for A9: it was not on A9's path, and A9 is
 kept. R23, the first anchor tried for A8, also `survived`; R23b took its place.
@@ -160,8 +170,8 @@ kept. R23, the first anchor tried for A8, also `survived`; R23b took its place.
 Every requirement a base test declared is still declared at the head. The file no longer declares
 R-LOOP-27, R-LOOP-28 or R-LOOP-29, and row 5's test no longer declares R-SCHED-171. Each is
 declared by a test in `test/judge-dispatch.test.mjs` or `test/merge-activity.test.mjs` that passes
-at the head, and each of those is named with its receipt above (`D33` rule 3.3.1). The added test
-declares R-FAIL-8. The regenerated `docs/derived/test-matrix.md` shows each of these.
+at the head, and each of those is named with its receipt above (`D33` rule 3.3.1). The added tests
+declare R-FAIL-8 and R-FAIL-2. The regenerated `docs/derived/test-matrix.md` shows each of these.
 
 ## #2116's lines
 
@@ -186,8 +196,22 @@ heaviest kept tests each hold one real deadline on their own path: row 36 (about
 
 ## Searches
 
-The acceptance names no test fault class, and no judge has ruled yet, so no fault-class search was
-owed. The searches above are evidence only:
+The acceptance names no test fault class. The attacker's blocking finding names one: a once-only
+guard in `src/scheduling/activities.mjs` whose only test was a removed live row. The search, at
+8d25a620, was
+`grep -nE "\?\?=|\.dispatch !==|\.dispatch ===|already|once" src/scheduling/activities.mjs`,
+leaving out comments and messages. It has three guard hits:
+
+- Line 384, `concluded`'s `ran.concluded?.dispatch !== outcome.dispatch`: the finding. The added
+  test now covers it, R43.
+- Line 640, `hold.notice ??=`, the hold's notice made once: not an instance. Its mutant is `killed`
+  by the head's host file in row 35's R1 test, among them its kept rows "a status issue already
+  open" and "its notice refused".
+- Line 1123, `held.panel[role] ??=`, a judge's panel entry kept across its dispatches: not an
+  instance. Its mutant, applied by hand, fails a judge-directory test in
+  `test/judge-dispatch.test.mjs`.
+
+The other searches above are evidence only:
 
 - One activity-sequence dump of the base.
 - A count of each helper's uses after the edits.
