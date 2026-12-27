@@ -701,3 +701,22 @@ test('handed a memory, a judge\'s dispatch L1 reports not started adds nothing t
   assert.notEqual(ran.outcome, 'ran', `the premise, a dispatch that never started: ${JSON.stringify(ran)}`);
   assert.deepEqual([...memory.actions, ...memory.deferred, ...memory.barred], [], 'the memory holds nothing');
 });
+
+// The break: a judge's dispatch that never started is concluded by `dispatchRole`'s own return, and
+// again by the `settleJudge` the workflow runs once the Service ends that dispatch by a timeout, so
+// L2 counts the one failure twice and holds where it should try the judge once more ("Redo on
+// Temporal"). The not-started rejection carries a start cause L2 classifies, so it is tried again.
+// proves R-FAIL-2
+test('a judge\'s dispatch that never started is concluded once: a settle of it after `dispatchRole` concluded it answers the same and has L2 decide nothing more', async () => {
+  const { here } = dispatching(JUDGES, { settle: async () => { throw Object.assign(new Error('the reviewer\'s command was not found'), { code: NOT_STARTED, startCause: { kind: 'command-missing', command: 'claude' } }); } });
+  const { env } = context();
+  await env.run(here.acts.decide, { card: CARD });
+  await env.run(here.dispatches.prepareWorkspace, { card: CARD, judge: 'reviewer' });
+  const ran = await env.run(here.dispatches.dispatchRole, { card: CARD, judge: 'reviewer', interval: READ.interval });
+  assert.notEqual(ran.outcome, 'ran', `the premise, a dispatch that never started: ${JSON.stringify(ran)}`);
+  const decided = () => here.events().filter(({ event }) => event === 'attempt.decided');
+  assert.equal(decided().length, 1, 'the premise: L2 decided the dispatch once as it returned');
+  const settled = await env.run(here.acts.settleJudge, { card: CARD, judge: 'reviewer' });
+  assert.deepEqual(settled, ran, 'the settle answers what the dispatch was concluded to');
+  assert.deepEqual(decided().map(({ decision }) => decision), ['again'], 'L2 decided it once, trying the judge once more');
+});
