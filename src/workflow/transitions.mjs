@@ -783,21 +783,29 @@ export function columnChanges({
      * `card.from`, the head the maker continues from, and gives the maker those answers
      * (`R-ESCALATE-31`). A read that fails rejects naming the card and the read.
      *
+     * `kept` is each set of commits L1 keeps for the card, as its make of the workspace answered it,
+     * and `continued` whether the maker starts from the head of the card's line of work on the forge.
+     * L2 names in the instruction the one set whose turn it is, as `turnOf` reads the event record
+     * (`R-WORK-83`), but none that the workspace's starting commit holds whole, and on a continued
+     * start none that does not build on that commit. With no kept set it does not read the record.
+     *
      * Where the maker continues on the open pull request `pull`, L2 reads its description last, and
      * answers the maker with `startBody`, its digest, which `settled` compares once the maker exits.
      */
-    composed: async (card, given, dispatch, expected, pull) => {
+    composed: async (card, given, dispatch, expected, pull, { kept = [], continued = false } = {}) => {
       const reading = cardReads(card.number, dispatch);
       const timeline = await timelineOf(reading, card.number);
       const escalations = timeline === null ? [] : readAnswers(timeline, card.number, answers ?? (() => []), sink);
+      const turn = kept.length === 0 ? undefined : turnOf(answers?.() ?? [], card.number);
+      const set = kept.find(({ ref, builds, ahead }) => ref === turn && ahead && (builds || !continued));
       const line = topicFor(topic, card.number);
       const head = escalations.length === 0 || expected === undefined ? expected : await reading.readBranchHead(line);
       if (head !== expected) throw Object.assign(new Error(`card #${card.number}'s line of work ${line} ${head === null ? 'is gone' : `moved to ${head}`} since L2 read it at ${expected}, so no maker is dispatched for it until a later pull reads the forge again`), { code: head === null ? LINE_DELETED : LINE_MOVED });
-      let maker = given;
+      let maker = set === undefined ? given : toldOf(given, set);
       if (pull !== undefined) {
         const [body] = await Promise.allSettled([reading.readPullRequestBody(pull)]);
         if (body.status === 'rejected') throw new Error(`card #${card.number}'s read of pull request #${pull}'s description failed, so no maker is started for it: ${body.reason?.message}`, { cause: body.reason });
-        maker = { ...given, startBody: evidenceDigest(body.value) };
+        maker = { ...maker, startBody: evidenceDigest(body.value) };
       }
       if (escalations.length === 0) return maker;
       recordAnswers(sink, card.number, escalations.map(({ ordinal }) => ordinal), dispatch, card.from);
@@ -806,6 +814,35 @@ export function columnChanges({
   };
   return changed;
 }
+
+/**
+ * The ref of the set of kept commits whose turn it is as card `number`'s next maker starts, by the
+ * event record's `events`, or undefined where none is (`R-WORK-83`): the newest set recorded since
+ * the card's last maker ran, where that maker had no turn of its own. A maker counts as having run
+ * once its `dispatch.start` is recorded, unless a `maker.failed` says its command never started.
+ */
+function turnOf(events, number) {
+  const own = events.filter(({ card }) => card === number);
+  const ids = (event, held = () => true) => new Set(own.filter((each) => each.event === event && held(each)).map((each) => each.dispatch));
+  // A step's dispatch names no role, and a judge's or an escalation role's no attempt.
+  const makers = ids('dispatch', (each) => each.role !== undefined && each.attempt !== undefined);
+  const unstarted = ids('maker.failed');
+  let ran = false;
+  let had = false;
+  let waiting;
+  for (const each of own) {
+    if (each.event === 'workspace.kept' && ran) waiting = each.ref;
+    if (each.event === 'dispatch.start' && makers.has(each.dispatch) && !unstarted.has(each.dispatch)) {
+      had = waiting !== undefined && !had;
+      ran = true;
+      waiting = undefined;
+    }
+  }
+  return had ? undefined : waiting;
+}
+
+/** `maker`, a maker answer, told in its instruction of the kept commits at `ref`, whose workspace starts at `start` (`R-WORK-83`). */
+const toldOf = (maker, { ref, start }) => ({ ...maker, instruction: `${maker.instruction.slice(0, -1)}An earlier attempt at this card left commits that were never pushed, at \`${ref}\`. They are unfinished, and no judge has ruled on them. Read them with \`git log -p ${start}..${ref}\`. Reuse only what meets the acceptance, and leave the rest.\n\n` });
 
 /** Why a merge of `next`'s pull request the forge refused, saying `said`, goes to the owner, and what the owner's answer does. */
 const refusedMerge = ({ pull, head }, said) => `The forge refused to merge pull request #${pull} at head ${head}, and Rigger still finds it ready to merge. The forge said:\n\n${said}\n\nRigger asks for the merge again once the owner removes the label ${FIXED_LABELS.escalated}.`;
