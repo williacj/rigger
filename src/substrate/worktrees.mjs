@@ -141,10 +141,12 @@ const keptUnder = (branch) => `refs/rigger/kept/${branch.normalize('NFC')}/`;
  * as `git`, for at most `timeout` milliseconds, with its kills recorded through `emitter`, and
  * under a dispatch's preparation stop `stopping` where it is given (`runUntilStopped`).
  * Removal sets `rejectFailedChecks`: a check that gives no answer then rejects, while a missing
- * .git entry or administrative directory still reads as no linked worktree. `spared` answers
- * whether no prune may run while git lists an unlocked worktree at a path (`pruned`).
+ * .git entry or administrative directory still reads as no linked worktree. An emptying's checks set
+ * `rejectWarnings`: every call then rejects where git exits 0 and warned, since git reports a
+ * directory it could not open there alone. `spared` answers whether no prune may run while git lists
+ * an unlocked worktree at a path (`pruned`).
  */
-export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, stopping, spared = () => false }) {
+export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, rejectWarnings = false, stopping, spared = () => false }) {
   /** Runs git one call at a time, records its end, and hands back its result or recording refusal. */
   const call = (args) => queued(async () => {
     const began = performance.now();
@@ -157,7 +159,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       result = error.result;
     }
     const { exit, timedOut, stdout, stderr } = result ?? {};
-    const operation = args.find((each, index) => !each.startsWith('-') && args[index - 1] !== '-C');
+    const operation = args.find((each, index) => !each.startsWith('-') && !['-C', '-c'].includes(args[index - 1]));
     const fields = { system: 'git', operation, ms: performance.now() - began, outcome: timedOut ? 'timed-out' : exit === 0 ? 'ok' : 'failed' };
     try {
       emitter.emit('call.end', fields);
@@ -172,6 +174,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       });
     }
     if (failure) throw failure;
+    if (rejectWarnings && exit === 0 && stderr.length > 0) throw new Error(`\`${[git, ...args].join(' ')}\` warned: ${firstLine(withoutUserinfo(stderr.toString('utf8')))}`);
     return { args, exit, timedOut, stdout: stdout.toString('utf8'), stderr: stderr.toString('utf8') };
   });
 
@@ -345,6 +348,31 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       return (await answer(['-C', path, 'rev-parse', '--verify', 'HEAD^{commit}'])).trim();
     },
 
+    /** The path of each submodule the index of the worktree at `path` records, relative to it. This read starts no git command in one. */
+    async submodules(path) {
+      return (await answer(['--no-optional-locks', '-C', path, '-c', 'core.fsmonitor=false', 'ls-files', '--stage', '-z'])).split('\0').filter((line) => line.startsWith('160000 ')).map((line) => line.slice(line.indexOf('\t') + 1));
+    },
+
+    /**
+     * What the workspace `path` on `branch` holds: the `tip` of the branch, the tracked files git's
+     * status lists as `changed`, and the `untracked` files, each path relative to the workspace. It is
+     * asked only of one whose `submodules` are none, since git's status starts a command in each.
+     *
+     * The settings given hold whatever the repository's or the person's say. Status lists a submodule
+     * removed from the index, which it leaves out where told to ignore submodules. `--exclude-per-directory`
+     * alone has git leave out only what the `.gitignore` files match, never what `info/exclude` or a
+     * person's own rules do. Measured with git 2.54.0.
+     */
+    async workspaceContents(path, branch) {
+      const settings = ['core.fsmonitor=false', 'core.fileMode=true', 'core.trustctime=true', 'core.checkStat=default', 'status.showUntrackedFiles=normal'];
+      const pathsNamed = async (args) => (await answer(['--no-optional-locks', '-C', path, ...settings.flatMap((each) => ['-c', each]), ...args])).split('\0').filter((line) => line !== '');
+      return {
+        tip: await this.tip(path, branch),
+        changed: (await pathsNamed(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=no', '--ignore-submodules=none'])).map((line) => line.slice(3)),
+        untracked: await pathsNamed(['ls-files', '--others', '--exclude-per-directory=.gitignore', '-z']),
+      };
+    },
+
     /** Makes a workspace at `path` with `branch` checked out at the main line's commit. */
     async make(path, branch) {
       const { commit } = await fetchMainLine();
@@ -499,6 +527,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * After a non-zero exit, only ENOENT from lstat of the `gitdir:` target in the .git file
      * answers no: an existing but unreadable administrative directory must leave the check failed.
      * This distinguishes a dropped registration without interpreting git's diagnostic text.
+     * Only a regular file is opened, because a read of a FIFO there would hold the engine.
      * A timeout rejects in either mode. A path holding a newline would split the answer, and so
      * is read as no.
      */
@@ -520,7 +549,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       if (there.timedOut) throw failed(git, there, timeout);
       if (there.exit !== 0) {
         if (rejectFailedChecks) {
-          const target = /^gitdir: ([^\r]+)$/.exec(readFileSync(join(real, '.git'), 'utf8').split('\n')[0])?.[1];
+          const target = statSync(join(real, '.git')).isFile() ? /^gitdir: ([^\r]+)$/.exec(readFileSync(join(real, '.git'), 'utf8').split('\n')[0])?.[1] : undefined;
           if (target !== undefined) {
             try {
               lstatSync(resolve(real, target));

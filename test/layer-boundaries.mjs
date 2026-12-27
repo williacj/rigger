@@ -35,8 +35,14 @@ export const TEMPORAL_FAILURES = Object.freeze({
   text: "import { ApplicationFailure, CancelledFailure, DefaultFailureConverter } from '@temporalio/common';",
 });
 
+/** L3's choices for the card workflow, and the one import by which they name the SDK's failure types, which reach no Service. */
+export const TEMPORAL_CARD_STEPS = Object.freeze({
+  file: 'src/scheduling/card-steps.mjs', specifier: '@temporalio/common',
+  text: "import { ActivityFailure, ApplicationFailure } from '@temporalio/common';",
+});
+
 /** Each L3 module that names a Temporal SDK package, by its one reviewed import. */
-export const TEMPORAL_L3 = Object.freeze([TEMPORAL_ACTIVITIES, TEMPORAL_WORKFLOW, TEMPORAL_FAILURES]);
+export const TEMPORAL_L3 = Object.freeze([TEMPORAL_ACTIVITIES, TEMPORAL_WORKFLOW, TEMPORAL_FAILURES, TEMPORAL_CARD_STEPS]);
 
 /** Whether `node`, a statement of `file`'s `source`, is that module's reviewed import, name for name: any other name, `getClient` among them, is refused. */
 export const temporalL3Import = (file, source, node) => TEMPORAL_L3.some((reviewed) => file === reviewed.file && source.slice(node.start, node.end) === reviewed.text);
