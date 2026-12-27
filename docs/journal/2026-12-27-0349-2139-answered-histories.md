@@ -57,3 +57,37 @@ Median elapsed fell from 93.091 to 88.672 and CPU from 234.058 to
 224.383. All three controls passed 333 and candidates 334 with the
 same title difference, no exclusions, failures, skips, cancellations
 or TODOs.
+
+## Observing construction
+
+At fbf2c95f npm test passed 9,866 with two TODOs and no failures,
+skips or cancellations. Preflight and npm run matrix:check passed.
+Guarded mutations rejected rebuilding, sharing, using a per-world
+key and ignoring the config. Packing and a directory rename survived.
+The two review examples failed despite equivalent Git histories.
+Both --no-pager and -c gc.auto=0 moved commit to a different position.
+
+The diagnostic now compares identities assigned when preparing each
+history. It checks both matching and distinct inputs without intercepting
+Git commands. The selected diagnostic passed. The change is confined to
+deterministic fixtures. A scan from the 78 host entries through relative
+JavaScript references reached neither changed helper. No affected host
+file was identified.
+
+I repeated the four-file command on trees cbc7de9b and a32a4afe.
+Each invocation held the shared suite slot. Direct judge tests ended
+before these runs. The harness deferred admission during local CI
+and sampled the process table for concurrent Actions runner work
+throughout execution. No sample showed such work. The table uses
+the same separate elapsed, CPU and queue measurements in seconds.
+
+| First | Base elapsed | Head elapsed | Base CPU | Head CPU | Base queue | Head queue |
+|---|---:|---:|---:|---:|---:|---:|
+| Base | 94.513 | 90.523 | 237.980 | 229.871 | 248.359 | 257.430 |
+| Head | 95.512 | 89.327 | 240.257 | 224.900 | 273.721 | 262.518 |
+| Base | 95.419 | 91.528 | 239.303 | 232.597 | 273.657 | 262.513 |
+
+Median elapsed fell from 95.419 to 90.523 seconds and CPU from
+239.303 to 229.871 seconds. Every control passed 333 and candidate
+334, adding only the diagnostic. No exclusions, failures, skips,
+cancellations or TODOs.
