@@ -7,10 +7,10 @@
 import { FIXED_LABELS, OWNER, judgeRole, roleTimeout, sameLabel, stepTimeout, workRequires, worktreeTopic } from '../config/validate.mjs';
 import { BRANCH_ELSEWHERE, BRANCH_REFUSED, FETCH_FAILED, LINE_DELETED, LINE_MOVED, ROOT_NOT_ABSOLUTE, SCRATCH_REFUSED, WORKSPACE_NOT_MADE, WORKSPACE_REFUSED, topicFor } from '../execution/workspace.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
-import { escalationDestination, escalationInstruction, pendingEscalation, standingEscalation } from './escalation.mjs';
+import { escalationDestination, escalationInstruction, pendingDescription, pendingEscalation, standingEscalation } from './escalation.mjs';
 import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { reviewAnswer, settledJudge } from './judges.mjs';
-import { evidenceDigest } from './marker.mjs';
+import { evidenceDigest, readMarkers } from './marker.mjs';
 import { preparedJudge } from './judges.mjs';
 
 /** Whether a card carries `label`, reading label names as GitHub does, whatever their letter case. */
@@ -182,7 +182,8 @@ const selecting = (card, kinds) =>
  * (`R-SCHED-143`; the architect's P4 on #1815).
  *
  * `continuing` is L2's continuing-attempt answer for the card, `{ action: 'continue', pull, head,
- * markers }`, which L3 hands back unread within that attempt. With it, L2 answers within the attempt
+ * markers }`, with the base branch's name as `base` where it continues for a conflict, which L3
+ * hands back unread within that attempt. With it, L2 answers within the attempt
  * as below, and its maker answer is the continuing one `makerAnswer` composes.
  *
  * Handed `provisioning`, a config's provisioning steps by name, L2 answers within an attempt at the
@@ -270,6 +271,8 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   // one kind selects, and after a closed card's removal (`R-WORK-56`).
   const unfinished = betweenAttempts && escalation === undefined ? unfinishedAnswer(card) : undefined;
   if (unfinished !== undefined) return removing(unfinished);
+  const described = betweenAttempts && escalation === undefined ? describedAnswer(card) : undefined;
+  if (described !== undefined) return described;
   if (continuing !== undefined) {
     const tier = roles === undefined ? undefined : tierOf(card, kinds[kind].maker, roles[kinds[kind].maker]);
     return within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker, continuing });
@@ -279,7 +282,9 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
   if (held?.action === 'judge') {
     const reviewed = reviewAnswer(card, kinds, epicLabel, { roles, provisioning, sink, outcomes: judged, directories });
     // The review loop refuses a card for its line of work only in Coding, and that escalates as every other such refusal does.
-    return reviewed.code === 'line-held' ? escalatedHold(card, reviewed) : routed(reviewed);
+    if (reviewed.code === 'line-held') return escalatedHold(card, reviewed);
+    // L3 hands a continuing answer back without the forge's facts, so one for a conflict carries the base branch's name.
+    return routed(reviewed.code === 'conflicting' ? recoded(reviewed, { ...reviewed, base: card.forge.open[0].base }) : reviewed);
   }
   const form = checkAcceptanceForm(card);
   const makerRole = kinds[kind].maker;
@@ -314,6 +319,27 @@ function unfinishedAnswer(card) {
   const { category, reason } = pending.retry;
   return coded(pending.judgeFailure ? 'judge-failed-twice' : 'escalated', pending.retry,
     `card #${card.number}'s escalation in category ${category} was recorded, and it is unfinished, so it is escalated again: ${reason}`);
+}
+
+/**
+ * L2's answer for `card`, a Coding card whose maker changed only its pull request's description, where
+ * the set-aside comment or the move to Review did not finish, as `pendingDescription` reads its events:
+ * the move, with what its set-aside comment says where the pull request shows none (`R-LOOP-33`). A
+ * pull request at another head than the event names is answered as any other, as undefined says.
+ */
+function describedAnswer(card) {
+  const { forge, history } = card;
+  if (history === undefined || forge.stage !== 'coding' || forge.open.length !== 1 || forge.merged.length > 0) return undefined;
+  const described = pendingDescription(history);
+  const [open] = forge.open;
+  if (described === undefined || described.pull !== open.number || described.head !== open.head) return undefined;
+  const { comments } = forge;
+  if (comments.status !== 'fulfilled') throw new Error(`card #${card.number}'s read of the pull request's comments failed, so L2 finishes no set-aside comment on it: ${comments.reason?.message}`, { cause: comments.reason });
+  const { pull, head, digest, judges, dispatch } = described;
+  const setAside = { card: card.number, pull, head, digest, judges, dispatch };
+  const shown = readMarkers(comments.value, { ...setAside, count: 0 }).answeredBy.includes(dispatch);
+  return coded('judges-owed', { action: 'move', to: 'review', ...(shown ? {} : { setAside }) },
+    `card #${card.number}'s maker changed only the description of pull request #${pull}, and its judges are not sent back yet`);
 }
 
 /**
@@ -653,12 +679,14 @@ export function panelOf(card, kind, roles = {}) {
  * instruction is Rigger's contract with every maker, so no role prompt spends words on it (the M4
  * decomposition's §2.5, on #467). It says Rigger dispatched
  * the session, which a role prompt can condition on. A maker that cannot meet an item receives
- * the escalation note instruction. L2 gives the owner's answers where L3 composes the maker's
+ * the escalation note instruction. Every maker is told how long its dispatch may run, and what a stop
+ * keeps (`R-WORK-83`). L2 gives the owner's answers where L3 composes the maker's
  * dispatch (`composed` in `transitions.mjs`, `R-ESCALATE-31`).
  *
  * Handed `continuing`, L2's continuing-attempt answer, the instruction names the open pull request
  * and the head L2 read, and asks for commits pushed to the line of work rather than a pull request
- * opened, and the evidence also holds each marker the answer hands the maker, as `rulings` says.
+ * opened, and the evidence also holds each marker the answer hands the maker, as `rulings` says, or
+ * how to resolve the conflict it continues for, as `merging` says.
  */
 function makerAnswer(card, name, role, tier, line, continuing) {
   const { agent } = role;
@@ -674,15 +702,22 @@ function makerAnswer(card, name, role, tier, line, continuing) {
       ]),
     `Never switch this workspace off \`${line}\`, never detach \`HEAD\`, and never add a worktree inside this workspace.`,
     ...starting(card, line, continuing),
+    `This dispatch is stopped after ${wholeMinutes(roleTimeout(role))}. Commit as you go: a stop keeps your commits on this machine, and loses edits you have not committed.`,
     escalationInstruction(card),
     '',
     '',
   ].join('\n');
   const evidence = [
     `Card #${card.number}: ${card.title}`, '', 'Acceptance:', ...acceptanceItems(card.body).map((item) => `- ${item}`), '',
-    ...(continuing === undefined ? [] : [...rulings(continuing), '']),
+    ...(continuing === undefined ? [] : [...rulings(continuing), ...merging(line, continuing), '']),
   ].join('\n');
   return { role: name, agent, provider, tier, timeout: roleTimeout(role), instruction, evidence, digest: evidenceDigest(evidence) };
+}
+
+/** `time`, in milliseconds, in the whole minutes a maker is told its dispatch may run for (`R-WORK-83`). */
+function wholeMinutes(time) {
+  const minutes = Math.floor(time / 60_000);
+  return minutes < 1 ? 'less than 1 minute' : `${minutes} minute${minutes === 1 ? '' : 's'}`;
 }
 
 /**
@@ -714,5 +749,35 @@ function rulings({ pull, head, markers }) {
       ...unmet.map(({ item, text }) => `  - item ${item} unmet: ${text}`),
       ...(toSound === undefined ? [] : [`  - to make it sound: ${toSound}`]),
     ]),
+  ];
+}
+
+/**
+ * `text` as a Markdown code span, opened with more backticks than it holds together, since a branch
+ * name may hold one.
+ */
+function spanned(text) {
+  let fence = '`';
+  while (text.includes(fence)) fence += '`';
+  return fence === '`' ? `\`${text}\`` : `${fence} ${text} ${fence}`;
+}
+
+/** `text` as one literal bash argument, quoted only where bash could read a character of it otherwise. */
+const argument = (text) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
+
+/**
+ * The lines of a continuing maker's evidence naming each git command that brings the pull request's
+ * base branch into the line of work `line`, for a conflict, which hands the maker no marker, and what
+ * to do where it cannot be resolved (`R-CONFLICT-1`, `R-WORK-50`). The shipped Claude settings allow
+ * each command, so a command added here needs its rule there. Each ref is named in full, since a tag
+ * may share a branch's name, and the merge takes what the fetch brought, since the clone may not track
+ * the base. `--ff` is git's default, given in case `merge.ff` is `only`, which refuses this merge.
+ */
+function merging(line, { markers, base }) {
+  if (markers.length > 0) return [];
+  const [theirs, ours] = [base, line].map((name) => `refs/heads/${name}`);
+  return [
+    `Merge the base branch into your line of work: run ${spanned(`git fetch origin ${argument(theirs)}`)}, then \`git merge --ff FETCH_HEAD\`. Where the merge stops, resolve each path in conflict, stage it by name with \`git add\`, and run \`git commit --no-edit\`. Then run ${spanned(`git push origin ${argument(`${ours}:${ours}`)}`)}.`,
+    'Where you cannot resolve the conflict, run `git merge --abort` and escalate as `ambiguous`, naming each path in conflict.',
   ];
 }

@@ -23,6 +23,8 @@ export function fixedAnswer({ status = 0, stdout = '', stderr = '' } = {}) {
  * It is run once before this returns (`warmed`), exiting before it records anything, so the
  * system's hold on its first exec is paid here, outside any bound of the test that runs it. Where
  * the options name `warmingEnv`, that run is given it, with a PATH of the stub's directory alone.
+ * Where they set `readsInput`, it reads its standard input to the end before it answers, so its
+ * caller has to close that input.
  */
 export function stubGh(options) {
   const { status, stdout, stderr } = fixedAnswer(options);
@@ -37,6 +39,7 @@ export function stubGh(options) {
     '#!/bin/sh',
     EXIT_IF_WARMING,
     `printf '%s\\n' "$*" >> "\${0%/*}/${basename(record)}"`,
+    ...(options?.readsInput ? ['/bin/cat > /dev/null'] : []),
     `/bin/cat "\${0%/*}/${basename(out)}"`,
     `/bin/cat "\${0%/*}/${basename(err)}" >&2`,
     `exit ${status}`,

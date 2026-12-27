@@ -136,7 +136,9 @@ nothing posts, and so blocks the pull request that would add the workflow.
    your machine.
 
    The files reach the default branch through a pull request, because the `pre-push` hook `rigger
-   init` installs refuses a push to the default branch.
+   init` installs refuses a push to the default branch. The hook also refuses every push while Git
+   does not know which branch that is. If it says so, run `git remote set-head origin -a`, then push
+   again.
 
    Start the branch and ignore the state directory:
 
@@ -287,10 +289,78 @@ epic ([`R-SCHED-11`](spec/requirements/R-SCHED-11.md)), and refuses one that two
      "Markers"](../ARCHITECTURE.md#markers) defines one;
    - **[`rigger report`](../README.md#install-and-usage)**, for the signals across cards.
 
+Rigger reads its config from the checkout it runs in, and never updates that checkout. The gate reads it
+from the default branch. In each place, `rigger.pin.json` decides which config is used:
+
+- **Without that file,** it is `rigger.config.mjs` as it stands there.
+- **With it,** it is `rigger.config.mjs` at the commit the pin names. A change to `rigger.config.mjs`
+  alone then changes nothing. The pin must also change, to name a commit that holds the new config.
+
+After a change to either file merges, run `git pull` in the engine's checkout, with the default branch
+checked out. The gate uses the change once it merges. Rigger uses it when `rigger run` next starts after
+your pull. Until you pull, `rigger doctor` checks the old config and does not say that it is old.
+
 A maker that exits successfully without an open pull request leaves its card where it was, and
 Rigger names the card and why ([`R-WORK-18`](spec/requirements/R-WORK-18.md)). The verbs, in the
 [README's](../README.md#install-and-usage) order, are in the reference's
 [verbs](reference.md#verbs).
+
+### When a maker stops before it pushes
+
+When Rigger next starts work on the card, it keeps the unpushed commits on the card's branch, in your
+repository on that machine, and prints where. It tells the next maker about them as unfinished work ([`R-WORK-82`](spec/requirements/R-WORK-82.md),
+[`R-WORK-83`](spec/requirements/R-WORK-83.md)). Edits the maker never committed are lost.
+
+To list kept commits, run `git for-each-ref refs/rigger/kept`. Rigger never removes them. To remove one
+set, run `git update-ref -d <ref>`.
+
+Rigger keeps a stopped maker's commits when it next starts work on the card, not when the maker stops. If
+you stopped Rigger because a maker was going wrong, there is no set to remove yet. To drop that maker's
+unpushed work, run `git -C <workspace> reset --hard origin/main` before you start Rigger again, with your
+own main branch in place of `main`. `git worktree list` shows the workspace. Nothing is then kept, and the
+next maker is not told of that work. Look at the commits first, because this throws them away.
+
+Rigger tells one maker of a set, and no maker after it. To give a later maker a set, name it in a comment
+on the card.
+
+### When a card's directories are emptied
+
+Rigger does not keep a card's directories for you to look in. A card has a workspace, where its maker
+works, and a directory for each judge. Each holds a full checkout and whatever a build leaves there.
+
+- **The workspace** is emptied when Rigger moves the card to `review`.
+- **A judge's directory** is emptied when Rigger has read that judge's verdict.
+
+An empty checkout stays at the path, taking almost no space, until Rigger uses the path again or the
+pull request merges or closes.
+
+The maker's commits are on the pull request, and the verdict is there too. Do not keep a terminal, an
+editor or work of your own in either directory: Rigger does not look for it.
+
+Rigger keeps a workspace that holds work the pull request lacks: a change that is not committed, a new
+file that no .gitignore file in the checkout matches, or a commit that is not at the pull
+request's head. **These do not count as work, and go without a word:**
+
+- any file a .gitignore file in the checkout matches, whoever made it, and whether or not the
+  .gitignore file is committed: a local settings file such as .env, a local database, a log or a report;
+- any new file a Claude Code maker left in .claude-tmp, its directory for temporary files;
+- any other change that git status does not show. Examples are an edit git was told to hide, with
+  `skip-worktree` or `assume-unchanged`, an edit that a clean filter hides, and a new file whose name
+  git takes for a tracked file's. There may be others.
+
+**If your project has git submodules, Rigger keeps every workspace**, because it cannot tell whether a
+submodule holds work of its own. It also keeps one where anything named .git lies below the top level,
+even in an ignored directory. Judges' directories are still emptied.
+
+A judge's directory loses everything in its two checkouts, changed files included. Rigger keeps a
+judge's directory with no verdict, and what is still there of a card that carries the escalation label
+([`R-WORK-80`](spec/requirements/R-WORK-80.md)). When it has finished with a directory and keeps it,
+[`rigger once`](../README.md#install-and-usage) and [`rigger run`](../README.md#install-and-usage)
+print its path and why. If a workspace is kept on every card for files that a setup step or a build
+wrote, add those files to `.gitignore`. A rule in your own global ignore file does not do it.
+
+A kept directory goes when Rigger next uses its path, or when the card's pull request merges or closes
+([`R-WORK-79`](spec/requirements/R-WORK-79.md)).
 
 ### Keeping hand work and the engine apart
 
@@ -332,6 +402,53 @@ it defers because their start could not be recorded. The next invocation, which 
 interval later ([`ARCHITECTURE.md`, "Supervising `run`"](../ARCHITECTURE.md#supervising-run)),
 starts without that memory, so it may retry or take up what was deferred.
 
+### Work a maker cannot do
+
+A maker is a headless session on your host, so it can do only what that session is permitted to do
+and what the host provides. Settle what a card needs before you put it in `ready`.
+
+#### Writes under `.claude/`
+
+Claude Code refuses a headless session's writes under `.claude/`. Put a hand label on every card
+whose work writes there, including a card whose pull request a person made. A hand label is one your
+config's `handLabels` declares, and the config `rigger init` writes declares `hand-work`. Rigger then
+sends the card no maker in any column ([`R-SCHED-44`](spec/requirements/R-SCHED-44.md),
+[`R-SCHED-48`](spec/requirements/R-SCHED-48.md)). Its judges still rule on its pull request
+([`R-SCHED-49`](spec/requirements/R-SCHED-49.md)).
+
+When a judge asks for a revision and rounds remain, the card waits in Review. Rigger adds no comment,
+label or escalation ([`R-SCHED-47`](spec/requirements/R-SCHED-47.md)).
+[`rigger plan`](../README.md#install-and-usage) prints a `refuse` line for the waiting card, naming
+its hand label, and [`rigger run`](../README.md#install-and-usage) and
+[`rigger once`](../README.md#install-and-usage) print the refusal too. A person makes the change on
+the card's branch and pushes it, and the judges rule on the new head. Once its rounds are spent, the
+card escalates as any other does ([`R-LOOP-9`](spec/requirements/R-LOOP-9.md)).
+
+A project whose config already exists adds `handLabels` itself, as the "Kinds of work" row of
+[`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) gives it:
+`handLabels: ['hand-work'],`. [`rigger setup-board`](../README.md#install-and-usage) creates the
+label.
+
+#### A command that is not granted
+
+Grant a command a maker needs in `.claude/settings.json`, in its `permissions` allow list, and merge that
+change into your default branch. A person makes it, since it is a write under `.claude/`. A grant
+covers every Claude role, judges included. Grant the narrowest command that does the job, such as
+`Bash(gh run download:*)` for reading a CI artifact, and not `gh api`, which can also write.
+
+#### A tool the host lacks
+
+Install a tool your project's suites need, such as a browser, in an optional provisioning step: one
+that does not declare `required: true` ([`R-PROV-1`](spec/requirements/R-PROV-1.md)), listed in the
+`provisioning` of each kind of work that needs it. An optional step that fails is recorded and the
+work proceeds ([`R-PROV-2`](spec/requirements/R-PROV-2.md)). A required step that fails twice the same
+way closes admission for the whole board ([`R-FAIL-8`](spec/requirements/R-FAIL-8.md)).
+
+#### Evidence no judge can get
+
+An acceptance item asks only for evidence a judge can get. A judge that cannot run a check cannot
+rule on it, so ask for something else.
+
 ## Answering escalations
 
 Every escalation is in one of the categories Rigger fixes, and a consumer adds none
@@ -352,6 +469,9 @@ To answer the escalations waiting on you:
    "Escalation"](../ARCHITECTURE.md#escalation) names from the card; Rigger reads the escalation as
    answered once that label is gone, and never removes it itself
    ([`R-ESCALATE-11`](spec/requirements/R-ESCALATE-11.md); [`D27`](spec/decisions/D27.md)).
+   Where a clock trigger is declared, a `rigger run` that is already up does not take the card up
+   again when the label goes. Start `rigger run` again or, where the card has no open pull request,
+   move it to Ready.
 
 A card carrying the label [`ARCHITECTURE.md`, "Escalation"](../ARCHITECTURE.md#escalation) names,
 whose pull request the forge holds as merged, is the exception, which
@@ -386,7 +506,10 @@ which the reference's [verbs](reference.md#verbs) links, not this page.
 
 On macOS, launchd supervises unattended runs: see [Installing the launchd
 job](../README.md#installing-the-launchd-job). On Linux, and on Windows under WSL2, the package ships
-no supervisor, so you start [`rigger run`](../README.md#install-and-usage) by hand.
+no supervisor, so you start [`rigger run`](../README.md#install-and-usage) by hand. With no clock
+trigger declared, it ends once the board drains, so start it again when you add cards. Under WSL2, keep
+a WSL terminal open while it runs. Windows can stop the distribution soon after the last one closes,
+which ends Rigger and its agents.
 
 ### Running under launchd
 
@@ -411,6 +534,31 @@ already running finish ([`R-SCHED-3`](spec/requirements/R-SCHED-3.md)). [`rigger
 resume`](../README.md#install-and-usage) reopens admission. [`rigger
 doctor`](../README.md#install-and-usage) and [`rigger plan`](../README.md#install-and-usage) each
 report a closed admission and name each closer.
+
+After a pause, a maker at work finishes and its judges rule, but a merge or a next round waits until you
+resume. A card can therefore stay in the `coding` or `review` column. To know that no agent is still
+running, wait until `rigger run` ends by itself, or prints a new line that begins `rigger run: admission
+is closed by`. Under launchd, look for it in both logs that [Installing the launchd
+job](../README.md#installing-the-launchd-job) names.
+
+### Upgrading Rigger
+
+1. Run `rigger pause`, and wait until no agent is running, as [Pausing and
+   resuming](#pausing-and-resuming) says. If you stop `rigger run` sooner, you end its agents and lose
+   any work they had not pushed.
+2. Stop Rigger. Unload its launchd job, as [Installing the launchd
+   job](../README.md#installing-the-launchd-job) says. If you started `rigger run` by hand and it is
+   still up, press Ctrl-C.
+3. Install the new version where your engine is installed, as [Installing the
+   package](../README.md#installing-the-package) says, naming the version you want.
+4. Run `rigger doctor` in the engine's checkout, and correct what it names.
+   With a `rigger.pin.json`, it checks the config at the commit the pin names, so correcting
+   `rigger.config.mjs` alone changes nothing.
+5. Run `rigger resume`. It also lifts a hold Rigger made and closes its status issue, so read any open
+   one first.
+6. Load the launchd job again, or start `rigger run`.
+
+Then follow the release's notes, which say how to move the gate to that release.
 
 ### The hold and its status issue
 

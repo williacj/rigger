@@ -83,9 +83,10 @@ test('L2 refuses a Ready card carrying a hand label before it settles a kind, th
     if (setAside === undefined) await onePull(world, line);
     const ran = setAside ?? cell(await calls());
     matrix[row] = { plan: planned, once: claimed, run: ran };
-    // Each verb's facts call read the card and L2 refused it, but for the set-aside row's run, which never offers the card.
+    // Each verb's facts call read the card and L2 refused it, the set-aside row's run too: its idle
+    // poll reads the card to count it, and claims it no more (`R-SCHED-158`).
     const decided = { facts: true, steps: [], refused: true };
-    expected[row] = { plan: decided, once: decided, run: setAside === undefined ? decided : { facts: false, steps: [], refused: false } };
+    expected[row] = { plan: decided, once: decided, run: decided };
   }
   assert.deepEqual(matrix, expected, 'no selection step ran for a hand-labelled Ready card, in any row, on any verb\'s path');
 });

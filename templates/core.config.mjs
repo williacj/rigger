@@ -25,6 +25,8 @@ export default {
   },
   // A card carrying this label is an epic: no kind selects it, so Rigger never pulls it.
   epicLabel: 'type:epic',
+  // A card carrying this label is work a person does: Rigger sends it no maker.
+  handLabels: ['hand-work'],
   escalate: { 'recorded-decision': 'owner', critical: 'owner', ambiguous: 'owner' },
   telemetry: { push: false },
 };

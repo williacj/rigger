@@ -9,7 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { OWNER, validate, worktreeTopic } from '../config/validate.mjs';
 import { killRecordedGroups } from '../execution/run.mjs';
-import { escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, workspaceHandle } from '../execution/workspace.mjs';
+import { emptyingHandle, escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, scratchRemovalHandle, workspaceHandle } from '../execution/workspace.mjs';
 import { loop } from '../scheduling/loop.mjs';
 import { readEvents, streamPath } from '../observation/sink.mjs';
 import { failedPushLine } from '../observation/push.mjs';
@@ -106,6 +106,9 @@ const stepFailure = ({ reason, timeout, exit }) => {
   if (timeout !== undefined) return `it ran past its time, ${timeout} ms`;
   return `it exited ${exit}`;
 };
+
+/** The sink that records nothing, through which L2 decides a card an idle poll only counts. */
+const UNRECORDED = { emitter: () => ({ emit: () => {} }) };
 
 /**
  * The absolute worktree root for the config `config` in the repository whose top level is `top`:
@@ -235,8 +238,11 @@ async function claiming(verb, limit, opened, {
   const inside = await rootInsideTree(verb, root, named, { ask, emitter: sink.emitter({ layer: 'L0' }) });
   if (inside !== undefined) return { text: inside, code: 1 };
   let workspace;
+  // Each set of commits L1 kept as it made a workspace, as a line `freshRefusals` hands the next text written (`R-WORK-82`).
+  const keptLines = [];
+  const keeping = ({ card, ref, count }) => { keptLines.push(`rigger ${verb}: card #${card}: kept ${count} commit${count === 1 ? '' : 's'} never pushed, at ${ref}`); };
   try {
-    workspace = await workspaceHandle({ host, root, topic: worktreeTopic(config), repository: named, sink });
+    workspace = await workspaceHandle({ host, root, topic: worktreeTopic(config), repository: named, sink, keeping });
   } catch (failure) {
     return { text: `rigger ${verb}: ${failure.message}`, code: 1 };
   }
@@ -305,8 +311,36 @@ async function claiming(verb, limit, opened, {
   // L2 reads the owner's answers through the same reads, against the event record, which is read here and handed it unread.
   // A skipped card whose answer it could not read is refused beside the cards L2's next action refuses.
   const facts = factsCall({ config, reads, cardReads, decide, answers: { record: () => readRecord(), sink, refuse: (refusal) => refusals.push(refusal) }, readsBlockers: true });
+  // The facts call an idle poll reads the cards the run set aside through (`R-SCHED-158`). Like
+  // `plan`'s, it records no event and writes nothing. A card it refuses is named as any other is.
+  const counting = factsCall({ config, reads, cardReads, answers: { record: () => readRecord() }, readsBlockers: true, decide: (card) => {
+    const next = nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, provisioning: config.provisioning ?? {}, sink: UNRECORDED });
+    if (next.action === 'refuse') refusals.push(next);
+    return next;
+  } });
   const state = join(named, STATE);
   const kill = () => killRecordedGroups({ directory: state, sink, host, readTimeout });
+  // What each dispatch's end left under its scratch directory, each directory Rigger finished with and
+  // kept, and what the record refused of either, as lines `freshRefusals` hands the next text written
+  // (`R-WORK-78`, `R-WORK-80`).
+  const directoryLines = [];
+  const scratchRemoval = scratchRemovalHandle({ host, state, repository: named, sink, record, readTimeout });
+  const removeScratch = async (ended) => {
+    const { left, unrecorded } = await scratchRemoval(ended);
+    directoryLines.push(
+      ...left.map(({ card, role, path, row, reason }) => `rigger ${verb}: card #${card}'s role \`${role}\` left ${outsideText(path)} in its scratch directory, and Rigger keeps it as ${row}: ${outsideText(reason)}`),
+      ...unrecorded.map(({ event, card, role, reason }) => `rigger ${verb}: the sink refused ${event} as card #${card}'s role \`${role}\` ended, so it went unrecorded: ${outsideText(reason)}`),
+    );
+  };
+  const emptying = emptyingHandle({ host, state, root, topic: worktreeTopic(config), repository: named, sink, record, readTimeout });
+  const emptyDirectory = async (finished) => {
+    const { left, unrecorded } = await emptying(finished);
+    const whose = `card #${finished.card}'s ${finished.role === undefined ? 'workspace' : `judge \`${finished.role}\`'s directory`}`;
+    directoryLines.push(
+      ...left.map(({ path, reason }) => `rigger ${verb}: ${whose}, ${outsideText(path)}, is finished with and was kept: ${outsideText(reason)}`),
+      ...unrecorded.map(({ event, reason }) => `rigger ${verb}: the sink refused ${event} as ${whose} was emptied, so it went unrecorded: ${outsideText(reason)}`),
+    );
+  };
   // L3's read of the event record, handed down as the sink is: its events in order, none where no
   // stream exists yet, as `report` reads it, and otherwise what `readEvents` throws. `stream`
   // names the stream, so L3 can name the line it refuses.
@@ -409,9 +443,34 @@ async function claiming(verb, limit, opened, {
       ...(closer.notice ? [noticeLine(verb, closer.id, closer.notice)] : []),
       ...(closer.leftover ? [`rigger ${verb}: the temporary file ${closer.leftover} could not be removed, and the close stands`] : []),
     ]);
+  // What a kept-up run last said of each account (`R-SCHED-158`): each closer's kind, reason and
+  // time, and what the board holds. The accounts are compared, never the words.
+  let saidClosers = new Set();
+  let saidBoard;
+  const closerAccount = ({ kind, reason, time }) => JSON.stringify([kind, reason, time]);
+  const boardAccount = ({ worked, waits, escalated, refused }) => JSON.stringify(worked ? [waits, escalated, refused] : false);
+  /**
+   * The closers to name of `read`, those an admission read found closing it where it found any,
+   * beside `held`, those the holds name: all of them, or, where `changedOnly`, all or none as they
+   * differ from what the run last said. A hold's closer joins what the run last said.
+   */
+  const closersToSay = (read, held, changedOnly) => {
+    const holds = held.map(closerAccount);
+    if (read === undefined) {
+      for (const each of holds) saidClosers.add(each);
+      return [];
+    }
+    const accounts = new Set(read.map(closerAccount));
+    if (changedOnly && accounts.size === saidClosers.size && [...accounts].every((each) => saidClosers.has(each))) return [];
+    saidClosers = new Set([...accounts, ...holds]);
+    return read;
+  };
   /**
    * The text and status of a whole run whose settle `settled` records, as `Promise.allSettled`
-   * records it, naming the refusals met since the last one rendered.
+   * records it, naming after what else it says the refusals met since the last one rendered, or
+   * `refused` where given. `onBoard` is the line saying what the board holds. `accounted` says the
+   * settle carries a poll's account, so a closer is named only where the closers differ from those
+   * last said, and `drained` that it covers a drain.
    */
   // Each refusal line a hand-over has written: a clock-held run's idle polls ask L2 again about a
   // card it refuses, and a refusal already written is no news.
@@ -419,12 +478,14 @@ async function claiming(verb, limit, opened, {
   /**
    * The refusal lines met since the last render that no hand-over has written, once each. A pull
    * can ask L2 about an unchanged refusal on several pulls, and renders each distinct line once.
+   * The commits Rigger kept since then follow them, and then what dispatches left under their scratch
+   * directories, and the finished directories kept.
    */
   const freshRefusals = () => {
     const lines = refusals.splice(0).map(refusalLine);
     const fresh = [...new Set(lines)].filter((line) => !handedRefusals.has(line));
     for (const line of fresh) handedRefusals.add(line);
-    return fresh;
+    return [...fresh, ...keptLines.splice(0), ...directoryLines.splice(0)];
   };
   /**
    * What the board holds as `held`, L3's account of it as one pull that claimed no card read it, says
@@ -432,7 +493,9 @@ async function claiming(verb, limit, opened, {
    * board can change before the line is written (`R-SCHED-151`).
    */
   const boardLine = (held, as = '') => (held === undefined ? [] : [`rigger ${verb}: ${as}${boardSaid(held)}`]);
-  const rendered = (settled, refused = freshRefusals(), onBoard = []) => {
+  const rendered = (settled, { refused, onBoard = [], accounted = false, drained = true } = {}) => {
+    // A refusal not yet said goes with the next lines said, and is never said by itself.
+    const textOf = (lines) => (lines.length === 0 ? '' : [...lines, ...(refused ?? freshRefusals())].join('\n'));
     // Zero only where every card's maker delivered, its card in review; any other outcome is short
     // of what the README promises of this verb, and a zero exit would read to whoever called it as
     // work that was done (the owner's O8 on #423).
@@ -456,10 +519,15 @@ async function claiming(verb, limit, opened, {
       // A clock-held run's hand-over can carry a closed admission beside its failures; each closer
       // the held cards' lines have not already named is said after them.
       const holding = [...failuresIn(failure), ...carried];
-      const named = new Set(holding.flatMap(({ closer }) => (closer === undefined ? [] : [closer.id])));
-      const closers = failure.admission?.state === 'closed' ? failure.admission.closers.filter(({ id }) => !named.has(id)) : [];
+      const holds = holding.flatMap(({ closer }) => (closer === undefined ? [] : [closer]));
+      const named = new Set(holds.map(({ id }) => id));
+      const read = failure.admission?.state === 'closed' ? failure.admission.closers : undefined;
+      const closers = closersToSay(read, holds, accounted).filter(({ id }) => !named.has(id));
+      // A run polls while it works, and a read that keeps failing fails each poll the same way, so
+      // each distinct failure is said once.
+      const failed = [...new Set(failuresIn(failure).filter((held) => !carried.has(held)).map(failureLine))];
       return {
-        text: [...said(outcomes(reachedCards)), ...failuresIn(failure).filter((held) => !carried.has(held)).map(failureLine), ...holdLines(holding), ...closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...onBoard, ...(failure.notices ?? []).map((failed) => noticeLine(verb, failed.id, failed)), ...refused].join('\n'),
+        text: textOf([...said(outcomes(reachedCards)), ...failed, ...holdLines(holding), ...closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...onBoard, ...(failure.notices ?? []).map((failed) => noticeLine(verb, failed.id, failed))]),
         code: 1,
       };
     }
@@ -469,26 +537,39 @@ async function claiming(verb, limit, opened, {
       // A clock-held run's drain can read admission closed after cards settled; each is said, and
       // counts toward the status, as it would without the closer.
       const worked = outcomes(reached.reached ?? []);
+      const closers = closersToSay(reached.admission.closers, [], accounted);
       return {
-        text: [...reached.admission.closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...onBoard, ...notices, ...said(worked), ...refused].join('\n'),
+        text: textOf([...closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...onBoard, ...notices, ...said(worked)]),
         code: notices.length === 0 && delivered(worked) ? 0 : 1,
       };
     }
     // Nothing to pull is the one outcome this verb meets in full, so it alone exits zero (U29).
-    if (reached.length === 0) return { text: [`rigger ${verb}: from board ${project}, no card was pullable`, ...onBoard, ...refused].join('\n'), code: 0 };
+    if (reached.length === 0) {
+      // A poll that fired no drain says only what its accounts changed.
+      const idle = accounted && !drained ? [] : [`rigger ${verb}: from board ${project}, no card was pullable`];
+      return { text: textOf([...idle, ...onBoard]), code: 0 };
+    }
     const worked = outcomes(reached);
-    return { text: [...said(worked), ...refused].join('\n'), code: delivered(worked) ? 0 : 1 };
+    return { text: textOf(said(worked)), code: delivered(worked) ? 0 : 1 };
   };
   /** Writes one hand-over of a kept-up `run` as it settles: a report, a firing's failure, or what settled since the last. */
-  const handOver = ({ report, failure, push, settled: each, board: held }) => {
+  const handOver = ({ report, failure, push, settled: each, board: held, later = false, drain = false }) => {
+    // What is no poll's account carries the refusals not yet said too, after its own lines.
+    const beside = (line) => [line, ...freshRefusals()].join('\n');
     if (push !== undefined) {
-      write(failedPushLine(push).slice(0, -1));
+      write(beside(failedPushLine(push).slice(0, -1)));
       return;
     }
-    const { text, code } = report !== undefined ? { text: reportText(report), code: 0 }
-      : failure !== undefined ? { text: failureLine(failure), code: 1 } : rendered(each, undefined, boardLine(held, 'as its first poll read it, '));
+    const accounted = held !== undefined;
+    let onBoard = [];
+    if (accounted && boardAccount(held) !== saidBoard) {
+      saidBoard = boardAccount(held);
+      onBoard = boardLine(held, `as ${later ? 'this' : 'its first'} poll read it, `);
+    }
+    const { text, code } = report !== undefined ? { text: beside(reportText(report)), code: 0 }
+      : failure !== undefined ? { text: beside(failureLine(failure)), code: 1 } : rendered(each, { onBoard, accounted, drained: drain });
     handed.code = Math.max(handed.code ?? 0, code);
-    write(text);
+    if (text !== '') write(text);
   };
   // What the board held, as the one pull of a `once` read it.
   let seen;
@@ -496,14 +577,14 @@ async function claiming(verb, limit, opened, {
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.
   const [settledRun] = await Promise.allSettled([(async () => {
     const drained = push === undefined ? undefined : (handOver) => push({ sink, run: opened.run, config, repository: named, directory: state, handOver });
-    const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, state, readRecord, environment: process.env, run: opened.run, clock, drained });
+    const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, state, readRecord, environment: process.env, run: opened.run, clock, drained, counting });
     return verb === 'run' ? l3.run({ handOver, stop }) : l3.pull(limit, { seen: (held) => { seen = held; } });
   })()]);
-  if (handed.code === undefined) return rendered(settledRun, undefined, boardLine(seen));
+  if (handed.code === undefined) return rendered(settledRun, { onBoard: boardLine(seen) });
   // A kept-up run that ended answers only what it had not yet handed over (the architect's ruling 1175#6560236393, (b)).
   const refused = freshRefusals();
   const nothing = settledRun.status === 'fulfilled' && Array.isArray(settledRun.value) && settledRun.value.length === 0 && refused.length === 0;
-  const { text, code } = nothing ? { text: '', code: 0 } : rendered(settledRun, refused);
+  const { text, code } = nothing ? { text: '', code: 0 } : rendered(settledRun, { refused });
   return { text, code: Math.max(code, handed.code) };
 }
 

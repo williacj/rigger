@@ -143,8 +143,8 @@ test('in that pull, card 2\'s maker process is not killed by card 1\'s refusal: 
 
 // Host reason: wiring.
 // Ordinary decision counterpart: test/maker-decisions.test.mjs :: given a card whose maker L3 dispatches through roleDispatch, L1 makes the maker's scratch directory after L3's dispatch event and before the maker's dispatch.start, as the event stream shows, and the dispatch L1 runs records that directory as its scratch directory
-/** The maker's scratch directory in a maker world for card `number`: `scratch/rigger-<number>/engineer` beside the workspaces. */
-const makerScratch = (built, number) => join(built.directory, 'workspaces', 'scratch', `rigger-${number}`, 'engineer');
+/** The maker's scratch directory in a maker world for card `number` and dispatch `id`: `scratch/rigger-<number>/<its id's first eight digits>` beside the workspaces. */
+const makerScratch = (built, number, id) => join(built.directory, 'workspaces', 'scratch', `rigger-${number}`, id.slice(2, 10));
 
 /** Whether `each` is L1's start of the maker's dispatch, which runs the agent CLI `claude`. */
 const isMakerStart = (each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.command === 'claude';
@@ -164,9 +164,9 @@ test('given a card whose maker L3 dispatches through roleDispatch, L1 makes the 
   const made = events.findIndex((each) => each.layer === 'L1' && each.event === 'workspace.made' && each.role === 'engineer');
   const start = events.findIndex(isMakerStart);
   assert.ok(l3 >= 0 && l3 < made && made < start, JSON.stringify(events));
-  assert.deepEqual({ card: events[made].card, path: events[made].path }, { card: 1, path: makerScratch(built, 1) });
+  assert.deepEqual({ card: events[made].card, path: events[made].path }, { card: 1, path: makerScratch(built, 1, events[l3].dispatch) });
   const maker = entries.filter((entry) => entry.dispatch === events[start].dispatch);
-  assert.deepEqual(maker.map((entry) => entry.scratch?.path), [realpathSync.native(makerScratch(built, 1))]);
+  assert.deepEqual(maker.map((entry) => entry.scratch?.path), [realpathSync.native(makerScratch(built, 1, events[l3].dispatch))]);
 });
 
 /**
@@ -412,7 +412,7 @@ test('R-SAFE-4: real Claude and Codex role dispatch preserve account access', SE
         env: engine, sink, id: `account-${provider}`, card: 1300,
       });
     }, `${provider}: the real role preparation must succeed before observing account access`);
-    const scratch = realpathSync.native(join(base, 'engineer'));
+    const scratch = realpathSync.native(join(base, 'accountc'));
     assert.equal(prepared.scratch, scratch, `${provider}: L1 made the declared scratch directory`);
     let result;
     await assert.doesNotReject(async () => {
@@ -438,4 +438,57 @@ test('R-SAFE-4: real Claude and Codex role dispatch preserve account access', SE
   }
   assert.ok(calls.some(({ program }) => program === 'claude') && calls.some(({ program }) => program === 'codex'), 'A4: both providers reached the real host');
   for (const { method, program, uid, gid } of calls) assert.deepEqual({ uid, gid }, { uid: false, gid: false }, `A4: ${method} ${program} carries no uid or gid option`);
+});
+
+import { spawn, spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readEvents } from '../src/observation/sink.mjs';
+import { installFakeGh } from './fake-gh.mjs';
+import { gitIn } from './git-repository.mjs';
+import { consumerRepository } from './once-consumer.mjs';
+import { ownedChild } from './process-fixtures.mjs';
+import { COLUMNS as SHOWN, FIELDS, PROJECT, REPO, card as shownCard } from './verb-consumer.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
+
+// The break: the bin hands L1 nowhere to say what it kept, or the record a killed engine leaves tells nobody.
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/kept-commits.test.mjs :: a maker's commits are kept, and the next maker is told of them, however that maker ended
+// proves R-WORK-82, R-WORK-83
+test('given the engine killed outright while a maker that has committed runs, the next rigger once prints where it kept the commits and tells its maker of them, and the one after tells its maker nothing', SETTLES_WITHIN, async (t) => {
+  const consumer = consumerRepository();
+  const directory = temporaryDirectory('rigger-kept-commits-');
+  installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: SHOWN, fields: FIELDS, items: [shownCard(10, 'Ready')] } });
+  const agent = standInAgent({ 10: { engineer: { hold: true } } });
+  const env = { ...process.env, PATH: agent.first(directory + delimiter + process.env.PATH), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-kept-commits-home-') };
+  const engine = spawn(process.execPath, [bin, 'once'], { cwd: consumer, env, stdio: 'ignore' });
+  const ended = ownedChild(t, engine, () => sweep(agent.dir));
+  await until(() => agent.held(10) || engine.exitCode !== null, t);
+  assert.ok(agent.held(10), 'the maker runs');
+  const [{ cwd }] = agent.runs();
+  writeFileSync(join(cwd, 'work'), 'unfinished\n');
+  gitIn(cwd, 'add', 'work');
+  gitIn(cwd, 'commit', '-qm', 'unfinished work');
+  const tip = gitIn(cwd, 'rev-parse', 'HEAD').trim();
+  engine.kill('SIGKILL');
+  await ended;
+
+  agent.plan(10, 'engineer', { exit: 1 });
+  const again = () => {
+    const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, env, encoding: 'utf8' });
+    assert.equal(ran.error, undefined);
+    return `${ran.stdout}${ran.stderr}`;
+  };
+  const printed = again();
+  again();
+
+  const ref = `refs/rigger/kept/rigger-10/${tip}`;
+  assert.ok(readEvents(join(consumer, '.rigger')).some(({ event }) => event === 'recorded.killed'), 'the premise: the next engine ended the killed one\'s maker');
+  assert.ok(printed.includes(`rigger once: card #10: kept 1 commit never pushed, at ${ref}\n`), printed);
+  assert.equal(gitIn(consumer, 'rev-parse', ref).trim(), tip);
+  const [, told, untold] = agent.runs().map(({ input }) => input);
+  assert.ok(told.includes(`left commits that were never pushed, at \`${ref}\`.`), told);
+  assert.doesNotMatch(untold, /never pushed/);
 });

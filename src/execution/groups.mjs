@@ -136,6 +136,30 @@ export function failedWriteSigns(directory, options = {}) {
   return standing.map(({ reason }) => ({ kind: 'write', path: recordPath(directory), reason }));
 }
 
+/**
+ * Why the record in `directory` cannot show ended every process of the entries `names` takes, or
+ * nothing where it can: one of them is unsettled or holds a sign that stands, or a failed write left
+ * out a process of one. A record that cannot be read throws, since it may hold one.
+ */
+export function entriesHeld(directory, names, options = {}) {
+  failedWriteSigns(directory, options);
+  const failed = failedWrites.get(directory)?.find(({ entry }) => names(entry));
+  if (failed !== undefined) return `L1's record of process groups could not be written with a process of the dispatch, which still stands: ${failed.reason}`;
+  const entries = readGroups(directory).filter(names);
+  if (entries.some(({ settled }) => settled !== true)) return "L1's record of process groups holds an entry for it that is not settled";
+  const signs = entrySigns(entries.map((entry) => ({ ...entry, unended: entry.unended?.length > 0 ? processSigns(entry.unended, options).unended : [] })));
+  return signs.length === 0 ? undefined : `signs of its processes stand: ${JSON.stringify(signs)}`;
+}
+
+/**
+ * Why L1 cannot show dispatch `dispatch`, whose scratch directory's real path is `scratch`, ended with its
+ * processes gone, or nothing where it can, by the entries of the record in `directory` that name the
+ * dispatch or that directory (`entriesHeld`).
+ */
+export function dispatchHeld(directory, { dispatch, scratch }, options = {}) {
+  return entriesHeld(directory, (entry) => entry.dispatch === dispatch || entry.scratch?.path === scratch, options);
+}
+
 /** Adds `entry` to the record in `directory`. */
 export const addGroup = (directory, entry) => writeGroups(directory, [...readGroups(directory), entry]);
 
@@ -154,12 +178,17 @@ export const SIGN_STOPPED = 'SIGN_STOPPED';
 /** A refusal distinct from an environment failure; L3 counts no attempt for it. */
 export const signFailure = (signs) => Object.assign(new Error(`signs of an earlier dispatch's process: ${JSON.stringify(signs)}`), { code: SIGN_STOPPED, signs });
 
-/** Keeps a dispatch's signs after its containment settles. */
+/**
+ * Keeps a dispatch's signs after its containment settles. `signs.answered` holds a failed read that a
+ * later one settled only if the dispatch's ending left no other sign, so it is kept beside any other,
+ * the entry's own included, and otherwise dropped.
+ */
 export function settleGroup(directory, group, signs = {}) {
   const entries = readGroups(directory).flatMap((entry) => {
     if (entry.group !== group) return [entry];
     const unended = [...(entry.unended ?? []), ...(signs.unended ?? [])];
     const unread = [...(entry.unread ?? []), ...(signs.unread ?? [])];
+    if (unended.length + unread.length > 0) unread.push(...(signs.answered ?? []));
     return unended.length + unread.length === 0 ? [] : [{ ...entry, settled: true, ...(unended.length > 0 ? { unended } : {}), ...(unread.length > 0 ? { unread } : {}) }];
   });
   writeGroups(directory, entries);

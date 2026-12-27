@@ -138,7 +138,7 @@ const UNSET = [];
  * worktree, untracked, under the one name.
  */
 const TMPDIR_KEY = 'CLAUDE_CODE_TMPDIR';
-const TMPDIR_NAME = '.claude-tmp';
+export const TMPDIR_NAME = '.claude-tmp';
 
 /**
  * The one folder Claude Code keeps for `directory` outside the dispatch. #629 measured on Claude

@@ -21,7 +21,7 @@ These are measurements from `1066-evidence/red-1.log` through `red-5.log`, dated
 commit above. Each red reached one named verdict, pass=0, fail=1; none was an import,
 fixture, timeout or file verdict. There is no red commit.
 
-Every command used `TMPDIR=/Users/cjwilliams/Github/rigger-worktrees/codex-1066-tmp`
+Every command used `TMPDIR=~/Github/rigger-worktrees/codex-1066-tmp`
 and `npm test -- --test-reporter=tap --test-timeout=10000`, followed by the options
 below and `test/report-escalation-rounds.test.mjs`. Full output was teed before inspection.
 

@@ -2,7 +2,7 @@
 // dispatch's outcome, the move itself through the forge adapter's item-write side, and its event.
 
 import { worktreeTopic } from '../config/validate.mjs';
-import { FIXED_LABELS, roleTimeout } from '../config/validate.mjs';
+import { FIXED_LABELS, judgeRole, roleTimeout } from '../config/validate.mjs';
 import { topicFor, SCRATCH_REFUSED, WORKSPACE_REFUSED } from '../execution/workspace.mjs';
 import { LINE_DELETED, LINE_MOVED } from '../execution/workspace.mjs';
 import { readSide, repositoryReads } from '../substrate/forge/read.mjs';
@@ -12,15 +12,16 @@ import { withoutHome } from '../substrate/home-path.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { escalationDestination, makerEscalation, makerNote, reasonNaming, routingComment, escalationRoleInstruction, unreadNotes } from './escalation.mjs';
-import { answeredInstruction, readAnswers, recordAnswers, timelineOf } from './escalation.mjs';
+import { answerFacts, answeredEscalations, answeredInstruction, readAnswers, recordAnswers, timelineOf } from './escalation.mjs';
 import { acceptanceItems } from './form-check.mjs';
 import { GATE_CONTEXT } from './gate.mjs';
-import { acceptanceDigest } from './marker.mjs';
+import { acceptanceDigest, evidenceDigest, readMarkers, setAsideComment } from './marker.mjs';
 import { pullRequestsFrom } from './facts.mjs';
 import { statusNotice } from './status-issue.mjs';
 import { kindOf, providerOf, tierOf, recordingHalt } from './next-action.mjs';
 import { composeClockMark, carriesClockMark } from './clock-mark.mjs';
 import { clockAuthor } from './clock-mark.mjs';
+import { escalationStatus } from './next-action.mjs';
 import { firstAbove } from './first-above.mjs';
 
 /**
@@ -73,7 +74,7 @@ const madeUnrecorded = (what, failure, also = '') => new Error(`${what}, and the
 const PASSING = ['head moved', 'base modified', 'conflict', 'pending'];
 
 /** The changes L2's `move` answers make, each the one change from its column to the column the answer names. */
-const MOVES = ['sound', 'rejudged', 'merged', 'mergedFromOwner'];
+const MOVES = ['returned', 'sound', 'rejudged', 'merged', 'mergedFromOwner'];
 
 /**
  * The `code` of the failure `settled` rejects with where a maker exited 0 and L2 left the card in
@@ -202,13 +203,130 @@ export function columnChanges({
    * L3 hands over `next`, L2's `move` answer for `card` at the pull, unread: the card moves from
    * its column to the column the answer names, by the one change L2 makes between them. A move
    * L2 makes no change for is refused, naming the card and both columns, and nothing moves. It
-   * answers the column, as `change` does.
+   * answers the column, as `change` does. Where `next.setAside` says what a set-aside comment is
+   * to say, L2 posts it, reads the pull request's comments once, and moves the card only where that
+   * read shows it. Otherwise it rejects, naming the card, and L3 sets the card aside, so the run
+   * posts no second one while it skips the card.
    */
   const moved = async (card, next) => {
     const from = Object.keys(columns).find((key) => columns[key] === card.column);
     const cause = MOVES.find((each) => CHANGES[each].from === from && CHANGES[each].to === next.to);
     if (cause === undefined) throw new Error(`card #${card.number} has no move from ${from ?? card.column} to ${next.to}`);
+    if (next.setAside !== undefined) {
+      const { waits, failure } = await shownAfter(card, next.setAside, cardReads(card.number, next.setAside.dispatch), true);
+      if (waits !== undefined) throw new Error(`card #${card.number} stays in coding: ${waits}`, { cause: failure });
+    }
     return change(card, cause);
+  };
+
+  /** Posts the set-aside comment `aside` describes on `card`'s pull request, or rejects naming the card and the refusal. */
+  const postSetAside = async (card, aside) => {
+    const what = `card #${card.number}'s set-aside comment on pull request #${aside.pull}`;
+    try {
+      await repositoryFor(card).postComment(aside.pull, setAsideComment(aside));
+    } catch (refusal) {
+      if (refusal.made) throw Object.assign(madeUnrecorded(`${what} was posted`, refusal), { made: true });
+      throw Object.assign(new Error(`${what} was refused: ${refusal.message}`, { cause: refusal }), { code: refusal.code });
+    }
+  };
+
+  /** Why `comments`, a settled read of a pull request's comments, does not show the set-aside comment `aside` describes, or undefined where it does. */
+  const unshown = (comments, aside) => {
+    if (comments.status !== 'fulfilled') return `pull request #${aside.pull}'s comments could not be read: ${comments.reason?.message}`;
+    return readMarkers(comments.value, { ...aside, count: 0 }).answeredBy.includes(aside.dispatch) ? undefined : `pull request #${aside.pull} does not show its set-aside comment yet`;
+  };
+
+  /**
+   * Posts the set-aside comment `aside` where `post` says to, then reads the pull request's comments
+   * once through `reading`, whatever the forge answered, since a post that failed may have landed.
+   * Answers `{ comments }`, the settled read, where it shows the comment, and otherwise `{ waits,
+   * failure, refused }`: why it does not, and whether the forge refused the post.
+   */
+  const shownAfter = async (card, aside, reading, post) => {
+    let refusal;
+    if (post) {
+      try {
+        await postSetAside(card, aside);
+      } catch (failure) {
+        // What the sink refused to record is never tried again as if the forge had failed.
+        if (failure.made || failure.code === EVENT_REFUSED) throw failure;
+        refusal = failure;
+      }
+    }
+    const [comments] = await Promise.allSettled([reading.readComments(aside.pull)]);
+    const hidden = unshown(comments, aside);
+    if (hidden === undefined) return { comments };
+    if (comments.reason?.code === EVENT_REFUSED) throw comments.reason;
+    return { waits: refusal === undefined ? hidden : `${refusal.message}; ${hidden}`, failure: refusal ?? comments.reason, refused: refusal !== undefined };
+  };
+
+  /**
+   * Whether an earlier maker of `card` changed only the description at the head and acceptance of
+   * `round`, on whichever pull request (`R-LOOP-40`), by the `review.described` events and by
+   * `commented`, the makers the set-aside comments on this one name. L2 asks before it records the
+   * settling maker's own. Once the owner has answered an escalation, a maker counts only where the
+   * event record holds its `dispatch.end` after the first `escalation.answers` naming the latest
+   * answer. With no earlier maker it reads no timeline, since no answer could change that.
+   */
+  const describedBefore = async (card, reading, round, commented) => {
+    const events = answers?.() ?? [];
+    const recorded = events.filter((event) => event.card === card.number && event.layer === 'L2' && event.event === 'review.described'
+      && ['head', 'digest'].every((key) => event[key] === round[key])).map(({ dispatch }) => dispatch);
+    const makers = [...recorded, ...commented];
+    if (makers.length === 0) return false;
+    const timeline = await timelineOf(reading, card.number);
+    const escalations = timeline === null ? [] : answeredEscalations(timeline);
+    if (escalations.length === 0) return true;
+    const { answerAt } = answerFacts(escalations, events, card.number);
+    return events.some((event, at) => at > answerAt && event.layer === 'L1' && event.event === 'dispatch.end' && makers.includes(event.dispatch));
+  };
+
+  /**
+   * What `card`'s continuing maker `dispatch`, exiting 0 at `head`, the head it was given, did to the
+   * description of its pull request, `facts` holding what the settle's read showed. `startBody` is the
+   * digest `composed` answered before the maker started. `setAsidePosted` is what the last such answer
+   * of this settle held: undefined until `review.described` is recorded for the maker, then whether
+   * the forge took the set-aside comment, so neither the descriptions are compared nor a comment the
+   * forge took is posted again. `last` is whether this is the settle's last read. It answers one of:
+   * - `{ same: true }`, where the description is the one the maker started from (`R-LOOP-36`);
+   * - `{ repeated: true }`, where an earlier maker did the same here (`R-LOOP-40`);
+   * - `{ waits, setAsidePosted }`, where a read failed, or the forge refused the comment or does not
+   *   show it yet, `waits` saying which;
+   * - `{ comments }`, the settled read that shows the set-aside comment L2 posted (`R-LOOP-33`).
+   */
+  const description = async (card, reading, { facts, head, startBody, dispatch, setAsidePosted, last }) => {
+    const pull = facts.open[0].number;
+    const round = { card: card.number, pull, head, digest: acceptanceDigest(card.body), dispatch };
+    const waits = (why, failure, posted = setAsidePosted) => {
+      // What the sink refused to record is never tried again as if the forge had failed.
+      if (failure?.code === EVENT_REFUSED) throw failure;
+      return { waits: why, setAsidePosted: posted };
+    };
+    if (setAsidePosted === undefined) {
+      if (startBody === undefined) return { same: true };
+      const [body] = await Promise.allSettled([reading.readPullRequestBody(pull)]);
+      if (body.status === 'rejected') return waits(`pull request #${pull}'s description could not be read after its maker exited: ${body.reason?.message}`, body.reason);
+      if (evidenceDigest(body.value) === startBody) return { same: true };
+    }
+    const { comments } = facts;
+    if (comments.status !== 'fulfilled') return waits(unshown(comments, round), comments.reason);
+    const { kind } = kindOf({ ...card, labels: card.labels ?? [] }, config.kinds ?? {}, config.epicLabel);
+    const aside = { ...round, judges: config.kinds[kind].judges.map(judgeRole) };
+    let posted = setAsidePosted;
+    if (posted === undefined) {
+      const [before] = await Promise.allSettled([describedBefore(card, reading, round, readMarkers(comments.value, { ...round, count: 0 }).answeredBy)]);
+      if (before.status === 'rejected') return waits(`whether an earlier maker of card #${card.number} changed only the description could not be read: ${before.reason?.message}`, before.reason);
+      if (before.value) return { repeated: true };
+      // Recorded before the comment, so a later run finishes a comment or a move that did not land.
+      note(card, 'review.described', { pull, head, digest: round.digest, judges: aside.judges }, { dispatch });
+      posted = false;
+    }
+    if (unshown(comments, round) === undefined) return { comments };
+    // L0 does not say whether a post that failed landed, so only the last read of the settle tries one again.
+    const post = !posted && (setAsidePosted === undefined || last);
+    const shown = await shownAfter(card, aside, reading, post);
+    if (shown.waits !== undefined) return waits(shown.waits, shown.failure, posted || (post && !shown.refused));
+    return { comments: shown.comments };
   };
 
   /** Records the destination and evidence before either escalation write. */
@@ -295,6 +413,16 @@ export function columnChanges({
   };
 
   const changed = {
+    /**
+     * Whether card `card` carries the escalation label, by a read of its labels now, made under
+     * dispatch `dispatch`. A read the forge does not answer with the issue throws.
+     */
+    carriesEscalation: async (card, dispatch) => {
+      const issue = await cardReads(card, dispatch).readIssue(card);
+      if (issue === null) throw new Error(`the forge answered no issue #${card}, so its labels are unread`);
+      return escalationStatus(issue) !== undefined;
+    },
+
     /** The fence the firing records before it opens its card. */
     clockCardNumber: () => (reads ?? cardReads()).readNewestNumber(),
     openClockCard,
@@ -525,9 +653,13 @@ export function columnChanges({
      * and, where exactly one is open, what L2's judge answer reads of it, as
      * `pullRequestsFrom` reads them. For a continuing attempt, a head other than `expectedHead`
      * answers `waiting` until L3's last read, when L2 withholds review and names both heads.
-     * Where that head is `startHead`, the head L3 handed the maker, L2 moves nothing and answers a
-     * loop-raised `ambiguous` escalation naming the head and `rulings`, the markers L2 handed the
-     * maker, unread by L3 (`R-LOOP-20`).
+     * Where that head is `startHead`, the head L3 handed the maker, `description` says what the maker
+     * did to the pull request's description, from `startBody` and `setAsidePosted`, which L3 hands
+     * back unread. Where the description is as it was, or an earlier maker changed it alone here too,
+     * L2 moves nothing and answers a loop-raised `ambiguous` escalation naming the head and `rulings`,
+     * the markers L2 handed the maker, unread by L3 (`R-LOOP-32`, `R-LOOP-40`). Where it changed for the
+     * first time, the card moves to review once a read shows the set-aside comment (`R-LOOP-33`), and
+     * until one does L2 answers `waiting`, or at L3's last read withholds review naming what failed.
      * With exactly one open at the expected head, the card moves to review (`R-WORK-18`),
      * and L2 hands `placed` the column the board accepted, as `change` answers it. A move whose record
      * then failed rejects carrying that column as `column`, as `change` says. L2
@@ -541,7 +673,7 @@ export function columnChanges({
      * or `tipUnread`, L1's failure to read that tip. A fresh maker is one handed neither
      * `continuing`, `expectedHead` nor `tipFailure`.
      */
-    settled: async (card, outcome, { dispatch, continuing = false, noClock = false, startHead, rulings = [], expectedHead, tipFailure, tip, tipUnread, workspace, lastForgeHead, last = false, reads: readCount, elapsedMs, placed = () => {} } = {}) => {
+    settled: async (card, outcome, { dispatch, continuing = false, noClock = false, startHead, startBody, rulings = [], expectedHead, tipFailure, tip, tipUnread, workspace, lastForgeHead, setAsidePosted, last = false, reads: readCount, elapsedMs, placed = () => {} } = {}) => {
       const exit = outcome?.status === 'fulfilled' ? outcome.value?.exit : outcome?.status === 'rejected' ? outcome.reason?.result?.exit : undefined;
       // A refused recording retains the result of a command that ran; its failure still reaches L3.
       if (outcome?.status === 'rejected' && ((continuing && !noClock) || !Number.isInteger(exit) || exit === 0)) {
@@ -612,15 +744,22 @@ export function columnChanges({
       if (open.length === 0) withheld(card, `its maker exited 0, and the forge holds no open pull request from its line of work ${line}`, facts, observed, { dispatch });
       if (open.length > 1) withheld(card, `its maker exited 0, and the forge holds more than one open pull request from its line of work ${line}: ${open.map((pull) => `#${pull.number}`).join(', ')}`, facts, observed, { dispatch });
       if (expectedHead !== undefined && open[0].head !== expectedHead) {
-        if (!last) return { waiting: true, forgeHead: open[0].head };
+        if (!last) return { waiting: true, forgeHead: open[0].head, ...(setAsidePosted === undefined ? {} : { setAsidePosted }) };
         withheld(card, `card #${card.number}'s maker exited 0 at head ${expectedHead}, but the forge last showed pull request #${open[0].number} at head ${open[0].head}`, facts, observed, { dispatch });
       }
       if (startHead !== undefined && expectedHead === startHead) {
-        return ownerEscalation({}, {
+        const described = await description(card, reading, { facts, head: startHead, startBody, dispatch, setAsidePosted, last });
+        if (described.waits !== undefined) {
+          if (!last) return { waiting: true, forgeHead: open[0].head, setAsidePosted: described.setAsidePosted };
+          withheld(card, described.waits, facts, observed, { dispatch });
+        }
+        const how = described.repeated ? 'changing only its pull request\'s description, as an earlier maker did at this head and acceptance' : 'so it answered nothing';
+        if (described.comments === undefined) return ownerEscalation({}, {
           category: 'ambiguous', pull: open[0].number, head: open[0].head, dispatch,
           ...(readCount > 1 ? { reads: readCount, elapsedMs } : {}),
-          reason: reasonNaming([`card #${card.number}'s continuing maker exited 0 at head ${startHead}, the head it was given, so it answered nothing.`, ...rulings.map(standingRuling)].join('\n'), card.unread),
+          reason: reasonNaming([`card #${card.number}'s continuing maker exited 0 at head ${startHead}, the head it was given, ${how}.`, ...rulings.map(standingRuling)].join('\n'), card.unread),
         });
+        facts = { ...facts, comments: described.comments };
       }
       placed(await change(card, 'returned', observed, { dispatch }));
       // L2 reads the owner's answers before the judges the card is now owed are dispatched; a read
@@ -630,6 +769,8 @@ export function columnChanges({
         const [timeline] = await Promise.allSettled([reading.readIssueTimeline(card.number)]);
         if (timeline.status === 'fulfilled') readAnswers(timeline.value, card.number, answers, sink);
       }
+      // Only a settle that moved the card answers facts, so they also say that its workspace is finished
+      // with, at the head `open` holds (`R-WORK-80`).
       return facts;
     },
 
@@ -643,21 +784,67 @@ export function columnChanges({
      * L2 then records `escalation.answers` naming the dispatch, each answer that read holds and
      * `card.from`, the head the maker continues from, and gives the maker those answers
      * (`R-ESCALATE-31`). A read that fails rejects naming the card and the read.
+     *
+     * `kept` is each set of commits L1 keeps for the card, as its make of the workspace answered it,
+     * and `continued` whether the maker starts from the head of the card's line of work on the forge.
+     * L2 names in the instruction the one set whose turn it is, as `turnOf` reads the event record
+     * (`R-WORK-83`), but none that the workspace's starting commit holds whole, and on a continued
+     * start none that does not build on that commit. With no kept set it does not read the record.
+     *
+     * Where the maker continues on the open pull request `pull`, L2 reads its description last, and
+     * answers the maker with `startBody`, its digest, which `settled` compares once the maker exits.
      */
-    composed: async (card, maker, dispatch, expected) => {
+    composed: async (card, given, dispatch, expected, pull, { kept = [], continued = false } = {}) => {
       const reading = cardReads(card.number, dispatch);
       const timeline = await timelineOf(reading, card.number);
       const escalations = timeline === null ? [] : readAnswers(timeline, card.number, answers ?? (() => []), sink);
-      if (escalations.length === 0) return maker;
+      const turn = kept.length === 0 ? undefined : turnOf(answers?.() ?? [], card.number);
+      const set = kept.find(({ ref, builds, ahead }) => ref === turn && ahead && (builds || !continued));
       const line = topicFor(topic, card.number);
-      const head = expected === undefined ? expected : await reading.readBranchHead(line);
+      const head = escalations.length === 0 || expected === undefined ? expected : await reading.readBranchHead(line);
       if (head !== expected) throw Object.assign(new Error(`card #${card.number}'s line of work ${line} ${head === null ? 'is gone' : `moved to ${head}`} since L2 read it at ${expected}, so no maker is dispatched for it until a later pull reads the forge again`), { code: head === null ? LINE_DELETED : LINE_MOVED });
+      let maker = set === undefined ? given : toldOf(given, set);
+      if (pull !== undefined) {
+        const [body] = await Promise.allSettled([reading.readPullRequestBody(pull)]);
+        if (body.status === 'rejected') throw new Error(`card #${card.number}'s read of pull request #${pull}'s description failed, so no maker is started for it: ${body.reason?.message}`, { cause: body.reason });
+        maker = { ...maker, startBody: evidenceDigest(body.value) };
+      }
+      if (escalations.length === 0) return maker;
       recordAnswers(sink, card.number, escalations.map(({ ordinal }) => ordinal), dispatch, card.from);
       return answeredInstruction(maker, escalations);
     },
   };
   return changed;
 }
+
+/**
+ * The ref of the set of kept commits whose turn it is as card `number`'s next maker starts, by the
+ * event record's `events`, or undefined where none is (`R-WORK-83`): the newest set recorded since
+ * the card's last maker ran, where that maker had no turn of its own. A maker counts as having run
+ * once its `dispatch.start` is recorded, unless a `maker.failed` says its command never started.
+ */
+function turnOf(events, number) {
+  const own = events.filter(({ card }) => card === number);
+  const ids = (event, held = () => true) => new Set(own.filter((each) => each.event === event && held(each)).map((each) => each.dispatch));
+  // A step's dispatch names no role, and a judge's or an escalation role's no attempt.
+  const makers = ids('dispatch', (each) => each.role !== undefined && each.attempt !== undefined);
+  const unstarted = ids('maker.failed');
+  let ran = false;
+  let had = false;
+  let waiting;
+  for (const each of own) {
+    if (each.event === 'workspace.kept' && ran) waiting = each.ref;
+    if (each.event === 'dispatch.start' && makers.has(each.dispatch) && !unstarted.has(each.dispatch)) {
+      had = waiting !== undefined && !had;
+      ran = true;
+      waiting = undefined;
+    }
+  }
+  return had ? undefined : waiting;
+}
+
+/** `maker`, a maker answer, told in its instruction of the kept commits at `ref`, whose workspace starts at `start` (`R-WORK-83`). */
+const toldOf = (maker, { ref, start }) => ({ ...maker, instruction: `${maker.instruction.slice(0, -1)}An earlier attempt at this card left commits that were never pushed, at \`${ref}\`. They are unfinished, and no judge has ruled on them. Read them with \`git log -p ${start}..${ref}\`. Reuse only what meets the acceptance, and leave the rest.\n\n` });
 
 /** Why a merge of `next`'s pull request the forge refused, saying `said`, goes to the owner, and what the owner's answer does. */
 const refusedMerge = ({ pull, head }, said) => `The forge refused to merge pull request #${pull} at head ${head}, and Rigger still finds it ready to merge. The forge said:\n\n${said}\n\nRigger asks for the merge again once the owner removes the label ${FIXED_LABELS.escalated}.`;

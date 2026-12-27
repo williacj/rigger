@@ -24,8 +24,8 @@ line 6215: ✖ run names every refused escalation write at an attempt or the jud
 test at test/loop.test.mjs:5559:1
 ✖ L7: through the run verb, a clock-held run fires a pull at its slot release (10085.564916ms)
   Error: the condition () => pulls() === 2 did not hold within 5000 ms
-      at waitFor (file:///Users/cjwilliams/GitHub/rigger-worktrees/1458-spike-engineer-clean/test/loop-world.mjs:70:40)
-      at async TestContext.<anonymous> (file:///Users/cjwilliams/GitHub/rigger-worktrees/1458-spike-engineer-clean/test/loop.test.mjs:5567:5)
+      at waitFor (file://~/GitHub/rigger-worktrees/1458-spike-engineer-clean/test/loop-world.mjs:70:40)
+      at async TestContext.<anonymous> (file://~/GitHub/rigger-worktrees/1458-spike-engineer-clean/test/loop.test.mjs:5567:5)
       at async Test.run (node:internal/test_runner/test:1409:7)
       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
 

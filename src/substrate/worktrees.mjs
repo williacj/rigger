@@ -130,14 +130,23 @@ function hookDirectoryOff(env) {
 }
 
 /**
+ * What every ref Rigger keeps for `branch` starts with, the tip's commit id following it (`R-WORK-82`). It is
+ * composed, since git on macOS lists a decomposed name composed.
+ */
+const keptUnder = (branch) => `refs/rigger/kept/${branch.normalize('NFC')}/`;
+
+/**
  * The adapter over the repository whose working tree is at `repository`. Every git call it makes
  * runs through L0's process adapter under `hookDirectoryOff(gitEnvironment())`, in `repository`,
  * as `git`, for at most `timeout` milliseconds, with its kills recorded through `emitter`, and
  * under a dispatch's preparation stop `stopping` where it is given (`runUntilStopped`).
  * Removal sets `rejectFailedChecks`: a check that gives no answer then rejects, while a missing
- * .git entry or administrative directory still reads as no linked worktree.
+ * .git entry or administrative directory still reads as no linked worktree. An emptying's checks set
+ * `rejectWarnings`: every call then rejects where git exits 0 and warned, since git reports a
+ * directory it could not open there alone. `spared` answers whether no prune may run while git lists
+ * an unlocked worktree at a path (`pruned`).
  */
-export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, stopping }) {
+export function workspaces({ host, repository, emitter, git = 'git', timeout = GIT_TIMEOUT, rejectFailedChecks = false, rejectWarnings = false, stopping, spared = () => false }) {
   /** Runs git one call at a time, records its end, and hands back its result or recording refusal. */
   const call = (args) => queued(async () => {
     const began = performance.now();
@@ -150,7 +159,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       result = error.result;
     }
     const { exit, timedOut, stdout, stderr } = result ?? {};
-    const operation = args[0] === '-C' ? args[2] : args[0];
+    const operation = args.find((each, index) => !each.startsWith('-') && !['-C', '-c'].includes(args[index - 1]));
     const fields = { system: 'git', operation, ms: performance.now() - began, outcome: timedOut ? 'timed-out' : exit === 0 ? 'ok' : 'failed' };
     try {
       emitter.emit('call.end', fields);
@@ -165,6 +174,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       });
     }
     if (failure) throw failure;
+    if (rejectWarnings && exit === 0 && stderr.length > 0) throw new Error(`\`${[git, ...args].join(' ')}\` warned: ${firstLine(withoutUserinfo(stderr.toString('utf8')))}`);
     return { args, exit, timedOut, stdout: stdout.toString('utf8'), stderr: stderr.toString('utf8') };
   });
 
@@ -239,8 +249,8 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
 
   const fetchMainLine = async () => {
     const printed = await answer(['ls-remote', '--symref', ORIGIN, 'HEAD']);
-    const named = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(printed);
-    const held = /^([0-9a-f]+)\tHEAD$/m.exec(printed);
+    const named = /(?<![^\n])ref: refs\/heads\/([^\t\r\n]+)\tHEAD(?![^\n])/.exec(printed);
+    const held = /(?<![^\n])([0-9a-f]+)\tHEAD(?![^\n])/.exec(printed);
     if (!named || !held) throw new Error(`\`${git} ls-remote --symref ${ORIGIN} HEAD\` named no branch for ${ORIGIN}'s HEAD, so there is no main line: ${JSON.stringify(withoutUserinfo(printed))}`);
     const branch = named[1];
     await fetched(branch);
@@ -259,13 +269,25 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
   };
 
   /**
+   * Has git forget each registration whose directory is gone. Git's prune also forgets an unlocked
+   * worktree it cannot read, whose detached commits nothing then reaches (measured with git
+   * 2.54.0), so L0 skips the prune while git lists one the caller has `spared`. Until that one is
+   * gone, a registration whose directory was deleted, or whose add was interrupted before it made
+   * one, stays, and git refuses an add at its path or on its branch.
+   */
+  const pruned = async () => {
+    if ((await listed()).some(({ at, locked }) => locked === undefined && spared(at))) return;
+    await answer(['worktree', 'prune']);
+  };
+
+  /**
    * Adds a worktree on `branch` at `commit`, resetting a local branch left by an attempt. A
    * registration whose directory was deleted must be pruned first. `-B` resets the branch where
    * it exists, and `--no-track` leaves the repository's shared config untouched. An add that
    * fails may already have moved the branch, and is not retried (#426, M3-S1).
    */
   const addAt = async (path, branch, commit) => {
-    await answer(['worktree', 'prune']);
+    await pruned();
     await answer(['worktree', 'add', '--quiet', '--no-track', '-B', branch, path, commit]);
   };
 
@@ -298,12 +320,57 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       return [...directories, realpathSync.native(logs)];
     },
 
+    /** The common git directory of the repository this adapter is over, by real path, as git answers. */
+    async commonDirectory() {
+      return realpathSync.native((await answer(['rev-parse', '--path-format=absolute', '--git-common-dir'])).replace(/\n$/, ''));
+    },
+
+    /**
+     * The git directory, `own`, and the common directory, `common`, of the checkout or git directory
+     * at `path`, by real path, as git answers. It is told that the git directory is the `.git` there,
+     * or `path` itself where it holds none, so it never looks above, and that the working tree is
+     * `path`, so no `core.worktree` plays a part (measured with git 2.54.0). Rejects where git finds
+     * no repository there, or a path holds a newline.
+     */
+    async gitPlaces(path) {
+      const named = lstatSync(join(path, '.git'), { throwIfNoEntry: false }) ? '.git' : '.';
+      const lines = (await answer(['-C', path, `--git-dir=${named}`, '--work-tree=.', 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'])).split('\n');
+      if (lines.length !== 3) throw new Error(`git's answer in ${path} is not two lines: ${JSON.stringify(lines)}`);
+      const [own, common] = lines.slice(0, 2).map((each) => realpathSync.native(each));
+      return { own, common };
+    },
+
     /** Reads the checked-out `branch`'s commit at the tip of its own linked workspace `path`. */
     async tip(path, branch) {
       if (!(await this.isWorktree(path))) throw new Error(`${path} is not a linked worktree of this repository`);
       const checkedOut = (await answer(['-C', path, 'symbolic-ref', '--quiet', '--short', 'HEAD'])).trim();
       if (checkedOut !== branch) throw new Error(`${path} holds branch ${checkedOut}, not ${branch}`);
       return (await answer(['-C', path, 'rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+    },
+
+    /** The path of each submodule the index of the worktree at `path` records, relative to it. This read starts no git command in one. */
+    async submodules(path) {
+      return (await answer(['--no-optional-locks', '-C', path, '-c', 'core.fsmonitor=false', 'ls-files', '--stage', '-z'])).split('\0').filter((line) => line.startsWith('160000 ')).map((line) => line.slice(line.indexOf('\t') + 1));
+    },
+
+    /**
+     * What the workspace `path` on `branch` holds: the `tip` of the branch, the tracked files git's
+     * status lists as `changed`, and the `untracked` files, each path relative to the workspace. It is
+     * asked only of one whose `submodules` are none, since git's status starts a command in each.
+     *
+     * The settings given hold whatever the repository's or the person's say. Status lists a submodule
+     * removed from the index, which it leaves out where told to ignore submodules. `--exclude-per-directory`
+     * alone has git leave out only what the `.gitignore` files match, never what `info/exclude` or a
+     * person's own rules do. Measured with git 2.54.0.
+     */
+    async workspaceContents(path, branch) {
+      const settings = ['core.fsmonitor=false', 'core.fileMode=true', 'core.trustctime=true', 'core.checkStat=default', 'status.showUntrackedFiles=normal'];
+      const pathsNamed = async (args) => (await answer(['--no-optional-locks', '-C', path, ...settings.flatMap((each) => ['-c', each]), ...args])).split('\0').filter((line) => line !== '');
+      return {
+        tip: await this.tip(path, branch),
+        changed: (await pathsNamed(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=no', '--ignore-submodules=none'])).map((line) => line.slice(3)),
+        untracked: await pathsNamed(['ls-files', '--others', '--exclude-per-directory=.gitignore', '-z']),
+      };
     },
 
     /** Makes a workspace at `path` with `branch` checked out at the main line's commit. */
@@ -336,7 +403,44 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       if (kind !== 'commit') throw Object.assign(new Error(`${ORIGIN}'s ${branch} at ${expected} names a ${kind}, not a commit`), { code: FETCH_FAILED });
     },
 
-    /** Makes the card's worktree at the already fetched forge head. */
+    /**
+     * Gives the commits on the local `branch` that neither `start` nor any remote-tracking ref holds a
+     * ref of their own, and answers it as `ref` with how many there are as `count`, or answers nothing
+     * where there are none (`R-WORK-82`). It changes no other ref. `written` is handed that answer once
+     * git has answered, by exiting 0, that it wrote the ref, even where the sink refused a record of that
+     * call, which then rejects. Any other end of it is no answer, whatever it wrote, and keeps nothing.
+     */
+    async keepUnpushed(branch, start, written) {
+      // `show-ref --verify` looks up this one name, where `rev-parse` alone would also try it inside other refs' names.
+      const held = await call(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+      if (held.exit === 1) return undefined;
+      if (held.exit !== 0) throw failed(git, held, timeout);
+      const tip = (await answer(['rev-parse', '--verify', `refs/heads/${branch}`])).trim();
+      const count = Number(await answer(['rev-list', '--count', tip, '--not', start, '--remotes']));
+      if (count === 0) return undefined;
+      const set = { ref: `${keptUnder(branch)}${tip}`, count };
+      await answer(['update-ref', '--no-deref', set.ref, tip]).catch((failure) => {
+        if (failure.result?.exit === 0) written(set);
+        throw failure;
+      });
+      written(set);
+      return set;
+    },
+
+    /**
+     * Each ref `keepUnpushed` has given `branch`, by what follows the whole branch name being one full commit
+     * id, with whether it `builds` on `start` and whether it holds commits `start` lacks, `ahead`.
+     */
+    async unpushedKept(branch, start) {
+      const listed = async (...only) => (await answer(['for-each-ref', '--format=%(refname)', ...only, keptUnder(branch)])).split('\n')
+        .filter((ref) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(ref.slice(keptUnder(branch).length)));
+      const refs = await listed();
+      if (refs.length === 0) return [];
+      const [building, ahead] = [await listed(`--contains=${start}`), await listed(`--no-merged=${start}`)];
+      return refs.map((ref) => ({ ref, builds: building.includes(ref), ahead: ahead.includes(ref) }));
+    },
+
+    /** Makes the card's worktree at the already fetched commit `commit`, main's or its forge line's. */
     async makeAt(path, branch, commit) {
       await addAt(path, branch, commit);
     },
@@ -359,7 +463,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * missing but locked worktree`.
      */
     async makeDetached(path, commit) {
-      await answer(['worktree', 'prune']);
+      await pruned();
       await answer(['worktree', 'add', '--quiet', '--detach', path, commit]);
     },
 
@@ -423,6 +527,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * After a non-zero exit, only ENOENT from lstat of the `gitdir:` target in the .git file
      * answers no: an existing but unreadable administrative directory must leave the check failed.
      * This distinguishes a dropped registration without interpreting git's diagnostic text.
+     * Only a regular file is opened, because a read of a FIFO there would hold the engine.
      * A timeout rejects in either mode. A path holding a newline would split the answer, and so
      * is read as no.
      */
@@ -444,7 +549,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       if (there.timedOut) throw failed(git, there, timeout);
       if (there.exit !== 0) {
         if (rejectFailedChecks) {
-          const target = /^gitdir: (.+)$/.exec(readFileSync(join(real, '.git'), 'utf8').split('\n')[0])?.[1];
+          const target = statSync(join(real, '.git')).isFile() ? /^gitdir: ([^\r]+)$/.exec(readFileSync(join(real, '.git'), 'utf8').split('\n')[0])?.[1] : undefined;
           if (target !== undefined) {
             try {
               lstatSync(resolve(real, target));
@@ -492,9 +597,9 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       return (await listed()).map(({ at }) => at);
     },
 
-    /** Forgets registrations whose directories are gone, leaving person-locked registrations intact. */
+    /** Forgets registrations whose directories are gone, as `pruned` says, leaving person-locked registrations intact. */
     async prune() {
-      await answer(['worktree', 'prune']);
+      await pruned();
     },
 
     /**
@@ -503,7 +608,11 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * and it does so only once the add that took it cannot be at work, since an add outlives the
      * engine that started it, and a lock removed under it costs the workspace.
      *
-     * In order: the lock's reason must be `ADDING`, as any other is a person's; no live process of
+     * `taken` is the caller's word that the worktree was in a scratch directory L1 took as an ended
+     * dispatch's. A lock of any reason, or of none, is then that dispatch's own, and goes where nothing
+     * is at the worktree's path any more.
+     *
+     * In order: the lock's reason must be `ADDING`, as any other but a `taken` one's is a person's; no live process of
      * the user's may be a `git worktree add` that could be making this directory, by the last name
      * of `path` or of the path git lists, which differ where `path` is a symbolic link; and the
      * lock must then still be there with that reason. A lock gone by then, or gone as git is asked to remove
@@ -513,11 +622,11 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * The reads wait in the one git queue, so no `git worktree add` of this module's own is live
      * while they run, and one for another card is never taken for the add that left the lock.
      */
-    async unlock(path) {
+    async unlock(path, { taken = false } = {}) {
       const lockAt = async () => {
         const held = await recordAt(path);
         if (held?.locked === undefined) return undefined;
-        if (held.locked !== ADDING) throw new Error(`${path} is locked with the reason ${JSON.stringify(held.locked)}, so L0 leaves its lock in place`);
+        if (held.locked !== ADDING && !(taken && lstatSync(held.at, { throwIfNoEntry: false }) === undefined)) throw new Error(`${path} is locked with the reason ${JSON.stringify(held.locked)}, so L0 leaves its lock in place`);
         return held;
       };
       const held = await lockAt();

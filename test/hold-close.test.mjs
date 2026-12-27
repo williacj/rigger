@@ -6,13 +6,16 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import config from '../rigger.config.mjs';
+import live from '../rigger.config.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { openSink, readEvents } from '../src/observation/sink.mjs';
 import { closerText, moduleOver, removeClosers, seed } from './admission-world.mjs';
 import { boardOf, handleOn, waitFor } from './loop-world.mjs';
 import { heldCard } from './stop-failure.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+
+/** This repository's config without its own clock: a run here ends with its last pull, and never polls. */
+const { clock: liveClock, ...config } = live;
 
 /** The run id the loops here are built under, and their sinks open with. */
 const RUN = 'r-hold-close';

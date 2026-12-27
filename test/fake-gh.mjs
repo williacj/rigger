@@ -312,6 +312,12 @@ const originOf = (state) => state.origin ?? state.repository?.origin;
  */
 const repositoryOf = (state) => createFakeRepository({ ...state.repository, repo: state.repo, origin: originOf(state) });
 
+/** What `repository` holds after a write, its issues left out where the world seeded none, since its board's cards then stand for them. */
+const heldAfter = (state, repository) => {
+  const { issues, ...held } = repository.held();
+  return state.repository?.issues === undefined ? held : { ...held, issues };
+};
+
 /**
  * The repository a pull request's head is in, as GitHub answers it: the fork it is from, this
  * repository where it is from none, or null where that repository was deleted.
@@ -508,11 +514,10 @@ const LABELS = 'pageInfo { hasNextPage endCursor } nodes { name }';
 // Where real gh can differ (D29 rule 12.5): untied. An issue the fake holds as another repository's,
 // as one transferred out, answers that repository's name, which no contract case reads.
 async function issue(board, state, operation) {
-  inTheRepository(state, operation);
+  // A world that seeds no issues still has the one behind each card on its board, as `seedRepositoryAt` holds them.
+  const held = heldIssue(state, operation, state.repository?.issues === undefined ? board.issues() : []);
+  const { number } = held;
   const field = fieldIn(operation.selections, 'issue');
-  const number = Number(valueOf(field, 'number'));
-  const held = repositoryOf(state).held().issues.find((candidate) => candidate.number === number);
-  if (!held) throw unresolved({ repository: { issue: null } }, ['repository', 'issue'], `Could not resolve to an Issue with the number of ${number}.`);
   const labels = page(held.labels.map((name) => ({ name })), fieldIn(field.selections, 'labels'));
   return { repository: { issue: { number, title: held.title, body: held.body, state: state.repository?.issueStates?.[number] === 'closed' ? 'CLOSED' : 'OPEN', author: { login: 'rigger-fake' }, repository: { nameWithOwner: held.repository ?? state.repo }, labels } } };
 }
@@ -846,6 +851,11 @@ const COMMANDS = {
     return { repository: { ref: head && { target: { oid: head } } } };
   },
   [graphql(repositoryShape(`object(oid: _) { ... on Commit { oid file(path: _) { ${ENTRY} } } }`))]: fileAt,
+  // A seeded pull request giving no body holds the empty string: GitHub's GraphQL schema documents `PullRequest.body` as `String!`, never null.
+  [graphql(repositoryShape('pullRequest(number: _) { body }'))]: async (board, state, operation) => {
+    inTheRepository(state, operation);
+    return { repository: { pullRequest: { body: pullNamed(state, operation).body ?? '' } } };
+  },
   // Where real gh can differ (D29 rule 12.5): the value is the test's seed, `UNKNOWN` where none is
   // given; GitHub computes it. The contract ties its form only.
   [graphql(repositoryShape('pullRequest(number: _) { mergeable }'))]: async (board, state, operation) => {
@@ -1383,7 +1393,7 @@ const AGENT_COMMANDS = {
     const numbers = [...(await board.operations.readItems()).map((item) => item.number ?? 0), ...repository.held().pullRequests.map((pull) => pull.number)];
     const number = Math.max(0, ...numbers) + 1;
     repository.open({ number, head, sha, base, title: flags.title ?? '', body: body ?? '', ...comparedIn(state.origin, base, sha) });
-    state.repository = repository.held();
+    state.repository = heldAfter(state, repository);
     return `${pullUrl(state, number)}\n`;
   },
   // A comment on the pull request named, made now, and held with it.
@@ -1397,7 +1407,7 @@ const AGENT_COMMANDS = {
     const repository = repositoryOf(state);
     const { number } = selected(state, repository, words[0], cwd);
     repository.comment(number, body, now());
-    state.repository = repository.held();
+    state.repository = heldAfter(state, repository);
     return `${pullUrl(state, number)}#issuecomment-${repository.pull(number).comments.length}\n`;
   },
   // The pull request named, as `gh` prints it to a reader that is not a terminal, or the fields
