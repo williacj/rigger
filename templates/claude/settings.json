@@ -27,6 +27,7 @@
       "Bash(git fetch:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
+      "Bash(git merge:*)",
       "Bash(git push:*)",
       "Bash(npm test:*)",
       "Bash(npm run:*)",
@@ -44,6 +45,7 @@
     ],
     "deny": [
       "Bash(git commit --no-verify:*)",
+      "Bash(git merge --no-verify:*)",
       "Bash(git push --no-verify:*)",
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",
