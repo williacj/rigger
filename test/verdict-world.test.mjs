@@ -142,6 +142,7 @@ function endNow(pid) {
 async function typedAfterEnding(t, where, carrier) {
   const written = [];
   const unhandled = [];
+  const output = { stdout: '', stderr: '' };
   const monitor = (error) => unhandled.push(error);
   process.on('uncaughtExceptionMonitor', monitor);
   t.after(() => process.off('uncaughtExceptionMonitor', monitor));
@@ -149,6 +150,7 @@ async function typedAfterEnding(t, where, carrier) {
   const rejection = await observingSpawn((child) => {
     terminal = child;
     t.diagnostic(`terminal child pid ${child.pid}`);
+    for (const stream of ['stdout', 'stderr']) child[stream].on('data', (chunk) => { output[stream] += chunk; });
     const { write } = child.stdin;
     child.stdin.write = (...given) => {
       written.push(String(given[0]));
@@ -156,7 +158,7 @@ async function typedAfterEnding(t, where, carrier) {
     };
   }, () => atTerminal(where, [String(PULL), 'sound'], { atPrompt: () => endNow(carrier(terminal.pid)) })
     .then((ran) => assert.fail(`atTerminal resolved: ${JSON.stringify(ran)}`), (error) => error));
-  return { rejection, written, unhandled };
+  return { rejection, written, unhandled, output };
 }
 
 test('where the cat carrying the typed answer has ended, atTerminal rejects with the write error, both ends and both outputs, and writes the answer once', { skip: process.platform !== 'darwin' && 'cat carries the typed answer on macOS alone' }, async (t) => {
@@ -185,12 +187,15 @@ test('where script has ended before the typed answer is written, atTerminal reje
   // glibc's loader reports a preload it cannot open on the standard error of what it loads.
   where.env.LD_PRELOAD = '/rigger-no-such-library.so';
 
-  const { rejection, written, unhandled } = await typedAfterEnding(t, where, (pid) => pid);
+  const { rejection, written, unhandled, output } = await typedAfterEnding(t, where, (pid) => pid);
 
   assert.match(rejection.message, /write EPIPE/);
   assert.match(rejection.message, /\bSIGKILL\b/);
   assert.match(rejection.message, /\[y\/N\] /);
-  assert.match(rejection.message, /rigger-no-such-library\.so.*cannot be preloaded/);
+  assert.match(output.stderr, /rigger-no-such-library\.so.*cannot be preloaded/);
+  // What runs inside the terminal inherits the preload, so the terminal shows that line too.
+  assert.ok(rejection.message.replace(output.stdout, '').includes(output.stderr),
+    `the standard error does not stand apart from what the terminal showed:\n${rejection.message}`);
   assert.deepEqual(unhandled, []);
   assert.deepEqual(written, ['y\n']);
 });
