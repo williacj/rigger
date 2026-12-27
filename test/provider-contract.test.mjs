@@ -300,13 +300,28 @@ test('tracked agent installers belong to the shared fake or a named specialized 
 });
 
 import { controlledLayout, refuseNativeSpawns } from './provider-codex-fixtures.mjs';
-import { checkAuthentication, checkSession } from './fake-agent.mjs';
+import { spawnSync } from 'node:child_process';
+import { checkAuthentication, checkSession, contractStandIn } from './fake-agent.mjs';
 
 test('C1 Claude auth reports the signed-in and signed-out boolean and exit', () =>
   checkAuthentication(ADAPTERS.claude));
 
 test('C2 Claude streams initialization and a terminal result', () =>
   checkSession(ADAPTERS.claude));
+
+test('each contract stand-in reads all of its input, so none fails its writer', () => {
+  // A stand-in that ends with input unread can fail the write with EPIPE, whatever it answered.
+  // The input is larger than a pipe holds, so the write cannot finish unless the stand-in reads it.
+  const input = Buffer.alloc(4 * 1024 * 1024);
+  const ran = ['claude', 'codex'].map((name) => {
+    const { error, status } = spawnSync(contractStandIn(name), [], { env: { PATH: process.env.PATH }, input });
+    return { name, error: error?.code, status };
+  });
+  assert.deepEqual(ran, [
+    { name: 'claude', error: undefined, status: 0 },
+    { name: 'codex', error: undefined, status: 0 },
+  ]);
+});
 
 test('X1 Codex login reports signed-in and signed-out words and exits', () =>
   checkAuthentication(ADAPTERS.codex));
