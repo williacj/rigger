@@ -116,6 +116,103 @@ One receipt then survived, R11 at cb92090a. A judge's emptying is a run's last w
 after its time ran out came once the test had counted. Both tests of the bound now give such work the
 turns to show, and catch the mutant in every phase and both columns.
 
+## What round two found
+
+Both judges asked for changes at 505c6ecc, on `ARCHITECTURE.md` and the guide. The architect ruled on the
+two about a worktree's own `.git`, and the PM revised the card's texts. No acceptance item changed.
+
+- **Two texts out of place.** The merge with #2131 had set its guide section between this card's and the
+  heading the card names, and three budget paragraphs likewise. Both stand where the card puts them
+  again. Each of the card's quoted passages was then compared with the tree, the lines around it
+  included: the five parts of the `ARCHITECTURE.md` text, the guide's section, the budget paragraph and
+  the requirement files. No other was out of place.
+- **A `.git` that is no regular file.** Where git's `rev-parse` failed, `isWorktree` in
+  `src/substrate/worktrees.mjs` read `.git` for its `gitdir:` line. Where a process had put a FIFO there,
+  that read held the engine until something wrote to it, past the emptying's bound. It now opens a
+  regular file alone. The added test puts a directory there, since the tests of this tier start git
+  alone and Node cannot make a FIFO. The probe below uses a FIFO.
+- **A `.git` edited to lead through a link in the worktree.** Emptying a workspace deletes the link, and
+  the next attempt then refuses the directory. The card now states that as a limit, as git writes no
+  such path. A judge's directory is kept, and a test shows it.
+- **A test world with no `emptyDirectory`**, which a judge named without blocking on it.
+  `test/workers-world.mjs` handed the workers none, so runs over it logged a failed emptying. It now
+  answers one that left nothing.
+
+Searched for more reads of a `.git` whose kind nothing had checked, with
+`rg -n "readFileSync\(" src/execution/workspace.mjs src/substrate/worktrees.mjs`: `treeRead` in
+`src/execution/workspace.mjs` reads one in a judge's directory. An emptying reaches it only after
+`isWorktree` has had git's answer there, and git refuses a FIFO.
+
+The probe makes a real workspace and a real judge's directory, puts a FIFO where `.git` was, and asks for
+the whole emptying. Something opens the FIFO to write after 10 seconds, so that a blocked read ends.
+Without the change the engine stood still until then. With it, each directory is refused at once and
+kept whole, with git's `fatal: not a regular file` as the reason.
+
+| FIFO in | Before: time, longest gap between 1 ms ticks | After |
+|---|---|---|
+| a workspace | 10,005 ms, 9,988 ms | 18 ms, 2 ms |
+| a judge's `main` | 10,005 ms, 9,947 ms | 53 ms, 2 ms |
+| a judge's `head` | 10,005 ms, 9,966 ms | 35 ms, 2 ms |
+
+The probe, run from the top of a checkout:
+
+```js
+// ABOUTME: Times L1's emptying of a directory whose root .git became a FIFO, and the longest the event loop stood still.
+// Run from the top of a checkout: node <this file>. A writer opens the FIFO after 10 s, so a blocked read ends.
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+
+const from = (path) => import(pathToFileURL(join(process.cwd(), path)));
+const { emptyDirectory, makeJudgeDirectory, makeWorkspace } = await from('src/execution/workspace.mjs');
+const { realHost } = await from('src/substrate/host.mjs');
+const { openSink, readEvents } = await from('src/observation/sink.mjs');
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=probe', '-c', 'user.email=probe@example.invalid', ...args], { cwd, encoding: 'utf8' }).trim();
+
+for (const where of ['workspace', 'main', 'head']) {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), '2117-engineer-fifo-')));
+  let writer;
+  try {
+    const [source, origin, repository, state] = ['source', 'origin.git', 'repository', 'state'].map((name) => join(base, name));
+    mkdirSync(source);
+    mkdirSync(state);
+    git(source, 'init', '-q', '-b', 'main');
+    writeFileSync(join(source, 'a'), 'a\n');
+    git(source, 'add', '.');
+    git(source, 'commit', '-q', '-m', 'first');
+    git(base, 'clone', '-q', '--bare', source, origin);
+    git(base, 'clone', '-q', origin, repository);
+    const head = git(source, 'rev-parse', 'HEAD');
+    const sink = openSink({ directory: state, run: 'r-probe', now: Date.now });
+    const asked = { host: realHost, root: join(base, 'worktrees'), topic: 'rigger-{number}', card: 1, repository, sink, record: () => readEvents(state) };
+    const role = where === 'workspace' ? undefined : 'reviewer';
+    const { path } = role === undefined ? await makeWorkspace(asked) : await makeJudgeDirectory({ ...asked, role, head });
+    const tree = role === undefined ? path : join(path, where);
+    renameSync(join(tree, '.git'), join(base, 'pointer'));
+    execFileSync('mkfifo', [join(tree, '.git')]);
+    writer = spawn('/bin/sh', ['-c', 'sleep 10; exec 3>"$0"', join(tree, '.git')], { stdio: 'ignore' });
+    let last = performance.now();
+    let longest = 0;
+    const tick = () => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; };
+    const interval = setInterval(tick, 1);
+    const began = performance.now();
+    const { left } = await emptyDirectory({ ...asked, state, role, head, provider: 'claude', escalated: false });
+    const took = performance.now() - began;
+    await delay(5);
+    tick();
+    clearInterval(interval);
+    console.log(JSON.stringify({ fifo: where, ms: Math.round(took), longestGapMs: Math.round(longest), left: readdirSync(tree).sort(), reason: left[0]?.reason.replaceAll(base, '<tmp>').split('\n')[0] }));
+  } finally {
+    writer?.kill();
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+```
+
 ## The merge with #2131, #2100 and #1920
 
 This branch takes in #2131's, which holds #2100's and #1920's, and merges after it (PR #2146).
@@ -133,21 +230,20 @@ This branch takes in #2131's, which holds #2100's and #1920's, and merges after 
 - The text merge hid one fault, a count in `test/network-boundary.test.mjs`'s inventory. No test world
   of this card lacked what #1920's polls read, or passed an argument where #2100 put another.
 
-#2100 has merged. Until #1920 and #2131 have too, `npm run preflight -- 2117` fails its `lands-in` check on
-their files and passes every other check:
+#2100 and #1920 have merged. Until #2131 has too, `npm run preflight -- 2117` fails its `lands-in` check on
+its files and passes every other check:
 
 ```
-docs/spec/requirements/R-SCHED-158.md
 docs/spec/requirements/R-STATE-4.md
 docs/spec/requirements/R-WORK-82.md
 docs/spec/requirements/R-WORK-83.md
 src/workflow/next-action.mjs
 ```
 
-Until #2146 merges, this shows this card's change alone:
+70f2c2cc is the head of #2131 this branch holds, so this shows this card's change alone:
 
 ```sh
-git diff "$(git merge-base origin/rigger-2131 origin/rigger-2117)" origin/rigger-2117
+git diff 70f2c2cc rigger-2117
 ```
 
 ## What the host tests found
@@ -187,6 +283,8 @@ run under "Mutation receipts".
 | `E`, "each git read of an emptying" | a git warning taken for an answer that nothing would be lost, at the reads that identify the directory too | E14, R3 |
 | `E`, "a finished workspace is emptied or kept whole", rows on the worktree's own `.git` | a hard link to it left behind, or the target of a link deleted | R1, R2 |
 | `E`, "a finished judge's directory is emptied or kept whole", the same rows | a judge's directory emptied though its `.git` was replaced | R12 |
+| `E`, both tables, "a .git that is a directory" | a read of a `.git` that is no regular file, which holds the engine where it is a FIFO | R17 |
+| `E`, the judge's table, "a .git whose text was edited" | a judge's directory emptied though its `.git` was rewritten | R18 |
 | `E`, "a submodule removed from the index" | that removal deleted unseen | R5 |
 | `E`, "no git command of an emptying" | a git command started in another repository | R4 |
 | `E`, "a setup step's process stands in its head" | a judge's directory emptied under a settled step's process | R6 |
@@ -292,12 +390,15 @@ f03d0d7e, #2131's head, and 294 s for its 131 tests at c9b470ff.
 ## Runs
 
 c9b470ff holds this card's code and tests with #2131's branch merged in at f03d0d7e, which holds `main`'s
-725faadd. d5da0846 then merges #2131's bb677835, with `main` at b31de87f. That
-changed tests, journals and reports alone, no file under `src/`, and none of the test files below
-but through the helpers they share. Only this entry, and #2131's own journal, follow d5da0846.
+725faadd. d5da0846 then merges #2131's bb677835, with `main` at b31de87f,
+and changes no file under `src/`. bba53f64 holds round two's changes and #2131's
+70f2c2cc, with `main` at 3bd5ae0b. Under `src/` it differs from c9b470ff in `src/substrate/worktrees.mjs`
+alone: this card's line in `isWorktree`, and #2131's lookup of the branch in `keepUnpushed`. Only this
+entry follows it.
 
-- The whole deterministic tier at d5da0846: 11439 tests, 11437 passed, 0 failed, 2 todo, exit 0. The two todo tests are the harness's own and are
-  on the base too.
+- The whole deterministic tier at bba53f64: 11451 tests, 11448 passed, 0 failed, 1 skipped, 2 todo, exit 0. The two todo
+  tests are the harness's own and are on the base too. The
+  skipped one, in `test/verdict-world.test.mjs`, came with `main` and runs on Linux alone.
 - 43 host files at c9b470ff, each run alone on one macOS host: the 28 that reach what this card changes,
   and 15 more that can read an issue or open a pull request through the fake forge, which this card also
   changes. 1928 tests, 1861 passed, 0 failed and 67 skipped. The skipped ones in
@@ -351,6 +452,18 @@ but through the helpers they share. Only this entry, and #2131's own journal, fo
 | `test/stand-in-agent.test.mjs` | 23 | 23 | 0 | 0 |
 | `test/workflow-files.test.mjs` | 93 | 93 | 0 | 0 |
 
+At bba53f64, the host files nearest to round two's changes ran again, each alone on the same host:
+
+| File | Tests | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| `test/worktrees.test.mjs` | 68 | 68 | 0 | 0 |
+| `test/card-workflow-host.test.mjs` | 131 | 131 | 0 | 0 |
+| `test/dispatch-activities-host.test.mjs` | 15 | 15 | 0 | 0 |
+| `test/once-host.test.mjs` | 9 | 9 | 0 | 0 |
+| `test/judge-leftovers.test.mjs` | 61 | 61 | 0 | 0 |
+| `test/verb-forge-kill.test.mjs` | 21 | 21 | 0 | 0 |
+| `test/restart-kill.test.mjs` | 23 | 23 | 0 | 0 |
+
 An earlier host run, over the first 28 files at ba9ca480, had 1,238 of 1,244 tests pass. The four
 failures it named were one defect in the source, the missing `dispatch`, and two lists the source had
 outgrown, one of which failed two tests. All are described above, and 07dd18a3 fixed them.
@@ -359,7 +472,7 @@ outgrown, one of which failed two tests. All are described above, and 07dd18a3 f
 
 `npm run budget:package` counts 14,973 production lines at f03d0d7e and 15,128 at c9b470ff, against a budget
 of 15,210, and exits 0. Each row of the budget is #2131's plus this card's rise. The architect's
-ceiling is a rise of 180.
+ceiling is a rise of 180. The counts at bba53f64 are the same.
 
 | Row | At #2131's head | Growth | Rise |
 |---|---|---|---|
@@ -372,16 +485,21 @@ ceiling is a rise of 180.
 
 ## The Linux run
 
-Run by hand twice at be97536b, by the coordinator, from the command and the script below. No later
-commit changes `src/`. The system was Linux 6.8.0-117 with Node 26.15.1 and git 2.47.3, in a container
+Run by hand by the coordinator, from the command and the script below, twice at a748d620 and twice at
+be97536b. `ARCHITECTURE.md` quotes the first run at a748d620. No newer run was made, since what changed under
+`src/` after be97536b is not on the measured path. This card changed one line, which runs only after git's
+`rev-parse` has failed. #2131 changed `keepUnpushed`, which `makeWorkspace` alone calls and an emptying
+never does. The system was Linux 6.8.0-117 with Node 26.15.1 and git 2.47.3, in a container
 inside a virtual machine. Each run emptied a worktree of 60,000 files of 16,384 bytes, 983,040,000 bytes
 in all, left only `.git` and exited 0. The meter is a 1 ms `setInterval`, and each figure is the longest
 gap between two of its ticks.
 
-| Run | Time to empty | Longest gap, emptying | Longest gap, idle for as long | Longest gap, a 200 ms block |
+| Head | Time to empty | Longest gap, emptying | Longest gap, idle for as long | Longest gap, a 200 ms block |
 |---|---|---|---|---|
-| 1 | 6,911 ms | 10.4 ms | 5.6 ms | 201.5 ms |
-| 2 | 4,557 ms | 12.0 ms | 3.7 ms | 201.9 ms |
+| a748d620 | 4,234 ms | 18.5 ms | 4.3 ms | 200.2 ms |
+| a748d620 | 4,215 ms | 11.7 ms | 5.3 ms | 200.3 ms |
+| be97536b | 6,911 ms | 10.4 ms | 5.6 ms | 201.5 ms |
+| be97536b | 4,557 ms | 12.0 ms | 3.7 ms | 201.9 ms |
 
 The time includes the checks before the emptying, the search for another repository among them. The
 command, from the top of a checkout with its packages installed:
@@ -476,21 +594,21 @@ the column names. No later commit changes a mutated file or a test file these ra
 
 | id | head | source | line | replacement | T | failed, and the first of them |
 |---|---|---|---|---|---|---|
-| E1 | c9b470ff | `workspace.mjs` | `return 'emptied';` | `if (role === undefined) await adapter.remove(trees[0]); return 'emptied';` | 1 | 1: "emptying a card's workspace and a judge's directory leaves each worktree registered with n...", ENOENT: no such file or directory, scandir '<tmp>/rigger-proof-Ie7GML/run-KbQ1bV/rigger-suite.SJPyVq/rigger-finished-0BJ... |
-| E2 | c9b470ff | `workspace.mjs` | `if (locked !== undefined) throw new Error(`${path} is locked` | `if (false) throw new Error(`${path} is locked` | 51 | 4: "a worktree a person locked with a reason", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': '100644 gitdir: <tmp>/rigger-proof-hRP... |
-| E3 | c9b470ff | `workspace.mjs` | `if (found.unlocking.length > 0) throw` | `if (false) throw` | 50 | 2: "a worktree locked as git's own add locks one", nothing in a directory kept is changed + actual - expected { '': '40755', 'head/.git': '100644 gitdir: <tmp>/rigger-proo... |
-| E4 | c9b470ff | `workspace.mjs` | `if (there === undefined) return 'absent';` | `if (there === undefined) return 'emptied';` | 1 | 1: "a finished directory with nothing at its path is neither emptied nor kept, and nothing is...", Expected values to be strictly deep-equal: + actual - expected ... Skipped lines [ { card: 12, event: 'call.end', layer:... |
-| E5 | c9b470ff | `workspace.mjs` | `if (!there.isDirectory()) throw notDirectory(path, there); if (escalated)` | `if (!there.isDirectory() \|\| realpathSync.native(path) !== path) throw notDirectory(path, there); if (escalated)` | 1 | 1: "a symbolic link above a finished directory keeps nothing: the directory is emptied through...", Expected values to be strictly deep-equal: + actual - expected { + left: [ + { + card: 12, + path: '<tmp>/rigger-proof-H... |
-| E6 | c9b470ff | `workspace.mjs` | `at !== undefined && underOrAt(nearestReal(at), nearestReal(path))` | `at !== undefined && String(at).startsWith(path)` | 19 | 5: "workspace: a symbolic link to it", [] 0 !== 1 |
-| E7 | c9b470ff | `workspace.mjs` | `ADAPTERS[provider]?.TMPDIR_NAME` | `ADAPTERS.claude.TMPDIR_NAME` | 1 | 1: "a Codex maker's workspace holding only files under .claude-tmp is kept, where a Claude mak...", The "string" argument must be of type string. Received type undefined (undefined) |
-| E8 | c9b470ff | `workspace.mjs` | `const there = await files.lstat(path);` | `const there = await files.stat(path);` | 1 | 1: "emptying a worktree follows no symbolic link: a file and a read-only directory outside it...", Expected values to be strictly deep-equal: + actual - expected + [ + { + card: 12, + path: '<tmp>/rigger-proof-ESx3Ud/ru... |
-| E9 | c9b470ff | `workspace.mjs` | `(there.mode & 0o700) !== 0o700` | `false` | 1 | 1: "a worktree holding directories its owner may not write to is emptied, and a judge's also w...", Expected values to be strictly deep-equal: + actual - expected + [ + { + card: 12, + path: '<tmp>/rigger-proof-gSmXya/ru... |
-| E10 | c9b470ff | `workspace.mjs` | `there.dev !== top.dev` | `false` | 1 | 1: "a path in a worktree that L1 reads as on another volume is not deleted nor anything under...", Expected values to be strictly equal: + actual - expected + undefined - '<tmp>/rigger-proof-blClnY/run-GtxT8p/rigger-sui... |
-| E11 | c9b470ff | `workspace.mjs` | `if (path === tree && each === '.git') continue;` | `(deleted)` | 6 | 6: "its next use", Expected values to be strictly deep-equal: + actual - expected [ '', - '.git', 'build', 'build/stuck' ] |
-| E12 | c9b470ff | `workspace.mjs` | `for (const tree of trees) await emptied(tree` | `for (const tree of trees) for (const each of readdirSync(tree)) if (each !== '.git') rmSync(join(tree, each), { recursive: true, force: true }); for (const tree of trees) await emptied(tree` | 1 | 1: "while L1 empties a worktree of 2,000 files, a callback queued with setImmediate runs befor...", Expected values to be strictly equal: + actual - expected + undefined - 'queued' |
-| E13 | c9b470ff | `workspace.mjs` | `if (stop.aborted) throw new Error(`the emptying` | `if (false) throw new Error(`the emptying` | 8 | 3: "workspace: the emptying", Expected values to be strictly equal: 9 !== 2 |
-| E14 | c9b470ff | `worktrees.mjs` | `if (rejectWarnings && exit === 0 && stderr.length > 0) throw` | `if (false) throw` | 5 | 3: "workspace: exits 0 with a warning", 0 git reads were chosen |
-| E15 | c9b470ff | `workspace.mjs` | `unrecorded.push({ event, card, role, reason: cause.message });` | `throw cause;` | 1 | 1: "an event of an emptying the sink refuses puts nothing back, and is answered as unrecorded...", ENOSPC: no space left for workspace.emptied |
+| E1 | 6f0a3f86 | `workspace.mjs` | `return 'emptied';` | `if (role === undefined) await adapter.remove(trees[0]); return 'emptied';` | 1 | 1: "emptying a card's workspace and a judge's directory leaves each worktree registered with n...", ENOENT: no such file or directory, scandir '<tmp>/rigger-proof-OXw8QI/run-FCCm0Q/rigger-suite.qIsgDj/rigger-finished-5um... |
+| E2 | 6f0a3f86 | `workspace.mjs` | `if (locked !== undefined) throw new Error(`${path} is locked` | `if (false) throw new Error(`${path} is locked` | 52 | 4: "a worktree a person locked with a reason", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': '100644 gitdir: <tmp>/rigger-proof-HxP... |
+| E3 | 6f0a3f86 | `workspace.mjs` | `if (found.unlocking.length > 0) throw` | `if (false) throw` | 52 | 2: "a worktree locked as git's own add locks one", nothing in a directory kept is changed + actual - expected { '': '40755', 'head/.git': '100644 gitdir: <tmp>/rigger-proo... |
+| E4 | 6f0a3f86 | `workspace.mjs` | `if (there === undefined) return 'absent';` | `if (there === undefined) return 'emptied';` | 1 | 1: "a finished directory with nothing at its path is neither emptied nor kept, and nothing is...", Expected values to be strictly deep-equal: + actual - expected ... Skipped lines [ { card: 12, event: 'call.end', layer:... |
+| E5 | 6f0a3f86 | `workspace.mjs` | `if (!there.isDirectory()) throw notDirectory(path, there); if (escalated)` | `if (!there.isDirectory() \|\| realpathSync.native(path) !== path) throw notDirectory(path, there); if (escalated)` | 1 | 1: "a symbolic link above a finished directory keeps nothing: the directory is emptied through...", Expected values to be strictly deep-equal: + actual - expected { + left: [ + { + card: 12, + path: '<tmp>/rigger-proof-N... |
+| E6 | 6f0a3f86 | `workspace.mjs` | `at !== undefined && underOrAt(nearestReal(at), nearestReal(path))` | `at !== undefined && String(at).startsWith(path)` | 19 | 5: "workspace: a symbolic link to it", [] 0 !== 1 |
+| E7 | 6f0a3f86 | `workspace.mjs` | `ADAPTERS[provider]?.TMPDIR_NAME` | `ADAPTERS.claude.TMPDIR_NAME` | 1 | 1: "a Codex maker's workspace holding only files under .claude-tmp is kept, where a Claude mak...", The "string" argument must be of type string. Received type undefined (undefined) |
+| E8 | 6f0a3f86 | `workspace.mjs` | `const there = await files.lstat(path);` | `const there = await files.stat(path);` | 1 | 1: "emptying a worktree follows no symbolic link: a file and a read-only directory outside it...", Expected values to be strictly deep-equal: + actual - expected + [ + { + card: 12, + path: '<tmp>/rigger-proof-q2ZLsX/ru... |
+| E9 | 6f0a3f86 | `workspace.mjs` | `(there.mode & 0o700) !== 0o700` | `false` | 1 | 1: "a worktree holding directories its owner may not write to is emptied, and a judge's also w...", Expected values to be strictly deep-equal: + actual - expected + [ + { + card: 12, + path: '<tmp>/rigger-proof-b4PclN/ru... |
+| E10 | 6f0a3f86 | `workspace.mjs` | `there.dev !== top.dev` | `false` | 1 | 1: "a path in a worktree that L1 reads as on another volume is not deleted nor anything under...", Expected values to be strictly equal: + actual - expected + undefined - '<tmp>/rigger-proof-iDmTND/run-fglfGT/rigger-sui... |
+| E11 | 6f0a3f86 | `workspace.mjs` | `if (path === tree && each === '.git') continue;` | `(deleted)` | 6 | 6: "its next use", Expected values to be strictly deep-equal: + actual - expected [ '', - '.git', 'build', 'build/stuck' ] |
+| E12 | 6f0a3f86 | `workspace.mjs` | `for (const tree of trees) await emptied(tree` | `for (const tree of trees) for (const each of readdirSync(tree)) if (each !== '.git') rmSync(join(tree, each), { recursive: true, force: true }); for (const tree of trees) await emptied(tree` | 1 | 1: "while L1 empties a worktree of 2,000 files, a callback queued with setImmediate runs befor...", Expected values to be strictly equal: + actual - expected + undefined - 'queued' |
+| E13 | 6f0a3f86 | `workspace.mjs` | `if (stop.aborted) throw new Error(`the emptying` | `if (false) throw new Error(`the emptying` | 8 | 3: "workspace: the emptying", Expected values to be strictly equal: 9 !== 2 |
+| E14 | bba53f64 | `worktrees.mjs` | `if (rejectWarnings && exit === 0 && stderr.length > 0) throw` | `if (false) throw` | 5 | 3: "workspace: exits 0 with a warning", 0 git reads were chosen |
+| E15 | 6f0a3f86 | `workspace.mjs` | `unrecorded.push({ event, card, role, reason: cause.message });` | `throw cause;` | 1 | 1: "an event of an emptying the sink refuses puts nothing back, and is answered as unrecorded...", ENOSPC: no space left for workspace.emptied |
 | D1 | c9b470ff | `loop.mjs` | `if (decision.finished) await emptied(card, { role, dispatch: id });` | `if (decision.finished && outcome.status === 'fulfilled' && outcome.value.exit === 0) await emptied(card, { role, dispatch: id });` | 8 | 5: "the dispatch exited non-zero", main + actual - expected [ + '.claude', '.git', + 'changed-by-the-judge.txt', + 'rigger.config.mjs' ] |
 | D2 | c9b470ff | `judges.mjs` | `...(readable ? { finished: true } : {})` | `finished: true` | 11 | 7: "no verdict", main |
 | D3 | c9b470ff | `loop.mjs` | `if (settled.value?.open !== undefined) await emptied` | `if (false) await emptied` | 1 | 1: "a card's workspace is emptied where its maker's settle moved the card to Review, for a mak...", rigger once: claimed #12 from board 3; its maker exited 0 and pull request #13 is open from rigger-12, so the card is in... |
@@ -509,9 +627,9 @@ the column names. No later commit changes a mutated file or a test file these ra
 | H3 | c9b470ff | `workflows.mjs` | `if (!pastEmptying(failure, isCancellation(failure))) throw failure;` | `await CancellationScope.nonCancellable(() => act('decide', { card }, limits.decide));` | 1 | 1: "a card-<n> run cancelled during an emptying ends cancelled, scheduling nothing more", Expected values to be strictly deep-equal: + actual - expected [ 'decide', 'changeColumn', 'dispatchRole', 'settleMaker'... |
 | K1 | c9b470ff | `card-steps.mjs` | `settled.finished === true` | `true` | 1 | 1: "a judge's directory is finished with where its settle says so, whatever the settle came to", left true !== false |
 | K2 | c9b470ff | `card-steps.mjs` | `!cancelled &&` | `(deleted)` | 1 | 1: "a run goes on past an emptying that failed or timed out, and past neither a cancellation n...", an activity failure caused by a cancellation true !== false |
-| X1 | c9b470ff | `workspace.mjs` | `(await adapter.submodules(real))[0] ?? await` | `await` | 51 | 7: "X1: a submodule never checked out, a new file in its folder", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': '100644 gitdir: <tmp>/rigger-proof-7Ie... |
-| X2 | c9b470ff | `workspace.mjs` | `entry.name.toLowerCase() === '.git' && (path !== '.git' \|\| !entry.isFile())` | `false` | 51 | 6: "X6: a repository made in a tracked directory", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': '100644 gitdir: <tmp>/rigger-proof-Vfl... |
-| X3 | c9b470ff | `workspace.mjs` | `entry.name.toLowerCase() === '.git' && (path` | `entry.name === '.git' && (path` | 51 | 2: "X8: files under a directory named .GIT", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': '100644 gitdir: <tmp>/rigger-proof-a9Z... |
+| X1 | 6f0a3f86 | `workspace.mjs` | `(await adapter.submodules(real))[0] ?? await` | `await` | 52 | 7: "X1: a submodule never checked out, a new file in its folder", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': '100644 gitdir: <tmp>/rigger-proof-ShV... |
+| X2 | 6f0a3f86 | `workspace.mjs` | `entry.name.toLowerCase() === '.git' && (path !== '.git' \|\| !entry.isFile())` | `false` | 52 | 6: "X6: a repository made in a tracked directory", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': '100644 gitdir: <tmp>/rigger-proof-52t... |
+| X3 | 6f0a3f86 | `workspace.mjs` | `entry.name.toLowerCase() === '.git' && (path` | `entry.name === '.git' && (path` | 52 | 2: "X8: files under a directory named .GIT", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': '100644 gitdir: <tmp>/rigger-proof-tfz... |
 | X4 | c9b470ff | `loop.mjs` | `(card, finished) => emptyDirectory({ card: card.number, escalated: latestReads.get(card.number)?.escalated, unread: labelsUnread(latestReads.get(card....` | `(card, finished) => emptyDirectory({ card: card.number, escalated: latestReads.get(card.number)?.escalated,` | 3 | 3: "the maker's", Expected values to be strictly deep-equal: + actual - expected [ [ + 'workspace.emptied', - 'workspace.left', undefined... |
 | X5 | c9b470ff | `loop.mjs` | `latest.failed = Math.max(read, latest.failed ?? 0);` | `latest.failed = read;` | 6 | 2: "the first fails last, after the third failed and the second succeeded", once read 1 ended false !== true |
 | X6 | c9b470ff | `activities.mjs` | `unread: labelsUnread(held.labelReads),` | `unread: false,` | 6 | 4: "the workspace, the read failed", Expected values to be strictly deep-equal: + actual - expected { card: 12, dispatch: 'd-162cb889-1a1f-4074-931c-7488eba0... |
@@ -519,22 +637,24 @@ the column names. No later commit changes a mutated file or a test file these ra
 | G1 | c9b470ff | `activities.mjs` | `dispatch: judge === undefined ? held.attempt?.maker?.dispatch : held.panel?.[judge]?.concluded?.dispatch,` | `(deleted)` | 6 | 6: "the workspace, the label found", Expected values to be strictly deep-equal: + actual - expected { card: 12, - dispatch: 'd-c6b15066-0900-43e4-9233-73a121... |
 | G2 | c9b470ff | `loop.mjs` | `await emptied(card, { role, dispatch: id });` | `await emptied(card, { role });` | 8 | 8: "the dispatch succeeded", rigger once: claimed #12 from board 3; its maker exited 0 and pull request #13 is open from rigger-12, so the card is in... |
 | G3 | c9b470ff | `workspace.mjs` | `const noting = notingIn(sink, { card, role, dispatch }, unrecorded); const named` | `const noting = notingIn(sink, { card, role }, unrecorded); const named` | 1 | 1: "a card's workspace is emptied where its maker's settle moved the card to Review, for a mak...", Expected values to be strictly deep-equal: + actual - expected [ { card: 12, + dispatch: undefined, - dispatch: 'd-2eddc... |
-| R1 | c9b470ff | `workspace.mjs` | `if (path === tree && each === '.git') continue;` | `if (path === tree && (await files.lstat(join(path, each))).ino === (await files.lstat(join(tree, '.git'))).ino) continue;` | 51 | 2: "a hard link to the worktree's own .git beside it", Expected values to be strictly deep-equal: + actual - expected { + left: [ + { + card: 12, + path: '<tmp>/rigger-proof-A... |
-| R2 | c9b470ff | `workspace.mjs` | `(path !== '.git' \|\| !entry.isFile())` | `path !== '.git'` | 51 | 2: "a .git that is a link into the worktree", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': 'to build/pointer', - '.gitignore': '1... |
-| R3 | c9b470ff | `worktrees.mjs` | `if (rejectWarnings && exit === 0` | `if (rejectWarnings && args.some((each) => ['symbolic-ref', 'status', 'ls-files'].includes(each)) && exit === 0` | 5 | 3: "workspace: exits 0 with a warning", 0 git reads were chosen |
-| R4 | c9b470ff | `workspace.mjs` | `(await adapter.submodules(real))[0] ??` | `(await adapter.workspaceContents(real, name), await adapter.submodules(real))[0] ??` | 7 | 3: "workspace: a submodule with a tracked file changed", 07:46:04.407244 git.c:502 trace: built-in: git rev-parse --path-format=absolute --git-common-dir 07:46:04.414369 git.c:5... |
-| R5 | c9b470ff | `worktrees.mjs` | `'--ignore-submodules=none'` | `'--ignore-submodules=all'` | 51 | 2: "a submodule removed from the index and not committed", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': '100644 gitdir: <tmp>/rigger-proof-x2L... |
-| R6 | c9b470ff | `workspace.mjs` | `({ workspace, unread = [] }) => inside(workspace) \|\| unread.some` | `({ workspace, unread = [], settled }) => inside(workspace) && !(settled && role && workspace !== path) \|\| unread.some` | 1 | 1: "a judge's directory is kept whole while a setup step's process stands in its head, though...", The "string" argument must be of type string. Received type undefined (undefined) |
+| R1 | 6f0a3f86 | `workspace.mjs` | `if (path === tree && each === '.git') continue;` | `if (path === tree && (await files.lstat(join(path, each))).ino === (await files.lstat(join(tree, '.git'))).ino) continue;` | 52 | 2: "a hard link to the worktree's own .git beside it", Expected values to be strictly deep-equal: + actual - expected { + left: [ + { + card: 12, + path: '<tmp>/rigger-proof-h... |
+| R2 | 6f0a3f86 | `workspace.mjs` | `(path !== '.git' \|\| !entry.isFile())` | `path !== '.git'` | 52 | 2: "a .git that is a link into the worktree", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': 'to build/pointer', - '.gitignore': '1... |
+| R3 | bba53f64 | `worktrees.mjs` | `if (rejectWarnings && exit === 0` | `if (rejectWarnings && args.some((each) => ['symbolic-ref', 'status', 'ls-files'].includes(each)) && exit === 0` | 5 | 3: "workspace: exits 0 with a warning", 0 git reads were chosen |
+| R4 | 6f0a3f86 | `workspace.mjs` | `(await adapter.submodules(real))[0] ??` | `(await adapter.workspaceContents(real, name), await adapter.submodules(real))[0] ??` | 7 | 3: "workspace: a submodule with a tracked file changed", 12:12:56.558461 git.c:502 trace: built-in: git rev-parse --path-format=absolute --git-common-dir 12:12:56.564787 git.c:5... |
+| R5 | bba53f64 | `worktrees.mjs` | `'--ignore-submodules=none'` | `'--ignore-submodules=all'` | 52 | 2: "a submodule removed from the index and not committed", nothing in a directory kept is changed + actual - expected { '': '40755', '.git': '100644 gitdir: <tmp>/rigger-proof-Ypm... |
+| R6 | 6f0a3f86 | `workspace.mjs` | `({ workspace, unread = [] }) => inside(workspace) \|\| unread.some` | `({ workspace, unread = [], settled }) => inside(workspace) && !(settled && role && workspace !== path) \|\| unread.some` | 1 | 1: "a judge's directory is kept whole while a setup step's process stands in its head, though...", The "string" argument must be of type string. Received type undefined (undefined) |
 | R7 | c9b470ff | `activities.mjs` | `if (finished) {` | `if (finished) { if (!judge) await l2.carriesEscalation(card).catch(() => false);` | 5 | 5: "every read succeeds", Expected values to be strictly equal: 4 !== 3 |
 | R8 | c9b470ff | `workspace.mjs` | `const step = steps((cause) => notMade(events, `card #${card}'s workspace`` | `if (present(path)) return { path, branch, scratch: scratchBase(root, topic, card), repository }; const step = steps((cause) => notMade(events, `card #${card}'s workspace`` | 1 | 1: "an emptying stopped partway by the engine's own end is taken no further by the next start,...", the card's next workspace is a fresh checkout: rigger once: card #12 escalated ambiguous by Rigger: card #12's continuin... |
 | R9 | c9b470ff | `workspace.mjs` | `const found = await step(() => judgeChecked({ adapter, path, repository, only: family ===` | `if (family === 'judges' && present(path)) return { path, ...trees, scratch: scratchBase(root, topic, card), repository }; const found = await step(() => judgeChecked({ adapter, path, reposit...` | 1 | 1: "an emptying stopped partway by the engine's own end is taken no further by the next start,...", each worktree of the judge's next directory is a fresh checkout + actual - expected [ + [ + '.gitignore', + 'one/a', + '... |
 | R10 | c9b470ff | `workspace.mjs` | `stop.aborted = true;` | `(deleted)` | 21 | 5: "its time ran out in the wait for L0's git queue", unlink <tmp>/rigger-proof-ctc0zo/run-A5YDuU/rigger-suite.2y1Fmj/rigger-once-maker-jgjpM5/widgets-worktrees/rigger-12/.cl... |
 | R11 | c9b470ff | `workspace.mjs` | `stop.aborted = true;` | `(deleted)` | 13 | 4: "its time ran out in the wait for L0's git queue", unlink <tmp>/rigger-proof-RaWmi5/run-GixIW4/rigger-suite.CEMz0u/rigger-once-maker-8FkhQN/widgets-worktrees/judges/rigger... |
-| R14 | c9b470ff | `workspace.mjs` | `stop.aborted = true;` | `(deleted)` | 8 | 8: "workspace: the wait for L0's git queue", no git call of the emptying starts + actual - expected + [ + [ + 'rev-parse', + '--path-format=absolute', + '--git-commo... |
-| R12 | c9b470ff | `workspace.mjs` | `:${git.dev}:${git.ino}:${git.ctimeNs}:` | `:` | 50 | 4: "a .git that is a link into the worktree", nothing in a directory kept is changed + actual - expected { '': '40755', 'head/.git': 'to build/pointer', - 'head/.giti... |
+| R14 | 6f0a3f86 | `workspace.mjs` | `stop.aborted = true;` | `(deleted)` | 8 | 8: "workspace: the wait for L0's git queue", no git call of the emptying starts + actual - expected + [ + [ + 'rev-parse', + '--path-format=absolute', + '--git-commo... |
+| R12 | 6f0a3f86 | `workspace.mjs` | `:${git.dev}:${git.ino}:${git.ctimeNs}:` | `:` | 52 | 4: "a .git that is a link into the worktree", nothing in a directory kept is changed + actual - expected { '': '40755', 'head/.git': 'to build/pointer', - 'head/.giti... |
 | R13 | c9b470ff | `activities.mjs` | `unread: labelsUnread(held.labelReads),` | `unread: false,` | 5 | 4: "the maker's read fails", <tmp>/rigger-proof-2FjWJZ/run-rBlTR5/rigger-suite.k4yPAn/rigger-once-2dXDLZ/widgets-worktrees/rigger-12 is kept |
-| R15 | c9b470ff | `workspace.mjs` | `await adapter.keepUnpushed(branch, start, (written) => keeping({ card, ...written, start }))` | `undefined` | 4 | 3: "left whole, for a commit made before the emptying", Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'refs/rigger/kept/rigger-12/c17ea87bad7dabae25... |
+| R15 | 6f0a3f86 | `workspace.mjs` | `await adapter.keepUnpushed(branch, start, (written) => keeping({ card, ...written, start }))` | `undefined` | 4 | 3: "left whole, for a commit made before the emptying", Expected values to be strictly deep-equal: + actual - expected + [] - [ - 'refs/rigger/kept/rigger-12/d09ef2752b5a03a983... |
 | R16 | c9b470ff | `loop.mjs` | `if (settled.value?.open !== undefined) await emptied` | `if (settled.value?.open !== undefined && settled.value.open[0].head !== continuing?.head) await emptied` | 1 | 1: "a card's workspace is emptied where its maker's settle moved the card to Review, for a mak...", Expected values to be strictly deep-equal: + actual - expected [ 'workspace.emptied', 'workspace.emptied', - 'workspace.... |
+| R17 | bba53f64 | `worktrees.mjs` | `statSync(join(real, '.git')).isFile() ?` | `true ?` | 104 | 4: "a .git that is a directory", The input did not match the regular expression /rev-parse .* exited 128/. Input: 'EISDIR: illegal operation on a directo... |
+| R18 | 6f0a3f86 | `workspace.mjs` | `if (changed.length > 0) throw leaves(` | `if (false) throw leaves(` | 52 | 6: "a .git whose text was edited to lead through a link in the worktree", nothing in a directory kept is changed + actual - expected { '': '40755', 'head/.git': '100644 gitdir: build/admin\n', -... |
 
 Each of these survived, as intended: it changes only a fact that no requirement fixes, or one that no
 run can show. S1, S2 and S5 reverse the
@@ -548,7 +668,7 @@ after the cancel.
 
 | id | head | source | line | replacement | T |
 |---|---|---|---|---|---|
-| S1 | c9b470ff | `workspace.mjs` | `for (const each of await files.readdir(path)) {` | `for (const each of (await files.readdir(path)).reverse()) {` | 160 |
+| S1 | 6f0a3f86 | `workspace.mjs` | `for (const each of await files.readdir(path)) {` | `for (const each of (await files.readdir(path)).reverse()) {` | 163 |
 | S2 | c9b470ff | `workspace.mjs` | `for (const each of await files.readdir(path)) {` | `for (const each of (await files.readdir(path)).reverse()) {` | 117 |
 | S3 | c9b470ff | `once.mjs` | `no card was pullable`` | `no card was pullable at this pull`` | 27 |
 | S8 | c9b470ff | `workflows.mjs` | `if (!pastEmptying(failure, isCancellation(failure))) throw failure;` | `if (!pastEmptying(failure, false)) throw failure;` | 1 |
@@ -564,7 +684,7 @@ merge base's source and over the head's.
 
 | File | Base | At the base | Head | At the head |
 |---|---|---|---|---|
-| `test/emptying.test.mjs` | 725faadd | no verdict: the file does not load, as the base's source lacks what it imports, exit 1 | c9b470ff | 160 tests, 160 passed, 0 failed, exit 0 |
+| `test/emptying.test.mjs` | 3bd5ae0b | no verdict: the file does not load, as the base's source lacks what it imports, exit 1 | bba53f64 | 163 tests, 163 passed, 0 failed, exit 0 |
 | `test/finished-directory.test.mjs` | 725faadd | no verdict: the file does not load, as the base's source lacks what it imports, exit 1 | c9b470ff | 117 tests, 117 passed, 0 failed, exit 0 |
 | `test/card-steps.test.mjs` | 725faadd | no verdict: the file does not load, as the base's source lacks what it imports, exit 1 | c9b470ff | 2 tests, 2 passed, 0 failed, exit 0 |
 | `test/dispatch-activities.test.mjs` | 725faadd | 31 tests, 25 passed, 6 failed, exit 1 | c9b470ff | 31 tests, 31 passed, 0 failed, exit 0 |
