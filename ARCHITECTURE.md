@@ -4049,12 +4049,16 @@ failed read until the failure is settled or stands:
   the entry each such process not yet shown gone, with its start time where L0 holds one. That naming
   alone makes no sign while Rigger runs.
 - **When the group's id leaves the dispatch.** The system gives the id to another program only once the
-  dispatch's group is empty. So once the command has returned, each of these shows that the id has left
-  the dispatch for good:
+  dispatch's group is empty. So once the command has returned, L1 takes each of these to show that the
+  id has left the dispatch for good:
   - A read lists no process of the group, while signal 0 does not reach it.
   - A signal L0 sends the group finds no process in it.
   - A read of start times shows, at the leader's pid, a process that started at another time.
   - A read of start times shows a member of the group that started before the recorded leader.
+- **A clock moved back.** On Linux a change to the host's clock moves the start time each read gives. So
+  a process of the group that reads as started before the recorded leader can be the dispatch's own.
+  L0 signals none of that group. L1 names each process the read listed in it as not ended, by its pid,
+  but not at a start, since after the host restarts another program can have any pid.
 - **What L1 does then.** L1 marks the entry `vacated` as L0 learns it, before L0 waits on another read.
   From then on no ending, pass or start kills that group, and no later pass or start reads it. Rigger's
   own exit during a command's own ending does not ask the mark.
