@@ -36,6 +36,39 @@ combinations of verdicts lifted no refusal and added no merge. It found one rule
 pull request at another head than the event names is answered as any other, and one filter that could
 never drop anything. The rule now has a row, held by m44, and the filter is gone.
 
+## Round one
+
+Both judges ruled `needs revision` at `f18e1d75`. The architect ruled on their four findings about
+behaviour, and the card was revised to say so.
+
+| Finding | What was wrong | What holds now |
+|---|---|---|
+| A | In Coding the engine read the agent judges' rulings alone, so a maker the owner asked for was lost to a failed read, a stop or a failed exit, and the card escalated | `reviewAnswer` hears the owner there; one that needs revision continues the maker, given each ruling that asked |
+| B | An earlier maker on a pull request since replaced was not counted | `describedBefore` compares the head and the acceptance alone; a comment still counts only on its own pull request |
+| C | A later run whose post was refused did not look whether it had landed | it reads once after any attempt, and names both the refusal and what the read showed |
+| D | The card had the settle wait for a timeline it does not need | the code stays and the card's words changed; a test holds that nothing waits |
+| tests | The raiser of `D-11`'s escalation, the category of a conflict's, and the notice of every judge but one went unchecked | every row that compares what a card holds now compares each escalation's category and raiser, and the notice is checked for each judge of a panel |
+
+With the new test file over the source at `f18e1d75`, 67 of its 301 tests and subtests fail: the rows of
+A, B and C and their parents. A receipt then found three of the new rows matching the words "does not
+show", so they now match what is named instead. No row of D fails there, as the ruling says. The first draft of D's fix
+made the settle wait for the timeline. It was taken out on the ruling, before any commit.
+
+The same agent attacked A to D again at `926373fe`, whose source `H` still holds. It
+reported no wrong behaviour in 5,850 histories: the five ways a revision is asked for, two faulted runs
+in a row, and an owner's verdict arriving before the second or the third run. It says it did not run a
+pull request replaced between two faults, or an owner's verdict that lands during a run.
+
+Two notes came with that, neither a defect of this change:
+
+- An owner's `critical` verdict written after the owner answered an earlier escalation continues the
+  maker in Coding. `ARCHITECTURE.md` orders a marker with no dispatch id before the answer, and Review
+  and Owner do the same at the base. So the card's "`critical` with no answer after it" escalates only
+  where the owner has never answered an escalation of that card.
+- Where the board refuses the move of a held-line escalation, its label never lands. After a later maker
+  and a sound judge, a card whose kind names the owner is escalated for that reason once more, at its new
+  head. The base does so too, nothing merges, and this card leaves it alone.
+
 ## Where it meets #2071
 
 #2071 reached `main` while this was open. It sends a merge the forge refuses to the owner, where L2
@@ -48,17 +81,19 @@ case was taken again after the merge.
 
 ## Verification
 
-Measured on one macOS host. `B` is the merge base, `d35f8e46`; `H` is `513360aa`, the merge of `B`. The
-commit after `H` changes only this file.
+Measured on one macOS host. `B` is the merge base, `bf674e1f`; `H` is `04cbc130`, which has `B`
+merged in and `13601170` as its parent, from which only `test/description-answer.test.mjs` differs. The commit after `H` changes only this file.
 
 | Command | At | Result |
 |---|---|---|
 | `npm test` | `b6c66d50`, the base the work started from | exit 0; 9778 tests, 9776 pass, 0 fail, 2 todo |
-| the commit hook's suite | each commit on the branch, `H` among them | exit 0, 0 fail, but for the one failure below |
-| `npm run test:host --` the eleven host files below | `H` | exit 0; 280 tests, 215 pass, 65 skipped |
+| the commit hook, which runs only the deterministic test files a commit touches | `926373fe`, the round-one fixes | exit 0; 7345 tests, 7343 pass, 0 fail, 2 todo |
+| the merge commit's hook, the same way | `0a69dc46`, the merge of `B` | exit 0; 83 tests, 83 pass |
+| `npm test`, the whole deterministic tier | `13601170` | exit 0; 10112 tests, 10110 pass, 0 fail, 2 todo |
+| `npm run test:host --` the eleven host files below | `H` | exit 0; 298 tests, 233 pass, 65 skipped |
 | `RIGGER_LIVE_GH=1 npm run test:host -- --test-name-pattern="gh contract against real gh: a pull request's description" test/gh-contract-host.test.mjs` | `c682074b`; no later commit touches this read or its case | exit 0; 1 pass |
 | `npm run matrix:check`, and each of `check:references`, `check:paths`, `check:ids`, `check:words`, `check:headers`, `lint:spec-style`, `budget:package`, `budget:instructions` | `H` | exit 0 |
-| `npm run preflight -- 2100` | `H` | exit 0 |
+| `npm run preflight -- 2100` | `H`, with this file still uncommitted | every check passes but `clean`, which names this file; run again on the commit that holds it |
 
 The host files are those that load a double or world this change edits: `card-workflow`,
 `escalation-loop`, `escalation-once`, `gh-contract`, `in-process-fixtures`, `judge-dispatch`, `loop`,
@@ -66,31 +101,41 @@ The host files are those that load a double or world this change edits: `card-wo
 skipped are the live GitHub cases, which run only where a run opts in. Of those I ran the new one
 alone. The rest of the host tier was not run.
 
-One commit attempt was refused by an unrelated failure. Two rows of `test/workspace.test.mjs` titled
+The push hook runs the whole deterministic tier again at the head it pushes. The whole tier has more
+tests than the run at `926373fe` because a commit's hook picks files, not because any was lost.
+
+Before the first push, one commit attempt was refused by an unrelated failure. Two rows of `test/workspace.test.mjs` titled
 "given a topic ps prints another way, and a live git worktree add …" failed, naming a live
 `git worktree add` that was not the test's own, while other work ran on the host. No path this change
-touches is on that route. The file then passed alone, 319 of 319, and the next attempt's whole suite
+touches is on that route. The file then passed alone, 319 of 319, and the next attempt's hook
 passed. The first push was refused by the pre-push suite over this entry's own form: `absorption-check`
-read its "Searches" section as a list of one. That section is prose now.
+read its "Searches" section as a list of one.
 
-`ARCHITECTURE.md`'s changed lines equal the revised card's diff, compared line by line by a script.
+`ARCHITECTURE.md`'s changed lines equal the revised card's diff and its "line budget" section, compared
+line by line by a script. `npm run budget:package` at `B` and at `H` counts 14,419 and 14,566 production
+lines: 7 more in L0, 138 in L2 and 2 in L3, so those rows rise by 10, 140 and 10 and the total by 160,
+to 14,900.
 
 ## At the merge base
 
-`npm run proof:diff -- test/description-answer.test.mjs --timeout 600`, head `H`, base `B`:
+`npm run proof:diff -- test/description-answer.test.mjs --timeout 900`, head `H`, base `B`:
 
 | Verdict | Tests, subtests included |
 |---|---|
-| proves | 88 |
-| passes at the base | 36 |
-| no verdict at the base | 15 |
+| proves | 220 |
+| passes at the base | 64 |
+| no verdict at the base | 17 |
 | fails at the head | 0 |
 
-The 15 are parents, whose only failure at the base is that their subtests failed. The 36 are the rows
+The 17 are parents, whose only failure at the base is that their subtests failed. The 64 are the rows
 whose required outcome is the base's own: the description untouched (`D-1`, `D-4`), the answers with a
 rule of their own (`D-9` to `D-11`), the comments that must have no effect (`W2` to `W4`), an unasked
-owner's verdict (`W5`), a judge that no comment names, a stop before the event (the first `S1` row),
-and an answer already finished. The mutations below show that they discriminate.
+owner's verdict (`W5`), a judge that no comment names, a stop before the event (the first `S1` row), an
+answer already finished, and, in 28 rows, an owner's ruling that asks for nothing in Coding. The
+mutations below show that they discriminate, m57 the last of them.
+
+The same command over `test/set-aside-memory.test.mjs` gives 2 `proves`, the changed row's two cases,
+178 that pass at the base and 1 parent with no verdict.
 
 ## Tests this change adds
 
@@ -129,6 +174,10 @@ In `test/description-answer.test.mjs`:
 | a set-aside comment never turns the gate's refusal into an admission … | a comment opens the gate or has the engine merge | none |
 | a standing needs revision of an owner … | the extra maker is never sent, or makers are sent without end | s01, s04 |
 | a merge the forge refuses on a pull request with a set-aside comment … | the refusal is lost, makers or judges run again for it, or the owner is asked over verdicts set aside | s01 |
+| an earlier such maker on a pull request another has replaced … | replacing the pull request restarts the count | s01, s04 |
+| with no earlier such maker, a timeline that cannot be read … | the settle waits for a read that could change nothing | s01 |
+| whoever asked for the revision … | a stop or a failed read loses a maker the owner asked for, withholds a ruling from it, or drops the owner's say at the end | s01, s07 |
+| in Coding, an owner's ruling … | a ruling that asks for nothing starts a maker, or one that asks for revision starts none | none |
 | a judge sent back is told … | the judge rules again without knowing what changed, or the wrong judge is told | s03 |
 | the event is recorded before the comment is posted … | a stop between the two leaves a comment no event explains | s01 |
 
@@ -155,7 +204,7 @@ replacement rewrites words no requirement, card item or test title fixes. All se
 
 ## Mutations each new behaviour is held by
 
-`npm run mutation:receipt` at `H`, over the tests its defect concerns. All 45 are `killed`: the
+`npm run mutation:receipt` at `H`, over the tests its defect concerns. All 57 are `killed`: the
 anchor was found once, an assertion failed, and the file was restored and passed again. ⏎ is a line break.
 
 | Id | The defect made | Source | Anchor | Replacement | First test to fail its assertion |
@@ -173,7 +222,7 @@ anchor was found once, an assertion failed, and the file was restored and passed
 | m11 | a run's memory of a judge ignores the comment | `judges.mjs` | <code>?? setAside.get(role) }</code> | <code>}</code> | one run with no clock trigger sends back a judge it already started at this head, and then its maker again |
 | m12 | a later owner-sent maker is the same action | `judges.mjs` | <code>setAside.size === 0 ? undefined</code> | <code>true ? undefined</code> | sent back by the owner alone, and the next maker changes nothing |
 | m13 | a judge with an unreadable later verdict is told | `judges.mjs` | <code>setAside.has(role) &amp;&amp; !governing.has(role)</code> | <code>setAside.has(role)</code> | an unreadable verdict after the comment |
-| m14 | no judge is told | `judges.mjs` | <code>...(described ? [</code> | <code>...(false ? [</code> | set aside, it is told so in one line, and in nothing else that differs |
+| m14 | no judge is told | `judges.mjs` | <code>...(described ? [</code> | <code>...(false ? [</code> | set aside in a panel, the reviewer is told so in one line, and in nothing else that differs |
 | m15 | no description counts as changed | `transitions.mjs` | <code>if (evidenceDigest(body.value) === startBody) return</code> | <code>if (true) return</code> | D-2 a new description |
 | m16 | every description counts as changed | `transitions.mjs` | <code>if (evidenceDigest(body.value) === startBody) return</code> | <code>if (false) return</code> | D-1 untouched |
 | m17 | whitespace is not a change | `transitions.mjs` | <code>if (evidenceDigest(body.value) === startBody) return</code> | <code>if (evidenceDigest(body.value.trim()) === startBody) return</code> | D-3 whitespace alone |
@@ -190,20 +239,32 @@ anchor was found once, an assertion failed, and the file was restored and passed
 | m28 | a fault at the settle is not read again | `transitions.mjs` | <code>if (!last) return { waiting: true, forgeHead: open[0].head, setAsidePosted: described.setAsidePosted };</code> | (nothing) | D-13 the description cannot be read, ended after 1 waits |
 | m29 | a fault at the last read moves the card | `transitions.mjs` | <code>withheld(card, described.waits, facts, observed, { dispatch });</code> | <code>described.comments = facts.comments;</code> | D-13 the description cannot be read |
 | m30 | a refused record is tried again | `transitions.mjs` | <code>if (failure?.code === EVENT_REFUSED) throw failure;⏎      return { waits</code> | <code>return { waits</code> | the read of the description could not be recorded |
-| m31 | a landed comment whose record failed is tried again | `transitions.mjs` | <code>if (refusal.made) throw refusal;</code> | (nothing) | the comment landed and its post could not be recorded |
+| m31 | a landed comment whose record failed is tried again | `transitions.mjs` | <code>if (failure.made &#124;&#124; failure.code === EVENT_REFUSED) throw failure;</code> | (nothing) | the comment landed and its post could not be recorded |
 | m32 | an unread start description starts the maker | `transitions.mjs` | <code>if (body.status === 'rejected') throw new Error(`card #${card.number}'s read of pull</code> | <code>if (body.status === 'rejected') return given; if (false) throw new Error(`card #${card.number}'s read of pull</code> | D-12: a description that cannot be read before the maker starts starts none, and a later run that reads it starts one |
 | m33 | an unfinished description answer is not found | `next-action.mjs` | <code>described === undefined &#124;&#124; described.pull</code> | <code>true &#124;&#124; described.pull</code> | S2 a stop before the comment |
 | m34 | a later run always posts again | `next-action.mjs` | <code>...(shown ? {} : { setAside })</code> | <code>setAside</code> | S2 a stop after the comment |
 | m35 | a later run never posts | `next-action.mjs` | <code>...(shown ? {} : { setAside })</code> | (nothing) | S2 a stop before the comment |
-| m36 | a later run moves the card on a comment no read shows | `transitions.mjs` | <code>if (hidden !== undefined) throw new Error(`card #${card.number} stays in coding: ${hidden}`, { cause: comments.reason });</code> | (nothing) | a comment the reads keep hiding is posted once by each later run, which starts no maker and escalates nothing |
+| m36 | a later run moves the card on a comment no read shows | `transitions.mjs` | <code>if (waits !== undefined) throw new Error(`card #${card.number} stays in coding: ${waits}`, { cause: failure });</code> | (nothing) | a comment the reads keep hiding is posted once by each later run, which starts no maker and escalates nothing |
 | m37 | a finished answer whose judges followed is finished again | `escalation.mjs` | <code>(event.event === 'transition' &amp;&amp; event.to === 'review')</code> | <code>false</code> | a description answer whose card moved to Review, and that a person moved back to Coding, is not finished again |
 | m38 | an answer a later maker followed is finished again | `escalation.mjs` | <code>makerDispatched(event) &#124;&#124; (event.layer</code> | <code>(event.layer</code> | a description answer whose card a person moved on, and whose next maker started is not finished again once a later maker fails |
 | m39 | L3 hands L2 no pull request to read before the maker | `loop.mjs` | <code>, continuing?.pull) };</code> | <code>) };</code> | D-2 a new description |
 | m40 | the settle's later facts hold the comments before the set-aside one | `transitions.mjs` | <code>facts = { ...facts, comments: described.comments };</code> | (nothing) | D-2 a new description |
 | m41 | a failed post is tried again at every read | `transitions.mjs` | <code>(setAsidePosted === undefined &#124;&#124; last)</code> | <code>true</code> | D-14 the forge refuses the comment, ended after 1 waits |
 | m42 | a failed post is never tried again | `transitions.mjs` | <code>(setAsidePosted === undefined &#124;&#124; last)</code> | <code>setAsidePosted === undefined</code> | D-14 the forge refuses the comment, ended after 1 waits |
-| m43 | a failed post whose comment reads hide counts as taken | `transitions.mjs` | <code>waits(hidden, shown.reason, posted)</code> | <code>waits(hidden, shown.reason, true)</code> | D-14 the forge refuses the comment, ended after 1 waits |
+| m43 | a failed post whose comment reads hide counts as taken | `transitions.mjs` | <code>posted &#124;&#124; (post &amp;&amp; !shown.refused)</code> | <code>true</code> | D-14 the forge refuses the comment, ended after 1 waits |
 | m44 | an unfinished answer at another head is finished there | `next-action.mjs` | <code> &#124;&#124; described.head !== open.head</code> | (nothing) | a pull request at another head than a refused comment's is answered as any other |
+| m46 | a Coding card hears no owner's ruling | `judges.mjs` | <code>['owner', 'coding'].includes(card.forge.stage)</code> | <code>['owner'].includes(card.forge.stage)</code> | the owner, unnamed: the description before the maker |
+| m47 | a Coding card sound but for the owner is refused | `judges.mjs` | <code>if (owner !== undefined) return owner.continues;</code> | (nothing) | the owner, unnamed: the description before the maker |
+| m48 | the owner's ruling is not given beside an agent's | `judges.mjs` | <code>owner === undefined ? revising : [...revising, owner.marker]</code> | <code>revising</code> | both, the owner unnamed: the description before the maker |
+| m49 | an earlier maker counts on one pull request alone | `transitions.mjs` | <code>['head', 'digest'].every(</code> | <code>['pull', 'head', 'digest'].every(</code> | an earlier such maker on a pull request another has replaced, at the same head and acceptance, is counted too |
+| m50 | a refused post is not followed by a read | `transitions.mjs` | <code>        refusal = failure;</code> | <code>        return { waits: failure.message, failure, refused: true };</code> | an agent, finishing: the post is refused |
+| m51 | a timeline no earlier maker needs is read | `transitions.mjs` | <code>if (makers.length === 0) return false;</code> | (nothing) | with no earlier such maker, a timeline that cannot be read waits for nothing, and the judges are sent back |
+| m52 | a later run whose post was refused names only what the read showed | `transitions.mjs` | <code>refusal === undefined ? hidden : `${refusal.message}; ${hidden}`</code> | <code>hidden</code> | an agent, finishing: the post is refused |
+| m53 | the maker's own escalation is recorded as the loop's | `transitions.mjs` | <code>{ ...makerEscalation(escalation, facts), ...work }</code> | <code>{ ...makerEscalation(escalation, facts), ...work, raiser: 'loop' }</code> | D-11 its own escalation |
+| m54 | a maker a conflict sent escalates as critical | `transitions.mjs` | <code>category: 'ambiguous', pull: open[0].number</code> | <code>category: rulings.length ? 'ambiguous' : 'critical', pull: open[0].number</code> | D-1 |
+| m55 | the reviewer alone is told | `judges.mjs` | <code>setAside.has(role) &amp;&amp; !governing.has(role)</code> | <code>role === 'reviewer' &amp;&amp; setAside.has(role) &amp;&amp; !governing.has(role)</code> | set aside in a panel, the architect is told so in one line, and in nothing else that differs |
+| m56 | the notice names no ruling at this head | `judges.mjs` | <code>Since the last ruling at this head, the</code> | <code>The</code> | set aside in a panel, the reviewer is told so in one line, and in nothing else that differs |
+| m57 | any owner's ruling in Coding continues the maker | `judges.mjs` | <code>ownerState === 'revision' ? ownerSends(</code> | <code>ownerState !== undefined ? ownerSends(</code> | reviewer, agent sound, owner sound |
 | m45 | a set-aside comment is not seen once the forge refuses a merge | `marker.mjs` | <code>(aside === undefined &#124;&#124; before(aside, comment))</code> | <code>true</code> | the verdicts follow the comment, and the owner's answer has the merge asked for again |
 
 An earlier round of these found one mutation alive, m37. The row "a description answer whose card
@@ -213,8 +274,15 @@ moved to Review, and that a person moved back to Coding" was added for it.
 
 - `test/fake-gh.test.mjs`, `test/forge-read.test.mjs`, `test/gh-contract-cases.mjs`,
   `test/in-process-fixtures.mjs` and `test/network-boundary.test.mjs`: the card's "Forced test
-  changes". `network-boundary` gains 23 entries and changes 6, since it lists each source line that
+  changes". `network-boundary` gains 24 entries and changes 6, since it lists each source line that
   names a protected value.
+- `test/set-aside-memory.test.mjs`, the row "a continuing claim from Owner" of the S8a to S8c table:
+  a forced change the card lists, under `D33` rule 3.3. The hook's suite found it, since it passes at
+  the base and fails at the head. It held that the owner's marker is not read in Coding, so a card its first line stop left
+  there was never claimed again. Under finding A it is claimed again, so the row now holds what the
+  other four rows hold: two claims, then set aside, and the count anew after a person's move. The
+  branch for a card claimed once had no row left and is gone. `R-FAIL-8` and `R-SCHED-63` stay
+  declared by the same test.
 - `test/loop-world.mjs`: the two optional settings the card allows, kept beside the one #2083 added to
   `main` meanwhile. Their defaults change no caller.
 - `test/fake-gh.mjs` and `test/fake-repository.mjs`: the two doubles answer the new read. Each names
@@ -224,12 +292,28 @@ moved to Review, and that a person moved back to Coding" was added for it.
 
 ## Searches
 
-`grep -rn "readMarkers(" src scripts` gives 12 calls besides the function itself. Two rule by the
-owner's verdict, `gate.mjs:40` and `judges.mjs:506`, and both now say whether the kind names the
-owner. `judges.mjs:632`, `823` and `835` take that second call's round. `judges.mjs:133` and `229`
-rule by agent judges alone. `judges.mjs:713` and `verdict-check.mjs:24` read one verdict comment by
-itself, which nothing sets aside. `transitions.mjs:235` and `291` and `next-action.mjs:337` read only
-which makers a set-aside comment names.
+One was made for the card's own rule, and one for each fault class round one named in the source. Each
+was run again at `H`.
+
+- **Who reads the set-aside comment.** `grep -rn "readMarkers(" src scripts` gives 12 calls besides the
+  function itself. Two rule by the owner's verdict, `gate.mjs:40` and `judges.mjs:506`, and both say
+  whether the kind names the owner. `judges.mjs:643`, `833` and `845` take that second call's round.
+  `judges.mjs:133` and `229` rule by agent judges alone. `judges.mjs:723` and `verdict-check.mjs:24`
+  read one verdict comment by itself, which nothing sets aside. `transitions.mjs:235` and `316` and
+  `next-action.mjs:337` read only which makers a set-aside comment names.
+- **A, a column that does not hear the owner.** `grep -rn "forge.stage\|stage ===" src/workflow` gives
+  19 lines, and `judges.mjs:509` and `510` are the two that choose whose verdict is read. Line 510 was
+  the one instance. Line 509 names Review alone, because it lets an unanswered `critical` escalate, which
+  the card leaves in Coding as it was.
+- **B, a "has this happened before" that names the pull request.** `grep -rn "event.pull\|\.pull
+  ===\|\.pull !==\|\['pull'" src/workflow src/scheduling` and a reading of each filter over the event
+  record. `describedBefore` was the one instance. `next-action.mjs:332` compares the pull request on
+  purpose: it asks whether to finish a comment there, not whether a maker came before. `lane.mjs:145`,
+  `activities.mjs:944` and `transitions.mjs:521` compare one merge with itself.
+- **C, a post whose failure hides what landed.** `grep -rn "postSetAside\|postComment(\|postIssueComment("
+  src/workflow src/scheduling` gives nine lines, the definition among them. The settle and the finishing run
+  now post through one function, `shownAfter`, which reads after every attempt. The others post the
+  comments of a returned acceptance, an escalation and a hold, which the card does not touch.
 
 ## Left as the card's "Limits" say
 
