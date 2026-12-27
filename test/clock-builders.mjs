@@ -3,7 +3,6 @@ import { parse } from 'acorn';
 
 const key = node => node.computed ? node.property.value : node.property.name;
 const pair = () => new Map([['now', new Map()], ['pause', new Map()]]);
-const both = keys => keys.get('now') && keys.get('pause');
 
 // Track the statically named capabilities of each object. An alias shares writes,
 // while a spread takes the fields available at the point of the copy.
@@ -12,22 +11,35 @@ export function buildsClock(source) {
   const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowReturnOutsideFunction: true });
   let found = false;
   const inputs = new WeakSet();
+  const literals = new WeakSet();
+  const operation = value => value && !literals.has(value);
+  const both = keys => operation(keys.get('now')) && operation(keys.get('pause'));
 
   // A literal option cannot supply an operation and replaces an earlier spread.
   function write(target, name, value, scope) {
-    if (typeof name !== 'string') return;
-    if (value.type === 'Literal') target.set(name, null);
-    else target.set(name, fields(value, scope));
+    if (typeof name === 'string' || typeof name === 'number') target.set(String(name), fields(value, scope));
   }
 
   function fields(node, scope) {
     if (!node) return new Map();
     switch (node.type) {
+      case 'Literal': {
+        const value = new Map();
+        literals.add(value);
+        return value;
+      }
+      case 'ArrayExpression': {
+        const result = new Map();
+        node.elements.forEach((item, index) => {
+          if (item) write(result, index, item, scope);
+        });
+        return result;
+      }
       case 'Identifier': return scope.get(node.name) ?? new Map();
       case 'MemberExpression': {
         const name = key(node);
         const object = fields(node.object, scope);
-        return object.get(name) ?? (name === 'clock' ? pair() : new Map());
+        return object.get(String(name)) ?? (name === 'clock' ? pair() : new Map());
       }
       case 'CallExpression':
         if (['manualClock', 'controlledClock', 'clockWith', 'immediateClock'].includes(node.callee.name)) return pair();
@@ -46,7 +58,7 @@ export function buildsClock(source) {
             const source = property.argument;
             const known = fields(source, scope);
             if (['clock', 'manual'].includes(source.name) && (!scope.has(source.name) || inputs.has(known)) && node.properties.some(p =>
-              p.value && p.value.type !== 'Literal' && ['now', 'pause'].includes(p.key?.name ?? p.key?.value))) {
+              p.value && operation(fields(p.value, scope)) && ['now', 'pause'].includes(p.key?.name ?? p.key?.value))) {
               for (const [name, value] of pair()) result.set(name, value);
             }
             for (const [name, value] of known) result.set(name, value);
@@ -71,6 +83,11 @@ export function buildsClock(source) {
       scope.set(pattern.name, object);
     }
     if (pattern.type === 'AssignmentPattern') bind(pattern.left, value ?? fields(pattern.right, scope), scope);
+    if (pattern.type === 'ArrayPattern') {
+      pattern.elements.forEach((item, index) => {
+        if (item) bind(item, value?.get(String(index)), scope);
+      });
+    }
     if (pattern.type === 'ObjectPattern') {
       const rest = new Map(value);
       for (const property of pattern.properties) {
@@ -80,7 +97,7 @@ export function buildsClock(source) {
         }
         const name = property.key.value ?? (!property.computed && property.key.name);
         rest.delete(name);
-        bind(property.value, value?.get(name), scope);
+        bind(property.value, value?.get(name) ?? (name === 'clock' ? pair() : undefined), scope);
       }
     }
   }
@@ -96,7 +113,7 @@ export function buildsClock(source) {
     if (node.type === 'AssignmentExpression') {
       const { left, right } = node;
       if (left.type !== 'MemberExpression') bind(left, fields(right, scope), scope);
-      if (left.type === 'MemberExpression' && typeof key(left) === 'string') {
+      if (left.type === 'MemberExpression') {
         const target = fields(left.object, scope);
         write(target, key(left), right, scope);
         if (['now', 'pause'].includes(key(left)) && both(target)) found = true;

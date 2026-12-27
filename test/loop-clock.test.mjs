@@ -29,6 +29,10 @@ test('a loop pause releases on its own deadline, independently of immediate paus
 // interpreting prose, CLI verb tables or unrelated options as clocks.
 test('clock construction guard follows spreads, methods and later writes within each scope', () => {
   for (const source of [
+    'const { clock } = world.world.host; clock.pause = wait;',
+    'const xs = [{ now }]; xs[0].pause = wait;',
+    'const xs = []; xs[0] = { now }; xs[0].pause = wait;',
+    'const xs = [{ pause }]; const [target] = xs; target.now = read;',
     'function acceptanceFirst(manual) { const clock = { ...manual, pause: async () => {} }; }',
     'const x = { now: Date.now }; const { ...y } = x; y.pause = async () => {};',
     'function assemble(target) { target.now = read; const alias = target; alias.pause = wait; }',
@@ -62,6 +66,9 @@ test('clock construction guard follows spreads, methods and later writes within 
     'const text = "clock: {now,pause}";',
     'const verbs = { pause, resume }; const sink = { now };',
     'function f() { const x = { now }; } function g() { const x = { pause }; }',
+    'const now = true, pause = false; const settings = { now, pause };',
+    'const flags = { now: true, pause: false }; const { now, pause } = flags; use({ now, pause });',
+    'const xs = [{ now }, {}]; xs[1].pause = wait;',
     'const flags = { now: false }; const x = { now, ...flags, pause };',
     'const x = { now }; const { now: read, ...y } = x; y.pause = wait;',
     'const x = { now }; const { ...y } = x; y.now = false; y.pause = wait;',
