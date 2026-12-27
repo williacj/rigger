@@ -358,7 +358,7 @@ workaround.
 | | | — a destination names no declared role; | |
 | | | — a role is the destination of critical or a recorded-decision change. | |
 | **Improvement roles** | Per loop: the role, its cadence (drain or clock), and the signals it reads | L6 | After v0 |
-| **Clock triggers** | Per trigger, a schedule, a card template or an internal job, and a catch-up policy. Beside the triggers, the board poll's interval, which `run` waits between two polls of the board while idle. Both in the form given below the table | L3 for the schedule, the catch-up policy, the internal job and the poll. L2 for the card template, its author included | Yes |
+| **Clock triggers** | Per trigger, a schedule, a card template or an internal job, and a catch-up policy. Beside the triggers, the board poll's interval, which `run` waits between two polls of the board, as "Triggers" sets out. Both in the form given below the table | L3 for the schedule, the catch-up policy, the internal job and the poll. L2 for the card template, its author included | Yes |
 | **Provider adapters** | A module implementing the adapter interface for one agent CLI. It turns an agent file, a tier and a prompt into the CLI's invocation in one directory. It names the one folder its CLI keeps for that directory outside the dispatch's directories, or none. It declares its CLI's prompt limit in UTF-8 bytes, or none. It loads only the tools and connectors that directory declares | L0 for the invocation and folder; L2 for the prompt limit | Claude Code shipped; Codex shipped in M4 |
 | **Forge adapter** | A module implementing the board, issue, PR, and CI interface, with the forge assets `init` forks. The one asset is the gate workflow, and `init` reads its destination from `src/substrate/forge/assets.mjs`. The gate's workflow is in the core and in every starter, and `init` forks it only under the condition `R-INIT-3` states | L0, and `init` for each asset's destination | GitHub only; the interface exists so a second forge is an L0 change and nothing else |
 | **Deliverable** | Fixed in v0: a pull request merged behind the gate. Content scenarios still deliver by branch and PR. A publish adapter for non-git targets is a later L0 extension | L2 | Fixed |
@@ -494,7 +494,7 @@ settings row states.
 The clock declaration is one top-level key, and it reads `clock: { poll, triggers: { … } }`.
 `triggers` holds each clock trigger the consumer declares, keyed by its name, and each declares
 what the Clock triggers row lists. `poll` is the milliseconds `run` waits between two polls of the
-board while idle, as "Triggers" sets out. `poll` is required wherever a trigger is declared, and it
+board, as "Triggers" sets out. `poll` is required wherever a trigger is declared, and it
 has no default. The config validator refuses a clock declaration without `poll` (`R-SCHED-10`).
 From #1602's merge, `poll` is live, as "Live settings" in "Running on Temporal" sets out.
 
@@ -1151,6 +1151,17 @@ below). While a clock trigger is declared, `run` stays up after the board drains
 and fires each trigger as it comes due. Under `once`, no clock trigger arms or fires, and nothing
 in the two subsections below applies (M7-U2 Q12 on #1009).
 
+**A poll while partly occupied.** With no clock trigger declared and `clock.poll` declared, `run`
+also fires the pull trigger every `poll` milliseconds while it holds a claim and a slot is free. The
+next such poll comes `poll` milliseconds after the last one's reads and claims end, whatever they
+answered, so a failed read is tried again. A poll checks both as it comes due and again as its turn
+comes ("Pulls take turns"). Where no claim is held or no slot is free, it reads nothing and records
+no `trigger` event. A poll whose `trigger` event the sink refuses claims nothing. A poll hands the
+verb its failures, and neither a closer nor anything of the board. `run` polls no more once it holds
+no claim, and ends at the drain as before, waiting for no poll that is not yet due. Where
+`clock.poll` is absent, `run` pulls only at its start and at each slot release. What would reverse
+it: the event record showing these polls using a large share of the forge's allowance.
+
 ### Clock triggers on Temporal
 
 Clock triggers move to Temporal Schedules, by the owner's ruling, item 4 at 1453#7461675490, and
@@ -1480,9 +1491,8 @@ end and a claim whose move the board refused each leave `run` holding no claim. 
 fired before the poll started, the first poll that finds nothing in flight and nothing to pull fires
 it.
 
-While one or more claims are held, `run` does not poll. It pulls again at each slot release, as
-with no clock trigger declared. A partly occupied `run` therefore sees a new Ready card only at its
-next release.
+While one or more claims are held, a `run` a clock trigger keeps up does not poll. It pulls again at
+each slot release. Partly occupied, it therefore sees a new Ready card only at its next release.
 
 Two polls never run at once. The next poll fires `poll` milliseconds after the previous poll
 settles, not after it starts. From #1602's merge, `poll` is live, and the engine reads it as it arms
@@ -3378,7 +3388,7 @@ hands L2 the first attempt's failure unread, as it hands the attempt number, so 
 memory and is never persisted. For a judge's dispatch that never started for a host cause, the
 second attempt is that judge's next dispatch, as set out below.
 
-L3 keeps direct set-aside card memory for one invocation. The existing table gives its cases, and no others. A card set aside under that table is excluded before any no-clock action identity is considered. In particular, a merge remains set aside whatever it answered, as do the table's stopped cards and failed writes. A new action identity does not clear a direct set-aside. In a no-clock run, the owner's answer to the card's escalation does ("Cards this run set aside"). The next invocation starts without either kind of memory.
+L3 keeps direct set-aside card memory for one invocation. The existing table gives its cases, and no others. A card set aside under that table is excluded before any no-clock action identity is considered. In particular, a merge remains set aside whatever it answered, but for a conflict in a run with no clock trigger, as do the table's stopped cards and failed writes. There, a card is not set aside where its merge ended with no failure, and either L2 moved it to Coding for a conflict or answered `continue` at the lane's re-read. It needs its maker, and the next pull answers it (`R-CONFLICT-1`). A new action identity does not clear a direct set-aside. In a no-clock run, the owner's answer to the card's escalation does ("Cards this run set aside"). The next invocation starts without either kind of memory.
 
 | Case | Why |
 |---|---|
@@ -3388,7 +3398,7 @@ L3 keeps direct set-aside card memory for one invocation. The existing table giv
 | judges L2 withheld for an environment failure, among them a judge whose scratch directory was not made | the memory is how L3 meets the rows of `R-FAIL-8`'s table for a judge's directory not made and a judge's scratch directory not made |
 | an escalation | a read of the board may not show the label yet, so without the memory the next pull could escalate or dispatch the card again |
 | a move, return or escalation whose write the forge refused | it bounds retries of a refused write, since a released claim fires the next trigger (C22) |
-| a merge, whatever it answered | a merge the lane refused, because the head moved, checks were pending or mergeability was unknown, would be pulled again at once and poll the forge. The lane has already waited for a gate that was behind (`R-SCHED-171`), so one still refusing needs a person or a later invocation |
+| a merge, whatever it answered, but for the conflict above | a merge the lane refused, because the head moved, checks were pending or mergeability was unknown, would be pulled again at once and poll the forge. The lane has already waited for a gate that was behind (`R-SCHED-171`), so one still refusing needs a person or a later invocation |
 | a continuing attempt that did not settle | L2 moved nothing, so the next pull would read the same head and markers, answer `continue` again, and dispatch the maker again at once |
 | a closed-card removal followed by a refusal | the refusal leaves the removal conditions unchanged, so the next pull would remove the same directories again at once |
 | while a clock trigger keeps `run` up, a maker whose dispatch L2's settle reads, where all of these hold: | L2's settle answers `set-aside`; without the memory the next pull dispatches the maker again at once, which `R-LOOP-19` rules out |

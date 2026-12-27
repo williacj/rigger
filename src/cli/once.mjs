@@ -458,8 +458,11 @@ async function claiming(verb, limit, opened, {
       const holding = [...failuresIn(failure), ...carried];
       const named = new Set(holding.flatMap(({ closer }) => (closer === undefined ? [] : [closer.id])));
       const closers = failure.admission?.state === 'closed' ? failure.admission.closers.filter(({ id }) => !named.has(id)) : [];
+      // A run polls while it works, and a read that keeps failing fails each poll the same way, so
+      // each distinct failure is said once.
+      const failed = [...new Set(failuresIn(failure).filter((held) => !carried.has(held)).map(failureLine))];
       return {
-        text: [...said(outcomes(reachedCards)), ...failuresIn(failure).filter((held) => !carried.has(held)).map(failureLine), ...holdLines(holding), ...closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...onBoard, ...(failure.notices ?? []).map((failed) => noticeLine(verb, failed.id, failed)), ...refused].join('\n'),
+        text: [...said(outcomes(reachedCards)), ...failed, ...holdLines(holding), ...closers.map((closer) => `rigger ${verb}: ${closerLine(closer)}`), ...onBoard, ...(failure.notices ?? []).map((failed) => noticeLine(verb, failed.id, failed)), ...refused].join('\n'),
         code: 1,
       };
     }

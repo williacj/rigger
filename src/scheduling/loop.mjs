@@ -108,6 +108,7 @@ function setAside(clockHeld) {
   /** Whether the run set card `number` aside before `read` began. A read begun earlier may show the card as it was before, so it ends no skip. */
   const awaits = (number, read) => cards.has(number) && read.number > cards.get(number);
   return {
+    clockHeld,
     /** Begins a read of the board, answering it: its number, the compared columns as it began, what this run changes while it is in flight, and the column that ended each skip. */
     read: () => {
       reads += 1;
@@ -346,6 +347,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     killed,
     record,
     refused,
+    /** Whether a claim is held while a slot is free. */
+    partly: () => claims.size > 0 && slots.size < concurrency,
 
     /**
      * Fires the pull trigger's read, in its turn, as `inTurn` says: records the trigger, acts on each
@@ -366,18 +369,22 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
      * `failures`, holding the trigger
      * event's refusal where the sink refused it. A trigger is no start, so its refusal stops
      * nothing: each start still tries its own event, which is what names the cards not started,
-     * and the refusal is reported beside theirs. A `poll`, a clock-held run's idle pull, is the
-     * exception: where its trigger event is refused it claims nothing. A read that fails, the facts call's included,
+     * and the refusal is reported beside theirs. A `poll`, a clock-held run's idle pull or a partly
+     * occupied run's, is the exception: where its trigger event is refused it claims nothing. A read
+     * that fails, the facts call's included,
      * rejects with the read's own error, and no card is claimed. It first awaits the start's kill,
      * as `killed` says, and then asks for its turn, which ends as it answers or rejects. `setAsides`,
      * a run's memory of the cards it set aside, omits each card it skips, as `setAside` says, and a single pull has none. `memory` is a no-clock run's action memory.
      * Where `open` is handed, each card offered is described through it after L2's facts call, and a
      * card whose run is open is not decided: it is answered as a claim `adopted`, ahead of the others,
-     * holding a slot whatever N leaves and counting toward no `limit`.
+     * holding a slot whatever N leaves and counting toward no `limit`. `due`, where given, is asked
+     * as the turn comes, and where it answers false the pull reads and records nothing and answers
+     * `skipped`.
      */
-    take: async (limit, setAsides, poll = false, memory) => {
+    take: async (limit, setAsides, poll = false, memory, due) => {
       await killed();
       return inTurn(async () => {
+        if (due?.() === false) return { claims: [], failures: [], notices: [], skipped: true };
         if (hasSigns?.()) return { claims: [], failures: [], notices: [] };
         const failures = [];
         let unrecorded = false;
@@ -457,7 +464,7 @@ const SETTLED_ASIDE = Object.freeze(['moved', 'kept', 'set-aside']);
 /**
  * Whether the engine sets a card aside once its claim's `card-<n>` run returned `result`, as v0's
  * inline path sets aside the same outcome. A merge claim's result, which holds no action, is set
- * aside, as `merged` sets aside every merge. Of the card workflow's other results, a removal is
+ * aside: on this path every merge is. Of the card workflow's other results, a removal is
  * weighed by the action following it; L2's escalation, stop, set-aside, refusal or ignore is set
  * aside, as `work` and `remember` set it aside; and the maker's settle of a dispatch or a continue
  * carries an outcome, which sets it aside where the settle set it aside or an escalation was written,
@@ -708,7 +715,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   const boundary = runs === undefined
     ? { open: undefined, carryClaim: (claim, freed, setAsides) => (claim.next.action === 'merge' ? merged(claim, setAsides) : work(claim, freed, setAsides)) }
     : { open: (card) => runs.describe(card), carryClaim: (claim, freed, setAsides) => carried(claim, freed, setAsides) };
-  const { concurrency, claims, killed, record, refused, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, open: boundary.open, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
+  const { concurrency, claims, killed, record, refused, partly, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, open: boundary.open, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
   // The column each merge's end left its card in, by card, which `merged` takes for the run's memory.
   const mergeEnds = new Map();
   const endedAt = (card, column) => {
@@ -1577,7 +1584,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * lane's `merge` says. Its claim is released however it ends, with no `slot.release`, since it
    * holds no slot, and fires no trigger, since it frees none. Settles on `{ reached, failure }` as
    * `work` does. The run's `setAsides` sets the card aside, against the compared columns its claim took
-   * or the one the merge's end answered.
+   * or the one the merge's end answered, but for a conflict in a run with no clock trigger: a merge
+   * that ended with no failure, whose card L2 moved to coding for a conflict or answered `continue`
+   * at the lane's re-read, needs its maker, which the next pull answers (`R-CONFLICT-1`).
    */
   const merged = async (claim, setAsides) => {
     let ended;
@@ -1587,10 +1596,15 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     } catch (failure) {
       ended = { failure };
     }
-    // Whatever its merge answered, the card is set aside, so this run's next pull leaves it out.
     const { number } = claim.card;
+    // L2 answers a refused merge's end with Coding only where it moved the card for a conflict, and
+    // with Owner where it escalated the card.
+    const { outcome, action } = ended.reached?.merge ?? {};
+    const conflicted = ended.failure === null
+      && ((outcome === 'refused' && mergeEnds.get(number) === config.board.columns.coding) || (outcome === 'not merged' && action === 'continue'));
     setAsides?.placed(number, mergeEnds.get(number));
-    setAsides?.add(number);
+    // Whatever else its merge answered, the card is set aside, so this run's next pull leaves it out.
+    if (!conflicted || setAsides?.clockHeld) setAsides?.add(number);
     mergeEnds.delete(number);
     claims.delete(number);
     return { reached: ended.reached, failure: ended.failure };
@@ -1606,8 +1620,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
  * aside. Settles on `{ reached, failure }` as `work` does.
    * A dispatching claim, and one the read found open, releases its slot however it ends, and then
    * `freed` runs, unless its start was not made: its pull event refused, or its `card-<n>` start
-   * rejected, which waits for the next trigger as `work` says. A merge claim holds no slot and frees none, and is set aside however it ends, as
-   * `merged` says.
+   * rejected, which waits for the next trigger as `work` says. A merge claim holds no slot and frees none, and is set aside however it ends, a
+   * conflict among them, since its result does not say what the lane's re-read answered.
    */
   const carried = async (claim, freed, setAsides) => {
     const { card, adopted = false } = claim;
@@ -1684,10 +1698,12 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * in `errors`, inside an AggregateError beside the refusal where its release event was refused,
    * as `released` says.
    */
-  const trigger = async (freed = () => {}, limit = undefined, setAsides, settlePending = () => {}, { taken = () => {}, poll = false, carry = false, memory, drained } = {}) => {
+  const trigger = async (freed = () => {}, limit = undefined, setAsides, settlePending = () => {}, { taken = () => {}, poll = false, carry = false, memory, drained, due } = {}) => {
     await settlePending();
-    const { claims: claimed, failures, admission: closed, notices = [], board: held } = await take(limit, setAsides, poll, memory);
+    const { claims: claimed, failures, admission: closed, notices = [], board: held, skipped } = await take(limit, setAsides, poll, memory, due);
     taken(claimed.length, held);
+    // A pull that found itself not due read nothing, so it has nothing to drain or carry.
+    if (skipped) return [];
     // Where admission is open, as after a concurrent `resume`, no closed admission carries the
     // notices, so each is a failure of this pull and reaches the caller there.
     if (closed === undefined) failures.push(...notices.map(noticeFailure));
@@ -1747,7 +1763,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
      * starts without that memory.
      *
      * With no clock trigger declared it ends once every pull it fired has settled, which is once a
-     * pull fired on a freed slot claims nothing and no card it claimed is still being worked. It settles on
+     * pull fired on a freed slot claims nothing and no card it claimed is still being worked. Where
+     * `clock.poll` is declared, it also fires the pull trigger `poll` ms after the last poll's reads
+     * and claims ended, while it holds a claim and a slot is free. Such a poll hands over its
+     * failures, and neither a closer nor anything of the board. It settles on
      * what every card its pulls answered, in the shapes `trigger` says. A pull that fails stops no
      * other, and its cards are carried in its own failure's `reached`. Once the run has ended,
      * every failed pull is reported in one AggregateError naming how many failed, each pull's own
@@ -1954,7 +1973,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const fire = (polling) => trigger(() => (kept && ending() ? undefined : fire()), undefined, setAsides, settlePending, { ...polling, carry: true, memory, ...(kept && drained !== undefined && { drained: drain }) }).then((each) => {
         reached.push(...(Array.isArray(each) ? each : each.reached));
         if (Array.isArray(each)) return;
-        closed = each.admission;
+        // A poll while partly busy hands over its failures, and neither a closer nor the board.
+        if (polling?.due === undefined) closed = each.admission;
         // A closed pull's notices are its failures to report, a made write's refused record among
         // them, so the run passes each on to its caller rather than ending with `reached` alone.
         if (kept) notices.push(...(each.notices ?? []));
@@ -1963,7 +1983,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         failures.push(failure);
         // Every failed pull retains the cards it settled beside its failure.
         reached.push(...(failure.reached ?? []));
-        if (failure.admission !== undefined) closed = failure.admission;
+        if (failure.admission !== undefined && polling?.due === undefined) closed = failure.admission;
       });
       /** What settled since the previous hand-over, which it takes, in the shapes the run ends on. */
       // Every accumulator is taken whatever the answer, so nothing waits for a later hand-over.
@@ -1986,8 +2006,35 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         if (status === 'rejected') throw kept ? reason : Object.assign(reason, { reports: [], handoffs: [] });
         return value;
       };
+      /**
+       * A run with no clock trigger: its first pull, and each a slot release fires. Where
+       * `clock.poll` is declared, it also polls `poll` ms after the last poll's reads and claims
+       * ended, while it holds a claim and a slot is free. It ends once every pull it fired has
+       * settled, and waits for no poll that is not yet due.
+       */
+      const untilDrained = async () => {
+        if (config.clock?.poll === undefined) return fire();
+        // The polls whose pulls have not settled.
+        const polls = new Set();
+        const due = () => !ending() && partly();
+        const polled = () => new Promise((resolve) => {
+          if (!due()) return resolve(true);
+          const pull = fire({ poll: true, due, taken: () => resolve(true) });
+          polls.add(pull);
+          pull.then(() => { polls.delete(pull); resolve(true); });
+        });
+        const wakes = clockWakes(config.clock, clock, { polled });
+        wakes.poll();
+        try {
+          await fire();
+          // A card a poll claimed may still be in work, and polls go on beside it.
+          for (const pull of polls) await pull;
+        } finally {
+          await wakes.stop();
+        }
+      };
       if (!kept) {
-        await fire();
+        await untilDrained();
         return ended();
       }
       let finish;
