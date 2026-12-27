@@ -1035,7 +1035,7 @@ async function endEntries(entries, { directory, sink, host, readTimeout, startin
       await killRecordedGroup({ ...recordedAs(entry), settled: entry.settled, unended: entry.unended, unread: entry.unread, onSigns: (_group, signs) => { observed = signs; }, onEmpty: () => markEmpty(directory, entry, { host, readTimeout }), watch, starting, host, readTimeout, emitter: emitterOf(entry) });
     } catch (failure) {
       if (failure.code !== EVENT_REFUSED) {
-        kept.push({ ...entry, unended: byPid(entry.unended ?? [], left()) });
+        kept.push({ ...entry, ...(left().length > 0 ? { unended: byPid(entry.unended ?? [], left()) } : {}) });
         unconfirmed.push(`the entry for group ${group}, ${under}: ${failure.message}`);
         continue;
       }

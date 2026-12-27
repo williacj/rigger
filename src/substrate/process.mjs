@@ -2482,8 +2482,8 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
       const other = unconfirmed(each, held, host);
       if (other !== undefined) {
         kills.push(['directory.skipped', { directory: each, reason: other.reason }]);
-        // An entry that never named its directory's identity can gain no answer, so a start or a group ending keeps only the signs it holds.
-        if (!other.gone) pendingReads.push(...(whole || !other.absent ? [{ kind: 'directory', directory: each, reason: other.reason }] : unread.filter((sign) => sign.kind === 'dispatch' || sign.directory === each).map((sign) => ({ ...sign, reason: other.reason }))));
+        // An entry that never named its directory's identity can gain no answer, so a start or a group ending keeps only the signs it holds. So does a start whose entry holds none, where the identity cannot be read.
+        if (!other.gone) pendingReads.push(...(whole || !(other.absent || (starting && unread.length === 0)) ? [{ kind: 'directory', directory: each, reason: other.reason }] : unread.filter((sign) => sign.kind === 'dispatch' || sign.directory === each).map((sign) => ({ ...sign, reason: other.reason }))));
       }
       else {
         const ended = await swept(each, Object.assign(adapter, { replaced: () => unconfirmed(each, held, host) }), 'recorded.killed');

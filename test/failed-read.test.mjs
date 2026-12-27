@@ -1686,7 +1686,9 @@ test('a directory whose path another takes as it is listed has nothing in it sig
     assert.equal(taken, true, 'the premise: the path was listed, or its identity could not be read');
     assert.deepEqual(world.signals.filter(({ target }) => target === theirs).map(({ name }) => name), [], 'a process no read showed to be the dispatch\'s was signalled');
     assert.ok(!signedIn(world.state).includes(theirs), 'the record names a process no read showed to be the dispatch\'s');
-    if (unreadable) assert.ok(world.recorded().includes(`directory ${act.at}`), 'a directory whose identity no read showed was taken as read');
+    // A start passes over a directory whose identity it cannot read before any listing, says so, and goes on (`R-STATE-10`).
+    if (never && by === 'a start') assert.deepEqual([act.failure, world.recorded(), world.named('directory.skipped').map(({ directory }) => directory)], [undefined, [], [act.at]], 'the start did not go on');
+    else if (unreadable) assert.ok(world.recorded().includes(`directory ${act.at}`), 'a directory whose identity no read showed was taken as read');
     if (!second) return;
     assert.ok(world.signals.some(({ target, name }) => target === ours && name === 'SIGSTOP'), 'the premise: the dispatch\'s process was stopped');
     assert.deepEqual([world.table.get(ours).state, signedIn(world.state)], ['S', [ours]], 'the dispatch\'s process was left stopped, or runs on with no sign');
@@ -2313,4 +2315,45 @@ test('a process Rigger cannot tell is the dispatch\'s is recorded by its number 
       holds({ world, pid, row });
     });
   }
+});
+
+// The defect: an ending that fails before it learns anything rewrites the entry it keeps, as with an empty list of processes not ended.
+// Part of R-STATE-46, whose own test is above.
+test('a group ending or a start whose read of the group fails, with no process to name, keeps the entry exactly as it was', { timeout: 30_000 }, async (t) => {
+  for (const by of ACTS.slice(1)) await t.test(by, async (t) => {
+    const world = failedReadWorld(t);
+    const act = await acts(world, by);
+    world.runsProcess(world.models[0].group + 1, { group: world.models[0].group });
+    const before = readGroups(world.state);
+    world.fail('starts');
+    act.go();
+    await world.runsUntil(() => act.over, 'the act did not end');
+    assert.equal(world.isEnded(world.models[0].group + 1), false, 'the premise: it ended nothing');
+    assert.deepEqual(readGroups(world.state), before);
+  });
+});
+
+// The defect: a start refuses work over a directory it may not search, though nothing had failed; or drops a sign that no read has settled.
+// Part of R-STATE-46, whose own test is above.
+test('a start passes over a directory it may not search and begins work, except where its entry holds a sign of a failed read', { timeout: 30_000 }, async (t) => {
+  for (const [kind, begins] of [[undefined, true], ['group', false], ['dispatch', false], ['directory', false]]) await t.test(`its entry holds ${kind === undefined ? 'no sign' : `a sign of a ${kind}`}`, async (t) => {
+    const world = failedReadWorld(t);
+    const group = 900_000_500;
+    for (const pid of [group, group + 1]) world.runsProcess(pid, { group });
+    const place = join(world.root, 'earlier');
+    mkdirSync(place);
+    world.workspaces.push(place);
+    world.runsProcess(group + 5, { cwd: place });
+    const unread = kind === undefined ? undefined : [{ kind, reason: 'the read failed', ...(kind === 'group' ? { group } : kind === 'directory' ? { directory: place } : {}) }];
+    writeGroups(world.state, [{ group, started: STARTED, dispatch: 'd-earlier', card: 7, workspace: place, ...identityOf(place), ...(unread === undefined ? {} : { unread }) }]);
+    const { stat } = world.host;
+    world.host.stat = (path, options) => { if (path === place) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); return stat(path, options); };
+    const failure = await nextStart(world);
+    assert.equal(failure === undefined, begins, failure?.message);
+    assert.deepEqual([world.isEnded(group + 1), world.isEnded(group + 5)], [true, false], 'it did not end the group, or signalled a process it could not tell is the dispatch\'s');
+    assert.deepEqual(world.named('directory.skipped').map(({ directory }) => directory), [place], 'the event record does not say it passed over the directory');
+    await world.start({ id: 'd-0' });
+    assert.equal(readGroups(world.state).some(({ dispatch }) => dispatch === 'd-0'), begins);
+    assert.equal(readGroups(world.state).some(({ dispatch }) => dispatch === 'd-earlier'), !begins);
+  });
 });

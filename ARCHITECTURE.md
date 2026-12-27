@@ -4006,10 +4006,11 @@ failed read until the failure is settled or stands:
   Where it proves another's, L1 forgets them. Where no read answers, the entry names them beside the
   unread group.
 - **A whole-table read for another dispatch.** Until a dispatch's ending has settled, L0 tells L1 of
-  each process such a read shows descended from it. Where L1 holds a failure, it waits for a read in
-  flight before it settles. The read adds nothing to the dispatch's tracked set. Once L0 has ended
-  the group, a process first shown so through the group alone is told by its pid alone, since the
-  group's id can be another's.
+  each process such a read shows descended from it, except in a read exit cleanup makes. L1 acts on
+  what it is told only where it holds a failure, and then waits for a read in flight before it
+  settles. The read adds nothing to the dispatch's tracked set. Once L0 has ended the group, a process
+  first shown so through the group alone is told by its pid alone, since the group's id can be
+  another's.
 - **A process known by its pid alone.** L0 signals none on that pid. Its sign stands until a read
   shows no process at that pid, so it can stand for another program given the pid since.
 - **A process not ended.** One named so only because a read failed is part of the pending failure, and
