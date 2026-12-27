@@ -379,14 +379,15 @@ test('P9: a failed `decide` owes a hold notice where its failure carries the hol
 test('S5: a merge claim settles only a merge merged, already merged or refused, removes the directories except for a refusal, hands the settle the outcome and each mark set, and names the settle\'s column', () => {
   let cases = 0;
   for (const outcome of ['merged', 'already merged', 'refused', 'conflicted']) {
-    for (const unknown of [false, true]) {
-      for (const gateBehind of [false, true]) {
+    // A mark not set is one the merge answers false or does not answer.
+    for (const unknown of [undefined, false, true]) {
+      for (const gateBehind of [undefined, false, true]) {
         for (const settleTo of [false, true]) {
           cases += 1;
-          const merged = { outcome, pull: 5, ...(unknown ? { unknown: true } : {}), ...(gateBehind ? { gateBehind: true } : {}) };
+          const merged = { outcome, pull: 5, ...(unknown === undefined ? {} : { unknown }), ...(gateBehind === undefined ? {} : { gateBehind }) };
           const settled = { outcome: 'settled', ...(settleTo ? { to: 'done' } : {}) };
           const { steps, done, end } = drive((sofar) => mergingNext({ done: sofar }), (step) => ({ value: { merge: merged, remove: { outcome: 'removed' }, settle: settled }[step.step] }));
-          const at = `outcome ${outcome}, unknown ${unknown}, gateBehind ${gateBehind}, settle to ${settleTo}`;
+          const at = `outcome ${outcome}, unknown ${unknown ?? 'none'}, gateBehind ${gateBehind ?? 'none'}, settle to ${settleTo}`;
           // The rule: any other outcome settles nothing; a refusal keeps the directories; the settle
           // is handed the outcome and each mark set; the result is the merge's, naming the settle's column.
           if (outcome === 'conflicted') {
@@ -404,7 +405,7 @@ test('S5: a merge claim settles only a merge merged, already merged or refused, 
       }
     }
   }
-  assert.equal(cases, 32, 'every combination ran');
+  assert.equal(cases, 4 * 3 * 3 * 2, 'every combination ran');
   for (const failing of ['merge', 'remove', 'settle']) {
     const failure = applied(`activity ${failing} failed`);
     const { steps, end } = drive((sofar) => mergingNext({ done: sofar }), (step) => (step.step === failing ? { failure } : { value: { outcome: step.step === 'merge' ? 'merged' : 'settled' } }));
@@ -449,16 +450,17 @@ test('S1: `decide`\'s answer has the workspace removed first for `remove`, the c
   for (const removing of [false, true]) {
     for (const named of ACTIONS) {
       for (const claimed of [false, true]) {
-        for (const prepare of named === 'dispatch' || named === 'continue' ? [false, true] : [false]) {
+        // A workspace not to prepare is one `decide` answers with `prepare` false or with none.
+        for (const prepare of named === 'dispatch' || named === 'continue' ? [undefined, false, true] : [undefined]) {
           for (const stepNamed of named === 'dispatch' || named === 'continue' ? [false, true] : [false]) {
             cases += 1;
             const action = named.startsWith('move') ? 'move' : named;
-            const own = { action, code: 'a', ...(named === 'move to done' ? { to: 'done' } : {}), ...(named === 'move to review' ? { to: 'review' } : {}), ...(prepare ? { prepare: true } : {}), ...(stepNamed ? { step: 'lint' } : {}) };
+            const own = { action, code: 'a', ...(named === 'move to done' ? { to: 'done' } : {}), ...(named === 'move to review' ? { to: 'review' } : {}), ...(prepare === undefined ? {} : { prepare }), ...(stepNamed ? { step: 'lint' } : {}) };
             const decision = removing ? { ...own, action: 'remove', following: action } : own;
             // A run claimed already: its first answer was a dispatch whose workspace L1 prepared.
             const decisions = claimed ? [{ action: 'dispatch', prepare: true }, decision] : [decision];
             const { steps, done, end } = dispatchingRun(decisions, ANSWERS);
-            const at = `remove ${removing}, ${named}, claimed ${claimed}, prepare ${prepare}, step ${stepNamed}`;
+            const at = `remove ${removing}, ${named}, claimed ${claimed}, prepare ${prepare ?? 'none'}, step ${stepNamed}`;
             // The rule, as the table's answers name them.
             const before = claimed ? ['decide', 'claim', 'prepare'] : [];
             const claims = !claimed && ['dispatch', 'continue', 'judge'].includes(action);
@@ -495,7 +497,7 @@ test('S1: `decide`\'s answer has the workspace removed first for `remove`, the c
       }
     }
   }
-  assert.equal(cases, 2 * (2 * 2 * 2 * 2 + 8 * 2), 'every combination ran');
+  assert.equal(cases, 2 * (2 * 2 * 3 * 2 + 8 * 2), 'every combination ran');
 });
 
 test('S2: a maker\'s role dispatch that ran has the maker\'s settle, and a step\'s dispatch, or a role\'s that came to anything else, has `decide` asked again', () => {
