@@ -145,6 +145,25 @@ its anchor; the row above is the rerun.
 `R-SAFE-12` there and declares `R-SAFE-14` at the head, has no verdict at the base, where the file
 cannot import `MARKS` and `holdSaved`, and passes at e26cc3e9.
 
+## Round 1's attack: the panel's notice choice and a kept notice failure
+
+The pre-round-1 attacker found that no test drove `panelNext` with row P7's inputs: handing
+`noticeOwed` no kept failures, or no tries, survived. It also found that the second P8 test proved a
+kept notice failure only through a cancellation, which is reported first in either order, so
+dropping `notice` from `KEPT` survived. The P7 test "as the panel acts on it" drives `panelNext`
+over L2's hold or `move`, a held try or none, and the mark on a judge's failure, on `decide`'s, or
+on neither. The second P8 test gains an unrecorded hold beside a notice failure that is no
+cancellation.
+
+Each is `npm run mutation:receipt` at 20f943d4, through the suite slot, with the anchor found once
+of once, exits 0, 1, 0, the source's hash the same before and after, and one test counted:
+
+| Mutation of `card-steps.mjs` | Status | The test failing, at its assertion |
+|---|---|---|
+| `noticeOwed({ decision, tries, failures: [] })` in `panelNext` | killed | P7 as the panel acts on it: "decide failed, held false, the mark on decide" |
+| `noticeOwed({ decision, tries: [], failures: … })` in `panelNext` | killed | P7 as the panel acts on it: "decide move, held true, the mark on none" |
+| `KEPT` to `['owner']` | killed | the second P8 test: "a failed notice is kept, and the hold's failure reported ahead of it" |
+
 ## Replay of the base's histories
 
 In a scratch worktree at the base, 060e67d6, `test/card-workflow-host.test.mjs` ran through the
