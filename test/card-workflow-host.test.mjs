@@ -801,13 +801,13 @@ const PAYLOAD_KINDS = {
   }, ['pull', 'head']),
   answer: shape({
     action: VALUES.enum(ACTIONS), following: VALUES.enum(ACTIONS), code: VALUES.enum(CODES), to: VALUES.enum(Object.keys(rigger.board.columns)), category: VALUES.enum(CATEGORIES),
-    outcome: VALUES.enum(OUTCOMES), pull: VALUES.number, issue: VALUES.number, head: VALUES.sha, unknown: VALUES.enum([true]), gateBehind: VALUES.enum([true]), prepare: VALUES.enum([true]),
+    outcome: VALUES.enum(OUTCOMES), pull: VALUES.number, issue: VALUES.number, head: VALUES.sha, unknown: VALUES.enum([true]), gateBehind: VALUES.enum([true]), prepare: VALUES.enum([true]), finished: VALUES.enum([true]),
     heartbeatTimeout: VALUES.duration, heartbeatInterval: VALUES.duration, timeout: VALUES.duration, role: ROLE, step: STEP_NAME, round: VALUES.number,
     judges: listOf(shape({ role: ROLE, steps: listOf(STEP_NAME) })),
-  }, ['action', 'following', 'code', 'to', 'category', 'outcome', 'pull', 'issue', 'head', 'unknown', 'gateBehind', 'prepare', 'heartbeatTimeout', 'heartbeatInterval', 'timeout', 'role', 'step', 'round', 'judges']),
+  }, ['action', 'following', 'code', 'to', 'category', 'outcome', 'pull', 'issue', 'head', 'unknown', 'gateBehind', 'prepare', 'finished', 'heartbeatTimeout', 'heartbeatInterval', 'timeout', 'role', 'step', 'round', 'judges']),
   'activity input': shape({
-    card: VALUES.number, judge: ROLE, step: STEP_NAME, interval: VALUES.duration, pull: VALUES.number, head: VALUES.sha, outcome: VALUES.enum(OUTCOMES), unknown: VALUES.enum([true]), gateBehind: VALUES.enum([true]),
-  }, ['judge', 'step', 'interval', 'pull', 'head', 'outcome', 'unknown', 'gateBehind']),
+    card: VALUES.number, judge: ROLE, step: STEP_NAME, interval: VALUES.duration, pull: VALUES.number, head: VALUES.sha, outcome: VALUES.enum(OUTCOMES), unknown: VALUES.enum([true]), gateBehind: VALUES.enum([true]), finished: VALUES.enum([true]),
+  }, ['judge', 'step', 'interval', 'pull', 'head', 'outcome', 'unknown', 'gateBehind', 'finished']),
   RiggerStep: (value) => STEPS.includes(value) || (/^(dispatchStep|dispatchRole):([^:]+):(\d+)$/.exec(value) ?? []).slice(2).every((part, at) => (at === 0 ? ROLE(part) : VALUES.number(Number(part)))) && /:/.test(value),
   'heartbeat details': shape({ role: ROLE, round: VALUES.number }),
 };

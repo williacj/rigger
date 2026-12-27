@@ -265,7 +265,7 @@ test('a Codex maker\'s workspace holding only files under .claude-tmp is kept, w
   const here = await world(t);
   put(here.workspace, { '.claude-tmp/one.output': 'one\n' });
   const { left } = await here.empty({ provider: 'codex' });
-  assert.match(left[0].reason, KEPT_FILES('.claude-tmp/one.output'));
+  assert.match(left[0]?.reason, KEPT_FILES('.claude-tmp/one.output'));
   assert.deepEqual((await here.empty({ provider: 'claude' })).left, []);
   const sources = new URL('../src/execution/', import.meta.url);
   for (const name of readdirSync(sources)) assert.doesNotMatch(readFileSync(new URL(name, sources), 'utf8'), /\.claude-tmp/, name);
@@ -312,7 +312,7 @@ test('a path in a worktree that L1 reads as on another volume is not deleted nor
     return there;
   };
   const { left } = await here.empty({ files: filesWith({ lstat }) });
-  assert.equal(left[0].reason, `${mounted} is on another volume`);
+  assert.equal(left[0]?.reason, `${mounted} is on another volume`);
   assert.deepEqual(held(mounted), before);
   assert.deepEqual(names(join(here.workspace, 'build')), ['mounted'], 'the rest is emptied');
 });
@@ -330,7 +330,7 @@ const refusedDelete = (which) => async (t) => {
       return promises.unlink(at);
     };
     const { left } = await (which === 'workspace' ? here.empty : here.emptyJudge)({ files: filesWith({ unlink }) });
-    assert.equal(left[0].reason, `EPERM: operation not permitted, unlink '${join(tree, 'build', 'stuck')}'`);
+    assert.equal(left[0]?.reason, `EPERM: operation not permitted, unlink '${join(tree, 'build', 'stuck')}'`);
     assert.deepEqual(Object.keys(held(tree)).sort(), ['', '.git', 'build', 'build/stuck']);
     assert.equal(worktreeList(here.repository), registered);
     if (next === 'its next use') {
@@ -378,10 +378,15 @@ test('past two minutes in the wait for git, the git reads or the emptying, L1 an
     put(tree, { 'build/a': 'a\n', 'build/b': 'b\n', 'build/c': 'c\n' });
     const passed = () => here.clock.advance(START + EMPTYING_BOUND);
     const deletes = [];
-    const files = filesWith(Object.fromEntries(['unlink', 'rmdir', 'chmod'].map((name) => [name, async (path, ...rest) => {
-      deletes.push(path);
+    const deleting = async (name, args) => {
       if (phase === 'the emptying' && deletes.length === 2) await passed();
-      return promises[name](path, ...rest);
+      return promises[name](...args);
+    };
+    const files = filesWith(Object.fromEntries(['unlink', 'rmdir', 'chmod'].map((name) => [name, (...args) => {
+      const under = Promise.withResolvers();
+      deletes.push(under.promise);
+      under.resolve(deleting(name, args));
+      return under.promise;
     }])));
     let release = () => {};
     if (phase === 'the wait for L0\'s git queue') {
@@ -401,7 +406,9 @@ test('past two minutes in the wait for git, the git reads or the emptying, L1 an
       await passed();
     }
     const { left } = await answer;
-    assert.equal(left[0].reason, OUT);
+    assert.equal(left[0]?.reason, OUT);
+    // The delete under way as the time ran out may end after the answer.
+    await Promise.allSettled(deletes);
     const before = held(tree);
     here.git.on = undefined;
     await release();
@@ -443,7 +450,7 @@ test('each git read of an emptying that fails, or exits 0 with a warning, keeps 
     here.git.on = (args, child) => { if (args.includes(read)) child.stderr.unshift('warning: something is wrong\n'); };
     const before = held(here.workspace);
     const { left } = await here.empty();
-    assert.match(left[0].reason, /warned: warning: something is wrong/);
+    assert.match(left[0]?.reason, /warned: warning: something is wrong/);
     assert.deepEqual(held(here.workspace), before);
   });
 });
@@ -457,6 +464,6 @@ test('an event of an emptying the sink refuses puts nothing back, and is answere
   assert.deepEqual(names(join(here.judge, 'head')), ['.git']);
   put(here.workspace, { 'new.txt': 'new\n' });
   const { left, unrecorded } = await here.empty();
-  assert.match(left[0].reason, KEPT_FILES('new.txt'));
+  assert.match(left[0]?.reason, KEPT_FILES('new.txt'));
   assert.deepEqual(unrecorded, [{ event: 'workspace.left', card: 12, role: undefined, reason: reason('workspace.left') }]);
 });

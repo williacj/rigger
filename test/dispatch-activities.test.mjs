@@ -701,3 +701,30 @@ test('handed a memory, a judge\'s dispatch L1 reports not started adds nothing t
   assert.notEqual(ran.outcome, 'ran', `the premise, a dispatch that never started: ${JSON.stringify(ran)}`);
   assert.deepEqual([...memory.actions, ...memory.deferred, ...memory.barred], [], 'the memory holds nothing');
 });
+
+// proves R-WORK-80, R-RECORD-7
+test('asked for a finished directory, the removal activity hands L1 what the settle that finished it read, under the id of the dispatch that ended', async (t) => {
+  let asked;
+  const role = async ({ answer, cwd }) => ({ command: '/agent', args: [], cwd, workspace: cwd, scratch: '/scratch/one', env: {}, timeout: answer.timeout });
+  const given = { role, emptyDirectory: async (finished) => { asked.push(finished); return { left: [], unrecorded: [] }; }, l2: { carriesEscalation: async () => true } };
+  const open = (repository) => Object.assign(repository, structuredClone(pushed), { issues: repository.issues });
+  const roles = { ...HANDED.roles, engineer: { ...HANDED.roles.engineer, provider: 'codex' } };
+  for (const [name, world, judge, head, provider] of [
+    ['the workspace', { ...MAKER, maker: () => ({ tip: HEAD }), handed: { ...MAKER.handed, roles } }, undefined, HEAD, 'codex'],
+    ['a judge\'s directory', JUDGES, 'reviewer'],
+  ]) await t.test(name, async () => {
+    asked = [];
+    const { here } = dispatching(world, { given, settle: async () => { if (judge === undefined) here.alter(open); return { exit: 0, stdout: Buffer.from(''), stderr: Buffer.from('') }; } });
+    const { env } = context();
+    await env.run(here.acts.decide, { card: CARD });
+    if (judge === undefined) await env.run(here.acts.changeColumn, { card: CARD });
+    await env.run(here.dispatches.prepareWorkspace, { card: CARD, judge });
+    await env.run(here.dispatches.dispatchRole, { card: CARD, judge, interval: READ.interval });
+    const settled = await env.run(judge === undefined ? here.acts.settleMaker : here.acts.settleJudge, { card: CARD, judge });
+    if (judge === undefined) assert.equal(settled.outcome, 'review');
+    assert.deepEqual(asked, [], 'no settle asks for it itself');
+    assert.deepEqual(await env.run(here.dispatches.removeWorkspace, { card: CARD, finished: true, judge }), { outcome: 'removed' });
+    const { dispatch } = here.events().find(({ layer, event }) => layer === 'L3' && event === 'dispatch');
+    assert.deepEqual(asked, [{ card: CARD, role: judge, dispatch, escalated: true, head, provider }]);
+  });
+});

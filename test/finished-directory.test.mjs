@@ -90,6 +90,8 @@ function claimed({ plan = { engineer: { pr: true }, reviewer: { findings: true }
     judge: (role = 'reviewer') => join(root, 'judges', LINE, role),
     /** The events of L1's emptyings, each as its name, path and role, its reason beside them where kept. */
     emptyings: () => events().filter(({ event, row }) => event === 'workspace.emptied' || (event === 'workspace.left' && row === undefined)),
+    /** The id L3 recorded the first dispatch of `role` under. */
+    dispatched: (role) => events().find((each) => each.layer === 'L3' && each.event === 'dispatch' && each.role === role).dispatch,
     columns: async () => columnsOf({ model: built.fake.model }),
     said: ({ out, err }) => `${out}${err}`.split('\n'),
   };
@@ -125,8 +127,8 @@ test('a judge\'s directory is emptied once its settle read its verdict, however 
     } }, ...given });
     const ran = await here.ran;
     judgeEmptied(here.judge());
-    assert.deepEqual(here.emptyings().filter(({ role }) => role !== undefined).map(({ event, card, role, path }) => ({ event, card, role, path })),
-      [{ event: 'workspace.emptied', card: NUMBER, role: 'reviewer', path: here.judge() }], here.said(ran).join('\n'));
+    assert.deepEqual(here.emptyings().filter(({ role }) => role !== undefined).map(({ event, card, role, path, dispatch }) => ({ event, card, role, path, dispatch })),
+      [{ event: 'workspace.emptied', card: NUMBER, role: 'reviewer', path: here.judge(), dispatch: here.dispatched('reviewer') }], here.said(ran).join('\n'));
     if (escalated) {
       const again = await here.invoke();
       assert.deepEqual(await here.columns(), { [NUMBER]: 'Owner' }, again.stdout + again.stderr);
@@ -187,7 +189,7 @@ test('a card\'s workspace is emptied where its maker\'s settle moved the card to
   const here = claimed({ plan: { engineer: { pr: true } }, during: { engineer: build, reviewer: ({ post }) => post({ verdict: 'needs revision', items: ['unmet'], toSound: 'Say more.' }) } });
   const first = await here.ran;
   assert.deepEqual(names(here.workspace), JUST_GIT, here.said(first).join('\n'));
-  assert.deepEqual(here.emptyings().filter(({ role }) => role === undefined).map(({ event, card, path }) => ({ event, card, path })), [{ event: 'workspace.emptied', card: NUMBER, path: here.workspace }]);
+  assert.deepEqual(here.emptyings().filter(({ role }) => role === undefined).map(({ event, card, path, dispatch }) => ({ event, card, path, dispatch })), [{ event: 'workspace.emptied', card: NUMBER, path: here.workspace, dispatch: here.dispatched('engineer') }]);
   assert.deepEqual(here.said(first).filter((line) => line.includes('is finished with')), [], 'a directory emptied prints no line');
   here.agent.actions[NUMBER] = { engineer: { push: true } };
   let whole;
@@ -422,6 +424,8 @@ const failingSteps = (which) => async (t) => {
     return child;
   }; } });
   let unlink;
+  // Healed at the test's end too, since a run that records no event of the emptying never heals it.
+  t.after(() => unlink?.mock.restore());
   await checked('a delete', { fail: () => { unlink = mock.method(promises, 'unlink', async () => { throw new Error('EPERM: operation not permitted'); }); }, heal: () => unlink.mock.restore() });
   await checked('the event', { refuse: true }, null);
   await checked('its time ran out', { fail: ({ host, advance }) => { host.failGit = (count) => { if (count === whole.git) advance(120_000); }; } });

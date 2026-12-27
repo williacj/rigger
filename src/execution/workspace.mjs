@@ -1372,7 +1372,8 @@ export const EMPTYING_BOUND = 120_000;
 /**
  * Empties the directory Rigger has finished with (`R-WORK-80`; `ARCHITECTURE.md`, "A directory
  * Rigger has finished with"): judge `role`'s of card `card`, or, with no `role`, the card's
- * workspace, whose pull request's head L2 read as `head` and whose maker ran on `provider`. It
+ * workspace, whose pull request's head L2 read as `head` and whose maker ran on `provider`. Its
+ * events name `dispatch`, whose end finished with the directory. It
  * deletes everything in each worktree there but its `.git`, and asks git for no removal, so the
  * replace rule passes what is left as it passed the whole.
  *
@@ -1386,11 +1387,11 @@ export const EMPTYING_BOUND = 120_000;
  * recorded as `workspace.left`; one emptied is recorded as `workspace.emptied`; nothing at the path
  * is neither. Each event the sink refused is answered in `unrecorded`.
  */
-export async function emptyDirectory({ host, state, root, topic, card, role, head, provider, escalated, repository, sink, record, readTimeout, files = promises }) {
+export async function emptyDirectory({ host, state, root, topic, card, role, dispatch, head, provider, escalated, repository, sink, record, readTimeout, files = promises }) {
   const name = topicFor(topic, card);
   const path = role === undefined ? join(root, name) : join(root, 'judges', name, role);
   const unrecorded = [];
-  const noting = notingIn(sink, { card, role }, unrecorded);
+  const noting = notingIn(sink, { card, role, dispatch }, unrecorded);
   const named = { path, ...(role === undefined ? {} : { role }) };
   const stop = { aborted: false };
   const work = async () => {

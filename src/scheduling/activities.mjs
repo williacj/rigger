@@ -1230,7 +1230,7 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
     removeWorkspace: async ({ card, finished, judge }) => {
       const held = kept(card);
       if (finished) {
-        const { left, unrecorded } = await emptyDirectory({ card, role: judge, escalated: held.labelReads.escalated, head: held.settle?.open[0].head, provider: held.attempt?.provider });
+        const { left, unrecorded } = await emptyDirectory({ card, role: judge, dispatch: judge === undefined ? held.attempt?.maker?.dispatch : held.panel?.[judge]?.concluded?.dispatch, escalated: held.labelReads.escalated, head: held.settle?.open[0].head, provider: held.attempt?.provider });
         for (const each of [...left, ...unrecorded]) log.warn(`card #${card} has a directory Rigger finished with that it kept, or whose emptying went unrecorded`, each);
       } else await removeDirectories(card);
       return { outcome: 'removed' };

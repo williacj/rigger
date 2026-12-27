@@ -1319,7 +1319,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         kept(ended);
         return ended;
       }
-      if (settled.value?.open !== undefined) await emptied(card, { head: settled.value.open[0].head, provider: answer.maker.provider });
+      if (settled.value?.open !== undefined) await emptied(card, { dispatch, head: settled.value.open[0].head, provider: answer.maker.provider });
       // A settle that rejects after the board accepted its move carries that column (`change` in transitions.mjs).
       if (settled.status === 'rejected') placed(settled.reason?.column);
       if (settled.status === 'fulfilled' && !terminal) {
@@ -1427,7 +1427,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     const decision = ask({ judgeSettled: { judge: current, outcome, comments, record: history } });
     if (history.status === 'rejected') return { role, outcome, decision,
       failure: new Error(`the event record ${readRecord.stream ?? ''} could not be read: ${history.reason.message}`, { cause: history.reason }) };
-    if (decision.finished) await emptied(card, { role });
+    if (decision.finished) await emptied(card, { role, dispatch: id });
     return { role, outcome, decision, ...(decision.action === 'escalate' ? { escalation: decision } : {}) };
   };
 
