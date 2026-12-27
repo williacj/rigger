@@ -26,7 +26,8 @@ test('release histories build a common prefix once and keep each source and forg
   const first = standardWorld();
   const second = standardWorld();
   const original = readFileSync(join(first.source, 'README.md'), 'utf8');
-  assert.equal(typeof first.prefixId, 'symbol');
+  const different = standardWorld({ tag: 'v0.1.2' });
+  assert.notEqual(first.prefixId, different.prefixId);
   const storage = ({ source }) => {
     const objects = join(source, '.git', 'objects');
     const files = readdirSync(objects, { recursive: true }).map(name => statSync(join(objects, name), { bigint: true }))
