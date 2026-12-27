@@ -27,6 +27,8 @@ import { standInAgent } from './stub-claude.mjs';
 import { closeSync, openSync, rmSync } from 'node:fs';
 import { workspaces } from '../src/substrate/worktrees.mjs';
 import { namesPath, realPathUnread } from './judge-record.mjs';
+import { realHost } from '../src/substrate/host.mjs';
+import { removeCardDirectories, makeScratch, removeScratch } from '../src/execution/workspace.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository holding card 42's pull request head on
@@ -1261,4 +1263,81 @@ test('a head L1 made, which no judge replaced, is replaced by the next make, and
   const start = here.events().find((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.dispatch === 'd-next');
   assert.equal(start?.workspace, second.path, JSON.stringify(start));
   assert.equal(here.end('d-next')?.exit, 0);
+});
+
+// Host reason: wiring; the real `rigger once` dispatches a spawned stand-in judge whose own git makes a repository and a worktree under the scratch directory L1 made for it.
+// Ordinary decision counterpart: test/scratch-directory.test.mjs :: a removal takes each leftover the table removes: files, a verdict, links and never their targets, repositories, and worktrees with their registration and not their branch
+// proves R-WORK-78
+test('a git repository and a worktree of the repository a judge\'s dispatch makes in its scratch directory are gone once rigger once ends that dispatch, the worktree registered no more and its branch kept', (t) => {
+  const here = consumer(t, [
+    'set -e',
+    'main=$PWD',
+    'cd ../../../../scratch/rigger-40/*',
+    'git init -q own',
+    'git -C "$main" worktree add -q -b judged "$PWD/tree"',
+    'git -C "$main" worktree list --porcelain > ../../../../listed',
+    'ls -A > ../../../../held',
+    'pwd -P > ../../../../at',
+  ].join('\n'));
+
+  const said = here.verb();
+
+  const read = (name) => readFileSync(join(here.directory, name), 'utf8').trim();
+  const path = read('at');
+  assert.ok(['own', 'tree'].every((name) => read('held').split('\n').includes(name)), `the judge's session made neither: ${read('held')}`);
+  assert.ok(read('listed').split('\n').includes(`worktree ${path}/tree`), read('listed'));
+  assert.equal(existsSync(path), false, said);
+  assert.equal(worktreeList(here.target).includes(path), false, worktreeList(here.target));
+  assert.equal(gitIn(here.target, 'rev-parse', 'refs/heads/judged').trim(), gitIn(here.target, 'rev-parse', 'HEAD').trim());
+  assert.deepEqual(here.events().filter((each) => each.event === 'workspace.removed').map(({ role, path: at }) => ({ role, path: at })), [{ role: 'reviewer', path }]);
+  assert.equal(here.events().some((each) => each.event === 'workspace.left'), false, said);
+});
+
+// Host reason: OS behaviour; only a real mount puts a second file system under a directory L1 removes.
+// Ordinary decision counterpart: test/scratch-directory.test.mjs :: a check the file system or git gives no answer to retains the directory whole and names it
+// proves R-WORK-78
+test('a volume mounted inside a dispatch\'s scratch directory, or at its path, keeps the directory whole, and every file on the volume, as the dispatch ends and as the card\'s directories are removed', { skip: process.platform === 'darwin' ? false : 'hdiutil makes and mounts the volume on macOS alone' }, async (t) => {
+  for (const [name, within, late] of [['inside', ['volume']], ['at the path', []], ['inside, once git was asked about a repository there', ['volume'], true]]) {
+    const directory = realpathSync.native(temporaryDirectory('rigger-mounted-', { context: t }));
+    const repository = repositoryAt(join(directory, 'repository'), { README: 'fixture\n' });
+    const state = join(directory, '.rigger');
+    const recording = openSink({ directory: state, run: 'r-mounted', now: () => 0 });
+    let answered = () => {};
+    const sink = { ...recording, emitter: (context) => ({ emit: (event, fields) => { recording.emitter(context).emit(event, fields); if (fields.operation === 'rev-parse') answered(); } }) };
+    const held = { host: realHost, card: 12, role: 'reviewer', dispatch: 'd-0a1b2c3d-4e5f', repository, sink };
+    const path = await makeScratch({ ...held, base: join(directory, 'worktrees', 'scratch', 'rigger-12') });
+    const beside = join(path, 'beside.txt');
+    writeFileSync(beside, 'the session\'s\n');
+    const volume = join(path, ...within);
+    mkdirSync(volume, { recursive: true });
+    const image = join(directory, 'image.dmg');
+    execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '2m', '-fs', 'HFS+', '-volname', 'fixture', image]);
+    let mounted = false;
+    const mount = () => {
+      answered = () => {};
+      execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-mountpoint', volume, image]);
+      mounted = true;
+      assert.notEqual(lstatSync(volume).dev, lstatSync(directory).dev, `${name}: nothing was mounted`);
+      writeFileSync(join(volume, 'kept.txt'), 'on the volume\n');
+    };
+    const detach = () => { if (mounted) execFileSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', volume]); mounted = false; };
+    t.after(detach);
+    if (late) { repositoryAt(join(path, 'own'), { a: 'a\n' }); answered = mount; } else mount();
+
+    const { left } = await removeScratch({ ...held, state, path, escalated: false, record: () => readEvents(state) });
+
+    assert.equal(mounted, true, `${name}: the volume was never mounted`);
+    assert.equal(existsSync(join(volume, 'kept.txt')), true, `${name}: the file on the volume is gone`);
+    assert.deepEqual(left.map((each) => [each.path, each.card, each.role]), [[path, 12, 'reviewer']], `${name}: ${JSON.stringify(left)}`);
+    assert.ok(left[0].reason.includes(volume), `${name}: ${left[0].reason}`);
+
+    const failure = await removeCardDirectories({ ...held, root: join(directory, 'worktrees'), topic: 'rigger-{number}', record: () => readEvents(state) }).catch((cause) => cause);
+    assert.equal(existsSync(join(volume, 'kept.txt')), true, `${name}: the removal of the card's directories took the file on the volume`);
+    // A repository beside the volume refuses the removal by itself, which settles.
+    if (late) assert.equal(failure, undefined, `${name}: ${failure}`);
+    else assert.ok(failure.errors.some((each) => each.message.includes(volume)), `${name}: ${failure}`);
+    assert.ok(readEvents(state).some((each) => each.event === 'workspace.left' && each.path === path && each.reason.includes(late ? join(path, 'own') : volume) && each.row === undefined), name);
+    detach();
+    assert.equal(readFileSync(beside, 'utf8'), 'the session\'s\n', `${name}: the session's own file is gone`);
+  }
 });

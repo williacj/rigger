@@ -249,7 +249,7 @@ test('for each judge, L3 has L1 make the judge\'s directory before any of that j
   }
 });
 
-test('for each judge, L3 hands roleDispatch the card\'s scratch base from the judge directory make, and L1 makes <scratch>/<role> fresh after L3\'s dispatch event and before the judge\'s dispatch.start, which L1\'s record names as its scratch directory', SETTLES_WITHIN, async () => {
+test('for each judge, L3 hands roleDispatch the card\'s scratch base from the judge directory make, and L1 makes the dispatch\'s own scratch directory in it after L3\'s dispatch event and before the judge\'s dispatch.start, which L1\'s record names as its scratch directory', SETTLES_WITHIN, async () => {
   const built = judgeWorld(reviewed(7));
   const entries = [];
   built.agent.plan(7, 'reviewer', { hold: true });
@@ -260,9 +260,9 @@ test('for each judge, L3 hands roleDispatch the card\'s scratch base from the ju
   built.agent.release(7, 'reviewer');
   await pulled;
 
-  const scratch = join(built.scratch, 'workspaces', 'scratch', 'rigger-7', 'reviewer');
   const events = built.events();
   const { l3 } = judgeDispatch(built, 7, 'reviewer');
+  const scratch = join(built.scratch, 'workspaces', 'scratch', 'rigger-7', l3.dispatch.slice(2, 10));
   const dispatched = events.indexOf(events.find((each) => each.layer === 'L3' && each.dispatch === l3.dispatch));
   const made = events.findIndex((each) => each.layer === 'L1' && each.event === 'workspace.made' && each.role === 'reviewer' && each.path === scratch);
   const start = events.findIndex((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.dispatch === l3.dispatch);
@@ -1307,6 +1307,10 @@ test('label-row probe: an escalation whose label the forge refused is escalated 
 
 import { factsCall } from '../src/workflow/facts.mjs';
 import { ROUTING_LINE } from '../src/workflow/escalation.mjs';
+import { removeCardDirectories, removeScratch } from '../src/execution/workspace.mjs';
+import { sharingDigits } from './maker-world.mjs';
+import { readdirSync } from 'node:fs';
+import { basename } from 'node:path';
 import { markerComment } from './fake-repository.mjs';
 
 // The cases of #1664: an escalation the forge left partly written, or one written whole and
@@ -1672,6 +1676,42 @@ test('1664: a closed card whose escalation label is in doubt keeps its directori
     else await escalatesNothing(built, { column, options });
     assert.deepEqual(calls, [['read', 7], ['remove', 7]], 'removed once it is read');
   });
+});
+
+// The break: a name stays held once an escalation kept its directory, though the closed card's removal cleared it.
+// proves R-WORK-45, R-WORK-56, R-WORK-78
+test('scratch directories the escalation label kept go before a closed card\'s unfinished escalation is tried again, and the dispatch that later does the card again takes the first one\'s name', SETTLES_WITHIN, async (t) => {
+  sharingDigits(t, '0a1b2c3d');
+  const built = judged();
+  const root = join(built.scratch, 'workspaces');
+  const base = join(root, 'scratch', 'rigger-7');
+  const held = { host: built.handed.host, repository: join(root, 'repository'), sink: built.handed.sink, record: built.events };
+  // Its issue carried the label as each judge's dispatch ended, and an owner has since taken it off.
+  let escalated = true;
+  Object.assign(built.handed, {
+    removeScratch: (ended) => removeScratch({ ...held, state: built.directory, ...ended, escalated }),
+    removeDirectories: (card) => removeCardDirectories({ ...held, root, topic: 'rigger-{number}', card }),
+  });
+  await refused(built, await failedTwice(built, { writes: refusingLabel(built) }), COLUMNS.owner);
+  const kept = readdirSync(base).sort();
+  assert.equal(kept.length, 2, 'the premise: both directories were kept');
+  assert.equal(kept[0], '0a1b2c3d');
+  escalated = false;
+
+  built.repository.update(1007, { closed: true });
+  const atComment = [];
+  const writes = accepting(built);
+  assert.equal(await invocation(built, { writes: { ...writes, postIssueComment: async (...args) => { atComment.push(existsSync(base)); return writes.postIssueComment(...args); } } }), undefined);
+  assert.equal(escalationsOf(built).length, 2, 'the escalation was tried again');
+  assert.deepEqual(atComment, [false], 'the directories went before the comment');
+
+  built.fake.setIssueLabels(config.repo, 7, ['type:change']);
+  assert.deepEqual(built.repository.held().branches, [], 'the premise: its line of work is gone');
+  await movedTo(built, COLUMNS.review);
+  const before = built.events().length;
+  await invocation(built);
+  const made = built.events().slice(before).filter(({ layer, event, role }) => layer === 'L1' && event === 'workspace.made' && role !== undefined);
+  assert.deepEqual(made.map(({ role, path }) => [role, basename(path)]).slice(0, 1), [['engineer', '0a1b2c3d']]);
 });
 
 // proves R-ESCALATE-9
