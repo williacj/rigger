@@ -727,6 +727,7 @@ names. Until #1603's switch-over, the v0 engine the rest of this document descri
 | The activities, their classes and timeouts, and the wrapper at their boundary | L3 | `src/scheduling/activities.mjs` | #1599 |
 | The failure converter the workers and the workflow bundle load | L3 | `src/scheduling/failures.mjs` | #1600 |
 | The card workflow, and the trigger workflow, which runs the firing activity once | L3 | `src/scheduling/workflows.mjs` | #1600 for the card workflow; #1601 for the trigger workflow |
+| The card workflow's choices over an activity's result or failure, as pure functions the workflow calls | L3 | `src/scheduling/card-steps.mjs` | #2119 |
 | The firing activity, which hands an occurrence to the engine | L3 | `src/scheduling/activities.mjs` | #1601 |
 | The three workers, and the replay at a start | L3 | `src/scheduling/workers.mjs` | #1602, #1603; #1601 for `rigger-trigger` |
 | The engine's decisions on clock triggers: each occurrence's answer, the catch-up's firing, and the reconcile's plan for each Schedule | L3 | `src/scheduling/triggers.mjs` | #1601 |
@@ -794,8 +795,10 @@ workflow"). The process installs Temporal's runtime with
   one per claim.
 - A dispatching claim's workflow runs `decide`, then acts on its answer, and repeats until `decide`
   answers something it does not act on. It returns that answer to the engine.
-- It holds no decision logic and no timer. It calls activities and acts on their typed results, and
-  every branch on a card's state lives in `decide`, or in the merge activity for a merge claim.
+- It holds no decision logic and no timer. It calls activities and acts on their typed results.
+  Every branch on a card's state lives in `decide`, or in the merge activity for a merge claim.
+  Every choice it makes from an activity's result or failure lives in `src/scheduling/card-steps.mjs`
+  (`D45` rule 2).
 - It carries into `decide` only the card's number and a redo's cause, so every step decides from the
   board (`D41` rule 8).
 - A merge claim's workflow carries its target instead: the pull request number and head SHA of the
@@ -1065,21 +1068,29 @@ the board, as in v0.
 
 ## Testing Temporal components
 
-`D29` places every test. This section says where Temporal's components fall under it, and what a
-test of them may reach.
+`D29` places every test, and `D45` says which Temporal behaviour needs a live Service. This
+section gives each kind of behaviour its layer and its tier, and says what a test of them may reach.
 
-**Tiers.**
+**Layers.**
 
-| What is tested | Tier | Why |
-|---|---|---|
-| What the activities decide, `decide` itself, the engine's decisions on clock triggers in `src/scheduling/triggers.mjs` with the reconcile's plan among them, the wrapper, and the engine with its injected clock | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
-| A dispatch activity's effect on a real process, such as a group it ends | host | Its claim is what the operating system did (`D29` rule 2.3) |
-| The card workflow, the trigger workflow, and a Schedule's runs on the dev server | host | Each runs on a real dev server, from the installed `temporal` CLI, and declares its reason under `D29` rule 11 |
-| A replay of a history | deterministic where #1600 measures that it starts no process and arms no timer under `D29` rule 3, and host otherwise | It opens no connection |
+| What is tested | Layer | Tier | Why |
+|---|---|---|---|
+| What `decide` and the activities decide, the engine's decisions on clock triggers in `src/scheduling/triggers.mjs` with the reconcile's plan among them, the wrapper, and the engine with its injected clock | deterministic | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2). An activity reads only the clock its test injects |
+| The card workflow's choices over an activity's result or failure, in `src/scheduling/card-steps.mjs` | deterministic | deterministic | Each is what Rigger decides from an answer (`D29` rule 2.2) |
+| An activity under Temporal's mock activity environment | deterministic | deterministic | It starts no process (`D29` rule 2.1) |
+| A replay of a history | replay | deterministic where a measurement shows it starts no process and arms no timer under `D29` rule 3, and host otherwise | It opens no connection. It proves determinism and the release check's reading, and no behaviour |
+| The workflows' wiring, the Service's semantics Rigger relies on, and a Schedule's runs | integration | host | Each runs on a real dev server, from the installed `temporal` CLI, and declares wiring under `D29` rule 11 |
+| A deadline the Service enforces, and a dispatch activity's effect on a real process | resilience | host | Its claim is a real deadline or what the operating system did (`D29` rule 2.3) |
 
-**Logic stays testable at commit.** The card workflow holds no decision logic, so the deterministic
-tier tests every branch on a card in `decide`. A workflow test proves wiring: that the workflow
-calls what `decide` answered, in order, and ends as "The card workflow" says.
+**Logic stays testable at commit.** The card workflow holds no decision logic. The deterministic
+tier tests every branch on a card in `decide`, and every choice over an activity's answer in
+`src/scheduling/card-steps.mjs`. That module imports nothing from `@temporalio/workflow`. A workflow
+test proves wiring: that the workflow calls what the choice answered, in order, and ends as "The
+card workflow" says. It needs one execution for each sequence of activities, not one for each
+combination of a choice's inputs.
+
+**Admitting a live test.** `D45` rule 3 says when a test a change adds may reach the dev server or
+wait out a real deadline. A scenario that already runs in a file is observed, not run again.
 
 **Isolation.**
 
