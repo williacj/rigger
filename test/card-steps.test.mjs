@@ -445,21 +445,22 @@ const ANSWERS = Object.freeze({
 });
 
 test('S1: `decide`\'s answer has the workspace removed first for `remove`, the claim\'s column changed once in a run, and then what its action names: a workspace prepared and `decide` asked again, a dispatch, `decide` asked again, the maker\'s settle, the panel, the hold\'s notice, the escalation, the directories removed and the move to Done, the move, or the run returned', () => {
-  const ACTIONS = ['dispatch', 'continue', 'again', 'settled', 'judge', 'hold', 'escalate', 'move to done', 'move to review', 'wait'];
+  const ACTIONS = ['dispatch', 'continue', 'again', 'settled', 'judge', 'hold', 'escalate', 'move to done', 'move to review', 'move to merging', 'wait'];
   let cases = 0;
   for (const removing of [false, true]) {
     for (const named of ACTIONS) {
-      for (const claimed of [false, true]) {
+      // A run that claimed already, its claim's change moving the card or keeping it where it was (`changeColumn` answering `kept`).
+      for (const claimed of [false, 'moved', 'kept']) {
         // A workspace not to prepare is one `decide` answers with `prepare` false or with none.
         for (const prepare of named === 'dispatch' || named === 'continue' ? [undefined, false, true] : [undefined]) {
           for (const stepNamed of named === 'dispatch' || named === 'continue' ? [false, true] : [false]) {
             cases += 1;
             const action = named.startsWith('move') ? 'move' : named;
-            const own = { action, code: 'a', ...(named === 'move to done' ? { to: 'done' } : {}), ...(named === 'move to review' ? { to: 'review' } : {}), ...(prepare === undefined ? {} : { prepare }), ...(stepNamed ? { step: 'lint' } : {}) };
+            const own = { action, code: 'a', ...(named === 'move to done' ? { to: 'done' } : {}), ...(named === 'move to review' ? { to: 'review' } : {}), ...(named === 'move to merging' ? { to: 'merging' } : {}), ...(prepare === undefined ? {} : { prepare }), ...(stepNamed ? { step: 'lint' } : {}) };
             const decision = removing ? { ...own, action: 'remove', following: action } : own;
             // A run claimed already: its first answer was a dispatch whose workspace L1 prepared.
             const decisions = claimed ? [{ action: 'dispatch', prepare: true }, decision] : [decision];
-            const { steps, done, end } = dispatchingRun(decisions, ANSWERS);
+            const { steps, done, end } = dispatchingRun(decisions, claimed === 'kept' ? { ...ANSWERS, claim: { value: { outcome: 'kept' } } } : ANSWERS);
             const at = `remove ${removing}, ${named}, claimed ${claimed}, prepare ${prepare ?? 'none'}, step ${stepNamed}`;
             // The rule, as the table's answers name them.
             const before = claimed ? ['decide', 'claim', 'prepare'] : [];
@@ -467,12 +468,12 @@ test('S1: `decide`\'s answer has the workspace removed first for `remove`, the c
             const bodies = {
               dispatch: prepare ? ['prepare', 'decide'] : stepNamed ? ['dispatch', 'decide'] : ['dispatch', 'settle'],
               again: ['decide'], settled: ['settle'], judge: ['panel'], hold: ['notice'], escalate: ['escalate'],
-              'move to done': ['remove', 'move'], 'move to review': ['move'], wait: [],
+              'move to done': ['remove', 'move'], 'move to review': ['move'], 'move to merging': ['move'], wait: [],
             };
             bodies.continue = bodies.dispatch;
             const expected = [...before, 'decide', ...(removing ? ['remove'] : []), ...(claims ? ['claim'] : []), ...bodies[named]];
             assert.deepEqual(steps, expected, `${at}: the steps`);
-            const placed = claimed || claims ? { to: 'coding' } : {};
+            const placed = claimed === 'moved' || claims ? { to: 'coding' } : {};
             // The run ends on the last step the answer names, or on the answer itself where it names none.
             const last = bodies[named].at(-1);
             const answer = {
@@ -497,7 +498,7 @@ test('S1: `decide`\'s answer has the workspace removed first for `remove`, the c
       }
     }
   }
-  assert.equal(cases, 2 * (2 * 2 * 3 * 2 + 8 * 2), 'every combination ran');
+  assert.equal(cases, 2 * (2 * 3 * 3 * 2 + 9 * 3), 'every combination ran');
 });
 
 test('S2: a maker\'s role dispatch that ran has the maker\'s settle, and a step\'s dispatch, or a role\'s that came to anything else, has `decide` asked again', () => {
@@ -536,41 +537,46 @@ test('S3: the maker\'s settle answering `review` or `unstarted` has `decide` ask
   }
 });
 
-test('S4: the result names as `to` the column of the claim\'s change, or Review after a later settle answering `review`, over the column `decide`\'s answer names, and a panel\'s, an escalation\'s or a move\'s own column over either', () => {
+test('S4: the result names as `to` the column the last of the claim\'s change and a settle answering `review` left, none where a kept claim was last, over the column `decide`\'s answer names, and a panel\'s, an escalation\'s or a move\'s own column over either', () => {
   const ENDS = ['settled', 'judge', 'hold', 'escalate', 'move', 'wait'];
+  // The claim's change answers `moved`, naming Coding, or `kept` where the card stayed put (`changeColumn`), naming none.
+  const CLAIMS = { moved: { outcome: 'moved', to: 'coding' }, kept: { outcome: 'kept' } };
+  // The orders in which the claim's change and a settle answering `review` came before the run's last answer.
+  const HISTORIES = [[], ['review'], ['moved'], ['kept'], ['moved', 'review'], ['kept', 'review'], ['review', 'moved'], ['review', 'kept']];
   let cases = 0;
-  for (const claimMade of [false, true]) {
-    for (const reviewed of [false, true]) {
-      for (const ending of ENDS) {
-        for (const ownNamed of [false, true]) {
-          // A judge's answer always makes the claim's change, so it ends no run the claim did not change.
-          if (ending === 'judge' && !claimMade) continue;
-          cases += 1;
-          const own = ownNamed ? { to: 'merging' } : {};
-          const ownsAnswer = ending === 'judge' || ending === 'escalate';
-          const decision = { action: ending, code: 'e', ...(ownsAnswer ? {} : own) };
-          const answers = { ...ANSWERS, panel: { value: { outcome: 'passed', ...own } }, escalate: { value: { outcome: 'placed', ...own } } };
-          // The leading answer's settle answers `review` where the card is placed in Review, and otherwise `unstarted`; a later one ends the run.
-          let settles = 0;
-          const leading = claimMade ? [{ action: 'dispatch', code: 'l' }] : reviewed ? [{ action: 'settled', code: 'l' }] : [];
-          const { done, end } = drive((sofar) => dispatchingNext({ done: sofar }), (step, sofar) => {
-            const turns = sofar.filter((each) => each.step === 'decide').length;
-            if (step.step === 'decide') return { value: turns < leading.length ? leading[turns] : turns === leading.length ? decision : WAIT };
-            if (step.step === 'settle') { settles += 1; return { value: { outcome: leading.length > 0 && settles === 1 ? (reviewed ? 'review' : 'unstarted') : 'finished' } }; }
-            return answers[step.step];
-          });
-          const at = `claim made ${claimMade}, reviewed ${reviewed}, ${ending}, own column ${ownNamed}`;
-          const placed = reviewed ? 'review' : claimMade ? 'coding' : undefined;
-          const expected = { settled: placed ?? own.to, judge: own.to ?? placed, hold: placed ?? own.to, escalate: own.to, move: own.to, wait: placed ?? own.to }[ending];
-          assert.equal(end.step, 'return', at);
-          assert.equal(end.answer.to, expected, `${at}: the column`);
-          assert.equal(Object.hasOwn(end.answer, 'to'), expected !== undefined, `${at}: a column named only where one is`);
-          if (ending === 'escalate') assert.deepEqual(done.at(-1).placed, placed === undefined ? {} : { to: placed }, `${at}: the escalation handed the column`);
-        }
+  for (const history of HISTORIES) {
+    for (const ending of ENDS) {
+      for (const ownNamed of [false, true]) {
+        const claim = history.find((each) => each !== 'review');
+        // A judge's answer makes the claim's change where none came before it, so it always follows one.
+        if (ending === 'judge' && claim === undefined) continue;
+        cases += 1;
+        // A claim last before a judge is the judge's own, made in its round; any other comes from a leading dispatch.
+        const leadingEvents = ending === 'judge' && history.at(-1) === claim ? history.slice(0, -1) : history;
+        const leading = leadingEvents.map((each) => (each === 'review' ? { action: 'settled', code: 'r' } : { action: 'dispatch', code: 'c' }));
+        const own = ownNamed ? { to: 'merging' } : {};
+        const ownsAnswer = ending === 'judge' || ending === 'escalate';
+        const decision = { action: ending, code: 'e', ...(ownsAnswer ? {} : own) };
+        const answers = { ...ANSWERS, claim: { value: CLAIMS[claim] ?? CLAIMS.moved }, panel: { value: { outcome: 'passed', ...own } }, escalate: { value: { outcome: 'placed', ...own } } };
+        // Each leading answer's settle answers `review` for a review and `unstarted` after a claim's dispatch; the last answer's settle ends the run.
+        const { done, end } = drive((sofar) => dispatchingNext({ done: sofar }), (step, sofar) => {
+          const turns = sofar.filter((each) => each.step === 'decide').length;
+          if (step.step === 'decide') return { value: turns < leading.length ? leading[turns] : turns === leading.length ? decision : WAIT };
+          if (step.step === 'settle') return { value: { outcome: turns <= leading.length ? (leading[turns - 1].action === 'settled' ? 'review' : 'unstarted') : 'finished' } };
+          return answers[step.step];
+        });
+        const at = `history ${JSON.stringify(history)}, ${ending}, own column ${ownNamed}`;
+        const placed = { review: 'review', moved: 'coding', kept: undefined }[history.at(-1)];
+        const expected = { settled: placed ?? own.to, judge: own.to ?? placed, hold: placed ?? own.to, escalate: own.to, move: own.to, wait: placed ?? own.to }[ending];
+        assert.equal(end.step, 'return', at);
+        assert.equal(done.filter((each) => each.step === 'claim').length, claim === undefined ? 0 : 1, `${at}: one claim's change`);
+        assert.equal(end.answer.to, expected, `${at}: the column`);
+        assert.equal(Object.hasOwn(end.answer, 'to'), expected !== undefined, `${at}: a column named only where one is`);
+        if (ending === 'escalate') assert.deepEqual(done.at(-1).placed, placed === undefined ? {} : { to: placed }, `${at}: the escalation handed the column`);
       }
     }
   }
-  assert.equal(cases, 2 * 2 * 6 * 2 - 2 * 2, 'every combination ran');
+  assert.equal(cases, HISTORIES.length * ENDS.length * 2 - 2 * 2, 'every combination ran');
 });
 
 test('S1 to S4: a step of a dispatching claim that failed fails the run with its failure, and no step follows it', () => {
