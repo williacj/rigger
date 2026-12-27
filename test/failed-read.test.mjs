@@ -321,6 +321,29 @@ test('a process past the bound on its kill, or that Rigger may not signal, is a 
   });
 });
 
+// The defect: a later read taking two rows of the table joined by a Unicode separator for one process, and the second for gone.
+// Part of R-STATE-44, whose own test is above.
+test('a later whole-table read that prints two processes on one line shows neither gone', { timeout: 30_000 }, async (t) => {
+  for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) await t.test(label, async (t) => {
+    const world = failedReadWorld(t);
+    await world.start();
+    await world.advance(1000);
+    const [{ escaped }] = world.models;
+    world.table.get(escaped).outlives = true;
+    world.fail('workspace');
+    const row = (pid) => `${String(pid).padStart(5)} S Thu Oct 29 12:00:00 2026`;
+    world.fail('standing', { status: 0, stdout: `${row(1)}${mark}${row(escaped)}\n`, stderr: '' });
+    world.finish();
+    await world.runsUntil(() => world.reads.filter(({ part, blocking }) => part === 'standing' && !blocking).length > 2, 'no pass read the table');
+    assert.ok(!world.isEnded(escaped), 'the premise: the process is alive');
+    assert.deepEqual([world.ended, world.standing()], [0, [`process ${escaped}`]], 'the process was taken for gone');
+    world.table.get(escaped).outlives = false;
+    world.healAll();
+    await world.settled();
+    assert.deepEqual([world.isEnded(escaped), readGroups(world.state)], [true, []]);
+  });
+});
+
 /** Runs `world` to the time `at`, asserting before it that no sign stands. */
 async function unstandingUntil(world, at) {
   while (world.clock.now() < at) {

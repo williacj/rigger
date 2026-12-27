@@ -890,7 +890,7 @@ function* beforeKill(group, members, sightings, kill, timeout, deadline, now = r
 function* namedNow(pids) {
   try {
     const names = yield* namesOf(pids, function* (args) { return yield args; });
-    const commands = recordable(rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command=']));
+    const commands = recordable(rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command='], true));
     return pids.filter((pid) => names.has(pid) && commands.has(pid)).map((pid) => ({ pid, name: names.get(pid), cmd: commands.get(pid) }));
   } catch {
     return [];
@@ -1035,7 +1035,7 @@ export function* census(group, kill, deadline, now = realHost.clock.now, trace) 
     }
   };
   const column = function* (name) {
-    const rows = rowsOf(yield* read(['-ww', '-g', String(group), '-o', `pid=,${name}=`]));
+    const rows = rowsOf(yield* read(['-ww', '-g', String(group), '-o', `pid=,${name}=`]), name !== 'stat');
     for (const pid of rows.keys()) if (!sightings.has(pid)) sightings.set(pid, undefined);
     return rows;
   };
@@ -1126,12 +1126,12 @@ function* namesOf(pids, read) {
   return names;
 }
 
-/** Each line of a read of one column, by the pid it begins with. */
-function rowsOf(printed) {
+/** Each line of a read, by the pid it begins with. Only where `separators` is true, as for a command line, may one hold U+2028 or U+2029. */
+function rowsOf(printed, separators) {
   const rows = new Map();
   for (const line of printed.split('\n').filter(Boolean)) {
     // The pid is right-aligned and followed by one space, so the rest of the line is the column.
-    const row = /^\s*(\d+) (.*)$/.exec(line);
+    const row = (separators ? /^\s*(\d+) ([^\r]*)$/ : /^\s*(\d+) (.*)$/).exec(line);
     // A row this cannot read is a process it cannot name, so the census fails rather than
     // leave that process out of it.
     if (!row) throw new Error(`the process table held a row the census cannot read: ${JSON.stringify(withoutUserinfo(line))}`);
@@ -1638,7 +1638,7 @@ function* described(stuck, named = []) {
   const known = new Map(named.map((member) => [member.pid, member]));
   const unknown = stuck.filter(({ pid }) => !known.has(pid)).map(({ pid }) => pid);
   const names = unknown.length === 0 ? new Map() : yield* namesOf(unknown, function* (args) { return yield args; });
-  const commands = unknown.length === 0 ? new Map() : recordable(rowsOf(yield ['-ww', '-p', unknown.join(','), '-o', 'pid=,command=']));
+  const commands = unknown.length === 0 ? new Map() : recordable(rowsOf(yield ['-ww', '-p', unknown.join(','), '-o', 'pid=,command='], true));
   return stuck.map(({ pid, reason }) => ({ pid, name: known.get(pid)?.name ?? names.get(pid), cmd: known.get(pid)?.cmd ?? commands.get(pid), reason }));
 }
 
@@ -1755,7 +1755,7 @@ function workingIn(printed, directory, host = realHost) {
   const pids = [];
   let listed;
   for (const line of printed.split('\n').filter(Boolean)) {
-    const [, field, value] = /^([pufn])(.*)$/.exec(line) ?? [];
+    const [, field, value] = /^(?=n|.*$)([pufn])([^\r]*)$/.exec(line) ?? [];
     if (field === undefined || ((field === 'p' || field === 'u') && !/^\d+$/.test(value)) || (field !== 'p' && listed === undefined)) {
       throw new Error(`the census of working directories held a line it cannot read: ${JSON.stringify(line)}`);
     }
@@ -1978,7 +1978,7 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
       for (const pid of held) ours.add(pid);
       held.clear();
       const names = yield* namesOf([...before.keys()], function* (args) { return yield args; });
-      const commands = recordable(rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command=']));
+      const commands = recordable(rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command='], true));
       const after = rowsOf(yield ['-p', pids.join(','), '-o', 'pid=,stat=']);
       if (!stopped(after) || ![before, names, commands].every((each) => samePids(each, after))) continue;
       const killedNow = [];
