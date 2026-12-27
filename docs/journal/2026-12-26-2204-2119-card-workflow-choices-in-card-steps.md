@@ -93,7 +93,7 @@ took, not for a saved hold, so it is outside this card's class.
 | P3 | A routed role's heartbeat timeout redone, a judge's step settled, or a cancelled run's groups left running |
 | P4 | A judge's dispatch the Service ended settled a second time, or a withheld step not stopping the try |
 | P5 | Retries going on past a failed retry, or out of the panel's order |
-| P6 | `decide` skipped in a cancelled run no judge failed in, or the wrong kept failure reported |
+| P6 | `decide` skipped in a cancelled run no judge failed in, a held try's notice not asked after a failed `decide` or an escalation, or the wrong kept failure reported, a failed notice beside a failed `decide` or escalation included |
 | P7 | A notice owed by a failure's wording rather than its mark, or none owed for a held try |
 | P7, as the panel acts on it | `panelNext` asking `noticeOwed` without the tries or without the kept failures, so a held try or a marked judge's or `decide`'s failure goes without its notice |
 | P8, the first test | The last hold kept instead of the first, or a saved hold left without its notice |
@@ -173,6 +173,74 @@ bundle, built by `workflowBundle` from the head's `workflows.mjs` and `failures.
 those 37 histories through `test/card-replay.mjs`: 37 `replayed` lines, each with `"error":null`,
 and the process exited 0. The throwing workflow's histories are not the card workflow's, so they
 were not replayed.
+
+## Round 1's verdicts
+
+### The P6 matrix and a notice failure beside another kept failure
+
+Both judges found that the P6 matrix produced a failed notice only after L2 decided a hold. A held
+try owes a notice after any decision, a failed `decide` and an escalation included, so a notice
+failure can be kept beside a failed `decide` or a failed escalation write. Reversing
+`...done.filter(failed)` in `panelNext`, or keeping a notice's failure only where L2 decided a hold,
+survived. The P6 matrix now runs every combination over one more input, a try that held or none.
+Where a try held, the notice is asked after `decide` whatever it answered, and its outcome ranges
+over a failure, a cancellation and success, up to three kept failures in all. Each combination
+asserts the steps and the run's end. The judges' probes are rows of it: a held try, L2's escalation,
+its write failing and the notice failing, cancelled or not.
+
+Each is `npm run mutation:receipt` at 8a08a9d9 with the anchor found once, through the suite slot:
+
+| Mutation of `card-steps.mjs` | Status | The test failing, at its assertion |
+|---|---|---|
+| `...done.filter(failed)` to `...done.filter(failed).reverse()` | killed | P6: "try held true, judges failed [], decide {"fails":true,"cancelling":false}, escalation undefined, notice {"fails":true,"cancelling":false}, cancelled false, ended false: the first cancellation kept, else the first failure" |
+| `...done.filter(failed)` to keep a notice's failure only where `decision?.action === 'hold'` | killed | P6: "try held true, judges failed [], decide {"fails":true,"cancelling":false}, escalation undefined, notice {"fails":true,"cancelling":true}, cancelled false, ended false: the first cancellation kept, else the first failure" |
+
+The fault class, as the reviewer names it: deterministic panel tests that leave out a notice failure
+beside another failure after the judges. `git grep -n 'panelNext(' -- test` at 8a08a9d9 finds two
+hits, both in `test/card-steps.test.mjs`. Line 240 is the P6 matrix, now fixed. Line 367 is the P7
+test "as the panel acts on it". It asserts only which steps come, not the failure a run ends with, so
+it is not an instance. The architect's `git grep -nE 'panelNext|notice of decide' HEAD -- test`
+finds those two and the import on line 13, nothing else.
+
+### Replay of the base's histories, the worker scenes included
+
+The 060e67d6 replay above covered only the histories `closed()` collects. The H1 and H2 tests read
+theirs through `test/workers-scene.mjs`, which that replay did not see.
+
+Under the PM's revision of 2026-12-27, item 18 excludes a history in which a failed `decide` or
+judge carries the base's saved-hold suffix (`HOLD_SAVED`) with no typed mark. `git grep HOLD_SAVED
+v0.3.0 -- src`, at the latest tag, finds nothing and exits 1.
+
+I made a scratch worktree at the base, 1e8b532e, and installed its dependencies with `npm ci`. Two
+scratch lines appended each history to a file as base64 protobuf: one in `closed()` of
+`test/card-workflow-host.test.mjs`, one in `ran` of `test/workers-scene.mjs`. Each line was
+tagged with whether the card bundle made it. `npm test -- --host test/card-workflow-host.test.mjs`
+ran there through the suite slot and passed 129 of 129. It dumped 138 histories: 25 from
+`closed()` and 109 from the worker scenes are the card workflow's, and 4 are the throwing
+workflow's, which were not replayed.
+
+The 134 card histories were replayed through `test/card-replay.mjs` twice: against a bundle built
+by `workflowBundle` from the head's `workflows.mjs` and `failures.mjs`, and against one built from
+the base's. Because the helper exits 0 on replay errors, each history's `replayed` JSON was read
+and matched by run id:
+
+| Bundle | Clean | With an error |
+|---|---|---|
+| The base's | 134 | 0 |
+| The head's | 130 | 4 |
+
+Every history outside the exclusion replays clean at the head. The four that do not are each
+worker-scene histories inside it. In each, `decide` failed with the base's suffix and no details,
+and the base then scheduled the hold's notice:
+
+| Scene | `decide`'s failure, event | Its message | Details | Head's replay error | Base's next activity |
+|---|---|---|---|---|---|
+| `h1-unrecorded` | 68 | "activity decide failed; the worker's log holds why under log-…; its hold's closer was saved" | none | `[TMPRL1100] Nondeterminism error: Fail workflow machine does not handle this event: HistoryEvent(id: 72, UpsertWorkflowSearchAttributes)` | `holdNotice`, 73 |
+| `h2` | 50 | the same, its own log id | none | the same, at `HistoryEvent(id: 54, UpsertWorkflowSearchAttributes)` | `holdNotice`, 55 |
+| `h2-close` | 50 | the same, its own log id | none | the same, at event 54 | `holdNotice`, 55 |
+| `h2-unrecorded` | 50 | the same, its own log id | none | the same, at event 54 | `holdNotice`, 55 |
+
+In `h1-unrecorded`, a judge's `dispatchRole` also failed, at event 61. Its message carries no suffix.
 
 ## Host files at the head
 
