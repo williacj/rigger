@@ -421,6 +421,46 @@ test('a process past the bound on its kill, or that Rigger may not signal, is a 
     await world.runsUntil(() => world.ended === 2, 'the dispatch did not settle');
     assert.deepEqual([world.recorded(), readGroups(world.state)], [[], []], 'the dispatch left an entry');
   });
+  // Once the bound on its kill has passed, a look at its state shows it alive, and L0 then reads on before the step ends: whether the group
+  // is still the one recorded, or the name of the process, or in a directory of another there that Rigger may not signal.
+  for (const place of ['the group', 'a directory']) for (const by of ["the command's own ending", ...ACTS.slice(0, 2)]) await t.test(`outlives its kill in ${place}, by ${by}, as the read after that look hangs`, async (t) => {
+    const world = failedReadWorld(t, { count: 2 });
+    const [{ group }] = world.models;
+    const pid = place === 'the group' ? group + 2 : 900_000_070;
+    let act;
+    let from;
+    let killed;
+    let looked = false;
+    let hung = false;
+    const begins = () => {
+      from = world.signals.length;
+      world.runsProcess(pid, place === 'the group' ? { group, outlives: true } : { cwd: act.workspace, outlives: true });
+      if (place === 'a directory') world.runsProcess(pid + 1, { cwd: act.workspace, refuses: true });
+    };
+    const reads = ({ part, args }) => {
+      killed ??= world.signals.slice(from).find(({ target, name }) => name === 'SIGKILL' && [pid, ...(place === 'the group' ? [-group] : [])].includes(target))?.at;
+      const names = args.at(-1) === 'ucomm=';
+      // With its name unread, the step reads it again once the bound has passed.
+      if (names && args[1] === String(pid) && !looked) world.fail(part, undefined, 1);
+      if (killed === undefined || world.clock.now() < killed + 10_000 || hung) return;
+      if (args.at(-1) === 'pid=,stat=') looked = true;
+      else if (looked && (place === 'the group' || names)) { hung = true; world.fail(part, HANGS, 1); }
+    };
+    if (by.startsWith('the command')) {
+      await world.start();
+      await world.advance(1000);
+      act = { over: false, workspace: world.workspaces[0], go() { begins(); world.onRead = reads; world.finish(); world.settled().then(() => { act.over = true; }); } };
+    } else act = await acts(world, by, { begins, reads });
+    act.go();
+    await world.runsUntil(() => hung || act.over, 'the act did not go on');
+    await world.advance(2000);
+    assert.equal(act.over, false, 'the premise: the read is in flight');
+    assert.ok(world.standing().includes(`process ${pid}`), 'the process is no sign while the read is in flight');
+    await world.start({ id: 'd-new', card: 7 });
+    assert.equal(entryOf(world, 'd-new'), undefined, 'a dispatch started beside it');
+    world.table.delete(pid);
+    await world.runsUntil(() => act.over, 'the act did not end');
+  });
   await t.test("refuses, found in a directory by the card's group ending, as the read of its start time hangs", async (t) => {
     const world = failedReadWorld(t, { count: 2 });
     const pid = 900_000_070;
