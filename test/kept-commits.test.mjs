@@ -266,6 +266,18 @@ test('which maker is told of a set, in each row R-WORK-83 gives for a card a per
       await runs(world, 2, 'second');
       return [world, undefined];
     },
+    ...Object.fromEntries(['refs/heads', 'REFS/HEADS'].map((within) => [`T10, removed by a person with the card's branch, beside a branch ${within}/rigger-10`, async () => {
+      const world = stopping(t, [leaves('one')]);
+      await runs(world, 1, 'first');
+      await stoppedBeforeItsMaker(world);
+      gitIn(world.consumer, 'update-ref', '-d', keptAt(world.tips[0]));
+      removeWorktreeAt(world.consumer, join(world.workspaceRoot, 'rigger-10'));
+      gitIn(world.consumer, 'branch', '-D', 'rigger-10');
+      commits(worktreeAt(world.consumer, join(world.directory, 'theirs'), `${within}/rigger-10`), 'theirs');
+      await runs(world, 2, 'second');
+      assert.deepEqual(keptIn(world.consumer), []);
+      return [world, undefined];
+    }])),
     'T10, removed by a person, with an older set kept since the last maker ran': async () => {
       const world = stopping(t, [leaves('one')]);
       await runs(world, 1, 'first');
@@ -660,17 +672,17 @@ test('where git is ended just after it writes the ref and before it answers, the
   }
 });
 
-// The break: a branch git was stopped from resolving is read as one the card has not, so its commits go.
+// The break: a branch git was stopped from finding or reading is taken for one the card has not, so its commits go.
 // proves R-WORK-82, R-FAIL-8
-test('where git is ended before it answers what the card\'s branch holds, no maker runs, nothing is kept, and the branch and the earlier workspace stand', async (t) => {
-  for (const how of Object.keys(ENDINGS)) {
+test('where git is ended before it answers whether the card\'s branch exists or what it holds, no maker runs, nothing is kept, and the branch and the earlier workspace stand', async (t) => {
+  for (const question of ['show-ref', 'rev-parse']) for (const how of Object.keys(ENDINGS)) {
     const world = stopping(t, [(cwd) => { const tip = commits(cwd, 'one'); writeFileSync(join(cwd, 'loose'), 'never added\n'); return tip; }]);
     await runs(world, 1, 'first');
     let asked = 0;
 
-    await endingGit(world, how, (args) => args[0] === 'rev-parse' && args.at(-1) === 'refs/heads/rigger-10' && (asked += 1)).catch(() => {});
+    await endingGit(world, how, (args) => args[0] === question && args.at(-1) === 'refs/heads/rigger-10' && (asked += 1)).catch(() => {});
 
-    assert.equal(asked, 2, `the premise: ${how} ended the question at both tries`);
+    assert.equal(asked, 2, `the premise: ${how} ended ${question} at both tries`);
     assert.equal(world.makers().length, 1, `${how}: no maker ran`);
     assert.equal(world.events().filter(({ event }) => event === 'workspace.failed').length, 2, how);
     assert.deepEqual(keptIn(world.consumer), [], how);

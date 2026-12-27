@@ -3904,6 +3904,28 @@ test('commits on a branch under a directory of card 42\'s branch name are not ca
   assert.deepEqual(here.events().filter(({ event }) => event === 'workspace.kept'), []);
 });
 
+// The break: git reads the name of an absent branch inside another branch's name, whose commits are then kept under card 42's name.
+// proves R-WORK-82
+test('commits on another branch that git may answer for card 42\'s absent one are not card 42\'s to keep, loose or packed', async (t) => {
+  for (const within of ['refs/heads', 'REFS/HEADS']) for (const packed of [false, true]) {
+    await t.test(`${within}/rigger-42, ${packed ? 'packed' : 'loose'}`, async (each) => {
+      const here = untimedWorld(each);
+      const tip = unpushed(worktreeAt(here.repository, join(here.directory, 'other'), `${within}/rigger-42`), 'theirs');
+      // The disk says whether a loose name in another letter case is this one to git. Packed, it is not on any disk.
+      const alike = existsSync(join(here.repository, '.git/refs/heads/refs/heads/rigger-42')) && !(packed && within !== 'refs/heads');
+      if (packed) gitIn(here.repository, 'pack-refs', '--all');
+      const answered = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'refs/heads/rigger-42'], { cwd: here.repository, env: gitEnvironment(), encoding: 'utf8' }).stdout.trim();
+      assert.equal(answered, alike ? tip : '', 'the premise: what git answers for the absent branch');
+      const said = [];
+
+      const { kept } = await here.make(42, { keeping: ({ ref }) => said.push(ref) });
+
+      assert.deepEqual([kept, said, keptIn(here.repository), l1(here.events(), 42, 'workspace.kept')], [[], [], {}, []]);
+      assert.equal(gitIn(here.repository, 'for-each-ref', '--format=%(refname)', '--points-at', tip).trim(), `refs/heads/${within}/rigger-42`, 'that branch is where it was');
+    });
+  }
+});
+
 // The break: card 1 answers card 10's sets, or a ref somebody wrote beside Rigger's own.
 // proves R-WORK-82, R-WORK-83
 test('the sets a workspace answers are its own card\'s alone, each with whether it builds on the start and holds commits the start lacks', async (t) => {

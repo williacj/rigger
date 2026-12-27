@@ -10,11 +10,10 @@ A set is what Rigger keeps at one making of a workspace. Commits kept again afte
 
 `R-WORK-82` and `R-WORK-83` hold for a card where all of these are true:
 
+- The branch topic is printable ASCII, since Rigger starts no maker in a workspace whose path holds any other character. It has not changed since the card's branch or any of its sets was made.
 - The card's branch does not exist, or is an ordinary local branch and not a symbolic ref.
-- No other local branch has the name of the card's branch in another spelling, as in letter case or accents.
-- No other ref's name ends in the full ref name of the card's branch.
-- Rigger alone made the card's sets and the directory that holds them, and no other directory there has that name in another spelling.
-- The branch topic has not changed since the card's branch or any of its sets was made.
+- No other local branch has the name of the card's branch in another spelling, as in letter case.
+- Rigger alone made every ref and directory that `git for-each-ref refs/rigger` reads, and no other is named so in another spelling.
 - No fetch writes the card's branch, and none writes or removes a set.
 - The repository's history is whole, with no shallow boundary, graft or replacement.
 - Each of the repository's remotes is another repository.

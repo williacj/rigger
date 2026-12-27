@@ -383,11 +383,11 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * call, which then rejects. Any other end of it is no answer, whatever it wrote, and keeps nothing.
      */
     async keepUnpushed(branch, start, written) {
-      // Git resolves the name here as it does where the branch is reset, whatever spelling it holds it in.
-      const held = await call(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
+      // `show-ref --verify` looks up this one name, where `rev-parse` alone would also try it inside other refs' names.
+      const held = await call(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
       if (held.exit === 1) return undefined;
       if (held.exit !== 0) throw failed(git, held, timeout);
-      const tip = held.stdout.trim();
+      const tip = (await answer(['rev-parse', '--verify', `refs/heads/${branch}`])).trim();
       const count = Number(await answer(['rev-list', '--count', tip, '--not', start, '--remotes']));
       if (count === 0) return undefined;
       const set = { ref: `${keptUnder(branch)}${tip}`, count };
