@@ -14,7 +14,7 @@ the copied warm runner independent of that host. No production code or assertion
 Measurements on 2026-11-23 UTC, at 8c996332 plus this fixture edit, used npm test through
 the repository harness with the external TMPDIR specified by the dispatch. Complete output,
 commands, refs, UTC timestamps, exits and one-minute loads are retained under
-/Users/cjwilliams/GitHub/rigger-worktrees/codex-1466-tmp/:
+~/GitHub/rigger-worktrees/codex-1466-tmp/:
 
 - 1466-r7-standalone-red.log: unchanged warm-runner case, exit 1, tests=1,
   pass=0, fail=1; load=1.42 at start and end.

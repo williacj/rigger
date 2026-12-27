@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { dirname } from 'node:path';
+import { readlinkSync, symlinkSync } from 'node:fs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { admission } from '../src/scheduling/admission.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
@@ -139,9 +141,10 @@ async function ownerAfter(options, expectedMakes, reason) {
 
 const unstarted = (message) => Object.assign(new Error(message), { code: 'NOT_STARTED' });
 const refusedDirectory = () => Object.assign(new Error('R-WORK-32 refuses /escalations/rigger-12/pm'), { code: 'WORKSPACE_REFUSED' });
+/** Puts a person's symbolic link, leading to the role's own directory, where the scratch base goes (`R-WORK-27`). */
 const refusedScratch = (made) => {
-  mkdirSync(made.scratch, { recursive: true });
-  writeFileSync(join(made.scratch, 'pm'), 'a person left this file\n');
+  mkdirSync(dirname(made.scratch), { recursive: true });
+  symlinkSync(made.path, made.scratch);
 };
 
 // proves R-ESCALATE-21, R-ESCALATE-26
@@ -163,8 +166,8 @@ test('a refused escalation directory goes through the existing card-local escala
 // proves R-ESCALATE-12
 test('a refused scratch directory goes through the existing card-local escalation without retry', { timeout: 20000 }, async () => {
   const here = await ownerAfter({ beforeDispatch: refusedScratch }, 1, /pm.*scratch.*rigger-12/);
-  const path = join(here.directories.made[0].path, '..', '..', '..', 'scratch', 'rigger-12', 'pm');
-  assert.equal(readFileSync(path, 'utf8'), 'a person left this file\n');
+  const path = join(here.directories.made[0].path, '..', '..', '..', 'scratch', 'rigger-12');
+  assert.equal(readlinkSync(path), here.directories.made[0].path);
   assert.deepEqual(here.agent.runs().map((run) => run.role), ['engineer']);
 });
 

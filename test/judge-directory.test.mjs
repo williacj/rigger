@@ -33,6 +33,7 @@ import { fixture, gitFailingDetachedAdd, withFirstOnPath } from './process-fixtu
 import { heldWorktreeAdd, hidingOtherAdds, unreadableProcessTable, untimedGit } from './process-fixtures.mjs';
 import { makeEscalationDirectory } from '../src/execution/workspace.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
+import { unreadableLeftover } from './unresolved-trees.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, with card 42's pull request head pushed
@@ -685,6 +686,52 @@ test('the next make of a judge\'s directory whose trees are as L1 made them fail
   assert.deepEqual(unchanged(here, here.path), before);
 });
 
+/** The loop's pull of card 42, in `here`, for its maker's next attempt, over L1's real workspace make and the workspace an earlier attempt made. */
+async function makersNextAttempt(here) {
+  const workspace = (card, head) => makeWorkspace({ root: here.root, topic: 'rigger-{number}', card, head, repository: here.repository, sink: here.sink });
+  gitIn(here.source, 'push', '-q', here.origin, '--delete', 'rigger-42');
+  await workspace(42);
+  const built = ownerWrites(judgeWorld({ cards: [cardIn(42, COLUMNS.ready)], workspace }));
+  await Promise.allSettled([loop({ ...built.handed, judgeDirectory: async () => { throw new Error('no judge is due here'); } }).pull(1)]);
+  assert.ok(built.agent.runs().some(({ role }) => role === 'engineer'), JSON.stringify(built.events?.() ?? recorded(built, 'L1', 'workspace.failed')));
+}
+
+// proves R-WORK-45
+test('given a worktree an earlier dispatch of the card, or of another card, left in its scratch directory where L1 cannot read it, the next judge, the maker\'s next attempt and an escalation role each start, and git still lists that worktree at its commit', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const routes = {
+    'the next judge': (here) => dispatched(here),
+    'the next judge, whose earlier directory stands': async (here) => { await here.make(); await dispatched(here); },
+    'the maker\'s next attempt': makersNextAttempt,
+    'an escalation role': async (here) => {
+      const { scratch: base } = await makeEscalationDirectory({ root: here.root, topic: 'rigger-{number}', card: 42, role: 'architect', head: here.head, repository: here.repository, sink: here.sink });
+      await makeScratch({ base, role: 'architect', card: 42, dispatch: 'd-9f8e7d6c-4e5f-4a6b-8c7d-9e0f1a2b3c4d', repository: here.repository, sink: here.sink });
+    },
+  };
+  for (const [route, starts] of Object.entries(routes)) for (const card of [42, 43]) for (const itself of [false, true]) {
+    await t.test(`${route}, beside a leftover of card ${card} ${itself ? 'that is' : 'in'} a directory nobody can search`, async (each) => {
+      const here = world(each);
+      const leftover = await unreadableLeftover(here, card, itself);
+      assert.deepEqual(leftover.left, [leftover.path]);
+      const before = leftover.held();
+      assert.ok(before.registered, 'git lists the worktree before the next dispatch');
+      await starts(here);
+      assert.deepEqual(leftover.held(), before);
+    });
+  }
+});
+
+test('given a worktree outside every scratch directory that L1 cannot read, and a maker\'s workspace somebody deleted, the maker\'s next attempt makes it again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
+  const here = world(t);
+  const make = () => makeWorkspace({ root: here.root, topic: 'rigger-{number}', card: 44, repository: here.repository, sink: here.sink });
+  const { path } = await make();
+  unsearchableElsewhere(here.repository, asideIn(here));
+  rmSync(path, { recursive: true });
+  assert.equal((await make()).path, path);
+  assert.ok(existsSync(join(path, '.git')));
+});
+
 // proves R-WORK-20
 test('a make beside a path git lists that leads nowhere, a link to itself, makes what it is asked for: a second judge\'s directory and a scratch directory beside a judge\'s head linked to itself, and a judge\'s directory whose trees are as L1 made them beside a worktree elsewhere linked to itself', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); // L0's deadlines stay logical; git and the file system are real.
@@ -702,7 +749,7 @@ test('a make beside a path git lists that leads nowhere, a link to itself, makes
     }],
     ['a scratch directory beside a head linked to itself', async (here) => {
       const made = await besideLinkedHead(here);
-      const scratchDirectory = await makeScratch({ base: made.scratch, role: 'reviewer', card: 42, repository: here.repository, sink: here.sink });
+      const scratchDirectory = await makeScratch({ base: made.scratch, role: 'reviewer', dispatch: 'd-0b51de00', card: 42, repository: here.repository, sink: here.sink });
       assert.equal(lstatSync(scratchDirectory).isDirectory(), true);
     }],
     ['trees as L1 made them beside a worktree elsewhere linked to itself', async (here) => {
