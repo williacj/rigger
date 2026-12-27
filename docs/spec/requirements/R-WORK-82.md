@@ -8,7 +8,18 @@ ABOUTME: Requirement R-WORK-82 of Rigger's requirement register, with any rows t
 
 A set is what Rigger keeps at one making of a workspace. Commits kept again after another maker has run are a new set, even at the same commit. `R-WORK-83` says which maker is told of it. Commits are kept once git answers that it has written their name. Until then they are still on the card's branch, which Rigger has not changed.
 
-`R-WORK-82` and `R-WORK-83` hold in a repository where all of these are true. Its fetches write no local branch. Its history is whole, with no shallow boundary, graft or replacement. Each of its remotes is another repository. No other ref has the name of the card's branch or of a kept set in another spelling, as in letter case or accents, and none that is not a local branch holds that branch's full ref name. In any other repository, Rigger can keep nothing, count or announce the wrong commits, or not tell the maker, and commits can be lost.
+`R-WORK-82` and `R-WORK-83` hold for a card where all of these are true:
+
+- The card's branch does not exist, or is an ordinary local branch and not a symbolic ref.
+- No other local branch has the name of the card's branch in another spelling, as in letter case or accents.
+- No other ref's name ends in the full ref name of the card's branch.
+- Rigger alone made the card's sets and the directory that holds them, and no other directory there has that name in another spelling.
+- The branch topic has not changed since the card's branch or any of its sets was made.
+- No fetch writes the card's branch, and none writes or removes a set.
+- The repository's history is whole, with no shallow boundary, graft or replacement.
+- Each of the repository's remotes is another repository.
+
+For any other card, Rigger can keep nothing, move or lose a set it kept, count or announce the wrong commits, or not tell the maker, and commits can be lost. Where a changed topic gives the card another branch, Rigger leaves the old branch and its sets as they are, and tells no maker of them.
 
 | What Rigger finds as it makes the card's next workspace | Kept |
 |---|---|
