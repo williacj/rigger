@@ -352,6 +352,9 @@ To answer the escalations waiting on you:
    "Escalation"](../ARCHITECTURE.md#escalation) names from the card; Rigger reads the escalation as
    answered once that label is gone, and never removes it itself
    ([`R-ESCALATE-11`](spec/requirements/R-ESCALATE-11.md); [`D27`](spec/decisions/D27.md)).
+   Where a clock trigger is declared, a `rigger run` that is already up does not take the card up
+   again when the label goes. Start `rigger run` again or, where the card has no open pull request,
+   move it to Ready.
 
 A card carrying the label [`ARCHITECTURE.md`, "Escalation"](../ARCHITECTURE.md#escalation) names,
 whose pull request the forge holds as merged, is the exception, which
