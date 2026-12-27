@@ -1211,7 +1211,9 @@ test('the commands a conflict names, run with git around a resolution, push a li
       runs[subcommand](...rest);
     }
 
-    for (const held of [head, line]) gitIn(remote, 'merge-base', '--is-ancestor', held, 'rigger-7');
+    const pushed = gitIn(remote, 'rev-list', 'rigger-7').split('\n');
+    assert.ok(pushed.includes(head), 'the pushed line lacks the base\'s head');
+    assert.ok(pushed.includes(line), 'the pushed line lost a commit it held');
     assert.equal(gitIn(remote, 'ls-tree', '--name-only', 'rigger-7').includes('verb.txt'), resolved !== undefined);
     if (resolved !== undefined) assert.equal(gitIn(remote, 'show', 'rigger-7:verb.txt'), resolved);
     assert.equal(existsSync(join(clone, '.git', 'MERGE_HEAD')), false, 'the merge was left unfinished');
