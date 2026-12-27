@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { containNow, killRecordedGroup, runCommand } from '../src/substrate/process.mjs';
+import { census, containNow, killRecordedGroup, runCommand } from '../src/substrate/process.mjs';
 import { fakeHost } from './fake-host.mjs';
 
 function cleanup(reads) {
@@ -1791,7 +1791,9 @@ test('a dispatch\'s end reads whole a working directory or a command line that h
 
 // proves R-STATE-19
 test('a line in no form the listing prints leaves the dispatch\'s directory unread, whatever separator it holds', async t => {
-  for (const line of ['x1', 'x\u2028n/dispatch', 'x\u2029n/dispatch']) {
+  // The first case of each separator joins to a file descriptor's line the name line after it.
+  const joined = separators.flatMap(([, mark]) => ['fcwd' + mark + 'n/dispatch', 'x' + mark + 'n/dispatch']);
+  for (const line of ['x1', ...joined]) {
     await t.test(JSON.stringify(line), async () => {
       const listing = { stdout: 'p416\nu501\nfcwd\nn/other\n' + line + '\n' };
       const ended = await leaving({ cwd: '/dispatch' }, listing);
@@ -1799,4 +1801,17 @@ test('a line in no form the listing prints leaves the dispatch\'s directory unre
       assert.deepEqual(ended.signs.flatMap(([, { unread }]) => unread.map(({ directory }) => directory)), ['/dispatch']);
     });
   }
+});
+
+// proves R-STATE-19
+test('a census of a group fails on a state row that holds a Unicode line or paragraph separator, which may be two rows', async t => {
+  for (const [label, mark] of separators) await t.test(label, () => {
+    const looks = census(413, () => {}, 1000, () => 0);
+    let look = looks.next();
+    while (!look.done && !(Array.isArray(look.value) && look.value.at(-1).includes('stat='))) {
+      look = looks.next(Array.isArray(look.value) ? '  415 tail\n' : undefined);
+    }
+    assert.equal(look.done, false, 'the census read no state');
+    assert.throws(() => looks.next('  415 S' + mark + '  416 S\n'), /a row the census cannot read/);
+  });
 });

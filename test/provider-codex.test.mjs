@@ -362,6 +362,10 @@ test('given a probe whose skill list holds a line in any other shape, the invoca
     'a trailing space': ['- mine: Mine. (file: r0/mine/SKILL.md) '],
     'a line wrapped onto two': ['- mine: Mine, described', 'at length. (file: r0/mine/SKILL.md)'],
     'another key in place of file': ['- mine: Mine. (path: r0/mine/SKILL.md)'],
+    ...Object.fromEntries([['U+2028', '\u2028'], ['U+2029', '\u2029']].flatMap(([label, mark]) => [
+      [`two skills ${label} joins`, [`- mine: Mine. (file: r0/mine/SKILL.md)${mark}- other: Other. (file: r0/other/SKILL.md)`]],
+      [`a name that holds ${label}`, [`- mi${mark}ne: Mine. (file: r0/mine/SKILL.md)`]],
+    ])),
   };
   for (const [shape, lines] of Object.entries(shapes)) {
     const made = join(root, 'scratch', shape.replaceAll(' ', '-'));
@@ -382,8 +386,7 @@ test('given a probe whose skill list holds a line in any other shape, the invoca
   assert.deepEqual(disabled(args), ['/owner/home/.agents/skills/mine/SKILL.md']);
 });
 
-// The answer's shape is `codexSkillAnswer`'s, from codex-cli 0.159.2. Card #2135 did not measure whether
-// Codex keeps either character in a description.
+// Card #2135 did not measure whether Codex keeps either character in a description.
 test('a skill outside the directory is disabled by its whole path where a Unicode line or paragraph separator is in its description, its path or its root', async (t) => {
   for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) {
     for (const [row, root, name, description] of [
@@ -393,9 +396,8 @@ test('a skill outside the directory is disabled by its whole path where a Unicod
     ]) {
       await t.test(`${row} ${label}`, async (t) => {
         const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
-        const text = ['<skills_instructions>', '### Skill roots', `- \`r0\` = \`${root}\``, '### Available skills',
-          `- m: ${description} (file: r0/${name}/SKILL.md)`, '</skills_instructions>'].join('\n');
-        onPath({ answer: JSON.stringify([{ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] }]) });
+        const sections = ['### Skill roots', `- \`r0\` = \`${root}\``, '### Available skills'];
+        onPath({ answer: probeAnswer([`- m: ${description} (file: r0/${name}/SKILL.md)`], { sections }) });
         let answer;
         await assert.doesNotReject(async () => {
           answer = await codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host });
@@ -404,6 +406,15 @@ test('a skill outside the directory is disabled by its whole path where a Unicod
       });
     }
   }
+});
+
+test('given a probe whose table of roots holds two roots a Unicode line or paragraph separator joins, the invocation rejects rather than read one path from both', async (t) => {
+  for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) await t.test(label, async (t) => {
+    const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+    const sections = ['### Skill roots', `- \`r0\` = \`/a\`${mark}- \`r1\` = \`/b\``, '### Available skills'];
+    onPath({ answer: probeAnswer(['- m: A skill. (file: r0/m/SKILL.md)'], { sections }) });
+    await assert.rejects(codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host }), /under no root its table holds/);
+  });
 });
 
 test('given a probe whose skills block holds no Available skills heading, the invocation rejects naming the probe and the heading', async (t) => {
