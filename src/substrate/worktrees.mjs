@@ -376,7 +376,8 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * Gives the commits on the local `branch` that neither `start` nor any remote-tracking ref holds a
      * ref of their own, and answers it as `ref` with how many there are as `count`, or answers nothing
      * where there are none (`R-WORK-82`). It changes no other ref. `written` is handed that answer once
-     * git has written the ref, even where the sink refused a record of that call, which then rejects.
+     * git has answered, by exiting 0, that it wrote the ref, even where the sink refused a record of that
+     * call, which then rejects. Any other end of it is no answer, whatever it wrote, and keeps nothing.
      */
     async keepUnpushed(branch, start, written) {
       const [tip, name] = (await answer(['for-each-ref', '--format=%(objectname) %(refname)', `refs/heads/${branch}`])).split('\n')[0].split(' ');

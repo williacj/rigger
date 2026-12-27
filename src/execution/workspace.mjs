@@ -99,8 +99,8 @@ const scratchBase = (root, topic, card) => join(root, 'scratch', topicFor(topic,
  * exists.
  *
  * Between the last check that can refuse and the first change, L1 keeps the commits on the branch that
- * were never pushed, hands the set, `{ card, ref, count, start }`, to `keeping` as soon as its ref is
- * written, and records it as `workspace.kept` (`R-WORK-82`). It answers as `kept` each set the card
+ * were never pushed, hands the set, `{ card, ref, count, start }`, to `keeping` as soon as git
+ * answers that it wrote the ref, and records it as `workspace.kept` (`R-WORK-82`). It answers as `kept` each set the card
  * has, as L0's `unpushedKept` answers it, with `start`, the commit the workspace starts at. A keep, a record
  * or that read that fails leaves the branch and the earlier workspace as they were.
  *

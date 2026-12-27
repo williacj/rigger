@@ -16,6 +16,7 @@ import { namesIn, removeClosers } from './admission-world.mjs';
 import { card as boardCard } from './verb-consumer.mjs';
 import { recordPath } from '../src/execution/groups.mjs';
 import { realHost } from '../src/substrate/host.mjs';
+import { GIT_TIMEOUT } from '../src/substrate/worktrees.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
 
 const UNTOLD = /never pushed|refs\/rigger\/kept/;
@@ -493,6 +494,24 @@ test('once and run each print one line for each set they keep, naming the verb, 
   assert.deepEqual([...new Set(printed(world))], [`rigger once: card #10: kept 1 commit never pushed, at ${keptAt(world.tips[0])}`], 'the attempt failed after the keep');
 });
 
+/** How L0 records each way git can be ended before it answers, by what comes before the signal that ends it. */
+const ENDINGS = {
+  'a signal': { outcome: 'failed', before: async () => {} },
+  'its time limit': { outcome: 'timed-out', before: (world) => world.clock.advance(world.clock.now() + GIT_TIMEOUT) },
+};
+
+/** Runs `once` in `world`, each git call that did its work and that `which` picks ended as `ENDINGS` has `how`, before it answers. */
+const endingGit = (world, how, which) => spawningBy(world, (start, args) => {
+  const child = start();
+  const emit = child.emit.bind(child);
+  child.emit = (event, ...given) => {
+    if (event !== 'exit' || given[0] !== 0 || !which(args)) return emit(event, ...given);
+    ENDINGS[how].before(world).then(() => emit('exit', null, 'SIGKILL'));
+    return true;
+  };
+  return child;
+}, 'git');
+
 /** Every call that appends a line `named` picks to the record refused, as a full disk refuses it, while `during` runs. */
 async function refusingToRecord(named, during) {
   const append = fs.appendFileSync;
@@ -543,7 +562,7 @@ test('where the record refuses a set, no maker runs, the refusal is reported and
 
 // The break: something fails between git's write of the ref and the verb's next text, and nobody learns where the commits are.
 // proves R-WORK-82
-test('whichever record is refused, or git call fails to start, after git has written a kept set and before its maker starts, the verb prints where the set is', async (t) => {
+test('whichever record is refused, or git call does not start or is ended by a signal or its time limit once its work is done, after git has written a kept set and before its maker starts, the verb prints where the set is each time git answers that it wrote it', async (t) => {
   const failing = {
     record: async (world, nth) => {
       let failed;
@@ -558,6 +577,11 @@ test('whichever record is refused, or git call fails to start, after git has wri
       }, 'git').catch(() => {});
       return failed;
     },
+    ...Object.fromEntries(Object.keys(ENDINGS).map((how) => [how, async (world, nth) => {
+      let failed;
+      await endingGit(world, how, (args) => nth(() => { failed = args.find((arg) => !arg.startsWith('-')); })).catch(() => {});
+      return failed;
+    }])),
   };
   for (const [kind, attempt] of Object.entries(failing)) {
     const failures = [];
@@ -575,12 +599,12 @@ test('whichever record is refused, or git call fails to start, after git has wri
       });
       if (failed === undefined) break;
       failures.push(failed);
-      // An attempt whose git call failed is made once more, and says the set again where it keeps it again.
+      // An attempt whose git call failed is made once more, and says the set again where git answers again that it wrote it.
       const line = `rigger once: card #10: kept 1 commit never pushed, at ${keptAt(world.tips[0])}`;
-      const attempts = world.events().filter(({ event }) => event === 'workspace.kept').length;
-      assert.deepEqual(printed(world), Array(kind === 'record' ? 1 : attempts).fill(line), `${kind} ${at}, ${failed}`);
+      const writes = world.events().filter(({ event, operation, outcome }) => event === 'call.end' && operation === 'update-ref' && outcome === 'ok');
+      assert.deepEqual(printed(world), Array(kind === 'record' ? 1 : writes.length).fill(line), `${kind} ${at}, ${failed}`);
     }
-    assert.ok(failures.includes(kind === 'record' ? 'workspace.made ' : 'worktree'), `the premise: ${failures}`);
+    assert.ok(failures.includes({ record: 'workspace.made ', git: 'worktree' }[kind] ?? 'update-ref'), `the premise: ${failures}`);
   }
 });
 
@@ -601,6 +625,39 @@ test('where git refuses to keep the commits, no maker runs, the attempt is answe
   assert.equal(readFileSync(join(world.workspaceRoot, 'rigger-10', 'loose'), 'utf8'), 'never added\n');
   assert.equal(gitIn(world.consumer, 'rev-parse', 'refs/heads/rigger-10').trim(), world.tips[0]);
   assert.deepEqual(printed(world), []);
+});
+
+// The break: the owner is told of commits git never answered it kept, or the next attempt loses or doubles the set.
+// proves R-WORK-82, R-WORK-83, R-FAIL-8
+test('where git is ended just after it writes the ref and before it answers, the attempt fails as where git refuses, with no line printed, and the next attempt keeps the same ref, prints it and tells the maker', async (t) => {
+  for (const [how, { outcome }] of Object.entries(ENDINGS)) {
+    const world = stopping(t, [(cwd) => { const tip = commits(cwd, 'one'); writeFileSync(join(cwd, 'loose'), 'never added\n'); return tip; }]);
+    await runs(world, 1, 'first');
+    const ref = keptAt(world.tips[0]);
+    const state = join(world.consumer, '.rigger');
+    world.written.length = 0;
+
+    const heldAtEnd = [];
+    await endingGit(world, how, (args) => args[0] === 'update-ref' && heldAtEnd.push(...keptIn(world.consumer))).catch(() => {});
+
+    assert.deepEqual(heldAtEnd, [ref, ref], `the premise: ${how} ended git once it had written the ref, at both tries`);
+    assert.deepEqual(world.events().filter(({ operation }) => operation === 'update-ref').map((end) => end.outcome), [outcome, outcome], how);
+    assert.equal(world.makers().length, 1, `${how}: no maker ran`);
+    const failed = world.events().filter(({ event }) => event === 'workspace.failed');
+    assert.equal(failed.length, 2, `${how}: the attempt was made twice, as a workspace not made is`);
+    for (const said of [...failed.map(({ reason }) => reason), world.answer().text]) assert.ok(said.includes(ref), `${how}: ${said}`);
+    assert.equal(readFileSync(join(world.workspaceRoot, 'rigger-10', 'loose'), 'utf8'), 'never added\n', how);
+    assert.equal(gitIn(world.consumer, 'rev-parse', 'refs/heads/rigger-10').trim(), world.tips[0], how);
+    assert.deepEqual(printed(world), [], how);
+    assert.deepEqual(world.events().filter(({ event }) => event === 'workspace.kept'), [], how);
+
+    assert.match(namesIn(state).join(), /^hold-/, how);
+    removeClosers(state);
+    await runs(world, 2, 'second');
+    assert.deepEqual(keptIn(world.consumer), [ref], how);
+    assert.deepEqual(printed(world), [`rigger once: card #10: kept 1 commit never pushed, at ${ref}`], how);
+    told(world, world.tips[0], how);
+  }
 });
 
 // The break: Rigger pushes what it kept, or takes it away with the card's directories.
