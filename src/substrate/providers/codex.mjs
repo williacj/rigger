@@ -211,7 +211,7 @@ const toml = (text) => JSON.stringify(text).replaceAll('\u007f', '\\u007f');
 const AVAILABLE = '### Available skills';
 
 /** One skill in that list, as codex-cli 0.159.2 printed it, capturing its `SKILL.md` file. */
-const SKILL_LINE = /^- .*\(file: (.+)\)$/;
+const SKILL_LINE = /^- .*\(file: (.+)\)$/s;
 
 /**
  * The skill list in `answer`, what `codex debug prompt-input` printed, as absolute `SKILL.md`
@@ -242,7 +242,7 @@ function skillsIn(answer) {
   const texts = (Array.isArray(messages) ? messages : []).flatMap((message) => (Array.isArray(message?.content) ? message.content : [])).map((part) => part?.text).filter((text) => typeof text === 'string');
   const block = texts.find((text) => text.includes('<skills_instructions>'));
   if (block === undefined) throw new Error('its answer holds no skill list');
-  const roots = new Map([...block.matchAll(/^- `(r\d+)` = `(.+)`$/gm)].map(([, key, path]) => [key, path]));
+  const roots = new Map([...block.matchAll(/(?<![^\n])- `(r\d+)` = `([^\n]+)`(?![^\n])/g)].map(([, key, path]) => [key, path]));
   const lines = block.split('\n');
   const heading = lines.indexOf(AVAILABLE);
   if (heading === -1) throw new Error(`its skill list holds no line \`${AVAILABLE}\``);

@@ -1730,3 +1730,73 @@ test('a call discards partial output after group delivery', async t => {
     });
   }
 });
+
+// U+2028 and U+2029 are legal in a file name and in an argument, and `lsof -F` and `ps` each print
+// them as themselves on macOS: card #2135 records that measurement, and `commandLines` in
+// src/substrate/process.mjs records `ps`'s own. So the fake host prints each row's as it holds it.
+const separators = [['U+2028', '\u2028'], ['U+2029', '\u2029']];
+
+/** Runs a call in `/dispatch` that leaves `member` behind, `lsof` answering `listing` where given: what its end recorded and handed on. */
+async function leaving(member, listing) {
+  const table = [{ pid: 415, state: 'S', name: 'tail', command: 'tail -f log', ...member }];
+  const paths = new Map([['/dispatch', { dev: 6, ino: 23, directory: true, executable: true }]]);
+  const { host, signals, children, exit, close, advance } = fakeHost({ table, paths, starts: [{ pid: 413 }] });
+  const listed = fakeHost({ reads: [listing] }).host;
+  const events = [];
+  const signs = [];
+  let settled = false;
+  const result = runCommand({
+    command: 'worker', args: [], cwd: '/dispatch', directory: '/dispatch', env: {}, timeout: 1000,
+    host: listing === undefined ? host : { ...host, execFile: (tool, ...rest) => (tool === host.lsof ? listed : host).execFile(tool, ...rest) },
+    emitter: { emit: (event, fields) => events.push([event, fields]) },
+    onSigns: (group, found) => signs.push([group, found]),
+  }).finally(() => { settled = true; });
+  exit(children[0], 0);
+  close(children[0]);
+  // Each pass that kills waits once on the clock before it looks again.
+  for (let pass = 1; pass <= 20 && !settled; pass++) {
+    await nextTurn();
+    await advance(pass);
+  }
+  assert.equal(settled, true, 'the call did not end within its passes');
+  assert.equal((await result).exit, 0);
+  return { events, signs, table, signals: signals.filter(([, name]) => name !== 0) };
+}
+
+// proves R-STATE-17, R-STATE-19
+test('a dispatch\'s end reads whole a working directory or a command line that holds a Unicode line or paragraph separator', async t => {
+  for (const [label, mark] of separators) {
+    await t.test('S1 ' + label + ' in the directory of a process outside the dispatch is no event and no sign', async () => {
+      const ended = await leaving({ cwd: '/other/a' + mark + 'b' });
+      assert.deepEqual(ended.events, []);
+      assert.deepEqual(ended.signs, []);
+      assert.deepEqual(ended.signals, []);
+      assert.deepEqual(ended.table.map(row => [row.pid, row.state]), [[415, 'S']]);
+    });
+    for (const [row, member] of [
+      ['S1b ' + label + ' in a directory below the dispatch\'s own', { cwd: '/dispatch/a' + mark + 'b' }],
+      ['S2 ' + label + ' in the command line of a process in the dispatch\'s directory', { cwd: '/dispatch', command: 'x a' + mark + 'b' }],
+      ['S3 ' + label + ' in the command line of a process in the dispatch\'s group', { group: 413, command: 'x a' + mark + 'b' }],
+    ]) {
+      await t.test(row + ' is killed and recorded whole, and no sign', async () => {
+        const ended = await leaving(member);
+        assert.deepEqual(ended.events.map(([event, { pid, name, cmd }]) => [event, pid, name, cmd]),
+          [['survivor.killed', 415, 'tail', member.command ?? 'tail -f log']]);
+        assert.deepEqual(ended.signs, []);
+        assert.deepEqual(ended.table, []);
+      });
+    }
+  }
+});
+
+// proves R-STATE-19
+test('a line in no form the listing prints leaves the dispatch\'s directory unread, whatever separator it holds', async t => {
+  for (const line of ['x1', 'x\u2028n/dispatch', 'x\u2029n/dispatch']) {
+    await t.test(JSON.stringify(line), async () => {
+      const listing = { stdout: 'p416\nu501\nfcwd\nn/other\n' + line + '\n' };
+      const ended = await leaving({ cwd: '/dispatch' }, listing);
+      assert.deepEqual(ended.events.map(([event, { directory }]) => [event, directory]), [['directory.unread', '/dispatch']]);
+      assert.deepEqual(ended.signs.flatMap(([, { unread }]) => unread.map(({ directory }) => directory)), ['/dispatch']);
+    });
+  }
+});

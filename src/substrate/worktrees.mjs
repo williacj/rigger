@@ -239,8 +239,8 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
 
   const fetchMainLine = async () => {
     const printed = await answer(['ls-remote', '--symref', ORIGIN, 'HEAD']);
-    const named = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(printed);
-    const held = /^([0-9a-f]+)\tHEAD$/m.exec(printed);
+    const named = /(?<![^\n])ref: refs\/heads\/([^\t\n]+)\tHEAD(?![^\n])/.exec(printed);
+    const held = /(?<![^\n])([0-9a-f]+)\tHEAD(?![^\n])/.exec(printed);
     if (!named || !held) throw new Error(`\`${git} ls-remote --symref ${ORIGIN} HEAD\` named no branch for ${ORIGIN}'s HEAD, so there is no main line: ${JSON.stringify(withoutUserinfo(printed))}`);
     const branch = named[1];
     await fetched(branch);
@@ -444,7 +444,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       if (there.timedOut) throw failed(git, there, timeout);
       if (there.exit !== 0) {
         if (rejectFailedChecks) {
-          const target = /^gitdir: (.+)$/.exec(readFileSync(join(real, '.git'), 'utf8').split('\n')[0])?.[1];
+          const target = /^gitdir: ([^\r]+)$/.exec(readFileSync(join(real, '.git'), 'utf8').split('\n')[0])?.[1];
           if (target !== undefined) {
             try {
               lstatSync(resolve(real, target));

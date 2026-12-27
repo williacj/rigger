@@ -1038,7 +1038,7 @@ function rowsOf(printed) {
   const rows = new Map();
   for (const line of printed.split('\n').filter(Boolean)) {
     // The pid is right-aligned and followed by one space, so the rest of the line is the column.
-    const row = /^\s*(\d+) (.*)$/.exec(line);
+    const row = /^\s*(\d+) (.*)/s.exec(line);
     // A row this cannot read is a process it cannot name, so the census fails rather than
     // leave that process out of it.
     if (!row) throw new Error(`the process table held a row the census cannot read: ${JSON.stringify(withoutUserinfo(line))}`);
@@ -1587,7 +1587,7 @@ function workingIn(printed, directory, host = realHost) {
   const pids = [];
   let listed;
   for (const line of printed.split('\n').filter(Boolean)) {
-    const [, field, value] = /^([pufn])(.*)$/.exec(line) ?? [];
+    const [, field, value] = /^([pufn])(.*)/s.exec(line) ?? [];
     if (field === undefined || ((field === 'p' || field === 'u') && !/^\d+$/.test(value)) || (field !== 'p' && listed === undefined)) {
       throw new Error(`the census of working directories held a line it cannot read: ${JSON.stringify(line)}`);
     }

@@ -47,7 +47,7 @@ function gitPath(text) {
 /** Diff metadata names both rename paths and deleted files; binary/mode-only changes need the header. */
 function changedPaths(diff) {
   const paths = new Set();
-  for (const block of diff.split(/^diff --git /m).slice(1)) {
+  for (const block of diff.split(/(?<![^\n])diff --git /).slice(1)) {
     const [header, ...lines] = block.split('\n');
     const metadata = [];
     for (const line of lines) {

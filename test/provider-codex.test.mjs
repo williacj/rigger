@@ -382,6 +382,30 @@ test('given a probe whose skill list holds a line in any other shape, the invoca
   assert.deepEqual(disabled(args), ['/owner/home/.agents/skills/mine/SKILL.md']);
 });
 
+// The answer's shape is `codexSkillAnswer`'s, from codex-cli 0.159.2. Card #2135 did not measure whether
+// Codex keeps either character in a description.
+test('a skill outside the directory is disabled by its whole path where a Unicode line or paragraph separator is in its description, its path or its root', async (t) => {
+  for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) {
+    for (const [row, root, name, description] of [
+      ['S6 description', '/r', 'm', `a${mark}b`],
+      ['S7 path', '/r', `m${mark}m`, 'A skill.'],
+      ['S8 root', `/r${mark}r`, 'm', 'A skill.'],
+    ]) {
+      await t.test(`${row} ${label}`, async (t) => {
+        const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+        const text = ['<skills_instructions>', '### Skill roots', `- \`r0\` = \`${root}\``, '### Available skills',
+          `- m: ${description} (file: r0/${name}/SKILL.md)`, '</skills_instructions>'].join('\n');
+        onPath({ answer: JSON.stringify([{ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] }]) });
+        let answer;
+        await assert.doesNotReject(async () => {
+          answer = await codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host });
+        }, 'the skill list must be read');
+        assert.deepEqual(disabled(answer.args), [`${root}/${name}/SKILL.md`]);
+      });
+    }
+  }
+});
+
 test('given a probe whose skills block holds no Available skills heading, the invocation rejects naming the probe and the heading', async (t) => {
   const { directory, scratch: made, agent, codex, onPath } = controlledLayout(t);
   onPath({ answer: probeAnswer(['- mine: Mine. (file: r0/mine/SKILL.md)'], { sections: ['### Skill roots', '- `r0` = `/owner/home/.agents/skills`'] }) });
