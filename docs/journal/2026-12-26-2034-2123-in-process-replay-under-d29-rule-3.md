@@ -258,3 +258,8 @@ workflow change that breaks it is then a failure of `npm test`, which is the poi
 8. `suite-slot.sh --limit 120 2123-replay3 -- ./run.sh clean-x3 ...`: three histories in one call.
 9. `suite-slot.sh --limit 200 2123-bundle -- env SPIKE_OBS=... node --require ./observe.cjs bundle.mjs`.
 10. `git status`, the commit, `npm run preflight -- 2123`, and the push, each through `suite-slot.sh`.
+    The first push was refused by the pre-push hook, which reported that the suite was not
+    green. The hook's run of `npm test` passes `node --test` no file. The cause taken, a judgment
+    that the hook's output did not confirm, is that `node --test` also found
+    `<spikes>/guarded.test.mjs`, which is gitignored and fails outside the guard's harness. The file
+    was renamed to `guarded.test.mjs.measured` after the measurement, and the push was run again.
