@@ -124,15 +124,56 @@ async function judging(card, limits, decision, { role, steps }) {
   return ran.outcome === 'ran' && ran.ended === undefined ? act('settleJudge', { card, judge: role }, limits.settleJudge) : ran;
 }
 
+/** A step runner that answers what `step` answers, or keeps its failure in `failures` and answers undefined, so the steps after it still run. */
+const keeping = (failures) => async (step) => {
+  const [settled] = await Promise.allSettled([step()]);
+  if (settled.status === 'rejected') failures.push(settled.reason);
+  return settled.value;
+};
+
+/** The failure of `failures` a run ends with: a cancellation, or else the first kept. */
+const firstOf = (failures) => failures.find(isCancellation) ?? failures[0];
+
+/** Whether `failure`, an activity's, failed after it saved its hold's closer, as `HOLD_SAVED` in `src/scheduling/activities.mjs` marks it. */
+export const holdSaved = (failure) => typeof failure?.message === 'string' && failure.message.includes('; its hold\'s closer was saved');
+
+/**
+ * `decide` for `card`. A decision that failed after it saved its hold's closer has the hold's notice
+ * as its own Writes step before the failure leaves, since `decide` sends none (ARCHITECTURE.md, "A
+ * hold closes admission at the decision"); a notice that fails then is the worker's to log, the
+ * decision's failure being the one reported.
+ */
+async function deciding(card, limits) {
+  try {
+    return await act('decide', { card }, limits.decide);
+  } catch (failure) {
+    if (holdSaved(failure)) await Promise.allSettled([act('holdNotice', { card }, limits.holdNotice)]);
+    throw failure;
+  }
+}
+
+/**
+ * The failure a run reports for `held`, what became of its routed role's usage-limit hold as its
+ * settle answered it, where the hold did not stand whole: a refused `admission.close` record is the
+ * recording halt (`R-RECORD-9`), and a closer not saved, or not known to be, a failed step.
+ */
+function unheldFailure(card, held) {
+  if (held === 'unrecorded') return ApplicationFailure.create({ type: FAILURE_TYPES.unrecorded, message: `card #${card}'s routed role was stopped at a usage limit, and the closer of its hold was saved, but the event sink refused its admission.close record`, nonRetryable: true });
+  const what = held === 'unknown' ? 'whether the closer of its hold was saved cannot be told' : 'the closer of its hold was not saved';
+  return ApplicationFailure.create({ type: FAILURE_TYPES.failed, message: `card #${card}'s routed role was stopped at a usage limit, and ${what}, so admission may be open; the worker's log holds why`, nonRetryable: true });
+}
+
 /**
  * The panel `decision` answered, as v0's `judges` runs it: its judges tried at once, each settled
  * as its try ends. Once every one has, and only where none failed or escalated, each L2 has tried
- * once more is tried again, one at a time, until one fails. A hold any judge's try answered then has
- * its notice, admission already closed at L2's answer (`R-FAIL-8`), and a judge's failure ends the
- * run. Otherwise `decide` answers L2's panel decision, and the run ends on it, writing it first
- * where it is an escalation (the architect's ruling M6 on #1600) or a hold's notice. Where the
- * Service ended any of the judges' dispatches by its start-to-close timeout, the run then fails with
- * a typed failure, that dispatch settled first ("Redo on Temporal").
+ * once more is tried again, one at a time, until one fails. Then `decide` answers L2's panel
+ * decision, whatever any try ended with, admission already closed at any hold L2 answered
+ * (`R-FAIL-8`); an escalation it answers is written (the architect's ruling M6 on #1600), and then
+ * the notice of a hold, where any try held or L2 decided one. A judge's failure, a failed escalation
+ * write and a failed notice are kept, and the first fails the run only once all of these are done,
+ * so none drops the panel's decision (the architect's ruling on #2089). Otherwise the run ends on
+ * the decision; where the Service ended any of the judges' dispatches by its start-to-close
+ * timeout, it then fails with a typed failure, that dispatch settled first ("Redo on Temporal").
  */
 async function panel(card, limits, decision) {
   const tries = await Promise.allSettled(decision.judges.map((judge) => judging(card, limits, decision, judge)));
@@ -145,14 +186,18 @@ async function panel(card, limits, decision) {
     ended.push(tries[at].value?.ended);
     interrupted = tries[at].status === 'rejected';
   }
-  const failed = tries.find(({ status }) => status === 'rejected');
-  if (failed !== undefined && CancellationScope.current().consideredCancelled) throw new CancelledFailure(`${runOf()} was cancelled, and each of its judges' dispatches has settled`);
-  const noticed = tries.some(({ value }) => value?.outcome === 'held') ? await act('holdNotice', { card }, limits.holdNotice) : undefined;
-  if (failed !== undefined) throw failed.reason;
-  const decided = await act('decide', { card }, limits.decide);
+  const failures = tries.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
+  if (failures.length > 0 && CancellationScope.current().consideredCancelled) throw new CancelledFailure(`${runOf()} was cancelled, and each of its judges' dispatches has settled`);
+  const kept = keeping(failures);
+  const decided = await kept(() => act('decide', { card }, limits.decide));
   let answered = decided;
-  if (decided.action === 'escalate') answered = await escalated(card, limits, decided);
-  else if (decided.action === 'hold') answered = { ...decided, outcome: (noticed ?? await act('holdNotice', { card }, limits.holdNotice)).outcome };
+  if (decided?.action === 'escalate') answered = await kept(() => escalated(card, limits, decided));
+  // A decision that failed after saving its hold's closer still owes that hold its notice.
+  if (decided?.action === 'hold' || tries.some(({ value }) => value?.outcome === 'held') || failures.some(holdSaved)) {
+    const noticed = await kept(() => act('holdNotice', { card }, limits.holdNotice));
+    if (decided?.action === 'hold' && noticed !== undefined) answered = { ...decided, outcome: noticed.outcome };
+  }
+  if (failures.length > 0) throw firstOf(failures);
   if (ended.includes('START_TO_CLOSE')) throw endedBy('dispatchRole', 'START_TO_CLOSE');
   return answered;
 }
@@ -161,6 +206,11 @@ async function panel(card, limits, decision) {
  * Writes the escalation `decision` answered. One routed to a role has that role dispatched under the
  * same claim (the architect's ruling under `D18` rule 2 on #1602): its directory, its dispatch where
  * the directory was made, and its settle, which may try it once more or escalate it to the owner.
+ * A usage limit its settle held, where its closer was saved, has its notice from the settle before
+ * the settle reads the forge (`R-FAIL-9`; "A provider's usage limit"); the `holdNotice` step after
+ * any escalation answers that notice's outcome or failure. A hold that did not stand whole, an
+ * escalation write and a notice that failed are kept in that order, and the first fails the run
+ * only once all of these are done.
  * The result names as `to` the column the escalation's write, the role's settle or the final
  * escalation moved the card to, where one did, and otherwise what `placed` names, the claim's column.
  */
@@ -168,15 +218,25 @@ async function escalated(card, limits, decision, placed = {}) {
   const written = await act('escalate', { card }, limits.escalate);
   if (written.outcome !== 'routed') return { ...decision, ...placed, outcome: written.outcome, ...moved(written) };
   const step = { role: written.role, round: written.round };
+  let limited;
   for (;;) {
     if ((await act('prepareWorkspace', { card, escalation: true }, limits.prepareWorkspace)).outcome === 'made') {
       await dispatched(card, 'dispatchRole', { escalation: true }, limits, written, step);
     }
-    const settled = await act('settleRole', { card }, limits.settleRole);
+    const { held, ...settled } = await act('settleRole', { card }, limits.settleRole);
+    limited ??= held;
     if (settled.outcome === 'again') continue;
-    if (settled.outcome !== 'escalate') return { ...decision, ...placed, outcome: settled.outcome, ...moved(settled) };
-    const owner = await act('escalate', { card }, limits.escalate);
-    return { ...decision, ...placed, outcome: owner.outcome, ...moved(owner) };
+    // A hold that did not stand whole was known first, so it is reported ahead of what failed after it (`R-RECORD-9`).
+    const failures = limited !== undefined && limited !== 'closed' ? [unheldFailure(card, limited)] : [];
+    const kept = keeping(failures);
+    let answered = { ...decision, ...placed, outcome: settled.outcome, ...moved(settled) };
+    if (settled.outcome === 'escalate') {
+      const owner = await kept(() => act('escalate', { card }, limits.escalate));
+      answered = { ...decision, ...placed, outcome: owner?.outcome, ...moved(owner) };
+    }
+    if (limited === 'closed' || limited === 'unrecorded') await kept(() => act('holdNotice', { card }, limits.holdNotice));
+    if (failures.length > 0) throw firstOf(failures);
+    return answered;
   }
 }
 
@@ -194,7 +254,7 @@ async function dispatching({ card, limits }) {
   let at;
   const placed = () => (at === undefined ? {} : { to: at });
   for (;;) {
-    const decision = await act('decide', { card }, limits.decide);
+    const decision = await deciding(card, limits);
     let { action } = decision;
     if (action === 'remove') {
       await act('removeWorkspace', { card }, limits.removeWorkspace);
