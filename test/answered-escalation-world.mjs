@@ -19,13 +19,9 @@ const sources = new Map();
 
 function privateConsumer(path, files) {
   const key = JSON.stringify(files);
-  if (!sources.has(key)) {
-    const source = prepareConsumer(join(histories, String(sources.size)), files);
-    sources.set(key, { source, id: Symbol() });
-  }
-  const { source, id } = sources.get(key);
-  cpSync(source, path, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
-  return { path, id };
+  if (!sources.has(key)) sources.set(key, prepareConsumer(join(histories, String(sources.size)), files));
+  cpSync(sources.get(key), path, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+  return path;
 }
 
 /** The escalation label, as `ARCHITECTURE.md`'s "Escalation" names it. */
@@ -71,13 +67,8 @@ export const ANSWERED = { category: 'ambiguous', reason: 'Which colour should th
 export function answeredWorld(t, { number = 10, column = 'Ready', labels = ['type:change'], issue = issueOf(number, [ANSWERED]), repository = {}, plan = { engineer: { pr: true } }, settings = minimalConfig(), beforeAgent = () => {} } = {}) {
   const requests = [];
   let world;
-  let historyId;
   world = optionalWorld(t, 'minimal', {
-    prepare(path, files) {
-      const copy = privateConsumer(path, files);
-      historyId = copy.id;
-      return copy.path;
-    },
+    prepare: privateConsumer,
     settings,
     items: [card(number, column, { labels })],
     plan: { [number]: plan },
@@ -89,7 +80,7 @@ export function answeredWorld(t, { number = 10, column = 'Ready', labels = ['typ
   });
   const seed = (facts) => seedRepositoryAt(world.statePath, { issues: [issue], permissions: PERMISSIONS, ...facts });
   seed(repository);
-  return Object.assign(world, { historyId, number, line: `rigger-${number}`, requests, seed, makers: () => requests.filter(({ role }) => role === 'engineer') });
+  return Object.assign(world, { number, line: `rigger-${number}`, requests, seed, makers: () => requests.filter(({ role }) => role === 'engineer') });
 }
 
 /** Pushes a commit on `parent`, main's head by default, to the line of work of `world`'s card on its forge, answering its SHA. */

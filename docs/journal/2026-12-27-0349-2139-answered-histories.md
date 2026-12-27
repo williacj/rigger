@@ -91,3 +91,35 @@ Median elapsed fell from 95.419 to 90.523 seconds and CPU from
 239.303 to 229.871 seconds. Every control passed 333 and candidate
 334, adding only the diagnostic. No exclusions, failures, skips,
 cancellations or TODOs.
+
+## Rebuilding outside the cache
+
+The 63f03f7c diagnostic accepted a guarded mutation that prepared a
+fresh consumer instead of copying, because the unused cache still
+reported the same identity. I reproduced that result. The diagnostic
+now records Git Trace2 command names during each repeated preparation.
+It requires an observed Git workload without commit or commit-tree.
+The selected test passed. Each trace goes to a private temporary
+directory and the environment is restored even on failure.
+
+At 63f03f7c the full push verification passed 9,866 with two TODOs.
+Preflight and matrix checks passed. The same two deterministic files
+changed for this correction. The affected host set remains empty.
+
+I reran the same four files with the same slot and process sampling
+on trees cbc7de9b and 0da652c5. The initial control overlapped an
+independent check for four seconds. I replaced the whole first pair
+in its original order. The excluded control and candidate measured
+96.398 and 89.951 elapsed, 241.291 and 228.115 CPU, 0.565 and 91.090
+queue seconds. No Actions overlap was sampled. The retained pairs
+had no competing suite. All attempts passed 333 on the control and
+334 on the candidate with no skips, failures, cancellations or TODOs.
+
+| First | Base elapsed | Head elapsed | Base CPU | Head CPU | Base queue | Head queue |
+|---|---:|---:|---:|---:|---:|---:|
+| Base | 95.185 | 90.829 | 239.203 | 229.795 | 76.929 | 0.199 |
+| Head | 94.927 | 90.023 | 237.815 | 227.525 | 86.981 | 91.063 |
+| Base | 94.796 | 90.086 | 238.798 | 228.415 | 92.103 | 91.034 |
+
+Median elapsed fell from 94.927 to 90.086 seconds and CPU from
+238.798 to 228.415 seconds.
