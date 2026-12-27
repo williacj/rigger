@@ -330,12 +330,12 @@ test('a maker told both to start again over an earlier line and of a kept set ca
           return;
         }
         const [fetch, merge, push] = restartCommands(request, world);
-        const read = /`git (log -p [0-9a-f]{40}\.\.refs\/rigger\/kept\/[^`\s]+)`/.exec(input);
+        const read = /`git log (-p [0-9a-f]{40}\.\.refs\/rigger\/kept\/[^`\s]+)`/.exec(input);
         assert.ok(read, input);
         assert.ok(input.indexOf(merge) < read.index, 'it is told to put the earlier commits beneath its work before it is told of the set');
         runNamed(request, fetch);
         runNamed(request, merge);
-        const shown = gitIn(cwd, ...read[1].split(' '));
+        const shown = gitIn(cwd, 'log', ...read[1].split(' '));
         for (const file of ['unfit-1', 'useful-1']) assert.ok(shown.includes(`+++ b/${file}`), `the log shows ${file}`);
         // It writes again what meets the acceptance, and leaves the rest.
         writeFileSync(join(cwd, 'useful-1'), 'useful\n');
