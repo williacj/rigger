@@ -318,7 +318,7 @@ test('the probe reads Codex\'s own recorded answer: each skill its root table pl
   const { directory, scratch: made, agent, codex, onPath } = controlledLayout(t);
   const answer = readFileSync(new URL('./fixtures/codex-prompt-input-0.159.2.json', import.meta.url), 'utf8');
   onPath({ answer });
-  const probe = '/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe';
+  const probe = '/private/tmp/claude-501/-Users-example-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe';
 
   const { args } = await codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping() });
 

@@ -2,14 +2,14 @@ ABOUTME: Card #1463 masked captures for command-record entries 0300 to 0399, bun
 original capture file, under a header line giving its name, byte count and sha256, followed by exactly those bytes.
 ===== FILE 0300-laptop-outside-after.txt bytes=644 sha256=8c1b0708ed58a1963bf84734a4237b12afd4482d9d68f30509fdaad1edc30cbe =====
 ABOUTME: Card #1463 capture 0300-laptop-outside-after.txt: the masked output of command-record entry 0300.
-/Users/cjwilliams/Library/LaunchAgents: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
+~/Library/LaunchAgents: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
 /Library/LaunchDaemons: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
 /tmp: 0 matching names, 0 entries changed since 2026-11-30 03:16:00 UTC
-/Users/cjwilliams/.config/temporalio: absent
-/Users/cjwilliams/.npm: 0 matching names, 1 entries changed since 2026-11-30 03:16:00 UTC
-/Users/cjwilliams/.temporalio: absent
-/Users/cjwilliams/.pgpass: absent
-/Users/cjwilliams/.psql_history: absent
+~/.config/temporalio: absent
+~/.npm: 0 matching names, 1 entries changed since 2026-11-30 03:16:00 UTC
+~/.temporalio: absent
+~/.pgpass: absent
+~/.psql_history: absent
 spike xdg dir holds: 
 ===== FILE 0301-laptop-leftover-laptop-before-removal.txt bytes=2241 sha256=b4c4b443ac37b6f407f5b6d4c09c450f30874fc95d53443cd41ae74de82aab4d =====
 ABOUTME: Card #1463 capture 0301-laptop-leftover-laptop-before-removal.txt: the masked output of command-record entry 0301.

@@ -34,7 +34,7 @@ npm warn install-scripts   protobufjs@7.6.6 (postinstall: node scripts/postinsta
 npm warn install-scripts   @swc/core@1.16.22 (postinstall: node postinstall.js)
 npm warn install-scripts
 npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
-spike-1536@ /Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer
+spike-1536@ ~/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer
 +-- @temporalio/activity@1.27.0
 +-- @temporalio/client@1.27.0
 +-- @temporalio/common@1.27.0
@@ -264,10 +264,10 @@ ABOUTME: #1536 command-record entry 0016's output, masked as it was captured.
 Temporal CLI 1.10.1 (Server 1.32.2, UI 2.56.4)
 
 Temporal Server:      localhost:17233
-Temporal Persistence: /Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer/state/rgr1536-service.db
+Temporal Persistence: ~/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer/state/rgr1536-service.db
 Temporal HTTP:        localhost:17243
 Temporal Metrics:     http://localhost:17244/metrics
-{"kind":"process","role":"service","run":"svc0","pid":10320,"ppid":10180,"lstart":"Mon Nov 30 03:21:54 2026","argv":["temporal","server","start-dev","--ip","127.0.0.1","--port","17233","--http-port","17243","--metrics-port","17244","--headless","--db-filename","/Users/cjwilliams/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer/state/rgr1536-service.db","--namespace","rgr1536"
+{"kind":"process","role":"service","run":"svc0","pid":10320,"ppid":10180,"lstart":"Mon Nov 30 03:21:54 2026","argv":["temporal","server","start-dev","--ip","127.0.0.1","--port","17233","--http-port","17243","--metrics-port","17244","--headless","--db-filename","~/GitHub/rigger-worktrees/1536-spike-engineer/spikes/1536-spike-engineer/state/rgr1536-service.db","--namespace","rgr1536"
 {"kind":"helper","role":"recorder","run":"svc0","pid":9280,"ppid":8967,"start":"2026-11-30T03:21:53.704Z","startSource":"spawner clock","entry":"0013","exit":0,"ended":"2026-11-30T03:21:54.301Z","written":"2026-11-30T03:21:54.301Z"}
 {"kind":"helper","role":"recorder","run":"svc0","pid":10351,"ppid":8967,"start":"2026-11-30T03:21:54.305Z","startSource":"spawner clock","entry":"0014","exit":0,"ended":"2026-11-30T03:21:54.831Z","written":"2026-11-30T03:21:54.831Z"}
 

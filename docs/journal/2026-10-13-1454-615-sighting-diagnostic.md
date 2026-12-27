@@ -26,7 +26,7 @@ c313a354b03cbac96a011ee764fd3536f6bc74f1043d82c280fdfb6df861fbbe;
 stderr is empty. The full-suite gate recorded 12 logical CPUs, one-minute
 load 2.93, 471 current-user processes, and no live suite. All three
 original roots were copied byte-for-byte to
-/Users/cjwilliams/GitHub/rigger-worktrees/tq-tools/615-f190-evidence/private-originals/,
+~/GitHub/rigger-worktrees/tq-tools/615-f190-evidence/private-originals/,
 as checked with rsync -ani --checksum.
 
 The failed #730 hosted jobs remain failed and uncredited. Their inner
