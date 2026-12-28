@@ -234,20 +234,24 @@ const UNRECORDED = { emitter: () => ({ emit: () => {} }) };
  * for a fault that must not merge; and nothing for any other action, or
  * for a card carrying the escalation label
  * (`ARCHITECTURE.md`, "An answered escalation"). The action is L2's own next action for the card
- * with no answer read, which records nothing.
+ * with no answer read, which records nothing. It is `other` too where that action would be a maker's
+ * dispatch were every ruling before an answer (`R-ESCALATE-34`), since a mergeability the forge does
+ * not say otherwise stops L2 before it learns of one.
  */
 function answerReading(card, config) {
   if (escalationStatus(card) !== undefined) return undefined;
-  let next;
-  try {
-    next = nextAction(card, config.kinds, config.epicLabel, { roles: config.roles, provisioning: config.provisioning ?? {}, sink: UNRECORDED });
-  } catch {
-    return undefined;
-  }
-  const action = next.action === 'remove' ? next.following : next;
+  const nextFor = (given) => {
+    try {
+      const next = nextAction(given, config.kinds, config.epicLabel, { roles: config.roles, provisioning: config.provisioning ?? {}, sink: UNRECORDED });
+      return next.action === 'remove' ? next.following : next;
+    } catch {
+      return { action: undefined };
+    }
+  };
+  const action = nextFor(card);
   if (action.action === 'judge') return 'judge';
   const refused = action.action === 'refuse' && String(action.reason).includes(LINE_HELD(card.forge.line));
-  return makerAction(action) || action.action === 'escalate' || refused ? 'other' : undefined;
+  return makerAction(action) || action.action === 'escalate' || refused || makerAction(nextFor({ ...card, answered: { starts: {} } })) ? 'other' : undefined;
 }
 
 /** The codes of L2's answers for a card whose acceptance a judge returned, said or not. */
@@ -285,10 +289,10 @@ const latestOrdinal = (escalations) => escalations.at(-1)?.ordinal ?? 0;
  *
  * Where the card's line of work binds a maker under `R-WORK-57`, and the forge holds neither an
  * open nor a merged pull request from it, it reads the head the forge holds that line at
- * (`R-WORK-66`): as `from`, which the maker continues from, where no pull request from it closed
- * without merging holds that head, and otherwise as `replaces`, the earlier line the maker's work,
- * started from the beginning, replaces, beside it as `head`, which L2 compares the line's head
- * with where L3 composes the maker (`composed` in `transitions.mjs`). A head the forge no longer holds,
+ * (`R-WORK-84`): as `from`, which the maker continues from, where no pull request from it closed
+ * without merging holds that head, and otherwise as `replaces`, the earlier line whose commits the
+ * maker, starting from the beginning, puts beneath its work, beside it as `head`, which L2 compares
+ * the line's head with where L3 composes the maker (`composed` in `transitions.mjs`). A head the forge no longer holds,
  * though L2 read the branch, is a line deleted after Rigger read it, which waits for a later pull
  * (`R-FAIL-8`).
  *

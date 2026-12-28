@@ -19,11 +19,11 @@ import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substr
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { admissions } from './admission.mjs';
 import { judgeIdentity } from '../workflow/judges.mjs';
-import { FAILURE_TYPES } from './failures.mjs';
+import { FAILURE_TYPES, MARKS } from './failures.mjs';
 import { CODES, coded, recoded } from '../workflow/next-action.mjs';
 import { limitReason } from '../workflow/status-issue.mjs';
 import { REVIEW_WITHHELD, unrecordedNamed, usageLimitAnswer } from '../workflow/transitions.mjs';
-import { eligible, scratchEnded } from './loop.mjs';
+import { eligible, labelsUnread, scratchEnded } from './loop.mjs';
 import { mergeWaits } from './merge-wait.mjs';
 
 /**
@@ -166,6 +166,8 @@ const cancels = (thrown) => thrown instanceof CancelledFailure || (typeof thrown
  * What leaves activity `name` where it threw `original`: the activity's cancellation, or a failure
  * Temporal does not retry. Neither holds anything of `original`, which goes to the worker's log on
  * the host under the log id the failure names, nor a stack trace, which would name paths on the host.
+ * A failure after the activity saved its hold's closer carries the `holdSaved` mark of `MARKS` in
+ * `src/scheduling/failures.mjs`, so the card workflow still gives the hold its notice.
  * The log entry is one string, because the SDK's logger cuts long text in what it is handed beside it,
  * and it gives the message apart, because `inspect` shows an error by its stack, which need not hold it.
  */
@@ -178,7 +180,7 @@ function leaving(name, original, columns = {}) {
     const id = logged(`activity ${name}`, original);
     const took = reading(() => Object.keys(columns).find((key) => typeof original.column === 'string' && columns[key] === original.column), undefined);
     const held = reading(() => original.holdSaved === true, false);
-    failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}${held ? HOLD_SAVED : ''}${took === undefined ? '' : `${TOOK}${took}`}`, type, nonRetryable: true });
+    failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}${took === undefined ? '' : `${TOOK}${took}`}`, type, nonRetryable: true, details: held ? [MARKS.holdSaved] : undefined });
   }
   failure.stack = undefined;
   return failure;
@@ -186,13 +188,6 @@ function leaving(name, original, columns = {}) {
 
 /** What a failure's message ends with, before a column's key, where the board took the move to that column before the activity failed. */
 const TOOK = '; the board took its move to ';
-
-/**
- * What a failure's message carries where the activity failed after it saved its hold's closer, so
- * the hold's notice is still owed: the card workflow, which cannot load this module, reads it by
- * `holdSaved` in `src/scheduling/workflows.mjs`.
- */
-export const HOLD_SAVED = '; its hold\'s closer was saved';
 
 /**
  * The key of the column a failure `leaving` made names as the one the board took its activity's move
@@ -285,7 +280,7 @@ function storable(fields, columns, names = { roles: [], steps: [] }) {
     head: (value) => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value),
     heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
     role: among(names.roles), step: among(names.steps), round: numbered, prepare: (value) => value === true, judges: listOf(judge),
-    withheld: listOf(among(names.roles)), lineStop: among([LINE_MOVED, LINE_DELETED]),
+    withheld: listOf(among(names.roles)), finished: (value) => value === true, lineStop: among([LINE_MOVED, LINE_DELETED]),
   };
   const held = Object.entries(fields).filter(([, value]) => value !== undefined);
   for (const [field, value] of held) {
@@ -395,7 +390,7 @@ async function concluding(held, role, judge, outcome) {
   if (unstarted(outcome)) return unmadeJudge(held, role, outcome, { retried: true });
   const ran = held.panel[role];
   ran.decision = await held.settleJudge(judge, outcome);
-  return { outcome: ran.decision.action === 'escalate' ? 'escalate' : 'ran' };
+  return { outcome: ran.decision.action === 'escalate' ? 'escalate' : 'ran', finished: ran.decision.finished };
 }
 
 /**
@@ -682,9 +677,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    * Records `decide.answered` for `card` as `recorded` does, and closes admission for `hold`, L2's
    * `hold` answer where it answered one, whether or not the sink refused that record: L2 recorded its
    * decision already, so the hold stands (`R-FAIL-8`). Where either failed and the closer was saved,
-   * the hold has L2's notice here, as v0's `closing` gives it, since the run ends on the failure
-   * before its own notice step (`R-SCHED-20`). The first failure is reported; a later one, and a
-   * notice that failed, are written to the worker's log.
+   * the failure leaves carrying the `holdSaved` mark of `MARKS` in `src/scheduling/failures.mjs`, and
+   * the card workflow gives the hold its notice as its own Writes step after `decide` (`R-SCHED-20`).
+   * The first failure is reported; a later one is written to the worker's log.
    */
   const answeredHolding = async (card, result, why, hold) => {
     const failures = [];
@@ -701,7 +696,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       }
     }
     for (const later of failures.slice(1)) logged(`card #${card}'s hold, beside its refused decision record,`, later);
-    // The saved hold's notice is the workflow's Writes step after `decide`, so the failure says it is owed.
+    // The saved hold's notice is the workflow's Writes step after `decide`, so the failure is marked as owing it.
     if (failures.length > 0) throw hold !== undefined && await saved(card) ? Object.assign(new Error('the hold\'s closer was saved', { cause: failures[0] }), { holdSaved: true }) : failures[0];
   };
 
@@ -1067,7 +1062,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
  *
  * - `prepareWorkspace({ card, judge })` has L1 make the attempt's workspace, through `workspace(card,
  *   head)`, or judge `judge`'s directory, through `judgeDirectory(card, role, head)`;
- * - `removeWorkspace({ card })` has L1 remove the card's directories, through `removeDirectories(card)`;
+ * - `removeWorkspace({ card, finished, judge })` has L1 remove the card's directories, through
+ *   `removeDirectories(card)`, or, where `finished`, empty judge `judge`'s directory, or, with none,
+ *   the workspace, through `emptyDirectory`, L1's (`R-WORK-80`);
  * - `dispatchStep({ card, judge, step, interval })` dispatches the provisioning step `decide`
  *   answered, in the attempt's workspace, or judge `judge`'s step named `step`, in its `head`;
  * - `dispatchRole({ card, judge, interval })` dispatches the maker `decide` answered, in the attempt's
@@ -1096,7 +1093,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
  * labels, as `scratchEnded` says (`R-WORK-78`). `memory`, a no-clock run's memory,
  * shared with `loop()` and `activities`, takes the identity of each judge L1 settled with a result.
  */
-export function dispatchActivities({ answers, memory, columns, state, sink: recording, environment, workspace, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, l2, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
+export function dispatchActivities({ answers, memory, columns, state, sink: recording, environment, workspace, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, l2, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
   // Each record these activities, or L1 and L0 under them, ask for through the `sink` handed here
   // passes through this one, so each the sink refuses reaches the worker's log on the host as it is
   // refused, whatever later wraps or replaces the failure (`R-RECORD-9`). The injected `workspace`,
@@ -1321,10 +1318,13 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
       return { outcome: 'made' };
     },
 
-    /** Has L1 remove the card's directories under its claim. */
-    removeWorkspace: async ({ card }) => {
-      kept(card);
-      await removeDirectories(card);
+    /** Has L1 remove the card's directories under its claim, or empty the one Rigger has `finished` with, what L1 left going to the worker's log. */
+    removeWorkspace: async ({ card, finished, judge }) => {
+      const held = kept(card);
+      if (finished) {
+        const { left, unrecorded } = await emptyDirectory({ card, role: judge, dispatch: judge === undefined ? held.attempt?.maker?.dispatch : held.panel?.[judge]?.concluded?.dispatch, escalated: held.labelReads.escalated, unread: labelsUnread(held.labelReads), head: held.settle?.open[0].head, provider: held.attempt?.provider });
+        for (const each of [...left, ...unrecorded]) log.warn(`card #${card} has a directory Rigger finished with that it kept, or whose emptying went unrecorded`, each);
+      } else await removeDirectories(card);
       return { outcome: 'removed' };
     },
 
@@ -1392,7 +1392,7 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
         l1.resolve({ status: 'rejected', reason: Object.assign(new Error(`dispatch ${id} started nothing`), { code: NOT_STARTED }) });
       }
       if (judge === undefined) {
-        held.attempt.maker = { ...outcome, dispatch: id };
+        Object.assign(held.attempt, { maker: { ...outcome, dispatch: id }, provider: answer.provider });
         return { outcome: 'ran' };
       }
       // One that never started is concluded at once; one that ran, by its settle.

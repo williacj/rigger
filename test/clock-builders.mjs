@@ -1,7 +1,11 @@
 // ABOUTME: Find test modules assembling both clock operations outside the shared fixtures.
 import { parse } from 'acorn';
 
-const key = node => node.computed ? node.property.value : node.property.name;
+function key(node, scope) {
+  const property = node.property ?? node.key;
+  if (!node.computed) return property.name ?? property.value;
+  return property.type === 'Identifier' ? scope.get(property.name)?.literal : property.value;
+}
 const pair = () => new Map([['now', new Map()], ['pause', new Map()]]);
 
 // Track the statically named capabilities of each object. An alias shares writes,
@@ -11,8 +15,8 @@ export function buildsClock(source) {
   const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowReturnOutsideFunction: true });
   let found = false;
   const inputs = new WeakSet();
-  const literals = new WeakSet();
-  const operation = value => value && !literals.has(value);
+  const noncallable = new WeakSet();
+  const operation = value => value && !noncallable.has(value);
   const both = keys => operation(keys.get('now')) && operation(keys.get('pause'));
 
   // A literal option cannot supply an operation and replaces an earlier spread.
@@ -25,34 +29,40 @@ export function buildsClock(source) {
     switch (node.type) {
       case 'Literal': {
         const value = new Map();
-        literals.add(value);
+        noncallable.add(value);
         return value;
       }
       case 'ArrayExpression': {
         const result = new Map();
+        noncallable.add(result);
         node.elements.forEach((item, index) => {
           if (item) write(result, index, item, scope);
         });
         return result;
       }
-      case 'Identifier': return scope.get(node.name) ?? new Map();
+      case 'Identifier': return scope.get(node.name)?.value ?? new Map();
       case 'MemberExpression': {
-        const name = key(node);
+        const name = key(node, scope);
         const object = fields(node.object, scope);
         return object.get(String(name)) ?? (name === 'clock' ? pair() : new Map());
       }
       case 'CallExpression':
         if (['manualClock', 'controlledClock', 'clockWith', 'immediateClock'].includes(node.callee.name)) return pair();
-        if (node.callee.object?.name === 'Object' && key(node.callee) === 'assign') {
+        if (node.callee.object?.name === 'Object' && key(node.callee, scope) === 'assign') {
           const [target, ...parts] = node.arguments;
           const result = fields(target, scope);
-          for (const part of parts) for (const [name, value] of fields(part, scope)) result.set(name, value);
-          if (both(result)) found = true;
+          for (const part of parts) {
+            for (const [name, value] of fields(part, scope)) {
+              result.set(name, value);
+              if (['now', 'pause'].includes(name) && both(result)) found = true;
+            }
+          }
           return result;
         }
         break;
       case 'ObjectExpression': {
         const result = new Map();
+        noncallable.add(result);
         for (const property of node.properties) {
           if (property.type === 'SpreadElement') {
             const source = property.argument;
@@ -63,7 +73,7 @@ export function buildsClock(source) {
             }
             for (const [name, value] of known) result.set(name, value);
           } else {
-            const name = property.key.value ?? (!property.computed && property.key.name);
+            const name = key(property, scope);
             write(result, name, property.value, scope);
           }
         }
@@ -76,57 +86,97 @@ export function buildsClock(source) {
 
   // Destructuring binds the selected object itself, so writes through the
   // local name also change what a later spread of the original object sees.
-  function bind(pattern, value, scope) {
+  function bind(pattern, value, scope, assign = false) {
+    if (pattern.type === 'MemberExpression') {
+      const target = fields(pattern.object, scope);
+      const name = key(pattern, scope);
+      if (name !== undefined) target.set(String(name), value ?? new Map());
+      if (['now', 'pause'].includes(name) && both(target)) found = true;
+    }
     if (pattern.type === 'Identifier') {
       const object = value ?? new Map();
       if (!value) inputs.add(object);
-      scope.set(pattern.name, object);
+      // A block shares the outer binding until a declaration shadows it.
+      if (assign && scope.has(pattern.name)) scope.get(pattern.name).value = object;
+      else scope.set(pattern.name, { value: object });
     }
-    if (pattern.type === 'AssignmentPattern') bind(pattern.left, value ?? fields(pattern.right, scope), scope);
+    if (pattern.type === 'AssignmentPattern') bind(pattern.left, value ?? fields(pattern.right, scope), scope, assign);
     if (pattern.type === 'ArrayPattern') {
       pattern.elements.forEach((item, index) => {
-        if (item) bind(item, value?.get(String(index)), scope);
+        if (item) bind(item, value?.get(String(index)), scope, assign);
       });
     }
     if (pattern.type === 'ObjectPattern') {
       const rest = new Map(value);
       for (const property of pattern.properties) {
         if (property.type === 'RestElement') {
-          bind(property.argument, rest, scope);
+          bind(property.argument, rest, scope, assign);
           break;
         }
-        const name = property.key.value ?? (!property.computed && property.key.name);
+        const name = key(property, scope);
         rest.delete(name);
-        bind(property.value, value?.get(name) ?? (name === 'clock' ? pair() : undefined), scope);
+        bind(property.value, value?.get(name) ?? (name === 'clock' ? pair() : undefined), scope, assign);
       }
     }
   }
 
-  function visit(node, scope) {
-    if (!node?.type || found) return;
-    if (node.type === 'BlockStatement' || node.params) {
-      scope = new Map(scope);
-      for (const param of node.params ?? []) bind(param, undefined, scope);
+  // Analyze each function against a snapshot. Aliases and cycles survive
+  // inside the snapshot, but a declaration does not execute its body.
+  function functionScope(scope) {
+    const copies = new Map();
+    function copy(value) {
+      if (copies.has(value)) return copies.get(value);
+      const result = new Map();
+      copies.set(value, result);
+      if (inputs.has(value)) inputs.add(result);
+      if (noncallable.has(value)) noncallable.add(result);
+      for (const [name, field] of value) result.set(name, copy(field));
+      return result;
     }
-    if (node.type === 'VariableDeclarator') bind(node.id, fields(node.init, scope), scope);
+    return new Map(Array.from(scope, ([name, binding]) => [name, { ...binding, value: copy(binding.value) }]));
+  }
+
+  function visit(node, scope, variables = scope) {
+    if (!node?.type || found) return;
+    if (node.params) {
+      scope = functionScope(scope);
+      variables = scope;
+      for (const param of node.params) bind(param, undefined, scope);
+    } else if (['BlockStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'CatchClause'].includes(node.type)) {
+      scope = new Map(scope);
+      if (node.param) bind(node.param, undefined, scope);
+    }
+    if (node.type === 'VariableDeclaration') {
+      for (const { id, init } of node.declarations) {
+        visit(init, scope, variables);
+        const target = node.kind === 'var' ? variables : scope;
+        bind(id, fields(init, scope), target);
+        if (target !== scope) {
+          for (const [name, binding] of target) if (!scope.has(name)) scope.set(name, binding);
+        }
+        if (node.kind === 'const' && id.type === 'Identifier' && init?.type === 'Literal') {
+          scope.get(id.name).literal = init.value;
+        }
+        visit(id, scope, variables);
+      }
+      return;
+    }
     if (node.type === 'ObjectExpression' || node.type === 'CallExpression') fields(node, scope);
     if (node.type === 'AssignmentExpression') {
-      const { left, right } = node;
-      if (left.type !== 'MemberExpression') bind(left, fields(right, scope), scope);
-      if (left.type === 'MemberExpression') {
-        const target = fields(left.object, scope);
-        write(target, key(left), right, scope);
-        if (['now', 'pause'].includes(key(left)) && both(target)) found = true;
-      }
+      bind(node.left, fields(node.right, scope), scope, true);
+    }
+    if (node.type === 'UnaryExpression' && node.operator === 'delete' && node.argument.type === 'MemberExpression') {
+      const name = key(node.argument, scope);
+      if (name !== undefined) fields(node.argument.object, scope).delete(String(name));
     }
     // The exit harness also writes JavaScript workers from raw templates.
-    if (node.type === 'TaggedTemplateExpression' && node.tag.object?.name === 'String' && key(node.tag) === 'raw') {
+    if (node.type === 'TaggedTemplateExpression' && node.tag.object?.name === 'String' && key(node.tag, scope) === 'raw') {
       const worker = node.quasi.quasis.map(part => part.value.raw).join('"placeholder"');
       if (/\b(?:now|pause)\b/.test(worker) && /[{}]/.test(worker) && buildsClock(worker)) found = true;
     }
     for (const child of Object.values(node)) {
-      if (Array.isArray(child)) for (const entry of child) visit(entry, scope);
-      else visit(child, scope);
+      if (Array.isArray(child)) for (const entry of child) visit(entry, scope, variables);
+      else visit(child, scope, variables);
     }
   }
   visit(tree, new Map());

@@ -37,7 +37,7 @@ export function gateAnswer({ comments, card, pull, head, digest, count, judges, 
 
 /** The refusals of each of `judges`, a panel holding no conflict, read from `comments` at the round. */
 function judgeRefusals({ comments, card, pull, head, digest, count, judges }) {
-  const { governing, markers } = readMarkers(comments, { card, pull, head, digest, count });
+  const { governing, markers } = readMarkers(comments, { card, pull, head, digest, count, owner: judges.some(({ role }) => role === OWNER) });
   // A panel naming no owner still reads the owner's governing marker, and asks for none (`R-GATE-134`).
   const unasked = governing.has(OWNER) && !judges.some(({ role }) => role === OWNER) ? [{ role: OWNER }] : [];
   const refusals = [...judges, ...unasked].flatMap(({ role: judge, provider }) => {

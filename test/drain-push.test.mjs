@@ -64,7 +64,7 @@ function drainWorld(t, { side = pushStream, telemetry = true, triggers = true, r
     return side(given);
   }, spawn: realGit, now: clock.now, write: (line) => written.push(line) });
   const context = { sink, run, config: settings, repository, directory: state };
-  const built = loop({ config: settings, board: { ...fake.operations, ...handleOn(fake) }, decide, facts, l2,
+  const built = loop({ config: settings, board: { ...fake.operations, ...handleOn(fake) }, decide, facts, counting: facts, l2,
     sink, state, run, clock, environment: {}, kill: async () => {},
     workspace: async () => assert.fail('an empty board makes no workspace'),
     judgeDirectory: async () => assert.fail('an empty board makes no judge directory'), removeDirectories: async () => {},

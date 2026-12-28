@@ -2,14 +2,28 @@
 // forge and logical agents: its issue's escalation history, its line of work on the forge, and what
 // each maker and judge was given and started from.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 
 import { createFakeBoard } from './fake-board.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { gitIn } from './git-repository.mjs';
-import { optionalWorld } from './optional-config-world.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
+import { optionalWorld, prepareConsumer } from './optional-config-world.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { card } from './verb-consumer.mjs';
+
+// Only the committed files are common. Attach the bare origin after copying
+// so each repository points to its own peer, never to a shared directory.
+const histories = temporaryDirectory('rigger-answered-histories-');
+const sources = new Map();
+
+function privateConsumer(path, files) {
+  const key = JSON.stringify(files);
+  if (!sources.has(key)) sources.set(key, prepareConsumer(join(histories, String(sources.size)), files));
+  cpSync(sources.get(key), path, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+  return path;
+}
 
 /** The escalation label, as `ARCHITECTURE.md`'s "Escalation" names it. */
 export const ESCALATED = 'rigger:escalated';
@@ -55,6 +69,7 @@ export function answeredWorld(t, { number = 10, column = 'Ready', labels = ['typ
   const requests = [];
   let world;
   world = optionalWorld(t, 'minimal', {
+    prepare: privateConsumer,
     settings,
     items: [card(number, column, { labels })],
     plan: { [number]: plan },
@@ -199,3 +214,29 @@ export function editAnswer(world, body, edited) {
 
 /** Whether `args`, a `gh` request, is the claim's move of a card into another column. */
 export const moving = (args) => args.some((arg) => String(arg).includes('updateProjectV2ItemFieldValue'));
+
+/**
+ * The three git commands a maker restarting `world`'s card is told to run, in order, once its
+ * instruction is seen to hold the text card #2160 gives, for a branch whose name bash reads as it is.
+ */
+export function restartCommands({ input }, { line, earlier }) {
+  const commands = [`git fetch origin refs/heads/${line}`, `git merge -s ours --no-edit ${earlier}`, `git push origin refs/heads/${line}:refs/heads/${line}`];
+  const [fetch, merge, push] = commands;
+  const text = `This attempt starts the card's work again from the beginning. The forge still holds an earlier \`${line}\`, at \`${earlier}\`. Before you change anything, put its commits beneath your work without its files: run \`${fetch}\`, then \`${merge}\`. Push your work with \`${push}\`. Where the fetch or the merge fails, or the forge refuses the push because \`${line}\` moved, stop: push nothing further, replace nothing there, and escalate the card as ambiguous, naming \`${earlier}\` and what the forge now holds at \`${line}\`.`;
+  assert.ok(input.split('\n').includes(text), `the maker is told how to start over the earlier line: ${input}`);
+  return commands;
+}
+
+/**
+ * Runs `command`, one `restartCommands` answered, in the workspace of `request`'s maker. It holds nothing
+ * bash reads otherwise, so its words are git's arguments; `test/command-gate.test.mjs` gives such commands to bash.
+ */
+export function runNamed({ cwd }, command) {
+  const [, subcommand, ...rest] = command.split(' ');
+  const run = { fetch: () => gitIn(cwd, 'fetch', ...rest), merge: () => gitIn(cwd, 'merge', ...rest), push: () => gitIn(cwd, 'push', ...rest) };
+  run[subcommand]();
+}
+
+/** Each file `world`'s forge holds on `branch`, by its path. */
+export const filesOn = (world, branch) => Object.fromEntries(gitIn(world.origin, 'ls-tree', '-r', '--name-only', `refs/heads/${branch}`).trim().split('\n')
+  .map((path) => [path, gitIn(world.origin, 'show', `refs/heads/${branch}:${path}`)]));

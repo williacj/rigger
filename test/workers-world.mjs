@@ -6,7 +6,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import rigger from '../rigger.config.mjs';
+import rigger from './config-without-clock.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { admission, admissionPath } from '../src/scheduling/admission.mjs';
 import { configNames } from '../src/scheduling/activities.mjs';
@@ -120,7 +120,8 @@ export function workersWorld({ at, stage = 'ready', title = 'Add a verb', labels
     },
     state,
     environment: {},
-    directories,
+    // L1's emptying of a directory answers what it left and what went unrecorded, here neither, unless the test hands its own.
+    directories: async (through) => ({ emptyDirectory: async () => ({ left: [], unrecorded: [] }), ...await directories(through) }),
     ...dispatching,
   };
   const held = () => JSON.parse(readFileSync(statePath, 'utf8'));

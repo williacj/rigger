@@ -10,7 +10,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-import config from '../rigger.config.mjs';
+import config from './config-without-clock.mjs';
 import { openSink } from '../src/observation/sink.mjs';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';

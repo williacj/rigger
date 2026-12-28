@@ -31,6 +31,9 @@ import { after } from 'node:test';
 import { agentFiles } from './verb-consumer.mjs';
 import { spawnSync } from 'node:child_process';
 
+/** The clock this repository's config declares, which no world here takes. */
+const liveClock = config.clock;
+
 /** One kind, selected by one label, in the shape a config's `kinds` takes. */
 export const KINDS = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['owner'] } };
 
@@ -404,6 +407,9 @@ export function readingLater(fake) {
  * `poll`, where given, declares a clock trigger that never comes due, so a run is held up and reads
  * the board each `poll` ms of `clock`, which must then be given.
  *
+ * `eventRecord`, where given, is called with the reader of the events recorded so far and answers the
+ * reader the verb would hand L2 and L3, and where none is given neither reads the event record.
+ *
  * `appended` is handed each append the sink accepted, as `attempts` records it, as the sink
  * accepts it and before the layer that made it goes on.
  *
@@ -433,7 +439,7 @@ export function world({ controlled,
   items = fake.operations, board = handleOn(fake, { columns, priority }), directory = temporaryDirectory('rigger-loop-'),
   kill = async () => {}, kinds = KINDS, provisioning = {}, forge = {}, scratch,
   workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {}, claims, poll,
-  memory,
+  memory, eventRecord,
 } = {}) {
   const phaseTrace = [{ phase: 'warm.start', at: performance.now() }];
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
@@ -493,6 +499,8 @@ export function world({ controlled,
   const settings = { ...config, board: { ...config.board, columns } };
   delete settings.concurrency;
   if (concurrency !== undefined) settings.concurrency = concurrency;
+  // A world has a clock only where its test asks for one, by `poll` or by setting its own in the config.
+  if (settings.clock === liveClock) delete settings.clock;
   // A trigger that never comes due within a test holds the run up, so its polls alone read the board.
   if (poll !== undefined) settings.clock = { poll, triggers: { later: { interval: 3_600_000, anchor: new Date(clock.now()).toISOString(), catchUp: 'skip', job: 'report' } } };
   const sequence = [];
@@ -541,8 +549,9 @@ export function world({ controlled,
     },
   };
   const repository = createFakeRepository({ repo: settings.repo, issues: fake.issues(), ...forge });
-  const l2 = columnChanges({ config: settings, sink, items: moving, reads: repository.operations, repositoryWrites: {
-    postComment: repository.postComment, mergePullRequest: repository.mergePullRequest,
+  const record = eventRecord?.(recorded);
+  const l2 = columnChanges({ config: settings, sink, items: moving, reads: repository.operations, answers: record, repositoryWrites: {
+    postComment: (...args) => repository.postComment(...args), mergePullRequest: repository.mergePullRequest,
     postIssueComment: (...args) => repository.postIssueComment(...args),
     addIssueLabel: async (number, label) => {
       const labels = await repository.addIssueLabel(number, label);
@@ -566,7 +575,10 @@ export function world({ controlled,
     decisions.push({ card: card.number, action, pull: pulls() });
     return action;
   };
-  const facts = factsCall({ config: settings, reads: repository.operations, decide, readsBlockers: true });
+  const facts = factsCall({ config: settings, reads: repository.operations, decide, readsBlockers: true, ...(record === undefined ? {} : { answers: { record, sink } }) });
+  // What an idle poll counts a set-aside card through, which, as the verb's, records and decides nothing (`R-SCHED-158`).
+  const counting = factsCall({ config: settings, reads: repository.operations, readsBlockers: true, ...(record === undefined ? {} : { answers: { record } }),
+    decide: (card) => nextAction(card, kinds, undefined, { roles: settings.roles, provisioning, sink: { emitter: () => ({ emit: () => {} }) } }) });
   /** Opens a pull request from card `number`'s line of work, where none is open from it yet. */
   const openFrom = (number) => {
     const head = topicFor(worktreeTopic(settings), number);
@@ -715,7 +727,7 @@ export function world({ controlled,
     events: recorded,
     /** The events L3 recorded so far, in order. */
     l3Events: () => recorded().filter((event) => event.layer === 'L3'),
-    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims, memory }),
+    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, readRecord: record, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims, memory, counting }),
   };
 }
 

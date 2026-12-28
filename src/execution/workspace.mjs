@@ -2,12 +2,13 @@
 // the provider's session folder after a dispatch settles.
 
 import { createHash } from 'node:crypto';
-import { chmodSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { within as underOrAt } from './run.mjs';
-import { dispatchHeld } from './groups.mjs';
-import { EVENT_REFUSED, NOT_STARTED } from '../substrate/process.mjs';
+import { dispatchHeld, entriesHeld } from './groups.mjs';
+import { EVENT_REFUSED, NOT_STARTED, whenElapsed } from '../substrate/process.mjs';
+import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 import { ADDING, FETCH_FAILED as L0_FETCH_FAILED, LINE_DELETED as L0_LINE_DELETED, LINE_MOVED as L0_LINE_MOVED, workspaces } from '../substrate/worktrees.mjs';
 
 /**
@@ -98,6 +99,12 @@ const scratchBase = (root, topic, card) => join(root, 'scratch', topicFor(topic,
  * aside. L0 then makes the workspace on the branch at main or `head`, resetting the branch where it
  * exists.
  *
+ * Between the last check that can refuse and the first change, L1 keeps the commits on the branch that
+ * were never pushed, hands the set, `{ card, ref, count, start }`, to `keeping` as soon as git
+ * answers that it wrote the ref, and records it as `workspace.kept` (`R-WORK-82`). It answers as `kept` each set the card
+ * has, as L0's `unpushedKept` answers it, with `start`, the commit the workspace starts at. A keep, a record
+ * or that read that fails leaves the branch and the earlier workspace as they were.
+ *
  * An unanswered check or make rejects with `WORKSPACE_NOT_MADE`; an answered replace-rule refusal
  * rejects with `WORKSPACE_REFUSED`. A branch checked out elsewhere rejects with
  * `BRANCH_ELSEWHERE`; a moved or deleted forge line with `LINE_MOVED` or `LINE_DELETED`; a failed
@@ -109,13 +116,15 @@ const scratchBase = (root, topic, card) => join(root, 'scratch', topicFor(topic,
  * refused event is the halt, not a workspace L1 could not make, so L2 spends no attempt on it (the
  * owner's O4 on #423).
  */
-export async function makeWorkspace({ host, root, topic, card, head, repository, sink, timeout }) {
+export async function makeWorkspace({ host, root, topic, card, head, repository, sink, timeout, keeping = () => {} }) {
   const events = sink.emitter({ layer: 'L1', card });
   const branch = topicFor(topic, card);
   const path = join(root, branch);
   const scratch = join(root, 'scratch');
   const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true, spared: (at) => hiddenLeftover(at, scratch) });
   const step = steps((cause) => notMade(events, `card #${card}'s workspace`, { path }, cause, workspaceReport(cause)));
+  let start = head;
+  let kept;
   const removed = await step(async () => {
     if (!isAbsolute(root)) throw Object.assign(new Error(`the root ${root} is not an absolute path, and L1 is handed the root the verb resolved`), { code: ROOT_NOT_ABSOLUTE });
     const { accepted, why } = await adapter.acceptsBranch(branch);
@@ -124,12 +133,17 @@ export async function makeWorkspace({ host, root, topic, card, head, repository,
       if (head !== undefined) await adapter.fetchLineAt(branch, head);
       const elsewhere = (await adapter.listing()).find((each) => each.branch === branch && !prunable(each) && nearestReal(each.at, () => {}) !== nearestReal(path));
       if (elsewhere !== undefined) throw Object.assign(new Error(`${branch} is checked out at ${elsewhere.at}, not ${path}, and L1 replaces no other worktree`), { code: BRANCH_ELSEWHERE });
+    }, async () => {
+      start ??= (await adapter.fetchMainLine()).commit;
+      const set = await adapter.keepUnpushed(branch, start, (written) => keeping({ card, ...written, start }));
+      if (set !== undefined) recorded(events, card, 'workspace.kept', { ...set, start });
+      kept = (await adapter.unpushedKept(branch, start)).map((each) => ({ ...each, start }));
     });
   });
   if (removed !== undefined) recorded(events, card, 'workspace.removed', { path: removed });
-  await step(() => head === undefined ? adapter.make(path, branch) : adapter.makeAt(path, branch, head));
+  await step(() => adapter.makeAt(path, branch, start));
   recorded(events, card, 'workspace.made', { path, branch });
-  return { path, branch, scratch: scratchBase(root, topic, card), repository };
+  return { path, branch, scratch: scratchBase(root, topic, card), repository, kept };
 }
 
 /** Reads the line tip the maker left in its linked workspace, through L0's queued git adapter. */
@@ -334,6 +348,15 @@ const RETAINS = {
 /** The failure that retains a leftover for `reason`, under the row `RETAINS` names `row`. */
 const retains = (row, reason) => Object.assign(new Error(reason), { row });
 
+/** What makes, for a layer, an emitter that never throws: an event the sink refuses goes to `unrecorded`, with its card and role. */
+const notingIn = (sink, { card, role, dispatch }, unrecorded) => (layer) => ({ emit(event, fields) {
+  try {
+    sink.emitter({ layer, card, dispatch }).emit(event, fields);
+  } catch (cause) {
+    unrecorded.push({ event, card, role, reason: cause.message });
+  }
+} });
+
 /**
  * Removes the scratch directory at `path` of dispatch `dispatch`, of role `role` for card `card`,
  * once the dispatch has ended (`R-WORK-78`; `ARCHITECTURE.md`, "A dispatch's scratch directory").
@@ -354,13 +377,7 @@ const retains = (row, reason) => Object.assign(new Error(reason), { row });
  * refused, L0's for its git calls among them, is added to `unrecorded` and answered with it.
  */
 export async function removeScratch({ host, state, path, card, role, dispatch, escalated, repository, sink, record, timeout, readTimeout, unrecorded = [] }) {
-  const noting = (layer) => ({ emit(event, fields) {
-    try {
-      sink.emitter({ layer, card, dispatch }).emit(event, fields);
-    } catch (cause) {
-      unrecorded.push({ event, card, role, reason: cause.message });
-    }
-  } });
+  const noting = notingIn(sink, { card, role, dispatch }, unrecorded);
   const events = noting('L1');
   const left = [];
   const retained = (at, reason, row = 'failed') => {
@@ -1320,13 +1337,28 @@ async function judgeCleared(adapter, { real, present: there, trees, unlocking })
  * Every path is compared by the file system's own real path, `realpath(3)`, as L0's checks compare
  * them, since the root reaches L1 in whatever case its caller spelled it and git prints paths in
  * the case the disk holds. A worktree `hiddenLeftover` names under `scratch` lies outside the workspace.
+ * `beforeRemove` makes its caller's own checks, and `keep` runs once nothing is left that can refuse.
  */
-async function cleared({ adapter, card, branch, path, repository, scratch }, beforeRemove = async () => {}) {
+async function cleared({ adapter, card, branch, path, repository, scratch }, beforeRemove = async () => {}, keep = async () => {}) {
   if (!present(path)) {
     await beforeRemove();
     await unlockedIfAdding(adapter, path, branch);
+    await keep();
     return undefined;
   }
+  const { real } = await workspaceChecked({ adapter, card, branch, path, repository, scratch });
+  await beforeRemove();
+  await unlockedIfAdding(adapter, path, branch);
+  await keep();
+  writable(real);
+  await adapter.remove(real);
+  // A workspace named through a symbolic link leaves the link behind, pointing at nothing.
+  if (present(path)) unlinkSync(path);
+  return real;
+}
+
+/** Checks what is at card `card`'s workspace path against the replace rule, changing nothing, and answers its real path and the reason it is `locked`. */
+async function workspaceChecked({ adapter, card, branch, path, repository, scratch }) {
   if (!(await adapter.isWorktree(path))) {
     throw replacementRefused(`${path} holds something that is not a workspace of the repository at ${repository}, so L1 leaves it as it is`, 'R-WORK-14');
   }
@@ -1343,13 +1375,152 @@ async function cleared({ adapter, card, branch, path, repository, scratch }, bef
   if (nested !== undefined) {
     throw replacementRefused(`${path} holds another worktree of the repository, at ${nested}, so L1 leaves it as it is`, 'R-WORK-17');
   }
-  await beforeRemove();
-  await unlockedIfAdding(adapter, path, branch);
-  writable(real);
-  await adapter.remove(real);
-  // A workspace named through a symbolic link leaves the link behind, pointing at nothing.
-  if (present(path)) unlinkSync(path);
-  return real;
+  return { real, locked: held.locked };
+}
+
+/**
+ * How long, in milliseconds, L1 takes at most over one emptying, its wait for git and its checks
+ * included. A judgment, whose premise `ARCHITECTURE.md`, "A directory Rigger has finished with",
+ * records.
+ */
+export const EMPTYING_BOUND = 120_000;
+
+/**
+ * Empties the directory Rigger has finished with (`R-WORK-80`; `ARCHITECTURE.md`, "A directory
+ * Rigger has finished with"): judge `role`'s of card `card`, or, with no `role`, the card's
+ * workspace, whose pull request's head L2 read as `head` and whose maker ran on `provider`. Its
+ * events name `dispatch`, whose end finished with the directory. It deletes everything in each
+ * worktree there but its `.git`, and asks git for no removal, so the replace rule passes what is left
+ * as it passed the whole.
+ *
+ * It changes nothing until every check has passed: `escalated`, L2's latest answer on the card's
+ * escalation label, and `unread`, whether a later read of it failed, are not true; the record of
+ * process groups in `state` holds no process that may stand there; the replace rule passes the path,
+ * no link is there and nothing is locked; and a workspace holds no submodule, no `.git` but its own
+ * file, and no work the pull request lacks. A read git warned at is no answer. `files` is the file
+ * system it reads and deletes through.
+ *
+ * It answers within `EMPTYING_BOUND`, and never rejects, since nothing about an emptying changes what
+ * Rigger does next. A directory kept, or left partly emptied, is answered in `left`, with why, and
+ * recorded as `workspace.left`; one emptied is recorded as `workspace.emptied`; nothing at the path
+ * is neither. Each event the sink refused is answered in `unrecorded`.
+ */
+export async function emptyDirectory({ host, state, root, topic, card, role, dispatch, head, provider, escalated, unread, repository, sink, record, readTimeout, files = promises }) {
+  const name = topicFor(topic, card);
+  const path = role === undefined ? join(root, name) : join(root, 'judges', name, role);
+  const unrecorded = [];
+  const noting = notingIn(sink, { card, role, dispatch }, unrecorded);
+  const named = { path, ...(role === undefined ? {} : { role }) };
+  const stop = { aborted: false };
+  const work = async () => {
+    const there = lstatOrAbsent(path);
+    if (there === undefined) return 'absent';
+    if (!there.isDirectory()) throw notDirectory(path, there);
+    if (escalated) throw new Error(`card #${card} carries the escalation label`);
+    if (unread) throw new Error(`the latest read of card #${card}'s labels failed`);
+    const inside = (at) => at !== undefined && underOrAt(nearestReal(at), nearestReal(path));
+    const held = entriesHeld(state, ({ workspace, unread = [] }) => inside(workspace) || unread.some(({ directory }) => inside(directory)), { host, readTimeout });
+    if (held !== undefined) throw new Error(held);
+    // Past the bound no git call waiting in L0's queue starts, and one at work ends by its own timeout.
+    const adapter = workspaces({ host, repository, emitter: noting('L0'), timeout: EMPTYING_BOUND, rejectFailedChecks: true, rejectWarnings: true, stopping: { signal: stop, recorded: (start) => start({}) } });
+    const asked = { adapter, path, repository, scratch: join(root, 'scratch') };
+    let trees;
+    if (role === undefined) {
+      const { real, locked } = await workspaceChecked({ ...asked, card, branch: name });
+      if (locked !== undefined) throw new Error(`${path} is locked with the reason ${JSON.stringify(locked)}`);
+      // Found before git is asked for more, since git's status goes into a submodule.
+      const other = (await adapter.submodules(real))[0] ?? await nestedGit(real, { files, stop });
+      if (other !== undefined) throw new Error(`it holds a submodule, or a \`.git\` L1 cannot vouch for, at ${other}`);
+      const lacking = workLacking(await adapter.workspaceContents(real, name), head, ADAPTERS[provider]?.TMPDIR_NAME);
+      if (lacking.length > 0) throw new Error(`it holds work the pull request lacks: ${lacking.join('; ')}`);
+      trees = [real];
+    } else {
+      const found = await judgeChecked({ ...asked, only: JUDGE_TREES, record });
+      if (found.unlocking.length > 0) throw new Error(`${found.unlocking.join(' and ')} is locked with the reason ${JSON.stringify(ADDING)}`);
+      trees = found.trees;
+    }
+    const failures = [];
+    for (const tree of trees) await emptied(tree, { files, stop, failures });
+    if (failures.length > 0) throw new Error(`${failures[0]}${failures.length > 1 ? `, and ${failures.length - 1} more` : ''}`);
+    return 'emptied';
+  };
+  const late = Promise.withResolvers();
+  const cancel = whenElapsed(EMPTYING_BOUND, () => {
+    stop.aborted = true;
+    late.resolve({ reason: `the time L1 gives an emptying, ${EMPTYING_BOUND} ms, ran out` });
+  }, host?.clock);
+  const { outcome, reason } = await Promise.race([late.promise, work().then((ended) => ({ outcome: ended }), (failure) => ({ reason: failure.message }))]);
+  cancel();
+  if (outcome === 'emptied') noting('L1').emit('workspace.emptied', named);
+  if (reason !== undefined) noting('L1').emit('workspace.left', { ...named, reason });
+  return { left: reason === undefined ? [] : [{ card, ...named, reason }], unrecorded };
+}
+
+/** L1's emptying of a directory Rigger has finished with, as the verb hands it to L3: `emptyDirectory`, over what the verb holds. */
+export const emptyingHandle = (held) => (finished) => emptyDirectory({ ...held, ...finished });
+
+/** The first path in worktree `tree` named `.git`, in any case, but the worktree's own file, relative to `tree`, or nothing. It follows no link, and rejects where a directory cannot be read. */
+async function nestedGit(tree, { files, stop }, below = '') {
+  for (const entry of await files.readdir(join(tree, below), { withFileTypes: true })) {
+    if (stop.aborted) throw new Error(`the reading of ${tree} was stopped`);
+    const path = join(below, entry.name);
+    // A volume that tells case apart may hold another beside the worktree's own, which is a file.
+    if (entry.name.toLowerCase() === '.git' && (path !== '.git' || !entry.isFile())) return path;
+    const found = entry.isDirectory() ? await nestedGit(tree, { files, stop }, path) : undefined;
+    if (found !== undefined) return found;
+  }
+}
+
+/** Why a workspace L0 read as `held` has work the pull request at `head` lacks, one reason each, untracked files under the CLI's own directory `temporary` left out. */
+function workLacking({ tip, changed, untracked }, head, temporary) {
+  const found = [...new Set([...changed, ...untracked.filter((file) => temporary === undefined || !file.startsWith(`${temporary}/`))])];
+  return [
+    ...(tip === head ? [] : [`its tip is ${tip}, not the pull request's head ${head}`]),
+    ...(found.length === 0 ? [] : [`uncommitted or untracked files ${found.slice(0, 3).join(', ')}${found.length > 3 ? ` and ${found.length - 3} more` : ''}`]),
+  ];
+}
+
+/**
+ * Deletes everything in the worktree `tree` but its `.git`, through asynchronous calls so that
+ * nothing else in the process waits, and adds to `failures` each path that would not go, with why.
+ * It follows no symbolic link, makes a directory owner-writable only where it is not, and passes
+ * over whatever is on another volume. It starts no change once `stop` has aborted, and rejects.
+ */
+async function emptied(tree, { files, stop, failures }) {
+  const top = await files.lstat(tree);
+  if (!top.isDirectory()) throw new Error(`${tree} is not a directory`);
+  const changing = async (change) => {
+    if (stop.aborted) throw new Error(`the emptying of ${tree} was stopped`);
+    await change();
+  };
+  /** Deletes what is at `path` and answers whether it is gone. */
+  const gone = async (path) => {
+    try {
+      const there = await files.lstat(path);
+      if (there.dev !== top.dev) throw new Error(`${path} is on another volume`);
+      if (!there.isDirectory()) await changing(() => files.unlink(path));
+      else {
+        if ((there.mode & 0o700) !== 0o700) await changing(() => files.chmod(path, there.mode | 0o700));
+        let whole = true;
+        for (const each of await files.readdir(path)) {
+          // The worktree's own .git, by its name: a hard link to it is another entry, and goes.
+          if (path === tree && each === '.git') continue;
+          whole = (await gone(join(path, each))) && whole;
+        }
+        if (path === tree || !whole) return false;
+        await changing(() => files.rmdir(path));
+      }
+      return true;
+    } catch (error) {
+      if (stop.aborted) throw error;
+      if (error.code === 'ENOENT') return true;
+      failures.push(error.message);
+      return false;
+    }
+  };
+  await gone(tree);
+  const rest = (await files.readdir(tree)).length - 1;
+  if (rest > 0 && failures.length === 0) failures.push(`${tree} still holds ${rest} of its entries`);
 }
 
 /**
@@ -1370,7 +1541,8 @@ function recorded(events, card, event, fields) {
  * Builds L1's workspace handle over `root` and `topic` for the repository at `repository`: the
  * function L3 is handed. It makes from main with the card alone, or from the card's forge line
  * when also handed the head L2 read, as `makeWorkspace` does (the architect's ruling 5, P4, on #423).
- * Its `tip` method reads the line's checked-out commit after a continuing maker exits.
+ * Its `tip` method reads the line's checked-out commit after a continuing maker exits. `keeping` is
+ * handed each set of commits a make keeps, as `makeWorkspace` says.
  *
  * Building it asks L0 whether git accepts the name the topic derives for card 1 as a literal
  * branch name, and rejects naming the topic and why where it does not, before any directory is
@@ -1379,11 +1551,11 @@ function recorded(events, card, event, fields) {
  * attempt asks again about its own name before any git call that changes a ref or a directory
  * (ruling 6, Q-B, as the architect's ruling 9 on #423 corrects it).
  */
-export async function workspaceHandle({ host, root, topic, repository, sink }) {
+export async function workspaceHandle({ host, root, topic, repository, sink, keeping }) {
   const name = topicFor(topic, 1);
   const { accepted, why } = await workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0' }) }).acceptsBranch(name);
   if (!accepted) throw new Error(`the worktree topic \`${topic}\` derives ${name} for card #1, which git refuses as a branch name: ${why}`);
-  const handle = (card, head) => makeWorkspace({ host, root, topic, card, head, repository, sink });
+  const handle = (card, head) => makeWorkspace({ host, root, topic, card, head, repository, sink, keeping });
   handle.tip = ({ card, dispatch, path, branch }) => readWorkspaceTip({ host, card, dispatch, path, branch, repository, sink });
   return handle;
 }

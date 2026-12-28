@@ -4,7 +4,7 @@
 
 // The tests of what the Writes activities do claim the rows they prove. The others, of the wrapper,
 // the limits, `decide`'s result, the fence before a write and the identity, declare no `// proves`:
-// card #1747 checked `R-SAFE-11`, `R-SAFE-12` and `R-STATE-55`, and none states these behaviours.
+// card #1747 checked `R-SAFE-11`, `R-SAFE-14` and `R-STATE-55`, and none states these behaviours.
 // Its mutation table shows each of those tests discriminates.
 
 import { test } from 'node:test';
@@ -15,7 +15,9 @@ import { defaultFailureConverter, defaultPayloadConverter } from '@temporalio/co
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { DefaultLogger } from '@temporalio/worker';
 
+import { BRANCH_REFUSED, LINE_DELETED, LINE_MOVED } from '../src/execution/workspace.mjs';
 import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activities.mjs';
+import { failureConverter, holdSaved, MARKS } from '../src/scheduling/failures.mjs';
 import { tookMove } from '../src/scheduling/activities.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { activityAwaited, workerIdentity } from '../src/substrate/temporal.mjs';
@@ -352,6 +354,20 @@ test('`decide` answers an action, a reason code and only values the Service may 
   assert.deepEqual(recorded.map(({ card, code }) => [card, code]), [[CARD, 'work-owed'], [CARD, 'line-held']]);
   explains(recorded[0].reason, ['change'], 'the first decision');
   explains(recorded[1].reason, 'the forge holds its line of work, rigger-12, so its work would not start from the beginning', 'the second decision');
+});
+
+// The break: a stop for the line of work deleted, or one for a branch refused, stored with the wrong
+// `lineStop`, so the engine counts a stop it should set aside at once, or sets aside a card it should
+// claim again (the architect's ruling on #2083). The workspace rejections are L1's codes as
+// `src/execution/workspace.mjs` exports them; each is an out-of-line failure, so its first attempt stops.
+// proves R-FAIL-8
+test('`decide`\'s stop for a workspace refused because its line of work moved or was deleted names that code as `lineStop`, and a stop for a branch refused names none', async () => {
+  for (const [code, lineStop] of [[LINE_MOVED, 'LINE_MOVED'], [LINE_DELETED, 'LINE_DELETED'], [BRANCH_REFUSED, undefined]]) {
+    const here = activitiesWorld({ handed: { ...PREPARED, outcomes: [], workspace: refused(code) } });
+    const { env } = context();
+    const answered = await env.run(here.acts.decide, { card: CARD });
+    assert.deepEqual(answered, { action: 'stop', code: 'attempts-spent', ...(lineStop === undefined ? {} : { lineStop }) }, code);
+  }
 });
 
 test('an activity fails where its result carries no code, no reason, or a value the Service may not store, one of another type that reads as an admitted one among them', async () => {
@@ -850,4 +866,18 @@ test('handed no memory, `decide` answers L2\'s panel of the reviewer and the arc
   const here = activitiesWorld(PAIRED);
   const answered = await context().env.run(here.acts.decide, { card: CARD });
   assert.deepEqual(answered.judges, [{ role: 'reviewer', steps: [] }, { role: 'architect', steps: [] }]);
+});
+
+// No `// proves`: no registered requirement states how a failure tells the card workflow that its
+// hold's closer was saved. The journal's mutation of the wrapper's mark shows the test discriminates.
+test('a decision whose record the sink refuses leaves, once through Rigger\'s failure converter, carrying the hold-saved mark where it closed admission for a hold, and no mark where it held nothing', async () => {
+  for (const [what, world, saved] of [['a hold decided', HELD, true], ['no hold decided', {}, false]]) {
+    const here = activitiesWorld({ ...world, refuses: (event) => event === 'decide.answered' });
+    const { thrown } = await left(context().env, here.acts.decide, { card: CARD });
+    const stored = failureConverter.errorToFailure(thrown, defaultPayloadConverter);
+    const read = failureConverter.failureToError(stored, defaultPayloadConverter);
+    assert.equal(stored.applicationFailureInfo.type, FAILURE_TYPES.unrecorded, `${what}: the premise: the decision's record was refused`);
+    assert.deepEqual(read.details, saved ? [MARKS.holdSaved] : [], `${what}: the failure's details after the converter`);
+    assert.equal(holdSaved(read), saved, `${what}: the workflow's reading of the mark`);
+  }
 });

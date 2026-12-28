@@ -137,7 +137,7 @@ const converting = (failureConverterPath) => (failureConverterPath === undefined
  * A client of `namespace` through `connection`, the client's, that calls under the identity of
  * `bundle`, the workflow bundle the process's workers load, and loads the failure converter at
  * `failureConverterPath` where one is given. Given none, the SDK would name the host and the
- * process in every call's identity (`R-SAFE-12`).
+ * process in every call's identity (`R-SAFE-14`).
  */
 export const temporalClient = (connection, { namespace, bundle, failureConverterPath }) => new Client({ connection, namespace, identity: workerIdentity(bundle), ...converting(failureConverterPath) });
 
