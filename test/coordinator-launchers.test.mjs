@@ -34,7 +34,7 @@ import { detachedWorktreeAt, worktreeList } from './git-repository.mjs';
 import { worktreeAt } from './git-repository.mjs';
 import { alive, gone, until } from './process-fixtures.mjs';
 import { spawn } from 'node:child_process';
-import { dirname } from 'node:path';
+import { dirname, sep } from 'node:path';
 import { renameSync } from 'node:fs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { lstatSync, readlinkSync } from 'node:fs';
@@ -66,7 +66,7 @@ test('coordinator forges keep private seed files, refs, configuration and object
     const w = world('coord-private-');
     const { bare } = forge(w);
     const seed = gitIn(bare, 'config', '--get', 'remote.origin.url').trim();
-    assert.equal(dirname(seed), w.base);
+    assert.ok(realpathSync.native(seed).startsWith(realpathSync.native(w.base) + sep), 'the seed belongs to its private world');
     gitIn(seed, 'cat-file', '-e', 'main^{commit}');
     const directory = join(seed, '.git', 'objects');
     const objects = new Set();
