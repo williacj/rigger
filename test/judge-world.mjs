@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after } from 'node:test';
 
-import config from '../rigger.config.mjs';
+import config from './config-without-clock.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { FIXED_LABELS } from '../src/config/validate.mjs';
 import { loop } from '../src/scheduling/loop.mjs';

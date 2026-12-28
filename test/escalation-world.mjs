@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import config from '../rigger.config.mjs';
+import config from './config-without-clock.mjs';
 import { openSink, readEvents } from '../src/observation/sink.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
 import { createFakeBoard } from './fake-board.mjs';

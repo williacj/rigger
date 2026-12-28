@@ -31,6 +31,9 @@ import { after } from 'node:test';
 import { agentFiles } from './verb-consumer.mjs';
 import { spawnSync } from 'node:child_process';
 
+/** The clock this repository's config declares, which no world here takes. */
+const liveClock = config.clock;
+
 /** One kind, selected by one label, in the shape a config's `kinds` takes. */
 export const KINDS = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['owner'] } };
 
@@ -496,6 +499,8 @@ export function world({ controlled,
   const settings = { ...config, board: { ...config.board, columns } };
   delete settings.concurrency;
   if (concurrency !== undefined) settings.concurrency = concurrency;
+  // A world has a clock only where its test asks for one, by `poll` or by setting its own in the config.
+  if (settings.clock === liveClock) delete settings.clock;
   // A trigger that never comes due within a test holds the run up, so its polls alone read the board.
   if (poll !== undefined) settings.clock = { poll, triggers: { later: { interval: 3_600_000, anchor: new Date(clock.now()).toISOString(), catchUp: 'skip', job: 'report' } } };
   const sequence = [];
