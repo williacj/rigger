@@ -1,16 +1,18 @@
 // ABOUTME: Proves the card workflow's choices in `src/scheduling/card-steps.mjs` in-process: for each
-// row of card #2119's table, every combination of the row's inputs and the answer the workflow gives.
+// row of card #2119's table, every combination of the row's inputs and the answer the workflow gives,
+// and whether a finished directory is emptied and a run goes on past a failed emptying (`R-WORK-80`).
 
-// No test here declares `// proves`: each proves one of the card workflow's choices, which the
-// requirements reach only through the dev-server tests in test/card-workflow-host.test.mjs that
-// declare them. The journal's mutation of each row's function shows its test discriminates.
+// No test of card #2119's table here declares `// proves`: each proves one of the card workflow's
+// choices, which the requirements reach only through the dev-server tests in
+// test/card-workflow-host.test.mjs that declare them. The journal's mutation of each row's function
+// shows its test discriminates.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ActivityFailure, ApplicationFailure, CancelledFailure, RetryState, TimeoutFailure } from '@temporalio/common';
 
-import { acted, decideNoticeOwed, dispatchFailed, dispatchingNext, escalationNext, judgingNext, mergingNext, noticeOwed, panelNext, retryNext, timeoutOf } from '../src/scheduling/card-steps.mjs';
+import { acted, decideNoticeOwed, dispatchFailed, dispatchingNext, escalationNext, judgeFinished, judgingNext, mergingNext, noticeOwed, panelNext, pastEmptying, retryNext, timeoutOf } from '../src/scheduling/card-steps.mjs';
 import { defaultPayloadConverter } from '@temporalio/common';
 
 import { FAILURE_TYPES, failureConverter, MARKS } from '../src/scheduling/failures.mjs';
@@ -213,50 +215,53 @@ const keptFailure = (from, cancelling) => {
   return { failure, cancellation: cancelling };
 };
 
-test('P6: a panel asks `decide` unless a judge failed in a cancelled run, writes the escalation L2 answers, joins a hold\'s notice to its answer, and ends with the first cancellation kept, else the first failure kept, else a start-to-close timeout\'s typed failure, else the answer', () => {
+test('P6: a panel asks `decide` unless a judge failed in a cancelled run, writes the escalation L2 answers, gives a hold notice where L2 decided a hold or a try held, joins a hold\'s notice to its answer, and ends with the first cancellation kept, else the first failure kept, else a start-to-close timeout\'s typed failure, else the answer', () => {
   const FAILS = [false, true].map((cancelling) => ({ fails: true, cancelling }));
   const DECIDES = [...FAILS, { action: 'escalate' }, { action: 'hold' }, { action: 'move' }];
   let cases = 0;
-  for (const judges of [0, 1, 2, 3]) {
-    for (const judgesCancelling of listsOf([false, true], judges)) {
-      for (const decide of DECIDES) {
-        for (const escalation of decide.action === 'escalate' ? [...FAILS, { fails: false }] : [undefined]) {
-          for (const notice of decide.action === 'hold' ? [...FAILS, { fails: false }] : [undefined]) {
-            const keptCount = judges + [decide, escalation, notice].filter((each) => each?.fails).length;
-            if (keptCount > 3) continue;
-            for (const cancelled of [false, true]) {
-              for (const ended of [false, true]) {
-                cases += 1;
-                const judged = judgesCancelling.map((cancelling, at) => keptFailure(`judge ${at}`, cancelling));
-                const tries = [...judged, { value: { outcome: 'ran', ...(ended ? { ended: 'START_TO_CLOSE' } : {}) } }];
-                const decision = decide.fails ? undefined : { action: decide.action, code: 'c' };
-                const sources = {
-                  decide: decide.fails ? keptFailure('decide', decide.cancelling) : { value: decision },
-                  escalate: escalation?.fails ? keptFailure('the escalation', escalation.cancelling) : { value: { action: 'escalate', outcome: 'routed', to: 'owner' } },
-                  notice: notice?.fails ? keptFailure('the notice', notice.cancelling) : { value: { outcome: 'opened' } },
-                };
-                const { steps, done, end } = drive((sofar) => panelNext({ tries, done: sofar, cancelled, run: RUN }), (step) => sources[step.step]);
-                const at = `judges failed ${JSON.stringify(judgesCancelling)}, decide ${JSON.stringify(decide)}, escalation ${JSON.stringify(escalation)}, notice ${JSON.stringify(notice)}, cancelled ${cancelled}, ended ${ended}`;
-                if (judges > 0 && cancelled) {
-                  assert.deepEqual(steps, [], `${at}: decide not asked`);
-                  assert.ok(end.step === 'throw' && end.failure instanceof CancelledFailure, `${at}: the run's cancellation`);
-                  assert.equal(end.failure.message, `${RUN} was cancelled, and each of its judges' dispatches has settled`, at);
-                  continue;
-                }
-                const expectedSteps = ['decide', ...(decide.action === 'escalate' ? ['escalate'] : []), ...(decide.action === 'hold' ? ['notice'] : [])];
-                assert.deepEqual(steps, expectedSteps, `${at}: the steps`);
-                if (decide.action === 'escalate') assert.deepEqual(done[1].decision, decision, `${at}: the escalation written is L2's`);
-                const kept = [...judged, ...expectedSteps.map((step) => sources[step]).filter((each) => each.failure !== undefined)];
-                if (kept.length > 0) {
-                  const first = kept.find((each) => each.cancellation) ?? kept[0];
-                  assert.deepEqual(end, { step: 'throw', failure: first.failure }, `${at}: the first cancellation kept, else the first failure`);
-                } else if (ended) {
-                  assert.equal(end.step, 'throw', at);
-                  assert.equal(end.failure.type, FAILURE_TYPES.ended, `${at}: the typed failure`);
-                  assert.equal(end.failure.message, `activity dispatchRole of ${RUN} was ended by its start-to-close timeout`, at);
-                } else {
-                  const answer = { escalate: sources.escalate.value, hold: { ...decision, outcome: 'opened' }, move: decision }[decide.action];
-                  assert.deepEqual(end, { step: 'return', answer }, `${at}: the answer`);
+  for (const held of [false, true]) {
+    for (const judges of [0, 1, 2, 3]) {
+      for (const judgesCancelling of listsOf([false, true], judges)) {
+        for (const decide of DECIDES) {
+          const owed = held || decide.action === 'hold';
+          for (const escalation of decide.action === 'escalate' ? [...FAILS, { fails: false }] : [undefined]) {
+            for (const notice of owed ? [...FAILS, { fails: false }] : [undefined]) {
+              const keptCount = judges + [decide, escalation, notice].filter((each) => each?.fails).length;
+              if (keptCount > 3) continue;
+              for (const cancelled of [false, true]) {
+                for (const ended of [false, true]) {
+                  cases += 1;
+                  const judged = judgesCancelling.map((cancelling, at) => keptFailure(`judge ${at}`, cancelling));
+                  const tries = [...judged, { value: { outcome: held ? 'held' : 'ran', ...(ended ? { ended: 'START_TO_CLOSE' } : {}) } }];
+                  const decision = decide.fails ? undefined : { action: decide.action, code: 'c' };
+                  const sources = {
+                    decide: decide.fails ? keptFailure('decide', decide.cancelling) : { value: decision },
+                    escalate: escalation?.fails ? keptFailure('the escalation', escalation.cancelling) : { value: { action: 'escalate', outcome: 'routed', to: 'owner' } },
+                    notice: notice?.fails ? keptFailure('the notice', notice.cancelling) : { value: { outcome: 'opened' } },
+                  };
+                  const { steps, done, end } = drive((sofar) => panelNext({ tries, done: sofar, cancelled, run: RUN }), (step) => sources[step.step]);
+                  const at = `try held ${held}, judges failed ${JSON.stringify(judgesCancelling)}, decide ${JSON.stringify(decide)}, escalation ${JSON.stringify(escalation)}, notice ${JSON.stringify(notice)}, cancelled ${cancelled}, ended ${ended}`;
+                  if (judges > 0 && cancelled) {
+                    assert.deepEqual(steps, [], `${at}: decide not asked`);
+                    assert.ok(end.step === 'throw' && end.failure instanceof CancelledFailure, `${at}: the run's cancellation`);
+                    assert.equal(end.failure.message, `${RUN} was cancelled, and each of its judges' dispatches has settled`, at);
+                    continue;
+                  }
+                  const expectedSteps = ['decide', ...(decide.action === 'escalate' ? ['escalate'] : []), ...(owed ? ['notice'] : [])];
+                  assert.deepEqual(steps, expectedSteps, `${at}: the steps`);
+                  if (decide.action === 'escalate') assert.deepEqual(done[1].decision, decision, `${at}: the escalation written is L2's`);
+                  const kept = [...judged, ...expectedSteps.map((step) => sources[step]).filter((each) => each.failure !== undefined)];
+                  if (kept.length > 0) {
+                    const first = kept.find((each) => each.cancellation) ?? kept[0];
+                    assert.deepEqual(end, { step: 'throw', failure: first.failure }, `${at}: the first cancellation kept, else the first failure`);
+                  } else if (ended) {
+                    assert.equal(end.step, 'throw', at);
+                    assert.equal(end.failure.type, FAILURE_TYPES.ended, `${at}: the typed failure`);
+                    assert.equal(end.failure.message, `activity dispatchRole of ${RUN} was ended by its start-to-close timeout`, at);
+                  } else {
+                    const answer = { escalate: sources.escalate.value, hold: { ...decision, outcome: 'opened' }, move: decision }[decide.action];
+                    assert.deepEqual(end, { step: 'return', answer }, `${at}: the answer`);
+                  }
                 }
               }
             }
@@ -376,6 +381,31 @@ test('P9: a failed `decide` owes a hold notice where its failure carries the hol
   assert.equal(decideNoticeOwed(worded()), false, 'a failure worded as a saved hold, carrying no mark');
 });
 
+// proves R-WORK-80
+test('a judge\'s directory is finished with where its settle says so, whatever the settle came to', () => {
+  // The outcomes `settleJudge` answers in `src/scheduling/activities.mjs`.
+  for (const outcome of ['left', 'ran', 'escalate', 'again', 'held', 'withheld']) {
+    assert.equal(judgeFinished({ outcome, finished: true }), true, `${outcome}, finished`);
+    assert.equal(judgeFinished({ outcome }), false, outcome);
+  }
+});
+
+// proves R-WORK-80
+test('a run goes on past an emptying that failed or timed out, and past neither a cancellation nor an error of the workflow\'s own', () => {
+  /** An activity's failure as the SDK hands it to a workflow, with `cause`. */
+  const activity = (cause) => new ActivityFailure('Activity task failed', 'removeWorkspace', '7', 'NON_RETRYABLE_FAILURE', 'worker', cause);
+  const application = ApplicationFailure.create({ type: 'activity-failed', message: 'the removal failed', nonRetryable: true });
+  const cancelled = new CancelledFailure('cancelled');
+  for (const [name, failure, isCancellation, goesOn] of [
+    ['an application failure', application, false, true],
+    ['an activity failure caused by one', activity(application), false, true],
+    ['an activity failure caused by a timeout', activity(new TimeoutFailure('timed out', undefined, 'START_TO_CLOSE')), false, true],
+    ['a cancellation', cancelled, true, false],
+    ['an activity failure caused by a cancellation', activity(cancelled), true, false],
+    ['any other error', new TypeError('the workflow\'s own fault'), false, false],
+  ]) assert.equal(pastEmptying(failure, isCancellation), goesOn, name);
+});
+
 test('S5: a merge claim settles only a merge merged, already merged or refused, removes the directories except for a refusal, hands the settle the outcome and each mark set, and names the settle\'s column', () => {
   let cases = 0;
   for (const outcome of ['merged', 'already merged', 'refused', 'conflicted']) {
@@ -442,6 +472,8 @@ const ANSWERS = Object.freeze({
   notice: { value: { outcome: 'opened' } },
   escalate: { value: { action: 'escalate', outcome: 'placed', to: 'owner' } },
   move: { value: { outcome: 'moved', to: 'done' } },
+  // The emptying answers nothing: `emptying` in workflows.mjs resolves once the directory is emptied or its failure passed.
+  empty: { value: undefined },
 });
 
 test('S1: `decide`\'s answer has the workspace removed first for `remove`, the claim\'s column changed once in a run, and then what its action names: a workspace prepared and `decide` asked again, a dispatch, `decide` asked again, the maker\'s settle, the panel, the hold\'s notice, the escalation, the directories removed and the move to Done, the move, or the run returned', () => {
@@ -514,7 +546,7 @@ test('S2: a maker\'s role dispatch that ran has the maker\'s settle, and a step\
   }
 });
 
-test('S3: the maker\'s settle answering `review` or `unstarted` has `decide` asked again, `escalate` the escalation, and any other ends the run on that outcome, whether `settled` or a dispatch reached it', () => {
+test('S3: the maker\'s settle answering `review` has the finished directory emptied and `decide` asked again, `unstarted` `decide` asked again, `escalate` the escalation, and any other ends the run on that outcome, whether `settled` or a dispatch reached it', () => {
   for (const entry of ['settled', 'dispatch']) {
     for (const outcome of ['review', 'unstarted', 'escalate', 'finished']) {
       const decision = { action: entry, code: 's' };
@@ -523,7 +555,8 @@ test('S3: the maker\'s settle answering `review` or `unstarted` has `decide` ask
       const before = entry === 'dispatch' ? ['decide', 'claim', 'dispatch', 'settle'] : ['decide', 'settle'];
       const claim = entry === 'dispatch' ? { to: 'coding' } : {};
       if (outcome === 'review' || outcome === 'unstarted') {
-        assert.deepEqual(steps, [...before, 'decide'], `${at}: the steps`);
+        // A settle answering `review` has the finished directory emptied first (`R-WORK-80`).
+        assert.deepEqual(steps, [...before, ...(outcome === 'review' ? ['empty'] : []), 'decide'], `${at}: the steps`);
         assert.deepEqual(end, { step: 'return', answer: { ...WAIT, ...(outcome === 'review' ? { to: 'review' } : claim) } }, `${at}: the answer`);
       } else if (outcome === 'escalate') {
         assert.deepEqual(steps, [...before, 'escalate'], `${at}: the steps`);
@@ -583,11 +616,13 @@ test('S1 to S4: a step of a dispatching claim that failed fails the run with its
   const reaching = {
     decide: [], remove: [{ action: 'remove', following: 'wait' }], claim: [{ action: 'judge' }], prepare: [{ action: 'dispatch', prepare: true }],
     dispatch: [{ action: 'dispatch' }], settle: [{ action: 'settled' }], panel: [{ action: 'judge' }], notice: [{ action: 'hold' }],
-    escalate: [{ action: 'escalate' }], move: [{ action: 'move', to: 'review' }],
+    escalate: [{ action: 'escalate' }], move: [{ action: 'move', to: 'review' }], empty: [{ action: 'settled' }],
   };
   for (const [failing, decisions] of Object.entries(reaching)) {
     const failure = applied(`activity of ${failing} failed`);
-    const { steps, end } = dispatchingRun(decisions, { ...ANSWERS, [failing]: { failure } });
+    // The emptying follows a settle answering `review`.
+    const settle = failing === 'empty' ? { value: { outcome: 'review' } } : ANSWERS.settle;
+    const { steps, end } = dispatchingRun(decisions, { ...ANSWERS, settle, [failing]: { failure } });
     assert.equal(steps.at(-1), failing, `a failed ${failing} is the last step`);
     assert.deepEqual(end, { step: 'throw', failure }, `a failed ${failing} fails the run`);
   }

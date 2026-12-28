@@ -186,7 +186,9 @@ function world(t, { cards = [12], clockHeld = true, concurrency = 1, script = ()
   const built = loop({ config: settings, board, decide, facts: offering, l2, sink,
     kill: async () => {}, workspace, // A judge's directory fails as L1's make fails one (`makeDetachedDirectory` in workspace.mjs), so L2 withholds the judge.
     judgeDirectory: async (number, role) => { throw Object.assign(new Error(`scripted judge directory for ${role} of card ${number} not made`), { code: judgeRefused ? WORKSPACE_REFUSED : WORKSPACE_NOT_MADE, path: join(directory, 'judges', `rigger-${number}`, role) }); },
-    removeDirectories: async () => {}, state: directory, environment: {}, run: 'r-aside', clock });
+    removeDirectories: async () => {}, state: directory, environment: {}, run: 'r-aside', clock,
+    // What an idle poll counts a set-aside card through, which `offered` does not count.
+    counting: facts });
   const events = () => (existsSync(streamPath(directory)) ? readEvents(directory) : []);
   const pulls = (number = 12) => events().filter((event) => event.layer === 'L3' && event.event === 'pull' && event.card === number).length;
   const makers = (number = 12) => events().filter((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role !== undefined && event.card === number).length;
@@ -204,7 +206,8 @@ function world(t, { cards = [12], clockHeld = true, concurrency = 1, script = ()
   const start = () => {
     const controller = new AbortController();
     const handed = [];
-    const running = built.run({ handOver: (value) => handed.push(value), stop: controller.signal });
+    // A poll's account of the board covers no busy period unless a drain comes with it.
+    const running = built.run({ handOver: (value) => { if (!value.later || value.drain) handed.push(value); }, stop: controller.signal });
     running.catch(() => {});
     const each = { handed, running, stop: () => { controller.abort(); return running.catch(() => {}); } };
     runs.push(each);

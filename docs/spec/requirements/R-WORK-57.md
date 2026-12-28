@@ -2,7 +2,7 @@ ABOUTME: Requirement R-WORK-57 of Rigger's requirement register, with any rows t
 
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
-| R-WORK-57 | Rigger dispatches a maker for a card where all of these hold. `R-WORK-66` says where that maker starts, and `### R-WORK-57 — Where an answered card's maker starts` gives its states: | the engine | the test suite | D1 |
+| R-WORK-57 | Rigger dispatches a maker for a card where all of these hold. `R-WORK-84` says where that maker starts, and `### R-WORK-57 — Where an answered card's maker starts` gives its states: | the engine | the test suite | D1 |
 | R-WORK-63 | — the card is in Ready, in coding, in review or in the owner's column; | the engine | the test suite |  |
 | R-WORK-64 | — the owner has answered the card's latest escalation, and no maker for the card has been dispatched since that answer; | the engine | the test suite |  |
 | R-WORK-65 | — the forge holds no open or merged pull request from the card's line of work. | the engine | the test suite |  |
@@ -15,7 +15,7 @@ Each row is a card in Ready, in coding, in review or in the owner's column, whos
 |---|---|---|
 | nothing | none | in: started from the beginning, under `R-WORK-10` |
 | nothing | one or more closed without merging, none open or merged | in: started from the beginning, under `R-WORK-10` |
-| the line, at the head of a pull request from it closed without merging | closed without merging, none open or merged | in: started from the beginning; the new line of work replaces the earlier one on the forge, and the closed pull request still holds the earlier head |
+| the line, at the head of a pull request from it closed without merging | closed without merging, none open or merged | in: started from the beginning; `R-WORK-84` says what the pushed line holds, and the closed pull request still holds the earlier head |
 | the line, at a head no pull request from it holds | none | in: continued from the line as the forge holds it; the maker opens a pull request from it |
 | the line, at a head no pull request from it holds | closed without merging, none open or merged | in: continued from the line as the forge holds it; the maker opens a pull request from it |
 | any, on a card in review or in the owner's column | closed without merging, with directories `R-WORK-56` has not yet removed | in: removed first, under `R-WORK-56`, which `R-WORK-37` lets bind this card; the maker follows as `R-WORK-56`'s following action |

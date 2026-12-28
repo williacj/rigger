@@ -939,6 +939,7 @@ test('Rigger settings allow the measured maker edit and judge comment, and no ot
     'Bash(git fetch:*)',
     'Bash(git add:*)',
     'Bash(git commit:*)',
+    'Bash(git merge:*)',
     'Bash(git push:*)',
     'Bash(npm test:*)',
     'Bash(npm run:*)',

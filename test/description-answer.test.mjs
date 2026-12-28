@@ -668,6 +668,40 @@ test('a run a clock trigger keeps up sends the judges back, and after a lasting 
   });
 });
 
+// proves R-SCHED-158
+test('a poll counts a set-aside card whose judges are still to be sent back as work that waits on nobody, sending nothing, and fails where the comments that say so cannot be read', async () => {
+  const built = await faulted(faultNamed('D-14 the forge refuses the comment'), { build: keepingUp });
+  const { running, handed, stop } = keptUp(built);
+  const ended = settledOf(running);
+  /** What the next poll hands over. */
+  const next = async () => {
+    const before = handed.length;
+    await built.clock.advance(built.clock.now() + 1_000);
+    await positive(() => handed.length > before);
+    return handed.slice(before);
+  };
+  await positive(() => handed.length > 0);
+  built.mend();
+  const left = await holds(built);
+
+  const [counted, ...more] = await next();
+  const { worked, waits, escalated, refused } = counted.board;
+  assert.deepEqual({ more, later: counted.later, worked, waits, escalated, refused },
+    { more: [], later: true, worked: true, waits: { author: 0, owner: 0, forge: 0, rigger: 0, none: 0 }, escalated: 0, refused: 0 });
+  const mend = down(built, 'readComments');
+  const [failed] = await next();
+  assert.equal(failed.settled.status, 'rejected');
+  assert.match(said(failed.settled.reason), /card #96's read of the pull request's comments failed.*the forge is down/);
+  assert.equal(failed.board, undefined);
+  mend();
+  assert.equal((await next())[0].board?.worked, true);
+
+  assert.deepEqual(await holds(built), left);
+  assert.deepEqual({ dispatched: left.dispatched, asides: left.asides, column: left.column }, { dispatched: ['maker'], asides: 0, column: COLUMNS.coding });
+  stop();
+  await positive(ended);
+});
+
 // proves R-LOOP-32, R-LOOP-33, R-LOOP-40
 test('a maker sent for a conflict is answered by the description as one sent by a verdict is', async (t) => {
   for (const [name, bodies, expected] of [
