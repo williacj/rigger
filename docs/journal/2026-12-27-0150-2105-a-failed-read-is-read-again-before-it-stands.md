@@ -1243,6 +1243,29 @@ the other program's leader was there, or after it had gone, so L0 tells L1 of wh
 The second guards the form of the condition. Where the read is passed over because it lists a leader, whether or not a read has
 shown another program's, all four of its cases fail. The third is for `one-phase` below, which no test killed.
 
+### A limit where the host's clock moves
+
+A clock that moves can change what a read gives as a start time. Then a late read, begun as the command ran, can show the
+dispatch's own group with a start time that does not match the record. L0 then knows what it lists by pid alone, and signals
+none of it. Where a read has failed, L1 names each such process. Where none has, L1 makes no sign of it, so a live child of the
+dispatch can run on with nothing naming it, and the next command starts.
+
+`main` ends that child. The architect's two probes, over injected hosts, ran on this source and on `main`:
+
+| Order | This source | `main` |
+|---|---|---|
+| each start time moves, the leader's too, and no read fails: 2 rows | the child runs, unnamed, and the next command starts | ends the child |
+| the same, and the read of the scratch directory fails once: 2 rows | names the child, and the next command is refused | ends the child, and refuses the next command for the directory it could not read |
+| the clock is set back, and a member then joins with a child. The late read lists no leader, and the member ends: 4 rows | the child runs, unnamed, and the next command starts | ends the child |
+| the same, and the member lives: 4 rows | names both, and the next command is refused | ends both |
+| the clock is set back, and the late read lists the leader: 8 rows | ends the child, and names the member where it lives | ends both |
+
+The first two need a host that works each start time out from its clock. The rest need only a clock set back, so macOS can show
+them too.
+
+This card leaves it as it is, as a stated limit. The four cases above, each with one failed read, hold the part where L1 names
+the child.
+
 ### A zombie's start time on a real host
 
 A pass's reads now take a zombie's start time too, where `main` passes over it. So one that could not be read, or that
@@ -1268,3 +1291,7 @@ in the new lines: `empty-unmarked`, `empty-unasked`, `one-phase`, `group-child-t
 | `emptied-sure`, `late-leader-emptied`, `late-child-peer` | a read says nothing of a dispatch it is not made for, so no late peer's read has rules of its own |
 
 `settled-marks` and `settled-pass-marks` now cover what `closed-kept` was for: a dispatch L1 has let go is not marked.
+
+In a trial `one-phase` survived, since the cases of another dispatch's read that had killed it came out. A late read that lists
+a tracked process's child in the group then left the child running. FR "a late read that lists a tracked process's child in a
+group that has since emptied…" was written for it, and it kills the mutation.

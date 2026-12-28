@@ -2859,7 +2859,9 @@ test('a dispatch\'s own child that a late read of the table lists beside a leade
     world.fail('whole', { hold(done) { release = done; }, status: 0, get stdout() { return rows; }, stderr: '' }, 1);
     await world.runsUntil(() => release !== undefined, 'no read was held');
     const child = world.runsProcess(group + 64, { parent: group + 1 });
-    rows = [...world.table.values()].map((row) => `${row.pid} ${row.parent} ${row.group} ${row.pid === escaped ? row.started : started}\n`).join('');
+    // As on a host that works each start time out from its clock, every read from here gives the changed ones.
+    for (const row of world.table.values()) if (row.pid !== escaped) row.started = started;
+    rows = [...world.table.values()].map((row) => `${row.pid} ${row.parent} ${row.group} ${row.started}\n`).join('');
     world.fail(part, undefined, 1);
     world.table.delete(group + 1);
     world.table.get(child).parent = 1;
