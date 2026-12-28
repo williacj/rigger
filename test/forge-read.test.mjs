@@ -1093,6 +1093,28 @@ test('given a pull request number, the repository read answers its diff as the f
   assert.deepEqual(send.sent, [['gh', 'api', 'repos/williacj/rigger/pulls/12', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences']]);
 });
 
+test('given two full SHAs, the comparison read sends a GET of their comparison for the diff media type, allowing escape sequences, and answers its text', async () => {
+  const [base, head] = ['b'.repeat(40), 'a'.repeat(40)];
+  const send = repositoryForge({ [`repos/williacj/rigger/compare/${base}...${head}`]: DIFF });
+
+  const diff = await repositoryReads(BOARD, { send }).readComparisonDiff(base, head);
+
+  assert.equal(diff, DIFF);
+  assert.deepEqual(send.sent, [['gh', 'api', `repos/williacj/rigger/compare/${base}...${head}`, '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences']]);
+});
+
+test('given a comparison the forge refuses, the comparison read rejects naming the two commits and the forge\'s reason', async () => {
+  const [base, head] = ['b'.repeat(40), 'a'.repeat(40)];
+  const reason = 'gh: Server Error: Sorry, this diff is taking too long to generate. (HTTP 422)';
+  const send = repositoryForge({ [`repos/williacj/rigger/compare/${base}...${head}`]: failed(reason) });
+
+  await assert.rejects(repositoryReads(BOARD, { send }).readComparisonDiff(base, head), (error) => {
+    assert.ok(error.message.includes(`${base} and ${head}`), error.message);
+    assert.ok(error.message.includes(reason), error.message);
+    return true;
+  });
+});
+
 test('readDiff preserves a diff holding an ESC byte through fake gh byte for byte', async () => {
   const served = 'diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+é\x1b[31m "quoted" \\ tail\n\\ No newline at end of file';
   const fake = forgeWithDiff(served);
@@ -1291,6 +1313,7 @@ const REPOSITORY_READS = {
   readPullRequests: { call: (reads) => reads.readPullRequests('rigger-214'), names: 'branch rigger-214' },
   readBranches: { call: (reads) => reads.readBranches(['rigger-214', 'rigger-215']), names: 'branches rigger-214, rigger-215' },
   readDiff: { call: (reads) => reads.readDiff(12), names: 'pull request #12' },
+  readComparisonDiff: { call: (reads) => reads.readComparisonDiff('b'.repeat(40), 'a'.repeat(40)), names: `the comparison of ${'b'.repeat(40)} and ${'a'.repeat(40)}` },
   readChangedPaths: { call: (reads) => reads.readChangedPaths(77, 'e'.repeat(40)), names: 'pull request #77' },
   readMergeBase: { call: (reads) => reads.readMergeBase(12), names: 'pull request #12' },
   readMergeable: { call: (reads) => reads.readMergeable(12), names: 'pull request #12' },
@@ -1344,7 +1367,7 @@ test('a repository read that gh answers without the repository, issue or pull re
   // does not hold what was asked is never read as an empty answer.
   for (const [name, { call, names }] of Object.entries(REPOSITORY_READS)) {
     // Protection answered `{}` holds no required check, which is an answer, not data lacking what was asked.
-    if (name === 'readDiff' || name === 'readProtection') continue;
+    if (name === 'readDiff' || name === 'readComparisonDiff' || name === 'readProtection') continue;
     const send = (command, args) => ({ status: 0, stdout: JSON.stringify(args[1] === 'graphql' ? { data: { repository: null } } : {}), stderr: '' });
     await assert.rejects(call(repositoryReads(BOARD, { send })), (error) => error.message.includes(names) || assert.fail(error.message), name);
   }
@@ -1376,6 +1399,7 @@ test('every request a full repository read issues reaches the spawn through the 
     'repos/williacj/rigger/pulls/77': JSON.stringify({ changed_files: 1 }),
     'repos/williacj/rigger/pulls/77/files?per_page=100&page=1': JSON.stringify([{ filename: 'README.md', status: 'modified', contents_url: `https://api.github.com/repos/williacj/rigger/contents/README.md?ref=${head}` }]),
     [`repos/williacj/rigger/compare/main...${head}`]: { merge_base_commit: { sha: head } },
+    [`repos/williacj/rigger/compare/${'b'.repeat(40)}...${'a'.repeat(40)}`]: DIFF,
     [`repos/williacj/rigger/commits/${'a'.repeat(40)}/check-runs?per_page=100&page=1`]: { total_count: 0, check_runs: [] },
     [`repos/williacj/rigger/commits/${'a'.repeat(40)}/statuses?per_page=100&page=1`]: [],
     'repos/williacj/rigger/rules/branches/main?per_page=100&page=1': [],
@@ -1448,7 +1472,7 @@ test('a repository read whose request never reached gh rejects naming what it re
 test('a repository read whose answer gh printed is not JSON rejects naming what it read and that the answer could not be read', async () => {
   // The diff is text and is never parsed, so its read is not among these.
   for (const [name, { call, names }] of Object.entries(REPOSITORY_READS)) {
-    if (name === 'readDiff') continue;
+    if (name === 'readDiff' || name === 'readComparisonDiff') continue;
     const send = () => ({ status: 0, stdout: '{"data": {"repository"', stderr: '' });
     await assert.rejects(call(repositoryReads(BOARD, { send })), (error) => {
       assert.ok(error.message.startsWith(`${name} on board 6 failed: `), error.message);

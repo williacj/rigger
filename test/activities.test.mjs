@@ -195,7 +195,10 @@ const PLACED = { type: 'issue', repository: 'williacj/rigger', number: 30, title
 
 /** The card's pull request at `sha`, and its branch, as a maker's push leaves them. */
 const pushed = (sha, pull = {}, mergeable = 'MERGEABLE') => ({ branches: ['rigger-12'], rules: { main: [] }, mergeable: { 21: mergeable }, pullRequests: [{ number: 21, head: 'rigger-12', sha, mergeBase: 'd'.repeat(40), ...pull }] });
-const REVIEWED = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'owner'] } };
+/** A pull request whose diff the forge refuses, and the comparison of its commits too, and the reason L2 answers for it at `HEAD`. */
+const UNSERVED = { declined: 'the diff is too large', comparisonDeclined: 'the comparison is too large' };
+const unserved = (head) => `readDiff on board 6 failed: reading pull request #21's diff in williacj/rigger, gh: the diff is too large (HTTP 406); and readComparisonDiff on board 6 failed: reading the comparison of ${'d'.repeat(40)} and ${head} in williacj/rigger, gh: the comparison is too large (HTTP 406)`;
+const REVIEWED = { change:{ select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'owner'] } };
 const DISPATCH = 'd-01234567-89ab-cdef-0123-456789abcdef';
 
 /** A Review card L2 answers as a continuing attempt: its one judge ruled that the work at `HEAD` needs revision. */
@@ -277,7 +280,7 @@ const ANSWERED = [
   ['judge-refused', 'escalate', 'reviewer: it was refused', { ...review(pushed(HEAD)), handed: { directories: { reviewer: refused('WORKSPACE_REFUSED') } } }, { category: 'ambiguous', pull: 21, head: HEAD }],
   ['panel-ended', 'ignore', [], { ...review(pushed(HEAD)), handed: { judged: { reviewer: { decision: { action: 'ignore' } } } } }],
   ['prompt-too-long', 'escalate', 'Judge reviewer\'s prompt still exceeds its provider\'s limit of 1048576 UTF-8 bytes with changed paths in place of changed lines.', { ...review(pushed(HEAD), { change: { ...REVIEWED.change, judges: [{ role: 'reviewer', provider: { claude: 'codex' } }] } }), body: LONG, handed: { judgeDispatch: { id: DISPATCH, judge: { ...JUDGE, provider: 'codex', instruction: LONG, evidence: '' } } } }, { category: 'ambiguous', pull: 21, head: HEAD }],
-  ['diff-refused', 'ignore', 'readDiff on board 6 failed: reading pull request #21\'s diff in williacj/rigger, gh: the diff is too large (HTTP 406)', review(pushed(HEAD, { declined: 'the diff is too large' }))],
+  ['diff-refused', 'ignore', unserved(HEAD), review(pushed(HEAD, UNSERVED))],
   ['critical', 'escalate', 'reviewer (critical): keep the files; unmet item 1: The verb prints its help.', review(ruled([{ verdict: 'critical', items: ['unmet'], toSound: 'keep the files' }])), { category: 'critical', pull: 21, head: HEAD }],
   ['coverage-insufficient', 'return', RETURNED, review(ruled([UNCOVERED])), { pull: 21 }],
   ['coverage-returned', 'ignore', `pull request #21 already holds the comment returning the acceptance for reviewer's marker at head ${HEAD}, acceptance digest ${DIGEST}`, { ...review(returned()), issueComments: [{ body: ISSUE_RETURNED, createdAt: '2026-10-01T12:00:00Z' }] }],
@@ -323,7 +326,7 @@ test('`decide` answers an action, a reason code and only values the Service may 
     ['a continuation', continuing(), { action: 'continue', code: 'needs-revision', pull: 21, head: HEAD, ...attempting() }, 'reviewer (needs revision): print it; unmet item 1: The verb prints its help.'],
     ['a move', { stage: 'review', repository: { pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, merged: true }] } }, { action: 'move', code: 'line-merged', to: 'done' }, 'the forge holds pull request #21, merged from its line of work rigger-12'],
     ['a card owed its judges', reviewed(), { action: 'judge', code: 'judges-owed', ...decided(14_400_000), ...panel }, ['reviewer']],
-    ['a diff the forge refuses', reviewed({ declined: 'the diff is too large' }), { action: 'ignore', code: 'diff-refused' }, 'readDiff on board 6 failed: reading pull request #21\'s diff in williacj/rigger, gh: the diff is too large (HTTP 406)'],
+    ['a diff the forge refuses', reviewed(UNSERVED), { action: 'ignore', code: 'diff-refused' }, unserved(HEAD)],
     ['a judge whose verdict could not be read', { ...reviewed(), handed: { judgeSettled: { judge: { role: 'reviewer' }, comments: { status: 'rejected', reason: new Error(MARKER) } } } }, { action: 'ignore', code: 'judge-ended' }, ['reviewer', MARKER]],
     ['a panel that ended with a judge not dispatched', { ...reviewed(), handed: { judged: { reviewer: { decision: { action: 'ignore', withheld: ['reviewer'] } } } } }, { action: 'ignore', code: 'panel-ended' }, ['reviewer']],
     ['a first failed attempt', { ...HELD, handed: PREPARED }, { action: 'again', code: 'attempt-again' }, ['environment', 'install', 'second cause']],

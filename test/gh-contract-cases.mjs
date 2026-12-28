@@ -83,6 +83,8 @@ const LABEL = config.kinds.change.select.labels[0];
 export const FACTS = {
   pull: {
     number: 1202, branch: 'rigger-1194', head: 'd902e65cecf9ff58de29e48bb55d714704c885ae', base: 'main', mergeCommit: 'f3769f2482ef8cbffb573ee427fd112e68d2515f',
+    // `git merge-base` of the merge commit's first parent and the head: the commit #1202's diff is taken from.
+    mergeBase: '233bb948bd16597e12f002e836dc0c3277367b74',
     numstat: [
       { added: 49, deleted: 0, path: 'docs/journal/2026-11-02-1823-1194-nested-ownership.md' },
       { added: 618, deleted: 0, path: 'test/never-stop-nested-ownership-decisions.test.mjs' },
@@ -507,6 +509,14 @@ export const GH_CASES = [
     name: 'a pull request\'s diff over REST, with escape sequences allowed',
     run: async (ask, target) => {
       const answer = await ask(restGet(target, `pulls/${FACTS.pull.number}`, '-H', DIFF, '--allow-escape-sequences'));
+      assert.equal(answer.status, 0, answer.stderr);
+      assert.deepEqual(numstatOf(answer.stdout), FACTS.pull.numstat);
+    },
+  },
+  {
+    name: 'the diff of the comparison of a pull request\'s merge base and head, with escape sequences allowed',
+    run: async (ask, target) => {
+      const answer = await ask(restGet(target, `compare/${FACTS.pull.mergeBase}...${FACTS.pull.head}`, '-H', DIFF, '--allow-escape-sequences'));
       assert.equal(answer.status, 0, answer.stderr);
       assert.deepEqual(numstatOf(answer.stdout), FACTS.pull.numstat);
     },

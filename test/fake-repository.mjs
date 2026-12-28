@@ -34,7 +34,7 @@ export function markerComment({ card, pull, head, body, role = 'reviewer', provi
  * null where it answers none. `declinedErrors` are the errors of a declined diff's answer, the one
  * saying the diff is too large where not given.
  */
-const PULL_FACTS = ['number', 'head', 'sha', 'base', 'merged', 'diff', 'declined', 'mergeBase', 'comments', 'from', 'title', 'body', 'mergeable', 'checks', 'closed', 'headRepositoryDeleted', 'labels', 'files', 'changedFiles', 'declinedErrors'];
+const PULL_FACTS = ['number', 'head', 'sha', 'base', 'merged', 'diff', 'declined', 'mergeBase', 'comments', 'from', 'title', 'body', 'mergeable', 'checks', 'closed', 'headRepositoryDeleted', 'labels', 'files', 'changedFiles', 'declinedErrors', 'comparisonDeclined'];
 
 /**
  * Everything the fake holds of one issue: its `number`, its `title`, `Card <number>` where none is
@@ -266,6 +266,12 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
       const { declined, diff } = known('readDiff', number);
       if (declined) throw new Error(`the forge declines to serve pull request #${number}'s diff: ${declined}`);
       return diff;
+    },
+    readComparisonDiff: async (base, head) => {
+      const compared = comparisonIn(held.pullRequests, origin, base, head);
+      if (!compared) throw new Error(`the fake repository holds no comparison of ${base} and ${head}`);
+      if (compared.declined) throw new Error(`the forge declines to serve the comparison of ${base} and ${head}: ${compared.declined}`);
+      return compared.diff;
     },
     readChangedPaths: async (number) => {
       const found = known('readChangedPaths', number);
@@ -507,6 +513,21 @@ export const headIn = (origin, branch) => orNull(() => gitIn(origin, 'rev-parse'
 export function comparedIn(origin, base, sha) {
   const mergeBase = orNull(() => gitIn(origin, 'merge-base', `refs/heads/${base}`, sha))?.trim() || null;
   return { mergeBase, diff: mergeBase ? orNull(() => gitIn(origin, 'diff', mergeBase, sha)) ?? '' : '' };
+}
+
+/**
+ * The forge's comparison of the commits `base` and `head` under the diff media type, as
+ * `{ diff, declined }`, or null where the fake holds no such comparison: GitHub serves the diff from
+ * the two commits' merge base to `head`
+ * (https://docs.github.com/en/rest/commits/commits#compare-two-commits). It is the diff of the pull
+ * request among `pullRequests` whose merge base and head they are, with its scripted refusal
+ * `comparisonDeclined`, and otherwise what git answers for them in the test's `origin`.
+ */
+export function comparisonIn(pullRequests, origin, base, head) {
+  const pull = pullRequests.find((each) => each.mergeBase === base && each.sha === head);
+  if (pull) return { diff: pull.diff, declined: pull.comparisonDeclined ?? null };
+  const diff = origin ? orNull(() => gitIn(origin, 'diff', `${base}...${head}`)) : null;
+  return diff === null ? null : { diff, declined: null };
 }
 
 /** The branch the repository at the working directory `cwd` has checked out, or null where none is. */

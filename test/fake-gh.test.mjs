@@ -676,6 +676,22 @@ test('a diff the fake gh declines to serve is rejected by the repository read, n
   await onPath(fake, () => assert.rejects(reads().readDiff(302), /pull request #302.*Not Found \(HTTP 404\)/));
 });
 
+test('the fake gh and the fake repository serve the comparison of a held merge base and head, refuse a scripted one, and hold no other', async () => {
+  const diff = 'diff --git a/a.txt b/a.txt\n+\x1b\n';
+  const seed = { pullRequests: [{ number: 301, head: 'rigger-214', sha: sha(301), diff, mergeBase: sha(1) }, { number: 302, head: 'rigger-215', sha: sha(302), diff, mergeBase: sha(2), comparisonDeclined: 'too large' }] };
+  const fake = installed({ columns: ['Review'], items: CARDS });
+  seedRepository(fake, seed);
+  const inProcess = createFakeRepository(seed).operations;
+
+  await onPath(fake, async () => {
+    for (const operations of [reads(), inProcess]) {
+      assert.equal(await operations.readComparisonDiff(sha(1), sha(301)), diff);
+      await assert.rejects(operations.readComparisonDiff(sha(2), sha(302)), /too large/);
+      await assert.rejects(operations.readComparisonDiff(sha(2), sha(301)), /404|holds no comparison/);
+    }
+  });
+});
+
 test("the fake repository's reads are exactly the repository read side's, compared both ways", () => {
   // In-process worlds stand the fake repository in for the read side, so each must offer what the other does.
   const fake = Object.keys(createFakeRepository().operations);
