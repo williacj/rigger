@@ -1461,6 +1461,13 @@ FR "it knows one that joined it as the command ran, which only a later read of t
 | `failed-read-loop` | 9 | 1 | 1 |
 | `emptying` | 0 | 179 | 0 |
 
-Every test passes at the head. Each test that claims a requirement of this card is red at the base, itself or through its
-subtests. The tests of `failed-read` that pass at the base whole are the seven round three lists, and each still holds a behaviour
-of `main` to be kept.
+Every test passes at the head. The tests of `failed-read` that pass at the base whole are the seven round three lists, and each
+still holds a behaviour of `main` to be kept. Every other test there, but two, is red at the base by a named assertion, its own
+or a subtest's. The two fail at the base by a `TypeError`, which the tool counts as no verdict, so `proof:diff` proves nothing of
+them:
+
+- "a late read that lists a tracked process's child in a group that has since emptied has that child ended". The base keeps no
+  entry for the test to read. The receipt `one-phase` shows what it holds.
+- "a start passes over a directory it may not search and begins work, except where its entry holds a sign of a failed read". Its
+  subtest for a sign of a group fails at the base, where the start begins work, but with no error message to print. Its other
+  three pass there. Round three's sentence, that each test is red at the base, was too strong for this one.
