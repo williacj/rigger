@@ -2964,6 +2964,28 @@ test("a stopped dispatch gives up a group L0 cannot confirm 30 s after its stop,
   });
 });
 
+// The defect: a directory a stop left unread, though no read failed, counted from the time of day.
+test("a directory a stop's ending may not search stands 30 s after the stop, though no read failed and the host's clock is set back or on", { timeout: 30_000 }, async (t) => {
+  // Three hours back takes the time of day below the elapsed time.
+  for (const sets of [0, -3 * HOUR, HOUR]) await t.test(`the clock moved by ${sets} ms`, async (t) => {
+    const world = failedReadWorld(t);
+    const stop = new AbortController();
+    await world.start({ stopping: stop.signal });
+    await world.advance(1000);
+    const [place] = world.workspaces;
+    const { stat } = world.host;
+    world.host.stat = (path, options) => { if (path === place) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); return stat(path, options); };
+    world.setsClock(sets);
+    const stopped = world.clock.elapsed();
+    stop.abort();
+    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
+    assert.equal(firstFailed(world), undefined, 'the premise: no read failed');
+    const after = world.clock.elapsed() - stopped;
+    assert.ok(after >= STOPPED && after <= 60_000, `its dispatch settled ${after} ms after the stop`);
+    assert.deepEqual(world.standing(), [`directory ${place}`]);
+  });
+});
+
 // The defect: a process the census listed, which left as its group emptied, forgotten with the group and so run on with no record.
 // Part of R-STATE-44, whose own test is above.
 test("a member the census alone listed, which leaves as its group empties, is named", { timeout: 30_000 }, async (t) => {
