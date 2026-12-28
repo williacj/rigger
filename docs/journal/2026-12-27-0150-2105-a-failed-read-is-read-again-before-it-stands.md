@@ -13,10 +13,10 @@ whole dispatch again a second after each try, and the failure stands 55 s after 
 
 ## Budget
 
-`npm run budget:package` counts 15,674 lines at 4dc15107, against 15,740. `main` at cba24d70 counts 15,145, so this card
-adds 529, one under the ceiling the architect set. By the script's per-file counts L0 grows by 239 and L1 by 290. So their
-rows rise by 240 and 290, and the package by 530. Those rises are what the card fixes. The totals follow `main`, where
-#2007, #2008, #2100, #2117, #2131, #2135 and #2160 changed the same counts.
+`npm run budget:package` counts 15,788 lines at 2332a9d9, against 15,940, and 15,215 at the merge base 85b6ef32. So this card
+adds 573. By the script's per-file counts L0 grows by 282 and L1 by 291: `process.mjs` 1,238 to 1,520, `run.mjs` 506 to
+757 and `groups.mjs` 129 to 169. Their rows rise by 290 and 300, and the package by 530, as the card fixes. The figures
+further down are of their own rounds.
 
 ## Each item and its test
 
@@ -32,7 +32,7 @@ rows rise by 240 and 290, and the package by 530. Those rises are what the card 
 | 6 | FR "a failure no read settles stands 55 s after", also with a read that began before that moment and with the clock set back or on; FR "a failure stands in time, and its dispatch settles, wherever in the dispatch's reads the host's clock is set back or on" |
 | 7 | FR "a read that fails after a failure was settled has 55 s of its own" |
 | 8 | FR "the failure of a stopped dispatch stands 30 s after the stop", "a directory a stop's ending may not search stands 30 s after the stop" and "a stopped dispatch gives up a group L0 cannot confirm 30 s after its stop" |
-| 9 | FR item 2's test, L4, the older process and its two rows among them; FR "a group whose id a read or a signal shows has left the dispatch", "a pass whose read hangs signals nothing in a group that took the id meanwhile", "a group ending whose confirming read fails" and "an exit during a pass kills its group only within a second" |
+| 9 | FR item 2's test, L4, the older process and its two rows among them; FR "a group whose id a read or a signal shows has left the dispatch", G1 to G9: FR "a read under way as another shows that the group id has left the dispatch", "a whole-table read marks the group of each dispatch it shows to have lost its id" and "while its command runs, no read shows a dispatch's group to be another's", where each row opens with its id; FR "a pass whose read hangs signals nothing in a group that took the id meanwhile", "a group ending whose confirming read fails" and "an exit during a pass kills its group only within a second" |
 | 10 | FR "a descendant that left its group", E1 to E3 |
 | 11 | FR "a dispatch whose failure was settled hands back"; FL "a card whose failed read was settled goes on" |
 | 12 | FR "a command that prepares a dispatch settles only once" |
@@ -856,3 +856,276 @@ search", "a group whose command still runs is not given up where its start times
 nothing in a group where a process reads as started before the recorded leader". Each holds a behaviour of `main` to be
 kept, and a receipt shows each red, for two of them round one's. `emptying` is #2117's file. This card's rows there keep its answers, and pass at the
 base. The receipts of EM show them red.
+
+## Round three: every read that shows a group's id gone counts
+
+The architect judge ruled "needs revision" at aa0befd7 on item 9. Another dispatch's whole-table read could show that a
+group's id had left this dispatch, and nothing kept it. A later read of this dispatch then took the next holder's
+later-started members for the dispatch's own, and Rigger killed them.
+
+The rule now has two halves, and each is in one place in `src/substrate/process.mjs`:
+
+- **Whichever read shows the id gone marks the entry `vacated`,** for every watched dispatch on that host (`watchedOn`,
+  `markOthers`).
+- **No signal of a pass, a group ending or a command's own ending goes to a marked group.** `heard` asks the mark before
+  each one.
+
+**Nothing marks while the command's leader is unreaped.** Until Rigger reaps its child the system gives that pid to no
+other process, so a read that shows another leader then can only mean a moved clock. `vacate` is the one place L0 marks, and
+asks this there. Reads of such a group are not refused either, so its members are still ended (G7).
+
+### Where L0 learns that an id has left, and what it did at aa0befd7
+
+| Where | At aa0befd7 | Now |
+|---|---|---|
+| a signal to the group finds no process | marks | marks |
+| a listing of the group is empty and signal 0 does not reach it | marks | marks |
+| a read of start times shows another leader, or a member older than the recorded one | marks | marks |
+| a read of the leader's own start, for its own dispatch | marks | marks |
+| a tracker's whole-table read shows another leader | marks for an uncontained call alone, also where the read predates the group | marks for every watched dispatch, and never where the leader it shows is the earlier one |
+| a tracker's whole-table read shows no process of the group | says nothing | signal 0 is asked, and marks where it reaches none (G2, G5) |
+| either of those two, for a dispatch between passes | says nothing | marks (G5, G6) |
+| the read a claim makes of what signs name | says nothing | marks where it shows another leader |
+
+An older member that only another dispatch's read shows, between two passes, still marks nothing. The next pass reads the
+group itself, and gives it up there.
+
+### Where that is used
+
+| Where | What the mark does | Row |
+|---|---|---|
+| the tracker, taking a group's members as parents | a marked group makes no process the dispatch's | G1 |
+| the first read and the confirming read of a pass, a group ending or a stop | the group is given up, and nothing in it named | G2, G5, G6, G8 |
+| the kill, and its repeats until the group empties | not sent | "it shows another leader between two kills of a group" |
+| a process past the bound on its kill | named only where the group held it before the kill | "it shows another leader as ... reads, at the bound on its kill" |
+| a later pass, and a later start | neither reads nor signals the group | FR "a group a read shows empty" |
+| Rigger's exit during a pass | sends no kill | FR "a group whose id a read or a signal shows has left the dispatch" |
+
+### Reads that began before the mark and answer after it
+
+Such a read was taken at one moment and is believed at another. What it lists decides.
+
+| What the read lists | What Rigger does | Row |
+|---|---|---|
+| the leader at its recorded start | the group was the dispatch's as the read was taken. What it ties to the dispatch is ended, each by its own number | G9 |
+| no leader, and the read is the dispatch's own | each process it ties by the group alone, and that is still there, is named by its number and not signalled | G4 |
+| the same, where the read began before the group was made | the same. It cannot tell the dispatch's own from another program's that has since lost its leader, so either is named (`R-STATE-56`, second row) | G4, and "it began before the group was made, and answers once the group has emptied and gone to another program whose leader is over" |
+| no leader, and the read was made for another dispatch | nothing | "a read made for another dispatch answers after the ending emptied the group" |
+| another leader, a member older than the recorded leader where the read began before the group was made, or no process of the group | nothing. It says nothing of a group made after it began | G3 |
+
+### Every signal sent to a group's number
+
+A search for `signal(` and `-group` in `src/substrate/process.mjs`. L0 sends no stop to a group: each `SIGSTOP` and
+`SIGCONT` goes to one pid.
+
+| Where | Which ending | Is the mark asked |
+|---|---|---|
+| `contain`, its first kill | a command's own ending, a pass, a group ending, a start, a stop | in `heard` |
+| `ended`, its repeats | the same | in `heard` |
+| each signal 0 to a group in those | the same | in `heard`, which answers that no process is there |
+| signal 0 after a whole-table read without the group | any watched dispatch | in `heard` |
+| `containNow` and its `emptied` and `refusedAcross` | Rigger's exit during a command's own ending | no: #2161 |
+| `killedBare` | Rigger's exit past `EXIT_CARE_BOUND` | no: #2161 |
+
+### What stays as it was
+
+- A process a read tied to the dispatch before the mark is ended by its own number and start time after it.
+- A kill can go to a group whose id has passed on where no read or signal has yet shown that.
+- Rigger's own exit during a command's own ending does not ask the mark (#2161).
+
+### An independent attack, and the sweep
+
+An independent attack ran beside the building. In turn it found that a mark could fall while the command still ran, that a
+repeated kill did not ask the mark, and the late read G9 now covers. The architect ruled on each before it was built. On 1f9066eb
+it made 21,000 random orders. It found no dispatch that failed to settle, no wrong kill outside the card's stated limits
+that `main` does not make, and, with the clock still, no process of the dispatch's left unnamed that it counts as a fault.
+
+G9 for a read begun before the group was made is mine, not the ruling's: 1f9066eb drops one condition of the architect's
+trial, because a mutation of it survived. The attack met the same order in two seeds of 48de7eb9. The architect ruled on
+the line afterwards, kept it, and wrote the words in `ARCHITECTURE.md` that go with it. His probe of it then found an
+order the card had left open. A dispatch starts while a read is under way, its group empties, and the read answers without
+the leader. A child that had left the group ran on with nothing naming it, where `main` ends it. His one-line change to
+`listed` names it, and is a710309a. The attack made 8,000 more orders for
+that line, of which 799 reach it. No signal differs with it and without it. In 4 it names a child of the dispatch that had
+run on with no record, and in 27 another program's process, each time in the case the table above names. Where a read had also
+failed, that failure's signs stand as long as the named process lives, and the next start clears them once it has gone.
+
+My own sweep on 1f9066eb made 2,400 random orders in which the number of a dispatch's group passes to another program. There
+are 400 for each of a run, a restart and an exit, once with the number passing on at once and once after a gap. Outside Rigger's exit it found no signal to a
+marked group. It found 27 kills by pid of a process that had by then moved to another program. All 27 were traced: a read
+tied each to the dispatch, with its start time, before the mark. At 47a9b3d7 the same generator had shown four orders that killed a marked
+group, which d188dc24 closed.
+
+### Tests this round
+
+The rows are in three tests of `test/failed-read.test.mjs`: "a read under way as another shows that the group id has left
+the dispatch makes no process the dispatch's", "a whole-table read marks the group of each dispatch it shows to have lost
+its id" and "while its command runs, no read shows a dispatch's group to be another's". Each row that proves one of G1 to
+G9 opens with its id. One of this card's own rows changed what it expects: "another dispatch" leaves no sign of the group.
+`test/network-boundary.test.mjs` holds the copies of the lines that moved or changed.
+
+## Round three: runs
+
+| Commit | What it is | Tests | Passed | Failed |
+|---|---|---|---|---|
+| 47a9b3d7 | both halves of the rule, the unreaped leader and the rows G1 to G8 | the hook passed, its count was not kept. Its first run had 23 failures, all mended before the commit | | 0 |
+| d188dc24 | the mark asked before every signal to a group | the hook passed, its count was not kept | | 0 |
+| 48de7eb9 | late reads: G4 and G9 | the hook passed, its count was not kept | | 0 |
+| 1f9066eb | G9 for a read begun before the group was made | 10,465 | 10,462 | 0 |
+| 2332a9d9 | the merge of `main` at 85b6ef32, which changes nothing in this card's `src/` files | 3,215 | 3,213 | 0 |
+| 307bae7a | words of `ARCHITECTURE.md`, replaced by the next | the hook passed, its count was not kept | | 0 |
+| a710309a | G4 for a read begun before the group was made, the last change to `src/` and to a test | 10,471 | 10,468 | 0 |
+
+At 1f9066eb and a710309a one test was skipped and two are "todo", and two are "todo" at the merge. The push hook runs the whole
+deterministic tier at the head, and CI runs it on Linux.
+
+### Round three: host files
+
+All 47 host files, by `npm run test:host -- <file>`, on one macOS host at a710309a: 2,898 tests, 2,833 passed, 0 failed, 65 skipped.
+Those skipped are in `gh-contract-host`, which runs them only against the live forge. An earlier part run at 2332a9d9, ended when
+the source changed, passed the ten files it finished.
+
+| File | Tests | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| `once-host` | 9 | 9 | 0 | 0 |
+| `kill-recorded` | 80 | 80 | 0 | 0 |
+| `restart-kill` | 23 | 23 | 0 | 0 |
+| `exit-cleanup` | 116 | 116 | 0 | 0 |
+| `dispatch` | 51 | 51 | 0 | 0 |
+| `directory-census` | 35 | 35 | 0 | 0 |
+| `run` | 27 | 27 | 0 | 0 |
+| `read-deadline` | 7 | 7 | 0 | 0 |
+| `process-adapter` | 107 | 107 | 0 | 0 |
+| `judge-leftovers` | 61 | 61 | 0 | 0 |
+| `card-workflow-host` | 131 | 131 | 0 | 0 |
+| `worktrees` | 68 | 68 | 0 | 0 |
+| `loop-host` | 7 | 7 | 0 | 0 |
+| `loop-pull-host` | 7 | 7 | 0 | 0 |
+| `loop-world-host` | 7 | 7 | 0 | 0 |
+| `maker-dispatch` | 13 | 13 | 0 | 0 |
+| `merge-activity-host` | 6 | 6 | 0 | 0 |
+| `escalation-once-host` | 4 | 4 | 0 | 0 |
+| `restart-concurrency` | 7 | 7 | 0 | 0 |
+| `step-restart-kill` | 1 | 1 | 0 | 0 |
+| `verb-forge-kill` | 21 | 21 | 0 | 0 |
+| `activities-host` | 4 | 4 | 0 | 0 |
+| `never-stop` | 505 | 505 | 0 | 0 |
+| `build-test-matrix-host` | 19 | 19 | 0 | 0 |
+| `call-events` | 26 | 26 | 0 | 0 |
+| `config-pin-readers` | 21 | 21 | 0 | 0 |
+| `coordinator-launchers` | 162 | 162 | 0 | 0 |
+| `dispatch-activities-host` | 15 | 15 | 0 | 0 |
+| `event-sink` | 42 | 42 | 0 | 0 |
+| `forge-runners` | 76 | 76 | 0 | 0 |
+| `forge-spawn` | 22 | 22 | 0 | 0 |
+| `gh-contract-host` | 66 | 1 | 0 | 65 |
+| `guard-probe-kill` | 20 | 20 | 0 | 0 |
+| `hold-close-verbs` | 44 | 44 | 0 | 0 |
+| `host-contract` | 13 | 13 | 0 | 0 |
+| `in-process-fixtures-host` | 23 | 23 | 0 | 0 |
+| `init` | 134 | 134 | 0 | 0 |
+| `listing-stand-in` | 2 | 2 | 0 | 0 |
+| `workflow-files` | 93 | 93 | 0 | 0 |
+| `stand-in-agent` | 23 | 23 | 0 | 0 |
+| `mutation-receipt` | 42 | 42 | 0 | 0 |
+| `suite-test-bound` | 7 | 7 | 0 | 0 |
+| `process-table` | 7 | 7 | 0 | 0 |
+| `suite-tiers` | 575 | 575 | 0 | 0 |
+| `suite-reaper` | 126 | 126 | 0 | 0 |
+| `process-fixtures` | 17 | 17 | 0 | 0 |
+| `package` | 26 | 26 | 0 | 0 |
+
+The one commit after a710309a changes this journal entry alone, so these runs, the receipts and `proof:diff` stand for it:
+`git diff --stat a710309a HEAD` names this file and no other.
+
+No host file ran on Linux, so what Linux does on a real host is unproved here.
+
+### Round three: mutation receipts
+
+`npm run mutation:receipt` at a710309a, one mutation of `src/` each, and every restored run passed. Each names the
+condition of this round it changes. FR is `failed-read`.
+
+| Mutation | File | Commit | Status | Tests red |
+|---|---|---|---|---|
+| `closed-kept`: a dispatch let go stays watched | FR | a710309a | survived | none |
+| `late-leader-undated`: a leader with no recorded start counts | `descendant-tracker` | a710309a | survived | none |
+| `peer-earlier`: an earlier leader marks too | FR | a710309a | survived | none |
+| `begun-too`: the check of an earlier holder made for the dispatch's later reads too | FR | a710309a | killed | "G4: it began as the command ran, lists no leader and a member that reads as ..." |
+| `command-unwatched`: a command is not watched | FR | a710309a | killed | "G2: it lists no process of the group while the ending waits on a descendant, ..." |
+| `emptied-sure`: a group emptied meanwhile still taken as a parent | FR | a710309a | killed | "it began while the group was the dispatch's, and answers once the group has ..." |
+| `empty-unasked`: signal 0 not asked there | FR | a710309a | killed | "G3: it began before the group was made, holds no process of the group, and ..." |
+| `empty-unmarked`: a table with no process of the group says nothing | FR | a710309a | killed | "a stop's ending: a group shown empty, whose mark the record refuses until ..."; and 2 more |
+| `group-child-tracked`: a child tied by the group alone is tracked | FR | a710309a | killed | "it answers after the ending has settled, with the group another's and its ..."; and 8 more |
+| `group-kill-unasked`: the mark not asked before a signal | FR | a710309a | killed | "with nothing left to kill"; and 5 more |
+| `joined-marked`: a stranger in a marked group counts as having joined | FR | a710309a | killed | "it shows another leader as its own ending reads, at the bound on its kill, a ..."; and 3 more |
+| `known-while-runs`: a dispatch whose command runs is watched for the mark | FR | a710309a | killed | "another dispatch's read begun as the command ran shows its leader at a later ..."; and 1 more |
+| `late-child-gone`: G4 names one that is over | FR | a710309a | killed | "G4: it began as the command ran, lists no leader, and answers once a group ..."; and 1 more |
+| `late-child-peer`: G4 names from another dispatch's read | FR | a710309a | killed | "it began as the command passed its time limit, lists no leader, and answers ..." |
+| `late-child-tracked`: G4 names a tracked process | FR | a710309a | killed | "G9: it began as the command ran, lists the recorded leader, and answers once a ..." |
+| `late-child-unmarked`: G4 names with no mark | FR | a710309a | killed | "another dispatch's read begun as the command ran shows its leader at a later ..." |
+| `late-child-unnamed`: G4 names nothing | FR | a710309a | killed | "it began before the group was made, and answers once the group has emptied and ..."; and 3 more |
+| `late-leader-begun`: it counts only where the read began after the group | FR | a710309a | killed | "G9: it began before the group was made, lists its leader, and answers once a ..." |
+| `late-leader-emptied`: it does not count once the group has emptied | FR | a710309a | killed | "it began as the command passed its time limit, lists the recorded leader, and ..." |
+| `late-leader-unshown`: a listed leader does not count | FR | a710309a | killed | "G9: it began as the command ran, lists the recorded leader, and answers once a ..."; and 2 more |
+| `late-read-ours`: a late read of a marked group taken for the dispatch's | FR | a710309a | killed | "a stop's read of the group answers after the ending emptied it, and lists a ..." |
+| `marks-while-runs`: the mark made while the command runs | FR | a710309a | killed | "G7: a signal of a group ending finds no process in the group, and the command ..." |
+| `one-phase`: the group taken as a parent before the dispatch's own | FR | a710309a | killed | "a read made for another dispatch answers after the ending emptied the group, ..." |
+| `others-listed`: the same, for another program's | FR | a710309a | killed | "it answers after the ending has settled, with the group another's"; and 11 more |
+| `others-never`: another program's leader not remembered | FR | a710309a | killed | "L4: group, whose id is another's by the later read"; and 19 more |
+| `pass-unwatched`: a pass is not watched | FR | a710309a | killed | "another dispatch" |
+| `peer-leader-unmarked`: another dispatch's read marks nothing | FR | a710309a | killed | "another dispatch"; and 1 more |
+| `peer-now`: the dispatches watched are those as the read ends | FR | a710309a | killed | "another dispatch's read begun as the command ran shows its leader at a later ..."; and 2 more |
+| `places-vacated`: a member of a marked group is given a place | `sign-refusal` | a710309a | killed | "a recorded group whose id has since left the dispatch, its new leader gone" |
+| `ran-clears`: such a read is judged by the leader's start | FR | a710309a | killed | "a group ending's read begun as the command ran shows its leader at a later ..." |
+| `ran-marks`: a read begun as the command ran can mark the group | FR | a710309a | killed | "G4: it began as the command ran, lists no leader and a member that reads as ..."; and 2 more |
+| `refuses-while-runs`: a read refused while the command runs | FR | a710309a | killed | "G7: the first read of a group ending shows its leader at a later start"; and 3 more |
+| `standing-unmarked`: the read a claim makes marks nothing | FR | a710309a | killed | "the read a claim makes of what signs name shows another leader between two ..." |
+| `stuck-confirms`: the group read again though it is gone | FR | a710309a | killed | "it shows another leader as its own ending reads, at the bound on its kill, a ..."; and 3 more |
+| `stuck-listed-gone`: one it did hold is not named | FR | a710309a | killed | "it shows another leader as its own ending reads, at the bound on its kill, a ..."; and 3 more |
+| `stuck-unlisted-named`: one the group did not hold before the kill is named | FR | a710309a | killed | "it shows another leader as its own ending reads, at the bound on its kill, a ..."; and 1 more |
+| `told-dated`: a member not confirmed is told with a start time | FR | a710309a | killed | "a stop's read of the group answers after the ending emptied it, and lists a ..." |
+| `told-only-ours`: members told only where the group is confirmed | FR | a710309a | killed | "a stop's read of the group answers after the ending emptied it, and lists a ..." |
+| `unbegun-all`: a read begun before the group tells nothing | FR | a710309a | killed | "it began before the group was made, and answers once the group has emptied and ..."; and 2 more |
+| `unbegun-earlier`: the same, for its members alone | FR | a710309a | killed | "G3: a read begun before the group was made lists a member of the number's ..." |
+| `unbegun-leader`: the same, for the earlier holder's leader alone | FR | a710309a | killed | "G3: a read begun before the group was made lists its leader, at a later start, ..." |
+| `unbegun-listed`: a read begun before the group tells what its earlier holder's hold | FR | a710309a | killed | "G3: a read begun before the group was made lists its leader of the number's ..."; and 2 more |
+| `unbegun-ours`: a read begun before the group speaks for a running command | FR | a710309a | killed | "G3: a read begun before the group was made lists its leader of the number's ..."; and 2 more |
+| `vacated-listed`: a group marked before the read began is told of | FR | a710309a | killed | "G2: it lists no process of the group while the ending waits on a descendant, ..." |
+| `vacated-mid-read-ours`: a group marked by the read itself still taken for the dispatch's | FR | a710309a | killed | "it began before the group was made, and answers once the group has emptied and ..."; and 1 more |
+
+`peer-earlier` survives. A peer's read that shows, at the leader's pid, a process that started earlier then marks the
+entry too. That differs only where the host's clock moved back. The code leaves such a group to the dispatch's own next read,
+which gives it up. No row fixes which of the two marks first.
+
+`late-leader-undated` survives. A command has no recorded start only where its caller asked for no record of its group. With
+its leader unlisted, the group is then taken for the command's by the next condition anyway. The two differ only in another
+command's read that answers after that group has emptied, and no row covers that.
+
+`closed-kept` survives. A dispatch L1 has let go is then still watched, and a later read can still mark it. Its command is
+over and its entry is out of the record, or stands there for the next start, so no row shows a difference.
+
+Earlier in the round other mutations survived: the mark made while the command runs, a group emptied meanwhile still taken
+as a parent, the claim's read that marks nothing, and nine of the late-read conditions. Rows were written for each.
+
+### Round three: `proof:diff`
+
+`npm run proof:diff -- <file> --timeout 600` at a710309a, against the merge base 85b6ef32. The counts include subtests.
+
+| File | Fail at the base | Pass at the base | No verdict at the base |
+|---|---|---|---|
+| `failed-read` | 433 | 112 | 53 |
+| `failed-read-loop` | 9 | 1 | 1 |
+| `emptying` | 0 | 179 | 0 |
+
+Every test passes at the head. Each test that claims a requirement of this card is red at the base, itself or through its
+subtests. Seven tests of `failed-read` pass at the base whole and claim nothing. Each holds a behaviour of `main` to be kept:
+
+- "a process that leaves a directory between two listings of a group ending leaves that directory read"
+- "a failed read of when the command's process started rejects at once"
+- "an exit signals no process that an earlier step of the ending has shown ended"
+- "a process Rigger may not signal leaves no sign once it has gone"
+- "a group ending or a start whose read of the group fails, with no process to name, keeps the entry exactly as it was"
+- "a group whose command still runs is not given up where its start times move, and a start after Rigger is killed ends it"
+- "a start names and signals nothing in a group where a process reads as started before the recorded leader"
+
+`emptying` is #2117's file, and this card's rows there keep its answers.
