@@ -2725,6 +2725,54 @@ test('another program\'s processes that a read listed at a dispatch\'s group bef
   });
 });
 
+// The defect: a live child of the dispatch loses its sign once another program's leader is shown at the group's number, and the next command starts beside it.
+// Part of R-STATE-44, whose own tests are here.
+test('a dispatch\'s own child that only its group\'s number ties to it stays named once another program has that number, and the next command is refused', { timeout: 60_000 }, async (t) => {
+  for (const answers of ['before', 'after']) for (const part of ['nothing', 'workspace', 'scratch']) await t.test(`the late read answers ${answers} another program takes the number, and ${part === 'nothing' ? part : `the read of the ${part}`} fails once`, async (t) => {
+    const world = failedReadWorld(t, { count: 2 });
+    const [{ group, escaped }] = world.models;
+    const [member, child, theirs] = [group + 63, group + 64, group + 71];
+    const { signal } = world.host;
+    let forked = false;
+    // No read of the ending lists the member, which joins the group as its kill is sent.
+    world.host.signal = (target, name) => {
+      if (!forked && target === -group && name === 'SIGKILL') {
+        forked = true;
+        world.runsProcess(member, { group, parent: group, outlives: true });
+        world.runsProcess(child, { parent: member });
+      }
+      return signal(target, name);
+    };
+    await world.start();
+    await world.advance(2000);
+    world.table.delete(group + 1);
+    let [release, rows] = [undefined, undefined];
+    world.fail('whole', { hold(done) { release = done; }, status: 0, get stdout() { return rows; }, stderr: '' }, 1);
+    await world.runsUntil(() => release !== undefined, 'no read was held');
+    groupEnding(world);
+    await world.runsUntil(() => forked && world.isEnded(group), 'the kill did not end the leader');
+    // The held read sees the member and its child once the leader has gone. The member then ends.
+    for (const pid of [member, escaped]) if (world.table.has(pid)) world.table.get(pid).parent = 1;
+    world.table.delete(group);
+    rows = [...world.table.values()].map((row) => `${row.pid} ${row.parent} ${row.group} ${row.started}\n`).join('');
+    assert.ok([member, child].every((pid) => rows.includes(`${pid} `)), 'the premise: the held read lists both');
+    world.table.delete(member);
+    world.table.get(child).parent = 1;
+    if (part !== 'nothing') world.fail(part, undefined, 1);
+    await world.runsUntil(() => entryOf(world, 'd-0').vacated === true, 'nothing showed the group empty');
+    if (answers === 'before') { release(); await world.settles(); }
+    for (const pid of [group, theirs]) world.runsProcess(pid, { group, started: LATER });
+    if (answers === 'after') { await world.advance(1500); release(); }
+    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
+    assert.deepEqual([child, group, theirs].map(world.isEnded), [false, false, false], 'a process that Rigger knows only by a number was ended');
+    for (const signs of [world.recorded(), world.standing()]) assert.ok(signs.includes(`process ${child}`), 'the child runs, and nothing names it');
+    const [workspace] = world.workspaces;
+    await world.start({ workspace, cwd: workspace });
+    await world.runsUntil(() => world.ended === 2, 'the next command was not refused');
+    await assert.rejects(world.runs[1], new RegExp(`${child}`), 'the next command started beside the child');
+  });
+});
+
 // The defect: a member an earlier census read lists leaves the group before the last one, and runs on with no record.
 // Part of R-STATE-44, whose own test is above.
 test('a member that leaves its group as the census reads it is ended or named', { timeout: 60_000 }, async (t) => {

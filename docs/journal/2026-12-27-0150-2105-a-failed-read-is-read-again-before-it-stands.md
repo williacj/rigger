@@ -1193,6 +1193,7 @@ shows is #2174's.
 | G1, G8, G12, and a pass that knows a process there | pass: round three's rule covered these another way |
 | a read under way as Rigger exits | added for the refusal to mark a settled dispatch |
 | another program's processes a read listed before one showed whose they were | not run there. It holds a known limit, and all eight cases fail on the dropped fix below |
+| a dispatch's own child that only its group's number ties to it stays named | not run there. Five of its six cases fail on the dropped fix below |
 
 ### Known limits
 
@@ -1218,6 +1219,10 @@ fix dropped it with the other program's processes.
 The attack's probe runs 24 orders of this kind over injected hosts. On the draft, 10 left the child running with nothing naming
 it, and the next command started in the same workspace beside it. On 3f4d2f3f's source none did. A live process with no warning
 is worse than one warning too many, so the source is 3f4d2f3f's, and the limit stands.
+
+FR "a dispatch's own child that only its group's number ties to it stays named…" now runs that order six ways. All six pass on
+this source, and five fail on the dropped fix with "the child runs, and nothing names it". The sixth passes on both: no read
+fails, and the late read answers before the number is taken.
 
 ### A zombie's start time on a real host
 
