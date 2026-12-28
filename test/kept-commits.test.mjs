@@ -9,7 +9,9 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 
 import { ANSWERED, answerLater, answeredWorld, dispatchId, failedRead, issueOf, pushLine, recordBefore, ruleAs, ruling } from './answered-escalation-world.mjs';
+import { filesOn, inLine, restartCommands, runNamed } from './answered-escalation-world.mjs';
 import { gitIn, removeWorktreeAt, worktreeAt } from './git-repository.mjs';
+import { cloneInto } from './git-repository.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { optionalRun, optionalUntil, optionalWorld } from './optional-config-world.mjs';
 import { namesIn, removeClosers } from './admission-world.mjs';
@@ -303,6 +305,64 @@ test('which maker is told of a set, in each row R-WORK-83 gives for a card a per
   };
   for (const [name, row] of Object.entries(rows)) {
     await t.test(name, async () => { const [world, tip] = await row(); told(world, tip, name); });
+  }
+});
+
+// The break: following one of the two instructions undoes the other, so the earlier files come back, or commits of either are lost.
+// proves R-WORK-83, R-WORK-84
+test('a maker told both to start again over an earlier line and of a kept set can follow both, and loses the commits of neither', async (t) => {
+  const before = {
+    'a maker that went on from the earlier line': () => {},
+    'a maker that itself started again, and stopped before its push': ({ cwd, input }, world) => {
+      for (const command of restartCommands({ input }, world).slice(0, 2)) runNamed({ cwd }, command);
+    },
+  };
+  for (const [name, start] of Object.entries(before)) {
+    await t.test(`the set left by ${name}`, async (t) => {
+      const restarting = name !== Object.keys(before)[0];
+      let tip;
+      const world = answeredWorld(t, { plan: { engineer: { exit: 1 } }, beforeAgent: (request, world) => {
+        const { cwd, input } = request;
+        if (world.makers().length === 1) {
+          start(request, world);
+          commits(cwd, 'unfit');
+          tip = commits(cwd, 'useful');
+          return;
+        }
+        const [fetch, merge, push] = restartCommands(request, world);
+        const read = /`git log (-p [0-9a-f]{40}\.\.refs\/rigger\/kept\/[^`\s]+)`/.exec(input);
+        assert.ok(read, input);
+        assert.ok(input.indexOf(merge) < read.index, 'it is told to put the earlier commits beneath its work before it is told of the set');
+        runNamed(request, fetch);
+        runNamed(request, merge);
+        const shown = gitIn(cwd, 'log', ...read[1].split(' '));
+        for (const file of ['unfit-1', 'useful-1']) assert.ok(shown.includes(`+++ b/${file}`), `the log shows ${file}`);
+        // It writes again what meets the acceptance, and leaves the rest.
+        writeFileSync(join(cwd, 'useful-1'), 'useful\n');
+        gitIn(cwd, 'add', 'useful-1');
+        gitIn(cwd, 'commit', '-qm', 'The work, from the beginning.');
+        runNamed(request, push);
+      } });
+      const other = cloneInto(world.origin, join(world.directory, 'earlier'));
+      world.earlier = commits(other, 'abandoned');
+      gitIn(other, 'push', '-q', 'origin', `HEAD:refs/heads/${world.line}`);
+      const closed = { pullRequests: [{ number: 101, head: world.line, sha: world.earlier, base: 'main', diff: '', comments: [], closed: true }] };
+      if (restarting) world.seed(closed);
+      await runs(world, 1, 'first');
+      assert.deepEqual(world.fixtureErrors, [], world.answer().text);
+      world.seed(closed);
+      answerLater(world, ANSWERED);
+      boardSet(world, { 10: 'Ready' });
+
+      await runs(world, 2, 'second');
+
+      assert.deepEqual(world.fixtureErrors, [], world.answer().text);
+      told(world, tip, 'the maker starting again');
+      assert.ok(inLine(world, world.earlier), 'the pushed line holds the earlier commit');
+      assert.deepEqual(filesOn(world, world.line), { ...filesOn(world, 'main'), 'useful-1': 'useful\n' }, 'and the files of the main line and the new work alone');
+      assert.deepEqual(keptIn(world.consumer), [keptAt(tip)], 'the set is still kept');
+      assert.deepEqual(keptIn(world.origin), [], 'and never reached the forge');
+    });
   }
 });
 
