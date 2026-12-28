@@ -13,8 +13,8 @@ whole dispatch again a second after each try, and the failure stands 55 s after 
 
 ## Budget
 
-`npm run budget:package` counts 15,806 lines at round five's code, against 15,940, and 15,249 at the merge base 4d637a35. So
-this card adds 557. By the script's per-file counts L0 grows by 268 and L1 by 289: `process.mjs` 1,238 to 1,506,
+`npm run budget:package` counts 15,808 lines at the final code, against 15,940, and 15,249 at the merge base 4d637a35. So
+this card adds 559. By the script's per-file counts L0 grows by 270 and L1 by 289: `process.mjs` 1,238 to 1,508,
 `run.mjs` 506 to 755 and `groups.mjs` 129 to 169. Their rows rise by 270 and 290, and the package by 530. The figures further
 down are of their own rounds.
 
@@ -32,7 +32,7 @@ down are of their own rounds.
 | 6 | FR "a failure no read settles stands 55 s after", also with a read that began before that moment and with the clock set back or on; FR "a failure stands in time, and its dispatch settles, wherever in the dispatch's reads the host's clock is set back or on" |
 | 7 | FR "a read that fails after a failure was settled has 55 s of its own" |
 | 8 | FR "the failure of a stopped dispatch stands 30 s after the stop", "a directory a stop's ending may not search stands 30 s after the stop" and "a stopped dispatch gives up a group L0 cannot confirm 30 s after its stop" |
-| 9 | FR item 2's test, L4, the older process and its two rows among them; FR "a group whose id a read or a signal shows has left the dispatch", G1 to G13: FR "G1: once a read made for the dispatch shows another leader", "a read under way as another shows that the group id has left the dispatch", "a whole-table read says whose a group is only for a dispatch it is made for" and "while its command runs, no read shows a dispatch's group to be another's", where each row opens with its id; FR "a dispatch's own child that a late read of the table lists", G13; FR "a pass whose read lists no live leader ends the group where it knows a process there"; FR "a pass whose read hangs signals nothing in a group that took the id meanwhile", "a group ending whose confirming read fails" and "an exit during a pass kills its group only within a second"; for a pass whose read lists no live leader, FR "a pass whose read lists no live leader ends the group where it knows a process there", "a pass whose read lists only exited processes" and "an exit just after a pass read only an exited process" |
+| 9 | FR item 2's test, L4, the older process and its two rows among them; FR "a group whose id a read or a signal shows has left the dispatch", G1 to G13: FR "G1: once a read made for the dispatch shows another leader", "a read under way as another shows that the group id has left the dispatch", "a whole-table read says whose a group is only for a dispatch it is made for" and "while its command runs, no read shows a dispatch's group to be another's", where each row opens with its id; FR "a dispatch's own child that a late read of the table lists", G13; FR "a pass whose read lists no live leader ends the group where it knows a process there"; FR "a pass whose read hangs signals nothing in a group that took the id meanwhile", "a group ending whose confirming read fails" and "an exit during a pass kills its group only within a second"; for a pass whose read lists no live leader, FR "a pass whose read lists no live leader ends the group where it knows a process there", "a pass whose read lists only exited processes", "an exit just after a pass read only an exited process", "an exited process that only a read listing nothing alive showed", "a pass ends a group it knows only by a read that began before the group was made", "a pass signals nothing in a group whose number another program took before the ending first read" and "no pass signals a group whose number another program took as a stop read it" |
 | 10 | FR "a descendant that left its group", E1 to E3 |
 | 11 | FR "a dispatch whose failure was settled hands back"; FL "a card whose failed read was settled goes on"; FR "another dispatch's read under way as a dispatch settles", and "a read under way as Rigger exits, which then shows that the group's number has left" |
 | 12 | FR "a command that prepares a dispatch settles only once" |
@@ -1547,5 +1547,192 @@ all five are killed.
 | `zombie-leader-unmarked`: an exited process at the leader's pid with another start does not mark the entry on a read of the group | "a pass's read of the group lists an exited process at the leader's pid, started later" |
 | `older-zombie-marks`: an exited older member does | "a pass's read of the group lists an exited member, started before the leader" |
 
-Round four's receipts were made before this change and were not made again. The line `pass-members-untold` removes has since
-gained the condition `zombies-refresh` removes.
+These five were made again, with round four's for the lines this round touches, at the final form below.
+
+### The same kill through an ending's own reads
+
+An independent attack on 5f4b8343 then found the kill once more. The command returns and its leader is reaped. Another program
+takes the group's number before the ending's first read, and an exited process of it is there. The ending's whole-table read
+lists that process, and kept it as what a later pass knows the group by. A directory's read fails, so passes follow. A live
+process joins, and the next pass kills the group. `main` makes no pass, so it does not.
+
+The attack proposed that the whole-table read keep its listing only where it shares a process with the listing kept before. That
+closes this order and leaves another: a stop's first read of the group, answered once the command has returned, kept its listing
+the same way. The architect ruled for one rule in place of both, `ties` in `process.mjs`. A read ties the group to the dispatch
+where the command ran throughout it, where it lists the leader at its recorded start, or where it shares a process, by pid and
+start, with the listing kept before. Both places that keep a listing ask it, and so does the check by which a pass knows the
+group. That no member started before the leader ties nothing, since another program's group can look the same.
+
+An ending still acts on a read that ties nothing, as on `main`, so it can still kill a group whose number passed on before its
+first read ("Not in this card").
+
+| Test, both in FR | At 5f4b8343 | With the line the attack proposed | With `ties` |
+|---|---|---|---|
+| "a pass signals nothing in a group whose number another program took before the ending first read, where that read listed only an exited process", four orders | all four fail, "another program was signalled" | pass | pass |
+| "no pass signals a group whose number another program took as a stop read it, where only that read listed what is there" | fails, the same | fails, the same | passes |
+
+The second looks only until the dispatch settles. The card's group ending then acts on the entry, and kills the process that
+joined, as on `main`.
+
+The fixture's `runsProcess` removes the exited process `keepsGroup` adds, where a live one joins its group. These tests put theirs
+at another number, so it stays. The helper is unchanged: without that removal seven tests, counting a parent, turn red, because
+they rely on it to empty the group.
+
+The card's row L5 now also says what a pass does where its read shows live processes and does not confirm the group. FR "a pass
+whose read lists no live leader…", rows "none" and "none, though one there has the number of a member", show it: nothing is
+signalled, the record names the group as unread, and the signs first stand 55 s after the first failed read began, which is L6. The
+time is asserted since this round. My first form of that assertion failed, because two parts of the test moved the clock at once. The signs
+had stood at 57,200 ms after a first failed read at 2,200 ms, which is the bound.
+
+`R-STATE-56`'s first row was false where an ending's read lists a process and itself confirms the group. It is reworded in a
+commit of its own.
+
+### The attack on `ties`
+
+An independent attack compared `main`, the change at 5f4b8343 and `ties`, in 432 built orders each. It found no order in which a pass or
+Rigger's exit kills another program outside the limit the card states.
+
+| `ties` against | Killed there, spared by `ties` | Spared there, killed by `ties` |
+|---|---|---|
+| 5f4b8343 | 28 | 0 |
+| `main` | 78 | 3 |
+
+The three come from the card's group ending, inside the limit "Not in this card" states.
+
+- **One loss is new.** A child of the dispatch's own that only the ending's own read listed outlives SIGKILL for more than 10 s, and
+  after that forks into the group. The passes no longer kill the group for it. The new process is named and the group held; in
+  none of the 10 orders tried was it left unnamed.
+- **One combination has only built orders.** The random sweep of a stop followed by Rigger's exit ran out of memory, so it says
+  nothing.
+
+The probes build a stop whose first read lists another program's processes, an exited process that only the ending's read lists, an
+exit after a read that listed only exited processes, and a child of ours that is new to the ending's read. They are not
+committed. The figures are the attacker's report, and I did not make them again.
+
+### Tests the receipts asked for
+
+The first receipts at the rule's commit left three conditions held by no test. The tests below were added for them, and the
+source did not change.
+
+| Test, all in FR | What it holds |
+|---|---|
+| "a pass whose read lists no live leader…", row "one that only a later read of the whole table listed, as the command ran and a moved clock gave each process another start" | the command ran throughout the read |
+| "a pass ends a group it knows only by a read that began before the group was made and listed its leader" | the read lists the leader at its recorded start |
+| "an exited process that only a read listing nothing alive showed ties the group to the dispatch at no later read, though that read listed one the pass knows" | such a read refreshes nothing, as `ARCHITECTURE.md` says. G5 and G6 had shown it until `ties` covered them. In this order the live process is left running and the group unread |
+
+### Runs of the final form
+
+| Commit | What it is | Tests | Passed | Failed |
+|---|---|---|---|---|
+| e89f7403 | `ties`, its text and tests, the last change under `src/`. The hook ran the whole deterministic tier | 10,541 | 10,538 | 0 |
+| e64e07cc | the time of the sign in row L5's test. The hook ran FR | 666 | 666 | 0 |
+| 63b63c56 | the first row of `R-STATE-56`, text alone | | | |
+| 97ea4d33 | the three tests above, the last change under `test/`. The hook ran FR | 669 | 669 | 0 |
+| 97ea4d33 | `npm test`, the full deterministic suite | 12,228 | 12,225 | 0 |
+
+One test of the tier at e89f7403 was skipped and two are "todo". So were one and two of the full suite. After 97ea4d33 only this journal entry changes.
+
+### Host files of the final form
+
+All 47 host files, by `npm run test:host -- <file>`, on one macOS host at 97ea4d33: 2,848 tests, 2,783 passed, 0 failed, 65 skipped.
+Those skipped are in `gh-contract-host`, which runs them only against the live forge.
+
+| File | Tests | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| `once-host` | 9 | 9 | 0 | 0 |
+| `kill-recorded` | 80 | 80 | 0 | 0 |
+| `restart-kill` | 23 | 23 | 0 | 0 |
+| `exit-cleanup` | 116 | 116 | 0 | 0 |
+| `dispatch` | 51 | 51 | 0 | 0 |
+| `directory-census` | 35 | 35 | 0 | 0 |
+| `run` | 27 | 27 | 0 | 0 |
+| `read-deadline` | 7 | 7 | 0 | 0 |
+| `process-adapter` | 107 | 107 | 0 | 0 |
+| `judge-leftovers` | 61 | 61 | 0 | 0 |
+| `never-stop` | 505 | 505 | 0 | 0 |
+| `guard-probe-kill` | 20 | 20 | 0 | 0 |
+| `dispatch-activities-host` | 15 | 15 | 0 | 0 |
+| `card-workflow-host` | 81 | 81 | 0 | 0 |
+| `worktrees` | 68 | 68 | 0 | 0 |
+| `step-restart-kill` | 1 | 1 | 0 | 0 |
+| `suite-tiers` | 575 | 575 | 0 | 0 |
+| `config-pin-readers` | 21 | 21 | 0 | 0 |
+| `suite-reaper` | 126 | 126 | 0 | 0 |
+| `verb-forge-kill` | 21 | 21 | 0 | 0 |
+| `gh-contract-host` | 66 | 1 | 0 | 65 |
+| `coordinator-launchers` | 162 | 162 | 0 | 0 |
+| `mutation-receipt` | 42 | 42 | 0 | 0 |
+| `merge-activity-host` | 6 | 6 | 0 | 0 |
+| `init` | 134 | 134 | 0 | 0 |
+| `hold-close-verbs` | 44 | 44 | 0 | 0 |
+| `workflow-files` | 93 | 93 | 0 | 0 |
+| `suite-test-bound` | 7 | 7 | 0 | 0 |
+| `activities-host` | 4 | 4 | 0 | 0 |
+| `in-process-fixtures-host` | 23 | 23 | 0 | 0 |
+| `forge-runners` | 76 | 76 | 0 | 0 |
+| `restart-concurrency` | 7 | 7 | 0 | 0 |
+| `call-events` | 26 | 26 | 0 | 0 |
+| `loop-pull-host` | 7 | 7 | 0 | 0 |
+| `package` | 26 | 26 | 0 | 0 |
+| `maker-dispatch` | 13 | 13 | 0 | 0 |
+| `escalation-once-host` | 4 | 4 | 0 | 0 |
+| `event-sink` | 42 | 42 | 0 | 0 |
+| `loop-host` | 7 | 7 | 0 | 0 |
+| `forge-spawn` | 22 | 22 | 0 | 0 |
+| `build-test-matrix-host` | 19 | 19 | 0 | 0 |
+| `stand-in-agent` | 23 | 23 | 0 | 0 |
+| `loop-world-host` | 7 | 7 | 0 | 0 |
+| `process-table` | 7 | 7 | 0 | 0 |
+| `process-fixtures` | 17 | 17 | 0 | 0 |
+| `listing-stand-in` | 2 | 2 | 0 | 0 |
+| `host-contract` | 13 | 13 | 0 | 0 |
+
+No host file ran on Linux, so what Linux does on a real host is unproved here.
+
+### Mutation receipts of the final form
+
+`npm run mutation:receipt` at 97ea4d33 on FR, one mutation of `src/substrate/process.mjs` each. Every restored run passed, and all 24
+are killed. They take in round five's five, and each line of `told`, of the listing `tracking` keeps and of the exit's limit that a
+round-four receipt covers. `ties-not-shared` ran with FR's "a pass whose read lists no live leader…" alone, since the whole file gave
+no verdict: a test in it was cancelled at its limit.
+
+| Mutation | What it does | Red, among others |
+|---|---|---|
+| `ties-ending-read` | the whole-table read keeps any listing | "a pass signals nothing in a group whose number another program took before the ending first read…", all four orders |
+| `ties-pass-check` | a pass never asks `ties` | "it knows none", and 23 more |
+| `ties-group-read` | a read of the group keeps a listing `ties` refuses | "no pass signals a group whose number another program took as a stop read it…" |
+| `proposed-line` | the line the attack proposed, in place of the rule | the same test, and no other |
+| `ties-not-running` | that the command ran ties nothing | the row for a moved clock |
+| `ties-not-leader` | the leader at its start ties nothing | "a pass ends a group it knows only by a read that began before the group was made…" |
+| `ties-not-shared` | a shared process ties nothing | "it knows its member, alive", and the four other rows that end the group |
+| `ties-pid-alone` | a shared pid ties, whatever its start | "it knows none, though one there has the number of a member" |
+| `pass-check-off` | no group is unsure | "it knows none", and 23 more |
+| `pass-check-zombie` | an exited process in the pass's read ties nothing | "it knows its member, a zombie" |
+| `pass-check-all-modes` | the check in a group ending too | "a group ending whose confirming read fails…" |
+| `pass-members-untold` | a read of the group keeps no listing | "it knows one that joined it before an earlier pass, whose read listed it" |
+| `table-members-first` | the whole-table read keeps only its first listing | "it knows one that joined it as the command ran…" |
+| `unsure-quiet` | an unsure group is not left unread | "it knows none" |
+| `unsure-dated` | L1 is given the start times of an unsure group's processes | "it knows none" |
+| `told-dated` | the same, of any group that is not the dispatch's | "it knows none" |
+| `told-only-ours` | L1 is told of no process of such a group | "an ending: group, leaving before the next read" |
+| `unreported-read` | a group whose command runs waits for its confirming read | "a command that still runs, whose leader Rigger has not reaped, is ended without the read" |
+| `zombies-refresh` | a read that lists nothing alive refreshes the listing | "an exited process that only a read listing nothing alive showed…" |
+| `zombies-confirm` | it lets the exit kill for a second | "at read 1 after it" and six more |
+| `zombies-unread` | round five's refused form | "it knows none", of the test for exited processes |
+| `zombie-leader-unmarked` | an exited process at the leader's pid with another start marks nothing | "a pass's read of the group lists an exited process at the leader's pid, started later" |
+| `older-zombie-marks` | an exited older member marks the entry | "a pass's read of the group lists an exited member, started before the leader" |
+| `exit-any-age` | the exit kills however old the last confirming read | "as the census hangs", and 11 more |
+
+Round four's other receipts were not made again. This round moved the lines they name and edited none of them.
+
+### `proof:diff` of the final form
+
+`npm run proof:diff -- test/failed-read.test.mjs --timeout 600` at 97ea4d33, against the merge base 4d637a35. The counts include
+subtests: 488 fail at the base, 114 pass there and 67 have no verdict. All 669 pass at the head. The 114 that pass at the base are as
+many as in round four, whose section says what they hold.
+
+What fails at the base says less than the counts do. `main` makes no pass, so there the tests of what a pass must not signal fail on their
+premise: the five orders of an ending's or a stop's own read, the exited process that ties nothing, and "it knows none" of the
+test for exited processes. The comparison with 5f4b8343 above, and the receipts, show what they hold. The row for a moved clock
+and "a pass ends a group it knows only by a read that began before the group was made…" fail there because the dispatch's own
+process is left running.
