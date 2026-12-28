@@ -1821,6 +1821,7 @@ test('a process whose environment was replaced, that a record places itself, thr
     'the variable absent, the record placing the process itself': { env: {}, entry: entryFor(600, id, { tracked: [{ pid: 700, started: ROW_STARTED }] }) },
     'the variable empty, the record placing a live ancestor in its group': { env: { RIGGER_DISPATCH: '' }, entry: entryFor(600, id) },
     'the variable empty, the record naming a live ancestor it tracks': { env: { RIGGER_DISPATCH: '' }, entry: entryFor(800, id, { tracked: [{ pid: 610, started: ROW_STARTED }] }) },
+    'the variable empty, the record tracking a live ancestor of a dispatch whose group id has since left it': { env: { RIGGER_DISPATCH: '' }, entry: entryFor(800, id, { vacated: true, tracked: [{ pid: 610, started: ROW_STARTED }] }) },
     'the variable of another form, the process itself in a settled entry': { env: { RIGGER_DISPATCH: 'd-first' }, entry: entryFor(800, id, { settled: true, unended: [{ pid: 700, started: ROW_STARTED }] }) },
     'the variable of another form, a live ancestor in a settled entry\'s group': { env: { RIGGER_DISPATCH: 'd-first' }, entry: entryFor(600, id, { settled: true, unread: [{ kind: 'dispatch', reason: 'controlled' }] }) },
   };
@@ -1843,6 +1844,7 @@ test('the walk ends at an exited parent, an unlisted parent or process 1, and a 
   const id = `d-${randomUUID()}`;
   const cases = {
     'a parent listed that has exited, below the recorded ancestor': { rows: [[610, 1, 600], [650, 610, 650, 'Z'], [700, 650, 700]], entry: entryFor(600, id) },
+    'a recorded group whose id has since left the dispatch, its new leader gone': { rows: [[610, 1, 600], [700, 610, 700]], entry: entryFor(600, id, { vacated: true }) },
     'a parent the table does not list': { rows: [[700, 999, 700]], entry: entryFor(800, id, { tracked: [{ pid: 999, started: ROW_STARTED }] }) },
     'process 1 listing itself as its parent': { rows: [[1, 1, 1], [700, 1, 700]], entry: entryFor(800, id) },
     // A record cannot name process 1 (groups.mjs), so the walk's stop shows only where the table

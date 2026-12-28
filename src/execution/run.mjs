@@ -627,7 +627,7 @@ function passing(directory, entry, host = realHost) {
     get view() { return signs.size === 0 ? undefined : (each) => ({ ...each, unended: byPid(each.unended ?? [], [...signs.values()]) }); },
     /** Each process a read showed and none has shown gone. */
     left: () => [...alsoListed(seen, hold.watch).values()],
-    watch: { failed: nothing, read: nothing, answered: nothing, over: () => false, entry, vacate: () => entry.vacated === true || markVacated(directory, entry, { host }), unended: ({ reason, ...each }) => { if (!unshown(reason)) sight(signs, each); }, seen: (each) => sight(seen, each), gone(pid) { for (const each of [seen, hold.watch.listed]) each?.delete(pid); } },
+    watch: { failed: nothing, read: nothing, answered: nothing, over: () => false, closed: () => !holds.has(hold), entry, vacate: () => entry.vacated === true || markVacated(directory, entry, { host }), unended: ({ reason, ...each }) => { if (!unshown(reason)) sight(signs, each); }, seen: (each) => sight(seen, each), gone(pid) { for (const each of [seen, hold.watch.listed]) each?.delete(pid); } },
     exit() { hold.finish(); keepEntry(directory, entry, namedAtExit(entry, alsoListed(seen, hold.watch), entrySigns([entry]).length + signs.size > 0, host)); },
     finish() { holds.delete(hold); resolve(); },
   };
@@ -748,6 +748,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
     seen: (each) => sight(seen, each),
     gone(pid) { over.add(keyOf({ ...seen.get(pid), pid })); for (const each of [seen, signs, watch.listed]) each?.delete(pid); },
     get entry() { return held.entry; },
+    closed: () => held.closed,
     vacate() { if (held.entry !== undefined && held.entry.vacated !== true) markVacated(directory, held.entry, options); },
     unended({ reason, ...each }) { if (!unshown(reason)) sign({ ...each, reason }); },
     over() { cut ||= reading && stands(); return cut; },
@@ -1225,11 +1226,11 @@ function liveAncestry(table, pid) {
 }
 
 /**
- * Whether the record's `entry` places `member`: in the entry's group, while the table lists no
- * other process at the group leader's pid, or as a process the entry names, by pid and start time.
+ * Whether the record's `entry` places `member`: in the entry's group, while the group's id has not left the
+ * dispatch and the table lists no other process at the group leader's pid, or as a process the entry names, by pid and start time.
  */
 function places(entry, member, table) {
   const leader = table.get(entry.group);
-  if (member.group === entry.group && (leader === undefined || leader.started === entry.started)) return true;
+  if (entry.vacated !== true && member.group === entry.group && (leader === undefined || leader.started === entry.started)) return true;
   return [...(entry.tracked ?? []), ...(entry.unended ?? [])].some(({ pid, started }) => pid === member.pid && (started === undefined || started === member.started));
 }
