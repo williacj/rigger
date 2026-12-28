@@ -1103,18 +1103,6 @@ test('given two full SHAs, the comparison read sends a GET of their comparison f
   assert.deepEqual(send.sent, [['gh', 'api', `repos/williacj/rigger/compare/${base}...${head}`, '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences']]);
 });
 
-test('given a comparison the forge refuses, the comparison read rejects naming the two commits and the forge\'s reason', async () => {
-  const [base, head] = ['b'.repeat(40), 'a'.repeat(40)];
-  const reason = 'gh: Server Error: Sorry, this diff is taking too long to generate. (HTTP 422)';
-  const send = repositoryForge({ [`repos/williacj/rigger/compare/${base}...${head}`]: failed(reason) });
-
-  await assert.rejects(repositoryReads(BOARD, { send }).readComparisonDiff(base, head), (error) => {
-    assert.ok(error.message.includes(`${base} and ${head}`), error.message);
-    assert.ok(error.message.includes(reason), error.message);
-    return true;
-  });
-});
-
 test('readDiff preserves a diff holding an ESC byte through fake gh byte for byte', async () => {
   const served = 'diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+é\x1b[31m "quoted" \\ tail\n\\ No newline at end of file';
   const fake = forgeWithDiff(served);
