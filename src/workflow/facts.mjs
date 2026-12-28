@@ -289,10 +289,10 @@ const latestOrdinal = (escalations) => escalations.at(-1)?.ordinal ?? 0;
  *
  * Where the card's line of work binds a maker under `R-WORK-57`, and the forge holds neither an
  * open nor a merged pull request from it, it reads the head the forge holds that line at
- * (`R-WORK-66`): as `from`, which the maker continues from, where no pull request from it closed
- * without merging holds that head, and otherwise as `replaces`, the earlier line the maker's work,
- * started from the beginning, replaces, beside it as `head`, which L2 compares the line's head
- * with where L3 composes the maker (`composed` in `transitions.mjs`). A head the forge no longer holds,
+ * (`R-WORK-84`): as `from`, which the maker continues from, where no pull request from it closed
+ * without merging holds that head, and otherwise as `replaces`, the earlier line whose commits the
+ * maker, starting from the beginning, puts beneath its work, beside it as `head`, which L2 compares
+ * the line's head with where L3 composes the maker (`composed` in `transitions.mjs`). A head the forge no longer holds,
  * though L2 read the branch, is a line deleted after Rigger read it, which waits for a later pull
  * (`R-FAIL-8`).
  *
