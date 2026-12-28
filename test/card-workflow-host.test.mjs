@@ -1403,6 +1403,7 @@ test('#1663 rows A and C through the card workflow: a refused judge-failure esca
     escalationUnwritten(here, 'C, refused again');
     assert.deepEqual(dispatchesOf(again.events, 'reviewer'), [], 'C: no judge dispatched in that claim');
     here.alter((repository) => { delete repository.commentReplies; });
+    // The third escalation attempt, which is the card's fourth claim.
     const third = await here.ran(await here.claim());
     const raised = l2Of(here, 'review.escalate');
     assert.equal(raised.length, 3, 'C: escalated again in the claim after');
