@@ -4062,8 +4062,8 @@ failed read until the failure is settled or stands:
   Any dispatch's read can show the first or the third. A read that began before a group was created
   can list an earlier holder of its id, so its start times never mark that group's entry. Such a read
   ties a process to the dispatch through the group where it lists the leader at its recorded start.
-  Where it lists no leader, it does so only while the entry is unmarked and no member reads as started
-  before the recorded leader.
+  Where it lists no leader, it does so only where no member reads as started before the recorded
+  leader.
 - **The host's clock moves.** On Linux a change to the host's clock moves the start time each read
   gives. On any host, a process created after the clock moved back reads as started before an older
   one. So a process of the group that reads as started before the recorded leader can be the
@@ -4100,7 +4100,7 @@ failed read until the failure is settled or stands:
   such a read does not list the leader at its recorded start, a process first shown so through the
   group alone is told by its pid alone. L1 names that process as not ended, whether or not a read
   failed, where three things hold. Another read had shown the group empty, signal 0 still reaches the
-  process, and the read is the dispatch's own and began after the group was created.
+  process, and the read is the dispatch's own.
 - **A process known by its pid alone.** L0 signals none on that pid. Its sign stands until a read
   shows no process at that pid, so it can stand for another program given the pid since.
 - **A process not ended.** One named so only because a read failed is part of the pending failure, and

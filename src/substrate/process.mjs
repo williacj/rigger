@@ -314,7 +314,7 @@ function* tracking(dispatches, host) {
       const members = new Map(table.filter(({ pid, group }) => pid === call.child.pid || group === call.child.pid).map(({ pid, started }) => [pid, started]));
       const shown = call.started !== undefined && members.get(call.child.pid) === call.started;
       const ours = shown || (running && (begun.has(call) || call.started === undefined)) || (recorded(begun.has(call) ? call.watch : undefined, call.watch?.entry?.vacated ? [] : call.events, 'survivor.unended', call.child.pid, call.started, members, begun.get(call)?.ran) && !call.watch?.entry?.vacated);
-      const listed = ours || !(!begun.has(call) || begun.get(call).vacated || others.has(call.watch?.entry));
+      const listed = ours || !((!begun.has(call) && [...members].some(([pid, start]) => pid === call.child.pid || start < call.started)) || begun.get(call)?.vacated || others.has(call.watch?.entry));
       const tracked = late ? new Map(call.tracked) : call.tracked;
       if (!late && call.readFailure !== undefined && !call.exiting) {
         call.readFailure = running ? undefined : 'answered';
