@@ -2594,10 +2594,15 @@ test('a pass whose read lists no live leader ends the group where it knows a pro
       world.table.delete(member);
       world.runsProcess(last, { group });
     }
-    await world.runsUntil(() => act.over, 'the act did not end');
+    let stood;
+    await world.runsUntil(() => {
+      if (stood === undefined && world.standing().length > 0) stood = world.clock.elapsed();
+      return act.over;
+    }, 'the act did not end');
     assert.deepEqual([joined, last].map(world.isEnded), [ends, ends]);
     if (ends) { assert.deepEqual(world.recorded(), []); return; }
     assert.deepEqual(world.signals.slice(from).filter(({ target }) => [-group, joined, member].includes(target)), [], 'it was signalled');
+    assert.equal(stood, firstFailed(world) + BOUND, 'the unread group did not stand at its bound');
     assert.deepEqual(world.recorded().filter((sign) => !sign.startsWith('directory ')), [`group ${group}`, ...(by === undefined ? [] : [`process ${member}`]), `process ${joined}`]);
   });
 });
