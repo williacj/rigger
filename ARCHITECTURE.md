@@ -3108,7 +3108,8 @@ cannot record runs no command. Each entry names:
   nothing but its signs;
 - `members`, once the command has returned or Rigger exits: the group's leader, and each process the
   last read that tied the group to the dispatch listed, each by pid and start time;
-- `vacated`, where the group's id has left the dispatch, so nothing kills that group on its number.
+- `vacated`, where the group's id has left the dispatch, so no ending, pass or start kills that
+  group on its number.
 
 L1 keeps what each role dispatch's agent CLI wrote to its standard output and standard error, byte for byte, under `<state directory>/output/<dispatch id>/` (`R-RECORD-19`). L3 invokes it once L1's dispatch settles, for a maker, a judge or an escalation's role, and never for a step. L5's push reads only its stream, so the kept output never leaves the machine.
 
@@ -4056,8 +4057,8 @@ failed read until the failure is settled or stands:
   a read has shown alive since the command returned, the ending's own reads among them. L0 tells L1
   of each, even where a later step of that read failed. A pass reads the start time of each process
   it finds, one working in a directory among them. As a pass ends, and at Rigger's own exit, L1 names
-  in the entry each such process not yet shown gone, with its start time where a read proved it the
-  dispatch's. That naming alone makes no sign while Rigger runs. A read proves a process the
+  in the entry each such process not yet shown gone, with its start time where a read gave one and
+  proved it the dispatch's. That naming alone makes no sign while Rigger runs. A read proves a process the
   dispatch's where it ties the group to the dispatch and lists the process there. It also does where
   it shows that the process descends from one so proved, or works in a directory of the dispatch's. A
   pass signals no other process by its pid.
@@ -4096,7 +4097,7 @@ failed read until the failure is settled or stands:
   dispatch's. So what it ties to the dispatch through the group is the dispatch's, and Rigger ends that
   by its own pid. A process a read tied to the dispatch before the mark stays the dispatch's, and
   Rigger still ends it by its own pid. Rigger's own exit during a command's own ending does not ask the
-  mark. Where that exit shows that it ended the whole group, L1 marks the entry it keeps.
+  mark. Where that exit ends the whole group, or finds it empty, L1 marks the entry it keeps.
 - **A kill of the group.** In a pass and in a group ending, L0 reads the start times of the group's
   processes again just before each kill of the group, with no other read between. It kills only where
   that read shows the group still the one recorded. Where it shows the group empty or another's, L0
@@ -4121,9 +4122,14 @@ failed read until the failure is settled or stands:
   leader, and each process the last read that tied the group to the dispatch listed. A start or a group
   ending on such an entry confirms the group only as a pass does. Where it cannot, it signals none of
   the group and names what it listed there by pid, and the group stays unread. An entry has no
-  `members` where Rigger was killed before it wrote them, or where an earlier Rigger wrote the entry.
+  `members` where L1 last wrote it before the command returned: Rigger was then killed, or a stop gave
+  the command up. One an earlier Rigger wrote has none either. Where the record refuses a
+  write, the entry can lack `members` or `vacated`, or hold older ones, and a start acts on it as it
+  stands.
   There the start times of the group's processes alone confirm it, so that the next start still ends a
-  group whose leader died with Rigger away.
+  group whose leader died with Rigger away. Neither reads the group again once it has swept the
+  directories. So the group stays unread even where that sweep ended the last process in it, until the
+  next start or group ending.
 - **A process listed in a group.** In a pass and in a group ending, a listing of the group counts once a
   read of its start times confirms the group. Until then L1 keeps each listed process by its pid,
   across passes, with the name and command line a read gave where L1 still holds them. The pid is never

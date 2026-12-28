@@ -16,5 +16,5 @@ Each row is one process that Rigger's reads showed as Rigger ended a dispatch. A
 | any of the above, and a read shows that the group is another program's | out: the group's number no longer says whose it is. This row gives Rigger no leave to signal it on that number. Rigger can still record it as not ended, where a read that began before that one listed it |
 | the same, that read shows a process of the group as started before the leader Rigger recorded, it lists this process or lists no live leader, no read gives this process another start time, and Rigger is not starting | in: a clock moved back can show the dispatch's own group so |
 | any of the above, and a read shows it working in a directory Rigger made for the dispatch | out: Rigger ends it as `R-STATE-17` obliges |
-| any of the above, and a read shows no process with its number | out: it is gone |
+| any of the above, and a read shows no process with its number, or only one that has exited | out: it is gone, as `R-STATE-38` has it |
 | any other process | out |

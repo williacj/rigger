@@ -1613,13 +1613,13 @@ function reachedUnread(named = [], stuck, { unlisted, unconfirmed }, kill) {
  * `UNREAPED_BOUND` has passed, and the cleanup goes on: it cannot wait longer on a process table it
  * cannot read.
  */
-export function containNow(group, { readTimeout, host = realHost }) {
+export function containNow(group, { readTimeout, watch, host = realHost }) {
   requireHost(host);
   const { ps } = host;
   const { now } = host.clock;
   const spawn = host.spawnSync;
   const kill = host.signal;
-  if (!occupied(group, kill)) return { kills: [] };
+  if (!occupied(group, kill)) return watch?.vacate(), { kills: [] };
   // Each step ends `readTimeout` after it begins, and its reads are given up `spare` after that.
   const within = (step, spare = 0) => {
     const deadline = now() + readTimeout;
@@ -1642,7 +1642,8 @@ export function containNow(group, { readTimeout, host = realHost }) {
   let stuck = [];
   try {
     ({ leader, stuck } = readingNow(emptied(group, seen, kill, readTimeout, now), ps, readTimeout, undefined, now, spawn));
-    if (leader === undefined && stuck.length === 0) unread = 'the process table did not list it';
+    // Nothing in it can run again, so its id leaves the dispatch as Rigger goes.
+    if (stuck.length === 0) { watch?.vacate(); if (leader === undefined) unread = 'the process table did not list it'; }
   } catch (error) {
     // A failed first look is retained in seen.beforeUnread; send its pending group kill now.
     if (!seen.sent) signal(group, 'SIGKILL', kill);
@@ -2086,7 +2087,8 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
       if (pids.length === 0 && found.every((pid) => forbidden.has(pid) || killed.has(pid))) return { kills, refused: [...forbidden], killedAt, observed, locations };
       if (pids.length === 0) continue;
       const before = rowsOf(yield ['-p', pids.join(','), '-o', 'pid=,stat=']);
-      for (const pid of ours) if (!before.get(pid)?.startsWith('T')) ours.delete(pid);
+      // One that has exited is gone (`R-STATE-38`), though a read lists it until something reaps it.
+      for (const pid of pids) { if (step !== undefined && before.has(pid) && !live(before.get(pid))) { killed.add(pid); resume([pid]); } if (!before.get(pid)?.startsWith('T')) ours.delete(pid); }
       if (!stopped(before)) continue;
       const there = yield* list(pids);
       resume([...held].filter((pid) => !there.includes(pid)));

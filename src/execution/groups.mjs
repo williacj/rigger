@@ -227,12 +227,12 @@ export const signsOf = (entry, wrote, { unended = [], unread = [] }) => {
  * Writes `fields` over those of `held`'s entry in the record in `directory`, adding the entry where the
  * record holds none. An empty list leaves the entry without that field, and any other field stays.
  * Given `wrote`, the signs the entry's dispatch wrote before, `fields` replaces those signs alone,
- * and `wrote` then names what they hold.
+ * and `wrote` then names what they hold. What `held` says of the group, `vacated` and `members`, goes in with every write.
  */
 export function keepEntry(directory, held, fields, { wrote, ...options } = {}) {
   const entries = readGroups(directory);
   const at = entries.findIndex((entry) => sameEntry(entry, held));
-  const before = { ...(at < 0 ? held : entries[at]), ...(held.vacated === true ? { vacated: true } : {}) };
+  const before = { ...(at < 0 ? held : entries[at]), ...(held.vacated === true ? { vacated: true } : {}), ...(held.members === undefined ? {} : { members: held.members }) };
   const kept = Object.fromEntries(Object.entries({ ...before, ...fields, ...(wrote === undefined ? {} : signsOf(before, wrote, fields)) }).filter(([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0)));
   for (const sign of fields.unended ?? []) wrote?.add(processOf(sign));
   for (const sign of fields.unread ?? []) wrote?.add(partOf(sign));
@@ -263,7 +263,7 @@ export function settleGroup(directory, group, { unended = [], unread = [], answe
   const left = none ? signs : signsOf(signs, new Set(), { unread: answered });
   try {
     if (none) writeGroups(directory, entries.filter((each) => !isOf(each, group, held)), options);
-    else if (entry !== undefined) keepEntry(directory, entry, { ...fields, settled: true, ...left }, options);
+    else if (entry !== undefined) keepEntry(directory, held ?? entry, { ...fields, settled: true, ...left }, options);
   } catch (refusal) {
     refusedSettles.set(asHeld(directory, entry), left);
     throw refusal;
