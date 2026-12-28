@@ -293,7 +293,8 @@ function* tracking(dispatches, host) {
     for (const call of recipients()) {
       // A read that lists the recorded leader was taken while the group was the dispatch's, though another read or a signal has marked the
       // entry since. With no such leader, once the entry is marked the group ties no process to the dispatch. A read under way as the group
-      // emptied can hold it as it was, so what the group alone shows then is told by pid alone, and L0 signals none of it.
+      // emptied can hold it as it was, so what the group alone shows then is told by pid alone, and L0 signals none of it. Once a read has
+      // shown another program's leader there, a late read drops what the group alone ties only where it lists another leader itself.
       const running = call.child.exitCode === null && call.child.signalCode === null;
       // A read begun before the group was made can list an earlier one at its id, which the start times tell from it.
       const members = new Map(table.filter(({ pid, group }) => pid === call.child.pid || group === call.child.pid).map(({ pid, started }) => [pid, started]));
