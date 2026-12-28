@@ -223,7 +223,7 @@ function serviceTracker(host) {
   const request = tracker.queue.shift() ?? (tracker.waiting.length > 0 ? { dispatches: [], resolve() {} } : undefined);
   if (request !== undefined) {
     tracker.reading = Promise.resolve().then(async () => {
-      if (request.dispatches === undefined) tracker.began = host.clock.now();
+      if (request.dispatches === undefined) tracker.began = host.clock.elapsed();
       const running = active(host);
       // A periodic read left no dispatch to serve reads nothing, so those waiting wait on.
       const waited = request.dispatches === undefined && running.length === 0 ? [] : tracker.waiting.splice(0);
@@ -237,7 +237,7 @@ function serviceTracker(host) {
     tracker.timer = host.clock.schedule(Object.assign(() => {
       tracker.timer = undefined;
       return scan(host);
-    }, { tracker: true }), Math.max(0, 1000 - (host.clock.now() - tracker.began)));
+    }, { tracker: true }), Math.max(0, 1000 - (host.clock.elapsed() - tracker.began)));
     tracker.timer?.unref?.();
   }
 }
@@ -270,7 +270,7 @@ function stopTracking(call) {
  */
 function* tracking(dispatches, host) {
   if (dispatches.length === 0) return;
-  const began = host?.clock.now();
+  const began = host?.clock.elapsed();
   const ending = [...calls.values()].filter((call) => call.host === host && call.tracked !== undefined && !call.contained);
   const recipients = () => [...new Set([...dispatches, ...(host === undefined ? [] : [...calls.values()].filter((call) => call.host === host && call.tracked !== undefined && !call.trackerEnded))])];
   try {
@@ -738,17 +738,17 @@ async function ended(group, { ps, readTimeout, kill, host, step, confirm }, boun
     if (sure) signal(group, 'SIGKILL', kill);
     if (!occupied(group, kill)) return settled([]);
     if (wait === 0) continue;
-    const looked = host.clock.now();
+    const [looked, began] = [host.clock.now(), host.clock.elapsed()];
     let rows;
     try {
       const states = ['-g', String(group), '-o', 'pid=,stat='];
       const printed = await runFor(step, ps, states, readTimeout, readTimeout, host);
-      step?.read(looked, states, printed);
+      step?.read(began, states, printed);
       rows = rowsOf(printed);
       read = true;
       lastFailure = undefined;
     } catch (error) {
-      step?.failed(looked, error.message);
+      step?.failed(began, error.message);
       unread ??= error.message;
       lastFailure ??= error.message;
       rows = new Map();
@@ -1194,29 +1194,29 @@ const recordable = (rows) => new Map([...rows].map(([pid, line]) => [pid, withou
  * `watch`, where given one, of each read as it ends (`watched`).
  */
 async function reading(looks, ps, timeout, deadline, trace, host = realHost, watch) {
-  deadline ??= host.clock.now() + timeout;
+  deadline ??= host.clock.elapsed() + timeout;
   let look = looks.next();
   while (!look.done) {
     if (typeof look.value === 'number') {
-      trace?.({ phase: 'pause.start', clock: host.clock.now(), requested: look.value, cpu: process.cpuUsage() });
+      trace?.({ phase: 'pause.start', clock: host.clock.elapsed(), requested: look.value, cpu: process.cpuUsage() });
       await host.clock.pause(look.value);
-      trace?.({ phase: 'pause.end', clock: host.clock.now(), cpu: process.cpuUsage() });
+      trace?.({ phase: 'pause.end', clock: host.clock.elapsed(), cpu: process.cpuUsage() });
       look = looks.next();
     } else {
       let printed;
       const args = look.value;
-      const started = host.clock.now();
-      trace?.({ phase: 'read.start', clock: started, deadline, remaining: deadline - started, args, cpu: process.cpuUsage() });
+      const began = host.clock.elapsed();
+      trace?.({ phase: 'read.start', clock: began, deadline, remaining: deadline - began, args, cpu: process.cpuUsage() });
       try {
-        printed = await runFor(watch, ...toolOf(look.value, ps), deadline - host.clock.now(), timeout, host);
+        printed = await runFor(watch, ...toolOf(look.value, ps), deadline - host.clock.elapsed(), timeout, host);
       } catch (error) {
-        trace?.({ phase: 'read.failure', clock: host.clock.now(), args, code: error.code, message: error.message, cpu: process.cpuUsage() });
-        watch?.failed(started, error.message);
+        trace?.({ phase: 'read.failure', clock: host.clock.elapsed(), args, code: error.code, message: error.message, cpu: process.cpuUsage() });
+        watch?.failed(began, error.message);
         look = looks.throw(error);
         continue;
       }
-      trace?.({ phase: 'read.answer', clock: host.clock.now(), args, length: printed.length, prefix: printed.slice(0, 100), suffix: printed.slice(-100), cpu: process.cpuUsage() });
-      watch?.read(started, args, printed);
+      trace?.({ phase: 'read.answer', clock: host.clock.elapsed(), args, length: printed.length, prefix: printed.slice(0, 100), suffix: printed.slice(-100), cpu: process.cpuUsage() });
+      watch?.read(began, args, printed);
       look = looks.next(printed);
     }
   }
@@ -1458,7 +1458,7 @@ async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = re
   const step = watched(watch, confirm !== undefined, () => occupied(group, kill));
   // Each step ends `readTimeout` after it begins, and its reads are given up `spare` after that.
   const within = (looks, spare = 0) => {
-    const deadline = host.clock.now() + readTimeout;
+    const deadline = host.clock.elapsed() + readTimeout;
     return reading(looks(deadline), ps, readTimeout, deadline + spare, trace, host, step);
   };
   let named;
@@ -1470,7 +1470,7 @@ async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = re
   // read that last confirmed it the one recorded, since a read that hangs can outlast the group.
   if (pass !== undefined) pass.end = () => {
     const called = [...calls.values()].some((call) => call.child.pid === group && !call.contained);
-    const sure = !watch.entry?.vacated && host.clock.now() - pass.confirmed <= UNREAPED_BOUND;
+    const sure = !watch.entry?.vacated && host.clock.elapsed() - pass.confirmed <= UNREAPED_BOUND;
     if (!killing && (called || !sure || !occupied(group, kill))) return;
     if (!called && sure) signal(group, 'SIGKILL', kill);
     const reached = (named ?? []).filter(({ pid }) => answers(pid, kill));
@@ -1478,8 +1478,8 @@ async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = re
     pass.events.push(...killsOf(group, { named, unnamed: unnamed ?? (named === undefined ? leaving().message : undefined), left, unended }, killed));
   };
   try {
-    const { members, sightings } = await within((deadline) => census(group, kill, deadline, host.clock.now, trace));
-    ({ named, left, listed } = await within((deadline) => beforeKill(group, members, sightings, kill, readTimeout, deadline, host.clock.now), readTimeout));
+    const { members, sightings } = await within((deadline) => census(group, kill, deadline, host.clock.elapsed, trace));
+    ({ named, left, listed } = await within((deadline) => beforeKill(group, members, sightings, kill, readTimeout, deadline, host.clock.elapsed), readTimeout));
   } catch (error) {
     unnamed = error.message;
     step?.unread(error.message);
@@ -2097,7 +2097,7 @@ async function swept(directory, call, killed, tracked, unended) {
   const waited = (found) => settled(found, kill, KILL_BOUND, host.clock.now, step);
   const found = await endable(pass, sweeping(directory, lsof, kill, false, host, tracked, unended, step, dated, call), (left) => atExit(bySignals(waited(left), true)),
     (looks) => reading(looks, ps, readTimeout, undefined, undefined, host, step));
-  const ending = await endable(pass, waited(found), atExit, (looks) => reading(looks, ps, readTimeout, host.clock.now() + KILL_BOUND + readTimeout, undefined, host, step));
+  const ending = await endable(pass, waited(found), atExit, (looks) => reading(looks, ps, readTimeout, host.clock.elapsed() + KILL_BOUND + readTimeout, undefined, host, step));
   call.letGo = undefined;
   for (const pid of [...ending.kills.map((kill) => kill.pid), ...ending.unnamed]) step?.gone(pid);
   return sweptEvents(directory, ending, killed);
@@ -2443,7 +2443,7 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
     const told = (members, same) => {
       for (const each of watch?.listed?.values() ?? []) watch.seen(each);
       watch?.listed?.clear();
-      if (same && pass !== undefined) pass.confirmed = host.clock.now();
+      if (same && pass !== undefined) pass.confirmed = host.clock.elapsed();
       if (same) for (const [pid, start] of members) watch?.seen({ pid, started: start });
       return same;
     };
@@ -2650,13 +2650,13 @@ function startOf(ps, pid, timeout, host = realHost) {
  * same answer as an empty group, and only signal 0 tells the two apart.
  */
 async function startsIn(ps, group, timeout, host = realHost, watch, kill = host.signal) {
-  const deadline = host.clock.now() + timeout;
+  const deadline = host.clock.elapsed() + timeout;
   // What the last read that answered left out, while signal 0 still reached it.
   let short;
   const failure = () => new Error(`the reads of the group's start times ${short}, for ${timeout} ms`);
   for (let wait = 0; ; wait = longer(wait)) {
     if (wait > 0) await host.clock.pause(wait);
-    const began = host.clock.now();
+    const began = host.clock.elapsed();
     const remaining = deadline - began;
     if (remaining <= 0) throw short === undefined ? late(timeout) : failure();
     let rows;
@@ -2925,7 +2925,7 @@ export function processSigns(processes, { host = realHost, readTimeout = READ_TI
  */
 export async function shownSigns(processes, { host = realHost, readTimeout = READ_TIMEOUT, watch } = {}) {
   if (watch === undefined) return processSigns(processes, { host, readTimeout });
-  const began = host.clock.now();
+  const began = host.clock.elapsed();
   let rows;
   try {
     rows = standingRows(await runFor(watch, host.ps, STANDING, readTimeout, readTimeout, host));

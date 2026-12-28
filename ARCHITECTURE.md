@@ -4098,8 +4098,9 @@ failed read until the failure is settled or stands:
   in flight. For a dispatch L1 was told to stop, it stands at the end of L1's bound on that stop,
   where that comes first. It never stands before a later read has ended. L1 begins no pass after it
   stands.
-- **Who asks.** L1 compares the host's clock wherever it answers which signs stand, so a late timer
-  hides no sign. Every reader of the record's signs in L1 asks that same memory.
+- **Who asks.** L1 compares the host's elapsed time, which setting the clock does not move, wherever it
+  answers which signs stand, so a late timer hides no sign. Every reader of the record's signs in L1
+  asks that same memory.
 - **While the command still runs.** A failure that stands then goes into the entry, under `unread`. A
   later whole-table read that succeeds while the command runs takes it out.
 - **A settle the record refuses.** Where the record refuses the write that settles a dispatch, L1 keeps

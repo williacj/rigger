@@ -558,7 +558,7 @@ const READ_AGAIN = 1_000;
  */
 async function endedOrUnread(held, { directory, sink, host, readTimeout, under }) {
   const { clock } = host;
-  const deadline = clock.now() + STOP_BOUND;
+  const deadline = clock.elapsed() + STOP_BOUND;
   for (;;) {
     let unconfirmed;
     let kept;
@@ -572,7 +572,7 @@ async function endedOrUnread(held, { directory, sink, host, readTimeout, under }
       unconfirmed = [cause.message];
     }
     if (unconfirmed.length === 0 || !held.runs || held.closed) return kept;
-    if (clock.now() >= deadline && held.readAgain) {
+    if (clock.elapsed() >= deadline && held.readAgain) {
       const reason = `L1 could not show it ended within ${STOP_BOUND} ms of the dispatch's stop: ${unconfirmed.join('; ')}`;
       let unkept = '';
       try { held.abandon({ kind: 'group', group: held.entry.group, reason }); }
@@ -690,7 +690,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
   const bound = () => Math.min(since + standsAfter, stoppedAt === undefined ? Infinity : stoppedAt + STOP_BOUND);
   /** The failure's signs. */
   const unreadParts = () => (parts.size > 0 || why === undefined ? [...parts.values()] : [{ kind: 'dispatch', reason: why }]);
-  const stands = () => pending() && clock.now() >= bound() && (later || (laterPart && clock.now() >= since + standsAfter));
+  const stands = () => pending() && clock.elapsed() >= bound() && (later || (laterPart && clock.elapsed() >= since + standsAfter));
   const options = { host, readTimeout };
 
   /** Every process the entry names while a failure is pending or stands: each sign, and each a read has not shown gone. */
@@ -711,7 +711,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
   const arm = () => {
     disarm();
     if (since === undefined || held.closed) return;
-    timer = clock.schedule(due, Math.max(0, bound() - clock.now()));
+    timer = clock.schedule(due, Math.max(0, bound() - clock.elapsed()));
     timer?.unref?.();
   };
   const settledNow = () => { parts.clear(); open = false; since = undefined; why = undefined; later = false; laterPart = false; disarm(); };
@@ -723,7 +723,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
     }
     for (const sign of unread) parts.set(partOf(sign), sign);
     // L0 can leave a process unshown with no read of it failed, as where a bound passed first.
-    if (since === undefined && (parts.size > 0 || open)) since = clock.now();
+    if (since === undefined && (parts.size > 0 || open)) since = clock.elapsed();
   };
 
   const watch = {
@@ -824,7 +824,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
     settles(left) { settleGroup(directory, held.entry.group, left, { ...options, held: held.entry, wrote }); },
     /** Stops it: ends the group of a command that may still run, and shortens the wait on a failed read. */
     endsGroup() {
-      stoppedAt ??= clock.now();
+      stoppedAt ??= clock.elapsed();
       arm();
       if (!held.runs || sweep !== undefined) return;
       sweeping = true;
@@ -862,10 +862,10 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
       if (parts.size + signs.size > 0 || open) take({ unread: contained?.answered });
       if (parts.size === 0 && !open) settledNow();
       else {
-        since ??= clock.now();
+        since ??= clock.elapsed();
         arm();
         keep();
-        while (!held.closed && !stands() && !(await pass()) && !held.closed && !stands()) await clock.pause(Math.max(1, Math.min(READ_AGAIN, bound() - clock.now())));
+        while (!held.closed && !stands() && !(await pass()) && !held.closed && !stands()) await clock.pause(Math.max(1, Math.min(READ_AGAIN, bound() - clock.elapsed())));
       }
       disarm();
       return held.closed ? undefined : { unended: pending() ? names() : [...signs.values()], unread: pending() ? unreadParts() : [], ...(held.entry.vacated === true ? { vacated: true } : {}) };

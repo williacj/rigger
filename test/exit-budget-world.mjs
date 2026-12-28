@@ -78,7 +78,7 @@ export function budgetWorld(directory, plan, sink) {
   const started = new Map();
   // Under a hung table a read L0 gives up on at once moves no stand-in clock, and L0 retries on the
   // clock's word, so each look at the clock costs a millisecond there, as it costs some on a real host.
-  const clock = { now: () => (exiting && groups.get(current)?.hung ? ++now : now), pause: async () => {}, schedule: (done, delay) => { if (!done.tracker) schedules.push(delay); return {}; }, cancel: () => {} };
+  const clock = { now: () => (exiting && groups.get(current)?.hung ? ++now : now), elapsed: () => now, pause: async () => {}, schedule: (done, delay) => { if (!done.tracker) schedules.push(delay); return {}; }, cancel: () => {} };
 
   const add = (pid, group, name, cwd, outlives) => table.set(pid, { pid, group, name, cwd, outlives, state: 'S', xstat: '0' });
   for (const [group, { label, survivors, tracked, noScratch, outlives = [] }] of groups) {

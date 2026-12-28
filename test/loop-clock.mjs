@@ -13,6 +13,7 @@ export function manualClock(start = START, { onPause } = {}) {
   };
   return {
     now: () => now,
+    elapsed: () => now,
     schedule,
     pause: onPause ?? (delay => delay <= 0 ? Promise.resolve() : new Promise(resolve => schedule(resolve, delay))),
     cancel: ({ id }) => pending.delete(id),

@@ -830,12 +830,12 @@ test('given a dispatch through L1 whose command starts a child that never exits 
  * starts only once that file exists. As it answers, it sets `failing.answered` and adds
  * `answered` to `failing.order` where that is given. `failing.exited` settles once a command the
  * host spawned has exited. Every other call is the real host's. Its clock's `pause` moves its
- * `now` on at once, where `skipping` is set, so a test reaches a deadline without waiting for it.
+ * `now` and `elapsed` on at once, where `skipping` is set, so a test reaches a deadline without waiting for it.
  */
 function failingStartReads({ skipping = false } = {}) {
   const failing = { reads: 0, holding: undefined, answered: false, exited: Promise.withResolvers() };
   let skew = 0;
-  const clock = skipping ? { ...realHost.clock, now: () => Date.now() + skew, pause: async (ms) => { skew += ms; } } : realHost.clock;
+  const clock = skipping ? { ...realHost.clock, now: () => Date.now() + skew, elapsed: () => realHost.clock.elapsed() + skew, pause: async (ms) => { skew += ms; } } : realHost.clock;
   const host = {
     ...realHost,
     clock,

@@ -81,6 +81,7 @@ test('a supplied host cancels an answered identity read deadline', async () => {
     killChild(_child, name) { killed.push(name); },
     clock: {
       now: () => 0,
+      elapsed: () => 0,
       pause: async () => {},
       schedule(done, delay) { scheduled.push(delay); pending.set(token, done); return token; },
       cancel(handle) { cancelled.push(handle); pending.delete(handle); },
@@ -123,7 +124,7 @@ test('recorded-group identity reads use the supplied host and clock', async () =
       queueMicrotask(() => done(Object.assign(new Error('no match'), { code: 1 }), '', ''));
       return { kill() {}, stdout: { destroy() {} }, stderr: { destroy() {} } };
     },
-    clock: { ...manualClock(), now: () => { ticks += 1; return 0; } },
+    clock: { ...manualClock(), elapsed: () => { ticks += 1; return 0; } },
   };
   await processAdapter.killRecordedGroup({ group: 999999999, started: 0, emitter: { emit() {} }, host, readTimeout: 10 });
   assert.deepEqual(asked[0], ['read', '/controlled/ps', ['-ww', '-g', '999999999', '-o', 'pid=,stat=,lstart=']]);
@@ -149,6 +150,7 @@ test('a supplied host clock cuts off a stalled start-identity read without wall 
     },
     clock: {
       now: () => 0,
+      elapsed: () => 0,
       pause: async () => {},
       schedule(done, delay) { scheduled.push(delay); queueMicrotask(done); return { unref() {} }; },
       cancel() {},
@@ -228,6 +230,7 @@ test('a supplied host clock ends the output drain without wall time', async () =
     signal() { throw Object.assign(new Error('scripted absence'), { code: 'ESRCH' }); },
     clock: {
       now: () => 0,
+      elapsed: () => 0,
       pause: async () => {},
       schedule(done, delay) {
         scheduled.push(delay);
@@ -267,6 +270,7 @@ test('a supplied host clock ends a running command at its deadline without wall 
     signal() { throw Object.assign(new Error('scripted absence'), { code: 'ESRCH' }); },
     clock: {
       now: () => 0,
+      elapsed: () => 0,
       pause: async () => {},
       schedule(done, delay) {
         scheduled.push(delay);

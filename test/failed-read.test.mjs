@@ -126,6 +126,7 @@ test('O6 to O9: an exit after L0 released the call, with a stop\'s sweep still r
 
 /** The most a failure stands after the first failed read began, and what a stop shortens it to (`ARCHITECTURE.md`, "Signs of an earlier dispatch's process"). */
 const BOUND = 55_000;
+const HOUR = 3_600_000;
 const STOPPED = 30_000;
 
 /**
@@ -139,10 +140,10 @@ const readsAfter = (world, at) => world.reads.filter((read) => read.at > at && !
 /** Runs `world` until its one dispatch settles, asserting that no sign stands before it does. */
 async function settlesClean(world) {
   await world.runsUntil(() => {
-    if (world.ended === 0) assert.deepEqual(world.standing(), [], `a sign stood ${world.clock.now()} ms in`);
+    if (world.ended === 0) assert.deepEqual(world.standing(), [], `a sign stood ${world.clock.elapsed()} ms in`);
     return world.ended === 1;
   }, 'the dispatch did not settle');
-  assert.ok(world.clock.now() < firstFailed(world) + BOUND, 'the failure was left to stand');
+  assert.ok(world.clock.elapsed() < firstFailed(world) + BOUND, 'the failure was left to stand');
   assert.deepEqual(world.recorded(), []);
   assert.deepEqual(readGroups(world.state), [], 'the dispatch left an entry');
 }
@@ -368,11 +369,11 @@ test('a part whose reads keep failing is not settled by good reads of the group,
     world.finish();
     await world.runsUntil(() => firstFailed(world) !== undefined, 'no read failed');
     const at = firstFailed(world);
-    await world.runsUntil(() => world.clock.now() >= at + BOUND - 200, 'the wait did not go on');
+    await world.runsUntil(() => world.clock.elapsed() >= at + BOUND - 200, 'the wait did not go on');
     assert.ok(world.reads.slice(world.reads.findIndex(({ failed }) => failed)).some(({ part: read, failed }) => ['group', 'starts'].includes(read) && !failed), "the premise: the group's reads succeed");
     assert.equal(world.isEnded(pid), false, 'the premise: a process is alive there');
     assert.deepEqual([world.ended, world.standing()], [0, []], 'the failure settled, or stood early');
-    await world.advance(at + BOUND - world.clock.now());
+    await world.advance(at + BOUND - world.clock.elapsed());
     assert.ok(world.standing().length > 0, 'it did not stand');
     await world.settled();
     assert.deepEqual(world.recorded(), part === 'descendants' ? ['dispatch d-0', `process ${pid}`] : [`directory ${(part === 'workspace' ? world.workspaces : world.scratches)[0]}`]);
@@ -393,10 +394,10 @@ test('a process past the bound on its kill, or that Rigger may not signal, is a 
     const named = () => world.named('survivor.unended').some(({ pid }) => pid === escaped);
     await world.runsUntil(() => world.standing().length > 0, 'no sign stood');
     assert.deepEqual(world.standing(), [`process ${escaped}`]);
-    const since = world.clock.now();
+    const since = world.clock.elapsed();
     assert.ok(since < (firstFailed(world) ?? since) + 11_000, `the sign stood ${since} ms in`);
     await world.runsUntil(() => named() && firstFailed(world) !== undefined, 'the ending did not go on');
-    while (world.clock.now() < firstFailed(world) + BOUND - 1000) {
+    while (world.clock.elapsed() < firstFailed(world) + BOUND - 1000) {
       assert.deepEqual([world.ended, world.standing()], [0, [`process ${escaped}`]], 'the sign went, or the failure stood early');
       await world.advance(500);
     }
@@ -471,7 +472,7 @@ test('a process past the bound on its kill, or that Rigger may not signal, is a 
       const names = args.at(-1) === 'ucomm=';
       // With its name unread, the step reads it again once the bound has passed.
       if (names && args[1] === String(pid) && !looked) world.fail(part, undefined, 1);
-      if (killed === undefined || world.clock.now() < killed + 10_000 || hung) return;
+      if (killed === undefined || world.clock.elapsed() < killed + 10_000 || hung) return;
       if (args.at(-1) === 'pid=,stat=') looked = true;
       else if (looked && (place === 'the group' || names)) { hung = true; world.fail(part, HANGS, 1); }
     };
@@ -534,10 +535,10 @@ test('a later whole-table read that prints two processes on one line shows neith
 
 /** Runs `world` to the time `at`, asserting before it that no sign stands. */
 async function unstandingUntil(world, at) {
-  while (world.clock.now() < at) {
+  while (world.clock.elapsed() < at) {
     await world.settles();
-    assert.deepEqual(world.standing(), [], `a sign stood ${world.clock.now()} ms in`);
-    await world.advance(Math.min(100, at - world.clock.now()));
+    assert.deepEqual(world.standing(), [], `a sign stood ${world.clock.elapsed()} ms in`);
+    await world.advance(Math.min(100, at - world.clock.elapsed()));
   }
 }
 
@@ -545,9 +546,13 @@ async function unstandingUntil(world, at) {
 // flight, or before any later read ended; and reads that go on once it stands.
 // proves R-STATE-42, R-STATE-43
 test('a failure no read settles stands 55 s after the first failed read began, once a later read has ended', { timeout: 120_000 }, async (t) => {
-  for (const { id, count = 1, running, returnsAt, inFlight, answer } of [
+  for (const { id, count = 1, running, returnsAt, inFlight, answer, sets = 0 } of [
     { id: 'the command runs throughout', running: true },
     { id: 'the command has returned' },
+    { id: 'the command runs throughout, and the clock is set back an hour', running: true, sets: -HOUR },
+    { id: 'the command runs throughout, and the clock is set on an hour', running: true, sets: HOUR },
+    { id: 'the command has returned, and the clock is set back an hour', sets: -HOUR },
+    { id: 'the command has returned, and the clock is set on an hour', sets: HOUR },
     { id: 'the command returns between', running: true, returnsAt: 20_000 },
     { id: 'a second later read is in flight at 55 s', inFlight: true },
     { id: 'three dispatches wait, each read running to its deadline', count: 3, answer: HANGS },
@@ -561,7 +566,8 @@ test('a failure no read settles stands 55 s after the first failed read began, o
     else commandsEnd();
     await world.settles();
     const at = firstFailed(world);
-    assert.equal(at, world.clock.now(), 'the premise: the first read has failed or is in flight');
+    assert.equal(at, world.clock.elapsed(), 'the premise: the first read has failed or is in flight');
+    world.setsClock(sets);
     if (returnsAt !== undefined) { await unstandingUntil(world, at + returnsAt); commandsEnd(); }
     if (inFlight) { await unstandingUntil(world, at + 52_000); for (const part of ['whole', 'standing', ...PARTS]) world.fail(part, HANGS); }
     await unstandingUntil(world, at + BOUND - 1);
@@ -587,7 +593,7 @@ test('a failure no read settles stands 55 s after the first failed read began, o
     const at = firstFailed(world);
     if (failures === 2) await world.advance(1000);
     world.fail('whole', { status: 1, stdout: '', stderr: '' });
-    await world.runsUntil(() => world.clock.now() >= at + BOUND, 'the time did not pass');
+    await world.runsUntil(() => world.clock.elapsed() >= at + BOUND, 'the time did not pass');
     assert.ok(world.reads.filter(({ part, at: began }) => part === 'whole' && began > at).length > 50, 'the premise: the later reads went on');
     assert.deepEqual([world.standing(), world.recorded()], [['dispatch d-0'], ['dispatch d-0']]);
     await world.start({ card: 7 });
@@ -608,13 +614,13 @@ test('a failure no read settles stands 55 s after the first failed read began, o
       stands = (firstFailed(world) ?? Infinity) + BOUND;
       const { part: before, at } = world.reads.at(-1);
       // L0 confirms the group a last time at once after the read that found the member alive past the bound on its kill.
-      if (part !== held || world.clock.now() < stands - 4000 || (held === 'starts' && (before !== 'group' || at !== world.clock.now()))) return;
+      if (part !== held || world.clock.elapsed() < stands - 4000 || (held === 'starts' && (before !== 'group' || at !== world.clock.elapsed()))) return;
       world.fail(part, { hold(done) { release = done; }, status: 0, stdout: `${pid} S Thu Oct 29 12:00:00 2026\n`, stderr: '' }, 1);
     };
     world.fail('scratch');
     world.finish();
     await world.runsUntil(() => release !== undefined, 'no read was held');
-    await world.advance(stands + 1 - world.clock.now());
+    await world.advance(stands + 1 - world.clock.elapsed());
     release();
     await world.settled();
     assert.equal(world.isEnded(pid), false, 'the premise: the process runs on');
@@ -648,14 +654,64 @@ test('a failure no read settles stands 55 s after the first failed read began, o
       }
       if (firstFailed(world) === undefined || release !== undefined) return;
       stands = firstFailed(world) + BOUND;
-      if (read === part && world.clock.now() >= stands - 4000) world.fail(part, { hold(done) { release = done; }, status: 0, stdout: answers[part](), stderr: '' }, 1);
+      if (read === part && world.clock.elapsed() >= stands - 4000) world.fail(part, { hold(done) { release = done; }, status: 0, stdout: answers[part](), stderr: '' }, 1);
     };
     await world.runsUntil(() => release !== undefined, 'no read was held');
-    assert.ok(world.clock.now() < stands && world.clock.now() + 5000 > stands, 'the premise: the read is in flight as the failure stands');
-    await world.advance(stands + 1 - world.clock.now());
+    assert.ok(world.clock.elapsed() < stands && world.clock.elapsed() + 5000 > stands, 'the premise: the read is in flight as the failure stands');
+    await world.advance(stands + 1 - world.clock.elapsed());
     release();
     await world.settled();
     assert.deepEqual(readsAfter(world, stands).map(({ args }) => args.at(-1)), [], 'a read began once the failure stood');
+  });
+});
+
+// The defects: L0's wait for the tracker's next read, or its limit on one read, as long as the clock was set back.
+// Part of R-STATE-43, whose own test is above.
+test("a failure stands in time, and its dispatch settles, wherever in the dispatch's reads the host's clock is set back or on", { timeout: 240_000 }, async (t) => {
+  for (const running of [true, false]) for (const sets of [-HOUR, HOUR]) for (const reads of ['hang', 'answer 4 s late']) await t.test(`the command ${running ? 'runs' : 'has returned'}, the clock is set ${sets < 0 ? 'back' : 'on'}, and later reads ${reads}`, async (t) => {
+    // By the 40th read two passes have each made every read of theirs.
+    for (let at = 1; at <= (running ? 6 : 40); at += 1) {
+      const world = failedReadWorld(t);
+      const [{ group }] = world.models;
+      const { execFile } = world.host;
+      let [seen, set] = [0, undefined];
+      world.host.execFile = (tool, args, options, done) => {
+        const late = set !== undefined && reads !== 'hang';
+        return execFile(tool, args, options, late ? (...answer) => world.clock.schedule(() => done(...answer), 4000) : done);
+      };
+      await world.start();
+      await world.advance(1000);
+      // Each pass finds these and ends them, so that one step makes several reads.
+      const again = () => {
+        for (const [pid, row] of [[group + 1, { group }], [900_000_070, { cwd: world.workspaces[0] }], [900_000_071, { cwd: world.scratches[0] }]]) if (!world.table.has(pid)) world.runsProcess(pid, row);
+      };
+      if (!running) { again(); world.keepsGroup(group); }
+      world.fail(running ? 'whole' : 'workspace', undefined, running ? 1 : undefined);
+      world.onRead = ({ part }) => {
+        if (set !== undefined) return;
+        if (!running && ['starts', 'descendants'].includes(part)) again();
+        if (firstFailed(world) === undefined || (seen += 1) !== at) return;
+        set = world.clock.elapsed();
+        world.setsClock(sets);
+        if (reads === 'hang') for (const each of ['whole', 'standing', ...PARTS, 'other']) world.fail(each, HANGS);
+        else if (running) world.fail('whole', undefined, 1);
+      };
+      if (!running) world.finish();
+      await world.runsUntil(() => set !== undefined, 'the clock was not set', 250);
+      // While a command runs, a read that answers settles the failure before it, so from the second read on the failure begins as the clock is set.
+      const from = running && at > 1 ? set : firstFailed(world);
+      let stood;
+      for (let steps = 0; steps < 300 && (stood === undefined || (!running && world.ended === 0)); steps += 1) {
+        if (stood === undefined && world.standing().length > 0) stood = world.clock.elapsed();
+        await world.advance(250);
+      }
+      const where = `the clock set at read ${at}`;
+      if (running && reads !== 'hang') {
+        assert.ok(world.reads.some((read) => read.part === 'whole' && read.at > from + 50_000), `${where}: the reads did not go on`);
+        assert.deepEqual([stood, readGroups(world.state)[0].unread], [undefined, undefined], `${where}: an answer settled nothing`);
+      } else assert.ok(stood >= from + BOUND && stood <= from + 60_000, `${where}: it stood after ${stood - from} ms`);
+      if (!running) assert.equal(world.ended, 1, `${where}: the dispatch had not settled ${world.clock.elapsed() - from} ms after the failed read`);
+    }
   });
 });
 
@@ -668,7 +724,7 @@ test('a read that fails after a failure was settled has 55 s of its own', { time
   world.fail('whole', undefined, 1);
   await world.advance(500);
   const first = firstFailed(world);
-  await world.runsUntil(() => world.clock.now() >= first + 299_500, 'the command did not run on', 500);
+  await world.runsUntil(() => world.clock.elapsed() >= first + 299_500, 'the command did not run on', 500);
   world.fail('whole');
   await world.runsUntil(() => world.reads.filter(({ failed }) => failed).length === 2, 'no read failed again');
   const again = world.reads.findLast(({ failed }) => failed).at;
@@ -687,9 +743,9 @@ test('the failure of a stopped dispatch stands 30 s after the stop, and never be
     await world.start({ stopping: stop.signal });
     await world.advance(1000);
     for (const part of ['whole', 'standing', ...PARTS]) world.fail(part);
-    if (stopAfter !== undefined) { world.finish(); await unstandingUntil(world, world.clock.now() + stopAfter); }
+    if (stopAfter !== undefined) { world.finish(); await unstandingUntil(world, world.clock.elapsed() + stopAfter); }
     stop.abort();
-    const stopped = world.clock.now();
+    const stopped = world.clock.elapsed();
     await unstandingUntil(world, stopped + STOPPED - 1);
     await world.advance(1);
     await world.settles();
@@ -707,11 +763,11 @@ test('the failure of a stopped dispatch stands 30 s after the stop, and never be
     world.finish();
     await world.settles();
     stop.abort();
-    const stopped = world.clock.now();
-    while (world.clock.now() < stopped + STOPPED - 500) {
+    const stopped = world.clock.elapsed();
+    while (world.clock.elapsed() < stopped + STOPPED - 500) {
       for (const pid of slow) {
         const killed = world.signals.find(({ target, name }) => name === 'SIGKILL' && (target === pid || (target === -group && pid === group + 1)));
-        if (killed !== undefined && world.clock.now() >= killed.at + 9000) world.table.delete(pid);
+        if (killed !== undefined && world.clock.elapsed() >= killed.at + 9000) world.table.delete(pid);
       }
       await world.settles();
       await world.advance(100);
@@ -724,8 +780,8 @@ test('the failure of a stopped dispatch stands 30 s after the stop, and never be
     await unstandingUntil(world, at + 5000);
     await world.runsUntil(() => world.standing().length > 0, 'the failure never stood');
     const later = world.reads.slice(world.reads.findIndex(({ failed }) => failed) + 1).filter(({ blocking }) => !blocking);
-    assert.ok(later.some(({ at: began, failed }) => began + (failed ? 5000 : 0) <= world.clock.now()), 'it stood before a later read had ended');
-    assert.ok(world.clock.now() <= at + 60_000);
+    assert.ok(later.some(({ at: began, failed }) => began + (failed ? 5000 : 0) <= world.clock.elapsed()), 'it stood before a later read had ended');
+    assert.ok(world.clock.elapsed() <= at + 60_000);
   });
 });
 
@@ -813,7 +869,7 @@ test('a group a read shows empty once its command returned is never read or sign
     world.finish();
     await world.runsUntil(() => world.reads.some(({ part }) => part === 'starts'), 'no pass began');
     world.fail('group', { status: 1, stdout: '', stderr: '' });
-    await world.runsUntil(() => world.clock.now() >= 25_000, 'the time did not pass');
+    await world.runsUntil(() => world.clock.elapsed() >= 25_000, 'the time did not pass');
     world.table.get(group + 1).outlives = false;
     assert.notEqual(readGroups(world.state)[0].vacated, true);
     world.heal('group');
@@ -898,8 +954,8 @@ test('a process that leaves a directory between two listings of a group ending l
 
 /** Moves `world` on 10 s, a step at a time, so its ending and the later reads run, and asserts that some of those failed too. */
 async function pendsOn(world) {
-  const until = world.clock.now() + 10_000;
-  await world.runsUntil(() => world.clock.now() >= until, 'the time did not pass');
+  const until = world.clock.elapsed() + 10_000;
+  await world.runsUntil(() => world.clock.elapsed() >= until, 'the time did not pass');
   assert.ok(world.reads.filter(({ failed }) => failed).length > 2, 'the premise: the reads went on failing');
 }
 
@@ -958,7 +1014,7 @@ test('a failure that stood while the command ran goes from the record as an endi
     await world.start();
     world.fail('whole');
     await world.advance(1000);
-    await world.runsUntil(() => world.clock.now() >= 1000 + BOUND, 'the time did not pass');
+    await world.runsUntil(() => world.clock.elapsed() >= 1000 + BOUND, 'the time did not pass');
     assert.deepEqual(world.recorded(), ['dispatch d-0'], 'the premise: the failure stands, in the record');
     world.heal('whole');
     if (healed.startsWith('before')) {
@@ -1053,10 +1109,10 @@ test('a pass whose read hangs lets another dispatch reach its time limit, and ma
   const blocked = world.sync.length;
   world.fail('starts', HANGS);
   world.fail('standing', HANGS);
-  await world.runsUntil(() => world.clock.now() >= 12_900, 'the time did not pass');
+  await world.runsUntil(() => world.clock.elapsed() >= 12_900, 'the time did not pass');
   assert.equal(world.signals.some(({ target }) => target === -world.models[1].group), false);
   assert.equal(world.sync.length, blocked, 'a pass made a read that blocks');
-  await world.runsUntil(() => world.clock.now() >= 14_500, 'the time did not pass');
+  await world.runsUntil(() => world.clock.elapsed() >= 14_500, 'the time did not pass');
   assert.ok(world.signals.some(({ target }) => target === -world.models[1].group), 'the other dispatch was not ended at its limit');
   assert.ok(entryOf(world, 'd-0') !== undefined && entryOf(world, 'd-0').settled !== true, 'the premise: the first dispatch still waits');
 });
@@ -1094,7 +1150,7 @@ test('a failed read of when the command\'s process started rejects at once', { t
   world.heal('other');
   const [{ status }] = await world.settled();
   assert.equal(status, 'rejected');
-  assert.ok(world.clock.now() < 5000, `it waited ${world.clock.now()} ms`);
+  assert.ok(world.clock.elapsed() < 5000, `it waited ${world.clock.elapsed()} ms`);
   assert.deepEqual(readGroups(world.state), []);
 });
 
@@ -1222,9 +1278,9 @@ test('Rigger\'s exit makes a pending failure stand at once, reads nothing more f
     world.healAll();
     if (hangs) world.exitReadsHang();
     const before = world.reads.length;
-    const began = world.clock.now();
+    const began = world.clock.elapsed();
     exitCleanup();
-    assert.ok(world.clock.now() - began <= EXIT_BOUND, `the exit took ${world.clock.now() - began} ms`);
+    assert.ok(world.clock.elapsed() - began <= EXIT_BOUND, `the exit took ${world.clock.elapsed() - began} ms`);
     const made = world.reads.slice(before);
     if (!running) assert.deepEqual(made, [], 'the exit read again for a failure');
     assert.equal(made.filter(({ part }) => part === 'whole').length <= 1, true, 'the exit read the table more than its cleanup does');
@@ -1282,7 +1338,7 @@ test("an exit during a command's own ending leaves no process stopped, and the c
     let exiting = false;
     world.onRead = ({ part, args }) => {
       // The exit's reads block, and each takes time, or its wait on a process that outlives its kill would have no end.
-      if (exiting) world.clock.advance(world.clock.now() + 100);
+      if (exiting) world.clock.advance(world.clock.elapsed() + 100);
       if (hung || exiting) return;
       if (part === 'workspace' && args.includes('-p')) again = true;
       if (!again || part !== hangs) return;
@@ -1440,7 +1496,7 @@ test('no order of failed or hung reads, survivors, a stop and an exit leaves a p
     const [scratch] = world.scratches;
     const pids = [group + 1, escaped, world.runsProcess(900_000_070, { cwd: workspace }), world.runsProcess(900_000_071, { cwd: scratch })];
     if (next() < 0.5) world.table.get(escaped).cwd = workspace;
-    const at = (most) => world.clock.now() + Math.floor(next() * most);
+    const at = (most) => world.clock.elapsed() + Math.floor(next() * most);
     const plan = [[at(2000), () => world.finish()]];
     const returns = plan[0][0];
     const alone = next() < 0.5;
@@ -1476,7 +1532,7 @@ test('no order of failed or hung reads, survivors, a stop and an exit leaves a p
     const confirmed = new Set();
     world.onRead = ({ part, args }) => {
       // Once a later read of the group has begun, the id of one that has emptied may go to another's at any read.
-      if (part === (lingers ? 'starts' : 'workspace') && world.clock.now() >= returns) swept = true;
+      if (part === (lingers ? 'starts' : 'workspace') && world.clock.elapsed() >= returns) swept = true;
       if (lingers && swept && next() < 0.2) freed(group + 1);
       if (passes && swept && theirs === undefined && next() < 0.4 && ![...world.table.values()].some((row) => row.group === group)) {
         passed += 1;
@@ -1486,32 +1542,32 @@ test('no order of failed or hung reads, survivors, a stop and an exit leaves a p
       }
       world.heal(part === 'starts' ? 'group' : part);
       // The exit's reads block, and each takes time, or its wait on a process that outlives its kill would have no end.
-      if (world.exiting) world.clock.advance(world.clock.now() + 100);
+      if (world.exiting) world.clock.advance(world.clock.elapsed() + 100);
       if (part === 'other' || world.exiting) return;
       // The listing that confirms a stopped process shows one that left just before its stop. A stopped one it confirms cannot leave.
       for (const pid of confirmed) if (!/^T/.test(world.table.get(pid)?.state)) confirmed.delete(pid);
       const [astray] = pids.filter((pid) => world.table.get(pid)?.cwd !== undefined && !confirmed.has(pid) && next() < (/^T/.test(world.table.get(pid).state) && args.includes('-p') ? 0.3 : 0.03));
       if (astray !== undefined) world.table.get(astray).cwd = '/';
       if (args.includes('-p')) for (const pid of pids) if (/^T/.test(world.table.get(pid)?.state) && world.table.get(pid).cwd !== '/') confirmed.add(pid);
-      const fails = lone === undefined ? world.clock.now() < failsUntil && next() < often : world.clock.now() >= returns && part === lone.part && lone.left > 0 && (lone.left -= 1) >= 0;
+      const fails = lone === undefined ? world.clock.elapsed() < failsUntil && next() < often : world.clock.elapsed() >= returns && part === lone.part && lone.left > 0 && (lone.left -= 1) >= 0;
       if (fails) {
         const hangs = hanging && next() < 0.5;
         if (hangs) hung += 1;
-        if (world.clock.now() >= returns) fell.push(world.clock.now() + (hangs ? 5000 : 0));
+        if (world.clock.elapsed() >= returns) fell.push(world.clock.elapsed() + (hangs ? 5000 : 0));
         world.fail(part === 'starts' ? 'group' : part, hangs ? HANGS : undefined, 1);
         return;
       }
-      if (world.clock.now() < returns) return;
+      if (world.clock.elapsed() < returns) return;
       if (/^(group|starts)$/.test(part)) for (const pid of pids) if (world.table.get(pid)?.group === group && !world.isEnded(pid)) shown.add(pid);
     };
     await world.runsUntil(() => {
-      for (const each of plan.splice(0)) if (each[0] <= world.clock.now()) each[1](); else plan.push(each);
-      return (world.ended === 1 && ending?.settled !== false) || (exitsAt !== undefined && world.clock.now() >= exitsAt);
+      for (const each of plan.splice(0)) if (each[0] <= world.clock.elapsed()) each[1](); else plan.push(each);
+      return (world.ended === 1 && ending?.settled !== false) || (exitsAt !== undefined && world.clock.elapsed() >= exitsAt);
     }, `seed ${seed}: the dispatch did not settle`);
     // One that never outlived a kill has no reason to run on, whichever reads failed first.
     if (world.ended === 1 && ending?.settled !== false && world.table.get(escaped)?.outlives === undefined) assert.ok(world.isEnded(escaped), `seed ${seed}: the recorded descendant was left running`);
     // A read Rigger's exit cuts has not failed.
-    const failed = fell.some((when) => when <= world.clock.now());
+    const failed = fell.some((when) => when <= world.clock.elapsed());
     if (world.ended === 0 || ending?.settled === false) {
       exited += 1;
       world.exiting = true;
@@ -1553,10 +1609,10 @@ test('ending three dispatches of one card settles within group ending\'s start-t
   await world.advance(1000);
   for (const part of ['standing', 'workspace', 'scratch']) world.fail(part, HANGS);
   for (const { group, escaped } of world.models) for (const pid of [group + 1, escaped]) world.table.get(pid).outlives = true;
-  const began = world.clock.now();
+  const began = world.clock.elapsed();
   const ending = groupEnding(world);
   await world.runsUntil(() => ending.settled, 'the group ending did not settle');
-  const took = world.clock.now() - began;
+  const took = world.clock.elapsed() - began;
   assert.ok(took > 120_000, `the premise: the ending is a long one, and took ${took} ms`);
   assert.equal(DISPATCH_LIMITS.endGroups.startToCloseTimeout, 300_000);
   assert.ok(took < DISPATCH_LIMITS.endGroups.startToCloseTimeout, `the ending took ${took} ms`);
@@ -1608,12 +1664,12 @@ test('a pass whose read hangs signals nothing in a group that took the id meanwh
         answers();
       }
       await world.runsUntil(() => {
-        if (world.ended === 0) assert.deepEqual(world.standing(), [], `a sign stood ${world.clock.now()} ms in`);
+        if (world.ended === 0) assert.deepEqual(world.standing(), [], `a sign stood ${world.clock.elapsed()} ms in`);
         return world.ended > 0;
       }, 'the dispatch did not settle');
       assert.deepEqual(world.signals.slice(from).filter(({ target }) => [-group, ...running].includes(target)), [], 'the other group was signalled');
       assert.deepEqual(running.map(world.isEnded), running.map(() => false));
-      assert.ok(world.clock.now() < firstFailed(world) + BOUND, 'the failure was left to stand');
+      assert.ok(world.clock.elapsed() < firstFailed(world) + BOUND, 'the failure was left to stand');
       assert.equal(readGroups(world.state).find(({ dispatch }) => dispatch === 'd-0'), undefined);
       assert.ok(world.isEnded(escaped), 'the descendant was left running');
     });
@@ -1731,7 +1787,7 @@ test('a group ending whose confirming read fails signals nothing in a group that
     };
     const ending = groupEnding(world);
     await world.runsUntil(() => world.signals.some(({ target, name }) => target === -group && name === 'SIGKILL'), 'the command was not ended');
-    assert.ok(world.clock.now() < 20_000);
+    assert.ok(world.clock.elapsed() < 20_000);
     world.healAll();
     await world.runsUntil(() => ending.settled, 'the group ending did not settle');
     assert.ok(world.isEnded(group + 1));
@@ -1741,7 +1797,9 @@ test('a group ending whose confirming read fails signals nothing in a group that
 // The defect: an exit that kills by an answer a hung read has made old.
 // Part of R-STATE-45, whose own test is above.
 test('an exit during a pass kills its group only within a second of the read that confirmed it', { timeout: 60_000 }, async (t) => {
-  for (const { id, after, owner } of [{ id: 'at once', after: 0 }, { id: 'as the census hangs', after: 1500, owner: 'another program' }, { id: 'as the census hangs, with the group still ours', after: 1500 }]) await t.test(id, async (t) => {
+  const hangs = { id: 'as the census hangs', after: 1500, owner: 'another program' };
+  for (const { id, after, owner, sets = 0 } of [{ id: 'at once', after: 0 }, hangs, { id: 'as the census hangs, with the group still ours', after: 1500 },
+    { ...hangs, id: 'as the census hangs, with the clock set back an hour', sets: -HOUR }, { id: 'at once, with the clock set on an hour', after: 0, sets: HOUR }]) await t.test(id, async (t) => {
     const world = failedReadWorld(t);
     await world.start();
     await world.advance(1000);
@@ -1756,6 +1814,7 @@ test('an exit during a pass kills its group only within a second of the read tha
     world.keepsGroup(group);
     world.finish();
     await world.runsUntil(() => hung, 'the census did not hang');
+    world.setsClock(sets);
     for (let waited = 0; waited < after; waited += 500) await world.advance(500);
     if (owner !== undefined) await taken(world, owner);
     const from = world.signals.length;
@@ -1766,6 +1825,32 @@ test('an exit during a pass kills its group only within a second of the read tha
     assert.notEqual(entryOf(world, 'd-0')?.settled, true, 'the next start owes the entry no cleanup');
     if (owner === undefined) await assertNextStartEnds(world, id);
   });
+});
+
+// The defect: L0's limit on one read of start times as long as the clock was set back, so that an answer as old as that confirms a group whose id has since gone.
+// Part of R-STATE-44, whose own test is above.
+test("a read of start times that hangs after the host's clock is set back confirms nothing once its limit has passed", { timeout: 30_000 }, async (t) => {
+  const world = failedReadWorld(t);
+  const [{ group }] = world.models;
+  const row = (pid) => `${pid} S Thu Oct 29 12:00:00 2026\n`;
+  let [starts, asked] = [0, false];
+  const act = await acts(world, "the card's group ending", {
+    begins() { for (const pid of [group, group + 1]) world.runsProcess(pid, { group }); },
+    reads({ part }) {
+      if (part !== 'starts' || (starts += 1) > 3) return;
+      // The second read leaves out the leader, so L0 pauses and reads again. The answer that names it comes a minute late.
+      if (starts === 2) { world.fail('starts', { status: 0, stdout: row(group + 1), stderr: '' }, 1); queueMicrotask(() => queueMicrotask(() => queueMicrotask(() => world.setsClock(-HOUR)))); }
+      if (starts === 3) { asked = true; world.fail('starts', { hold: (done) => world.clock.schedule(done, 60_000), status: 0, stdout: row(group) + row(group + 1), stderr: '' }, 1); }
+    },
+  });
+  act.go();
+  await world.runsUntil(() => asked, 'L0 did not read again', 50);
+  await world.advance(1000);
+  for (const pid of [group, group + 1]) world.table.delete(pid);
+  world.runsProcess(group, { group, started: LATER });
+  world.runsProcess(group + 5, { group, parent: group, started: LATER });
+  await world.runsUntil(() => act.over, 'the act did not end', 250);
+  assert.equal(world.isEnded(group + 5), false, 'it killed a program that took the id, on an answer a minute old');
 });
 
 // The defect: a wait held in memory alone, which a kill of Rigger outright loses.
@@ -2023,8 +2108,8 @@ test('a group whose id another program takes as the last read after its kill beg
       begins() { world.runsProcess(group + 1, { group, outlives: true }); },
       reads({ part, args }) {
         if (part !== 'group' || taken || args.at(-1) !== 'pid=,stat=') return;
-        first ??= world.clock.now();
-        if (world.clock.now() < first + 10_000) return;
+        first ??= world.clock.elapsed();
+        if (world.clock.elapsed() < first + 10_000) return;
         taken = true;
         for (const pid of [group, group + 1]) world.table.delete(pid);
         world.runsProcess(group, { group, started: LATER });
@@ -2281,7 +2366,7 @@ test('a read that prints no row, or a blank one, shows no process gone and settl
       await world.start();
       await world.advance(1000);
       world.fail('whole', answer);
-      await unstandingUntil(world, world.clock.now() + BOUND + 5000);
+      await unstandingUntil(world, world.clock.elapsed() + BOUND + 5000);
       world.heal('whole');
       await world.advance(1000);
       world.finish();
@@ -2845,7 +2930,7 @@ test("a process a card's group ending could not stop or end is a sign in the rec
     const act = await acts(world, "the card's group ending", {
       begins() { world.runsProcess(pid, dated ? { group, outlives: true } : { cwd: act.workspace, refuses: true }); },
       reads({ part, args }) {
-        const next = dated ? part === 'starts' && world.clock.now() >= 10_000 && world.standing().includes(`process ${pid}`) : part === 'descendants' && args[1] === String(pid);
+        const next = dated ? part === 'starts' && world.clock.elapsed() >= 10_000 && world.standing().includes(`process ${pid}`) : part === 'descendants' && args[1] === String(pid);
         if (!held && next) { held = true; world.fail(part, HANGS, 1); }
       },
     });

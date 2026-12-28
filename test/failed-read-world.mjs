@@ -40,6 +40,8 @@ export const STARTED = Date.UTC(2026, 9, 29, 12) / 1000;
  */
 export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
   const clock = manualClock(0);
+  let ahead = 0;
+  clock.now = () => clock.elapsed() + ahead;
   const table = new Map();
   const models = Array.from({ length: count }, (_, at) => trackerWorld(clock, 900_000_010 + 100 * at, table));
   const [first] = models;
@@ -80,7 +82,7 @@ export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
     }
     const wanted = part === 'starts' && !faults.has('starts') ? 'group' : part;
     const fault = faults.get(wanted);
-    reads.push({ part, args, at: clock.now(), failed: fault !== undefined, blocking });
+    reads.push({ part, args, at: clock.elapsed(), failed: fault !== undefined, blocking });
     if (fault !== undefined && (fault.times -= 1) <= 0) faults.delete(wanted);
     const answer = fault?.answer ?? (tool === first.host.lsof ? listing(args) : undefined);
     if (tool === first.host.lsof && listed === 'workspace' && !workspaces.some((place) => answer.stdout?.includes(`n${place}`))) listed = 'scratch';
@@ -89,10 +91,10 @@ export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
   let spawned = 0;
   const host = { ...first.host, clock,
     spawn: () => models[spawned++].host.spawn(),
-    spawnSync: (...call) => { sync.push({ args: call[1], at: clock.now() });
+    spawnSync: (...call) => { sync.push({ args: call[1], at: clock.elapsed() });
       blocking = true;
       // As spawnSync answers a tool it killed at its deadline.
-      if (hanging) { clock.advance(clock.now() + call[2].timeout); reads.push({ part: 'other', args: call[1], at: clock.now(), failed: true, blocking }); blocking = false; return { error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null, stdout: '', stderr: '' }; }
+      if (hanging) { clock.advance(clock.elapsed() + call[2].timeout); reads.push({ part: 'other', args: call[1], at: clock.elapsed(), failed: true, blocking }); blocking = false; return { error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null, stdout: '', stderr: '' }; }
       try { return spawnSync(...call); } finally { blocking = false; }
     },
     stat: (path, options) => {
@@ -101,7 +103,7 @@ export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
       return stat(path, options);
     },
     signal(target, name) {
-      if (name !== 0) signals.push({ target, name, at: clock.now() });
+      if (name !== 0) signals.push({ target, name, at: clock.elapsed() });
       for (const row of [...table.values()]) if (row.state === 'Z' && row.listed && !row.kept) table.delete(row.pid);
       const owner = models.find(({ group }) => Math.abs(target) >= group && Math.abs(target) < group + 100) ?? first;
       // A zombie has ended, and no signal changes that (kill(2)); the shared table would have one continue.
@@ -111,7 +113,7 @@ export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
   };
   const world = { clock, table, models, state, root, events, reads, sync, signals, workspaces, scratches, host, runs: [], ended: 0, onEvent: () => {}, onRead: () => {} };
   world.sink = { emitter: (context) => ({ emit: (event, fields) => {
-    const each = { ...context, event, ...fields, at: clock.now() };
+    const each = { ...context, event, ...fields, at: clock.elapsed() };
     events.push(each);
     world.onEvent(each);
   } }) };
@@ -143,9 +145,11 @@ export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
   };
   /** Ends dispatch `at`'s command, its group kept from emptying where the test sets `world.keeps`, since no pass reads a group once it has emptied. */
   world.finish = (at = 0, ...how) => { listed = 'workspace'; if (world.keeps) world.keepsGroup(models[at].group); models[at].finish(...how); };
-  world.advance = async (by) => { clock.advance(clock.now() + by); await turn(t); };
+  world.advance = async (by) => { clock.advance(clock.elapsed() + by); await turn(t); };
   /** Lets every callback already due run, with the clock still. */
   world.settles = async () => { for (let turns = 0; turns < 40; turns += 1) await turn(t); };
+  /** Sets the host's clock `by` milliseconds on, or back, while no time passes. */
+  world.setsClock = (by) => { ahead += by; };
   /** Moves the clock on by `step` until `done`, a condition the test names by `what`. */
   world.runsUntil = async (done, what, step = 100) => {
     for (let steps = 0; !done(); steps += 1) {
