@@ -190,9 +190,7 @@ function watchedOn(host) {
 const runs = (watch) => watch !== undefined && [...calls.values()].some((call) => call.watch === watch && call.child.exitCode === null && call.child.signalCode === null);
 
 /** Has `watch` mark its entry `vacated`, but never while its command `runs`. Every mark L0 makes is made here. */
-function vacate(watch) {
-  if (watch !== undefined && !runs(watch)) watch.vacate();
-}
+const vacate = (watch) => { if (watch !== undefined && !runs(watch)) watch.vacate(); };
 
 /** Hosts have separate clocks; each host serializes whole-table reads for all its dispatches. */
 const trackers = new WeakMap();
@@ -322,8 +320,7 @@ function* tracking(dispatches, host) {
       // A retained pid establishes ancestry only while this read shows its original identity.
       // Its replacement cannot add children or overwrite that identity; earlier descendants stay.
       const matching = table.filter(({ pid, started }) => !tracked.has(pid) || tracked.get(pid) === started);
-      const parents = new Set();
-      const added = [];
+      const [parents, added] = [new Set(), []];
       const sure = ours && !(late && call.emptied);
       // What descends from a tracked process is found first where the group alone shows no descent.
       for (const throughGroup of sure ? [true] : [false, true]) {
@@ -533,7 +530,7 @@ function cleanup(ending) {
     attempt(() => {
       const now = call.host.clock.now();
       began ??= now;
-      ended.push([group, call, call.contained ? {} : now - began < EXIT_CARE_BOUND ? endedNow(group, call) : killedBare(group, call)]);
+      ended.push([group, call, call.contained ? {} : now - began < EXIT_CARE_BOUND ? endedNow(group, call) : killedBare(group, { kill: call.host.signal })]);
     });
   }
   const unrecorded = ended.flatMap(([, call, { kills = [] }]) => {
@@ -685,9 +682,15 @@ const SIGNAL = realHost.signal;
 /**
  * `kill`, which keeps at once, before anything else is awaited, what a signal alone shows: with L1's `watch` that `group` holds
  * no process, so its id can only be another's from then on, and with L1's `watch` each process L0 may not stop or kill.
+ *
+ * Every signal but the exit cleanup's to a group goes through here, so here is where the mark is asked before each: once the
+ * entry is `vacated`, the group is answered as one that holds no process, and nothing is sent to it.
  */
 const heard = (kill, group, watch) => (watch === undefined ? kill : (target, name) => {
-  try { return kill(target, name); } catch (error) {
+  try {
+    if (target === -group && watch.entry?.vacated) throw Object.assign(new Error(`group ${group} is no longer the dispatch's`), { code: 'ESRCH' });
+    return kill(target, name);
+  } catch (error) {
     if (error.code === 'ESRCH' && target === -group) vacate(watch);
     if (error.code === 'EPERM' && target > 0 && (name === 'SIGSTOP' || name === 'SIGKILL')) watch.unended({ pid: target, reason: 'EPERM' });
     throw error;
@@ -1502,7 +1505,7 @@ function runOnce(ps, args, remaining, timeout, spawn = realHost.spawnSync) {
  *   succeeded found alive, though a later kill may have ended it (`reachedUnread`).
  */
 async function contain(group, { ps, readTimeout, kill = SIGNAL, trace, host = realHost, watch, pass, confirm }, killed) {
-  if (watch?.entry?.vacated || !occupied(group, kill)) return [];
+  if (!occupied(group, kill)) return [];
   const step = watched(watch, confirm !== undefined, () => occupied(group, kill));
   // Each step ends `readTimeout` after it begins, and its reads are given up `spare` after that.
   const within = (looks, spare = 0) => {
