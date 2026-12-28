@@ -471,3 +471,284 @@ differs in contents from the one `npm pack` produces at its tagged commit. That 
 not make the published tarball the tested one. Second, a release is needed from a commit no
 milestone's exit run tested, such as a fix shipped between milestones. That shows rule 1 cannot
 name every release's commit.
+
+## D36 — After v0, a published release promotes the engine
+
+**Status:** Superseded by D47.
+
+### Rule
+
+1. After v0, a release is published once the forge holds a release object for its tag that is
+   neither a draft nor a prerelease. The release's tag and its tagged commit are the ones `D44`
+   names.
+2. Each published release promotes its tagged commit, and no commit merged after it. A commit
+   merged after the publish is promoted only by a later release whose tagged commit reaches it.
+   The release promotes three things:
+   - the installed engine that builds Rigger (`D7` rule 1), which the owner reinstalls;
+   - the gate's pin, `RIGGER_COMMIT` in `.github/workflows/rigger-gate.yml` (`D37` rule 6);
+   - the "self-hosting" check's pin, `SELF_HOSTING_COMMIT` in `.github/workflows/self-hosting.yml`
+     (`D37` rule 6).
+
+   The promotion pull request rule 4 names moves the two pins, and nothing reinstalls the engine
+   for the owner.
+3. Each pin names a commit of this repository by its full SHA. A release moves a pin to its tagged
+   commit only where the pin is behind it: the pin's commit is an ancestor of the tagged commit,
+   and is not the tagged commit itself. A release leaves every other pin where it is, so it never
+   moves a pin whose commit `main` reached after the tagged commit.
+4. For each published release, this repository's release workflow opens one promotion card and one
+   pull request:
+   - the card is an issue carrying the `promotion` kind's label and the acceptance rule 6 names;
+   - the pull request comes from the branch the topic rule names for that card. It moves each pin
+     that is behind the tagged commit, and adds the card's journal entry the workflow generates. It
+     changes nothing else.
+
+   The workflow opens neither where any of these holds:
+   - no pin is behind the tagged commit;
+   - `main` does not reach the tagged commit;
+   - the tag is not `v` followed by the `version` in `package.json` at the tagged commit (`D44`
+     rules 2 and 3).
+5. The release process never merges a promotion pull request, and never turns on its automatic
+   merge. The pull request changes two workflows, so it merges only with a sound owner marker at
+   its head (`D37` rule 7). A later release leaves an earlier release's card and pull request
+   open, for the owner to close.
+6. A promotion card is of the kind `promotion`. The owner is its only judge. Its maker is the
+   `engineer`, whom `D37` rule 5 never dispatches for it. The owner is the author of its
+   acceptance: the release workflow writes the fixed text that workflow holds, and nothing else
+   writes it.
+7. A dedicated GitHub App, the release App, opens the card and the pull request. It holds Contents,
+   Issues, Pull requests and Workflows (write), Metadata (read), and no Commit statuses permission.
+   Its private key lives in the `release` environment, whose deployment policy admits only tags
+   matching `v*`. Two edges bound where it reaches:
+   - the key reaches only the mint step of the one release workflow job that names `release`;
+   - the token that step mints reaches only that job's steps that push the branch, open the card
+     and open the pull request.
+
+   No step of that job runs an action or any code outside the workflow file. The design carries
+   one named residual: a session holding the owner's token can reach the key, by publishing a
+   release on a tag of its own.
+
+**Reversed by:**
+
+- **Rule 1:** a release object the owner publishes before the registry serves its version, often
+  enough that the promotion opens for an engine the registry cannot install; or a published release
+  for which the forge starts no release workflow run.
+- **Rule 2:** a fault in a promoted engine, gate or check whose fix, waiting for the next release,
+  blocks merges the fault refuses.
+- **Rule 3:** a gate that behaves differently installed from the codeload tarball of a release's
+  tagged commit than from the registry's tarball of that release; or a pin a release left in place,
+  as not behind, that runs code the release had fixed.
+- **Rule 4:** promotion pull requests the owner rewrites before marking, often enough that moving
+  the pins by hand costs less than reviewing what the workflow opened.
+- **Rule 5:** a promotion pull request that merged with no sound owner marker at its head.
+- **Rule 6:** a promotion pull request the owner's marker admitted with a pin an agent judge would
+  have refused, which shows the kind needs an agent judge.
+- **Rule 7:** any step other than the release job's mint step obtaining the release App's key, or
+  a job on a ref other than a `v*` tag admitted to the `release` environment. The residual widens
+  if the release App gains a permission the owner's token lacks, or agents stop holding that token.
+
+### Notes
+
+The owner ruled that engine promotion becomes part of the release process: a published release
+opens the pull request that moves the pins, and that pull request never merges itself (#1532,
+the owner's ruling of 2026-11-29, item 4). This decision declares the boundary `D7`'s notes left
+unknown for after v0, and settles the question `D34`'s notes leave open.
+
+Rule 1 takes the release object because it follows the publish. `D44` makes a release a tag on the
+tested commit and a tarball the registry serves. For `v0.1.0` the tag reached the forge before the
+publish, and the first publish was refused (`docs/journal/2026-11-29-2304-1419-v0-1-0-released.md`).
+A tag event would therefore fire before the registry serves the version. The registry serving it is
+no event the forge starts a workflow on. The release object is the owner's act once the publish
+succeeds, and the forge's `release` event fires on it.
+
+The forge reads a release-triggered workflow from the release's tagged commit. GitHub's
+documentation says each workflow run "will use the version of the workflow that is present in the
+associated commit SHA or Git ref of the event" (Workflows, "Workflow triggers"). For the `release`
+event, that SHA is the "Last commit in the tagged release" (Events that trigger workflows,
+`release`). Three things follow:
+- `v0.1.0`'s tagged commit carries no release workflow, so that release opens no promotion, and
+  #1531 moves the pins to it by hand;
+- a change to the release workflow takes effect at the first release whose tagged commit carries
+  it, not at its merge;
+- the release job runs on a tag's ref, which the `gate` environment refuses, so it can never reach
+  the gate App's key (`D37` rule 3).
+
+Rule 2 promotes the tagged commit because that is the commit the release's evidence tested (`D44`
+rule 1). A milestone's exit run is the evidence `D7` rule 1 promoted on in v0, and `D7` rule 4 argues
+it. Promoting a commit merged after the publish would promote code the release's evidence never
+tested. The installed engine shares the boundary with the two pins, so the engine that dispatches
+makers, the gate that admits their merges, and the check run one release. Reinstalling the engine
+stays the owner's act on the owner's host. The promotion pull request does not perform it.
+
+Rule 3 keeps both pins a commit. The check runs `.github/scripts/self-hosting-check.mjs`, and the
+package's `files` in `package.json` names no path under `.github/`, so the check's pin cannot name a
+registry version. The gate's pin could, but the published tarball is the one `npm pack` produces at
+the tagged commit (`D44` rule 4). The commit therefore names the source the version names, and a
+SHA fixes its content as an integrity does. One form lets one value serve both pins. The check takes
+the gate script's card resolution from its own tree, so a release moving both to one commit has the
+two checks read a card the same way again. Neither workflow's install or fetch step changes.
+
+Rule 3 moves only a pin that is behind. A pin ahead of the tagged commit got there because a later
+change needed it, such as one to the lists' form ("The required check on the forge"). Moving it
+back would run code older than `main` already runs, and the check could refuse the lists. Requiring
+`main` to reach the tagged commit keeps every move to a commit the default branch reaches (`D37`
+rule 6, Reversed by).
+
+Rule 4 lets the pull request carry one file beside the pins: the journal entry `AGENTS.md`,
+"Version control", requires of the work that produced it. Without it, no promotion pull request could
+satisfy both that rule and this one. The workflow generates the entry, and the owner reads it with
+the pins before marking.
+
+A published release adds to `D37` rule 6's trigger for the check's pin, and replaces none of it. A
+change to the check's code or to the lists' form still moves the pin in its own merge. Replacing
+that trigger would leave a form change unreadable until the next release. Leaving the check's pin
+out of the release would let its card resolution drift from the gate's.
+
+Rule 6 answers how a pull request no session makes passes "rigger/gate". The pull request comes
+from its card's branch (`AGENTS.md`, "Version control"), and the gate selects the card's kind by
+its labels, from the config at the default branch. No kind today names the owner as its only
+judge. An agent judge would need a dispatch that nothing makes for a card the release opens. The
+owner marks the pull request anyway (`D37` rule 7), and every item of its fixed acceptance is
+readable from the diff and the forge. A promotion kind's judges are the owner's (`D18` rule 3):
+ratifying this decision is the owner choosing them, and the config change is its own card.
+
+The acceptance's author is the owner, as for a clock trigger's card whose config names no author
+(`R-CARD-41`). The text is fixed in a workflow that merged only under the owner's marker. The
+maker is named because the config requires one, and rule 6 keeps it undispatched.
+
+Rule 7 needs a credential other than the workflow's own `GITHUB_TOKEN`, for two reasons:
+- GitHub's documentation says events that token triggers create no new workflow run, except
+  `workflow_dispatch`, `repository_dispatch`, and `pull_request` runs that wait for a person with
+  write access to let them run ("Triggering a workflow from a workflow"). Both checks run on `pull_request_target`, so neither
+  would run on a pull request it opened.
+- Its scopes hold no `workflows` scope (Workflow syntax, `permissions`), the permission an App needs
+  to push a change to a workflow file (Permissions required for GitHub Apps, "Workflows"). The
+  promotion changes two workflows.
+
+The gate App's key is refused because `D37` rule 3 confines it to the two posting jobs, and widening
+it to write contents would let the key that posts the checks write what they rule on. A token of
+the owner's would hold the owner's whole reach for as long as it lived. An App's installation token
+is short-lived and holds only the App's permissions. GitHub's documentation names it as a token
+whose events do start workflow runs. A pull request it opens therefore fires `pull_request_target`
+for both checks, and each posts on the head it reads.
+
+Rule 7's residual follows from rule 1. Anyone who can push a `v*` tag can publish a release on a
+commit carrying a workflow of its own, and the `release` environment admits that tag. Sessions hold
+the owner's token, and on the owner's host it carries the `repo` and `workflow` scopes, as `gh
+auth status` printed on 2026-11-29. The App's permissions are among that token's, so the residual reaches nothing a
+session could not already reach, and Rigger accepts it as `D37` rule 2 accepts its own.
+
+This decision adds no requirement row. The release workflow is this repository's own and does not
+ship, as the "self-hosting" check is and does not.
+
+## D37 — The owner's marker guards the binding documents and its enforcer, which no maker changes
+
+**Status:** Superseded by D48.
+
+### Rule
+
+1. A judge's verdict, the owner's included, is a marker in the schema `ARCHITECTURE.md`'s "The
+   gate" names. The owner's marker carries the role `owner`.
+2. The gate cannot tell the owner's marker from one a session wrote with the owner's token, and
+   Rigger accepts that. The gate refuses an edited marker, and `report` flags an agent marker no
+   dispatch wrote. `report`'s detection has two edges:
+   - it reads only the markers L2 recorded in the state directory it reads;
+   - it never checks a marker of role `owner`.
+3. A dedicated GitHub App posts the gate's statuses, "rigger/gate" and "self-hosting". Its private
+   key is reachable only from the mint and post steps of each posting job: the gate workflow's,
+   and this repository's "self-hosting" check's. Both jobs run from `main` through the `gate`
+   environment, whose deployment-branch policy admits only the default branch. Agents keep the
+   owner's token for everything else. The design carries one named residual: it is not tested
+   against forging. A second App, the release App, opens the promotion pull request `D36` names.
+   Its key reaches neither posting job, and `D36` rule 7 bounds where it reaches.
+4. In this repository the owner ratifies a proposal by writing a sound owner marker on its pull
+   request. The entry binds from the merge.
+5. Once the gate's checks, "rigger/gate" and "self-hosting", are green, anyone may merge: the
+   engine's lane or a person. A pull request rule 7 names merges only under rule 7. No maker is
+   dispatched for a card changing a path `AGENTS.md`'s "Self-hosting" lists as needing the
+   owner's marker. A maker may be dispatched for a card changing the paths it lists as merging on
+   their judges alone, the source of the next version, or both. The rule carries one named
+   residual: a maker's change to a judges-alone path can govern that maker's own later sessions in
+   its workspace before any judge rules. Where the coordinator's tooling launches the judges, a
+   change to `.claude/` can also govern those judges.
+6. The gate's code runs from Rigger at a pinned, promoted commit (`D7` rule 1). In this
+   repository the "self-hosting" check's code runs from a commit its own workflow pins, which the
+   owner promotes by marking the pull request that moves it. After v0, a published release also
+   promotes either pin that is behind its tagged commit (`D36`). Changing either pin changes that
+   live check.
+7. A pull request changing an authored document in `AGENTS.md`'s "What binds", or a path
+   `AGENTS.md`'s "Self-hosting" lists as needing the owner's marker, merges only with a sound owner
+   marker at its head. Those paths are the workflows, among them the one that runs this rule's
+   check and pins its code, and the config that check runs. This
+   repository's "self-hosting" check enforces it. Every other path merges on its judges alone.
+
+A live-on-merge path is one the forge, the hooks, the engine or its makers read from the
+repository or its default branch, so that a merge changes the running system. The source of the
+next version takes effect only when the installed tarball is reinstalled (`R-SAFE-5`) or the
+gate's pin moves (rule 6). `AGENTS.md`'s "Self-hosting" lists the live-on-merge paths, and among
+them the ones rule 7 names.
+
+**Reversed by:**
+
+- **Rule 1:** owner markers refused for their form often enough that another record of the
+  owner's verdict costs less than writing a marker.
+- **Rule 2:** a session's marker, written with the owner's token, that admitted a merge; or a
+  credential that lets the gate tell the owner's marker from a session's.
+- **Rule 3:** any run off `main` obtaining the App's secret, or a job on a ref other than the
+  default branch admitted to the `gate` environment. The residual returns if a later incident or
+  review shows a forging route.
+- **Rule 4:** an owner marker that proves to be a session's, or Rigger ceasing to ship the owner's
+  marker as a consumer's record of ratification.
+- **Rule 5:** any one of these events:
+  - a merge the checks admitted that a judge later shows the gate should have refused;
+  - a maker's change to a path needing the owner's marker reaching `main`;
+  - a maker's session doing what the default branch's copy of a judges-alone path refuses, under
+    that maker's own change to that path;
+  - a judge's verdict that followed review instructions the pull request it judged had changed.
+- **Rule 6:** a fault in the live gate whose fix the promotion step delays long enough to block
+  merges the fault refuses; or a move of the check's pin to a commit the default branch does not
+  reach.
+- **Rule 7:** a change to a path that merged on its judges alone and stopped the "self-hosting"
+  check requiring a marker; or a record of the owner's verdict on these pull requests that no
+  session can write, which the check would read in the marker's place.
+
+### Notes
+
+This decision supersedes `D35`. Rules 1 to 4, 6 and 7 are `D35`'s, unchanged and under the same
+numbers, and `D35`'s notes in `docs/spec/decisions-retired.md` hold their reasoning. Rule 5
+narrows `D35`'s maker bar to the paths `AGENTS.md` lists as needing the owner's marker, as
+the owner ruled in PV-U3, item 1, on #1542.
+
+A judges-alone path takes effect on the merge its judges rule on. A pull request's CI already runs
+code from the pull request's own checkout for every path a maker may change, so a judges-alone path
+adds no reach before review.
+
+Where a judge runs decides whether the change reaches it. A judge the engine dispatches runs its
+agent CLI in its directory's `main` worktree (`ARCHITECTURE.md`, "Failure model"), so a maker's
+change to a judges-alone path never governs it. A judge the coordinator's tooling launches runs in
+a clone at the pull request's head (`tools/coordinator/codex-judge.sh`). It reads its role prompt
+and the review skill from `.claude/` there (`tools/coordinator/codex-judge-prompt.md`), so a
+change to either reaches the judges that rule on it. Rigger accepts that as part of rule 5's
+residual, because each of those judges reads the change in the diff it rules on. Moving those
+judges onto the default branch's copy is a change to `tools/coordinator/`, which rule 5 lets a
+maker make.
+
+The residual is the maker's own workspace. The hooks and the suite they run, the Claude Code
+configuration in `.claude/`, and the Codex declaration in `.codex/config.toml` are each read from
+the workspace the maker writes. A maker's change there therefore governs its own later commits and
+rounds. Rigger accepts that, because the maker's allow list already admits commands that run any
+code (`.claude/settings.json`). The change widens no reach. It removes only the guards against the
+maker's own mistakes, and the judges read it in the diff.
+
+The workflows stay barred because a workflow takes effect before any judge. A workflow file a maker
+pushes on its branch runs on that push. The self-hosted runner's job guard admits a push from any
+branch, and the repository's secrets reach a workflow run from a branch of this repository. The
+App's key does not, because the `gate` environment admits only the default branch (rule 3).
+
+`rigger.config.mjs` stays barred because the "self-hosting" check imports it and runs it as code,
+so a change to it changes the enforcer at its merge. `.claude/` joins the judges-alone list under
+the same ruling. It holds the Claude Code configuration a session loads from its own directory.
+
+Rule 5's dispatch rule still binds whoever dispatches, and no engine code reads the list, as
+`D35`'s notes record.
+
+This decision adds no requirement row.

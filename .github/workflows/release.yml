@@ -1,6 +1,6 @@
 # ABOUTME: This repository's release workflow: on each published release, opens one promotion card
 # and one pull request moving each live pin that is behind the release's tagged commit, with the
-# release App's token, and never merges it (`D36`).
+# release App's token, and never merges it (`D47`).
 
 # The forge runs this file as the release's tagged commit holds it, so a change here takes effect
 # at the first release whose tagged commit carries it. Each pin is read from `main`, never from
@@ -454,18 +454,18 @@ jobs:
             ## Acceptance
 
             - At the head, each pin line this pull request changes names, by its full SHA, the commit tagged by the release this card's title names. The pins are `RIGGER_COMMIT` in `.github/workflows/rigger-gate.yml`, `SELF_HOSTING_COMMIT` in `.github/workflows/self-hosting.yml`, and `config` in `rigger.pin.json`.
-            - At this pull request's merge base with `main`, each pin this pull request changes names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).
-            - At this pull request's merge base with `main`, no pin this pull request leaves unchanged names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).
-            - `git diff --name-status` of the head against its merge base with `main` names no path other than `.github/workflows/rigger-gate.yml`, `.github/workflows/self-hosting.yml`, `rigger.pin.json` and files added under `docs/journal/` (`D36` rule 4; `D38` rule 5).
-            - `git diff --name-status` of the head against its merge base with `main` names exactly one file added under `docs/journal/` (`D36` rule 4).
+            - At this pull request's merge base with `main`, each pin this pull request changes names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D47` rule 3).
+            - At this pull request's merge base with `main`, no pin this pull request leaves unchanged names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D47` rule 3).
+            - `git diff --name-status` of the head against its merge base with `main` names no path other than `.github/workflows/rigger-gate.yml`, `.github/workflows/self-hosting.yml`, `rigger.pin.json` and files added under `docs/journal/` (`D47` rule 4; `D38` rule 5).
+            - `git diff --name-status` of the head against its merge base with `main` names exactly one file added under `docs/journal/` (`D47` rule 4).
             - `git diff --name-status` of the head against its merge base with `main` adds no `rigger.pin.json` where the merge base holds none (`D38` rule 4).
             - In `.github/workflows/rigger-gate.yml` and `.github/workflows/self-hosting.yml`, `git diff` of the head against its merge base with `main` changes no line but the `RIGGER_COMMIT` line and the `SELF_HOSTING_COMMIT` line.
             - In `rigger.pin.json`, `git diff` of the head against its merge base with `main` changes no line but the one holding the value of `config`.
             - The journal entry this pull request adds records each changed pin's old value.
             - The journal entry this pull request adds records each changed pin's new value.
-            - `main` reaches the commit tagged by the release this card's title names (`D36` rule 4).
+            - `main` reaches the commit tagged by the release this card's title names (`D47` rule 4).
             - The tag of the release this card's title names is `v` followed by the `version` in `package.json` at its tagged commit (`D44` rules 2 and 3).
-            - The forge holds a release object for the tag this card's title names that is neither a draft nor a prerelease (`D36` rule 1).
+            - The forge holds a release object for the tag this card's title names that is neither a draft nor a prerelease (`D47` rule 1).
         run: |
           set -euo pipefail
           dir="${RUNNER_TEMP}/promotion"
@@ -508,7 +508,7 @@ jobs:
             echo "# Card ${card}: promotion to ${tag}"
             echo
             echo "The release \`${tag}\` tags \`${tagged}\`. The release workflow opened card ${card} and this entry's"
-            echo "pull request, based on \`main\` at \`${base}\` (\`D36\` rule 4). It moves each pin below, and leaves"
+            echo "pull request, based on \`main\` at \`${base}\` (\`D47\` rule 4). It moves each pin below, and leaves"
             echo "every other pin where it is."
             echo
             echo "| Pin | File | Old value | New value |"
@@ -519,7 +519,7 @@ jobs:
           } > "${repo}/${entry}"
           git -C "${repo}" add -A
           GIT_AUTHOR_NAME="Rigger release workflow" GIT_AUTHOR_EMAIL="noreply@github.com" GIT_COMMITTER_NAME="Rigger release workflow" GIT_COMMITTER_EMAIL="noreply@github.com" \
-            git -C "${repo}" commit -q -m "Promote the live pins to ${tag}" -m "Card #${card}: the release ${tag} tags ${tagged} (D36)."
+            git -C "${repo}" commit -q -m "Promote the live pins to ${tag}" -m "Card #${card}: the release ${tag} tags ${tagged} (D47)."
           auth="$(printf 'x-access-token:%s' "${TOKEN}" | openssl base64 -A)"
           echo "::add-mask::${auth}"
           git -C "${repo}" -c "http.extraheader=AUTHORIZATION: basic ${auth}" push -q "--force-with-lease=refs/heads/${branch}:$(cat "${dir}/seen")" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "HEAD:refs/heads/${branch}" \
