@@ -110,6 +110,7 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-LOOP-25 | A judge's dispatch that started, and ended without leaving a verdict Rigger can read at the head and acceptance it was dispatched for, has failed. A judge's dispatch that ran past its time has failed, whatever it left. Either failure spends no round. Its cases are in `### R-LOOP-25 — A judge that leaves no verdict`. | | 2026-12-25 | R-LOOP-50 |
 | R-SCHED-4 | The owner closes admission, and Rigger closes it on a repeated infrastructure failure. Only the owner reopens it, and nothing else closes it. | | 2026-12-25 | R-SCHED-172 |
 | R-WORK-48 | Where a card stops being worked in a way `### R-WORK-48 — A card's directories once it stops being worked` names, Rigger removes or retains each directory it made for the card as that table states. Rigger keeps a retained one only until the event that table names. | | 2026-12-26 | R-WORK-79 |
+| R-SAFE-12 | Rigger writes into what the Temporal Service stores only what `### R-SAFE-12 — What may enter the Temporal Service` admits. What the connection itself carries is outside this row. Content stays on the consumer's machine, named by an id. | D41 | 2026-12-27 | R-SAFE-14 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 
@@ -1157,3 +1158,19 @@ A card stops being worked when no dispatch of it runs, and Rigger starts none fo
 | a card whose judges are sound and whose merge waits on the forge: its required checks still running or not passing, or its mergeability unknown (`R-SCHED-26`) | in: retained; kept until a later pull reads the forge changed, after which a row above answers it, or its next attempt replaces them; named under `R-WORK-49` |
 | a card a run held up by a clock trigger has set aside (`R-SCHED-63`) | in: retained while the skip lasts; kept until the column change that ends the skip, or that run's end, after which a row above answers it, or its next attempt replaces them; named under `R-WORK-49` |
 | a card with a dispatch still running | out: it is still being worked, and `R-WORK-78` answers each dispatch as it ends |
+
+### R-SAFE-12 — What may enter the Temporal Service
+
+| Where in the Service | What may go there | Scope |
+|---|---|---|
+| a workflow's or activity's input and result, heartbeat details, memos | card, pull request and issue numbers, SHAs, enums, counts, durations, times, and paths relative to Rigger's own roots | in |
+| workflow ids, types, task queues, identities | fixed literals, card numbers, trigger names from the configuration, Rigger's package version, and the hash of its bundled workflow code | in |
+| search attributes | one, `RiggerStep`, holding an enum with a round number | in |
+| an activity's scheduling fields: its id, its type name, its timeouts and its retry policy | The activity's id, made only of fixed literals, card numbers and counts. Its type name, from the closed set of Rigger's activities. Any of its timeouts, as durations. Its retry policy: its count of attempts, its initial and maximum intervals, as durations, and its backoff coefficient, as a coefficient, and no other retry field. Each value is a duration, count, coefficient or name. No consumer content goes there | in |
+| failures Rigger's code emits | a type from a closed set, fixed wording with the run's ids, a log id, or more than one of these, with no stack trace and no cause | in |
+| a workflow task failure the Temporal SDK's core composes, such as non-determinism | its cause from the Service's closed set, and the core's own wording over activity types, ids and history event ids, and nothing else | in |
+| a cancel or terminate reason Rigger gives | a string Rigger composes only from fixed wording, its package version, a failure type from a closed set, and ids | in |
+| a trigger's Schedule, and each run it starts | The Schedule's id, and its action's workflow id, made only of fixed literals and a trigger name from the configuration. Its action's workflow type and task queue, as fixed literals, with no input. Its spec: an interval, as a duration, and a phase and a start time, as a duration and a time. Its policies: an overlap policy, a catch-up window, pause on failure and jitter, each an enum, a duration or a flag fixed by Rigger's code. Its state: paused or not, with any note on it made only of fixed wording from Rigger or from the Temporal SDK. Each run's workflow id, made from that workflow id and the occurrence's time. The search attributes the Service sets on each run, naming the Schedule's id and the occurrence. Each run's input and result, and its activity's: times, the occurrence among them, whether the trigger's own Schedule started the run, an outcome from a closed set, and an issue number. No memo or search attribute of Rigger's, and no consumer content, goes there | in |
+| anything else the Service stores, wherever it runs | forge text, diffs, prompts, transcripts, agent output, another tool's error text, absolute paths, host names, user names or tokens | out: never admitted |
+| what the connection itself carries: the Service's address, the TLS server name, the SDK's own protocol metadata, the Namespace and the credentials | — | out of this row: none of it carries the owner's work, and `R-CONFIG-16` to `R-CONFIG-24` govern it |
+| the worker's log on the consumer's machine | — | out: it stays on the machine |

@@ -15,7 +15,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { readdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import config from '../rigger.config.mjs';
+import config from './config-without-clock.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { controlJudgeCleanup, completedCommands, nativeCalls, verbWorld } from './loop-agent.mjs';
