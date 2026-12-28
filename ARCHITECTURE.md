@@ -3105,7 +3105,10 @@ cannot record runs no command. Each entry names:
 - `unread`, each group, directory or dispatch L0 recorded in place of processes it could not read,
   where it has any;
 - `settled`, where the dispatch's containment settled whole, so a later start owes the entry
-  nothing but its signs.
+  nothing but its signs;
+- `members`, once the command has returned or Rigger exits: the group's leader, and each process the
+  last read that tied the group to the dispatch listed, each by pid and start time;
+- `vacated`, where the group's id has left the dispatch, so nothing kills that group on its number.
 
 L1 keeps what each role dispatch's agent CLI wrote to its standard output and standard error, byte for byte, under `<state directory>/output/<dispatch id>/` (`R-RECORD-19`). L3 invokes it once L1's dispatch settles, for a maker, a judge or an escalation's role, and never for a step. L5's push reads only its stream, so the kept output never leaves the machine.
 
@@ -4093,7 +4096,7 @@ failed read until the failure is settled or stands:
   dispatch's. So what it ties to the dispatch through the group is the dispatch's, and Rigger ends that
   by its own pid. A process a read tied to the dispatch before the mark stays the dispatch's, and
   Rigger still ends it by its own pid. Rigger's own exit during a command's own ending does not ask the
-  mark.
+  mark. Where that exit shows that it ended the whole group, L1 marks the entry it keeps.
 - **A kill of the group.** In a pass and in a group ending, L0 reads the start times of the group's
   processes again just before each kill of the group, with no other read between. It kills only where
   that read shows the group still the one recorded. Where it shows the group empty or another's, L0
@@ -4113,6 +4116,14 @@ failed read until the failure is settled or stands:
   left the dispatch, by a zombie at the leader's pid that started at another time. Otherwise it
   proves nothing about whose the group is, so no later read or signal rests on it. Either way it
   shows nothing alive there, so it does not leave the group unread.
+- **A group whose leader has gone, at a start or a group ending.** Once the command has returned, or
+  Rigger exits, L1 writes under `members` in the entry it keeps what the group is known by. That is the
+  leader, and each process the last read that tied the group to the dispatch listed. A start or a group
+  ending on such an entry confirms the group only as a pass does. Where it cannot, it signals none of
+  the group and names what it listed there by pid, and the group stays unread. An entry has no
+  `members` where Rigger was killed before it wrote them, or where an earlier Rigger wrote the entry.
+  There the start times of the group's processes alone confirm it, so that the next start still ends a
+  group whose leader died with Rigger away.
 - **A process listed in a group.** In a pass and in a group ending, a listing of the group counts once a
   read of its start times confirms the group. Until then L1 keeps each listed process by its pid,
   across passes, with the name and command line a read gave where L1 still holds them. The pid is never

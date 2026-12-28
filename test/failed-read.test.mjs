@@ -1902,6 +1902,32 @@ test('a dispatch whose failure is pending is still in the record where Rigger is
   world.heal('scratch');
   await nextStart(world, copy);
   assert.deepEqual([readGroups(copy), world.isEnded(pid)], [[], true]);
+  // What a start does with a group whose leader has gone: Rigger had no time to say whose it was, so it is the dispatch's.
+  for (const by of ['a stop', 'a pass', "the card's group ending"]) await t.test(`${by} first reads the dispatch's own group, whose leader has gone, as Rigger is killed outright, and the next start ends it`, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const own = group + 1;
+    let record;
+    const killed = (part) => {
+      if (record !== undefined) return;
+      for (const pid of [group, group + 9]) world.table.delete(pid);
+      world.runsProcess(own, { group });
+      record = recordNow(world, t);
+      // The read never answers, since Rigger has gone.
+      world.fail(part, { hold() {}, status: 0, stdout: '', stderr: '' }, 1);
+    };
+    if (by === 'a stop') {
+      const stop = new AbortController();
+      await world.start({ stopping: stop.signal });
+      await world.advance(1000);
+      world.onRead = ({ part }) => { if (part !== 'other') killed(part); };
+      stop.abort();
+    } else (await acts(world, by, { begins: () => killed('starts') })).go();
+    await world.runsUntil(() => record !== undefined, 'no read was made');
+    const from = world.signals.length;
+    const refused = await nextStart(world, record);
+    assert.deepEqual([world.isEnded(own), world.signals.slice(from).some(({ target }) => target === -group), readGroups(record), refused], [true, true, [], undefined], 'the dispatch\'s own process was left running');
+  });
 });
 
 // The defect: a start that begins its work beside a failure it found recorded, with the old command still running.
@@ -2611,6 +2637,112 @@ test('a pass whose read lists no live leader ends the group where it knows a pro
   });
 });
 
+// The defects: a start or a group ending that ends another program by the number its group now has, and one that leaves the dispatch's own running.
+// proves R-STATE-56
+test('a start and the card\'s group ending signal a group whose leader has gone only where its entry says a process there is the dispatch\'s, or has no `members`', { timeout: 120_000 }, async (t) => {
+  /** Has a process that began with the dispatch, and one started from it since, alone run in the group. No sign names the second, so only a signal to the group ends it. */
+  const leavesOwn = (world, group) => {
+    for (const pid of [group, group + 9]) world.table.delete(pid);
+    world.runsProcess(group + 1, { group });
+    world.runsProcess(group + 60, { group, started: LATER });
+    return group + 60;
+  };
+  /** Has another program's process alone run in the group, whose leader has gone. */
+  const anothers = (world, group) => {
+    for (const row of [...world.table.values()]) if (row.group === group) world.table.delete(row.pid);
+    return world.runsProcess(group + 60, { group, started: LATER });
+  };
+  /** Has every signal asked for through `world` from now until the answer is called be that of a Rigger that then exits: from its exit on, its calls find no process there. */
+  const exiting = (world) => {
+    const { signal, spawnSync } = world.host;
+    let exited = false;
+    // Each read of the exit's own takes time, so its wait on a process that outlives its kill comes to its bound.
+    world.host.spawnSync = (...call) => { if (!exited) world.clock.advance(world.clock.elapsed() + 5); return spawnSync(...call); };
+    world.host.signal = (...sent) => { if (exited) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' }); return signal(...sent); };
+    return () => { exitCleanup(); exited = true; world.healAll(); world.host.signal = signal; };
+  };
+  const stopped = (arrange = () => {}) => async (world, group) => {
+    const stop = new AbortController();
+    const exits = exiting(world);
+    let exited = false;
+    await world.start({ stopping: stop.signal });
+    await world.advance(2000);
+    world.table.delete(world.models[0].escaped);
+    world.onRead = ({ part }) => {
+      if (exited || part === 'other') return;
+      arrange(world, group);
+      exited = true;
+      exits();
+      world.fail(part, HANGS, 1);
+    };
+    stop.abort();
+    await world.runsUntil(() => exited, 'the stop made no read');
+  };
+  const outlives = (world, group) => { world.table.get(group + 1).outlives = true; };
+  /** Each way Rigger leaves an entry, `leaves`, and what then acts on it. */
+  const WAYS_LEFT = [
+    { id: 'a start after an exit that ended the whole group during a stop', leaves: stopped(), only: 'another' },
+    { id: 'a start after an exit during a stop, whose kill one process outlived', leaves: stopped(outlives) },
+    { id: 'a start after an exit during a stop, whose reads of the group failed', leaves: stopped((world, group) => { outlives(world, group); world.exitReadsHang(); }) },
+    { id: 'a start after an exit as the command ran, whose kill one process outlived', leaves: async (world, group) => {
+      const exits = exiting(world);
+      await world.start();
+      await world.advance(2000);
+      world.table.delete(world.models[0].escaped);
+      outlives(world, group);
+      exits();
+    } },
+    ...['a start', "the card's group ending"].map((by) => ({ id: `${by} after passes that refused the group`, by, only: 'another', refused: true, leaves: async (world, group) => {
+      const act = await acts(world, 'a pass', { begins: () => anothers(world, group) });
+      act.go();
+      await world.runsUntil(() => act.over, 'the dispatch did not settle');
+      assert.ok(world.recorded().includes(`group ${group}`), 'the premise: the passes refused the group');
+    } })),
+    { id: 'a start after a hard kill as a failure was pending', leaves: async (world, group, t) => {
+      await world.start();
+      await world.advance(2000);
+      world.table.delete(world.models[0].escaped);
+      outlives(world, group);
+      world.fail('workspace');
+      world.finish();
+      await world.runsUntil(() => readGroups(world.state).some(({ unread = [] }) => unread.length > 0), 'the entry does not name the failure');
+      return recordNow(world, t);
+    } },
+  ];
+  for (const { id, by = 'a start', leaves, only, refused } of WAYS_LEFT) for (const whose of only === undefined ? ['another', 'own'] : [only]) await t.test(`${id}, the group ${whose === 'own' ? 'still the dispatch\'s' : 'another program\'s'}`, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const directory = await leaves(world, group, t) ?? recordNow(world, t);
+    world.healAll();
+    const pid = refused ? group + 60 : whose === 'own' ? leavesOwn(world, group) : anothers(world, group);
+    const from = world.signals.length;
+    if (by === 'a start') await nextStart(world, directory);
+    else { const ending = groupEnding(world); await world.runsUntil(() => ending.settled, 'the group ending did not settle'); }
+    const sent = world.signals.slice(from).filter(({ target }) => [-group, pid].includes(target));
+    if (whose === 'own') assert.deepEqual([world.isEnded(pid), world.isEnded(group + 1)], [true, true], 'the dispatch\'s own process was left running');
+    else assert.deepEqual([sent, world.isEnded(pid)], [[], false], 'another program was signalled');
+  });
+  // The entries themselves, marked neither `settled` nor `vacated`, whose group lists no process that started before its leader.
+  for (const by of ACTS.slice(1)) for (const { entry, members, ends } of [
+    { entry: 'has no `members`', ends: true },
+    { entry: 'has `members` that list a process alive there', members: [0, 60], ends: true },
+    { entry: 'has `members` that list the leader alone', members: [0], ends: false },
+    { entry: 'has `members` that list a process there at another start', members: [0, 60], other: true, ends: false },
+  ].map((row) => ({ ...row, members: row.members?.map((at) => (group) => ({ pid: group + at, started: at === 0 || row.other ? STARTED : STARTED + 3600 })) }))) await t.test(`${by} on an entry that ${entry} ${ends ? 'ends' : 'signals nothing in'} the group`, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const act = await acts(world, by);
+    for (const pid of [group, group + 1]) world.table.delete(pid);
+    const pid = world.runsProcess(group + 60, { group, started: LATER });
+    writeGroups(world.state, readGroups(world.state).map((held) => ({ ...held, ...(members === undefined ? {} : { members: members.map((each) => each(group)) }) })));
+    assert.deepEqual(readGroups(world.state).map(({ settled, vacated }) => [settled, vacated]), [[undefined, undefined]], 'the premise: the entry has neither mark');
+    act.go();
+    await world.runsUntil(() => act.over, 'the act did not end');
+    assert.deepEqual([world.signals.some(({ target }) => target === -group), world.isEnded(pid)], [ends, ends]);
+    assert.deepEqual(world.recorded(), ends ? [] : [`group ${group}`, `process ${pid}`]);
+  });
+});
+
 // The defect: a read that lists the leader not kept as what a pass knows the group by, where it began before the group was made, so the dispatch's own is left running.
 // Part of R-STATE-44, whose own test is above.
 test('a pass ends a group it knows only by a read that began before the group was made and listed its leader', { timeout: 30_000 }, async (t) => {
@@ -2853,7 +2985,7 @@ test('no pass signals a group whose number another program took as a stop read i
     assert.deepEqual([starts > 2, joined, world.table.get(exited)?.state], [true, !leaves, 'Z'], 'the premise: the confirming read failed, a pass read the group, and where the first live process ended another had joined the exited one by then');
     assert.deepEqual([sent, leaves && world.isEnded(first)], [[], false], 'another program was signalled');
     if (leaves) assert.deepEqual(world.recorded().filter((sign) => !sign.startsWith('directory ')), [`group ${group}`, `process ${first}`], 'the record does not name what is left');
-  });
+  });;
 });
 
 // The defects: an exited process that shows the group another's passed over, or one a read of the group says is over taken for a live older member.

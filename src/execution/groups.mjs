@@ -82,7 +82,8 @@ function readEntries(path) {
  * Whether `entry` names a group a dispatch can hold, the start of its leader, the dispatch's
  * directory by an absolute path where it has one, with its device and inode as decimal strings
  * where it has them, its scratch directory as `scratch`, an absolute `path` with its device and
- * inode likewise, where it has one, its tracked processes as `tracked` where it has any, whether a
+ * inode likewise, where it has one, its tracked processes as `tracked` where it has any, what its
+ * group is known by once its command has returned as `members`, each likewise by pid and start, whether a
  * read or a signal has shown that the group's id has left the dispatch as `vacated`, the
  * attempt at its card it was made for as `attemptId`, a string, where its caller named one, and a
  * dispatch the record can hold. No group
@@ -95,7 +96,7 @@ const isEntry = (entry) => typeof entry === 'object' && entry !== null
   && (entry.workspace === undefined || (typeof entry.workspace === 'string' && isAbsolute(entry.workspace)))
   && [entry.device, entry.inode].every(isDecimal)
   && (entry.scratch === undefined || (typeof entry.scratch === 'object' && entry.scratch !== null && typeof entry.scratch.path === 'string' && isAbsolute(entry.scratch.path) && [entry.scratch.device, entry.scratch.inode].every(isDecimal)))
-  && (entry.tracked === undefined || (Array.isArray(entry.tracked) && entry.tracked.every(isTracked)))
+  && [entry.tracked, entry.members].every((named) => named === undefined || (Array.isArray(named) && named.every(isTracked)))
   && [entry.settled, entry.vacated].every((mark) => mark === undefined || typeof mark === 'boolean')
   && (entry.unended === undefined || (Array.isArray(entry.unended) && entry.unended.every(isUnended)))
   && (entry.unread === undefined || (Array.isArray(entry.unread) && entry.unread.every(isUnread)))
