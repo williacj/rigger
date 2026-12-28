@@ -678,18 +678,16 @@ test('a diff the fake gh declines to serve is rejected by the repository read, n
 
 test('the fake gh and the fake repository serve the comparison of a held merge base and head, refuse a scripted one, and hold no other', async () => {
   const diff = 'diff --git a/a.txt b/a.txt\n+\x1b\n';
-  const seed = { pullRequests: [{ number: 301, head: 'rigger-214', sha: sha(301), diff, mergeBase: sha(1) }, { number: 302, head: 'rigger-215', sha: sha(302), diff, mergeBase: sha(2), comparisonDeclined: 'too large' }] };
-  const fake = installed({ columns: ['Review'], items: CARDS });
-  seedRepository(fake, seed);
-  const inProcess = createFakeRepository(seed).operations;
+  const [base, head] = ['b'.repeat(40), 'a'.repeat(40)];
+  const held = { pullRequests: [{ number: 301, head: 'rigger-7', sha: head, diff, mergeBase: base }] };
+  const refused = { pullRequests: [{ ...held.pullRequests[0], comparisonDeclined: 'too large' }] };
+  const through = (facts) => repositoryReads(BOARD, { send: forgeWithDiff(diff, facts).send });
 
-  await onPath(fake, async () => {
-    for (const operations of [reads(), inProcess]) {
-      assert.equal(await operations.readComparisonDiff(sha(1), sha(301)), diff);
-      await assert.rejects(operations.readComparisonDiff(sha(2), sha(302)), /too large/);
-      await assert.rejects(operations.readComparisonDiff(sha(2), sha(301)), /404|holds no comparison/);
-    }
-  });
+  for (const [serving, refusing] of [[through(), through({ comparisonDeclined: 'too large' })], [createFakeRepository(held).operations, createFakeRepository(refused).operations]]) {
+    assert.equal(await serving.readComparisonDiff(base, head), diff);
+    await assert.rejects(refusing.readComparisonDiff(base, head), /too large/);
+    await assert.rejects(serving.readComparisonDiff(head, base), /404|holds no comparison/);
+  }
 });
 
 test("the fake repository's reads are exactly the repository read side's, compared both ways", () => {
