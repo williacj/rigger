@@ -25,8 +25,6 @@ const UNMADE = {
   'escalation not made': (path) => Object.assign(new Error(`git gave no answer making ${path}`), { code: NOT_STARTED, missing: path }),
   // L1's line check before it makes a workspace (`workspaceReport` in `src/execution/workspace.mjs`).
   'line moved': (path) => Object.assign(new Error('origin\'s rigger-12 moved from the head L2 read to another'), { code: LINE_MOVED, path }),
-  'line deleted': (path) => Object.assign(new Error('origin\'s rigger-12 was deleted'), { code: LINE_DELETED, path }),
-  'branch refused': (path) => Object.assign(new Error('git refuses the derived branch name rigger-12 as a branch'), { code: BRANCH_REFUSED, path }),
 };
 
 /**
@@ -55,7 +53,6 @@ const inTurn = (planned = []) => {
  *   dispatches, and `scratch` each role whose scratch directory L1 refuses under `R-WORK-26`.
  * - `fails` plans L1's failure to make each directory, by family, `workspace`, `escalation` or a
  *   judge's role: a list of failure names by call, as `UNMADE` names them.
- * - `mergedFirst`, where true, has the forge hold the pull request merged by the merge's own read of it.
  * - `holds` names each role whose first preparation waits, once it has written `<role>.preparing`,
  *   until the test writes `<role>.go`, or until the dispatch is stopped, when it writes `<role>.stopped`.
  * - `heartbeat` is the pair `decide` reads.
@@ -84,15 +81,10 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
     },
     unrecorded: (call) => unrecorded !== undefined && String(call.args[1]).includes(unrecorded),
     readHeartbeat: async () => heartbeat,
-    // The forge merges the pull request between L2's read and the merge call, as GitHub or a person may: at
-    // the merge's own read of it (`mergePullRequest` in `src/substrate/forge/repository-write.mjs`).
     before: async (call) => {
       if (refusesRead !== undefined && call.side === 'read' && dispatched.has(refusesRead.after) && !existsSync(join(root, 'read.refused')) && new RegExp(refusesRead.matching).test(call.args.join(' '))) {
         writeFileSync(join(root, 'read.refused'), '');
         throw new Error('the forge did not answer the read');
-      }
-      if (mergedFirst && call.side === 'read' && /^repos\/[^/]+\/[^/]+\/pulls\/\d+$/.test(call.args[1]) && call.args[3] === 'GET') {
-        here.alter((repository) => { for (const pull of repository.pullRequests) pull.merged = true; });
       }
     },
     maker: () => ({ tip: TIP }),
