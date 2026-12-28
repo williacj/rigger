@@ -9,10 +9,10 @@ import { dirname, join } from 'node:path';
 
 import { readFileSync } from 'node:fs';
 
-import { gitIn, worktreeAt } from './git-repository.mjs';
+import { cloneInto, gitIn, worktreeAt } from './git-repository.mjs';
 import {
   ANSWERED, ESCALATED, PERMISSIONS, answeredWorld, answering, by, cardOf, dispatchId, failedRead, inLine, issueOf, mainHead,
-  answerLater, editAnswer, moving, permitAgain, pushLine, recordBefore, ruleAs, ruling,
+  answerLater, editAnswer, filesOn, moving, permitAgain, pushLine, recordBefore, restartCommands, runNamed, lineHead, ruleAs, ruling,
 } from './answered-escalation-world.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { markerComment } from './fake-repository.mjs';
@@ -110,18 +110,18 @@ const ROWS = [
       world.earlier = pushLine(world);
       return { pullRequests: [pullOf(world, 101, world.earlier, { closed: true })] };
     },
-    // The maker pushes as its instruction says, so its line replaces the earlier one.
+    // The maker does what its instruction says, so its line holds the earlier one's commits.
     beforeAgent: (request, world) => {
-      if (!/as the maker for card/.test(request.input)) return;
-      const lease = /--force-with-lease=([^\s:`]+):([0-9a-f]{40})/.exec(request.input);
-      assert.ok(lease, `the maker was told the lease its push replaces the earlier line under: ${request.input}`);
-      assert.deepEqual([lease[1], lease[2]], [world.line, world.earlier], 'the lease names the line and the head the forge holds it at');
+      if (judging(request)) return;
+      const [fetch, merge, push] = restartCommands(request, world);
+      runNamed(request, fetch);
+      runNamed(request, merge);
       gitIn(request.cwd, 'commit', '-q', '--allow-empty', '-m', 'The work, from the beginning.');
-      gitIn(request.cwd, 'push', '-q', `--force-with-lease=${lease[1]}:${lease[2]}`, 'origin', lease[1]);
+      runNamed(request, push);
     },
     check: async (world, what) => {
       await startedFrom(world, mainHead(world), what, RESTARTED);
-      assert.ok(!inLine(world, world.earlier), `${what}: the new line of work replaced the earlier one on the forge`);
+      assert.ok(inLine(world, world.earlier), `${what}: the new line of work holds the earlier one's commits`);
       const closed = (await cardOf(world)).pulls.find((pull) => pull.number === 101);
       assert.equal(closed.sha, world.earlier, `${what}: the closed pull request still holds the earlier head`);
     },
@@ -210,7 +210,7 @@ const ROWS = [
   },
 ];
 
-// proves R-WORK-56, R-WORK-57, R-WORK-63, R-WORK-65, R-WORK-66
+// proves R-WORK-56, R-WORK-57, R-WORK-63, R-WORK-65, R-WORK-84
 test('every in-scope row of where an answered card\'s maker starts holds in each column it names, through once', async (t) => {
   for (const { row, columns, arrange, beforeAgent, check } of ROWS) {
     for (const column of columns) {
@@ -894,7 +894,7 @@ test('an answered card in coding with one open pull request that codingAnswer re
   assert.deepEqual(firstReadings(world).map(({ answers }) => answers), [[1]], 'the record shows the answer read before the escalation');
 });
 
-// proves R-WORK-58, R-WORK-66
+// proves R-WORK-58, R-WORK-84
 test('an answered card whose maker continues from the line of work the forge holds is recorded as a continuation, and an exit 0 with no open pull request is answered as for a continuing maker', async (t) => {
   const world = answeredWorld(t, { plan: { engineer: { push: true } } });
   const head = pushLine(world);
@@ -915,7 +915,7 @@ test('an answered card whose maker continues from the line of work the forge hol
   assert.match(withheld[0].reason, /no open pull request from its line of work rigger-10/);
 });
 
-// proves R-WORK-58, R-WORK-66
+// proves R-WORK-58, R-WORK-84
 test('an answered Ready card whose maker opens the line\'s first pull request at the head it resumed from, committing nothing, moves to review', async (t) => {
   let head;
   const world = answeredWorld(t, { plan: { engineer: {} }, beforeAgent: (request, world) => {
@@ -950,6 +950,79 @@ function onComposition(world, change) {
   });
   return () => changed;
 }
+
+// proves R-WORK-84
+test('a maker starting again over an earlier line pushes a line that holds the earlier commits, and whose files are the main line\'s and the new work\'s alone', async (t) => {
+  for (const moved of [false, true]) {
+    await t.test(moved ? 'the main line has since changed the same file' : 'the main line has not moved', async (t) => {
+      let pushed;
+      const world = answeredWorld(t, { beforeAgent: (request, world) => {
+        if (judging(request)) return;
+        const [fetch, merge, push] = restartCommands(request, world);
+        runNamed(request, fetch);
+        runNamed(request, merge);
+        writeFileSync(join(request.cwd, 'new.txt'), 'the new work\n');
+        gitIn(request.cwd, 'add', 'new.txt');
+        gitIn(request.cwd, 'commit', '-q', '-m', 'The work, from the beginning.');
+        runNamed(request, push);
+        pushed = filesOn(world, world.line);
+      } });
+      writeFileSync(join(world.consumer, 'widget.txt'), 'first\n');
+      gitIn(world.consumer, 'add', 'widget.txt');
+      gitIn(world.consumer, 'commit', '-q', '-m', 'A widget.');
+      gitIn(world.consumer, 'push', '-q', 'origin', 'main');
+      const other = cloneInto(world.origin, join(world.directory, 'earlier'));
+      writeFileSync(join(other, 'widget.txt'), 'the abandoned change\n');
+      writeFileSync(join(other, 'abandoned.txt'), 'the abandoned file\n');
+      gitIn(other, 'add', 'widget.txt', 'abandoned.txt');
+      gitIn(other, 'commit', '-q', '-m', 'Earlier work on the line.');
+      gitIn(other, 'push', '-q', 'origin', `HEAD:refs/heads/${world.line}`);
+      world.earlier = lineHead(world);
+      if (moved) {
+        writeFileSync(join(world.consumer, 'widget.txt'), 'the main line\'s change\n');
+        gitIn(world.consumer, 'commit', '-qam', 'Change the widget.');
+        gitIn(world.consumer, 'push', '-q', 'origin', 'main');
+      }
+      world.seed({ pullRequests: [pullOf(world, 101, world.earlier, { closed: true })] });
+
+      const answer = await world.start();
+
+      assert.deepEqual(world.fixtureErrors, [], answer.text);
+      assert.ok(inLine(world, world.earlier), 'the pushed line holds the earlier commit');
+      assert.deepEqual(pushed, { ...filesOn(world, 'main'), 'new.txt': 'the new work\n' }, 'the pushed line holds the main line\'s files and the new work alone');
+      assert.equal(pushed['widget.txt'], moved ? 'the main line\'s change\n' : 'first\n');
+    });
+  }
+});
+
+// proves R-WORK-57, R-WORK-84
+test('once a maker starting again has pushed only the merge of the earlier line and the owner answers its escalation, the next maker is told to continue from the line as the forge holds it', async (t) => {
+  const world = answeredWorld(t, { plan: { engineer: {} }, beforeAgent: (request, world) => {
+    if (world.makers().length > 1) return;
+    for (const command of restartCommands(request, world)) runNamed(request, command);
+  } });
+  world.earlier = pushLine(world);
+  world.seed({ pullRequests: [pullOf(world, 101, world.earlier, { closed: true })] });
+  const first = await world.start();
+  assert.deepEqual(world.fixtureErrors, [], first.text);
+  const merged = lineHead(world);
+  assert.deepEqual(gitIn(world.origin, 'show', '-s', '--format=%P', merged).trim().split(' '), [mainHead(world), world.earlier], 'the line holds the merge alone');
+  assert.ok((await cardOf(world)).labels.includes(ESCALATED), `the card waits for the owner: ${first.text}`);
+
+  // The owner comments on the issue and takes the label off it.
+  const state = JSON.parse(readFileSync(world.statePath, 'utf8'));
+  const issue = state.repository.issues.find(({ number }) => number === world.number);
+  issue.comments.push(by('williacj', 'Go on from it.'));
+  issue.events.push({ kind: 'unlabeled', label: ESCALATED, actor: 'williacj', after: issue.comments.length });
+  for (const held of [issue, state.model.items.find(({ number }) => number === world.number)]) held.labels = held.labels.filter((label) => label !== ESCALATED);
+  writeFileSync(world.statePath, JSON.stringify(state));
+  permitAgain(world);
+  const second = await world.start();
+
+  assert.equal(world.makers().length, 2, second.text);
+  assert.ok(instructionOf(world, 1).includes(`This workspace holds \`${world.line}\` as the forge holds it, at \`${merged}\`: continue the card's work from it.`), instructionOf(world, 1));
+  assert.equal(world.makers()[1].head, merged, 'its workspace starts at the merge');
+});
 
 // proves R-FAIL-8
 test('an answered card whose line of work moves or is gone after its maker\'s composition read gets no maker at that pull, and the next pull reads the forge again', async (t) => {
