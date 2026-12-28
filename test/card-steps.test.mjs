@@ -12,7 +12,8 @@ import assert from 'node:assert/strict';
 
 import { ActivityFailure, ApplicationFailure, CancelledFailure, RetryState, TimeoutFailure } from '@temporalio/common';
 
-import { acted, decideNoticeOwed, dispatchFailed, dispatchingNext, escalationNext, judgeFinished, judgingNext, mergingNext, noticeOwed, panelNext, pastEmptying, retryNext, timeoutOf } from '../src/scheduling/card-steps.mjs';
+import { acted, decideNoticeOwed, dispatchFailed, escalationNext, judgeFinished, judgingNext, noticeOwed, panelNext, pastEmptying, retryNext, timeoutOf } from '../src/scheduling/card-steps.mjs';
+import { dispatchingNext, mergingNext } from '../src/scheduling/card-steps.mjs';
 import { defaultPayloadConverter } from '@temporalio/common';
 
 import { FAILURE_TYPES, failureConverter, MARKS } from '../src/scheduling/failures.mjs';
