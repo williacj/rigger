@@ -9,7 +9,18 @@
   coordinator's session, so the change kind's judges are `reviewer` and `architect`, each on
   `codex`.
 - The branch starts from card A's branch, `rigger-2119`, because this card extends the module and
-  the test file card A adds. Until #2144 merges, the pull request carries card A's commits.
+  the test file card A adds. Card A merged as #2144 at 85b6ef32, and the branch merged that
+  `origin/main`, so the base is 85b6ef32 and the diff against it is this card's alone.
+
+## main's emptying of a finished directory
+
+The merge of `origin/main` brought #2117's emptying: at 85b6ef32, `dispatching()` calls
+`emptying(card, limits)` after a maker's settle answers `review`, before `decide` is asked again.
+That is a choice over S3's input, so it moves with the row: `settledNext` answers `empty` for
+`review`, the workflow's step map runs `emptying` for `empty`, and `dispatchingNext` asks `decide`
+after it. The activities run in main's order, and `emptying` keeps main's own handling of a failed
+removal (`pastEmptying`). S3's test and the failure test expect the emptying; main's own tests of
+`judgeFinished` and `pastEmptying` are unchanged.
 
 ## One function per row, and one the workflow drives
 
@@ -21,7 +32,7 @@ same for the last two:
 |---|---|---|
 | S1 | `decidedSteps` | the steps `decide`'s answer names, in order, given whether the run claimed already |
 | S2 | `dispatchedNext` | `settle` or `decide` after a maker's dispatch |
-| S3 | `settledNext` | `decide`, `escalate` or `return` after the maker's settle |
+| S3 | `settledNext` | `empty`, `decide`, `escalate` or `return` after the maker's settle |
 | S4 | `placedOf` | the column the claim's change or a later `review` settle left the card in |
 | S5 | `mergingNext` | the next step of a merge claim, and its answer |
 
@@ -57,7 +68,7 @@ in each is written from the card's table, never from the functions.
 |---|---|---|
 | S1 | "S1: `decide`'s answer has the workspace removed first ..." | `remove` or not, by each of eleven actions (`dispatch`, `continue`, `again`, `settled`, `judge`, `hold`, `escalate`, `move` to Done, `move` to Review, `move` to Merging, and `wait` for any other), by claimed in this run or not, a claim's change answering `moved` or `kept`; for `dispatch` and `continue`, by `prepare` absent, false or true, by a step named or not: 2 × (2 × 3 × 3 × 2 + 9 × 3) = 126 |
 | S2 | "S2: a maker's role dispatch that ran ..." | a step or the role, by the dispatch's outcome `ran`, `left` or `redo`: 6 |
-| S3 | "S3: the maker's settle answering `review` or `unstarted` ..." | the settle's outcome `review`, `unstarted`, `escalate` or `finished`, reached from `settled` or from a dispatch: 8 |
+| S3 | "S3: the maker's settle answering `review` has the finished directory emptied ..." | the settle's outcome `review`, `unstarted`, `escalate` or `finished`, reached from `settled` or from a dispatch: 8 |
 | S4 | "S4: the result names as `to` the column the last of ..." | eight histories before the run's last answer: none, a `review` settle, a claim's change answering `moved` or `kept`, and each of those two before or after a `review` settle; by the run ending on a settle, a panel, a hold, an escalation, a move or any other answer; by that ending's own column named or not: 96, less the 4 where a judge would follow no claim, 92 |
 | S5 | "S5: a merge claim settles only ..." | the merge's outcome `merged`, `already merged`, `refused` or `conflicted`, by `unknown` absent, false or true, by `gateBehind` the same, by the settle's column named or not: 72; and a failed merge, removal and settle |
 | S1 to S4 | "S1 to S4: a step of a dispatching claim that failed fails the run ..." | each of the ten steps failing |
@@ -71,7 +82,7 @@ answer every step with a value.
 |---|---|
 | S1 | The claim's column changed twice in a run, also after a claim that kept the card in place, or not before a judge; a workspace prepared and then dispatched in the same round; a `remove` not run first; a move to Done leaving the directories, or a move elsewhere removing them |
 | S2 | A step's dispatch settled as a maker's, or a role's dispatch that did not run settled |
-| S3 | A maker that never started ending the run, or a settle's `escalate` returned instead of written |
+| S3 | A maker that never started ending the run, a `review` settle not emptying the finished directory, or a settle's `escalate` returned instead of written |
 | S4 | The claim's column named after a later `review` settle, a `review` named after a later claim kept the card where it was, or either named over a panel's, an escalation's or a move's own column |
 | S5 | A refused merge removing the directories, a mark handed the settle where the merge answered it false, or another outcome settled |
 | S1 to S4, failures | A failed step not ending the run, or a step after it scheduled |
@@ -83,7 +94,7 @@ fact these tests read, and so no survivor receipt is owed for them.
 
 ## Mutations
 
-Each is `npm run mutation:receipt` at aa104e92, base b31de87f, run through the suite slot, with
+Each is `npm run mutation:receipt` at 9e908c13, base 85b6ef32, run through the suite slot, with
 `--source src/scheduling/card-steps.mjs --count 1 --test test/card-steps.test.mjs` and a
 `--test-name-pattern` naming the one test the row's column says. In each, the anchor was found
 once of once; the unmutated, mutant and restored runs exited 0, 1, 0, and each counted one
@@ -94,7 +105,8 @@ the run. The full receipts stay in the maker's scratch records.
 |---|---|---|---|---|
 | S1 | `decidedSteps` | `if (!claimed && CLAIMING.includes(action))` to `if (CLAIMING.includes(action))` | killed | S1: "remove false, dispatch, claimed moved, prepare none, step false: the steps" |
 | S2 | `dispatchedNext` | `step === undefined && ran.outcome === 'ran'` to `ran.outcome === 'ran'` | killed | S2: "step true, outcome ran: the steps" |
-| S3 | `settledNext` | `outcome === 'review' \|\| outcome === 'unstarted'` to `outcome === 'review'` | killed | S3: "settled, outcome unstarted: the steps" |
+| S3 | `settledNext` | `if (outcome === 'unstarted') return 'decide';` to `if (false) return 'decide';` | killed | S3: "settled, outcome unstarted: the steps" |
+| S3 | `settledNext` | `if (outcome === 'review') return 'empty';` to `return 'decide'`, skipping the emptying | killed | S3: "settled, outcome review: the steps" |
 | S4 | `placedOf` | a `review` settle's `at = 'review'` to `at = at` | killed | S4: `history ["review"], settled, own column false: the column` |
 | S5 | `mergingNext` | `last.step === 'merge' && merged.outcome !== 'refused'` to `last.step === 'merge'` | killed | S5: "outcome refused, unknown none, gateBehind none, settle to false: the steps" |
 | S4 | `placedOf` | a claim's `at = each.value.to` to `at = each.value.to ?? at` | killed | S4: `history ["review","kept"], settled, own column false: the column` |
@@ -119,46 +131,54 @@ returns, so no test is added for them.
 
 ## Replay of the base's histories
 
-In a scratch worktree at the base, b31de87f, `test/card-workflow-host.test.mjs` ran through the
+In a scratch worktree at the base, 85b6ef32, `test/card-workflow-host.test.mjs` ran through the
 suite slot with one scratch line added to its replay test, which wrote the card histories it
-replays to a file. It passed 129 of 129 tests in 307 seconds on the maker's laptop. The head's
-bundle, built by `workflowBundle` from 711dfb5d's `workflows.mjs` and `failures.mjs`, then replayed
-those 25 histories through `test/card-replay.mjs`: 25 `replayed` lines, each with `"error":null`,
-and the process exited 0. Their activity sequences include merge claims that removed and settled,
-that only settled and that settled nothing, and dispatching runs through the claim, prepared
-workspaces, dispatches, the maker's settle, judges and an escalation.
+replays to a file. It passed 131 of 131 tests in 304 seconds on the maker's laptop. The head's
+bundle, built by `workflowBundle` from 0c0270b1's `workflows.mjs` and `failures.mjs`, then
+replayed those 25 histories through `test/card-replay.mjs`: 25 `replayed` lines for 25 distinct
+runs, each with `"error":null`, and the process exited 0. Their activity sequences include merge
+claims that removed and settled, that only settled and that settled nothing, and dispatching runs
+through the claim, prepared workspaces, dispatches, the maker's settle followed by the emptying,
+judges and an escalation.
 
-The replay discriminates: a bundle built with S1's mutant above, which claims in every round,
-replayed the same 25 histories with a non-determinism error in 7.
+The replay discriminates: a bundle built with the S3 mutant above that skips the emptying replayed
+the same 25 histories with a non-determinism error in 3. Before main's merge, the same replay of
+b31de87f's 25 histories against 711dfb5d's bundle had passed in full, and S1's mutant that claims
+in every round had failed 7 of them.
 
 ## Host files and checks at the head
 
-Each ran on the maker's laptop at 711dfb5d through the suite slot. Since then only
-`test/card-steps.test.mjs` and this entry change, so `src/` and the host files are the same at the
-head. Each host file ran with `npm test -- --host <file>`. No host test is added, folded or
-removed, so no test is named under the grant.
+Each ran on the maker's laptop through the suite slot, the host files with
+`npm test -- --host <file>` at 0c0270b1, the merge of main, whose `src/` the head holds. No host
+test is added, folded or removed, so no test is named under the grant.
 
-| Run | Tests | Passed | Seconds |
+| File | Tests | Passed | Seconds |
 |---|---|---|---|
-| `npm test` | 11092 | 11090, with 2 todo | 919 |
-| `test/activities-host.test.mjs` | 4 | 4 | 38 |
-| `test/card-workflow-host.test.mjs` | 129 | 129 | 369 |
-| `test/dispatch-activities-host.test.mjs` | 15 | 15 | 323 |
-| `test/doctor-temporal-host.test.mjs` | 8 | 8 | 7 |
-| `test/merge-activity-host.test.mjs` | 6 | 6 | 75 |
+| `test/activities-host.test.mjs` | 4 | 4 | 34 |
+| `test/card-workflow-host.test.mjs` | 131 | 131 | 317 |
+| `test/dispatch-activities-host.test.mjs` | 15 | 15 | 301 |
+| `test/doctor-temporal-host.test.mjs` | 8 | 8 | 4 |
+| `test/merge-activity-host.test.mjs` | 6 | 6 | 72 |
 | `test/temporal-connection-host.test.mjs` | 8 | 8 | 34 |
-| `test/temporal-dev-server-host.test.mjs` | 6 | 6 | 5 |
+| `test/temporal-dev-server-host.test.mjs` | 6 | 6 | 4 |
 
-`npm run lint:spec-style`, `check:references`, `check:ids`, `matrix:check` and
-`budget:instructions` each exited 0 on the same tree. After the kept-claim tests, `npm test` reran on
-aa104e92's tree with this entry revised: 11092 tests, 11090 passed with 2 todo, in 601 seconds;
-and the same five checks each exited 0. `npm run matrix` changed nothing: no test
-this card adds declares a requirement, as the file's header says of all its tests, so
-`docs/derived/test-matrix.md` is unchanged.
+Each file holds at 0c0270b1 the tests it holds at the base, 85b6ef32: this card changes no file
+under `test/` but `test/card-steps.test.mjs`.
+
+`npm test` ran on 9e908c13's tree, with this entry being revised: 11526 tests, 11523 passed with
+2 todo, in 619 seconds.
+`npm run lint:spec-style`, `check:references`, `check:ids`, `matrix:check`, `budget:instructions`
+and `budget:package` each exited 0 on that tree. `npm run preflight -- 2120` passed every
+check at the commit of this entry, which changes nothing but the entry. `npm run matrix` changes nothing: no test this card adds declares a requirement, as the
+file's header says of all its tests, so `docs/derived/test-matrix.md` is unchanged.
+
+`npm run budget:package` counts 15,249 production lines against the package's 15,410. The files
+under `src/scheduling/`, which `ARCHITECTURE.md`'s L3 row covers, count 3,046 by the same tool,
+against the row's 3,060.
 
 ## Searches
 
-The acceptance's second item is a search of `dispatching()` and `merging()` at 711dfb5d:
+The acceptance's second item is a search of `dispatching()` and `merging()` at 0c0270b1:
 
 ```text
 $ awk '/^async function (dispatching|merging)/,/^}/' src/scheduling/workflows.mjs | grep -nE "\bif\b|\?|switch|for *\(|while|&&|\|\|"
@@ -168,6 +188,6 @@ $ echo $?
 
 No hit: neither function holds an `if`, `?:`, `switch`, loop or logical operator at all.
 
-`git diff b31de87f 711dfb5d -- test/suite.sh` is empty. Under `test/`, the one line this card
-changes that card A's branch holds is `test/card-steps.test.mjs`'s import from `card-steps.mjs`,
-which gains `dispatchingNext` and `mergingNext`; that file does not exist at the base.
+`git diff 85b6ef32 9e908c13 -- test/suite.sh` is empty, and `git diff 85b6ef32 9e908c13 -- test/`
+removes no line: this card's tests import `dispatchingNext` and `mergingNext` on a line of their
+own, and every test the base holds is unchanged.
