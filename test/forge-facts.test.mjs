@@ -284,7 +284,10 @@ const pathKinds = (line) => [
 ];
 
 /** L2's answer at the first judge's preparation, after `reviewing`. */
-const prepared = ({ answer, given, options }) => preparedJudge(given, config.kinds, config.epicLabel, { judge: answer.judges[0], id: 'd-1' }, options);
+function prepared({ answer, given, options }) {
+  assert.equal(answer.action, 'judge', JSON.stringify(answer).slice(0, 500));
+  return preparedJudge(given, config.kinds, config.epicLabel, { judge: answer.judges[0], id: 'd-1' }, options);
+}
 
 // proves R-EVIDENCE-7
 test('a declined diff whose lines exceed the prompt limit gives the judge every changed path, of each path kind, as a served diff does', async () => {
