@@ -6,7 +6,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import rigger from '../rigger.config.mjs';
+import rigger from './config-without-clock.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { admission, admissionPath } from '../src/scheduling/admission.mjs';
 import { configNames } from '../src/scheduling/activities.mjs';
