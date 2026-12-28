@@ -4062,8 +4062,10 @@ failed read until the failure is settled or stands:
   show that the id has left the dispatch for good:
   - A read lists no process of the group, while signal 0 does not reach it.
   - A signal L0 sends the group finds no process in it.
-  - A read of start times shows, at the leader's pid, a process that started at another time.
-  - A read of start times shows a member of the group that started before the recorded leader.
+  - A read of start times shows, at the leader's pid, a process, alive or a zombie, that started at
+    another time.
+  - A read of start times shows a live member of the group that started before the recorded leader. A
+    whole-table read does not say which processes are alive, so there a zombie counts too.
 
   Only a read or a signal that L0 makes for the dispatch marks its entry, a whole-table read made for
   it among them. A read that began before the command returned marks nothing by the start times it
@@ -4100,7 +4102,10 @@ failed read until the failure is settled or stands:
   where a pass's read lists no live leader, it confirms the group only by a process it shares with the
   last read that did. That process, alive or a zombie, has the same pid and start time in both. Where
   the two share none, L0 signals none of the group, and the group stays unread. L1 names each process
-  the read listed there by its pid.
+  the read listed there by its pid. A read that lists no live process there is the exception. It can
+  still show that the id has left the dispatch, by a zombie at the leader's pid that started at another
+  time. Otherwise it proves nothing about whose the group is, so no later read or signal rests on it.
+  Either way it shows nothing alive there, so it does not leave the group unread.
 - **A process listed in a group.** In a pass and in a group ending, a listing of the group counts once a
   read of its start times confirms the group. Until then L1 keeps each listed process by its pid,
   across passes, with the name and command line a read gave where L1 still holds them. The pid is never

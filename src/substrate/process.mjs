@@ -1293,7 +1293,7 @@ async function runFor(watch, ...call) {
  * answers whether the failure a pass reads again for now stands, so that L0 begins no read for it. Beside them
  * stand `vacate`, called once the group's id has left the dispatch for good, `entry`, the dispatch's in
  * the record, which then says so as `vacated`, and `members`, which L0 keeps there: each process, a zombie too,
- * the last read that confirmed the group listed in it, by its pid and when it started.
+ * listed by the last read that confirmed the group and, in a pass, listed something alive, by its pid and when it started.
  *
  * A read whose answer cannot be used fails too, which only the step learns, so the step's `unread`
  * names the last read that ended as the one that failed, unless one already has.
@@ -2484,11 +2484,13 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
       // The group's id can have passed on since the ending killed the group, with no read of the dispatch's to show it. So where a pass's
       // read lists no live leader, the group is the dispatch's only by a process it shares with the last read that confirmed the group.
       const unsure = same && whole && members.size > 0 && !members.has(group) && ![...members.all].some(([pid, start]) => watch.members?.get(pid) === start);
-      if (same && !unsure && watch !== undefined) watch.members = members.all;
+      // A read that lists nothing alive shows only that nothing there needs ending (`R-STATE-38`). The exited processes it lists can be another
+      // program's, so it refreshes nothing that a later read or a signal rests on.
+      if (same && !unsure && watch !== undefined && members.size > 0) watch.members = members.all;
       if (unsure) same = false;
       for (const each of watch?.listed?.values() ?? []) watch.seen(each);
       watch?.listed?.clear();
-      if (same && pass !== undefined) pass.confirmed = host.clock.elapsed();
+      if (same && pass !== undefined && members.size > 0) pass.confirmed = host.clock.elapsed();
       // Where the group emptied as the read ran, each it lists may have left the group before, so L1 is told of it by pid alone.
       if (same || !others.has(watch?.entry)) for (const [pid, start] of members) watch?.seen({ pid, ...(same ? { started: start } : {}) });
       if (unsure) throw new Error('its leader has gone, and no process in it is one the last read that confirmed it listed, so L0 could not tell whether it is the dispatch\'s');
