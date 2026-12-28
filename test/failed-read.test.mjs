@@ -2632,6 +2632,99 @@ test('a read under way as Rigger exits, which then shows that the group\'s numbe
   });
 });
 
+// The defect: another program's processes, tied to the dispatch only by its group's number, are signalled, or new work starts beside one Rigger still names.
+// A known limit: Rigger can go on naming them once a read has shown that program's leader. Part of R-STATE-44, whose own tests are here.
+test('another program\'s processes that a read listed at a dispatch\'s group before one showed whose they were are never signalled, and hold back new work only while they run', { timeout: 60_000 }, async (t) => {
+  const table = (world) => [...world.table.values()].map((row) => `${row.pid} ${row.parent} ${row.group} ${row.started}\n`).join('');
+  /** Has another program take the number of `world`'s first group, with a member there and the member's child. */
+  const takes = (world) => {
+    const [{ group }] = world.models;
+    for (const pid of [group + 1, group + 9]) world.table.delete(pid);
+    world.runsProcess(group, { group, started: LATER });
+    world.runsProcess(group + 61, { group, parent: group, started: LATER });
+    world.runsProcess(group + 62, { parent: group + 61, started: LATER });
+  };
+  /** Holds the next read of `part`, which prints `rows()` once it is let go. */
+  const held = (world, part, rows) => {
+    const read = { release: undefined };
+    world.fail(part, { hold(done) { read.release = done; }, status: 0, get stdout() { return rows(); }, stderr: '' }, 1);
+    return read;
+  };
+  const orders = {
+    'a whole-table read that began as the command ran': async (world) => {
+      await world.start();
+      await world.advance(2000);
+      const whole = held(world, 'whole', () => table(world));
+      await world.runsUntil(() => whole.release !== undefined, 'no read was held');
+      world.finish();
+      takes(world);
+      await world.settles();
+      whole.release();
+    },
+    'a read of the group\'s list by the ending': async (world) => {
+      await world.start();
+      await world.advance(2000);
+      // With its last whole-table reads failed, nothing has shown the ending whose the group is as it lists it.
+      world.fail('whole', undefined, 2);
+      let [lists, second] = [0, undefined];
+      world.onRead = ({ part, args }) => {
+        if (part !== 'group' || (lists += 1) > 2) return;
+        if (lists === 1) { takes(world); return; }
+        const prints = { 'ucomm=': 'name', 'command=': 'cmd', 'stat=': 'state' }[args.at(-1).split(',')[1]];
+        second = held(world, 'group', () => [...world.table.values()].filter((row) => row.group === world.models[0].group).map((row) => `${row.pid} ${row[prints]}\n`).join(''));
+      };
+      world.finish();
+      await world.runsUntil(() => second?.release !== undefined, 'the ending did not list its group twice');
+      // Another ending of the card reads whose the group is before this one kills it.
+      groupEnding(world);
+      await world.runsUntil(() => entryOf(world, 'd-0').vacated === true, 'no read showed the other leader');
+      second.release();
+    },
+    'a late read that named it by its number': async (world) => {
+      await world.start();
+      await world.advance(2000);
+      const whole = held(world, 'whole', () => table(world));
+      await world.runsUntil(() => whole.release !== undefined, 'no read was held');
+      world.table.delete(world.models[0].group + 1);
+      groupEnding(world);
+      await world.runsUntil(() => entryOf(world, 'd-0').vacated === true, 'nothing showed the group empty');
+      takes(world);
+      whole.release();
+    },
+    'the last look of the ending\'s kill, which made it a sign': async (world) => {
+      await world.start();
+      await world.advance(2000);
+      const [{ group }] = world.models;
+      world.table.get(group + 1).outlives = true;
+      let taken = false;
+      world.onRead = ({ part, args }) => {
+        const killed = world.signals.find(({ target, name }) => target === -group && name === 'SIGKILL')?.at;
+        if (taken || part !== 'group' || args.at(-1) !== 'pid=,stat=' || !(world.clock.elapsed() >= killed + KILL_BOUND)) return;
+        taken = true;
+        takes(world);
+      };
+      world.finish();
+      await world.runsUntil(() => taken, 'the kill had no last look');
+    },
+  };
+  for (const [read, order] of Object.entries(orders)) for (const part of ['workspace', 'scratch']) await t.test(`${read}, where the read of the ${part} fails once`, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    world.fail(part, undefined, 1);
+    await order(world);
+    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
+    const theirs = [group, group + 61, group + 62];
+    const untouched = () => assert.deepEqual([world.signals.filter(({ target }) => theirs.includes(target)), theirs.map(world.isEnded)], [[], [false, false, false]], 'another program was signalled');
+    untouched();
+    for (const signs of [world.recorded(), world.standing()]) assert.ok(signs.includes(`process ${group + 61}`), 'a process a read listed at the number runs, and no sign holds back new work');
+    await nextStart(world, world.state);
+    untouched();
+    for (const pid of theirs) world.table.delete(pid);
+    await nextStart(world, world.state);
+    assert.deepEqual([world.recorded(), world.standing()], [[], []], 'they have ended, and new work is still held back');
+  });
+});
+
 // The defect: a member an earlier census read lists leaves the group before the last one, and runs on with no record.
 // Part of R-STATE-44, whose own test is above.
 test('a member that leaves its group as the census reads it is ended or named', { timeout: 60_000 }, async (t) => {

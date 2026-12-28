@@ -1192,14 +1192,32 @@ shows is #2174's.
 | another dispatch's read under way as a dispatch settles | fails: the entry is back |
 | G1, G8, G12, and a pass that knows a process there | pass: round three's rule covered these another way |
 | a read under way as Rigger exits | added for the refusal to mark a settled dispatch |
+| another program's processes a read listed before one showed whose they were | not run there. It holds a known limit, and all eight cases fail on the dropped fix below |
 
 ### Known limits
 
 - A whole-table read that succeeds, lists no process of the group and leaves out a live one, while a signal still reaches the
   group, is still the last read that confirmed it. The next pass then knows no process there, leaves the group running and
   names it. A probe on an injected host showed it; no real `ps` has been seen to do so.
-- A late read can tie a process to the dispatch by the group alone, and a later read made for the dispatch can then show
-  another leader. The first read's sign stays, though `R-STATE-56` puts that process out: one warning too many.
+- A read can tie a process to the dispatch by its group's number alone, and a later read made for the dispatch can then show
+  another program's leader there. Rigger goes on naming that process, signals none of that program, and starts no new work
+  until the process has ended. FR "another program's processes that a read listed at a dispatch's group before one showed
+  whose they were…" holds this in four orders, each with one failed read of either directory.
+
+### A fix of that second limit, tried and dropped
+
+An attack on 3f4d2f3f found the second limit. The architect drafted a fix, and it was built here but never committed. It kept
+every process that only the group's number tied to the dispatch in one place. It dropped them all, with their signs, once a read
+begun after the command returned showed a leader that started later than the recorded one.
+
+It closed the four orders. But the attack then found that it can drop a live process of the dispatch's own. A member joins the
+group just before its kill and has a child in a group of its own. A whole-table read is taken once the leader has gone, and
+lists both. The member then ends, and another program takes the number. Only the number ties the child to the dispatch, so the
+fix dropped it with the other program's processes.
+
+The attack's probe runs 24 orders of this kind over injected hosts. On the draft, 10 left the child running with nothing naming
+it, and the next command started in the same workspace beside it. On 3f4d2f3f's source none did. A live process with no warning
+is worse than one warning too many, so the source is 3f4d2f3f's, and the limit stands.
 
 ### A zombie's start time on a real host
 
