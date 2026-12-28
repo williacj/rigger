@@ -1224,6 +1224,25 @@ FR "a dispatch's own child that only its group's number ties to it stays named�
 this source, and five fail on the dropped fix with "the child runs, and nothing names it". The sixth passes on both: no read
 fails, and the late read answers before the number is taken.
 
+### A late read that answers after another program's leader is shown
+
+The architect then ran an order in which 3f4d2f3f's source itself dropped a live child. A whole-table read is taken once the
+leader has gone, and lists a member and its child. Before it answers, another read shows another program's leader at the
+number. The source then took nothing the late read tied to the group by its number, so nothing named the child, and the next
+command started beside it.
+
+`tracking` now passes over such a read only where the read itself lists a leader. With none listed, the read was taken before
+the other program's leader was there, or after it had gone, so L0 tells L1 of what it lists by pid alone.
+
+| Test in FR | On 3f4d2f3f's source | On this one |
+|---|---|---|
+| a dispatch's own child that a late read of the table lists is ended or named… | the three cases where the late read answers last fail | passes |
+| …beside a leader whose start time a moved clock changed is named | passes | passes |
+| a late read that lists a tracked process's child in a group that has since emptied has that child ended | passes | passes |
+
+The second guards the form of the condition. Where the read is passed over because it lists a leader, whether or not a read has
+shown another program's, all four of its cases fail. The third is for `one-phase` below, which no test killed.
+
 ### A zombie's start time on a real host
 
 A pass's reads now take a zombie's start time too, where `main` passes over it. So one that could not be read, or that
@@ -1235,3 +1254,17 @@ were listed as `Z` with the start they had alive, `startsIn` read them, and the 
 
 Linux is unproved here. From the source `startOf` cites, procps adds the start in the process's own `/proc` entry to the
 host's boot time, and that entry lasts until the parent reaps the process.
+
+### Round four: mutations
+
+Round three's 45 mutations were read against this source. 17 no longer matched it. 6 were rewritten to change the same behaviour
+in the new lines: `empty-unmarked`, `empty-unasked`, `one-phase`, `group-child-tracked`, `late-child-unnamed` and
+`late-child-unmarked`. 11 were dropped, because the code they changed is gone:
+
+| Dropped | Why |
+|---|---|
+| `peer-leader-unmarked`, `peer-now`, `peer-earlier`, `standing-unmarked` | a read marks only the dispatch it is made for, so no peer's or claim's read marks an entry |
+| `pass-unwatched`, `command-unwatched`, `closed-kept`, `known-while-runs` | Rigger keeps no list of watched dispatches |
+| `emptied-sure`, `late-leader-emptied`, `late-child-peer` | a read says nothing of a dispatch it is not made for, so no late peer's read has rules of its own |
+
+`settled-marks` and `settled-pass-marks` now cover what `closed-kept` was for: a dispatch L1 has let go is not marked.

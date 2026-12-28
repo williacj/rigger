@@ -301,7 +301,7 @@ function* tracking(dispatches, host) {
       // A read that lists none of the group can predate a member or the group itself, so a signal, asked now, says whether its id has gone (`heard`).
       if (members.size === 0) occupied(call.child.pid, call.kill);
       const ours = shown || (running && (begun.has(call) || call.started === undefined)) || (recorded(begun.has(call) ? call.watch : undefined, call.watch?.entry?.vacated ? [] : call.events, 'survivor.unended', call.child.pid, call.started, members, begun.get(call)?.ran) && !call.watch?.entry?.vacated);
-      const listed = ours || !((!begun.has(call) && [...members].some(([pid, start]) => pid === call.child.pid || start < call.started)) || begun.get(call)?.vacated || others.has(call.watch?.entry));
+      const listed = ours || !((!begun.has(call) && [...members].some(([pid, start]) => pid === call.child.pid || start < call.started)) || begun.get(call)?.vacated || (others.has(call.watch?.entry) && members.has(call.child.pid)));
       const { tracked } = call;
       // What a later pass knows the group by, once its leader has gone (`killRecordedGroup`).
       if (ours && call.watch !== undefined) call.watch.members = members;
