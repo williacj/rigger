@@ -1422,19 +1422,18 @@ test('#1663 rows A and C through the card workflow: a refused judge-failure esca
 test('#1663 row D through the card workflow: a judge-failure escalation completed and answered by the owner, the card back in Review, has no escalation and the judge dispatched, its earlier failures counted no more', SETTLES_WITHIN, async (t) => {
   const here = await built(t, 'row-d', { world: reviewing(), doubles: { reviewer: 'fail' } });
   const first = await here.ran(await here.claim());
-  // R-LOOP-50, on the first claim's run: a judge dispatched through the card workflow that exits non-zero.
-  await t.test('R-LOOP-50: a judge dispatched through the card workflow that exits non-zero has `judge.failed` recorded for its dispatch, with the exit code L1 recorded', () => {
-    const { result, events } = first;
-    assert.equal(result.status, 'fulfilled', `the run returned:\n${traceOf(events)}`);
-    const [dispatched] = dispatchesOf(events, 'reviewer');
-    assert.ok(dispatched, 'the judge dispatched through the card workflow');
-    const failed = l2Of(here, 'judge.failed');
-    assert.equal(failed.length, 1, `one judge.failed:\n${traceOf(events)}`);
-    assert.deepEqual([failed[0].role, failed[0].head], ['reviewer', TIP], 'it names the judge and its head');
-    assert.equal(failed[0].outcome.exit, exitOf(here, failed[0].dispatch), 'its outcome carries the exit code L1 recorded for the dispatch');
-    assert.deepEqual(l2Of(here, 'review.escalate'), [], 'one failure escalates nothing');
-    assert.deepEqual(emptyingsIn(events), [], 'no verdict read, so the judge\'s directory is kept (R-WORK-80)');
-  });
+  // R-LOOP-50, on the first claim's run: a judge dispatched through the card workflow that exits
+  // non-zero has `judge.failed` recorded for its dispatch, with the exit code L1 recorded.
+  const { result: firstResult, events: firstEvents } = first;
+  assert.equal(firstResult.status, 'fulfilled', `the run returned:\n${traceOf(firstEvents)}`);
+  const [dispatched] = dispatchesOf(firstEvents, 'reviewer');
+  assert.ok(dispatched, 'the judge dispatched through the card workflow');
+  const failed = l2Of(here, 'judge.failed');
+  assert.equal(failed.length, 1, `one judge.failed:\n${traceOf(firstEvents)}`);
+  assert.deepEqual([failed[0].role, failed[0].head], ['reviewer', TIP], 'it names the judge and its head');
+  assert.equal(failed[0].outcome.exit, exitOf(here, failed[0].dispatch), 'its outcome carries the exit code L1 recorded for the dispatch');
+  assert.deepEqual(l2Of(here, 'review.escalate'), [], 'one failure escalates nothing');
+  assert.deepEqual(emptyingsIn(firstEvents), [], 'no verdict read, so the judge\'s directory is kept (R-WORK-80)');
   await here.ran(await here.claim());
   assert.equal(columnOf(here), 'owner', 'the premise: the escalation completed');
   // The owner answers: the escalation's label off the card's issue, and the card moved back to Review.
