@@ -10,7 +10,7 @@ Each row is one process that Rigger's reads showed as Rigger ended a dispatch. A
 
 | What the reads showed | Scope |
 |---|---|
-| a read listed it in the dispatch's process group, and no later read that confirmed the group as the one Rigger created listed it too | in |
+| a read listed it in the dispatch's process group, and neither that read nor a later one that listed it confirmed the group as the one Rigger created | in |
 | a read was the first to show it descended from the dispatch, and showed that only through the group. That read began before any read had shown the group empty. It answered once Rigger had ended the group, or once another read had shown it empty | in |
 | either of the above, and a read shows that the group is another program's | out: the group's number no longer says whose it is. This row gives Rigger no leave to signal it on that number. Rigger can still record it as not ended, where a read that began before that one listed it |
 | the same, that read shows a process of the group as started before the leader Rigger recorded, it lists this process or lists no live leader, no read gives this process another start time, and Rigger is not starting | in: a clock moved back can show the dispatch's own group so |
