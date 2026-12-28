@@ -13,7 +13,7 @@ whole dispatch again a second after each try, and the failure stands 55 s after 
 
 ## Budget
 
-`npm run budget:package` counts 15,806 lines at round four's code, against 15,940, and 15,249 at the merge base a8dbde91. So
+`npm run budget:package` counts 15,806 lines at round four's code, against 15,940, and 15,249 at the merge base 1f3ee36e. So
 this card adds 557. By the script's per-file counts L0 grows by 268 and L1 by 289: `process.mjs` 1,238 to 1,506,
 `run.mjs` 506 to 755 and `groups.mjs` 129 to 169. Their rows rise by 270 and 290, and the package by 530. The figures further
 down are of their own rounds.
@@ -32,7 +32,7 @@ down are of their own rounds.
 | 6 | FR "a failure no read settles stands 55 s after", also with a read that began before that moment and with the clock set back or on; FR "a failure stands in time, and its dispatch settles, wherever in the dispatch's reads the host's clock is set back or on" |
 | 7 | FR "a read that fails after a failure was settled has 55 s of its own" |
 | 8 | FR "the failure of a stopped dispatch stands 30 s after the stop", "a directory a stop's ending may not search stands 30 s after the stop" and "a stopped dispatch gives up a group L0 cannot confirm 30 s after its stop" |
-| 9 | FR item 2's test, L4, the older process and its two rows among them; FR "a group whose id a read or a signal shows has left the dispatch", G1 to G12: FR "G1: once a read made for the dispatch shows another leader", "a read under way as another shows that the group id has left the dispatch", "a whole-table read says whose a group is only for a dispatch it is made for" and "while its command runs, no read shows a dispatch's group to be another's", where each row opens with its id; FR "a pass whose read lists no live leader ends the group where it knows a process there"; FR "a pass whose read hangs signals nothing in a group that took the id meanwhile", "a group ending whose confirming read fails" and "an exit during a pass kills its group only within a second" |
+| 9 | FR item 2's test, L4, the older process and its two rows among them; FR "a group whose id a read or a signal shows has left the dispatch", G1 to G13: FR "G1: once a read made for the dispatch shows another leader", "a read under way as another shows that the group id has left the dispatch", "a whole-table read says whose a group is only for a dispatch it is made for" and "while its command runs, no read shows a dispatch's group to be another's", where each row opens with its id; FR "a dispatch's own child that a late read of the table lists", G13; FR "a pass whose read lists no live leader ends the group where it knows a process there"; FR "a pass whose read hangs signals nothing in a group that took the id meanwhile", "a group ending whose confirming read fails" and "an exit during a pass kills its group only within a second" |
 | 10 | FR "a descendant that left its group", E1 to E3 |
 | 11 | FR "a dispatch whose failure was settled hands back"; FL "a card whose failed read was settled goes on"; FR "another dispatch's read under way as a dispatch settles", and "a read under way as Rigger exits, which then shows that the group's number has left" |
 | 12 | FR "a command that prepares a dispatch settles only once" |
@@ -1238,9 +1238,14 @@ command started beside it.
 `tracking` now passes over such a read only where the read itself lists a leader. With none listed, the read was taken before
 the other program's leader was there, or after it had gone, so L0 tells L1 of what it lists by pid alone.
 
+An independent attack then ran on this form. It signalled no other program that 3f4d2f3f's source does not, and lost no process
+of the dispatch's that 3f4d2f3f's source names. Its one limit is a read that shows both groups at once, where the host builds
+its table up over time. A late read that lists the other program's leader itself can then also show a child of the dispatch's
+own that no other read has shown. That child runs on and nothing names it. The card states this, and no code changes for it.
+
 | Test in FR | On 3f4d2f3f's source | On this one |
 |---|---|---|
-| a dispatch's own child that a late read of the table lists is ended or named… | the three cases where the late read answers last fail | passes |
+| a dispatch's own child that a late read of the table lists is ended or named… | the six cases where the late read answers last, G13's, fail | passes |
 | …beside a leader whose start time a moved clock changed is named | passes | passes |
 | a late read that lists a tracked process's child in a group that has since emptied has that child ended | passes | passes |
 

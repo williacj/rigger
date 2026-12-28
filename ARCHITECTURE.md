@@ -4045,8 +4045,10 @@ failed read until the failure is settled or stands:
   No ending takes a pass's read as its own second read, because only the tracker's reads show descent.
 - **What a kill can outrun.** L0 learns that a process left the group only from a whole-table read, and
   no kill of the group waits for one. After a failed read of the group, Rigger tries that ending again,
-  so it can kill the group before such a read answers. A process that had left the group, and that no
-  read had shown, then runs on. Nothing names it, as `### R-STATE-29 — A dispatch's descendants` allows.
+  so it can kill the group before such a read answers. The read that confirms the group before a kill
+  can also be slow, and a process can leave the group while it runs. A process that had left the group,
+  and that no read made for the dispatch had tied to it, then runs on. Nothing names it, as
+  `### R-STATE-29 — A dispatch's descendants` allows.
 - **What a pass starts from.** Each pass acts on the entry as the ending left it, and on each process
   a read has shown alive since the command returned, the ending's own reads among them. L0 tells L1 of
   each, even where a later step of that read failed. A pass reads the start time of each process it
@@ -4077,8 +4079,8 @@ failed read until the failure is settled or stands:
   dispatch's own. Unless the leader is Rigger's own child, not yet reaped, L0 signals none of that
   group. L1 names each process the read listed in it as not ended, by its pid, where no read gives
   that process another start time. It names none at a start, since after the host restarts another
-  program can have any pid. Any other process whose start time a clock change moved, L1 can take for
-  another program's, and name nowhere.
+  program can have any pid. Any other process whose start time a clock change moved, or that only such
+  a group ties to the dispatch, L1 can take for another program's, and name nowhere.
 - **What L1 does then.** L1 marks the entry `vacated` as L0 learns it, before L0 waits on another
   read. From then on no ending, pass or start kills that group, and no later pass or start reads it.
   L1 marks no entry once its dispatch has settled. No read lifts the mark, one already under way
@@ -4103,8 +4105,16 @@ failed read until the failure is settled or stands:
   read of its start times confirms the group. Until then L1 keeps each listed process by its pid,
   across passes, with the name and command line a read gave where L1 still holds them. The pid is never
   lost, though a description can be. L0 signals none of them on a description. Where the group proves
-  empty, they stay known so until a read shows them gone. Where it proves another's, L1 forgets them.
-  Where no read answers, the entry names them beside the unread group.
+  empty, they stay known so until a read shows them gone. Where a read shows another program's leader
+  there, L1 forgets those that still wait so. Where no read answers, the entry names them beside the
+  unread group.
+- **A process L1 already holds by its number.** L1 can hold one from a read made for the dispatch that
+  began before the one that shows whose the group is. That can be a whole-table read, a read of the group
+  in the command's own ending, or the read of a pass that recognised none of the group. L1 can also hold
+  it as a sign already. The read that shows another program's leader takes none of these back. Such a
+  process can be the other program's, or a child of the dispatch's own, and the number cannot say which.
+  So L1 can go on naming it until a read shows no process at that pid. Once the leader has been shown,
+  L0 signals none of them on the group's number, except at an exit that does not ask the mark.
 - **Whose a whole-table read is.** A whole-table read is made for each dispatch that is running as it
   answers, and for each whose ending still waits for its last such read. L0 tells L1 nothing of any
   other dispatch from it, and no other dispatch waits for it. A process that only such a read shows,
@@ -4113,7 +4123,11 @@ failed read until the failure is settled or stands:
   or a signal has shown the group empty. The group's id can then be another's. So where the late read
   does not list the leader at its recorded start, L0 tells L1 by its pid alone of a process first shown
   through the group alone. L1 names that process as not ended where signal 0 still reaches it, whether
-  or not a read failed.
+  or not a read failed. It does so even where another read has already shown another program's leader at
+  the number, because the late read can still show a child of the dispatch's own. The one exception then
+  is a late read that lists a leader at another start itself: L0 tells L1 of nothing it ties so. Where
+  the host builds its table up over time, such a read can also show a child of the dispatch's own that
+  no other read has shown. That child runs on, and nothing names it.
 - **A process known by its pid alone.** L0 signals none on that pid. Its sign stands until a read
   shows no process at that pid, so it can stand for another program given the pid since.
 - **A process not ended.** One named so only because a read failed is part of the pending failure, and
