@@ -287,7 +287,7 @@ function* tracking(dispatches, host) {
   if (dispatches.length === 0) return;
   const began = host?.clock.elapsed();
   const ending = [...calls.values()].filter((call) => call.host === host && call.tracked !== undefined && !call.contained);
-  const [begun, known] = [new Map([...calls.values()].map((call) => [call, { ran: runs(call.watch), vacated: call.watch?.entry?.vacated === true }])), watchedOn(host)];
+  const begun = new Map([...calls.values()].map((call) => [call, { ran: runs(call.watch), vacated: call.watch?.entry?.vacated === true }]));
   const recipients = () => [...new Set([...dispatches, ...(host === undefined ? [] : [...calls.values()].filter((call) => call.host === host && call.tracked !== undefined && !call.trackerEnded))])];
   try {
     const printed = yield ['-A', '-o', 'pid=,ppid=,pgid=,lstart='];
@@ -301,16 +301,19 @@ function* tracking(dispatches, host) {
       if (!fields) throw new Error(`the tracker cannot read process ${pid}: ${row}`);
       return { pid, parent: Number(fields[1]), group: Number(fields[2]), started: secondsOf(fields[3]) };
     });
-    // Signal 0 is asked now, so a read taken before a member started marks nothing.
-    for (const watch of known) if (!table.some(({ group }) => group === watch.entry.group)) occupied(watch.entry.group, heard(host.signal, watch.entry.group, watch));
+    // Signal 0 is asked now, so a read taken before a member started, or before the group was made, marks nothing.
+    for (const watch of watchedOn(host)) if (!table.some(({ group }) => group === watch.entry.group)) occupied(watch.entry.group, heard(host.signal, watch.entry.group, watch));
     const serving = recipients();
     for (const call of new Set([...serving, ...ending.filter((each) => !each.exiting)])) {
       const late = !serving.includes(call);
-      // Once the group's id has left the dispatch, the group makes no process the dispatch's, whatever leader this read shows. A read under
-      // way as the group emptied can hold it as it was, so what the group alone shows then is told by pid alone, and no pass ends it.
+      // A read that lists the recorded leader was taken while the group was the dispatch's, whenever the mark came. With no such leader, once
+      // the group's id has left the dispatch the group makes no process the dispatch's. A read under way as the group emptied can
+      // hold it as it was, so what the group alone shows then is told by pid alone, and no pass ends it.
       const running = call.child.exitCode === null && call.child.signalCode === null;
       // A read begun before the group was made can list an earlier one at its id, which the start times tell from it.
-      const ours = (running && (begun.has(call) || call.started === undefined)) || (recorded(begun.has(call) ? call.watch : undefined, call.watch?.entry?.vacated ? [] : call.events, 'survivor.unended', call.child.pid, call.started, new Map(table.filter(({ pid, group }) => pid === call.child.pid || group === call.child.pid).map(({ pid, started }) => [pid, started])), begun.get(call)?.ran) && !call.watch?.entry?.vacated);
+      const members = new Map(table.filter(({ pid, group }) => pid === call.child.pid || group === call.child.pid).map(({ pid, started }) => [pid, started]));
+      const shown = begun.has(call) && members.get(call.child.pid) === call.started && call.started !== undefined;
+      const ours = shown || (running && (begun.has(call) || call.started === undefined)) || (recorded(begun.has(call) ? call.watch : undefined, call.watch?.entry?.vacated ? [] : call.events, 'survivor.unended', call.child.pid, call.started, members, begun.get(call)?.ran) && !call.watch?.entry?.vacated);
       const listed = ours || !(!begun.has(call) || begun.get(call).vacated || others.has(call.watch?.entry));
       const tracked = late ? new Map(call.tracked) : call.tracked;
       if (!late && call.readFailure !== undefined && !call.exiting) {
@@ -321,7 +324,7 @@ function* tracking(dispatches, host) {
       // Its replacement cannot add children or overwrite that identity; earlier descendants stay.
       const matching = table.filter(({ pid, started }) => !tracked.has(pid) || tracked.get(pid) === started);
       const [parents, added] = [new Set(), []];
-      const sure = ours && !(late && call.emptied);
+      const sure = shown || (ours && !(late && call.emptied));
       // What descends from a tracked process is found first where the group alone shows no descent.
       for (const throughGroup of sure ? [true] : [false, true]) {
         for (const { pid, group } of matching) if (tracked.has(pid) || (throughGroup && listed && group === call.child.pid)) parents.add(pid);
@@ -339,6 +342,8 @@ function* tracking(dispatches, host) {
         } while (grew);
       }
       if (!call.tracking && !call.exiting) for (const { pid, started } of matching) if (parents.has(pid)) call.watch?.seen({ pid, ...(sure || tracked.has(pid) ? { started } : {}) });
+      // L1 makes no sign of what it is told while no failure is pending, so the dispatch's own read names these itself.
+      if (!sure && !late && call.watch?.entry?.vacated) call.events.push(...[...parents].filter((pid) => !tracked.has(pid) && answers(pid, call.kill)).map((pid) => ['survivor.unended', { pid, reason: 'L0 could not tell whether it is the dispatch\'s: a read taken as its group emptied tied it to the dispatch by the group alone' }]));
       // A caller that cannot record what this read added leaves it tracked here alone, so the
       // dispatch's ending still ends it ("Failure model"), and its failure fails no read.
       try {
@@ -783,7 +788,7 @@ async function ended(group, { ps, readTimeout, kill, host, step, confirm }, boun
       lastFailure ??= error.message;
       rows = new Map();
     }
-    if (listed !== undefined && [...rows.keys()].some((pid) => !listed.has(pid))) joined = true;
+    if (listed !== undefined && !step?.entry?.vacated && [...rows.keys()].some((pid) => !listed.has(pid))) joined = true;
     const living = [...rows].filter(([, state]) => live(state)).map(([pid]) => pid);
     if (lastFailure === undefined) shown = living;
     if (living.length > 0) {
@@ -791,9 +796,10 @@ async function ended(group, { ps, readTimeout, kill, host, step, confirm }, boun
       const stuck = unended(living, kill, host.clock.elapsed() - since >= bound, bound, refused);
       if (stuck !== undefined) {
         for (const each of stuck) step?.unended(each);
-        // The group can have emptied, and its id gone to another's, before the read that found these.
-        const still = await confirmed();
-        if (still === false) for (const { pid } of stuck) step?.gone(pid);
+        // The group can have emptied, and its id gone to another's, before the read that found these. Where a read shows that or
+        // none can say, only what the group held before the kill is named.
+        const still = occupied(group, kill) ? await confirmed() : undefined;
+        if (still === false || (still === undefined && confirm === undefined)) for (const { pid } of stuck) if (still === false || !listed?.has(pid)) step?.gone(pid);
         return settled(still ? stuck : still === false ? [] : stuck.filter(({ pid }) => listed?.has(pid)));
       }
     } else {
