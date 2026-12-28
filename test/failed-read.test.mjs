@@ -2194,6 +2194,30 @@ test('what a read or a signal has shown is kept whatever then ends the step, by 
     exitCleanup();
     assert.deepEqual(readGroups(world.state).map(({ dispatch, vacated }) => [dispatch, vacated]), [['d-0', true]], 'the exit wrote the entry without the mark');
   });
+  await t.test("a command's own ending: a group shown empty, whose mark the record refuses until any later read", async (t) => {
+    let refused = 0;
+    for (let at = 1, made = true; made; at += 1) {
+      assert.ok(at < 60, 'fixture guard: the ending makes ever more reads');
+      const world = failedReadWorld(t);
+      const [{ group }] = world.models;
+      t.after(() => chmodSync(world.state, 0o700));
+      await world.start();
+      await world.advance(1000);
+      world.runsProcess(900_000_071, { cwd: world.scratches[0], refuses: true });
+      let count = 0;
+      world.onRead = ({ blocking }) => {
+        if (blocking) return;
+        if ((count += 1) === 1) { chmodSync(world.state, 0o500); for (const pid of [group, group + 1]) world.table.delete(pid); }
+        if (count === at + 1) { if (readGroups(world.state)[0].vacated !== true) refused += 1; chmodSync(world.state, 0o700); }
+      };
+      world.finish();
+      await world.settled();
+      made = readGroups(world.state)[0].settled === true;
+      // The record refuses the write that settles the dispatch in the last order alone.
+      if (made) assert.equal(readGroups(world.state)[0].vacated, true, `the record allowed no write until read number ${at + 1}, and lost the mark`);
+    }
+    assert.ok(refused > 5, 'the premise: the record refused the mark');
+  });
 });
 
 // The defect: a start that Rigger's exit cuts off leaving stopped a process it had stopped, which no later start resumes.
