@@ -121,10 +121,10 @@ test('the check reads the named marker group after a judges-alone group, includi
   assert.match(listsOf(empty).problem, /"Paths needing the owner's marker" section holds no bullet naming a path/);
 });
 
-test('run on this repository\'s AGENTS.md at the head, the marker group holds exactly the workflow paths and live config', () => {
+test('run on this repository\'s AGENTS.md at the head, the marker group holds exactly the workflow paths and the config pin', () => {
   const { paths, problem } = listsOf(readFileSync(join(ROOT, 'AGENTS.md'), 'utf8'));
   assert.equal(problem, undefined);
-  assert.deepEqual(paths, ['.github/workflows/', '.github/workflows/self-hosting.yml', 'rigger.config.mjs']);
+  assert.deepEqual(paths, ['.github/workflows/', '.github/workflows/self-hosting.yml', 'rigger.pin.json']);
 });
 
 test('run on this repository\'s AGENTS.md at the head, the check reads ARCHITECTURE.md and AGENTS.md as authored, and not docs/derived/test-matrix.md', () => {
@@ -785,9 +785,9 @@ test('where the head moved after the owner\'s marker, the check fails a pull req
 const headPolicy = () => ({ ...MAIN, 'AGENTS.md': readFileSync(join(ROOT, 'AGENTS.md'), 'utf8') });
 
 // An arbitrary workflow must be protected even when its filename is absent from the policy.
-test('the head policy requires the owner marker for workflows and config, and admits a sound marker', () => {
+test('the head policy requires the owner marker for workflows and the config pin, and admits a sound marker', () => {
   const main = headPolicy();
-  for (const path of ['.github/workflows/another.yml', '.github/workflows/self-hosting.yml', 'rigger.config.mjs']) {
+  for (const path of ['.github/workflows/another.yml', '.github/workflows/self-hosting.yml', 'rigger.pin.json']) {
     assertRefused(checked(forge({ main, pullRequests: [pullFrom({ diff: changing(path) })] })), /^owner: no marker$/);
     assertPassed(checked(forge({ main, pullRequests: [pullFrom({ diff: changing(path), comments: [ownerMarker()] })] })));
   }
@@ -808,9 +808,9 @@ test('the head policy passes every judges-alone path without an owner marker', (
 });
 
 // Source named only in prose must not become a marker path.
-test('the head policy passes src/workflow/gate.mjs and the check source without an owner marker', () => {
+test('the head policy passes src/workflow/gate.mjs, the check source and the live config without an owner marker', () => {
   const main = headPolicy();
-  for (const path of ['src/workflow/gate.mjs', '.github/scripts/self-hosting-check.mjs']) {
+  for (const path of ['src/workflow/gate.mjs', '.github/scripts/self-hosting-check.mjs', 'rigger.config.mjs']) {
     const ran = checked(forge({ main, pullRequests: [pullFrom({ diff: changing(path) })] }));
     assert.equal(ran.status, 0, `${path}: ${ran.stdout}${ran.stderr}`);
     assertPassed(ran);

@@ -9,7 +9,7 @@ trusting one. A decision proposed and not yet ratified lives in its pull request
 reasoning.
 
 The owner ratifies a proposed decision by writing a sound owner marker on its pull request, and
-the entry binds from that pull request's merge (`D37` rule 4). A proposal is therefore written as
+the entry binds from that pull request's merge (`D48` rule 4). A proposal is therefore written as
 it will read once ratified, and the pull request body is what says it is a proposal.
 
 Rigger allocates its own `D#` numbers. One id names one decision, and one file holds it:

@@ -479,7 +479,7 @@ L2 reads the key wherever its next action for a card would begin a maker's attem
 `R-SCHED-47` and `R-SCHED-49` bound the hand-label refusal. L2 also reads the key where it would
 escalate a card in coding for the forge's hold on its line of work, which `R-ESCALATE-36` bars.
 This placement reads a label and never
-a card's paths, so it leaves `D37`'s Notes true. What would reverse this: cards needing hand work dispatched because nobody
+a card's paths, so it leaves `D48`'s Notes true. What would reverse this: cards needing hand work dispatched because nobody
 applied the label, often enough that telling them from their paths costs less.
 
 The worktree declaration is one top-level key beside `concurrency`, and it reads `worktrees: {
@@ -1113,7 +1113,7 @@ wait out a real deadline. A scenario that already runs in a file is observed, no
 
 **Where host Temporal tests run.** They run locally under `npm run test:host`, and in each CI job
 that runs the host tier. Each such job installs the `temporal` CLI (#1598, as the owner's hand work
-under `D37` rule 5). Where the CLI is absent, the helper fails and names it, and never skips.
+under `D48` rule 5). Where the CLI is absent, the helper fails and names it, and never skips.
 
 **Doubles.** Temporal's own test tools serve: the dev server, the mock activity environment and the
 replayer. No test fakes the Service by hand, with one exception. An error double at the connection,
@@ -2217,13 +2217,13 @@ the acceptance digest and the items itself, with the functions the gate script a
 required of it, from the gate check's run summary. The owner's marker carries no provider.
 
 The verb runs the Rigger the owner installed. The gate runs the Rigger it pins, and this
-repository's `self-hosting` check runs the commit its own workflow pins (`D37` rule 6). Where
+repository's `self-hosting` check runs the commit its own workflow pins (`D48` rule 6). Where
 either reads a card's acceptance differently from the verb, that check refuses the owner's
 verdict, naming why.
 
 The verb asks for its confirmation only on a terminal at its standard input, and reads the answer
 there. No process L0 starts has a terminal at its standard input. A process under one that opens a
-terminal of its own can still confirm, which `D37` rule 2 accepts.
+terminal of its own can still confirm, which `D48` rule 2 accepts.
 
 ### The required check on the forge
 
@@ -2279,7 +2279,7 @@ either posting job runs an action, so no code but the workflow's own runs in a j
 
 This repository's `self-hosting` check is its own and does not ship. Its script lives under
 `.github/scripts/`. The check's workflow pins the commit of this repository its code runs from,
-in a value of its own (`D37` rule 6). An inline step fetches the tree at that commit, and the
+in a value of its own (`D48` rule 6). An inline step fetches the tree at that commit, and the
 check runs from that tree with no install. It never runs from the default branch's tree, nor from
 the pull request's head. It takes the gate script's card resolution, mapping and config read from
 that tree, the read of the config pin included. It reads the lists at the default-branch commit the
@@ -2293,7 +2293,7 @@ The check's code and the lists it reads therefore come from different commits. W
 take a form the pinned code cannot read, the check refuses, naming why. A pull request that
 changes that form moves the pin in the same merge. The pin names a commit the default branch
 reaches once that pull request merges. After v0, a published release also moves the pin, where it
-is behind the release's tagged commit (`D36` rule 3). Changing the pin changes the live check.
+is behind the release's tagged commit (`D47` rule 3). Changing the pin changes the live check.
 
 Both `rigger/gate` and, in this repository, `self-hosting` are posted with the App's token. Each
 of those two contexts is pinned to the App's id. Pinned to GitHub Actions' integration, 15368,
@@ -2456,7 +2456,7 @@ what `R-GATE-84` gives.
 
 In this repository the owner also provisions three pieces that are no part of the gate:
 
-- the release App `D36` rule 7 names, holding the permissions that rule lists, and its installation;
+- the release App `D47` rule 7 names, holding the permissions that rule lists, and its installation;
 - the `release` environment, with a deployment policy admitting only tags matching `v*`;
 - the variable `RELEASE_APP_ID` and the secret `RELEASE_APP_PRIVATE_KEY`, both in that environment.
 
@@ -2793,13 +2793,13 @@ listing the account's Apps from the repository's owner: the login the config nam
 
 ### Promotion on a release
 
-This repository's release workflow opens the promotion `D36` rules on each published release. Like
+This repository's release workflow opens the promotion `D47` rules on each published release. Like
 the gate's workflow, it is no layer, and like the "self-hosting" check, it does not ship: `init`
 forks no copy. The forge runs it from the release's tagged commit, so a change to it takes effect at
 the first release whose tagged commit carries it. It writes to the forge with the release App's
 token alone, and posts no status. The checks rule on the pull request it opens as on any other.
-Once this repository has adopted its config pin, the pull request also moves that pin when it is
-behind (`D38` rules 5 and 6). The workflow names the promotion's branch by the topic rule of the
+The pull request moves the config pin with the two workflows' pins, each where it is behind
+(`D47` rules 2 and 3). The workflow names the promotion's branch by the topic rule of the
 config in force at the `main` commit it fetched (`D38` rule 2). Its own parser of the config pin
 refuses every text the one in `src/config/` refuses. It also fails where it cannot move the pin by
 replacing the SHA in the pin's text.
@@ -2876,7 +2876,7 @@ gate that stays red.
 - A card's maker provider changed by relabelling, or a label that does not match the maker a
   person dispatched.
 
-The App design's named residual, and what reverses the design, are `D37` rule 3's.
+The App design's named residual, and what reverses the design, are `D48` rule 3's.
 
 The forge check carries three residuals of its own:
 
@@ -2934,7 +2934,7 @@ the owner's token is the same residual a marker carries ("What the gate cannot t
 a note can halt a card. Where a maker's `ambiguous` may go to a role, it can also dispatch that
 role, which may change the acceptance, and the card's judges then rule again. L2 ignores an edited
 note, because the forge answers only a comment's current body and keeps no first version to read.
-That keeps each note as its writer wrote it, as `D37` rule 2 keeps each verdict. Of the notes the
+That keeps each note as its writer wrote it, as `D48` rule 2 keeps each verdict. Of the notes the
 filters below leave, L2 reads the earliest in the read's oldest-first order, and keeps the forge's
 order between notes that tie. A maker writes one note and ends, so the earliest is the one written
 when it stopped. The event record showing escalations lost to a maker editing its note, or makers

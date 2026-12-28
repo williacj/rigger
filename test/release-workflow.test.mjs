@@ -255,7 +255,7 @@ function requestCall({ form, method, callback }, href) {
 }
 
 // Host reason: wiring; it runs the recorder inside a node process the test starts.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('the node recorder records, for each call form in its table of http and https get and request through node\'s default agent, the method node gives the request', () => {
   const forms = ['url', 'url, options', 'URL', 'URL, options', 'options', 'URL with its own method', 'URL, options inheriting a method', 'options inheriting a method', 'options with no prototype'];
   const cells = [];
@@ -298,7 +298,7 @@ test('the node recorder records, for each call form in its table of http and htt
 });
 
 // Host reason: wiring; it runs a fixture step's text under bash with the stand-in curl.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('the write gate refuses an issue opened by a step other than the one that opens the promotion card', () => {
   const world = standardWorld();
   // A release job of one step that opens an unrelated issue in a form outside table C: `-d` reads a
@@ -446,7 +446,7 @@ test('a promotion with both pins behind checks credentials, card, pull, pins and
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('a promotion with distinct old pins records the labelled old and new values', () => {
   const { entry, world } = distinctOldPins();
   checkObservations((observe) => {
@@ -471,7 +471,7 @@ function assertPromotionLabel(world, added) {
 }
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('a promotion\'s card carries the label type:promotion', () => {
   const added = ['documentation'];
   const world = standardWorld();
@@ -481,7 +481,7 @@ test('a promotion\'s card carries the label type:promotion', () => {
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('where main\'s config changes only its topic rule, beside comments naming other rules, the promotion\'s branch, and a rerun\'s recovery, follow the rule main exports', () => {
   const world = standardWorld();
   // Decoys the exported value does not hold: a line comment and a block comment naming another rule.
@@ -503,7 +503,7 @@ test('where main\'s config changes only its topic rule, beside comments naming o
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given the owner closed a release\'s promotion pull request unmerged and main\'s topic rule then changed, running again opens nothing and its log names the closed pull request', () => {
   const world = standardWorld();
   runRelease(world);
@@ -568,7 +568,7 @@ function assertFollowsImport({ world, run, exported }, form, worked) {
 }
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('for every config main holds, a run either refuses it, naming rigger.config.mjs and opening nothing, or opens its promotion from the branch Node\'s import of the config names', () => {
   const literal = withTopic('literal-{number}');
   const closing = literal.lastIndexOf('};');
@@ -620,7 +620,7 @@ test('for every config main holds, a run either refuses it, naming rigger.config
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given main\'s config names no topic rule, the run fails, its log names rigger.config.mjs, and it opens nothing', () => {
   const world = standardWorld();
   commit(world, 'C', { 'rigger.config.mjs': 'export default {};\n' });
@@ -637,7 +637,7 @@ test('given main\'s config names no topic rule, the run fails, its log names rig
 // Which pins move.
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given one pin behind and the other at or ahead of the tagged commit, the pull request changes only the pin that was behind', () => {
   checkObservations((observe) => {
     for (const other of ['T', 'A']) {
@@ -658,7 +658,7 @@ test('given one pin behind and the other at or ahead of the tagged commit, the p
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given main\'s pin file names a pin\'s key again, in a comment and in a job\'s env, the run reads and moves only the pin in the file\'s top-level env', () => {
   const world = standardWorld();
   const decoy = world.commits.A;
@@ -677,7 +677,7 @@ test('given main\'s pin file names a pin\'s key again, in a comment and in a job
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given main\'s pin file in a form whose value YAML may read otherwise than its pin line shows, the run fails, its log names the file, and it opens nothing', () => {
   const pin = (world) => pinFile('RIGGER_COMMIT', world.commits.P);
   const forms = [
@@ -723,7 +723,7 @@ function assertRefusedConfigPin(world, run, form) {
 }
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('a config pin main holds behind the tagged commit moves to it with no other byte of its file changed, and one main holds at the tagged commit or off its history stays as it is', () => {
   // Every row has the gate's pin behind, so each opens a promotion whose diff shows what the config pin did.
   const rows = [
@@ -765,7 +765,7 @@ test('a config pin main holds behind the tagged commit moves to it with no other
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a config pin at main whose text the pin\'s parser refuses, whose entry is no regular file, or which names no commit the run holds, the run fails naming rigger.pin.json and opens nothing, whether or not another pin is behind', () => {
   // Where a text of a kind can name a commit, it names one the run could move the pin from, so that
   // only the parser refuses it. Git reads 39 digits of a SHA, and 41, as the commit the SHA names.
@@ -832,7 +832,7 @@ test('given a config pin at main whose text the pin\'s parser refuses, whose ent
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a config pin at main that replacing its SHA once would not move, the run fails naming rigger.pin.json and opens nothing where the pin is behind, and leaves the pin where it is not', () => {
   const forms = [
     ['the key config twice with the same SHA', (commit) => `{"config":"${commit}","config":"${commit}"}\n`],
@@ -882,7 +882,7 @@ function pinnedConfigWorld({ pinned, live = withTopic('live-{number}'), change =
 const pullBranches = (world) => forgeState(world).pulls.map((pull) => pull.head.ref);
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('the promotion\'s branch follows the topic rule of the config in force at the main the run fetched: main\'s where it holds no config pin, and the pinned commit\'s where it holds one', () => {
   const unpinned = pinnedConfigWorld({ pinned: withTopic('pinned-{number}'), named: null });
   const live = runRelease(unpinned, { id: 1002 });
@@ -901,7 +901,7 @@ test('the promotion\'s branch follows the topic rule of the config in force at t
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a config pin naming a commit whose rigger.config.mjs is absent, a link or outside the workflow\'s grammar, the run fails naming that file and that commit, and opens nothing', () => {
   const relink = (world) => {
     writeFileSync(join(world.source, 'linked.config.mjs'), withTopic('pinned-{number}'));
@@ -927,7 +927,7 @@ test('given a config pin naming a commit whose rigger.config.mjs is absent, a li
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('for every combination of the gate, check and config pins behind, not behind or, for the config pin, absent, the run opens one promotion moving exactly the pins behind, or none where none is', () => {
   const [gate, check] = [PINS.RIGGER_COMMIT, PINS.SELF_HOSTING_COMMIT];
   const rows = [
@@ -964,7 +964,7 @@ test('for every combination of the gate, check and config pins behind, not behin
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given the config pin moved, the promotion\'s journal entry records its old value and its new one', () => {
   // Each pin at a commit of its own, so a value recorded for another pin is seen.
   const world = standardWorld({ pins: { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT: 'T' } });
@@ -985,7 +985,7 @@ test('given the config pin moved, the promotion\'s journal entry records its old
 // What opens nothing.
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a published release and no pin behind, the run opens nothing and its log names that no pin is behind', () => {
   const world = standardWorld({ pins: { RIGGER_COMMIT: 'T', SELF_HOSTING_COMMIT: 'A' } });
   const run = runRelease(world);
@@ -998,7 +998,7 @@ test('given a published release and no pin behind, the run opens nothing and its
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a published release whose tagged commit main does not reach, the run opens nothing and its log names the tagged commit', () => {
   const world = standardWorld();
   gitIn(world.source, 'checkout', '-q', '-b', 'side', world.commits.T);
@@ -1013,7 +1013,7 @@ test('given a published release whose tagged commit main does not reach, the run
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a published release whose tag is not v followed by package.json\'s version at the tagged commit, the run opens nothing and its log names the tag and the version', () => {
   const world = standardWorld({ tag: 'v0.1.2', version: '0.1.1' });
   const run = runRelease(world);
@@ -1026,7 +1026,7 @@ test('given a published release whose tag is not v followed by package.json\'s v
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a release event for a draft, the run opens nothing', () => {
   const world = standardWorld({ release: { draft: true } });
   const run = runRelease(world);
@@ -1035,7 +1035,7 @@ test('given a release event for a draft, the run opens nothing', () => {
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a release event for a prerelease, the run opens nothing', () => {
   const world = standardWorld({ release: { prerelease: true } });
   const run = runRelease(world);
@@ -1047,7 +1047,7 @@ test('given a release event for a prerelease, the run opens nothing', () => {
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a prerelease edited to be neither a draft nor a prerelease, exactly one promotion card and one promotion pull request for the release are open afterwards', () => {
   const world = standardWorld({ release: { prerelease: true } });
   const first = runRelease(world, { action: 'published' });
@@ -1059,7 +1059,7 @@ test('given a prerelease edited to be neither a draft nor a prerelease, exactly 
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a release event for a release the forge no longer holds, deleted or unpublished, the run opens nothing', () => {
   for (const gone of [(state) => { delete state.releases[1001]; }, (state) => { state.releases[1001].draft = true; }]) {
     const world = standardWorld();
@@ -1074,7 +1074,7 @@ test('given a release event for a release the forge no longer holds, deleted or 
 // What fails the run.
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a pin line at main absent or naming no full 40-hex SHA, the run fails and its log names the file', () => {
   const absent = standardWorld();
   commit(absent, 'N', { [PINS.SELF_HOSTING_COMMIT]: pinFile('SELF_HOSTING_COMMIT', absent.commits.P).split('\n').filter((line) => !line.includes('SELF_HOSTING_COMMIT:')).join('\n') });
@@ -1088,7 +1088,7 @@ test('given a pin line at main absent or naming no full 40-hex SHA, the run fail
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a pin naming a commit whose ancestry the run cannot read, the run fails and its log names the pin', () => {
   const world = standardWorld({ pins: { RIGGER_COMMIT: 'f'.repeat(40), SELF_HOSTING_COMMIT: 'P' } });
   const run = runRelease(world);
@@ -1100,7 +1100,7 @@ test('given a pin naming a commit whose ancestry the run cannot read, the run fa
 // Earlier runs for the release.
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a release with an open promotion card and pull request, running again opens no second card or pull request', () => {
   const world = standardWorld();
   runRelease(world);
@@ -1110,7 +1110,7 @@ test('given a release with an open promotion card and pull request, running agai
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given the owner closed a release\'s promotion pull request unmerged, running again opens nothing and its log names the closed pull request', () => {
   const world = standardWorld();
   const first = runRelease(world);
@@ -1127,7 +1127,7 @@ test('given the owner closed a release\'s promotion pull request unmerged, runni
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given the owner closed a release\'s promotion card and no promotion pull request exists, running again opens nothing and its log names the closed card', () => {
   const world = standardWorld();
   changeForge(world, (state) => {
@@ -1143,7 +1143,7 @@ test('given the owner closed a release\'s promotion card and no promotion pull r
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given an earlier run left some but not all of its writes, running again leaves exactly one promotion card and pull request for the release', () => {
   // A card alone, where the push was refused; a card and its branch, where the pull request was.
   checkObservations((observe) => {
@@ -1173,7 +1173,7 @@ test('given an earlier run left some but not all of its writes, running again le
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given an open promotion card for a release whose tag contains another release\'s tag, a run for the other release opens that release\'s own card', () => {
   const world = standardWorld();
   changeForge(world, (state) => {
@@ -1187,7 +1187,7 @@ test('given an open promotion card for a release whose tag contains another rele
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a read of the release\'s existing promotion cards or pull requests fails, the run fails and its log names that read', () => {
   checkObservations((observe) => {
     const unseeded = standardWorld();
@@ -1222,7 +1222,7 @@ function refusePushes(world, refuse = true) {
 }
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given the forge refuses minting the release App\'s token, the run fails and its log names the mint', () => {
   checkObservations((observe) => {
     for (const route of ['installation', 'mint']) {
@@ -1239,7 +1239,7 @@ test('given the forge refuses minting the release App\'s token, the run fails an
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given the forge refuses opening the promotion card, the run fails and its log names that write', () => {
   const world = standardWorld();
   changeForge(world, (state) => { state.refuse.card = 403; });
@@ -1253,7 +1253,7 @@ test('given the forge refuses opening the promotion card, the run fails and its 
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given the forge refuses opening the promotion pull request, the run fails and its log names that write', () => {
   const world = standardWorld();
   changeForge(world, (state) => { state.refuse.pull = 403; });
@@ -1265,7 +1265,7 @@ test('given the forge refuses opening the promotion pull request, the run fails 
 // Races.
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a merge to main sets one pin ahead of the tagged commit before the release job\'s first step or between two of its steps, the pull request\'s merge base is a main the run saw, and its diff moves exactly the pins behind there', () => {
   const steps = releaseJob(releaseWorkflow()).steps.length;
   // Before the first step, and after each step but the last.
@@ -1291,7 +1291,7 @@ test('given a merge to main sets one pin ahead of the tagged commit before the r
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given a merge to main moves the config pin between two of the release job\'s steps, the promotion is based on the main the run fetched and moves only the pins behind there', () => {
   const steps = releaseJob(releaseWorkflow()).steps.length;
   // The config pin behind at the main fetched, and then not; and the other way round.
@@ -1334,7 +1334,7 @@ function threeReleases(versions = ['0.1.1', '0.1.2', '0.1.3']) {
 }
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given an earlier release\'s promotion is open, a later release\'s run leaves the earlier card and pull request open and unchanged', () => {
   const world = threeReleases();
   runRelease(world, { id: 1001 });
@@ -1348,7 +1348,7 @@ test('given an earlier release\'s promotion is open, a later release\'s run leav
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given two runs for the same release, which its one concurrency group runs one after the other in either finishing order, exactly one promotion card and pull request exist for it', () => {
   // The forge runs a group's runs one at a time (Workflow syntax, `concurrency`), and one
   // release's runs share a group (the concurrency test above), so overlapping runs of one release
@@ -1362,7 +1362,7 @@ test('given two runs for the same release, which its one concurrency group runs 
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given two releases\' runs overlapping, in either finishing order, each release has exactly one promotion card and pull request', () => {
   for (const first of [1001, 1002]) {
     const world = threeReleases();
@@ -1377,7 +1377,7 @@ test('given two releases\' runs overlapping, in either finishing order, each rel
 });
 
 // Host reason: wiring; it runs the release job's step text under bash with git, openssl and node.
-// Rigger decision: none; the release workflow is this repository's own and ships in no package (D36, notes).
+// Rigger decision: none; the release workflow is this repository's own and ships in no package (D47, notes).
 test('given three releases published while the first one\'s run is in progress, each release has exactly one promotion card once every run has ended', () => {
   // As the forge queues runs (Workflow syntax, `concurrency`): it compares group names without
   // regard to case; a run whose group has one running waits, replacing any run already waiting
