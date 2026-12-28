@@ -2695,11 +2695,11 @@ test('a start passes over a directory it may not search and begins work, except 
 
 // The defect: a group's id, shown to have left the dispatch, taken for the dispatch's again once the program that has it is told by no leader.
 // Part of R-STATE-44, whose own test is above.
-test("a group whose id a read or a signal shows has left the dispatch is never signalled again, whatever later reads answer", { timeout: 240_000 }, async (t) => {
+for (const by of ['an ending', ...ACTS]) test(`${by} never signals again a group whose id a read or a signal shows has left the dispatch, whatever later reads answer`, { timeout: 240_000 }, async (t) => {
   const lstart = (args) => String(args.at(-1)).endsWith('lstart=');
   const [leader, member, child] = ["another program's leader", 'a member older than its own leader', 'no process'];
   let learned = 0;
-  for (const by of ['an ending', ...ACTS]) for (const shows of [leader, member, child]) for (const after of by === 'an ending' ? ['answer', 'fail'] : ['answer', 'fail', 'hang, and Rigger exits']) await t.test(`${by}: a read shows ${shows}, and later reads ${after}`, async (t) => {
+  for (const shows of [leader, member, child]) for (const after of by === 'an ending' ? ['answer', 'fail'] : ['answer', 'fail', 'hang, and Rigger exits']) await t.test(`a read shows ${shows}, and later reads ${after}`, async (t) => {
     const from = learned;
     // A member that outlives its kill holds the group past the reads that would empty it. Past the 30th read a pass only repeats those before it.
     for (const stays of [false, true]) for (let at = 1, made = true; made && at <= 30; at += 1) {
@@ -2766,7 +2766,7 @@ test("a group whose id a read or a signal shows has left the dispatch is never s
     }
     assert.ok(learned > from, 'the premise: a read or a signal shows it');
   });
-  assert.ok(learned > 100, `the premise: the orders are made, ${learned}`);
+  assert.ok(learned > 50, `the premise: the orders are made, ${learned}`);
 });
 
 // The defect: the record names by its number and start time alone a process whose name and command line a read gave.
