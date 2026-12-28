@@ -2527,13 +2527,14 @@ test('a pass whose read lists no live leader ends the group where it knows a pro
   for (const { knows, by, ends } of [
     { knows: 'its member, alive', by: 'member', ends: true },
     { knows: 'its member, a zombie', by: 'zombie', ends: true },
+    { knows: 'one that joined it as the command ran, which only a later read of the whole table listed', by: 'table', ends: true },
     { knows: 'one that joined it before an earlier pass, whose read listed it', by: 'pass', ends: true },
     { knows: 'none', ends: false },
     { knows: 'none, though one there has the number of a member', by: 'another start', ends: false },
   ]) await t.test(`it knows ${knows}`, async (t) => {
     const world = failedReadWorld(t);
     const [{ group }] = world.models;
-    const [member, joined, last] = [group + 1, group + 70, by === 'pass' ? group + 71 : group + 70];
+    const [member, joined, last] = [group + 1, group + 70, by === 'pass' || by === 'table' ? group + 71 : group + 70];
     let from;
     const act = await acts(world, 'a pass', { begins() {
       from = world.signals.length;
@@ -2541,6 +2542,7 @@ test('a pass whose read lists no live leader ends the group where it knows a pro
       if (by === 'zombie') world.runsProcess(member, { group, state: 'Z', kept: true });
       if (by === 'another start') world.runsProcess(member, { group, started: LATER });
       world.runsProcess(joined, { group });
+      if (by === 'table') world.runsProcess(last, { group });
       if (by !== 'pass') return;
       // The first pass confirms the group with both, and can read no more of it, so it kills nothing.
       let starts = 0;
@@ -2550,6 +2552,11 @@ test('a pass whose read lists no live leader ends the group where it knows a pro
         onRead(read);
       };
     } });
+    if (by === 'table') {
+      // Exited and never reaped, so the command's own ending leaves it there for the pass.
+      world.runsProcess(joined, { group, state: 'Z', kept: true });
+      await world.advance(1000);
+    }
     act.go();
     if (by === 'pass') {
       await world.runsUntil(() => world.passes() >= 1, 'no pass was made');
