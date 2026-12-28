@@ -542,6 +542,10 @@ This card takes one step there. L0 signals none of such a group, and Rigger name
 number. `fcd8f8c3` gave the group up and said nothing. `main` ends such a process at its command's own ending where no read
 failed. This card leaves it running there, names it, and starts no more work.
 
+That naming does not reach every process. A child in a group of its own, which only a late read shows, can be left running with
+nothing said, and the next command starts. `main` ends that child. #2170 closes this on Linux only, so it stays on macOS, where
+setting the clock back is enough. Round four's "A limit where the host's clock moves" gives the orders.
+
 Three more steps were built on it and taken out again. They named a process that had left its group, asked for one by its
 pid alone in a pass's last read, and dropped an old start time from a sign. They were built in increments, and each was sound for the order it was written
 for, and each time a further read turned out to compare start times. An attack on the third found four orders more: three
