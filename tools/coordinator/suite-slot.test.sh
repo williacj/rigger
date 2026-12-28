@@ -954,6 +954,7 @@ for mode in early term ignore kill; do
     print $f "$$\n"; close $f;
     pause();
   ' "$T" "$mode" >"$T/pipe" 2>&1 & PA=$!; bg_track "$PA"
+  signal_status=none
   expected=7
   if [ "$mode" != early ]; then
     check "$mode command ready" wait_for 8 test -s "$T/child.pid"
@@ -961,14 +962,19 @@ for mode in early term ignore kill; do
     if [ "$mode" = kill ]; then
       # Record any other children, even timers that closed their own pipes.
       helpers=$(/bin/ps -axo pid=,ppid= | awk -v w="$PA" -v c="$child" '$2==w && $1!=c { print $1 }')
-      kill -KILL "$PA"; expected=137
+      kill -KILL "$PA"; signal_status=$?; expected=137
     else
-      kill -TERM "$PA"; expected=143
+      kill -TERM "$PA"; signal_status=$?; expected=143
     fi
   fi
   check "$mode pipe reached EOF" wait_for 17 dead "$reader"
-  reap "$reader"
-  reap "$PA" 2>/dev/null; check "$mode wrapper status" [ $? = "$expected" ]
+  reap "$reader"; reader_status=$?
+  reap "$PA" 2>"$T/wrapper.wait"; wrapper_status=$?
+  if [ "$wrapper_status" != "$expected" ]; then
+    echo "pipe evidence mode=$mode signal=$signal_status reader=$reader_status wrapper=$wrapper_status expected=$expected" >&2
+    cat "$T/wrapper.wait" >&2
+  fi
+  check "$mode wrapper status" [ "$wrapper_status" = "$expected" ]
   if [ "$mode" = kill ]; then
     for helper in $helpers; do check "timer exited with wrapper" wait_for 5 dead "$helper"; done
     check "past orphan deadline" wait_for 8 past "$(now)" 2.2
