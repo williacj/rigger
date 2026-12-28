@@ -1192,3 +1192,23 @@ shows is #2174's.
 | another dispatch's read under way as a dispatch settles | fails: the entry is back |
 | G1, G8, G12, and a pass that knows a process there | pass: round three's rule covered these another way |
 | a read under way as Rigger exits | added for the refusal to mark a settled dispatch |
+
+### Known limits
+
+- A whole-table read that succeeds, lists no process of the group and leaves out a live one, while a signal still reaches the
+  group, is still the last read that confirmed it. The next pass then knows no process there, leaves the group running and
+  names it. A probe on an injected host showed it; no real `ps` has been seen to do so.
+- A late read can tie a process to the dispatch by the group alone, and a later read made for the dispatch can then show
+  another leader. The first read's sign stays, though `R-STATE-56` puts that process out: one warning too many.
+
+### A zombie's start time on a real host
+
+A pass's reads now take a zombie's start time too, where `main` passes over it. So one that could not be read, or that
+changed as the process ended, would fail a read `main` passes, or hide a process the pass knows. On macOS 27.2.1 (26B131) with
+Node 26.15.1, on 2026-12-28, a script made a group of two processes whose parent did not reap them. It ran `startsIn` itself,
+its group read, and the tracker's whole-table read: with both alive, 3 s after one had ended, and 3 s after the second had.
+It did so with the leader ending first and the member first, each by its own exit and by a kill. In all four runs both zombies
+were listed as `Z` with the start they had alive, `startsIn` read them, and the whole-table read gave the same second.
+
+Linux is unproved here. From the source `startOf` cites, procps adds the start in the process's own `/proc` entry to the
+host's boot time, and that entry lasts until the parent reaps the process.
