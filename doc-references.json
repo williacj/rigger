@@ -66,7 +66,6 @@
   },
   "exempt": {
     "paths": {
-      "rigger.pin.json": "D38 names the config pin, which this repository adds only at the last step of D38 rule 6",
       "temporal.tls": "R-CONFIG-17 to R-CONFIG-20 name the config key temporal.tls, which is no file"
     }
   },

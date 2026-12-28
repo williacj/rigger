@@ -189,7 +189,7 @@ Every agent judge, whatever its role, loads `.claude/skills/code-review/` and ru
 
 Once "rigger/gate" and "self-hosting" are green, anyone may merge: the engine's lane or a
 person. A pull request changing an authored document in "What binds", or a path "Self-hosting"
-lists as needing the owner's marker, also needs a sound owner marker at its head (`D37` rules 5
+lists as needing the owner's marker, also needs a sound owner marker at its head (`D48` rules 5
 and 7). Every other path merges on its judges alone. The owner's merge is no verdict; the owner's
 marker is.
 
@@ -199,26 +199,26 @@ marker is.
 outside the source tree, because an agent it dispatches can delete the runtime it runs under.
 `npm link` does not satisfy this, and the worktree root belongs outside the checkout and the
 package. **No maker is dispatched for a card that changes a path needing the owner's marker**
-(`D37` rule 5), whoever dispatches it. Each path below takes effect on merge, except the
+(`D48` rule 5), whoever dispatches it. Each path below takes effect on merge, except the
 release workflow, which needs the owner's marker but takes effect at a release whose tagged commit
-carries it (`D36`). "Review and merge" says how one merges.
+carries it (`D47`). "Review and merge" says how one merges.
 
 The source of the next version is not listed: `src/`, `templates/`, `scripts/gate-check.mjs`,
-and `.github/scripts/` other than `.github/scripts/check-test-list-growth.mjs` and
-`.github/scripts/self-hosted-job-guard.cjs`.
+`rigger.config.mjs`, and `.github/scripts/` other than
+`.github/scripts/check-test-list-growth.mjs` and `.github/scripts/self-hosted-job-guard.cjs`.
 It takes effect only when the installed tarball is reinstalled (`R-SAFE-5`) or a pin moves
-(`D37` rule 6). After v0, a published release opens the pull request moving each pin behind its
-tagged commit (`D36`). A maker may be dispatched for it, and it merges on its judges alone.
+(`D48` rule 6). After v0, a published release opens the pull request moving each pin behind its
+tagged commit (`D47`). A maker may be dispatched for it, and it merges on its judges alone.
 
 ### Paths needing the owner's marker
 
-A merge here can change the enforcer at once (`D37` rules 6 and 7; `ARCHITECTURE.md`, "The
-gate"). Moving the gate's pin or the check's is such a merge:
+A merge here can change the enforcer at once (`D48` rules 6 and 7; `ARCHITECTURE.md`, "The
+gate"). Moving a pin is such a merge:
 
 - The workflows: `.github/workflows/`. Any of them can reach the App's key that posts
   `self-hosting`, and the enforcer's own, `.github/workflows/self-hosting.yml`, pins the check's
   code.
-- The live config, which the check imports and runs: `rigger.config.mjs`.
+- The config pin, naming the config the check runs: `rigger.pin.json`.
 
 ### Paths that merge on their judges alone
 
@@ -237,7 +237,7 @@ gate"). Moving the gate's pin or the check's is such a merge:
 Working by hand, create your own worktree; a dispatched session is already in one. The main
 checkout is not a workspace. Branch for every piece of work. Nothing reaches `main` except
 through the gate, the forge's required checks, "rigger/gate" and "self-hosting" among them
-(`D37` rule 7). Every pull request into `main` comes from its card's branch, named by the topic
+(`D48` rule 7). Every pull request into `main` comes from its card's branch, named by the topic
 rule in `rigger.config.mjs`. Commit atomically and often, with messages that say why.
 `git status` before `git add -A`. Commit a journal entry with the work that produced it, as its
 own file in `docs/journal/` named `<date>-<time>-<card>-<slug>.md`.
