@@ -1323,23 +1323,6 @@ const timed = (role, timeout) => ({ ...rigger.roles, [role]: { ...rigger.roles[r
 /** A world for a judges' claim: the card in Review, its pull request open at `TIP` holding `comments`, under a kind whose panel is `judges`. */
 const reviewing = (judges = ['reviewer'], comments = [], more = {}) => ({ stage: 'review', kinds: kinded(judges), repository: pushed(comments), ...more });
 
-// Host reason: wiring; each kind of judge failure reaches L2's settle through the card workflow, real dispatches of the judge double and the Service.
-// Ordinary decision counterpart: test/judge-answer.test.mjs :: 1437 A2: zero exit without a verdict records one failure and spends no round
-// proves R-LOOP-50
-test('R-LOOP-50: a judge dispatched through the card workflow that exits non-zero has `judge.failed` recorded for its dispatch, with the exit code L1 recorded', SETTLES_WITHIN, async (t) => {
-  const here = await built(t, 'loop25-fail', { world: reviewing(), doubles: { reviewer: 'fail' } });
-  const { result, events } = await here.ran(await here.claim());
-  assert.equal(result.status, 'fulfilled', `the run returned:\n${traceOf(events)}`);
-  const [dispatched] = dispatchesOf(events, 'reviewer');
-  assert.ok(dispatched, 'the judge dispatched through the card workflow');
-  const failed = l2Of(here, 'judge.failed');
-  assert.equal(failed.length, 1, `one judge.failed:\n${traceOf(events)}`);
-  assert.deepEqual([failed[0].role, failed[0].head], ['reviewer', TIP], 'it names the judge and its head');
-  assert.equal(failed[0].outcome.exit, exitOf(here, failed[0].dispatch), 'its outcome carries the exit code L1 recorded for the dispatch');
-  assert.deepEqual(l2Of(here, 'review.escalate'), [], 'one failure escalates nothing');
-  assert.deepEqual(emptyingsIn(events), [], 'no verdict read, so the judge\'s directory is kept (R-WORK-80)');
-});
-
 // Host reason: wiring; two judge failures across two claims' runs escalate through the card workflow's panel, its escalation write and the Service.
 // Ordinary decision counterpart: test/judge-dispatch.test.mjs :: 1437 B2: a fresh timeout invocation completes an earlier exit failure pair
 // proves R-LOOP-26
@@ -1395,26 +1378,9 @@ async function refusedEscalation(t, name, refusal = { commentReplies: { [CARD]: 
   return here;
 }
 
-/** Asserts that `here`'s claim run as `ran` escalated the card again with the escalation the record first holds, and dispatched no judge. */
-function escalatedAgain(here, ran, what) {
-  const raised = l2Of(here, 'review.escalate');
-  assert.equal(ran.result.status, 'fulfilled', `${what}: the claim returned:\n${traceOf(ran.events)}`);
-  assert.equal(raised.length, 2, `${what}: escalated again`);
-  assert.deepEqual([raised[1].category, raised[1].reason], [raised[0].category, raised[0].reason], `${what}: with the same category and reason, naming the same two failed dispatches`);
-  assert.deepEqual(dispatchesOf(ran.events, 'reviewer'), [], `${what}: no judge dispatched`);
-  assert.equal(l2Of(here, 'judge.failed').length, 2, `${what}: no further failure`);
-  escalationWritten(here, raised[0].reason, what);
-}
-
 // Host reason: wiring; a refused judge-failure escalation is escalated again by a later claim's `decide` and escalation write through the card workflow.
 // Ordinary decision counterpart: test/judge-dispatch.test.mjs :: reviewer probe: a fresh invocation retries the refused timeout escalation before dispatching again
 test('#1663 rows A and C through the card workflow: a refused judge-failure escalation is escalated again by a later claim, with no judge dispatched, after a second refusal', SETTLES_WITHIN, async (t) => {
-  await t.test('A', async (t) => {
-    const here = await refusedEscalation(t, 'row-a');
-    here.alter((repository) => { delete repository.commentReplies; });
-    escalatedAgain(here, await here.ran(await here.claim()), 'A');
-    assert.equal(columnOf(here), 'owner', 'A: the card is with the owner');
-  });
   await t.test('C', async (t) => {
     const here = await refusedEscalation(t, 'row-c');
     // Each forge call the world made, as it records them (`test/workers-world.mjs`): the escalation's comment is a POST to the card's comments.
@@ -1443,14 +1409,32 @@ test('#1663 rows A and C through the card workflow: a refused judge-failure esca
     assert.deepEqual([raised[2].category, raised[2].reason], [raised[0].category, raised[0].reason], 'C: with the same category and reason');
     assert.deepEqual(dispatchesOf(third.events, 'reviewer'), [], 'C: no judge dispatched in either');
     escalationWritten(here, raised[0].reason, 'C');
+    // Row A on this execution: the claim after a refused escalation, its refusal gone, escalates it again.
+    assert.equal(third.result.status, 'fulfilled', `A: the claim returned:\n${traceOf(third.events)}`);
+    assert.equal(l2Of(here, 'judge.failed').length, 2, 'A: no further failure');
+    assert.equal(columnOf(here), 'owner', 'A: the card is with the owner');
   });
 });
 
 // Host reason: wiring; a completed escalation the owner answered resets the count, read by a later claim's `decide` through the card workflow.
 // Ordinary decision counterpart: test/judge-dispatch.test.mjs :: 1437 B8: a recorded loop or maker escalation separates fresh judge failure invocations
+// proves R-LOOP-50
 test('#1663 row D through the card workflow: a judge-failure escalation completed and answered by the owner, the card back in Review, has no escalation and the judge dispatched, its earlier failures counted no more', SETTLES_WITHIN, async (t) => {
   const here = await built(t, 'row-d', { world: reviewing(), doubles: { reviewer: 'fail' } });
-  await here.ran(await here.claim());
+  const first = await here.ran(await here.claim());
+  // R-LOOP-50, on the first claim's run: a judge dispatched through the card workflow that exits non-zero.
+  await t.test('R-LOOP-50: a judge dispatched through the card workflow that exits non-zero has `judge.failed` recorded for its dispatch, with the exit code L1 recorded', () => {
+    const { result, events } = first;
+    assert.equal(result.status, 'fulfilled', `the run returned:\n${traceOf(events)}`);
+    const [dispatched] = dispatchesOf(events, 'reviewer');
+    assert.ok(dispatched, 'the judge dispatched through the card workflow');
+    const failed = l2Of(here, 'judge.failed');
+    assert.equal(failed.length, 1, `one judge.failed:\n${traceOf(events)}`);
+    assert.deepEqual([failed[0].role, failed[0].head], ['reviewer', TIP], 'it names the judge and its head');
+    assert.equal(failed[0].outcome.exit, exitOf(here, failed[0].dispatch), 'its outcome carries the exit code L1 recorded for the dispatch');
+    assert.deepEqual(l2Of(here, 'review.escalate'), [], 'one failure escalates nothing');
+    assert.deepEqual(emptyingsIn(events), [], 'no verdict read, so the judge\'s directory is kept (R-WORK-80)');
+  });
   await here.ran(await here.claim());
   assert.equal(columnOf(here), 'owner', 'the premise: the escalation completed');
   // The owner answers: the escalation's label off the card's issue, and the card moved back to Review.
@@ -1619,9 +1603,7 @@ test('A1 to A10: an attempt the card workflow could not make takes v0\'s path, e
       assert.match(raised[0].reason, refusal, `${row}: naming the refusal`);
       assert.equal(columnOf(here), 'owner', `${row}: to the owner`);
       assert.equal(here.closers().length, 0, `${row}: never a hold`);
-      const judge = options.fails?.reviewer !== undefined || options.scratch !== undefined;
-      if (judge) assert.equal(scheduledOn(events).filter(({ name, input }) => name === (options.scratch ? 'dispatchRole' : 'prepareWorkspace') && input.judge === 'reviewer').length, 1, `${row}: no second attempt`);
-      else assert.equal(preparesOf(events).length, options.fails.workspace.length, `${row}: no further attempt`);
+      assert.equal(preparesOf(events).length, options.fails.workspace.length, `${row}: no further attempt`);
     });
   }
   await t.test('A3 beside a judge whose directory is refused: no second try once the panel is interrupted', async (t) => {
@@ -1768,7 +1750,7 @@ const escalating = (more = {}) => ready({ escalate: { ...rigger.escalate, ambigu
 
 // Host reason: wiring; an escalation L2 routes to a role has that role dispatched under the same claim, through the card workflow, real dispatches and the Service.
 // Ordinary decision counterpart: test/activities.test.mjs :: each Writes activity has the effect its row of the card's table gives, and no other, where L2 answers the row's case
-// proves R-ESCALATE-15, R-ESCALATE-16, R-ESCALATE-18, R-ESCALATE-23, R-ESCALATE-24, R-ESCALATE-25, R-ESCALATE-26
+// proves R-ESCALATE-15, R-ESCALATE-16, R-ESCALATE-18, R-ESCALATE-23, R-ESCALATE-24, R-ESCALATE-26
 test('E1 to E8: an escalation routed to a role takes v0\'s path through the card workflow', SETTLES_WITHIN, async (t) => {
   await t.test('E1 and E3: the role dispatched under the same claim, handed the card, its acceptance and the maker\'s reason, then moving the card to Review', async (t) => {
     const here = await built(t, 'e1-routed', { world: escalating(), doubles: { engineer: 'note:ambiguous', pm: 'push' } });
@@ -2069,30 +2051,7 @@ async function workersHere(t, root, { kinds, doubles, memory }) {
   return here;
 }
 
-// Host reason: wiring; one memory handed to the engine's loop over the production claims and to both activity factories on the `rigger` worker records the judge the card workflow's `dispatchRole` started, and the engine's next pull reads it through the Service's runs.
-// Ordinary decision counterpart: test/dispatch-activities.test.mjs :: handed a memory, a judge's dispatch L1 settled with a result adds that judge's identity to it, and nothing else
-test('a no-clock run over the production claims, its one memory handed to the loop and to both activity factories on the `rigger` worker, dispatches a reviewer that exits with no verdict once, recording one `judge.failed` and no `judge-failed-twice`', SETTLES_WITHIN, async (t) => {
-  const memory = { actions: new Set(), deferred: new Set(), barred: new Set() };
-  const root = realpathSync.native(temporaryDirectory('rigger-card-memory-'));
-  const kinds = kinded(['reviewer']);
-  // The engineer opens the card's pull request; the reviewer exits 0 leaving no verdict.
-  const here = await workersHere(t, root, { kinds, doubles: { engineer: 'push', reviewer: 'ran' }, memory });
-  const { claims } = await recordedClaims(t);
-  // The engine reads the forge the workers write, its board's priority undeclared, as the fake board holds no Priority field.
-  const config = { ...here.config, board: { ...here.config.board, priority: undefined } };
-  const board = readSide({ ...config.board, repo: config.repo }, { send: here.given.send, emitter: here.given.sink.emitter({ layer: 'L0' }) });
-  // The claims path makes no directory and dispatches nothing in the engine, so L1's handles here are never called.
-  const unused = async () => { throw new Error('the engine made a directory on the claims path'); };
-  const engine = loop({ config, board, facts: here.given.facts, l2: {}, sink: here.given.sink, kill: async () => {}, workspace: unused, judgeDirectory: unused, removeDirectories: unused, state: here.state, readRecord: here.events, environment: {}, run: 'r-memory', claims, memory });
-  const reached = await engine.run();
-  assert.ok(existsSync(join(root, 'reviewer.ran')), `the premise: the reviewer ran: ${JSON.stringify(reached)}`);
-  const failed = here.events().filter(({ event, layer }) => event === 'judge.failed' && layer === 'L2');
-  assert.deepEqual(failed.map(({ role }) => role), ['reviewer'], `one judge.failed for the reviewer: ${JSON.stringify(reached)}`);
-  const twice = here.events().filter(({ event, code }) => event === 'decide.answered' && code === 'judge-failed-twice');
-  assert.deepEqual(twice, [], 'no escalation coded judge-failed-twice');
-});
-
-// Host reason: wiring; a `card-<n>` run on the Service whose `decide` finds every judge L2 owes in the memory the `rigger` worker shares with the engine returns an ignore the engine must not set aside.
+// Host reason: wiring; one memory handed to the engine's loop over the production claims and to both activity factories on the `rigger` worker records the judge the card workflow's `dispatchRole` started, and a `card-<n>` run on the Service whose `decide` finds every judge L2 owes in that memory returns an ignore the engine must not set aside.
 // Ordinary decision counterpart: test/claims.test.mjs :: a no-clock card-<n> run whose panel every judge was remembered from is not set aside, so the next pull claims the judge owed at a head pushed since
 test('a no-clock run over the production claims leaves out the reviewer it ran at a head, and dispatches the reviewer owed at a head pushed after a run that found it remembered', SETTLES_WITHIN, async (t) => {
   const memory = { actions: new Set(), deferred: new Set(), barred: new Set() };
@@ -2111,8 +2070,11 @@ test('a no-clock run over the production claims leaves out the reviewer it ran a
     if (claimed === 2) atHead(TIP);
     return start(...given);
   };
+  // Row 39's observations of the first claim, taken as its run returns, before the head moves.
+  let first;
   claims.result = async (...given) => {
     const value = await result(...given);
+    if (claimed === 1) first = { ran: existsSync(join(root, 'reviewer.ran')), failed: here.events().filter(({ event, layer }) => event === 'judge.failed' && layer === 'L2').map(({ role }) => role) };
     if (claimed === 1) atHead('c'.repeat(40));
     if (claimed === 2) atHead('e'.repeat(40));
     return value;
@@ -2124,6 +2086,11 @@ test('a no-clock run over the production claims leaves out the reviewer it ran a
   const reached = await engine.run();
   const heads = here.events().filter(({ event, layer }) => event === 'judge.failed' && layer === 'L2').map(({ head }) => head);
   assert.deepEqual(heads, [TIP, 'e'.repeat(40)], `the reviewer failed once at TIP and once at E, never again at TIP: ${JSON.stringify(reached)}`);
+  // Row 39 on this execution: the one memory handed to the loop and to both activity factories.
+  assert.ok(first?.ran, `the first claim: the premise, the reviewer ran: ${JSON.stringify(reached)}`);
+  assert.deepEqual(first.failed, ['reviewer'], `the first claim: one judge.failed for the reviewer: ${JSON.stringify(reached)}`);
+  const twice = here.events().filter(({ event, code }) => event === 'decide.answered' && code === 'judge-failed-twice');
+  assert.deepEqual(twice, [], 'no escalation coded judge-failed-twice');
 });
 
 /** The decision a dispatching claim's `decide` answers for a panel of `judges`, under the least heartbeat settings the validator admits. */
