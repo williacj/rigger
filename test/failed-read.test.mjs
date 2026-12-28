@@ -2558,21 +2558,24 @@ test('a pass whose read lists no live leader ends the group where it knows a pro
     { knows: 'its member, alive', by: 'member', ends: true },
     { knows: 'its member, a zombie', by: 'zombie', ends: true },
     { knows: 'one that joined it as the command ran, which only a later read of the whole table listed', by: 'table', ends: true },
+    { knows: 'one that only a later read of the whole table listed, as the command ran and a moved clock gave each process another start', by: 'moved', ends: true },
     { knows: 'one that joined it before an earlier pass, whose read listed it', by: 'pass', ends: true },
     { knows: 'none', ends: false },
     { knows: 'none, though one there has the number of a member', by: 'another start', ends: false },
   ]) await t.test(`it knows ${knows}`, async (t) => {
     const world = failedReadWorld(t);
     const [{ group }] = world.models;
-    const [member, joined, last] = [group + 1, group + 70, by === 'pass' || by === 'table' ? group + 71 : group + 70];
+    const [member, joined, last] = [group + 1, group + 70, ['pass', 'table', 'moved'].includes(by) ? group + 71 : group + 70];
+    const whole = by === 'table' || by === 'moved';
+    const start = by === 'moved' ? { started: LATER } : {};
     let from;
     const act = await acts(world, 'a pass', { begins() {
       from = world.signals.length;
       if (by === 'member' || by === 'pass') world.runsProcess(member, { group });
       if (by === 'zombie') world.runsProcess(member, { group, state: 'Z', kept: true });
       if (by === 'another start') world.runsProcess(member, { group, started: LATER });
-      world.runsProcess(joined, { group });
-      if (by === 'table') world.runsProcess(last, { group });
+      world.runsProcess(joined, { group, ...start });
+      if (whole) world.runsProcess(last, { group, ...start });
       if (by !== 'pass') return;
       // The first pass confirms the group with both, and can read no more of it, so it kills nothing.
       let starts = 0;
@@ -2582,9 +2585,10 @@ test('a pass whose read lists no live leader ends the group where it knows a pro
         onRead(read);
       };
     } });
-    if (by === 'table') {
+    if (whole) {
+      if (by === 'moved') for (const row of world.table.values()) if (row.group === group) row.started = LATER;
       // Exited and never reaped, so the command's own ending leaves it there for the pass.
-      world.runsProcess(joined, { group, state: 'Z', kept: true });
+      world.runsProcess(joined, { group, state: 'Z', kept: true, ...start });
       await world.advance(1000);
     }
     act.go();
@@ -2607,6 +2611,33 @@ test('a pass whose read lists no live leader ends the group where it knows a pro
   });
 });
 
+// The defect: a read that lists the leader not kept as what a pass knows the group by, where it began before the group was made, so the dispatch's own is left running.
+// Part of R-STATE-44, whose own test is above.
+test('a pass ends a group it knows only by a read that began before the group was made and listed its leader', { timeout: 30_000 }, async (t) => {
+  const world = failedReadWorld(t, { count: 2 });
+  const [, { group }] = world.models;
+  const [listed, last] = [group + 60, group + 61];
+  await world.start();
+  let release;
+  const answer = { hold(done) { release = done; }, status: 0, stdout: '', stderr: '' };
+  world.fail('whole', answer, 1);
+  await world.advance(1000);
+  assert.ok(release, 'the premise: a read of the whole table is under way');
+  await world.start();
+  // Exited and never reaped, so the command's own ending leaves it there for the pass.
+  world.runsProcess(listed, { group, state: 'Z', kept: true });
+  answer.stdout = [...world.table.values()].map((row) => `${row.pid} ${row.parent} ${row.group} ${row.started}\n`).join('');
+  release();
+  await world.settles();
+  assert.equal(world.reads.filter(({ part }) => part === 'whole').at(-1).at, 1000, 'the premise: no later read of the whole table has begun');
+  world.fail('workspace', undefined, 1);
+  let joined = false;
+  world.onRead = ({ part }) => { if (part === 'starts' && !joined) { joined = true; world.runsProcess(last, { group }); } };
+  world.finish(1);
+  await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
+  assert.deepEqual([joined, world.isEnded(last), world.recorded()], [true, true, []], 'the dispatch\'s own process was left running');
+});
+
 // The defects: a pass that signals a group in which it reads nothing alive, or one that leaves such a group unread, so new work waits until a zombie is reaped.
 // Part of R-STATE-44, whose own test is above.
 test('a pass whose read lists only exited processes signals nothing in the group and leaves no sign, whether or not it knows one of them', { timeout: 30_000 }, async (t) => {
@@ -2626,6 +2657,36 @@ test('a pass whose read lists only exited processes signals nothing in the group
     assert.deepEqual(world.signals.slice(from).filter(({ target, name }) => name !== 0 && [-group, group + pid].includes(target)), [], 'the group was signalled');
     assert.deepEqual([world.recorded(), world.standing(), world.passes()], [[], [], 1], 'the group was left unread, or a sign is left');
   });
+});
+
+// The defect: a pass's read that lists nothing alive refreshing what the next read is compared with, though it proves nothing about whose the group is.
+// Part of R-STATE-44, whose own test is above.
+test('an exited process that only a read listing nothing alive showed ties the group to the dispatch at no later read, though that read listed one the pass knows', { timeout: 30_000 }, async (t) => {
+  const world = failedReadWorld(t);
+  const [{ group }] = world.models;
+  const [known, exited, joined] = [group + 1, group + 60, group + 61];
+  const act = await acts(world, 'a pass', { begins() {
+    world.runsProcess(known, { group, state: 'Z', kept: true });
+    world.runsProcess(exited, { group, started: LATER, state: 'Z', kept: true });
+    world.table.delete(group + 9);
+  } });
+  world.fail('workspace', undefined, 3);
+  let [starts, from] = [0, undefined];
+  const { onRead } = world;
+  world.onRead = (read) => {
+    if (read.part === 'starts' && (starts += 1) === 2) {
+      assert.deepEqual([...world.table.values()].filter((row) => row.group === group).map((row) => [row.pid, row.state]), [[known, 'Z'], [exited, 'Z']], 'the premise: the first read listed the two alone');
+      from = world.signals.length;
+      world.table.delete(known);
+      world.runsProcess(joined, { group, started: LATER });
+    }
+    onRead(read);
+  };
+  act.go();
+  await world.runsUntil(() => act.over, 'the act did not end');
+  assert.ok(from !== undefined && world.table.has(exited), 'the premise: a second read listed the exited process beside a live one');
+  assert.deepEqual([world.signals.slice(from).filter(({ target, name }) => name !== 0 && [-group, joined].includes(target)), world.isEnded(joined)], [[], false], 'the group was signalled');
+  assert.ok(world.recorded().includes(`group ${group}`), 'the group was not left unread');
 });
 
 // The defect: an exited process of another program's, which the ending's own read of the whole table was the first to list, taken for proof of the group by a pass.
