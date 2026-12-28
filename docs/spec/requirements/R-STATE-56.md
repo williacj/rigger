@@ -6,7 +6,7 @@ ABOUTME: Requirement R-STATE-56 of Rigger's requirement register, with any rows 
 
 ### R-STATE-56 — A process Rigger cannot tell is the dispatch's
 
-Each row is one process that Rigger's reads showed as Rigger ended a dispatch. The system can give the number of a process or a group to another program once it is free. A read shows descent only through the group where nothing but the group's number ties the process to the dispatch. A later row bounds the rows above it.
+Each row is one process that Rigger's reads showed as Rigger ended a dispatch. A read here is one Rigger makes for that dispatch, and one read can be made for several. A read that began before the dispatch's command returned does not show that the group is another program's, since a clock that moved can look the same. The system can give the number of a process or a group to another program once it is free. A read shows descent only through the group where nothing but the group's number ties the process to the dispatch. A later row bounds the rows above it.
 
 | What the reads showed | Scope |
 |---|---|

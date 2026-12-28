@@ -13,10 +13,10 @@ whole dispatch again a second after each try, and the failure stands 55 s after 
 
 ## Budget
 
-`npm run budget:package` counts 15,788 lines at 2332a9d9, against 15,940, and 15,215 at the merge base 85b6ef32. So this card
-adds 573. By the script's per-file counts L0 grows by 282 and L1 by 291: `process.mjs` 1,238 to 1,520, `run.mjs` 506 to
-757 and `groups.mjs` 129 to 169. Their rows rise by 290 and 300, and the package by 530, as the card fixes. The figures
-further down are of their own rounds.
+`npm run budget:package` counts 15,806 lines at round four's code, against 15,940, and 15,249 at the merge base a8dbde91. So
+this card adds 557. By the script's per-file counts L0 grows by 268 and L1 by 289: `process.mjs` 1,238 to 1,506,
+`run.mjs` 506 to 755 and `groups.mjs` 129 to 169. Their rows rise by 270 and 290, and the package by 530. The figures further
+down are of their own rounds.
 
 ## Each item and its test
 
@@ -32,9 +32,9 @@ further down are of their own rounds.
 | 6 | FR "a failure no read settles stands 55 s after", also with a read that began before that moment and with the clock set back or on; FR "a failure stands in time, and its dispatch settles, wherever in the dispatch's reads the host's clock is set back or on" |
 | 7 | FR "a read that fails after a failure was settled has 55 s of its own" |
 | 8 | FR "the failure of a stopped dispatch stands 30 s after the stop", "a directory a stop's ending may not search stands 30 s after the stop" and "a stopped dispatch gives up a group L0 cannot confirm 30 s after its stop" |
-| 9 | FR item 2's test, L4, the older process and its two rows among them; FR "a group whose id a read or a signal shows has left the dispatch", G1 to G9: FR "a read under way as another shows that the group id has left the dispatch", "a whole-table read marks the group of each dispatch it shows to have lost its id" and "while its command runs, no read shows a dispatch's group to be another's", where each row opens with its id; FR "a pass whose read hangs signals nothing in a group that took the id meanwhile", "a group ending whose confirming read fails" and "an exit during a pass kills its group only within a second" |
+| 9 | FR item 2's test, L4, the older process and its two rows among them; FR "a group whose id a read or a signal shows has left the dispatch", G1 to G12: FR "G1: once a read made for the dispatch shows another leader", "a read under way as another shows that the group id has left the dispatch", "a whole-table read says whose a group is only for a dispatch it is made for" and "while its command runs, no read shows a dispatch's group to be another's", where each row opens with its id; FR "a pass whose read lists no live leader ends the group where it knows a process there"; FR "a pass whose read hangs signals nothing in a group that took the id meanwhile", "a group ending whose confirming read fails" and "an exit during a pass kills its group only within a second" |
 | 10 | FR "a descendant that left its group", E1 to E3 |
-| 11 | FR "a dispatch whose failure was settled hands back"; FL "a card whose failed read was settled goes on" |
+| 11 | FR "a dispatch whose failure was settled hands back"; FL "a card whose failed read was settled goes on"; FR "another dispatch's read under way as a dispatch settles", and "a read under way as Rigger exits, which then shows that the group's number has left" |
 | 12 | FR "a command that prepares a dispatch settles only once" |
 | 13 | FR "a scratch directory stays while its dispatch's failure is pending or stands" |
 | 14 | FL "two passes that cannot read a live descendant's start time" |
@@ -1129,3 +1129,66 @@ subtests. Seven tests of `failed-read` pass at the base whole and claim nothing.
 - "a start names and signals nothing in a group where a process reads as started before the recorded leader"
 
 `emptying` is #2117's file, and this card's rows there keep its answers.
+
+## Round four: only what is read for a dispatch speaks for it
+
+Round four failed round three's rule, that any dispatch's read can show another's group gone. The three orders it failed on:
+
+- A read under way as a dispatch settled answered after, and wrote the settled entry back into the record. The next command
+  in that workspace was refused.
+- A read made for one dispatch ended another program's processes as a second dispatch's.
+- One dispatch's read held up another's ending.
+
+The coordinator then changed the rule, the architect wrote its text and a trial of the source, and the card's rows G1 to G12
+say what follows from it. A read or a signal now speaks only for a dispatch it is made for. What only another dispatch's read
+shows is #2174's.
+
+### What the source does
+
+- `tracking` serves the dispatches that run as the read answers and those whose ending waits for its own last read, and no other.
+- A read made for the dispatch that lists none of its group has a signal ask whether the group's id has gone (G12).
+- A pass whose read lists no live leader takes the group for the dispatch's only by a process it shares, by pid and start
+  time, with the last read that confirmed it. Otherwise the group stays unread, and each process is named by its number.
+- L1 marks no entry of a dispatch it has let go.
+- While Node has not reported the command's exit, no read comes before a kill of its group.
+
+### The 30 cases that failed on it
+
+37 results failed in `test/failed-read.test.mjs`: 30 cases, and the 7 tests that hold them. `main` has no such file.
+
+14 came out, because each had Rigger act on what only another dispatch's read showed, which is #2174's:
+
+- the two late reads of the whole table that showed a child of the group's member, before the kill and after the ending;
+- G1's child of a tracked process;
+- the child of a tracked process Rigger may not signal, with the group ended, and with its id another's;
+- seeds 9061 and 9644 of the first attack;
+- the two of `R-STATE-56` first shown through the group alone;
+- the late read that listed a child of a tracked process in an emptied group;
+- the two that began as the command passed its time limit;
+- the two that began while the group was the dispatch's and answered once it had emptied or been ended.
+
+`R-STATE-56` and G1 still need a test of those rows. Both are back, with reads made for the dispatch itself.
+
+16 stayed, or went with a reason:
+
+| Case | What became of it |
+|---|---|
+| a process that outlives its kill in the group, by a pass | the process is now a member an earlier read listed, so the pass knows the group |
+| a group ending whose confirming read fails, the id another dispatch's | the group stays unread, since the other dispatch's read says nothing of it |
+| a child of the dispatch's own member, shown before the id left | a read made for the dispatch now shows the other leader |
+| G8 | moved to the read before a stop's second kill, as the card says |
+| G2, G5, G6 | the entry is not marked, and the next pass signals nothing. That pass can name what it lists |
+| another leader between two kills of a group | a card's group ending keeps its case. The command's own ending makes no read between its kills that says whose the group is, so no such read can show it. "Not in this card" gives that limit |
+| the read a claim makes | it is made for no dispatch, so it marks nothing, and the pass's own read shows the leader |
+| a member that leaves the group at the bound on its kill, four orders by the command's own ending | the same reason as two rows up. The four by a group ending stay |
+| three cases of a pass over a group with no leader | the member there is now one an earlier read listed |
+
+### Tests added
+
+| Test | On 035f79a6's source with `main` merged |
+|---|---|
+| G10, G11, G2, G5, G6 | fail |
+| a pass on a group with no live leader, where it knows none there | fail |
+| another dispatch's read under way as a dispatch settles | fails: the entry is back |
+| G1, G8, G12, and a pass that knows a process there | pass: round three's rule covered these another way |
+| a read under way as Rigger exits | added for the refusal to mark a settled dispatch |

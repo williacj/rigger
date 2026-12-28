@@ -177,15 +177,6 @@ export const LEFT_OUT = {
  */
 const calls = new Map();
 
-/** The host of each `watch` L0 was given, until its dispatch is let go: whichever read shows a group's id gone, L0 marks the entry. */
-const watches = new Map();
-
-/** Every watched dispatch on `host` whose command is over and whose group has not been shown gone: as a read begins, each it can show gone. */
-function watchedOn(host) {
-  for (const watch of [...watches.keys()]) if (watch.closed()) watches.delete(watch);
-  return [...watches.keys()].filter((watch) => watches.get(watch) === host && watch.entry !== undefined && !watch.entry.vacated && !runs(watch));
-}
-
 /** Whether the command of the dispatch `watch` is of still runs: a child Rigger has not reaped, whose pid the system gives to no other, whatever a read shows. */
 const runs = (watch) => watch !== undefined && [...calls.values()].some((call) => call.watch === watch && call.child.exitCode === null && call.child.signalCode === null);
 
@@ -237,7 +228,8 @@ function serviceTracker(host) {
   // An ending that waits on the next read has one taken for it alone only where none is queued.
   const request = tracker.queue.shift() ?? (tracker.waiting.length > 0 ? { dispatches: [], resolve() {} } : undefined);
   if (request !== undefined) {
-    tracker.reading = Promise.resolve().then(async () => {
+    tracker.reading = true;
+    Promise.resolve().then(async () => {
       if (request.dispatches === undefined) tracker.began = host.clock.elapsed();
       const running = active(host);
       // A periodic read left no dispatch to serve reads nothing, so those waiting wait on.
@@ -256,9 +248,6 @@ function serviceTracker(host) {
     tracker.timer?.unref?.();
   }
 }
-
-/** The whole-table read in flight on `host`, or nothing: a dispatch whose ending has settled can still be owed what it shows (`tracking`). */
-export const tableRead = (host = realHost) => trackerOf(host).reading;
 
 /** Stops this dispatch's periodic service, preserving the cadence of any other dispatch. */
 function stopTracking(call) {
@@ -279,14 +268,14 @@ function stopTracking(call) {
  * (`handSigns`); or nothing, where none failed or a later read succeeded as the command ran. A
  * dispatch the exit cleanup has taken keeps what it had, since its reads settle nothing. It tells
  * each dispatch's `watch`, L1's (`watched`), of a read that failed, of one that settled the failure as the
- * command ran, and, once the dispatch is ending, of each of its processes the read lists. A read that
- * begins after the dispatch's own last one and before its ending settles adds nothing to its set, and tells
- * `watch` what it lists, since a parent the ending has not yet killed can show a descendant no read had.
+ * command ran, and, once the dispatch is ending, of each of its processes the read lists.
+ *
+ * One read is made for each of `dispatches`, and for each other that runs as it answers or whose ending
+ * still waits for its own last one. It says nothing of any other dispatch, and marks no other's entry.
  */
 function* tracking(dispatches, host) {
   if (dispatches.length === 0) return;
   const began = host?.clock.elapsed();
-  const ending = [...calls.values()].filter((call) => call.host === host && call.tracked !== undefined && !call.contained);
   const begun = new Map([...calls.values()].map((call) => [call, { ran: runs(call.watch), vacated: call.watch?.entry?.vacated === true }]));
   const recipients = () => [...new Set([...dispatches, ...(host === undefined ? [] : [...calls.values()].filter((call) => call.host === host && call.tracked !== undefined && !call.trackerEnded))])];
   try {
@@ -301,22 +290,22 @@ function* tracking(dispatches, host) {
       if (!fields) throw new Error(`the tracker cannot read process ${pid}: ${row}`);
       return { pid, parent: Number(fields[1]), group: Number(fields[2]), started: secondsOf(fields[3]) };
     });
-    // Signal 0 is asked now, so a read taken before a member started, or before the group was made, marks nothing.
-    for (const watch of watchedOn(host)) if (!table.some(({ group }) => group === watch.entry.group)) occupied(watch.entry.group, heard(host.signal, watch.entry.group, watch));
-    const serving = recipients();
-    for (const call of new Set([...serving, ...ending.filter((each) => !each.exiting)])) {
-      const late = !serving.includes(call);
-      // A read that lists the recorded leader was taken while the group was the dispatch's, whenever the mark came. With no such leader, once
-      // the group's id has left the dispatch the group makes no process the dispatch's. A read under way as the group emptied can
-      // hold it as it was, so what the group alone shows then is told by pid alone, and no pass ends it.
+    for (const call of recipients()) {
+      // A read that lists the recorded leader was taken while the group was the dispatch's, though another read or a signal has marked the
+      // entry since. With no such leader, once the entry is marked the group ties no process to the dispatch. A read under way as the group
+      // emptied can hold it as it was, so what the group alone shows then is told by pid alone, and L0 signals none of it.
       const running = call.child.exitCode === null && call.child.signalCode === null;
       // A read begun before the group was made can list an earlier one at its id, which the start times tell from it.
       const members = new Map(table.filter(({ pid, group }) => pid === call.child.pid || group === call.child.pid).map(({ pid, started }) => [pid, started]));
       const shown = call.started !== undefined && members.get(call.child.pid) === call.started;
+      // A read that lists none of the group can predate a member or the group itself, so a signal, asked now, says whether its id has gone (`heard`).
+      if (members.size === 0) occupied(call.child.pid, call.kill);
       const ours = shown || (running && (begun.has(call) || call.started === undefined)) || (recorded(begun.has(call) ? call.watch : undefined, call.watch?.entry?.vacated ? [] : call.events, 'survivor.unended', call.child.pid, call.started, members, begun.get(call)?.ran) && !call.watch?.entry?.vacated);
       const listed = ours || !((!begun.has(call) && [...members].some(([pid, start]) => pid === call.child.pid || start < call.started)) || begun.get(call)?.vacated || others.has(call.watch?.entry));
-      const tracked = late ? new Map(call.tracked) : call.tracked;
-      if (!late && call.readFailure !== undefined && !call.exiting) {
+      const { tracked } = call;
+      // What a later pass knows the group by, once its leader has gone (`killRecordedGroup`).
+      if (ours && call.watch !== undefined) call.watch.members = members;
+      if (call.readFailure !== undefined && !call.exiting) {
         call.readFailure = running ? undefined : 'answered';
         if (running) call.watch?.answered();
       }
@@ -324,9 +313,8 @@ function* tracking(dispatches, host) {
       // Its replacement cannot add children or overwrite that identity; earlier descendants stay.
       const matching = table.filter(({ pid, started }) => !tracked.has(pid) || tracked.get(pid) === started);
       const [parents, added] = [new Set(), []];
-      const sure = shown || (ours && !(late && call.emptied));
       // What descends from a tracked process is found first where the group alone shows no descent.
-      for (const throughGroup of sure ? [true] : [false, true]) {
+      for (const throughGroup of ours ? [true] : [false, true]) {
         for (const { pid, group } of matching) if (tracked.has(pid) || (throughGroup && listed && group === call.child.pid)) parents.add(pid);
         let grew;
         do {
@@ -335,19 +323,19 @@ function* tracking(dispatches, host) {
             if (parents.has(member.pid) || !parents.has(member.parent)) continue;
             parents.add(member.pid);
             grew = true;
-            if (!sure && !tracked.has(member.parent)) continue;
+            if (!ours && !tracked.has(member.parent)) continue;
             tracked.set(member.pid, member.started);
             added.push({ pid: member.pid, started: member.started });
           }
         } while (grew);
       }
-      if (!call.tracking && !call.exiting) for (const { pid, started } of matching) if (parents.has(pid)) call.watch?.seen({ pid, ...(sure || tracked.has(pid) ? { started } : {}) });
+      if (!call.tracking && !call.exiting) for (const { pid, started } of matching) if (parents.has(pid)) call.watch?.seen({ pid, ...(ours || tracked.has(pid) ? { started } : {}) });
       // L1 makes no sign of what it is told while no failure is pending, so the dispatch's own read names these itself.
-      if (!sure && !late && call.watch?.entry?.vacated) call.events.push(...[...parents].filter((pid) => !tracked.has(pid) && answers(pid, call.kill)).map((pid) => ['survivor.unended', { pid, reason: 'L0 could not tell whether it is the dispatch\'s: a read taken as its group emptied tied it to the dispatch by the group alone' }]));
+      if (!ours && call.watch?.entry?.vacated) call.events.push(...[...parents].filter((pid) => !tracked.has(pid) && answers(pid, call.kill)).map((pid) => ['survivor.unended', { pid, reason: 'L0 could not tell whether it is the dispatch\'s: a read taken as its group emptied tied it to the dispatch by the group alone' }]));
       // A caller that cannot record what this read added leaves it tracked here alone, so the
       // dispatch's ending still ends it ("Failure model"), and its failure fails no read.
       try {
-        if (!late && added.length > 0) call.onTracked?.(call.child.pid, added);
+        if (added.length > 0) call.onTracked?.(call.child.pid, added);
       } catch {
         // Kept in memory; the record names it no more than the caller managed to write.
       }
@@ -1281,21 +1269,15 @@ function markTaken(watch) {
   if (watch?.entry?.vacated) others.add(watch.entry);
 }
 
-/** Marks each of `known`, watched as a read began, whose leader's pid the read shows is a later process's. An earlier one is left to a read of the group. */
-function markOthers(known, printed) {
-  for (const watch of known) if (leaderIn(watch.entry, printed) > watch.entry.started) markTaken(watch);
-}
-
 /** `run`, for a read `watch` is told of: it fails with nothing run once the failure the read is for stands. */
 async function runFor(watch, ...call) {
   if (watch?.over()) throw new Error(NOT_BEGUN);
-  const [known, ran] = [watchedOn(call[4]), runs(watch)];
+  const ran = runs(watch);
   const printed = await run(...call);
   if (!call[1].at?.(-1).endsWith('lstart=')) return printed;
   try {
     const start = ran ? undefined : watch?.entry && leaderIn(watch.entry, printed);
     if (start !== undefined && start !== watch.entry.started) { watch.listed?.clear(); markTaken(watch); }
-    markOthers(known, printed);
   } catch { /* A start time L0 cannot read shows nothing. */ }
   return printed;
 }
@@ -1308,8 +1290,9 @@ async function runFor(watch, ...call) {
  * alive, by its `pid` and, where a read gave it, when it `started`; `gone`, the pid of one L0 has
  * shown ended since; `unended`, one L0 could not end, as it finds so, with why; and `over`, which
  * answers whether the failure a pass reads again for now stands, so that L0 begins no read for it. Beside them
- * stand `vacate`, called once the group's id has left the dispatch for good, and `entry`, the dispatch's in
- * the record, which then says so as `vacated`.
+ * stand `vacate`, called once the group's id has left the dispatch for good, `entry`, the dispatch's in
+ * the record, which then says so as `vacated`, and `members`, which L0 keeps there: each process, a zombie too,
+ * the last read that confirmed the group listed in it, by its pid and when it started.
  *
  * A read whose answer cannot be used fails too, which only the step learns, so the step's `unread`
  * names the last read that ended as the one that failed, unless one already has.
@@ -2221,7 +2204,6 @@ function descendantsNow(call) {
  */
 async function censused(call) {
   const events = [];
-  call.emptied = true;
   for (const directory of sweptBy(call)) events.push(...(await swept(directory, call, 'survivor.killed')));
   return events;
 }
@@ -2374,7 +2356,6 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
   // Independent ending sources may assign the same group number to different children.
   const key = host.ending === realHost.ending ? child.pid : child;
   calls.set(key, call);
-  if (watch !== undefined) watches.set(watch, host);
   // A call the exit cleanup took is one it has ended and recorded, so the call records nothing
   // more of it.
   const taken = () => !calls.has(key);
@@ -2485,7 +2466,6 @@ export async function runUntilStopped(stopping, options) {
  */
 export async function killRecordedGroup({ group, started, tracked = [], emitter, directory, identity, scratch, settled = false, vacated = false, unended: signProcesses = [], unread = [], onSigns, watch, starting = false, whole = false, host = realHost, readTimeout = READ_TIMEOUT }) {
   requireHost(host);
-  if (watch !== undefined) watches.set(watch, host);
   const { ps, lsof, signal } = host;
   const pass = watch === undefined || starting ? undefined : { host, group, emitter, events: [], end: undefined, exited: false };
   const signsWatch = starting ? undefined : watch;
@@ -2500,11 +2480,17 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
     // A read that says whose the group is answers whether it is the dispatch's, tells L1 of its members where it is, and of each member a read
     // before it listed, by pid alone. One that shows another's leader has dropped those (`runFor`). One that fails says neither, so what was listed waits on.
     const told = (members, same) => {
+      // The group's id can have passed on since the ending killed the group, with no read of the dispatch's to show it. So where a pass's
+      // read lists no live leader, the group is the dispatch's only by a process it shares with the last read that confirmed the group.
+      const unsure = same && whole && members.size > 0 && !members.has(group) && ![...members.all].some(([pid, start]) => watch.members?.get(pid) === start);
+      if (same && !unsure && watch !== undefined) watch.members = members.all;
+      if (unsure) same = false;
       for (const each of watch?.listed?.values() ?? []) watch.seen(each);
       watch?.listed?.clear();
       if (same && pass !== undefined) pass.confirmed = host.clock.elapsed();
       // Where the group emptied as the read ran, each it lists may have left the group before, so L1 is told of it by pid alone.
       if (same || !others.has(watch?.entry)) for (const [pid, start] of members) watch?.seen({ pid, ...(same ? { started: start } : {}) });
+      if (unsure) throw new Error('its leader has gone, and no process in it is one the last read that confirmed it listed, so L0 could not tell whether it is the dispatch\'s');
       return same;
     };
     if (groupRead) {
@@ -2537,13 +2523,11 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
     if (ours) {
       // The reads since may have taken seconds, in which the group can empty and its id go to another's.
       const confirm = pass === undefined ? undefined : async () => {
-        let now;
+        // While Node has not reported the leader's exit there is nothing to read: the system gives no other the id of a child Rigger has not
+        // reaped. L1 has one `watch` for a dispatch, so this is its own leader.
+        if (!pass.exited && runs(watch)) return true;
         const ran = runs(watch);
-        try { now = watch.entry?.vacated ? new Map() : await startsIn(ps, group, readTimeout, host, watch, adapter.kill); } catch (error) {
-          // The system gives no other the id of a child Rigger has not reaped. L1 has one `watch` for a dispatch, so this is its own leader.
-          if (!pass.exited && runs(watch)) return true;
-          throw error;
-        }
+        const now = watch.entry?.vacated ? new Map() : await startsIn(ps, group, readTimeout, host, watch, adapter.kill);
         return told(now, now.size > 0 && recorded(watch, kills, 'recorded.unended', group, started, now, ran));
       };
       try {
@@ -2603,7 +2587,7 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
  * premises and the rule, not a measurement: no host run waits for an id to be given again.
  *
  * A group that is not the dispatch's `watch` gives up for good: once its entry is `vacated`, no read shows the group the
- * dispatch's, whatever it lists and whoever makes it. A process in it that reads as started before
+ * dispatch's, whatever it lists. A process in it that reads as started before
  * the recorded leader is another program's, or the dispatch's own after the host's clock was moved back
  * (`startOf`). L0 cannot tell which, so it signals none of the group, and `events` names each as not ended,
  * by pid alone. A start names none, since after the host restarts any process can have the pid.
@@ -2671,6 +2655,8 @@ function startOf(ps, pid, timeout, host = realHost) {
  * The start time of each live process in `group`, by its pid, read as `startOf` reads one. A
  * zombie is left out: it has exited, though `ps` still lists it, with its start time, until its
  * parent reaps it. So a leader that has exited reads as dead whether or not it has been reaped.
+ * As `all`, the answer also holds the start time of each process the read listed, a zombie too: one with
+ * the pid and start of an earlier member shows the group still holds what it did (`killRecordedGroup`).
  *
  * A read that lists no process is kept only where signal 0 no longer reaches the group, because a
  * read that failed can list nothing, even one that exits 1 and prints nothing (`run`), and the
@@ -2741,9 +2727,10 @@ async function startsIn(ps, group, timeout, host = realHost, watch, kill = host.
     else if (!rows.has(group) && answers(group, host.signal)) short = `left out its leader, pid ${group}, while signal 0 still reached that pid`;
     else short = undefined;
     if (short !== undefined) continue;
-    const live = [...rows].map(([pid, row]) => [pid, /^(\S+)\s+(.*)$/.exec(row)]).filter(([, row]) => !row?.[1].startsWith('Z'));
+    const read = [...rows].map(([pid, row]) => [pid, /^(\S+)\s+(.*)$/.exec(row)]);
     try {
-      return new Map(live.map(([pid, row]) => [pid, secondsOf(row?.[2] ?? '')]));
+      const starts = (each) => new Map(each.map(([pid, row]) => [pid, secondsOf(row?.[2] ?? '')]));
+      return Object.assign(starts(read.filter(([, row]) => !row?.[1].startsWith('Z'))), { all: starts(read) });
     } catch (error) {
       watch?.failed(began, error.message);
       throw error;
@@ -2982,7 +2969,6 @@ export function processSigns(processes, { host = realHost, readTimeout = READ_TI
     const answer = host.spawnSync(host.ps, STANDING, { env: PS_ENV, ...reader(readTimeout) });
     if (answer.error || answer.status !== 0 || answer.stderr !== '') throw new Error('the whole process table could not be read');
     rows = standingRows(answer.stdout);
-    markOthers(watchedOn(host), answer.stdout);
   } catch { return { unended: processes, tracked: [] }; }
   return readingNow(standing(processes, rows), host.ps, readTimeout, undefined, host.clock.now, host.spawnSync);
 }

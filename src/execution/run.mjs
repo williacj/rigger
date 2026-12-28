@@ -8,7 +8,7 @@ import { addGroup, addTracked, holds, holdsDispatch, keepEntry, markVacated, par
 import { failedWriteSigns, readPartial, entrySigns, signFailure, settleGroup } from './groups.mjs';
 import { judgeSwept, listCliFolder, listJudgeDirectory, sweepCliFolder } from './workspace.mjs';
 import { gitEnvironment } from '../substrate/git-environment.mjs';
-import { EVENT_REFUSED, NOT_STARTED, identityOf, killRecordedGroup, runCommand, tableRead } from '../substrate/process.mjs';
+import { EVENT_REFUSED, NOT_STARTED, identityOf, killRecordedGroup, runCommand } from '../substrate/process.mjs';
 import { NOT_BEGUN, processSigns, reaches, shownSigns, unshown } from '../substrate/process.mjs';
 import { startFailure } from '../substrate/process.mjs';
 import { atExit } from '../substrate/process.mjs';
@@ -627,7 +627,7 @@ function passing(directory, entry, host = realHost) {
     get view() { return signs.size === 0 ? undefined : (each) => ({ ...each, unended: byPid(each.unended ?? [], [...signs.values()]) }); },
     /** Each process a read showed and none has shown gone. */
     left: () => [...alsoListed(seen, hold.watch).values()],
-    watch: { failed: nothing, read: nothing, answered: nothing, over: () => false, closed: () => !holds.has(hold), entry, vacate: () => entry.vacated === true || markVacated(directory, entry, { host }), unended: ({ reason, ...each }) => { if (!unshown(reason)) sight(signs, each); }, seen: (each) => sight(seen, each), gone(pid) { for (const each of [seen, hold.watch.listed]) each?.delete(pid); } },
+    watch: { failed: nothing, read: nothing, answered: nothing, over: () => false, entry, vacate: () => !holds.has(hold) || entry.vacated === true || markVacated(directory, entry, { host }), unended: ({ reason, ...each }) => { if (!unshown(reason)) sight(signs, each); }, seen: (each) => sight(seen, each), gone(pid) { for (const each of [seen, hold.watch.listed]) each?.delete(pid); } },
     exit() { hold.finish(); keepEntry(directory, entry, namedAtExit(entry, alsoListed(seen, hold.watch), entrySigns([entry]).length + signs.size > 0, host)); },
     finish() { holds.delete(hold); resolve(); },
   };
@@ -748,8 +748,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
     seen: (each) => sight(seen, each),
     gone(pid) { over.add(keyOf({ ...seen.get(pid), pid })); for (const each of [seen, signs, watch.listed]) each?.delete(pid); },
     get entry() { return held.entry; },
-    closed: () => held.closed,
-    vacate() { if (held.entry !== undefined && held.entry.vacated !== true) markVacated(directory, held.entry, options); },
+    vacate() { if (!held.closed && held.entry !== undefined && held.entry.vacated !== true) markVacated(directory, held.entry, options); },
     unended({ reason, ...each }) { if (!unshown(reason)) sign({ ...each, reason }); },
     over() { cut ||= reading && stands(); return cut; },
   };
@@ -849,8 +848,6 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
     async awaitsReads(contains) {
       returned = true;
       await sweep;
-      // A read of the table that began before L0's ending settled can still show a process of the dispatch.
-      if (since !== undefined) await tableRead(host);
       if (held.closed || held.entry === undefined || !contains) return undefined;
       parts.clear();
       signs.clear();

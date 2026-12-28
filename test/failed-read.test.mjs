@@ -456,7 +456,8 @@ test('a process past the bound on its kill, or that Rigger may not signal, is a 
   for (const place of ['the group', 'a directory']) for (const by of ["the command's own ending", ...ACTS.slice(0, 2)]) await t.test(`outlives its kill in ${place}, by ${by}, as the read after that look hangs`, async (t) => {
     const world = failedReadWorld(t, { count: 2 });
     const [{ group }] = world.models;
-    const pid = place === 'the group' ? group + 2 : 900_000_070;
+    // A pass ends a group with no leader only where it knows a process there, as it does the dispatch's own member.
+    const pid = place === 'the group' ? group + (by === 'a pass' ? 1 : 2) : 900_000_070;
     let act;
     let from;
     let killed;
@@ -1773,8 +1774,8 @@ test('a group ending whose confirming read fails signals nothing in a group that
     await world.runsUntil(() => ending.settled, 'the group ending did not settle');
     assert.deepEqual(world.signals.slice(from).filter(({ target }) => [-group, ...running].includes(target)), [], 'the other group was signalled');
     assert.ok(world.events.some(({ event, pid }) => event === 'recorded.killed' && pid === escaped), 'the kill made before it went unrecorded');
-    // The other dispatch's own read shows the number gone, so there is no group left to read.
-    assert.equal(world.recorded().includes(`group ${group}`), owner === 'another program', 'the record names the group as unread, or does not, against what the reads showed');
+    // The other dispatch's own reads say nothing of this one's group.
+    assert.ok(world.recorded().includes(`group ${group}`), 'the record does not name the group as unread');
     world.healAll();
   });
   await t.test('a command that still runs, whose leader Rigger has not reaped, is ended without the read', async (t) => {
@@ -2407,10 +2408,10 @@ test('a read that prints no row, or a blank one, shows no process gone and settl
 
 /**
  * Dispatch d-0 of two, whose own whole-table reads fail as it ends, while the next one, made for the other, shows a child of its group's member that no read
- * had. With `slow` that read answers only once the ending has emptied the group, and `changes` alters the table just before it does. With `waits` the ending
+ * had. That read answers only once the ending has emptied the group, and `changes` alters the table just before it does. With `waits` the ending
  * is then still waiting on a read of its directory, which hangs. Answers once d-0 settles.
  */
-async function lateTableRead(t, { slow = false, waits = false, changes }) {
+async function lateTableRead(t, { waits = false, changes }) {
   const world = failedReadWorld(t, { count: 2 });
   await world.start();
   await world.start();
@@ -2430,41 +2431,31 @@ async function lateTableRead(t, { slow = false, waits = false, changes }) {
     if (part === 'whole' && (wholes += 1) === 3) {
       assert.ok(world.reads.some((read) => read.part === 'group'), 'the premise: the read began after the ending\'s own last one');
       shown = true;
-      if (slow) world.fail('whole', answer, 1);
+      world.fail('whole', answer, 1);
       answer.stdout = whole();
     }
     if (part === 'group' && !world.table.has(child) && !shown) world.runsProcess(child, { parent: group + 1 });
   };
   world.finish();
   await world.runsUntil(() => shown, 'no read was made for the other dispatch');
-  if (slow) {
-    await world.runsUntil(() => world.reads.some(({ part }) => part === 'scratch'), 'the ending did not go on');
-    await world.settles();
-    if (waits) assert.equal(world.ended, 0, 'the premise: the ending still waits');
-    if (changes?.(world, group, child) !== undefined) answer.stdout = whole();
-    release();
-  }
+  await world.runsUntil(() => world.reads.some(({ part }) => part === 'scratch'), 'the ending did not go on');
+  await world.settles();
+  if (waits) assert.equal(world.ended, 0, 'the premise: the ending still waits');
+  changes(world, group, child);
+  answer.stdout = whole();
+  release();
   await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
   return { world, group, child, signalled: (pid) => world.signals.some(({ target }) => target === pid) };
 }
 
-// The defects: a whole-table read made for another dispatch lists a live descendant of one still ending, and tells no one; or tells of another program's.
+// The defect: a whole-table read made for another dispatch taken to show what the group of one still ending holds, so another program is signalled or named.
 // Part of R-STATE-44, whose own test is above.
-test('a whole-table read made for another dispatch leaves no descendant it shows unaccounted for', { timeout: 60_000 }, async (t) => {
-  await t.test('it answers before the group is killed', async (t) => {
-    const { world, child } = await lateTableRead(t, {});
-    assert.equal(world.isEnded(child), true, 'a descendant a read showed runs on');
-  });
-  await t.test('it answers after the ending has settled', async (t) => {
-    const { world, child } = await lateTableRead(t, { slow: true });
-    assert.ok(world.isEnded(child) || world.recorded().includes(`process ${child}`), 'a descendant a read showed runs on with no sign');
-  });
+test('a whole-table read made for another dispatch has nothing signalled or named in a group that has passed to another program', { timeout: 60_000 }, async (t) => {
   for (const leaderless of [false, true]) await t.test(`it answers after the ending has settled, with the group another's${leaderless ? ' and its leader gone' : ''}`, async (t) => {
-    const { world, group, child, signalled } = await lateTableRead(t, { slow: true, changes(world, group, child) {
+    const { world, group, child, signalled } = await lateTableRead(t, { changes(world, group, child) {
       const parent = leaderless ? group + 5 : group;
       world.runsProcess(parent, { group, started: LATER });
       world.runsProcess(child, { parent, started: LATER });
-      return true;
     } });
     assert.deepEqual([world.isEnded(child), signalled(child)], [false, false], 'another program was signalled');
     if (!leaderless) assert.deepEqual([world.isEnded(group), world.recorded()], [false, []], 'another program was signalled or named');
@@ -2472,118 +2463,172 @@ test('a whole-table read made for another dispatch leaves no descendant it shows
   // The host's clock may have been moved back since, so another program can read as started before the recorded leader.
   for (const leaderless of [false, true]) await t.test(`it answers as the ending waits on its directory, with the group emptied and then another's${leaderless ? ' and its leader gone' : ''}, reading as started before the recorded leader`, async (t) => {
     const other = (group) => (leaderless ? group + 5 : group);
-    const { world, group, signalled } = await lateTableRead(t, { slow: true, waits: true, changes(world, group) {
+    const { world, group, signalled } = await lateTableRead(t, { waits: true, changes(world, group) {
       world.runsProcess(other(group), { group, started: 'Thu Oct 29 11:59:59 2026' });
-      return true;
     } });
     assert.deepEqual([world.isEnded(other(group)), signalled(other(group))], [false, false], 'another program was signalled');
     assert.equal(world.events.some(({ event, pid }) => event.endsWith('.unended') && pid === other(group)), false, 'another program was named as not ended');
   });
-  // A read has shown another leader at the group's id, and that leader has gone since, so this read shows nothing but later-started members.
-  for (const [whose, own] of [['a member of the group', false], ['a child of its leader\'s pid', false], ['a child of a member', false], ['a child of a tracked process', true]]) await t.test(`G1: it answers while the ending waits on a descendant, with the group another's and its leader gone since, and shows ${whose}`, async (t) => {
+});
+
+// The defect: what only a group's number ties to the dispatch taken for its own, once a read made for it has shown another leader there.
+// Part of R-STATE-44, whose own test is above.
+test('G1: once a read made for the dispatch shows another leader, a later one ties nothing to it by the group, and still what descends from a process it tracked', { timeout: 60_000 }, async (t) => {
+  /**
+   * Two dispatches whose commands return together, the first's last: the read each queues for its ending serves both, since the first still waits on its own.
+   * `shown(1)` is called as the first of the two is made and `shown(2)` as the second is. Answers once dispatch d-0 settles.
+   */
+  const reads = async (t, before, shown) => {
     const world = failedReadWorld(t, { count: 2 });
     await world.start();
     await world.start();
     await world.advance(2000);
     const [{ group, escaped }] = world.models;
-    const [member, child] = [group + 61, group + 62];
-    world.table.delete(group + 1);
-    world.fail('whole', undefined, 1);
-    world.fail('descendants', HANGS, 1);
-    let [wholes, waits, shown] = [0, false, false];
+    const ids = { world, group, escaped, member: group + 61, child: group + 62 };
+    await before(ids);
+    let wholes = 0;
     world.onRead = ({ part }) => {
-      if (part === 'descendants') waits = true;
-      if (part !== 'whole') return;
-      wholes += 1;
-      if (wholes === 2) for (const pid of [group, member]) world.runsProcess(pid, { group, started: LATER });
-      if (wholes !== 3) return;
-      assert.ok(waits && entryOf(world, 'd-0').vacated, 'the premise: a read showed the group another\'s, and the ending waits on its descendant');
-      world.table.delete(group);
-      const at = { 'a member of the group': { group }, 'a child of its leader\'s pid': { parent: group }, 'a child of a member': { parent: member }, 'a child of a tracked process': { parent: escaped } }[whose];
-      world.runsProcess(child, { started: LATER, ...at });
-      shown = true;
+      if (part !== 'whole' || (wholes += 1) > 2) return;
+      if (wholes === 2) assert.equal(entryOf(world, 'd-0').vacated, true, 'the premise: a read made for the dispatch showed the group another\'s');
+      shown(wholes, ids);
     };
+    world.finish(1);
     world.finish();
-    await world.runsUntil(() => shown, 'no read was made for the other dispatch');
-    await world.settles();
-    // Out of the group, each can be signalled by its own pid alone.
-    for (const pid of [member, child]) Object.assign(world.table.get(pid), { group: pid, parent: 1 });
-    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
-    const signalled = (pid) => world.signals.some(({ target }) => Math.abs(target) === pid);
+    await world.runsUntil(() => world.events.some(({ event, dispatch }) => event === 'dispatch.end' && dispatch === 'd-0'), 'the dispatch did not settle');
+    assert.ok(wholes >= 2, 'the premise: two reads were made for it once its command had returned');
+    return { ...ids, signalled: (pid) => world.signals.some(({ target }) => Math.abs(target) === pid) };
+  };
+  const taken = ({ world, group, member }) => { world.table.delete(group + 1); for (const pid of [group, member]) world.runsProcess(pid, { group, started: LATER }); };
+  for (const [whose, own] of [['a member of the group', false], ['a child of its leader\'s pid', false], ['a child of a member', false], ['a child of a tracked process', true]]) await t.test(`its leader has gone, and the later read shows ${whose}`, async (t) => {
+    const { world, member, child, escaped, signalled } = await reads(t, () => {}, (nth, ids) => {
+      if (nth === 1) { taken(ids); return; }
+      ids.world.table.delete(ids.group);
+      const at = { 'a member of the group': { group: ids.group }, 'a child of its leader\'s pid': { parent: ids.group }, 'a child of a member': { parent: ids.member }, 'a child of a tracked process': { parent: ids.escaped } }[whose];
+      ids.world.runsProcess(ids.child, { started: LATER, ...at });
+    });
     assert.deepEqual([signalled(member), world.isEnded(member), signalled(child), world.isEnded(child)], [false, false, own, own]);
     assert.deepEqual([world.isEnded(escaped), world.recorded()], [true, []], 'a tracked descendant runs on, or another program is named');
     assert.equal(world.events.some(({ pid }) => pid === member || (!own && pid === child)), false, 'the event record names another program');
   });
-  // What the group showed while its id was the dispatch's stays the dispatch's once the id has left it.
-  await t.test('it answers with the group another\'s, after a read had shown a child of the dispatch\'s own member', async (t) => {
-    const world = failedReadWorld(t, { count: 2 });
-    await world.start();
-    await world.start();
-    await world.advance(2000);
-    const [{ group }] = world.models;
-    const [member, child] = [group + 61, world.runsProcess(group + 62, { parent: group + 1 })];
-    world.fail('descendants', HANGS, 1);
-    world.finish();
-    await world.runsUntil(() => world.reads.at(-1).part === 'descendants', 'the ending did not go on to its descendants');
-    world.table.delete(group + 1);
-    world.table.get(child).parent = 1;
-    for (const pid of [group, member]) world.runsProcess(pid, { group, started: LATER });
-    await world.runsUntil(() => entryOf(world, 'd-0').vacated === true, 'no read showed the group another\'s');
-    assert.equal(world.isEnded(child), false, 'the premise: it runs as the id leaves the dispatch');
-    world.table.delete(group);
-    world.table.get(member).group = member;
-    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
+  await t.test('a read had shown a child of the dispatch\'s own member before the group was another\'s', async (t) => {
+    const { world, member, child } = await reads(t, async ({ world, group, child }) => {
+      world.runsProcess(child, { parent: group + 1 });
+      await world.advance(1000);
+    }, (nth, ids) => {
+      if (nth === 1) { taken(ids); ids.world.table.get(ids.child).parent = 1; } else { ids.world.table.delete(ids.group); ids.world.table.get(ids.member).group = ids.member; }
+    });
     assert.deepEqual([world.isEnded(child), world.isEnded(member), world.recorded()], [true, false, []]);
   });
-  for (const reused of [false, true]) await t.test(`it shows a child of a tracked process Rigger may not signal, after the group ended${reused ? ', its id another\'s' : ''}`, async (t) => {
-    const world = failedReadWorld(t, { count: 2 });
-    await world.start();
-    await world.start();
-    await world.advance(1000);
-    const [{ group, escaped }] = world.models;
-    const child = group + 62;
-    let release;
-    let shown = false;
-    world.table.get(escaped).refuses = true;
-    world.fail('whole', undefined, 2);
-    world.onRead = ({ part }) => {
-      if (part === 'scratch' && release === undefined && !world.table.has(child)) {
-        world.fail('scratch', { hold(done) { release = done; }, status: 1, stdout: '', stderr: '' }, 1);
-        world.runsProcess(child, { parent: escaped });
-        if (reused) world.runsProcess(group, { group, started: LATER });
-      }
-      if (part === 'whole' && world.table.has(child)) shown = true;
-    };
-    world.finish();
-    await world.runsUntil(() => shown, 'no read was made for the other dispatch');
-    await world.settles();
-    release();
-    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
-    assert.equal(world.isEnded(child), true, 'a process shown to descend from the dispatch runs on');
-    if (reused) assert.equal(world.isEnded(group), false, 'another program was signalled');
+});
+
+// The defects: a pass that takes a group with no leader for the dispatch's by its number alone, or one that leaves the dispatch's own running.
+// Part of R-STATE-44, whose own test is above.
+test('a pass whose read lists no live leader ends the group where it knows a process there from the last read that confirmed it, and otherwise signals nothing', { timeout: 60_000 }, async (t) => {
+  for (const { knows, by, ends } of [
+    { knows: 'its member, alive', by: 'member', ends: true },
+    { knows: 'its member, a zombie', by: 'zombie', ends: true },
+    { knows: 'one that joined it before an earlier pass, whose read listed it', by: 'pass', ends: true },
+    { knows: 'none', ends: false },
+    { knows: 'none, though one there has the number of a member', by: 'another start', ends: false },
+  ]) await t.test(`it knows ${knows}`, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const [member, joined, last] = [group + 1, group + 70, by === 'pass' ? group + 71 : group + 70];
+    let from;
+    const act = await acts(world, 'a pass', { begins() {
+      from = world.signals.length;
+      if (by === 'member' || by === 'pass') world.runsProcess(member, { group });
+      if (by === 'zombie') world.runsProcess(member, { group, state: 'Z', kept: true });
+      if (by === 'another start') world.runsProcess(member, { group, started: LATER });
+      world.runsProcess(joined, { group });
+      if (by !== 'pass') return;
+      // The first pass confirms the group with both, and can read no more of it, so it kills nothing.
+      let starts = 0;
+      const { onRead } = world;
+      world.onRead = (read) => {
+        if (read.part === 'starts' && (starts += 1) === 1) world.fail('starts', undefined, 1);
+        onRead(read);
+      };
+    } });
+    act.go();
+    if (by === 'pass') {
+      await world.runsUntil(() => world.passes() >= 1, 'no pass was made');
+      // The one the pass listed is ended by its own number too, so only another that has joined since shows whether the group is.
+      world.table.delete(member);
+      world.runsProcess(last, { group });
+    }
+    await world.runsUntil(() => act.over, 'the act did not end');
+    assert.deepEqual([joined, last].map(world.isEnded), [ends, ends]);
+    if (ends) { assert.deepEqual(world.recorded(), []); return; }
+    assert.deepEqual(world.signals.slice(from).filter(({ target }) => [-group, joined, member].includes(target)), [], 'it was signalled');
+    assert.deepEqual(world.recorded().filter((sign) => !sign.startsWith('directory ')), [`group ${group}`, ...(by === undefined ? [] : [`process ${member}`]), `process ${joined}`]);
   });
-  // Seeds 9061 and 9644 of the attack's random orders, which differ in how many reads had failed.
-  for (const [seed, failed] of [[9061, 1], [9644, 3]]) await t.test(`it answers while the ending waits on a descendant it knows of, after ${failed} failed (seed ${seed})`, async (t) => {
-    const world = failedReadWorld(t, { count: 2 });
-    await world.start();
-    await world.start();
-    await world.advance(1000);
-    const [, { group, escaped }] = world.models;
-    const pid = 900_000_170;
-    // The ending waits on a descendant it knows of, with the group's member still running.
-    world.table.get(escaped).outlives = true;
-    world.fail('whole');
-    for (let at = 0; at < failed; at += 1) await world.advance(1000);
-    world.finish(1);
-    await world.runsUntil(() => world.signals.some(({ target, name }) => target === escaped && name === 'SIGKILL'), 'the ending did not reach its descendants');
-    world.heal('whole');
-    world.runsProcess(pid, { parent: group + 1 });
-    const from = world.reads.length;
-    await world.runsUntil(() => world.reads.slice(from).some(({ part, failed }) => part === 'whole' && !failed), 'no read was taken for the other dispatch');
-    assert.equal(world.isEnded(group + 1), false, 'the premise: the read shows the parent too');
-    world.table.get(escaped).outlives = false;
-    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
-    assert.ok(world.isEnded(pid) || world.recorded().includes(`process ${pid}`), 'the process runs on, and no sign names it');
+});
+
+// The defect: a late answer that writes the entry of a dispatch that has settled back into the record, which refuses the next command its workspace.
+// Part of R-STATE-44, whose own test is above.
+test('another dispatch\'s read under way as a dispatch settles, which then shows another leader at its group\'s number, changes nothing in the record, and the next command starts in the workspace', { timeout: 60_000 }, async (t) => {
+  const world = failedReadWorld(t, { count: 3 });
+  await world.start();
+  await world.start({ card: 7 });
+  await world.advance(2000);
+  const [{ group }] = world.models;
+  const empties = world.keepsGroup(group);
+  world.fail('scratch', undefined, 1);
+  let [ends, answers] = [undefined, undefined];
+  world.onRead = ({ part }) => {
+    if (part === 'scratch' && ends === undefined && world.passes() >= 1) { ends = () => {}; world.fail('scratch', { hold(done) { ends = done; }, status: 1, stdout: '', stderr: '' }, 1); }
+  };
+  world.finish();
+  await world.runsUntil(() => ends !== undefined, 'no pass was made');
+  await world.settles();
+  empties();
+  world.runsProcess(group, { started: LATER });
+  world.fail('whole', { hold(done) { answers = done; }, status: 0, stdout: [...world.table.values()].map((row) => `${row.pid} ${row.parent} ${row.group} ${row.started}\n`).join(''), stderr: '' }, 1);
+  await world.runsUntil(() => answers !== undefined, 'no read was made for the other dispatch');
+  ends();
+  await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
+  assert.equal(entryOf(world, 'd-0'), undefined, 'the premise: the record holds nothing of the settled dispatch');
+  answers();
+  await world.settles();
+  assert.equal(entryOf(world, 'd-0'), undefined, 'the record gained an entry for a settled dispatch');
+  await world.start({ workspace: world.workspaces[0], cwd: world.workspaces[0] });
+  await world.settles();
+  assert.ok(entryOf(world, 'd-2'), 'the next command did not start');
+});
+
+// The defect: what a read under way at Rigger's own exit answers, where a process kept running past the exit still hears it, written over what the exit recorded.
+// Part of R-STATE-45, whose own test is above.
+test('a read under way as Rigger exits, which then shows that the group\'s number has left the dispatch, changes nothing the exit recorded', { timeout: 60_000 }, async (t) => {
+  for (const by of ['a running command', "the command's own ending", ...ACTS.slice(0, 2)]) await t.test(by, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const table = by === 'a running command' || by.startsWith('the command');
+    let answers;
+    const held = { hold(done) { answers = done; }, status: 0, stdout: '', stderr: '' };
+    let act;
+    if (table) {
+      await world.start();
+      await world.advance(500);
+      act = { go() { world.fail('whole', held, 1); if (by !== 'a running command') world.finish(); } };
+    } else {
+      let holds = false;
+      act = await acts(world, by, { begins() { world.runsProcess(group + 1, { group }); }, reads({ part }) { if (part === 'group' && !holds) { holds = true; world.fail('starts', held, 1); } } });
+    }
+    act.go();
+    await world.runsUntil(() => answers !== undefined, 'no read was held');
+    exitCleanup();
+    await world.settles();
+    const recorded = readGroups(world.state);
+    for (const pid of [group, group + 1, group + 9]) world.table.delete(pid);
+    // One begun as the command ran cannot tell another leader from a clock that moved, but a signal that finds no process can tell.
+    if (by !== 'a running command') world.runsProcess(group, { started: LATER });
+    held.stdout = table ? [...world.table.values()].map((row) => `${row.pid} ${row.parent} ${row.group} ${row.started}\n`).join('') : `${group} S ${LATER}\n`;
+    answers();
+    await world.settles();
+    // The card's group ending goes on to read for itself, and writes what it finds, but no mark.
+    const shown = () => (by === ACTS[1] ? readGroups(world.state).map(({ vacated }) => vacated) : readGroups(world.state));
+    assert.deepEqual(shown(), by === ACTS[1] ? recorded.map(({ vacated }) => vacated) : recorded);
   });
 });
 
@@ -2809,14 +2854,31 @@ test('a process Rigger cannot tell is the dispatch\'s is recorded by its number 
       holds({ world, pid, row });
       if (row.other) assert.equal(world.isEnded(group), false, 'the other program was ended');
     });
-    await t.test(`first shown, through the group alone, once Rigger had ended the group: a later read shows ${row.shows}`, async (t) => {
-      const { world, child: pid } = await lateTableRead(t, { slow: true, changes(world, group, child) {
-        becomes(world, child, row);
-        if (!row.other) return undefined;
-        world.runsProcess(group, { group, started: LATER });
-        return true;
-      } });
+    await t.test(`first shown, through the group alone, by a read that answers once another had shown the group empty: a later read shows ${row.shows}`, async (t) => {
+      const world = failedReadWorld(t, { count: 2 });
+      await world.start();
+      await world.start({ card: 7 });
+      await world.settles();
+      const [{ group }] = world.models;
+      const pid = world.runsProcess(group + 63, { parent: group + 1 });
+      let release;
+      const held = { hold(done) { release = done; }, status: 0, stderr: '' };
+      const lists = () => [...world.table.values()].map((each) => `${each.pid} ${each.parent} ${each.group} ${each.started}\n`).join('');
+      // The ending's own read, so begun once the command has returned. Its leader has gone, so nothing but the group's number ties the member's child to the dispatch.
+      world.onRead = ({ part }) => { if (part === 'whole' && held.stdout === undefined) { held.stdout = lists(); world.fail('whole', held, 1); } };
+      world.finish();
+      await world.runsUntil(() => release !== undefined, 'no read was held');
+      world.table.delete(group + 1);
+      world.table.get(pid).parent = 1;
+      groupEnding(world);
+      await world.runsUntil(() => entryOf(world, 'd-0')?.vacated === true, 'nothing showed the group empty');
+      becomes(world, pid, row);
+      // The one read then lists the process, a child of the other program's leader.
+      if (row.other) { world.runsProcess(group, { group, started: LATER }); world.runsProcess(pid, { parent: group, started: LATER }); held.stdout = lists(); }
+      release();
+      await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
       holds({ world, pid, row });
+      if (row.other) assert.equal(world.isEnded(group), false, 'the other program was ended');
     });
   }
 });
@@ -3054,20 +3116,18 @@ test('a read under way as another shows that the group id has left the dispatch 
     return held;
   };
   const line = (pid, parent, group, started = LATER) => `${pid} ${parent} ${group} ${started}\n`;
-  /** Two dispatches, the first with its stop's ending waiting on its first read of the group, or on the one that would confirm it, and its command over. */
-  const stopped = async (t, confirms) => {
+  /** Two dispatches, the first with its stop's ending waiting on its first read of the group. */
+  const stopped = async (t) => {
     const world = failedReadWorld(t, { count: 2 });
     const stop = new AbortController();
     await world.start({ stopping: stop.signal });
     await world.start();
     await world.advance(2000);
     const [{ group }] = world.models;
-    let starts;
-    if (!confirms) starts = holds(world, 'starts');
-    else world.onRead = ({ part }) => { if (part === 'group' && starts === undefined) starts = holds(world, 'starts'); };
+    const starts = holds(world, 'starts');
     stop.abort();
-    await world.runsUntil(() => starts?.answers !== undefined, 'the stop did not wait on its read of the group');
-    return { world, group, starts, member: group + 61, child: group + 62 };
+    await world.runsUntil(() => starts.answers !== undefined, 'the stop did not wait on its read of the group');
+    return { world, group, starts, member: group + 61 };
   };
   const signalled = (world, pid) => world.signals.some(({ target, name }) => Math.abs(target) === pid && name === 'SIGKILL');
   await t.test('a read made for another dispatch answers after a group ending\'s read showed another leader', async (t) => {
@@ -3098,21 +3158,34 @@ test('a read under way as another shows that the group id has left the dispatch 
     assert.deepEqual([member, child].map((pid) => [signalled(world, pid), world.isEnded(pid)]), [[false, false], [false, false]]);
     assert.deepEqual(world.recorded(), [], 'another program is named');
   });
-  await t.test('G8: the read that would confirm the group before a stop\'s kill answers after the tracker showed another leader', async (t) => {
-    const { world, group, starts, member } = await stopped(t, true);
+  await t.test('G8: the read that would confirm the group before a stop\'s second kill answers after the dispatch\'s own table read showed another leader', async (t) => {
+    const world = failedReadWorld(t, { count: 2 });
+    const stop = new AbortController();
+    await world.start({ stopping: stop.signal });
+    await world.start();
+    await world.advance(2000);
+    const [{ group }] = world.models;
+    const member = group + 61;
+    world.table.get(group + 1).outlives = true;
+    const kills = () => world.signals.filter(({ target, name }) => target === -group && name === 'SIGKILL').length;
+    let [starts, whole, sent] = [undefined, undefined, 0];
+    world.onRead = ({ part }) => {
+      if (part === 'whole' && whole === undefined && world.models[0].host.spawn().signalCode !== null) whole = holds(world, 'whole');
+      if (part === 'starts' && kills() > 0 && starts === undefined) { starts = holds(world, 'starts'); sent = kills(); }
+    };
+    stop.abort();
+    await world.runsUntil(() => starts?.answers !== undefined && whole?.answers !== undefined, 'the two reads are not under way');
     world.table.delete(group + 1);
-    let shown = false;
-    world.onRead = ({ part }) => { if (part === 'whole') { shown = true; for (const pid of [group, member]) world.runsProcess(pid, { group, started: LATER }); } };
-    world.models[0].finish();
-    await world.runsUntil(() => shown, 'the ending did not read the table');
-    world.onRead = () => {};
+    for (const pid of [group, member]) world.runsProcess(pid, { group, started: LATER });
+    whole.rows = [...world.table.values()].map((row) => line(row.pid, row.parent, row.group, row.started)).join('');
+    whole.answers();
     await world.settles();
     assert.equal(entryOf(world, 'd-0')?.vacated, true, 'the premise: a read showed the group another\'s');
     world.table.delete(group);
     starts.rows = `${member} S ${LATER}\n`;
     starts.answers();
     await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
-    assert.deepEqual([signalled(world, group), world.isEnded(member), world.recorded()], [false, false, []]);
+    assert.deepEqual([kills() - sent, world.isEnded(member), world.recorded()], [0, false, []]);
   });
   await t.test('a stop\'s read of the group answers after the ending emptied it, and lists a process that had left it', async (t) => {
     const { world, group, starts, member } = await stopped(t);
@@ -3125,56 +3198,40 @@ test('a read under way as another shows that the group id has left the dispatch 
     await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
     assert.deepEqual([signalled(world, member), world.recorded().includes(`process ${member}`)], [false, true], 'it was signalled, or runs on with no record');
   });
-  await t.test('a read made for another dispatch answers after the ending emptied the group, and lists in it a child of a tracked process', async (t) => {
+});
+
+// The defects: a whole-table read made for one dispatch that says something of another's group; or one taken before a group was made, which marks it.
+// Part of R-STATE-44, whose own test is above.
+test('a whole-table read says whose a group is only for a dispatch it is made for, and says nothing of a group newer than itself', { timeout: 60_000 }, async (t) => {
+  const whole = (world, extra = []) => [...world.table.values(), ...extra].map(({ pid, parent, group, started }) => `${pid} ${parent} ${group} ${started}\n`).join('');
+  const signalled = (world, ...targets) => world.signals.filter(({ target, name }) => targets.includes(target) && ['SIGSTOP', 'SIGTERM', 'SIGKILL'].includes(name)).map(({ target }) => target);
+  // The ending has killed the group, whose exited member its parent has not reaped, so no signal has found the number free, and a pass waits on a descendant.
+  for (const shows of ['no process of the group', 'another leader']) await t.test(`G2: another dispatch's read shows ${shows} while a pass waits on a descendant, and another program's leaderless group follows`, async (t) => {
     const world = failedReadWorld(t, { count: 2 });
     await world.start();
     await world.start();
     await world.advance(2000);
     const [{ group, escaped }] = world.models;
-    const child = world.runsProcess(group + 62);
-    world.fail('scratch', undefined, 1);
-    let whole;
-    world.onRead = ({ part }) => { if (part === 'group') whole ??= holds(world, 'whole'); };
-    world.fail('group', HANGS, 1);
+    const other = group + 61;
+    const empties = world.keepsGroup(group);
+    world.table.get(escaped).outlives = true;
+    world.fail('scratch');
     world.finish();
-    await world.runsUntil(() => whole?.answers !== undefined, 'no read was made for the other dispatch');
-    world.fail('workspace', HANGS, 1);
-    await world.runsUntil(() => entryOf(world, 'd-0').vacated === true, 'the ending did not empty the group');
-    whole.rows = [[1, 0, 1], [escaped, 1, escaped], [child, escaped, group]].map((each) => line(...each, 'Thu Oct 29 12:00:00 2026')).join('');
-    whole.answers();
-    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
-    assert.deepEqual([world.isEnded(child), world.recorded()], [true, []], 'a descendant of a tracked process runs on');
-  });
-});
-
-// The defects: a whole-table read made for another dispatch that shows a group's id gone, and marks nothing; or one taken before the group was made, which marks it.
-// Part of R-STATE-44, whose own test is above.
-test('a whole-table read marks the group of each dispatch it shows to have lost its id, and says nothing of a group newer than itself', { timeout: 60_000 }, async (t) => {
-  const whole = (world, extra = []) => [...world.table.values(), ...extra].map(({ pid, parent, group, started }) => `${pid} ${parent} ${group} ${started}\n`).join('');
-  const signalled = (world, ...targets) => world.signals.filter(({ target, name }) => targets.includes(target) && ['SIGSTOP', 'SIGTERM', 'SIGKILL'].includes(name)).map(({ target }) => target);
-  await t.test('G2: it lists no process of the group while the ending waits on a descendant, and another\'s leaderless group follows', async (t) => {
-    const world = failedReadWorld(t, { count: 2 });
-    await world.start();
-    await world.start();
-    await world.advance(2000);
-    const [{ group }] = world.models;
-    const other = group + 62;
-    world.table.delete(group + 1);
-    world.fail('descendants', HANGS, 1);
-    world.fail('whole', undefined, 2);
-    let [wholes, marked] = [0, undefined];
-    world.onRead = ({ part }) => {
-      if (part !== 'whole') return;
-      wholes += 1;
-      if (wholes === 4) { marked = entryOf(world, 'd-0')?.vacated; world.runsProcess(other, { group, started: LATER }); }
-      if (wholes === 5) world.table.get(other).group = other;
+    await world.runsUntil(() => world.passes() >= 1, 'no pass was made');
+    let [step, sent] = [0, 0];
+    world.onRead = ({ part, args }) => {
+      if (step === 0 && part === 'descendants' && args[1] === String(escaped)) { step = 1; world.fail('descendants', HANGS, 1); empties(); if (shows === 'another leader') for (const pid of [group, other]) world.runsProcess(pid, { group, started: LATER }); }
+      else if (step === 1 && part === 'whole') step = 2;
+      else if (step === 2) { step = 3; sent = world.signals.length; world.table.delete(group); world.runsProcess(other, { group, started: LATER }); }
     };
-    world.finish();
+    await world.runsUntil(() => step === 3, 'the reads were not made in that order');
+    assert.equal(entryOf(world, 'd-0').vacated, undefined, 'another dispatch\'s read marked the entry');
     await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
-    assert.ok(wholes >= 5, 'the premise: a read listed the other program in the group, and one after it');
-    assert.deepEqual([marked, signalled(world, other, -group), world.isEnded(other), world.recorded()], [true, [], false, []]);
+    assert.deepEqual([signalled({ signals: world.signals.slice(sent) }, other, -group), world.isEnded(other)], [[], false], 'another program was signalled');
+    world.table.get(escaped).outlives = false;
   });
-  for (const by of ['its own ending', 'a group ending']) await t.test(`it shows another leader between two kills of a group that ${by} repeats until the group empties`, async (t) => {
+  // A command's own ending makes no read between its kills that says whose the group is, as at the base ("Not in this card").
+  await t.test('a group ending\'s own read shows another leader between two kills it repeats until the group empties', async (t) => {
     const world = failedReadWorld(t, { count: 2 });
     await world.start();
     await world.start({ card: 7 });
@@ -3190,13 +3247,12 @@ test('a whole-table read marks the group of each dispatch it shows to have lost 
       world.table.delete(group + 1);
       for (const pid of [group, other]) world.runsProcess(pid, { group, started: LATER });
     };
-    if (by === 'its own ending') world.finish();
-    else groupEnding(world);
+    groupEnding(world);
     await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
     assert.ok(sent > 0, 'the premise: the read followed a kill of the group');
     assert.deepEqual([kills() - sent, world.isEnded(group), world.isEnded(other), world.recorded()], [0, false, false, []], 'another program was signalled or named');
   });
-  for (const shows of ['no process of the group', 'another leader']) await t.test(`${shows === 'another leader' ? 'G6' : 'G5'}: it shows ${shows} between two passes of a dispatch that waits, and another's leaderless group follows`, async (t) => {
+  for (const shows of ['no process of the group', 'another leader']) await t.test(`${shows === 'another leader' ? 'G6' : 'G5'}: another dispatch's read shows ${shows} between two passes of one that waits, and another program's leaderless group follows`, async (t) => {
     const world = failedReadWorld(t, { count: 2 });
     await world.start();
     await world.start();
@@ -3221,10 +3277,10 @@ test('a whole-table read marks the group of each dispatch it shows to have lost 
         world.runsProcess(other, { group, started: LATER });
       }
     };
+    await world.runsUntil(() => step === 2, 'no read showed it, or none followed');
+    assert.equal(entryOf(world, 'd-0').vacated, undefined, 'another dispatch\'s read marked the entry');
     await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
-    assert.equal(step, 2, 'the premise: a read showed it, and one followed');
     assert.deepEqual([signalled({ signals: world.signals.slice(sent) }, other, -group), world.isEnded(other)], [[], false], 'another program was signalled');
-    assert.equal(world.recorded().includes(`process ${other}`), false, 'another program is named');
   });
   await t.test('the read a claim makes of what signs name shows another leader between two passes of a dispatch that waits', async (t) => {
     const world = failedReadWorld(t, { count: 2 });
@@ -3239,9 +3295,8 @@ test('a whole-table read marks the group of each dispatch it shows to have lost 
     await world.settles();
     empties();
     world.runsProcess(group, { started: LATER });
-    assert.equal(entryOf(world, 'd-0').vacated, undefined, 'the premise: no read has shown it');
     processSigns([{ pid: group + 90 }], { host: world.host });
-    assert.equal(entryOf(world, 'd-0').vacated, true, 'the read marked nothing');
+    assert.equal(entryOf(world, 'd-0').vacated, undefined, 'a read made for no dispatch marked the entry');
     await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
     assert.equal(world.isEnded(group), false, 'another program was signalled');
   });
@@ -3266,6 +3321,91 @@ test('a whole-table read marks the group of each dispatch it shows to have lost 
     release();
     await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
     assert.deepEqual([world.isEnded(group + 1), world.isEnded(escaped), world.recorded()], [true, true, []], 'the dispatch\'s own processes run on');
+  });
+  await t.test('G10: a read begun as the command ran shows another leader once it has returned, and another dispatch\'s read alone shows that program\'s member and its child', async (t) => {
+    const world = failedReadWorld(t, { count: 2 });
+    await world.start();
+    await world.start();
+    await world.advance(2000);
+    const [{ group }] = world.models;
+    const [member, child] = [group + 61, group + 62];
+    let release;
+    world.fail('whole', { hold(done) { release = done; }, status: 0, get stdout() { return whole(world); }, stderr: '' }, 1);
+    await world.runsUntil(() => release !== undefined, 'no read was held');
+    world.finish();
+    world.table.delete(group + 1);
+    world.runsProcess(group, { group, started: LATER });
+    // Both reads the ending then makes for itself fail, so the next that answers is the other dispatch's.
+    world.fail('whole', undefined, 2);
+    world.fail('descendants', HANGS, 1);
+    let wholes = 0;
+    world.onRead = ({ part }) => {
+      if (part !== 'whole') return;
+      wholes += 1;
+      if (wholes !== 1) return;
+      world.table.delete(group);
+      world.runsProcess(member, { group, started: LATER });
+      world.runsProcess(child, { parent: member, started: LATER });
+    };
+    release();
+    await world.runsUntil(() => wholes === 3, 'no read was made for the other dispatch');
+    await world.settles();
+    assert.equal(world.reads.at(-1).failed, false, 'the premise: it answered');
+    assert.equal(world.ended, 0, 'the premise: the ending waits on its descendant');
+    for (const pid of [member, child]) Object.assign(world.table.get(pid), { group: pid, parent: 1 });
+    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
+    assert.deepEqual([signalled(world, member, child), [member, child].map(world.isEnded), world.recorded()], [[], [false, false], []]);
+    assert.equal(world.events.some(({ pid }) => [member, child].includes(pid)), false, 'the event record names another program');
+  });
+  for (const answers of ['fails', 'shows no live leader']) await t.test(`G11: another dispatch's read shows the leader of the group a pass has listed, while the pass's confirming read stalls, which then ${answers}`, async (t) => {
+    const world = failedReadWorld(t, { count: 2 });
+    const [{ group }] = world.models;
+    const other = group + 61;
+    let release;
+    const stalls = { hold(done) { release = done; }, status: 0, stdout: '', stderr: answers === 'fails' ? 'the starts read failed' : '' };
+    const act = await acts(world, 'a pass', {
+      begins() { world.runsProcess(group + 1, { group }); },
+      reads({ part }) {
+        if (part !== 'group' || world.table.has(other)) return;
+        world.table.delete(group + 1);
+        for (const pid of [group, other]) world.runsProcess(pid, { group, started: LATER });
+        world.fail('starts', stalls, 1);
+      },
+    });
+    act.go();
+    await world.runsUntil(() => world.runs.length === 1 && release !== undefined, 'the confirming read did not stall');
+    await world.start({ id: 'd-other', card: 7 });
+    const from = world.reads.length;
+    await world.runsUntil(() => world.reads.slice(from).some(({ part }) => part === 'whole'), 'no read was made for the other dispatch');
+    await world.settles();
+    assert.equal(entryOf(world, 'd-0').vacated, undefined, 'another dispatch\'s read marked the entry');
+    world.table.delete(group);
+    const sent = world.signals.length;
+    if (answers !== 'fails') stalls.stdout = `${other} S ${LATER}\n`;
+    release();
+    await world.runsUntil(() => act.over || world.ended === 1, 'the pass did not settle');
+    assert.deepEqual([signalled({ signals: world.signals.slice(sent) }, other, -group), world.isEnded(other)], [[], false], 'another program was signalled');
+  });
+  await t.test('G12: a read made for the dispatch lists no process of the group, and a signal finds none, before another program\'s leaderless group takes the number', async (t) => {
+    const world = failedReadWorld(t);
+    await world.start();
+    await world.advance(2000);
+    const [{ group }] = world.models;
+    const other = group + 61;
+    world.table.delete(group + 1);
+    world.fail('descendants', HANGS, 1);
+    let waits = false;
+    world.onRead = ({ part }) => {
+      if (part !== 'descendants' || waits) return;
+      waits = true;
+      assert.equal(entryOf(world, 'd-0').vacated, true, 'the read marked nothing');
+      world.runsProcess(other, { group, started: LATER });
+    };
+    world.finish();
+    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
+    assert.equal(waits, true, 'the premise: the ending waited on a descendant before its group');
+    assert.deepEqual([signalled(world, other, -group), world.isEnded(other), world.recorded()], [[], false, []]);
+    assert.equal(world.events.some(({ pid }) => pid === other), false, 'the event record names another program');
   });
   // Such a read cannot tell whose these are: another program's that took the number and lost its leader, or the dispatch's own.
   for (const own of [false, true]) await t.test(`${own ? 'G4: ' : ''}it began before the group was made, and answers once the group has emptied${own ? ', listing the dispatch\'s own member and its child but no leader' : ' and gone to another program whose leader is over'}`, async (t) => {
@@ -3346,32 +3486,7 @@ test('a whole-table read marks the group of each dispatch it shows to have lost 
     await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
     assert.deepEqual([world.isEnded(child), world.recorded()], [true, []]);
   });
-  // At its time limit a command still runs once L0 has made its own last whole-table read of it.
-  for (const lists of [true, false]) await t.test(`it began as the command passed its time limit, lists ${lists ? 'the recorded leader' : 'no leader'}, and answers once the ending has emptied the group, a failed read pending`, async (t) => {
-    const world = failedReadWorld(t, { count: 2 });
-    await world.start({ timeout: 10_500 });
-    await world.start({ card: 7 });
-    await world.advance(2000);
-    const [{ group }] = world.models;
-    const child = world.runsProcess(group + 63, { parent: 1 });
-    let [release, goesOn] = [undefined, undefined];
-    world.onRead = ({ part }) => {
-      if (part === 'descendants' && goesOn === undefined) { goesOn = () => {}; world.fail('descendants', { hold(done) { goesOn = done; }, status: 1, stdout: '', stderr: '' }, 1); }
-      if (part !== 'whole' || goesOn === undefined || release !== undefined) return;
-      release = () => {};
-      const rows = [...world.table.values()].filter(({ pid }) => lists || pid !== group).map((row) => (row.pid === child ? { ...row, parent: group + 1 } : row));
-      world.fail('whole', { hold(done) { release = done; }, status: 0, stdout: whole({ table: new Map(rows.map((row) => [row.pid, row])) }), stderr: '' }, 1);
-    };
-    world.fail('scratch', HANGS, 1);
-    await world.runsUntil(() => release !== undefined, 'no read was held');
-    goesOn();
-    await world.runsUntil(() => entryOf(world, 'd-0')?.vacated === true && world.reads.some(({ part }) => part === 'workspace'), 'the ending did not empty the group');
-    release();
-    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
-    assert.deepEqual([signalled(world, child).length > 0, world.isEnded(child), world.recorded().includes(`process ${child}`)], [lists, lists, !lists]);
-    assert.equal(world.events.some(({ event, pid }) => event === 'survivor.unended' && pid === child), false, 'a read of another dispatch\'s names it as the ending\'s own would');
-  });
-  for (const by of ['its own ending', 'a group ending']) for (const shares of [false, true]) for (const hangs of [false, true]) await t.test(`it shows another leader as ${by} reads, at the bound on its kill, a member that leaves the group${shares ? ', listed beside another program' : ''}${hangs ? ', and the next read hangs' : ''}`, async (t) => {
+  for (const shares of [false, true]) for (const hangs of [false, true]) await t.test(`a whole-table read shows another leader as a group ending reads, at the bound on its kill, a member that leaves the group${shares ? ', listed beside another program' : ''}${hangs ? ', and the next read hangs' : ''}`, async (t) => {
     const world = failedReadWorld(t, { count: 2 });
     await world.start();
     await world.start({ card: 7 });
@@ -3390,8 +3505,7 @@ test('a whole-table read marks the group of each dispatch it shows to have lost 
       for (const pid of [group, other]) world.runsProcess(pid, { group, started: LATER });
     };
     if (hangs) world.fail('workspace', HANGS, 1);
-    if (by === 'its own ending') world.finish();
-    else groupEnding(world);
+    groupEnding(world);
     await world.runsUntil(() => release !== undefined && world.clock.elapsed() - first > KILL_BOUND && entryOf(world, 'd-0')?.vacated === true, 'no read showed another leader as the ending read the group');
     const sent = signalled(world, -group).length;
     release();
@@ -3399,36 +3513,6 @@ test('a whole-table read marks the group of each dispatch it shows to have lost 
     assert.deepEqual(world.standing(), [`process ${member}`], 'what stands once the read has answered');
     await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
     assert.deepEqual([signalled(world, -group).length - sent, world.recorded().filter((sign) => !hangs || !sign.startsWith('directory ')), world.isEnded(other)], [0, [`process ${member}`], false]);
-  });
-  for (const empties of [true, false]) await t.test(`it began while the group was the dispatch's, and answers once the group ${empties ? 'has emptied' : 'has been ended, an exited member not yet reaped'}: a child of a member is named by pid alone`, async (t) => {
-    const world = failedReadWorld(t, { count: 2 });
-    await world.start();
-    await world.start();
-    await world.advance(2000);
-    const [{ group }] = world.models;
-    const child = group + 63;
-    world.fail('whole', undefined, 2);
-    let [wholes, release, goesOn] = [0, undefined, undefined];
-    // The ending goes on to its group once the whole-table read is under way.
-    world.fail('descendants', empties ? HANGS : { hold(done) { goesOn = done; }, status: 1, stdout: '', stderr: '' }, 1);
-    world.onRead = ({ part }) => {
-      if (part !== 'whole' || (wholes += 1) !== 3) return;
-      world.runsProcess(child, { parent: group + 1 });
-      world.fail('whole', { hold(done) { release = done; }, status: 0, stdout: whole(world), stderr: '' }, 1);
-    };
-    if (!empties) world.keepsGroup(group);
-    world.finish();
-    await world.runsUntil(() => release !== undefined, 'no read was held');
-    goesOn?.();
-    if (empties) world.table.delete(group + 1);
-    world.table.get(child).parent = 1;
-    if (empties) await world.runsUntil(() => entryOf(world, 'd-0').vacated === true, 'nothing showed the group empty');
-    else await world.runsUntil(() => world.reads.some(({ part }) => part === 'workspace'), 'the ending did not go on from the group to the directories');
-    assert.equal(entryOf(world, 'd-0').vacated === true, empties, 'the premise: whether a read or a signal has shown the group empty');
-    release();
-    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
-    const sign = readGroups(world.state).flatMap(({ unended = [] }) => unended).find(({ pid }) => pid === child);
-    assert.deepEqual([signalled(world, child), world.isEnded(child), sign?.started, sign === undefined], [[], false, undefined, false]);
   });
 });
 
@@ -3710,9 +3794,9 @@ test('a process that joins a group between two reads of one step, and reads as s
   for (const by of ACTS.slice(0, 2)) await t.test(by, async (t) => {
     const world = failedReadWorld(t);
     const [{ group }] = world.models;
-    const [member, joins] = [group + 70, group + 71];
+    const [member, joins] = [group + 1, group + 71];
     let from;
-    const act = await acts(world, by, { begins() { world.table.delete(group); world.table.delete(group + 1); world.runsProcess(member, { group }); }, reads({ part }) {
+    const act = await acts(world, by, { begins() { world.table.delete(group); world.runsProcess(member, { group }); }, reads({ part }) {
       if (part !== 'group' || from !== undefined) return;
       from = world.signals.length;
       world.runsProcess(joins, { group, started: 'Thu Oct 29 11:59:59 2026' });
@@ -3765,10 +3849,10 @@ test("a process listed in a group another program had taken is not named once a 
   const [{ group }] = world.models;
   const theirs = group + 70;
   let taken = false;
-  const act = await acts(world, 'a pass', { begins() { world.runsProcess(group + 71, { group }); }, reads({ part }) {
+  const act = await acts(world, 'a pass', { begins() { world.runsProcess(group + 1, { group }); }, reads({ part }) {
     if (part !== 'group' || taken) return;
     taken = true;
-    world.table.delete(group + 71);
+    world.table.delete(group + 1);
     for (const pid of [group, theirs]) world.runsProcess(pid, { group, started: LATER });
     world.fail('starts', undefined, 1);
   } });
@@ -3783,7 +3867,7 @@ test("a process listed in a group another program had taken is not named once a 
 test('a process that left its group before a read shows a member older than the recorded leader is named by number, and not signalled', { timeout: 30_000 }, async (t) => {
   const world = failedReadWorld(t);
   const [{ group }] = world.models;
-  const [left, older] = [group + 70, group + 71];
+  const [left, older] = [group + 70, group + 1];
   let [listed, starts, from] = [false, 0, undefined];
   const act = await acts(world, 'a pass', { begins() { world.runsProcess(older, { group }); }, reads({ part }) {
     if (part === 'group' && !listed) { listed = true; world.runsProcess(left, { group }); world.fail('starts', undefined, 1); return; }
