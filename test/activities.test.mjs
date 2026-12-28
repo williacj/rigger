@@ -198,7 +198,7 @@ const pushed = (sha, pull = {}, mergeable = 'MERGEABLE') => ({ branches: ['rigge
 /** A pull request whose diff the forge refuses, and the comparison of its commits too, and the reason L2 answers for it at `HEAD`. */
 const UNSERVED = { declined: 'the diff is too large', comparisonDeclined: 'the comparison is too large' };
 const unserved = (head) => `readDiff on board 6 failed: reading pull request #21's diff in williacj/rigger, gh: the diff is too large (HTTP 406); and readComparisonDiff on board 6 failed: reading the comparison of ${'d'.repeat(40)} and ${head} in williacj/rigger, gh: the comparison is too large (HTTP 406)`;
-const REVIEWED = { change:{ select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'owner'] } };
+const REVIEWED = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'owner'] } };
 const DISPATCH = 'd-01234567-89ab-cdef-0123-456789abcdef';
 
 /** A Review card L2 answers as a continuing attempt: its one judge ruled that the work at `HEAD` needs revision. */

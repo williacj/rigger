@@ -7,7 +7,8 @@ comparison of its commits. The route, the real-host proofs and the mutation evid
 - **Route:** kind `change` (`type:change`), no provider label. Maker `engineer` on claude; judges
   `reviewer` and `architect` on codex (`rigger.config.mjs`).
 - **Code head of the evidence below:** `a5b09af80aeb5aa001cdad8f6e819b3d966567f5`. Only this entry follows it.
-  Since `4f01e657`, where most receipts ran, only `test/fake-gh.test.mjs` changed.
+  Since `4f01e657`, where most receipts ran, `test/fake-gh.test.mjs` changed, and one space in
+  `test/activities.test.mjs` was restored.
 - **Preflight:** `lands-in`, `matrix`, `spec-style`, `paths` and `added-timer` passed. `added-timer`
   first failed on the fake test, which spawned the fake `gh`; it now answers in process. `clean` failed
   on two untracked entries of the maker's session, neither part of the head.
