@@ -2360,7 +2360,7 @@ const TEMPORAL_IMPORTS = [
   { file: TEMPORAL_ACTIVITIES.file, text: TEMPORAL_ACTIVITIES.text, reason: 'What an activity reads of its own run and leaves it with; it reaches no Service.' },
   { file: TEMPORAL_WORKFLOW.file, text: TEMPORAL_WORKFLOW.text, reason: 'What workflow code schedules and reads of its own run, inside the worker\'s sandbox; it reaches no Service.' },
   { file: TEMPORAL_FAILURES.file, text: TEMPORAL_FAILURES.text, reason: 'The failure types and default converter the failure converter builds on; it reaches no Service.' },
-  { file: TEMPORAL_CARD_STEPS.file, text: TEMPORAL_CARD_STEPS.text, reason: 'The failure types the card workflow\'s choices tell apart; it reaches no Service.' },
+  { file: TEMPORAL_CARD_STEPS.file, text: TEMPORAL_CARD_STEPS.text, reason: 'The failure types the card workflow\'s choices read and make; it reaches no Service.' },
 ];
 
 /**

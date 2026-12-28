@@ -149,7 +149,7 @@ occurrences fire, firing one the Schedule did not deliver ("Clock triggers on Te
    | Workflow ids, types, task queues, identities | Fixed literals, card numbers, trigger names from the config, Rigger's package version, and the hash of its bundled workflow code |
    | An activity's scheduling fields: its id, its type name, its timeouts and its retry policy | The activity's id, made only of fixed literals, card numbers and counts. Its type name, from the closed set of Rigger's activities. Any of its timeouts, as durations. Its retry policy: its count of attempts, and the intervals and backoff coefficient Temporal's SDK or Service sets by default, and no other retry field. Each value is a duration, count, coefficient or name, fixed by Rigger's code, read from Rigger's configuration or set by Temporal by default. No consumer content goes there |
    | Search attributes | `RiggerStep` alone, holding an enum with a round number |
-   | Failures Rigger's code emits | A type from a closed set, fixed wording with the run's ids, a log id, or more than one of these, with no stack trace and no cause |
+   | Failures Rigger's code emits | A type from a closed set, fixed wording with the run's ids, a log id, a mark from a closed set, or more than one of these, with no stack trace and no cause |
    | A workflow task failure the Temporal SDK's core composes, such as non-determinism | Its cause from the Service's closed set, and the core's own wording over activity types, ids and history event ids, and nothing else |
    | A cancel or terminate reason Rigger gives | A string Rigger composes only from fixed wording, its package version, a failure type from a closed set, and ids, as the release check's is |
    | What the connection itself carries: the Service's address, the TLS server name, the SDK's own protocol metadata, the Namespace and the credentials | Outside this rule. None of it carries the owner's work, and the `temporal` key's connection settings govern it (#1598) |
@@ -168,7 +168,7 @@ occurrences fire, firing one the Schedule did not deliver ("Clock triggers on Te
    [`worker.ts`](https://github.com/temporalio/sdk-typescript/blob/6f38a51a0b3cea6eb412bf392644522c1607e49a/packages/worker/src/worker.ts#L1806-L1812)
    shows. Its rules:
 
-   - A failure the activity wrapper made passes with its type, wording and log id.
+   - A failure the activity wrapper made passes with its type, wording, log id and mark.
    - Any other error becomes the type `workflow-code`, with fixed wording and the run's ids.
    - It drops every stack trace and every cause, and writes no encoded attributes.
    - It turns a failure back into an error as the SDK's default converter does.
@@ -4050,22 +4050,32 @@ failed read until the failure is settled or stands:
   the entry each such process not yet shown gone, with its start time where L0 holds one. That naming
   alone makes no sign while Rigger runs.
 - **When the group's id leaves the dispatch.** The system gives the id to another program only once the
-  dispatch's group is empty. So once the command has returned, L1 takes each of these to show that the
-  id has left the dispatch for good:
+  dispatch's group is empty and Rigger has reaped the group's leader. So while that leader is Rigger's
+  own child, not yet reaped, the group is the dispatch's, whatever a read or a signal shows. Nothing
+  marks the entry then, and L0 kills the group as the dispatch's. Otherwise L1 takes each of these to
+  show that the id has left the dispatch for good:
   - A read lists no process of the group, while signal 0 does not reach it.
   - A signal L0 sends the group finds no process in it.
   - A read of start times shows, at the leader's pid, a process that started at another time.
   - A read of start times shows a member of the group that started before the recorded leader.
-- **The host's clock moves.** On Linux a change to the host's clock moves the start time each read gives.
-  On any host, a process created after the clock moved back reads as started before an older one. So a
-  process of the group that reads as started before the recorded leader can be the dispatch's own.
-  L0 signals none of that group. L1 names each process the read listed in it as not ended, by its pid,
-  where no read gives that process another start time. It names none at a start, since after the host
-  restarts another program can have any pid. Any other process whose start time a clock change moved,
-  L1 can take for another program's, and name nowhere.
-- **What L1 does then.** L1 marks the entry `vacated` as L0 learns it, before L0 waits on another read.
-  From then on no ending, pass or start kills that group, and no later pass or start reads it. Rigger's
-  own exit during a command's own ending does not ask the mark.
+
+  Any dispatch's read can show the first or the third. A read shows nothing of a group created after the
+  read began.
+- **The host's clock moves.** On Linux a change to the host's clock moves the start time each read
+  gives. On any host, a process created after the clock moved back reads as started before an older
+  one. So a process of the group that reads as started before the recorded leader can be the
+  dispatch's own. Unless the leader is Rigger's own child, not yet reaped, L0 signals none of that
+  group. L1 names each process the read listed in it as not ended, by its pid, where no read gives
+  that process another start time. It names none at a start, since after the host restarts another
+  program can have any pid. Any other process whose start time a clock change moved, L1 can take for
+  another program's, and name nowhere.
+- **What L1 does then.** L1 marks the entry `vacated` as L0 learns it, before L0 waits on another
+  read. From then on no ending, pass or start kills that group, and no later pass or start reads it.
+  No read lifts the mark, one already under way included. A read that lists the leader at its recorded
+  start was still taken while the group was the dispatch's. So what it ties to the dispatch through
+  the group is the dispatch's, and Rigger ends that by its own pid. A process a read tied to the
+  dispatch before the mark stays the dispatch's, and Rigger still ends it by its own pid. Rigger's own
+  exit during a command's own ending does not ask the mark.
 - **A kill of the group.** In a pass and in a group ending, L0 reads the start times of the group's
   processes again just before each kill of the group, with no other read between. It kills only where
   that read shows the group still the one recorded. Where it shows the group empty or another's, L0
@@ -4082,9 +4092,12 @@ failed read until the failure is settled or stands:
 - **A whole-table read for another dispatch.** Until a dispatch's ending has settled, L0 tells L1 of
   each process such a read shows descended from it, except in a read exit cleanup makes. L1 acts on
   what it is told only where it holds a failure, and then waits for a read in flight before it
-  settles. The read adds nothing to the dispatch's tracked set. Once L0 has ended the group, a process
-  first shown so through the group alone is told by its pid alone, since the group's id can be
-  another's.
+  settles. The read adds nothing to the dispatch's tracked set. Some reads answer once L0 has ended
+  the group, or once another read has shown it empty. The group's id can then be another's. So where
+  such a read does not list the leader at its recorded start, a process first shown so through the
+  group alone is told by its pid alone. Where another read had shown the group empty, the read is the
+  dispatch's own, and signal 0 still reaches the process, L1 names it as not ended, whether or not a
+  read failed.
 - **A process known by its pid alone.** L0 signals none on that pid. Its sign stands until a read
   shows no process at that pid, so it can stand for another program given the pid since.
 - **A process not ended.** One named so only because a read failed is part of the pending failure, and
@@ -5598,15 +5611,15 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,430 |
-| L1 | 2,240 |
+| L0 | 4,480 |
+| L1 | 2,250 |
 | L2 | 2,400 |
 | The gate | 50 |
-| L3 | 2,860 |
+| L3 | 3,060 |
 | L5 | 550 |
 | L6 | 10 |
 | CLI and config | 3,200 |
-| **Package** | **15,740** |
+| **Package** | **15,940** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5642,9 +5655,15 @@ the row, rounded up to the next ten.
 
 Emptying a card's working folders once Rigger has finished with them (#2117) raises L0's row by 20, L1's by 110, L3's by 30 and the CLI and config row by 10, and the package total by 170. Each rise is the lines that card adds to the row, rounded up to the next ten.
 
-Reading again after a failed process read, before it counts as a sign (#2105), raises L0's row by 240
-and L1's by 290, and the package total by 530. Each rise is the lines that card adds to the row,
-rounded up to the next ten.
+Moving the card workflow's choices into `src/scheduling/card-steps.mjs` under `D45`, the work of
+cards A and B in flight on 2026-12-27 (#2119, #2120), raises L3's row and the package total by 200
+each. The sizes are judgments. Their premise is card A's 72 lines, measured by `npm run
+budget:package` in its pull request, and an allowance for card B. Work those cards do not name is
+outside the premise.
+
+Reading again after a failed process read, before it counts as a sign (#2105), raises L0's row by 290
+and L1's by 300. Each rise is the lines that card adds to the row, rounded up to the next ten. It
+raises the package total by 530, since the package has room for the rest.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it

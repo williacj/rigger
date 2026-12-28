@@ -252,6 +252,8 @@ test('rigger once, taking a card from its maker to two sound verdicts, leaves no
   const settings = config();
   settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer', 'architect'] } };
   const consumer = consumerRepository(settings);
+  // The stand-in's pull request takes `main` as its base, whatever git's `init.defaultBranch` is.
+  gitIn(join(dirname(consumer), 'origin.git'), 'branch', '-M', 'main');
   const directory = temporaryDirectory('rigger-finished-once-');
   const fake = installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] }, origin: join(dirname(consumer), 'origin.git') });
   const agent = standInAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true }, architect: { findings: true } } });

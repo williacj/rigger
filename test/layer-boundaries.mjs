@@ -26,7 +26,7 @@ export const TEMPORAL_ACTIVITIES = Object.freeze({
 /** L3's card workflow, and the one import by which it names the SDK package workflow code runs under, which reaches no Service. */
 export const TEMPORAL_WORKFLOW = Object.freeze({
   file: 'src/scheduling/workflows.mjs', specifier: '@temporalio/workflow',
-  text: "import { ActivityFailure, ApplicationFailure, CancellationScope, CancelledFailure, isCancellation, proxyActivities, TimeoutFailure, upsertSearchAttributes, workflowInfo } from '@temporalio/workflow';",
+  text: "import { ApplicationFailure, CancellationScope, CancelledFailure, isCancellation, proxyActivities, upsertSearchAttributes, workflowInfo } from '@temporalio/workflow';",
 });
 
 /** L3's failure converter, and the one import by which it names the SDK's failure types and default converter, which reach no Service. */
@@ -35,10 +35,10 @@ export const TEMPORAL_FAILURES = Object.freeze({
   text: "import { ApplicationFailure, CancelledFailure, DefaultFailureConverter } from '@temporalio/common';",
 });
 
-/** L3's choices for the card workflow, and the one import by which they name the SDK's failure types, which reach no Service. */
+/** The card workflow's choices, and the one import by which they name the SDK's failure types, which reach no Service (`D45` rule 2). */
 export const TEMPORAL_CARD_STEPS = Object.freeze({
   file: 'src/scheduling/card-steps.mjs', specifier: '@temporalio/common',
-  text: "import { ActivityFailure, ApplicationFailure } from '@temporalio/common';",
+  text: "import { ActivityFailure, ApplicationFailure, CancelledFailure, TimeoutFailure } from '@temporalio/common';",
 });
 
 /** Each L3 module that names a Temporal SDK package, by its one reviewed import. */
