@@ -873,7 +873,7 @@ Temporal").
 | Decide | `decide`, which reads the card's facts, then answers L2's next action | `rigger` |
 | Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | `rigger` |
 | Merge | merge, with the re-reads `R-SCHED-26` and `R-SCHED-171` bound | `rigger-merge` |
-| Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, workspace removal, which has L1 remove the card's directories under its claim, and group ending. Group ending has L1 end the groups of a cancelled run's dispatch the Service ended by a timeout | `rigger` |
+| Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, workspace removal, which has L1 remove the card's directories, or empty one it has finished with, under its claim, and group ending. Group ending has L1 end the groups of a cancelled run's dispatch the Service ended by a timeout | `rigger` |
 
 Each class's start-to-close, heartbeat and cancellation type are set by the card that builds it,
 under the two rules below: #1747 for Decide and Writes, #1748 for Merge, and #1599 for Dispatch.
@@ -1526,7 +1526,8 @@ fires").
 
 | State | What happens |
 |---|---|
-| admission closed | the poll claims nothing (`R-SCHED-3`), and names each closer as "Failure model" says |
+| admission closed | the poll claims nothing (`R-SCHED-3`), and `run` hands the verb each closer and what the board holds, as set out below |
+| admission open, and no card to pull | the poll claims nothing, and `run` hands the verb what the board holds, as set out below |
 | a read of the board, the priority, the facts or admission fails | the next poll fires on schedule, and `run` hands the failure to the verb as set out below |
 | the sink refuses the poll's `trigger` event | the poll claims nothing, under the halt ("Failure model"); the next poll fires on schedule, and `run` hands the refusal to the verb |
 | a hold's closer could not be saved | `run` polls no more. It ends once the claims it holds finish, and exits non-zero naming the failure, as "Failure model" says |
@@ -1547,10 +1548,26 @@ answered once it ends. The verb prints it and picks the exit status. While a clo
 - A poll that fails, or whose `trigger` event the sink refuses, hands its failure to the verb as
   that poll settles. The failure is among that idle period's outcomes, and the next drain does not
   hand it again.
+- A poll that finds no card to pull, and does not fail, hands the verb, as that poll settles, two
+  accounts. One is each closer of a closed admission. The other is what the board holds (`R-SCHED-150`). Each is fixed as
+  the poll ends its reads, and nothing that happens afterwards changes it, whoever does it.
+- At the run's first poll the verb says both (`R-SCHED-151`). At a later poll it says each only where
+  it differs from the last one the verb gave, and says of the board that it is as that poll read it
+  (`R-SCHED-158`). Where admission is open, it says nothing of admission.
+- The verb makes that comparison, because it alone knows what it has said. It compares the accounts
+  and never the words. For admission it compares each closer's kind, reason and time, in whatever order they were read, and for the
+  board whether it holds work and, where it does, its counts. A closer the verb named at a drain, or
+  as a hold closed admission, is part of the last account it gave.
+- A read that fails the poll, a refused `trigger` event, an unreadable admission and a hold's notice that failed
+  are each printed at every poll that meets them. None of them makes the verb say either account
+  again.
+- A refused card's reason that the verb has not yet printed goes with the next lines it prints, and
+  never makes it print by itself. The verb says that no card was pullable only at a drain with
+  nothing else to hand over.
 - A clock trigger's firing hands the verb, as it settles, each failure "How a clock trigger fires"
   names. A `report` firing hands it the report L5 returned, unread, as one hand-over.
-- The verb prints each hand-over as it prints a whole run with no clock trigger declared, and exits
-  at none of them.
+- But for those rules, the verb prints each hand-over as it prints a whole run with no clock trigger
+  declared. It exits at none of them.
 - A `run` ended by a signal while its launchd job stays loaded runs L0's exit cleanup, which sets
   the exit status ("Failure model"). launchd relaunches it at the job's next `StartInterval`. Under
   the systemd unit, `Restart=` starts it again once `RestartSec` has passed, unless the owner
@@ -1563,6 +1580,17 @@ answered once it ends. The verb prints it and picks the exit status. While a clo
   drain and was not yet handed, and the verb exits non-zero, as above.
 - A `run` ended on a sign hands the verb what settled since the previous drain and each sign, and
   the verb exits non-zero ("Signs of an earlier dispatch's process").
+
+**Counting a card this run set aside.** What a later poll says the board holds counts each card the
+run set aside (`R-SCHED-158`). L3 has L2 read those cards' facts only once the poll has found no card
+to pull, as the last step of the poll's turn ("Triggers"), so a failed read of one stops no claim.
+Where L2 cannot answer the card for a failed read, that failure is the poll's, and the poll then
+hands over neither account. Where L2 refuses the card for a failed read, the card counts as
+refused, as `plan` counts it. The poll's reads end with this one, so the board's items can be older
+than those facts. L2 answers for such a card as it does for `plan`: it writes nothing and records no
+event of its own. L0 still records that read's forge calls. L3 claims no card on that answer, and the
+skip stands. What would reverse the verb making the comparison: a second reader of `run`'s hand-overs
+that needs only what changed.
 
 **Cards this run set aside.** A card L3 excludes outright under "Failure model"'s direct set-aside
 table is **set aside**. No-clock action memory excludes an identity, not its card. With no clock
@@ -1641,15 +1669,20 @@ holds the memory. What would reverse it: a second reader of the memory, such as 
 showing which cards are skipped.
 
 **What a poll costs.** One idle poll is one `take`. With admission open, it makes about 3 + *a* +
-6*r* + *o* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of those, *r*
-counts the ones in Coding, Review or Owner holding exactly one open pull request. Of those, *o*
-counts the ones in Owner that show no escalation label. It also counts each card whose timeline
-step 4 of "An unfinished escalation" reads. This figure is a judgment,
+*b* + *c* + 6*r* + *o* forge calls, where *a* counts the cards in Ready, Coding, Review or Owner. Of
+those, *b* counts the ones in Ready, and *r* the ones in Coding, Review or Owner holding exactly one
+open pull request. Of the cards *r* counts, *c* counts the ones in Review or Owner whose acceptance
+a judge returned, whether or not Rigger has said so. Of the cards *r* counts, *o* counts the ones in
+Owner that show no escalation label. *o* also counts each card whose timeline step 4 of "An
+unfinished escalation" reads. This figure is a judgment,
 not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 
 - `readColumns` and `readPriority`, once each, with one more page of `readPriority` per 100 items;
 - `readBranches`, once, where any card is in one of those four columns;
 - one read of each such card's pull requests;
+- `readBlockers`, once for each card *b* counts;
+- `readIssueComments`, once for each card *c* counts, where L2 looks for the return on the card's
+  issue (`R-LOOP-45`);
 - for each card *r* counts, `readMergeBase`, `readDiff`, `readComments`, `readMergeable` and
   `readEffectiveRules`, then `readCheckStates`;
 - for each card *o* counts, `readIssueTimeline` ("An escalation whose label never landed" and "An
@@ -1658,9 +1691,15 @@ not a measurement, and its premise is the reads `take` and `facts.mjs` make:
 Apart from those pages of `readPriority`, the figure counts each read as one call, however many
 requests it sends. A further page, and the read of a comment author's permission, are such requests.
 
+In a run a clock trigger keeps up, a poll that finds no card to pull reads the cards the run set
+aside after the others. The figures *a*, *b*, *c*, *r* and *o* count them, and that second read adds
+one more `readBranches`.
+
 The figure leaves out admission's reads, which read the state directory and not the forge. It also
 leaves out the read of a card's body-edit history, which L2 makes at a column change, and which
-neither `take` nor `facts.mjs` makes ("L2's acceptance, escalation and merge events"). A card
+neither `take` nor `facts.mjs` makes ("L2's acceptance, escalation and merge events"). And, beyond
+the timelines *o* counts, it leaves out the reads L2 makes for the owner's answers ("An answered
+escalation"). A card
 in Done costs nothing. M7-24 on #1009 measures the figure on a fake forge.
 
 ### How a clock trigger fires
@@ -3105,7 +3144,22 @@ outlive a restart outside it: a card's workspace, and the markers on its pull re
 the forge holds. Nothing reads a workspace back once its attempt has ended. An attempt that starts
 a card's work from the beginning replaces it, as `R-WORK-10` and `R-WORK-13` require. An attempt that continues a card's
 work, after a judge returns it to its maker, starts in a workspace at the head of the card's line of
-work. Rigger writes no other state. Recovery machinery
+work. Rigger writes one more thing, in the consumer's repository: a ref for commits a maker left
+unpushed (`R-WORK-82`). Before an attempt's workspace replaces the last one, L0 looks for commits on
+the card's branch that neither the new starting commit nor any remote-tracking ref holds. Where
+there are any, it writes `refs/rigger/kept/<branch>/<tip>`. L1 has it do so once every check that
+could refuse the replacement has passed, and before anything is removed or reset. L1 then reports
+the ref to the verb and records it. Where the write or the record fails, the attempt fails, with the
+old workspace and the branch as they were, and the next attempt keeps and records the same ref
+again. With the workspace, L1 answers the card's kept refs, whether each builds on the starting
+commit, and whether it holds commits the starting commit lacks. L3 hands that answer to L2 unread.
+L2 decides which ref the maker's instruction names (`R-WORK-83`), and takes no other action from
+them. It reads whose turn a set is from the event record: each recorded set, and each of the card's
+maker dispatches that has a `dispatch.start` and no `maker.failed`, in the record's order. It
+records nothing of its own for this. Where there is no kept ref, it does not read the record for
+one. So a redo still starts where `R-WORK-10` or `R-WORK-25` says, and Rigger resumes nothing.
+Rigger never pushes or removes such a ref. What would reverse this: makers told of kept commits that
+mostly redo the work or are misled by it, or losses that are mostly uncommitted edits. Recovery machinery
 enters L1 only after a recorded production incident in which redo was demonstrably insufficient.
 
 Admission lives in the directory `.rigger/admission/`, which holds one file per closer. Admission is
@@ -3146,8 +3200,9 @@ already held finish (`R-SCHED-3`). `plan` and `doctor` read the directory throug
 they print. No reader counts an unreadable closer as open: L3 claims nothing and names it, as a
 start does for an unreadable record of process groups. A closed admission is no failure of the
 pull. `take` claims nothing and answers the closers it read, and `once` and `run` say whether each
-closer is the owner's or a hold's, name its reason and time, and exit 0. An unreadable admission is
-a failure of the pull. `take` claims nothing and rejects, naming each unreadable path and its cause,
+closer is the owner's or a hold's, name its reason and time, and exit 0. After its first poll, a
+`run` that a clock trigger keeps up names them as "Where `run`'s outcomes go" says. An unreadable
+admission is a failure of the pull. `take` claims nothing and rejects, naming each unreadable path and its cause,
 and the verb exits non-zero naming them. Under a closed admission, `plan` names each closer's kind,
 whether the owner's or a hold's, and its reason and time. A closed admission is no failure of
 `plan`, which exits as it would with admission open. Under an unreadable admission, `plan` names
@@ -3473,6 +3528,8 @@ An attempt at a card runs in this order, under the card's one claim and slot:
 3. L3 dispatches the maker once L2 finds that no required step failed. Once a maker continuing the
    card's work exits 0, L3 has L1 read the tip of the card's line of work in the workspace.
 4. L3 dispatches every agent judge L2 names, at once, once L2 finds the maker's work delivered.
+   It first has L1 empty the workspace, where the maker's settle has moved the card to Review ("A
+   directory Rigger has finished with").
 
    In `src/workflow/judges.mjs`, L2 measures each judge's prompt as the adapter receives it on
    standard input, dispatch id included. L3 mints that id, and L2 fills it before measuring.
@@ -3490,7 +3547,8 @@ An attempt at a card runs in this order, under the card's one claim and slot:
    Once an agent judge's dispatch that started settles, L3 has L2 read the card's markers again
    under the same claim. L3 hands L2 L1's report of how the dispatch ended unread.
    L2 decides whether it failed under `R-LOOP-50`, at the head and acceptance digest it was
-   dispatched for.
+   dispatched for. Where L2 read its verdict there and the settle did not fail, L3 has L1 empty the
+   judge's directory.
 
    Where L2 instead routes the maker's note to a role, L3 dispatches that role in the judges' place, first having L1 make the
    role's escalation directory.
@@ -3584,7 +3642,7 @@ L2 compares the bodies exactly as the forge answers them. It does not ask who ch
 
 Where a maker that started a card's work from the beginning exits 0 and L2 reads no open pull request from its line of work, L2 answers a loop-raised `ambiguous` escalation in place of leaving the card in Coding. `R-LOOP-21` to `R-LOOP-24` require it. L3 hands L2 the tip L1 read of the workspace, and the workspace's path, unread. The answer lies within one settle, so it needs no memory.
 
-L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`.
+L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`. The emptying of one directory under `R-WORK-80` lives beside it ("A directory Rigger has finished with").
 
 Once L2 reads a card's pull request as merged, whoever merged it, L3 has L1 remove the card's
 directories: its workspace, each of its roles' judge and escalation directories, and each of its
@@ -4214,8 +4272,153 @@ The rules of the removal include the label read, except where `R-WORK-35` remove
 directories, as `R-WORK-78`'s table has it.
 
 **What `doctor` names.** `rigger doctor` names the retained directories (`R-WORK-49`) from the code
-of two layers. L1 lists the directories. L2 answers which row of `R-WORK-48` retains one, because
+of two layers. L1 lists the directories. L2 answers which row of `R-WORK-79` retains one, because
 only L2 has the facts for that, such as the card's column.
+
+### A directory Rigger has finished with
+
+Rigger makes a judge's directory and a card's workspace fresh at each use and reuses neither, so each
+only takes space once its work has ended. This section places their early emptying (`R-WORK-80`).
+Escalation directories and scratch directories are outside it.
+
+**Emptying.** L1 deletes everything in each worktree of the directory but its `.git`, and asks git for
+no removal. What is left takes almost no space, and is still a worktree of the repository, on its
+branch or its detached commit. The replace rule that serves its path passes it as it passed the full
+one (`R-WORK-13`, `R-WORK-20`). So the next attempt or judging replaces it, and `R-WORK-35` and
+`R-WORK-56` remove it, whether the emptying ended, failed partway or was cut short.
+
+Git's own removal cannot give that. Where it cannot delete the directory, it still drops the
+registration, and every later attempt then refuses what is left.
+
+**When.** L2 answers that a directory is finished with. L3 then has L1 empty it, under the card's
+claim, and waits for L1's answer:
+
+- **A judge's directory**, as that judge settles, where its settle read its verdict at the head and
+  acceptance digest it was dispatched for, and did not fail. How the dispatch ended plays no part.
+  L3 does not wait for the panel's other judges.
+- **The card's workspace**, once L2's settle of the maker has moved the card to Review and answered,
+  and before L3 has L1 make any judge's directory. The two then never hold a build each at the same
+  time. L2's answer carries the pull request's head it read for that move. No other move to Review
+  carries one, so none empties a workspace.
+
+**What keeps it whole.** L1 empties a directory only where it has shown that nothing below holds. A
+check it cannot make, or whose answer it cannot trust, keeps the directory as it is.
+
+- The latest read of the card's labels under the claim showed the escalation label, or failed. It is
+  the read "A dispatch's scratch directory" describes, and L3 makes no other for this. Of reads made
+  at once, the latest is the last begun of those that have ended.
+- An unsettled entry in L1's record of process groups, or a standing sign, names a directory that is
+  this one or lies in it.
+- The replace rule that serves its path refuses it, or a worktree in it is locked. A leftover
+  `R-WORK-67` keeps, and a tree the judge changed, are refused so.
+- Its own path, or that of a worktree in it, is a symbolic link. A link higher up the path keeps
+  nothing.
+- The `.git` at a worktree's root is not an ordinary file. Were it a link into the worktree, deleting
+  the rest would break the registration. In a judge's directory, the check that L1 made the tree
+  (`R-WORK-67`) already refuses it.
+- Git warned at any read this check makes, those that identify the directory included.
+- It is a workspace that may hold another repository, or that holds work the pull request lacks.
+
+A failed label read keeps this directory, though it leaves a scratch directory to the last read that
+succeeded. A workspace holds the card's own work, and keeping one costs only its space until the next
+use. What would reverse it: failed reads keeping directories often enough to fill a disk.
+
+**Another repository.** Git's status and its list of untracked files leave out some of what another
+repository holds, and still exit 0. Measured with git on macOS on 2026-12-26, they left out:
+
+- a new file in the folder of a submodule never checked out;
+- a change in a submodule whose `.git` was gone;
+- everything under any path named `.git`.
+
+So L1 vouches for no second repository, and asks git nothing about one. It keeps the workspace whole
+where either of these holds:
+
+- the workspace's index records a submodule, which L0's workspace adapter reads;
+- anything below the workspace's root is named `.git`, whatever the case of its letters. L1 looks in
+  every directory, an ignored one too, and follows no link. A directory it cannot read keeps the
+  workspace.
+
+A repository with submodules therefore keeps each card's finished workspace, build included. What
+would reverse it: a consumer whose submodules, or whose build's own checkouts, keep workspaces often
+enough to fill a disk.
+
+L0 reads the index first, and asks for no status where it records a submodule, because git's status
+starts a command inside each one. Status told to ignore submodules would also leave out one removed
+from the index.
+
+**Work the pull request lacks.** L1 asks L0's workspace adapter for three more reads. L0 answers every
+read of an emptying's check only where git exits 0 and writes nothing to standard error, because git
+reports a directory it could not open there alone, and still exits 0.
+
+1. **The tip** of the card's branch, checked out there, must be the head L2's answer carries.
+2. **The changes** git's status lists to tracked files must be none. L0 sets, for this read, the
+   settings its code names, whatever the repository gives them.
+3. **The untracked files** must be none. L0 has git leave out only what the repository's own
+   `.gitignore` files match. A person's own ignore rules, and those in the repository's
+   `info/exclude`, hide nothing from this read.
+
+An untracked file under the directory its provider adapter gives the agent CLI for temporary files
+does not count. The Claude Code adapter puts that directory in a maker's workspace, as
+`.claude-tmp`, so counting it would keep most workspaces. The adapter names the path, and L1 names
+no CLI's.
+
+What would reverse either exclusion: a file deleted under it that a person needed.
+
+**What git does not show.** These reads are the measure of work outside another repository, so a change
+they do not list is deleted, whatever hid it. Three examples were measured on macOS on 2026-12-26:
+
+- an edit git was told to hide, whether by a person or by `core.ignoreStat`;
+- an edit a clean filter hides, where the file's size stays the same;
+- a new file whose name differs from a tracked one's in case alone, on a volume that tells the two
+  apart, under `core.ignoreCase=true`.
+
+The list is not complete. L1 compares no file with the commit itself, and L0 leaves `core.ignoreCase`
+as the repository has it. Set to false on a Mac, it would list a `Build/` that `build/` ignores there,
+and keep that project's workspace on every card. What would reverse the measure: a change deleted this
+way that a person needed.
+
+**How L1 empties.** L1 spares the `.git` at a worktree's root by its name, so a hard link to that file
+goes with the rest. L1 makes a directory it may not write to writable as it comes to it. It follows no
+symbolic link it finds, to delete or to change a mode, and deletes nothing on another volume. It uses
+asynchronous calls, so the engine is not paused, and makes no git call while it deletes, so L0's one
+git queue stays free for other cards.
+
+L1 checks what each path is, then acts on the path. Node offers no call that deletes inside a directory
+it holds open, so a directory another process swaps for a link between the two can lead L1 outside.
+Rigger accepts that limit. It empties a directory only once its own dispatches' processes there have
+ended, and it looks for no other's. What another process adds once the checks have begun may go with
+the rest, a repository among it. What would reverse the limit: a file outside a worktree deleted this
+way.
+
+L1 keeps a worktree's `.git` and not what a path in it leads through. Git writes a path there with no
+symbolic link in it, measured with git 2.54.0 on macOS on 2026-12-27. An edited one may lead through
+a link in the workspace. Emptying deletes that link, and the replace rule then refuses what is left.
+Rigger accepts that limit. What would reverse it: a tool in use that writes such a path.
+
+L1 answers within two minutes of L3's request. The wait in L0's git queue, the reads and the emptying
+all count. Past that bound L1 starts no further delete. The bound is a judgment. Its premise is two
+measurements on 2026-12-26:
+
+- On one Mac, 60,000 files holding 10 GB took 4 to 7 seconds to empty, and 200,000 small ones 14 to
+  16, with no pause of the event loop above 2 milliseconds.
+- On Linux, in a container in a virtual machine, 60,000 files holding 983 MB took 4.2 seconds, with a
+  longest pause of 18.5 milliseconds.
+
+Linux outside a virtual machine is unmeasured.
+
+**What follows.** L1 records `workspace.emptied`, or `workspace.left` with the path and why, and
+answers L3 without rejecting. Where nothing is at the path, it records nothing. L3 hands what was left
+to the verb, which prints each with its card. No answer reaches L2, so none changes a verdict, a
+column or the next action. Where the sink refuses one of these events, the verb says what went
+unrecorded, and the next event Rigger must record meets `R-RECORD-9` as any does.
+
+On Temporal, the card workflow goes on after a workspace removal activity asked for here that failed
+or timed out, as it does after L1's answer. A cancel still ends the run. The activity's start-to-close
+timeout is longer than L1's bound, so one that times out starts no further delete.
+
+Nothing tries again. A directory left here, or left by a Rigger stopped or killed before the emptying
+ended, stays until its next use replaces it or the card's directories are removed (`R-WORK-35`,
+`R-WORK-56`). What would reverse that: directories left this way often enough to fill a disk.
 
 ### Redo on Temporal
 
@@ -5273,15 +5476,15 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,140 |
-| L1 | 1,830 |
-| L2 | 2,370 |
+| L0 | 4,190 |
+| L1 | 1,950 |
+| L2 | 2,400 |
 | The gate | 50 |
-| L3 | 3,010 |
+| L3 | 3,060 |
 | L5 | 550 |
 | L6 | 10 |
-| CLI and config | 3,140 |
-| **Package** | **15,100** |
+| CLI and config | 3,200 |
+| **Package** | **15,410** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5306,6 +5509,16 @@ sizes are judgments. Their premise is the table in card 2072's journal entry: th
 path and the card workflow together until #2056. Work that table does not name is outside the premise.
 
 Setting judges aside when a maker answers by the pull request's description alone (#2100) raises L0's row by 10, L2's by 140 and L3's by 10, and the package total by 160. Each rise is the lines that card adds to the row, rounded up to the next ten.
+
+Saying what the board holds after the first poll (#1920) raises L3's row by 20 and the CLI and config
+row by 40, and the package total by 60. Each rise is the lines that card adds to the row, rounded up
+to the next ten.
+
+Keeping the commits a stopped maker never pushed (#2131) raises L0's row by 30, L1's by 10, L2's by 30
+and the CLI and config row by 10, and the package total by 80. Each rise is the lines that card adds to
+the row, rounded up to the next ten.
+
+Emptying a card's working folders once Rigger has finished with them (#2117) raises L0's row by 20, L1's by 110, L3's by 30 and the CLI and config row by 10, and the package total by 170. Each rise is the lines that card adds to the row, rounded up to the next ten.
 
 Moving the card workflow's choices into `src/scheduling/card-steps.mjs` under `D45`, the work of
 cards A and B in flight on 2026-12-27 (#2119, #2120), raises L3's row and the package total by 200

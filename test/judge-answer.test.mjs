@@ -699,7 +699,7 @@ test('given every agent judge sound, the gate admitting and the forge reading th
 
 // proves R-CONFLICT-1
 test('given every agent judge sound and the forge reading the pull request as conflicting, L2 answers no merge for a Review card but a continuing attempt on its open pull request at the head it read', () => {
-  assert.deepEqual(loopAnswer(loopCard({ comments: allSound(), mergeable: 'conflicting' })), { action: 'continue', pull: 70, head: HEAD, markers: [], comments: ['IC_1', 'IC_2', 'IC_3'] });
+  assert.deepEqual(loopAnswer(loopCard({ comments: allSound(), mergeable: 'conflicting' })), { action: 'continue', pull: 70, head: HEAD, markers: [], comments: ['IC_1', 'IC_2', 'IC_3'], base: 'main' });
 });
 
 test('given every agent judge sound and the read of the mergeability, the check states or the effective rules failed, L2 answers no action for a Review card, naming the card and the read', () => {
@@ -1124,7 +1124,7 @@ test('given a Coding card with one open pull request and a governing needs revis
 
 // proves R-CONFLICT-1
 test('given a Coding card with every agent judge sound and the forge reading its pull request as conflicting, L2 answers a continuing attempt', () => {
-  assert.deepEqual(loopAnswer(codingCard(allSound(), { mergeable: 'conflicting' })), { action: 'continue', pull: 70, head: HEAD, markers: [], comments: ['IC_1', 'IC_2', 'IC_3'] });
+  assert.deepEqual(loopAnswer(codingCard(allSound(), { mergeable: 'conflicting' })), { action: 'continue', pull: 70, head: HEAD, markers: [], comments: ['IC_1', 'IC_2', 'IC_3'], base: 'main' });
 });
 
 // proves R-WORK-55, R-ESCALATE-12, R-ESCALATE-6

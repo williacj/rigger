@@ -240,6 +240,9 @@ const trace = (events) => events.flatMap((each) => {
 /** The scheduled activities of `events`, each with its type name and input. */
 const scheduledIn = (events) => every(events, 'activityTaskScheduledEventAttributes').map((each) => ({ ...each, name: each.activityType.name, input: decoded(each.input.payloads[0]) }));
 
+/** The input of each removal `events` holds that asks for a finished directory to be emptied (`R-WORK-80`), in order. */
+const emptyingsIn = (events) => scheduledIn(events).filter(({ name, input }) => name === 'removeWorkspace' && input.finished).map(({ input }) => input);
+
 /**
  * Each scheduled activity in `events` is preceded, since the one before it, by an upsert of
  * `RiggerStep` to a value from the workflow's closed set: the activity's name, and for a dispatch
@@ -322,6 +325,9 @@ test('a card goes from Ready to merged through the card workflow, its panel of o
   assert.deepEqual(dispatched.map(({ input, heartbeatTimeout }) => [input.judge ?? 'engineer', seconds(heartbeatTimeout)]), [['engineer', BEFORE.timeout], ['reviewer', CHANGED.timeout]], `the maker under the values read before the change, the judge under those after:\n${trace(claim)}`);
   assert.ok(first(claim, 'workflowExecutionCompletedEventAttributes'), 'the dispatching claim returned');
   stepsUpserted(claim, 'the dispatching claim');
+  // R-WORK-80: the workspace once the maker's settle moved the card to Review, then the judge's directory once its settle read the verdict.
+  assert.deepEqual(emptyingsIn(claim), [{ card: CARD, finished: true }, { card: CARD, finished: true, judge: 'reviewer' }], trace(claim));
+  assert.deepEqual(scheduledIn(claim).filter(({ name }, at, all) => all[at + 1]?.name === 'removeWorkspace').map(({ name }) => name), ['settleMaker', 'settleJudge'], trace(claim));
   // A second claim after the first run closed starts a second run of the card's workflow.
   const second = await claimed('merged');
   assert.notEqual(second.firstExecutionRunId, handle.firstExecutionRunId, 'a second run of card-12');
@@ -756,13 +762,13 @@ const PAYLOAD_KINDS = {
   }, ['pull', 'head']),
   answer: shape({
     action: VALUES.enum(ACTIONS), following: VALUES.enum(ACTIONS), code: VALUES.enum(CODES), to: VALUES.enum(Object.keys(rigger.board.columns)), category: VALUES.enum(CATEGORIES),
-    outcome: VALUES.enum(OUTCOMES), pull: VALUES.number, issue: VALUES.number, head: VALUES.sha, unknown: VALUES.enum([true]), gateBehind: VALUES.enum([true]), prepare: VALUES.enum([true]),
+    outcome: VALUES.enum(OUTCOMES), pull: VALUES.number, issue: VALUES.number, head: VALUES.sha, unknown: VALUES.enum([true]), gateBehind: VALUES.enum([true]), prepare: VALUES.enum([true]), finished: VALUES.enum([true]),
     heartbeatTimeout: VALUES.duration, heartbeatInterval: VALUES.duration, timeout: VALUES.duration, role: ROLE, step: STEP_NAME, round: VALUES.number,
     judges: listOf(shape({ role: ROLE, steps: listOf(STEP_NAME) })),
-  }, ['action', 'following', 'code', 'to', 'category', 'outcome', 'pull', 'issue', 'head', 'unknown', 'gateBehind', 'prepare', 'heartbeatTimeout', 'heartbeatInterval', 'timeout', 'role', 'step', 'round', 'judges']),
+  }, ['action', 'following', 'code', 'to', 'category', 'outcome', 'pull', 'issue', 'head', 'unknown', 'gateBehind', 'prepare', 'finished', 'heartbeatTimeout', 'heartbeatInterval', 'timeout', 'role', 'step', 'round', 'judges']),
   'activity input': shape({
-    card: VALUES.number, judge: ROLE, step: STEP_NAME, interval: VALUES.duration, pull: VALUES.number, head: VALUES.sha, outcome: VALUES.enum(OUTCOMES), unknown: VALUES.enum([true]), gateBehind: VALUES.enum([true]),
-  }, ['judge', 'step', 'interval', 'pull', 'head', 'outcome', 'unknown', 'gateBehind']),
+    card: VALUES.number, judge: ROLE, step: STEP_NAME, interval: VALUES.duration, pull: VALUES.number, head: VALUES.sha, outcome: VALUES.enum(OUTCOMES), unknown: VALUES.enum([true]), gateBehind: VALUES.enum([true]), finished: VALUES.enum([true]),
+  }, ['judge', 'step', 'interval', 'pull', 'head', 'outcome', 'unknown', 'gateBehind', 'finished']),
   RiggerStep: (value) => STEPS.includes(value) || (/^(dispatchStep|dispatchRole):([^:]+):(\d+)$/.exec(value) ?? []).slice(2).every((part, at) => (at === 0 ? ROLE(part) : VALUES.number(Number(part)))) && /:/.test(value),
   'heartbeat details': shape({ role: ROLE, round: VALUES.number }),
 };
@@ -1331,6 +1337,7 @@ test('R-LOOP-50: a judge dispatched through the card workflow that exits non-zer
   assert.deepEqual([failed[0].role, failed[0].head], ['reviewer', TIP], 'it names the judge and its head');
   assert.equal(failed[0].outcome.exit, exitOf(here, failed[0].dispatch), 'its outcome carries the exit code L1 recorded for the dispatch');
   assert.deepEqual(l2Of(here, 'review.escalate'), [], 'one failure escalates nothing');
+  assert.deepEqual(emptyingsIn(events), [], 'no verdict read, so the judge\'s directory is kept (R-WORK-80)');
 });
 
 // Host reason: wiring; two judge failures across two claims' runs escalate through the card workflow's panel, its escalation write and the Service.
@@ -1960,6 +1967,7 @@ test('a judge\'s dispatch the Service ends by a timeout is settled as v0 settles
     const failures = l2Of(here, 'judge.failed');
     assert.equal(failures.length, 1, 'judge.failed recorded for the dispatch');
     assert.equal(failures[0].outcome.exit, exitOf(here, failures[0].dispatch), 'its outcome carries the exit code L1 recorded');
+    assert.deepEqual(emptyingsIn(events), [], 'the judge\'s directory is kept (R-WORK-80)');
   });
   await t.test('a start-to-close timeout of a judge that left a verdict within its role\'s time', async (t) => {
     const here = await built(t, 'timeout-start-to-close', { world: reviewing(['reviewer'], [], { handed: { roles: timed('reviewer', 600_000) } }), doubles: { reviewer: 'mark-hang' } });
@@ -1968,6 +1976,7 @@ test('a judge\'s dispatch the Service ends by a timeout is settled as v0 settles
     assert.equal(result.reason?.cause?.type, 'activity-ended', 'the claim then ends with a typed failure');
     assert.deepEqual(l2Of(here, 'judge.failed'), [], 'no judge.failed');
     assert.ok(l2Of(here, 'marker.read').some(({ role, verdict }) => role === 'reviewer' && verdict === 'sound'), 'the verdict read');
+    assert.deepEqual(emptyingsIn(events), [{ card: CARD, finished: true, judge: 'reviewer' }], 'the judge\'s directory is emptied (R-WORK-80)');
   });
   await t.test('a judge\'s process group reaped after the engine running it died', async (t) => {
     const here = await built(t, 'timeout-engine-died', { world: reviewing(), doubles: { reviewer: 'hang-then-mark' } });
@@ -2115,4 +2124,68 @@ test('a no-clock run over the production claims leaves out the reviewer it ran a
   const reached = await engine.run();
   const heads = here.events().filter(({ event, layer }) => event === 'judge.failed' && layer === 'L2').map(({ head }) => head);
   assert.deepEqual(heads, [TIP, 'e'.repeat(40)], `the reviewer failed once at TIP and once at E, never again at TIP: ${JSON.stringify(reached)}`);
+});
+
+/** The decision a dispatching claim's `decide` answers for a panel of `judges`, under the least heartbeat settings the validator admits. */
+const PANEL = (...judges) => ({ ...MAKER, action: 'judge', judges: judges.map((role) => ({ role, steps: [] })) });
+
+// Host reason: wiring; the Service hands the card workflow a removal's failure and its timeout, and the run goes on past each.
+// Ordinary decision counterpart: test/card-steps.test.mjs :: a run goes on past an emptying that failed or timed out, and past neither a cancellation nor an error of the workflow's own
+// proves R-WORK-80
+test('a card-<n> run whose emptying of the workspace fails, and whose emptying of a judge\'s directory times out, schedules what follows each and returns its answer', SETTLES_WITHIN, async (t) => {
+  const testEnded = Promise.withResolvers();
+  t.after(() => testEnded.resolve());
+  const decides = [MAKER, PANEL('reviewer'), { action: 'ignore', code: null }];
+  await scriptedWorker(t, 'emptying-unmade', {
+    decide: async () => decides.shift(),
+    changeColumn: async () => ({ outcome: 'moved', to: 'coding' }),
+    prepareWorkspace: async () => ({ outcome: 'made' }),
+    dispatchRole: async () => ({ outcome: 'ran' }),
+    settleMaker: async () => ({ outcome: 'review' }),
+    settleJudge: async () => ({ outcome: 'ran', finished: true }),
+    removeWorkspace: async ({ judge }) => {
+      if (judge === undefined) throw ApplicationFailure.create({ type: 'activity-failed', message: 'the removal failed', nonRetryable: true });
+      await testEnded.promise;
+    },
+  });
+  const limits = { ...ALL_LIMITS, removeWorkspace: { ...DISPATCH_LIMITS.removeWorkspace, startToCloseTimeout: 1_000 } };
+  const handle = await client.workflow.start('card', { taskQueue: 'emptying-unmade', workflowId: 'card-9701', args: [{ card: 9701, limits }] });
+  const result = await handle.result();
+  const events = await closed(handle);
+  const scheduled = scheduledIn(events);
+  assert.deepEqual(scheduled.map(({ name }) => name), ['decide', 'changeColumn', 'dispatchRole', 'settleMaker', 'removeWorkspace', 'decide', 'prepareWorkspace', 'dispatchRole', 'settleJudge', 'removeWorkspace', 'decide'], traceOf(events));
+  assert.deepEqual(emptyingsIn(events), [{ card: 9701, finished: true }, { card: 9701, finished: true, judge: 'reviewer' }]);
+  const [failed, late] = scheduled.filter(({ name }) => name === 'removeWorkspace').map((each) => settledOn(events, each)?.failure);
+  assert.equal(failed?.applicationFailureInfo?.type, 'activity-failed', 'the premise: the workspace\'s removal failed');
+  assert.equal(late?.timeoutFailureInfo?.timeoutType, START_TO_CLOSE, 'the premise: the Service ended the judge\'s by its start-to-close timeout');
+  // The Service holds the run completed, as a client of its own reads it.
+  assert.match(temporalCli(server.address, namespace, 'workflow', 'describe', '--workflow-id', 'card-9701', '--output', 'json'), /EXECUTION_STATUS_COMPLETED/);
+  assert.deepEqual(result, { action: 'ignore', code: null, to: 'review' });
+});
+
+// Host reason: wiring; the Service holds a run cancelled while the removal it asked for is under way.
+// Ordinary decision counterpart: test/card-steps.test.mjs :: a run goes on past an emptying that failed or timed out, and past neither a cancellation nor an error of the workflow's own
+// proves R-WORK-80
+test('a card-<n> run cancelled during an emptying ends cancelled, scheduling nothing more', SETTLES_WITHIN, async (t) => {
+  const asked = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  t.after(() => released.resolve());
+  await scriptedWorker(t, 'emptying-cancelled', {
+    decide: async () => MAKER,
+    changeColumn: async () => ({ outcome: 'moved', to: 'coding' }),
+    dispatchRole: async () => ({ outcome: 'ran' }),
+    settleMaker: async () => ({ outcome: 'review' }),
+    removeWorkspace: async () => { asked.resolve(); await released.promise; return { outcome: 'removed' }; },
+  });
+  const handle = await client.workflow.start('card', { taskQueue: 'emptying-cancelled', workflowId: 'card-9702', args: [{ card: 9702, limits: ALL_LIMITS }] });
+  await asked.promise;
+  await handle.cancel();
+  await untilHistory(handle, (history) => history.some((each) => each.activityTaskCancelRequestedEventAttributes), t);
+  released.resolve();
+  const [ended] = await Promise.allSettled([handle.result()]);
+  assert.equal(ended.status, 'rejected');
+  const events = await closed(handle);
+  // The Service holds the run cancelled, as a client of its own reads it.
+  assert.match(temporalCli(server.address, namespace, 'workflow', 'describe', '--workflow-id', 'card-9702', '--output', 'json'), /EXECUTION_STATUS_CANCELED/);
+  assert.deepEqual(scheduledIn(events).map(({ name }) => name), ['decide', 'changeColumn', 'dispatchRole', 'settleMaker', 'removeWorkspace']);
 });

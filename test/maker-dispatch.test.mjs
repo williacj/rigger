@@ -439,3 +439,56 @@ test('R-SAFE-4: real Claude and Codex role dispatch preserve account access', SE
   assert.ok(calls.some(({ program }) => program === 'claude') && calls.some(({ program }) => program === 'codex'), 'A4: both providers reached the real host');
   for (const { method, program, uid, gid } of calls) assert.deepEqual({ uid, gid }, { uid: false, gid: false }, `A4: ${method} ${program} carries no uid or gid option`);
 });
+
+import { spawn, spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readEvents } from '../src/observation/sink.mjs';
+import { installFakeGh } from './fake-gh.mjs';
+import { gitIn } from './git-repository.mjs';
+import { consumerRepository } from './once-consumer.mjs';
+import { ownedChild } from './process-fixtures.mjs';
+import { COLUMNS as SHOWN, FIELDS, PROJECT, REPO, card as shownCard } from './verb-consumer.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
+
+// The break: the bin hands L1 nowhere to say what it kept, or the record a killed engine leaves tells nobody.
+// Host reason: OS behaviour.
+// Ordinary decision counterpart: test/kept-commits.test.mjs :: a maker's commits are kept, and the next maker is told of them, however that maker ended
+// proves R-WORK-82, R-WORK-83
+test('given the engine killed outright while a maker that has committed runs, the next rigger once prints where it kept the commits and tells its maker of them, and the one after tells its maker nothing', SETTLES_WITHIN, async (t) => {
+  const consumer = consumerRepository();
+  const directory = temporaryDirectory('rigger-kept-commits-');
+  installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: SHOWN, fields: FIELDS, items: [shownCard(10, 'Ready')] } });
+  const agent = standInAgent({ 10: { engineer: { hold: true } } });
+  const env = { ...process.env, PATH: agent.first(directory + delimiter + process.env.PATH), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-kept-commits-home-') };
+  const engine = spawn(process.execPath, [bin, 'once'], { cwd: consumer, env, stdio: 'ignore' });
+  const ended = ownedChild(t, engine, () => sweep(agent.dir));
+  await until(() => agent.held(10) || engine.exitCode !== null, t);
+  assert.ok(agent.held(10), 'the maker runs');
+  const [{ cwd }] = agent.runs();
+  writeFileSync(join(cwd, 'work'), 'unfinished\n');
+  gitIn(cwd, 'add', 'work');
+  gitIn(cwd, 'commit', '-qm', 'unfinished work');
+  const tip = gitIn(cwd, 'rev-parse', 'HEAD').trim();
+  engine.kill('SIGKILL');
+  await ended;
+
+  agent.plan(10, 'engineer', { exit: 1 });
+  const again = () => {
+    const ran = spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, env, encoding: 'utf8' });
+    assert.equal(ran.error, undefined);
+    return `${ran.stdout}${ran.stderr}`;
+  };
+  const printed = again();
+  again();
+
+  const ref = `refs/rigger/kept/rigger-10/${tip}`;
+  assert.ok(readEvents(join(consumer, '.rigger')).some(({ event }) => event === 'recorded.killed'), 'the premise: the next engine ended the killed one\'s maker');
+  assert.ok(printed.includes(`rigger once: card #10: kept 1 commit never pushed, at ${ref}\n`), printed);
+  assert.equal(gitIn(consumer, 'rev-parse', ref).trim(), tip);
+  const [, told, untold] = agent.runs().map(({ input }) => input);
+  assert.ok(told.includes(`left commits that were never pushed, at \`${ref}\`.`), told);
+  assert.doesNotMatch(untold, /never pushed/);
+});

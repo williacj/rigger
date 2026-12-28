@@ -248,6 +248,11 @@ export function lockWorktreeAt(repository, path, reason) {
   gitIn(repository, 'worktree', 'lock', ...(reason === undefined ? [] : ['--reason', reason]), path);
 }
 
+/** Has git record that the worktree it registers as another path now lies at `path`, as a person who moved it by hand does. */
+export function repairWorktreeAt(repository, path) {
+  gitIn(repository, 'worktree', 'repair', path);
+}
+
 /** Unlocks a fixture worktree through the shared git runner. */
 export function unlockWorktreeAt(repository, path) {
   gitIn(repository, 'worktree', 'unlock', path);

@@ -6,7 +6,7 @@
 
 import { ApplicationFailure, CancellationScope, CancelledFailure, isCancellation, proxyActivities, upsertSearchAttributes, workflowInfo } from '@temporalio/workflow';
 
-import { acted, decideNoticeOwed, dispatchFailed, dispatchingNext, escalationNext, judgingNext, mergingNext, panelNext, retryNext } from './card-steps.mjs';
+import { acted, decideNoticeOwed, dispatchFailed, dispatchingNext, escalationNext, judgeFinished, judgingNext, mergingNext, panelNext, pastEmptying, retryNext } from './card-steps.mjs';
 import { WORKFLOW_CODE } from './failures.mjs';
 
 /** The activities the card workflow schedules, by type name: the closed set `RiggerStep` names. */
@@ -83,6 +83,26 @@ async function act(name, input, limits, step) {
   return next.answer;
 }
 
+/**
+ * Has L1 empty the directory of `card` that Rigger has finished with, judge `judge`'s or, with none,
+ * the workspace (`R-WORK-80`). An activity that failed or timed out leaves the run going on, and a
+ * cancel still ends it.
+ */
+async function emptying(card, limits, judge) {
+  try {
+    await act('removeWorkspace', { card, finished: true, judge }, limits.removeWorkspace);
+  } catch (failure) {
+    if (!pastEmptying(failure, isCancellation(failure))) throw failure;
+  }
+}
+
+/** Has L2 settle judge `judge`'s dispatch, then its directory emptied where the settle read its verdict. */
+async function settlingJudge(card, limits, judge) {
+  const settled = await act('settleJudge', { card, judge }, limits.settleJudge);
+  if (judgeFinished(settled)) await emptying(card, limits, judge);
+  return settled;
+}
+
 /** What `dispatched` answers for a dispatch the Service ended by its heartbeat timeout, so the run decides again. */
 const REDO = Object.freeze({ outcome: 'redo' });
 
@@ -105,7 +125,7 @@ async function dispatched(card, name, input, limits, decision, step) {
       throw new CancelledFailure(`${runOf()} was cancelled, and its timed-out dispatch's groups have ended`);
     }
     if (next.step === 'settle-judge') {
-      const settled = await act('settleJudge', { card, judge: input.judge }, limits.settleJudge);
+      const settled = await settlingJudge(card, limits, input.judge);
       return { outcome: settled.outcome, ended: next.ended };
     }
     if (next.step === 'redo') return REDO;
@@ -126,7 +146,7 @@ async function judging(card, limits, decision, { role, steps }) {
     prepareWorkspace: () => act('prepareWorkspace', { card, judge: role }, limits.prepareWorkspace),
     dispatchStep: ({ name }) => dispatched(card, 'dispatchStep', { judge: role, step: name }, limits, decision, step),
     dispatchRole: () => dispatched(card, 'dispatchRole', { judge: role }, limits, decision, step),
-    settleJudge: () => act('settleJudge', { card, judge: role }, limits.settleJudge),
+    settleJudge: () => settlingJudge(card, limits, role),
   });
 }
 
@@ -199,6 +219,7 @@ async function dispatching({ card, limits }) {
     prepare: () => act('prepareWorkspace', { card }, limits.prepareWorkspace),
     dispatch: ({ name, decision }) => dispatched(card, name, {}, limits, decision, decision),
     settle: () => act('settleMaker', { card }, limits.settleMaker),
+    empty: () => emptying(card, limits),
     panel: ({ decision }) => panel(card, limits, decision),
     notice: () => act('holdNotice', { card }, limits.holdNotice),
     escalate: ({ decision, placed }) => escalated(card, limits, decision, placed),
