@@ -3936,14 +3936,15 @@ The host clock supplies five callable methods. L3 keeps its independent `{ now, 
 
 | Method | Contract |
 |---|---|
-| `now()` | Returns time in milliseconds for the adapter's elapsed-time decisions. |
-| `elapsed()` | Returns whole milliseconds since a fixed point, which setting the host's clock does not move. On macOS it counts the time the host sleeps, and on Linux it does not. The process adapter does not use it. |
+| `now()` | Returns the time of day in milliseconds, which setting the host's clock moves. The process adapter uses it for every bound of its synchronous work, the exit cleanup's among them. |
+| `elapsed()` | Returns whole milliseconds since a fixed point, which setting the host's clock does not move. On macOS it counts the time the host sleeps, and on Linux it does not. The process adapter uses it for every bound of its asynchronous work, and for how long ago a read confirmed a group. |
 | `pause(delay, value, options)` | Resolves with `value` after `delay` milliseconds. It accepts Node's timer-promise options, including an abort signal and `ref`. |
 | `schedule(done, delay)` | Schedules `done` once after `delay` milliseconds and returns its cancellation handle. It never invokes `done` before returning. The handle may expose `unref()`. |
 | `cancel(handle)` | Prevents the handle's pending callback from running. Repeated cancellation, and cancellation after firing, have no effect. |
 
-The real host retains Node's timer behavior. The process adapter requires the other four methods
-before `runCommand`, `killRecordedGroup` or `containNow` performs a host operation.
+The real host retains Node's timer behavior. Each bound begins and ends on one of `now()` and
+`elapsed()`, never on both, since they count from different points. The process adapter requires all
+five methods before `runCommand`, `killRecordedGroup` or `containNow` performs a host operation.
 It rejects an absent clock or a non-callable required method with a `TypeError` naming the clock
 or method. A supplied host's clock supplies every adapter deadline and cancellation.
 The adapter never substitutes the real host's clock for a supplied clock.

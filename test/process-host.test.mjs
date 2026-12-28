@@ -13,6 +13,7 @@ function manualClock() {
   const pending = new Map();
   return {
     now: () => 0,
+    elapsed: () => 0,
     pause: async () => {},
     schedule(done, delay) { const handle = {}; pending.set(handle, { done, delay }); return handle; },
     cancel(handle) { pending.delete(handle); },
@@ -20,12 +21,12 @@ function manualClock() {
 }
 
 test('a supplied host clock is validated before process operations', async () => {
-  // The four callable members come from the L0 clock contract. All other host methods
+  // The five callable members come from the L0 clock contract. All other host methods
   // are inert tripwires, so a missing guard cannot reach a real process, path or timer.
-  const methods = ['now', 'pause', 'schedule', 'cancel'];
-  const complete = () => ({ now: () => 0, pause: async () => {}, schedule() {}, cancel() {} });
+  const methods = ['now', 'elapsed', 'pause', 'schedule', 'cancel'];
+  const complete = () => ({ now: () => 0, elapsed: () => 0, pause: async () => {}, schedule() {}, cancel() {} });
   const cells = [
-    ['now/pause only', { now: () => 0, pause: async () => {} }, 'schedule|cancel'],
+    ['now/elapsed/pause only', { now: () => 0, elapsed: () => 0, pause: async () => {} }, 'schedule|cancel'],
     ['absent clock', undefined, 'clock'],
     ['null clock', null, 'clock'],
     ...methods.flatMap((method) => {

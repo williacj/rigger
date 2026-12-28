@@ -16,7 +16,7 @@ import { withoutUserinfo } from './userinfo.mjs';
 /** Refuses an incomplete L0 clock or missing ending source before an adapter entry point performs host operations. */
 function requireHost({ clock, ending }) {
   if (clock === undefined || clock === null) throw new TypeError('the process adapter requires a host clock');
-  for (const method of ['now', 'pause', 'schedule', 'cancel']) {
+  for (const method of ['now', 'elapsed', 'pause', 'schedule', 'cancel']) {
     if (typeof clock[method] !== 'function') throw new TypeError(`the host clock requires callable ${method}`);
   }
   if (ending == null) throw new TypeError('the process adapter requires a host ending source');
@@ -711,7 +711,7 @@ function answers(target, kill = SIGNAL) {
  * still alive recorded as not ended.
  */
 async function ended(group, { ps, readTimeout, kill, host, step, confirm }, bound, listed) {
-  const since = host.clock.now();
+  const since = host.clock.elapsed();
   const refused = new Set();
   let unreapedSince;
   let joined = false;
@@ -738,7 +738,7 @@ async function ended(group, { ps, readTimeout, kill, host, step, confirm }, boun
     if (sure) signal(group, 'SIGKILL', kill);
     if (!occupied(group, kill)) return settled([]);
     if (wait === 0) continue;
-    const [looked, began] = [host.clock.now(), host.clock.elapsed()];
+    const began = host.clock.elapsed();
     let rows;
     try {
       const states = ['-g', String(group), '-o', 'pid=,stat='];
@@ -758,7 +758,7 @@ async function ended(group, { ps, readTimeout, kill, host, step, confirm }, boun
     if (lastFailure === undefined) shown = living;
     if (living.length > 0) {
       unreapedSince = undefined;
-      const stuck = unended(living, kill, host.clock.now() - since >= bound, bound, refused);
+      const stuck = unended(living, kill, host.clock.elapsed() - since >= bound, bound, refused);
       if (stuck !== undefined) {
         for (const each of stuck) step?.unended(each);
         // The group can have emptied, and its id gone to another's, before the read that found these.
@@ -767,8 +767,8 @@ async function ended(group, { ps, readTimeout, kill, host, step, confirm }, boun
         return settled(still ? stuck : still === false ? [] : stuck.filter(({ pid }) => listed?.has(pid)));
       }
     } else {
-      unreapedSince ??= looked;
-      if (host.clock.now() - unreapedSince >= UNREAPED_BOUND) return settled([]);
+      unreapedSince ??= began;
+      if (host.clock.elapsed() - unreapedSince >= UNREAPED_BOUND) return settled([]);
     }
   }
 }
@@ -2094,7 +2094,7 @@ async function swept(directory, call, killed, tracked, unended) {
   const step = watched(watch);
   // At an exit, a directory the exit alone left unread is no failure, so its event goes only where it names what was killed.
   const atExit = (ending) => { pass.events.push(...sweptEvents(directory, ending, killed).filter(([event, fields]) => event !== 'directory.unread' || fields.killed !== undefined)); };
-  const waited = (found) => settled(found, kill, KILL_BOUND, host.clock.now, step);
+  const waited = (found) => settled(found, kill, KILL_BOUND, host.clock.elapsed, step);
   const found = await endable(pass, sweeping(directory, lsof, kill, false, host, tracked, unended, step, dated, call), (left) => atExit(bySignals(waited(left), true)),
     (looks) => reading(looks, ps, readTimeout, undefined, undefined, host, step));
   const ending = await endable(pass, waited(found), atExit, (looks) => reading(looks, ps, readTimeout, host.clock.elapsed() + KILL_BOUND + readTimeout, undefined, host, step));

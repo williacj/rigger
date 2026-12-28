@@ -40,7 +40,8 @@ export const STARTED = Date.UTC(2026, 9, 29, 12) / 1000;
  */
 export function failedReadWorld(t, { count = 1, timeout = 600_000 } = {}) {
   const clock = manualClock(0);
-  let ahead = 0;
+  // The time of day is never the elapsed time, so a value of one compared with the other shows.
+  let ahead = 7_200_000;
   clock.now = () => clock.elapsed() + ahead;
   const table = new Map();
   const models = Array.from({ length: count }, (_, at) => trackerWorld(clock, 900_000_010 + 100 * at, table));

@@ -2344,10 +2344,11 @@ function failingReaped(directory, outside, ready, earlierAnswer = false) {
 
 /** Advances only the async read driver's clock after a completed state read marks `clock-cut`. */
 async function cutAsyncReading(directory, action) {
-  const now = Date.now;
+  const now = performance.now.bind(performance);
   let jumps = 0;
-  Date.now = () => {
-    const caller = new Error().stack?.split('\n')[2] ?? '';
+  // The real clock's `elapsed` reads it, so the caller is one frame further out.
+  performance.now = () => {
+    const caller = new Error().stack?.split('\n')[3] ?? '';
     if (existsSync(join(directory, 'clock-cut')) && caller.includes('at reading (')) {
       jumps += 1;
       return now() + KILL_BOUND + 10_000;
@@ -2357,7 +2358,7 @@ async function cutAsyncReading(directory, action) {
   try {
     return { result: await action(), jumps };
   } finally {
-    Date.now = now;
+    delete performance.now;
   }
 }
 

@@ -60,6 +60,7 @@ async function run(row) {
       signal: model.kill,
       clock: {
         now: model.now,
+        elapsed: () => assert.fail('unexpected synchronous EX host.clock.elapsed'),
         pause: () => assert.fail('unexpected synchronous EX host.clock.pause'),
         schedule: () => assert.fail('unexpected synchronous EX host.clock.schedule'),
         cancel: () => assert.fail('unexpected synchronous EX host.clock.cancel'),

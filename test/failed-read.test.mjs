@@ -2300,6 +2300,8 @@ test('what a read or a signal has shown is kept whatever then ends the step, by 
       made = readGroups(world.state)[0].settled === true;
       // The record refuses the write that settles the dispatch in the last order alone.
       if (made) assert.equal(readGroups(world.state)[0].vacated, true, `the record allowed no write until read number ${at + 1}, and lost the mark`);
+      // L1 then holds the sign in memory, until a start shows the process ended.
+      else { world.table.delete(900_000_071); await nextStart(world); }
     }
     assert.ok(refused > 5, 'the premise: the record refused the mark');
   });

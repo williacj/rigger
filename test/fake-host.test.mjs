@@ -24,7 +24,7 @@ test('the process adapter refuses a missing ending source before any host operat
       throw new Error('host operation before validation');
     };
     const host = {
-      clock: { now: tripwire, pause: tripwire, schedule: tripwire, cancel: tripwire },
+      clock: { now: tripwire, elapsed: tripwire, pause: tripwire, schedule: tripwire, cancel: tripwire },
       signal: tripwire, stat: tripwire, access: tripwire, execFile: tripwire, spawn: tripwire, spawnSync: tripwire,
     };
     await assert.rejects(Promise.resolve().then(() => invoke(host)), { name: 'TypeError', message: /ending/ });

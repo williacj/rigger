@@ -1835,6 +1835,7 @@ try {
           signal: kill,
           clock: {
             now,
+            elapsed: () => fail('unexpected synchronous EX host.clock.elapsed'),
             pause: () => fail('unexpected synchronous EX host.clock.pause'),
             schedule: () => fail('unexpected synchronous EX host.clock.schedule'),
             cancel: () => fail('unexpected synchronous EX host.clock.cancel'),
