@@ -555,6 +555,7 @@ test('a failure no read settles stands 55 s after the first failed read began, o
     { id: 'the command has returned, and the clock is set on an hour', sets: HOUR },
     { id: 'the command returns between', running: true, returnsAt: 20_000 },
     { id: 'a second later read is in flight at 55 s', inFlight: true },
+    { id: 'the command runs throughout, and a later read is in flight at 55 s', running: true, inFlight: true },
     { id: 'three dispatches wait, each read running to its deadline', count: 3, answer: HANGS },
   ]) await t.test(id, async (t) => {
     const world = failedReadWorld(t, { count });
@@ -2898,6 +2899,68 @@ test('a member the start-time read confirmed keeps the name a later listing gave
     await world.runsUntil(() => act.over, 'the act did not end');
     const held = readGroups(world.state).flatMap(({ unended = [] }) => unended).find((each) => each.pid === pid);
     assert.deepEqual([named, held?.name, held?.cmd], [true, 'named', 'named --by-a-read']);
+  });
+});
+
+// The defect: a bound of the group's end begun on elapsed time and ended on the time of day, so that it has always passed.
+test("the group's end by a pass or a group ending reads until its reads agree, and a pass waits a second on a process no one reaps", { timeout: 30_000 }, async (t) => {
+  for (const by of ACTS.slice(0, 2)) await t.test(by, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    let commands = 0;
+    const act = await acts(world, by, {
+      begins() { world.runsProcess(group + 1, { group, name: 'before', cmd: 'before' }); world.keepsGroup(group); },
+      reads({ part, args }) {
+        // It becomes another program between the two reads of its command line, so the first round cannot agree.
+        if (part === 'group' && args.at(-1) === 'pid=,command=' && (commands += 1) === 2) Object.assign(world.table.get(group + 1), { name: 'after', cmd: 'after' });
+      },
+    });
+    act.go();
+    await world.runsUntil(() => act.over, 'the act did not end');
+    assert.ok(commands > 2, 'the reads of the group did not go on until two agreed');
+    assert.deepEqual(world.events.filter(({ pid, event }) => pid === group + 1 && event.endsWith('.killed')).map(({ name, cmd }) => ({ name, cmd })).at(-1), { name: 'after', cmd: 'after' });
+    assert.deepEqual(world.named('group.killed'), [], 'it says no read just before the kill listed the group');
+    if (by !== ACTS[0]) return;
+    const { at } = world.signals.find(({ target, name }) => target === -group && name === 'SIGKILL');
+    const next = world.reads.find((read) => read.at > at && !['group', 'starts'].includes(read.part));
+    assert.ok(next.at >= at + 1000 && next.at < at + 1500, `it waited ${next.at - at} ms on the group`);
+  });
+});
+
+// The defect: a process that outlives its kill named as late as the clock was set back.
+test("a process that outlives a pass's kill is a sign 10 s after it, though the host's clock is set back meanwhile", { timeout: 30_000 }, async (t) => {
+  for (const place of ['the group', 'a directory']) await t.test(place, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const pid = place === 'the group' ? group + 1 : 900_000_070;
+    const act = await acts(world, ACTS[0], { begins() { world.runsProcess(pid, { outlives: true, ...(pid === group + 1 ? { group } : { cwd: act.scratch }) }); } });
+    act.go();
+    const killed = () => world.signals.find(({ target, name }) => [pid, -group].includes(target) && name === 'SIGKILL' && world.table.get(pid)?.outlives);
+    await world.runsUntil(killed, 'it was not killed');
+    await world.advance(1000);
+    world.setsClock(-HOUR);
+    await world.runsUntil(() => world.standing().includes(`process ${pid}`), 'it is no sign');
+    const after = world.clock.elapsed() - killed().at;
+    assert.ok(after >= 10_000 && after <= 12_500, `it is a sign ${after} ms after its kill`);
+  });
+});
+
+// The defect: a stopped dispatch that waits on a group L0 cannot confirm for as long as the clock was set back.
+test("a stopped dispatch gives up a group L0 cannot confirm 30 s after its stop, though the host's clock is set back or on", { timeout: 30_000 }, async (t) => {
+  for (const sets of [0, -HOUR, HOUR]) await t.test(`the clock moved by ${sets} ms`, async (t) => {
+    const world = failedReadWorld(t);
+    const stop = new AbortController();
+    await world.start({ stopping: stop.signal });
+    await world.advance(1000);
+    world.fail('starts');
+    const stopped = world.clock.elapsed();
+    stop.abort();
+    await world.advance(1000);
+    world.setsClock(sets);
+    await world.runsUntil(() => world.ended === 1, 'the dispatch did not settle');
+    const after = world.clock.elapsed() - stopped;
+    assert.ok(after >= STOPPED && after <= 60_000, `it settled ${after} ms after its stop`);
+    await assert.rejects(world.runs[0], /was stopped, and its group \d+ was not shown ended/);
   });
 });
 
