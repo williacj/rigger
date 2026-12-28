@@ -161,7 +161,7 @@ test('the worker\'s connection opens under a runtime that sends the Service no w
   assert.deepEqual(seen, Array(3).fill({ shutdownSignals: [], heartbeat: null }));
 });
 
-// proves R-SAFE-12
+// proves R-SAFE-14
 test('the client Rigger constructs makes its workflow calls under the identity rigger-<version>-<code hash> of the bundle it is handed, not the SDK\'s default naming the host', () => {
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   // A connection that opens nothing until a call is made, so no Service is reached.

@@ -1,7 +1,7 @@
 // ABOUTME: Proves L3's activities on a real Temporal dev server: a cancelled run waits for its forge
 // write and a closed one starts none, the Service ends a killed worker's activity, and a worker polls under its identity.
 
-// No test here declares `// proves`: card #1747 checked `R-SAFE-11`, `R-SAFE-12` and `R-STATE-55`,
+// No test here declares `// proves`: card #1747 checked `R-SAFE-11`, `R-SAFE-14` and `R-STATE-55`,
 // and none states these behaviours. The card's mutation table shows each test discriminates.
 
 import { after, before, test } from 'node:test';
