@@ -8,9 +8,10 @@
 - Kind `change` (label `type:change`), no `maker:codex` label: the maker is `engineer` on `claude`,
   by hand in the coordinator's session, so the change kind's judges are `reviewer` and `architect`,
   each on `codex` (`rigger.config.mjs`, `kinds.change`).
-- The base is card A's head d3a0b4b9 (`rigger-2119`), which holds #2116's merge 725faadd. The
-  branch has card B (`rigger-2120`, c354e15a) and card A's later head (62d95791) merged in, because
-  three removals rest on card B's step functions.
+- The audit's base is card A's head d3a0b4b9 (`rigger-2119`), which holds #2116's merge 725faadd.
+  The branch has card B (`rigger-2120`, c354e15a) and card A's later head (62d95791) merged in,
+  because three removals rest on card B's step functions. Cards A and B then merged to `main`, and
+  `main` at 3c22e539, with #2117, is merged in; it is the pull request's base.
 
 ## How each test was placed
 
@@ -40,7 +41,12 @@ own process, so the host tier's process-start guard (`test/suite-guard.cjs`) hol
 ## One row per base test
 
 Layers are those of ARCHITECTURE.md's "Testing Temporal components" table at the head. Line
-numbers are the base's. Receipt ids are in "Receipts".
+numbers are the base's; rows 41 and 42 came with `main` (3c22e539). Receipt ids are in "Receipts".
+
+The removals drop #2117's emptying assertions from rows 18, 21 and 36, under the owner's standing
+`D33` rule 3 grant (1453#8105003036). The host rows kept still check, through the Service, the
+removals the workflow schedules for a finished directory: row 1's whole path, the timeout
+test's no-verdict and start-to-close rows (row 36), row 21's kept row, and rows 41 and 42.
 
 | # | Base line | Test (base title, shortened) | Layer | Disposition | Claim held at the head, or what proves the removed claim |
 |---|---|---|---|---|---|
@@ -61,10 +67,10 @@ numbers are the base's. Receipt ids are in "Receipts".
 | 15 | 1182 | … already open starts no second run … | integration | kept | The Service's refusal of a second start. |
 | 16 | 1201 | given concurrency 1 … | integration | kept | N against a run the Service holds open. |
 | 17 | 1225 | a card-<n> run the production claims start carries the identity … | integration | kept | The claims' identity in the history, and the run's result reaching the engine. |
-| 18 | 1283 | a card-<n> run's result names the column it left the card in … | integration | removed | Scripted activities, one run for each combination of answers. The column each names is S4 (`placedOf` and `dispatchingNext`), R42. The Service handing back the run's result is row 17's, and the line-stop rows' `result.value`. It declared no requirement (`D33` rule 3.2). |
+| 18 | 1283 | a card-<n> run's result names the column it left the card in … | integration | removed | Scripted activities, one run for each combination of answers. The column each names is S4 (`placedOf` and `dispatchingNext`), R42. The Service handing back the run's result is row 17's, and the line-stop rows' `result.value`. It declared no requirement (`D33` rule 3.2). #2117 added to it, on `main`, that only a maker's settle answering `review` has the workspace emptied; that is S3 in `test/card-steps.test.mjs` (`settledNext` answering `empty`), R44. |
 | 19 | 1313 | a card-<n> run that closes failed … | integration | kept | The claims reading a failed run's own history. |
 | 20 | 1354 | one process hosting the workers … | integration | kept | Both workers in one process over one set of activities. |
-| 21 | 1410 | R-LOOP-50: … | integration | kept as one row, retitled; three rows removed and the peer row folded into row 30 | Kept: the exit code L1 recorded reaching `judge.failed`. "Exits 0" and "garbled" end as it does, and so does "runs past its time": L2's reading of each is `test/judge-answer.test.mjs`, R12 and R13. The peer row had P1's inputs; its assertions now stand in P1 (R06). |
+| 21 | 1410 | R-LOOP-50: … | integration | kept as one row, retitled; three rows removed and the peer row folded into row 30 | Kept: the exit code L1 recorded reaching `judge.failed`. "Exits 0" and "garbled" end as it does, and so does "runs past its time": L2's reading of each is `test/judge-answer.test.mjs`, R12 and R13. The peer row had P1's inputs; its assertions now stand in P1 (R06). #2117 added to each removed row, on `main`, that a judge whose settle read no verdict keeps its directory. That is `test/card-steps.test.mjs`'s "a judge's directory is finished with where its settle says so…" (`judgeFinished`), R45, and `test/finished-directory.test.mjs`'s "a judge's directory is kept … where its settle read no verdict of it or failed" (L2's split), R47. The kept row keeps #2117's check. |
 | 22 | 1443 | R-LOOP-26 … | integration | kept | Two failures across two claims escalating once, only after the other judge settled. |
 | 23 | 1467 | R-LOOP-27 … | integration | removed | Two claims, each ending as row 21's run. Comparing the heads is 1437 B4 B5, R15. |
 | 24 | 1480 | R-LOOP-28 … | integration | removed | The same ends. The reset on a verdict is 1437 B6, R16. |
@@ -79,14 +85,17 @@ numbers are the base's. Receipt ids are in "Receipts".
 | 33 | 1957 | H1 and H2 … | integration | kept whole | Two H2 rows end as the first H2 row does. R25 and R26 `survived`: no deterministic test was shown to tell which refused record fails the run, or that a refused `admission.close` keeps the hold saved. The rows stay live. |
 | 34 | 2039 | E1 to E8 routed … | integration | kept; E5 removed | E5 ends as E4 does. The role's non-zero exit is `test/escalation-role.test.mjs`, R27. |
 | 35 | 2116 | R1 … | integration | kept; "its admission.close record and its notice refused" removed | That row ends as "its notice refused" does. The order of kept failures is P8, R29. "A status issue already open" is kept, because R28 `survived`. |
-| 36 | 2234 | a judge's dispatch the Service ends by a timeout … | resilience | kept with three rows, retitled | Three real deadlines, each on its own path: a judge's heartbeat timeout with no verdict, a start-to-close timeout with a verdict, and the engine dying. Removed rows: a heartbeat timeout with a verdict (P3, R04); start-to-close tried again (P6, R05; L2 deciding the unstarted dispatch once as both `dispatchRole` and `settleJudge` reach it is the added concluded-once test's, R43); beside a refused peer (P6, R06); the two unstarted rows (R07); completion lost (R08). |
+| 36 | 2234 | a judge's dispatch the Service ends by a timeout … | resilience | kept with three rows, retitled | Three real deadlines, each on its own path: a judge's heartbeat timeout with no verdict, a start-to-close timeout with a verdict, and the engine dying. Removed rows: a heartbeat timeout with a verdict (P3, R04); start-to-close tried again (P6, R05; L2 deciding the unstarted dispatch once as both `dispatchRole` and `settleJudge` reach it is the added concluded-once test's, R43); beside a refused peer (P6, R06); the two unstarted rows (R07); completion lost (R08). #2117 added to the removed verdict row, on `main`, that the judge's directory is emptied. That is `judgeFinished`'s test, R46, and `test/finished-directory.test.mjs`'s "a judge's directory is emptied once its settle read its verdict…", R48. The kept no-verdict and start-to-close rows keep #2117's checks. |
 | 37 | 2375 | a card-<n> run whose claim ends at a line stop … | integration | kept as S6 with its line moved, retitled | S1/S2 and S3 had the same inputs as each other. S4 and the deleted rows end as S1 or S6 does. S5 had A9's inputs and joins row 32. `decide`'s `lineStop` for each code is the added test, R30, R31 and R33. |
 | 38 | 2392 | a no-clock run over the production claims claims a card again … | integration | kept for a line moved, retitled | The deleted row was the same execution with the other code. The count is `test/claims.test.mjs`, R32; the value is the added test, R30. |
 | 39 | 2447 | a no-clock run … its one memory … | integration | kept | One memory shared by the loop and both activity factories on a real worker. |
 | 40 | 2470 | a no-clock run … leaves out the reviewer it ran … | integration | kept | The memory read across runs on the Service. |
+| 41 | main | a card-<n> run whose emptying of the workspace fails, and whose emptying of a judge's directory times out … | integration | kept, outside this audit | #2117's, added on `main` after this audit's base. It overlaps no removed or folded test. |
+| 42 | main | a card-<n> run cancelled during an emptying ends cancelled … | resilience | kept, outside this audit | #2117's, as row 41. |
 
-Counts: 33 kept, 1 folded (row 2), 6 removed whole (rows 18, 23, 24, 25, 27 and 29). The kept
-tests also lost subtests, listed in their rows.
+Counts over the audit's 40 rows: 33 kept, 1 folded (row 2), 6 removed whole (rows 18, 23, 24, 25,
+27 and 29). The kept tests also lost subtests, listed in their rows. Rows 41 and 42, `main`'s, are
+kept.
 
 ## Tests this change adds
 
@@ -115,10 +124,11 @@ above.
 
 ## Receipts
 
-Each was taken by `npm run mutation:receipt`, one at a time, at b2c953d3, the commit before this
-journal, whose source and test files equal the head's; the tool's base was 1e8b532e, the merge base
-with `main`. Every anchor was found once, every mutant ran its target tests, and every restored run
-exited 0. "Failed" names the last two tests the mutant failed.
+Each was taken by `npm run mutation:receipt`, one at a time, at a80a15d9, the merge of `main`
+3c22e539, whose source and test files equal the head's; the tool's base was 3c22e539, the merge
+base with `main`. Every anchor was found once, every mutant ran its target tests, and every
+restored run exited 0. "Failed" names the last two tests the mutant failed. R44 to R48 are the
+emptying claims #2117 added to rows 18, 21 and 36.
 
 | Id | Source | Mutation | Test | Status |
 |---|---|---|---|---|
@@ -153,13 +163,13 @@ exited 0. "Failed" names the last two tests the mutant failed.
 | R23b-a8 | `src/workflow/judges.mjs` | `` if (directory?.status === 'rejected' && [WORKSPACE_REFUSED, SCRATCH_REFUSED].includes(d… `` → `` if (directory?.status === 'rejected' && [WORKSPACE_REFUSE… `` | `test/environment-retry.test.mjs` ``^a judge scratch refusal remains|^a judge's scratch directory refused under R-WORK-26|^two real judge scratch refusals`` | killed, anchor 1/1, mutant ran 3, restored run exit 0; failed: a judge scratch refusal remains SCRATCH_REFUSED and escalates its c…; a judge's scratch directory refused under R-WORK-26 is not withheld… |
 | R40-gate | `src/scheduling/card-steps.mjs` | `` , ...(merged.gateBehind ? { gateBehind: true } : {}) `` → `` (removed) `` | `test/card-steps.test.mjs` ``^S5:`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: S5: a merge claim settles only a merge merged, already merged or re… |
 | R41-already | `src/scheduling/card-steps.mjs` | `` if (last.step === 'merge' && merged.outcome !== 'refused') return { step: 'remove' }; `` → `` if (last.step === 'merge' && merged.outcome === 'merged')… `` | `test/card-steps.test.mjs` ``^S5:`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: S5: a merge claim settles only a merge merged, already merged or re… |
-| R42-placed | `src/scheduling/card-steps.mjs` | `` else if (each.step === 'settle' && each.value.outcome === 'review') at = 'review'; `` → `` (removed) `` | `test/card-steps.test.mjs` ``^S4:`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: S4: the result names as `to` the column of the claim's change, or R… |
-
-R43 was taken the same way at 8d25a620, the commit that adds its test. The tool's base was 1e8b532e.
-
-| Id | Source | Mutation | Test | Status |
-|---|---|---|---|---|
-| R43-concluded | `src/scheduling/activities.mjs` | `` if (ran.concluded?.dispatch !== outcome.dispatch) ran.concluded = `` → `` ran.concluded = `` | `test/dispatch-activities.test.mjs` ``concluded once`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: a judge's dispatch that never started is concluded once… |
+| R42-placed | `src/scheduling/card-steps.mjs` | `` else if (each.step === 'settle' && each.value.outcome === 'review') at = 'review'; `` → `` (removed) `` | `test/card-steps.test.mjs` ``^S4:`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: S4: the result names as `to` the column the last of the claim's cha… |
+| R43-concluded | `src/scheduling/activities.mjs` | `` if (ran.concluded?.dispatch !== outcome.dispatch) ran.concluded = `` → `` ran.concluded = `` | `test/dispatch-activities.test.mjs` ``concluded once`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: a judge's dispatch that never started is concluded once: a settle o… |
+| R44-review-empty | `src/scheduling/card-steps.mjs` | `` if (outcome === 'review') return 'empty'; `` → `` (removed) `` | `test/card-steps.test.mjs` ``^S3:`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: S3: the maker's settle answering `review` has the finished director… |
+| R45-finished-always | `src/scheduling/card-steps.mjs` | `` export const judgeFinished = (settled) => settled.finished === true; `` → `` export const judgeFinished = () => true; `` | `test/card-steps.test.mjs` ``is finished with where its settle says so`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: a judge's directory is finished with where its settle says so, what… |
+| R46-finished-never | `src/scheduling/card-steps.mjs` | `` export const judgeFinished = (settled) => settled.finished === true; `` → `` export const judgeFinished = () => false; `` | `test/card-steps.test.mjs` ``is finished with where its settle says so`` | killed, anchor 1/1, mutant ran 1, restored run exit 0; failed: a judge's directory is finished with where its settle says so, what… |
+| R47-kept-split | `src/workflow/judges.mjs` | `` ...(readable ? { finished: true } : {}) `` → `` finished: true `` | `test/finished-directory.test.mjs` ``kept, with nothing printed or recorded of it, where its settle read no verdict`` | killed, anchor 1/1, mutant ran 11, restored run exit 0; failed: a verdict for another acceptance; a judge's directory is kept, with nothing printed or recorded of it… |
+| R48-emptied-split | `src/workflow/judges.mjs` | `` ...(readable ? { finished: true } : {}) `` → `` ...({}) `` | `test/finished-directory.test.mjs` ``emptied once its settle read its verdict`` | killed, anchor 1/1, mutant ran 8, restored run exit 0; failed: the verdict escalates the card; a judge's directory is emptied once its settle read its verdict, ho… |
 
 R25, R26 and R28 `survived` at 5e06292f. Their rows were restored, as row 33 and row 35 say, and
 are not in the table. So was R21, the first anchor tried for A9: it was not on A9's path, and A9 is
@@ -189,8 +199,11 @@ used the same command through the coordinator's suite slot, and the figure is th
 |---|---|---|---|
 | d3a0b4b9 (base) | `npm test -- --host test/card-workflow-host.test.mjs` | 40 / 129 | 305801 |
 | b2c953d3 (head's source and tests) | `npm test -- --host test/card-workflow-host.test.mjs` | 34 / 82 | 131616 |
+| 3c22e539 (`main`, the pull request's base) | `npm test -- --host test/card-workflow-host.test.mjs` | 42 / 131 | 304596 |
+| a80a15d9 (head's source and tests, `main` merged) | `npm test -- --host test/card-workflow-host.test.mjs` | 36 / 84 | 135935 |
 
-That is a measurement, on a laptop, of one run at each ref. The cut is about 57 per cent (305.8 s to 131.6 s). The
+That is a measurement, on a laptop, of one run at each ref. The cut is about 57 per cent at the
+audit's base (305.8 s to 131.6 s), and about 55 per cent against `main` (304.6 s to 135.9 s). The
 heaviest kept tests each hold one real deadline on their own path: row 36 (about 30 s), row 3's E5
 (about 18 s of row 3's 22 s), row 9 (about 12 s) and row 8 (about 11 s).
 
