@@ -590,6 +590,9 @@ const byPid = (...lists) => [...lists.flat().reduce(sight, new Map()).values()];
 /** A process by its pid and start time, which no later process shares. */
 const keyOf = ({ pid, started }) => `${pid}:${started}`;
 
+/** `each`, a process a read showed, with its start time only where a read proved it the dispatch's: L0 signals no process it has by pid alone. */
+const proven = ({ proved }, { started, ...each }) => (started !== undefined && proved.get(each.pid) === started ? { ...each, started } : each);
+
 /** Adds `process`, one a read showed, to `seen`, by pid, and answers `seen`. One with another start time is another process, so the earlier has gone. */
 function sight(seen, { pid, ...shown }) {
   const earlier = seen.get(pid);
@@ -627,7 +630,7 @@ function passing(directory, entry, host = realHost) {
     get view() { return signs.size === 0 ? undefined : (each) => ({ ...each, unended: byPid(each.unended ?? [], [...signs.values()]) }); },
     /** Each process a read showed and none has shown gone. */
     left: () => [...alsoListed(seen, hold.watch).values()],
-    watch: { failed: nothing, read: nothing, answered: nothing, over: () => false, entry, vacate: () => !holds.has(hold) || entry.vacated === true || markVacated(directory, entry, { host }), unended: ({ reason, ...each }) => { if (!unshown(reason)) sight(signs, each); }, seen: (each) => sight(seen, each), gone(pid) { for (const each of [seen, hold.watch.listed]) each?.delete(pid); } },
+    watch: { proved: new Map([...(entry.unended ?? []), ...(entry.tracked ?? [])].map(({ pid, started }) => [pid, started])), failed: nothing, read: nothing, answered: nothing, over: () => false, entry, vacate: () => !holds.has(hold) || entry.vacated === true || markVacated(directory, entry, { host }), unended: ({ reason, ...each }) => { if (!unshown(reason)) sight(signs, each); }, seen: (each) => sight(seen, proven(hold.watch, each)), gone(pid) { for (const each of [seen, hold.watch.listed]) each?.delete(pid); } },
     exit() { hold.finish(); keepEntry(directory, entry, namedAtExit(entry, alsoListed(seen, hold.watch), entrySigns([entry]).length + signs.size > 0, host)); },
     finish() { holds.delete(hold); resolve(); },
   };
@@ -717,7 +720,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
   const settledNow = () => { parts.clear(); open = false; since = undefined; why = undefined; later = false; laterPart = false; disarm(); };
   /** Takes the signs L0 handed over of an ending or a later read. */
   const take = ({ unended = [], unread = [] } = {}) => {
-    for (const { reason, ...each } of unended) {
+    for (const { reason, ...each } of unended.map((each) => proven(watch, each))) {
       if (reason === undefined || !unshown(reason)) sign({ ...each, reason });
       else { open = true; sight(seen, each); }
     }
@@ -726,7 +729,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
     if (since === undefined && (parts.size > 0 || open)) since = clock.elapsed();
   };
 
-  const watch = {
+  const watch = { proved: new Map(),
     failed(at, reason, whole) {
       if (held.closed) return;
       open = true;
@@ -745,7 +748,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
       written = false;
       keep();
     },
-    seen: (each) => sight(seen, each),
+    seen: (each) => sight(seen, proven(watch, each)),
     gone(pid) { over.add(keyOf({ ...seen.get(pid), pid })); for (const each of [seen, signs, watch.listed]) each?.delete(pid); },
     get entry() { return held.entry; },
     vacate() { if (!held.closed && held.entry !== undefined && held.entry.vacated !== true) markVacated(directory, held.entry, options); },
@@ -772,7 +775,7 @@ function holding({ id, card, directory, sink, host = realHost, readTimeout, stan
     let found = {};
     const { entry } = held;
     reading = true;
-    const tracked = [...new Map([...held.tracked, ...seen.values(), ...signs.values()].filter((each) => each.started !== undefined && !over.has(keyOf(each))).map(({ pid, started }) => [keyOf({ pid, started }), { pid, started }])).values()];
+    const tracked = [...new Map([...held.tracked.map((each) => proven(watch, each)), ...seen.values(), ...signs.values()].filter((each) => each.started !== undefined && !over.has(keyOf(each))).map(({ pid, started }) => [keyOf({ pid, started }), { pid, started }])).values()];
     try {
       await killRecordedGroup({ ...recordedAs(entry), tracked, whole: true, watch, onSigns: (_group, left) => { found = left; }, host, readTimeout, emitter: again });
     } catch (failure) {

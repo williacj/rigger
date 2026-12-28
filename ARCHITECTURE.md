@@ -4050,11 +4050,14 @@ failed read until the failure is settled or stands:
   and that no read made for the dispatch had tied to it, then runs on. Nothing names it, as
   `### R-STATE-29 — A dispatch's descendants` allows.
 - **What a pass starts from.** Each pass acts on the entry as the ending left it, and on each process
-  a read has shown alive since the command returned, the ending's own reads among them. L0 tells L1 of
-  each, even where a later step of that read failed. A pass reads the start time of each process it
-  finds, one working in a directory among them. As a pass ends, and at Rigger's own exit, L1 names in
-  the entry each such process not yet shown gone, with its start time where L0 holds one. That naming
-  alone makes no sign while Rigger runs.
+  a read has shown alive since the command returned, the ending's own reads among them. L0 tells L1
+  of each, even where a later step of that read failed. A pass reads the start time of each process
+  it finds, one working in a directory among them. As a pass ends, and at Rigger's own exit, L1 names
+  in the entry each such process not yet shown gone, with its start time where a read proved it the
+  dispatch's. That naming alone makes no sign while Rigger runs. A read proves a process the
+  dispatch's where it ties the group to the dispatch and lists the process there. It also does where
+  it shows that the process descends from one so proved, or works in a directory of the dispatch's. A
+  pass signals no other process by its pid.
 - **When the group's id leaves the dispatch.** The system gives the id to another program only once the
   dispatch's group is empty and Rigger has reaped the group's leader. So while that leader is Rigger's
   own child, not yet reaped, the group is the dispatch's, whatever a read or a signal shows. Nothing
@@ -4104,12 +4107,12 @@ failed read until the failure is settled or stands:
   pid and start time in both. A read ties the group to the dispatch where the command runs throughout
   the read, where it lists the leader at its recorded start, or where it shares such a process with
   the last read that did. An ending can act on a read that does none of these, but no pass knows the
-  group by it. Where a pass's read shares none, L0 signals none of the group, and the group stays
-  unread. L1 names each process the read listed there by its pid. A read that lists no live process
-  there is the exception. It can still show that the id has left the dispatch, by a zombie at the
-  leader's pid that started at another time. Otherwise it proves nothing about whose the group is, so
-  no later read or signal rests on it. Either way it shows nothing alive there, so it does not leave
-  the group unread.
+  group by it, and it proves no process the dispatch's. Where a pass's read shares none, L0 signals
+  none of the group, and the group stays unread. L1 names each process the read listed there by its
+  pid. A read that lists no live process there is the exception. It can still show that the id has
+  left the dispatch, by a zombie at the leader's pid that started at another time. Otherwise it
+  proves nothing about whose the group is, so no later read or signal rests on it. Either way it
+  shows nothing alive there, so it does not leave the group unread.
 - **A process listed in a group.** In a pass and in a group ending, a listing of the group counts once a
   read of its start times confirms the group. Until then L1 keeps each listed process by its pid,
   across passes, with the name and command line a read gave where L1 still holds them. The pid is never

@@ -188,6 +188,12 @@ const runs = (watch) => watch !== undefined && [...calls.values()].some((call) =
  */
 const ties = (watch, group, started, listing, ran) => ran || (listing.has(group) && listing.get(group) === started) || [...listing].some(([pid, start]) => watch?.members?.get(pid) === start);
 
+/**
+ * Adds `processes`, by pid and start, to those a read proved the dispatch's, in L1's `proved` of `watch`: listed in a group the read `ties`
+ * to it, descended from one so proved, or working in its directory. L1 gives a pass no other to signal by its pid (`proven`).
+ */
+const prove = (watch, processes) => { for (const [pid, started] of processes) watch.proved?.set(pid, started); };
+
 /** Has `watch` mark its entry `vacated`, but never while its command `runs`. Every mark L0 makes is made here. */
 const vacate = (watch) => { if (watch !== undefined && !runs(watch)) watch.vacate(); };
 
@@ -306,14 +312,13 @@ function* tracking(dispatches, host) {
       const running = call.child.exitCode === null && call.child.signalCode === null;
       // A read begun before the group was made can list an earlier one at its id, which the start times tell from it.
       const members = new Map(table.filter(({ pid, group }) => pid === call.child.pid || group === call.child.pid).map(({ pid, started }) => [pid, started]));
-      const shown = call.started !== undefined && members.get(call.child.pid) === call.started;
       // A read that lists none of the group can predate a member or the group itself, so a signal, asked now, says whether its id has gone (`heard`).
       if (members.size === 0) occupied(call.child.pid, call.kill);
-      const ours = shown || (running && (begun.has(call) || call.started === undefined)) || (recorded(begun.has(call) ? call.watch : undefined, call.watch?.entry?.vacated ? [] : call.events, 'survivor.unended', call.child.pid, call.started, members, begun.get(call)?.ran) && !call.watch?.entry?.vacated);
+      const ours = (call.started !== undefined && members.get(call.child.pid) === call.started) || (running && (begun.has(call) || call.started === undefined)) || (recorded(begun.has(call) ? call.watch : undefined, call.watch?.entry?.vacated ? [] : call.events, 'survivor.unended', call.child.pid, call.started, members, begun.get(call)?.ran) && !call.watch?.entry?.vacated);
       const listed = ours || !((!begun.has(call) && [...members].some(([pid, start]) => pid === call.child.pid || start < call.started)) || begun.get(call)?.vacated || (others.has(call.watch?.entry) && members.has(call.child.pid)));
-      const { tracked } = call;
-      // What a later pass knows the group by, once its leader has gone (`killRecordedGroup`).
-      if (ours && call.watch !== undefined && ties(call.watch, call.child.pid, call.started, members, running && begun.has(call))) call.watch.members = members;
+      const [tracked, tied] = [call.tracked, ours && call.watch !== undefined && ties(call.watch, call.child.pid, call.started, members, running && begun.has(call))];
+      // What a later pass knows the group by, once its leader has gone (`killRecordedGroup`), and each process it may signal by its pid.
+      if (tied) prove(call.watch, call.watch.members = members);
       if (call.readFailure !== undefined && !call.exiting) {
         call.readFailure = running ? undefined : 'answered';
         if (running) call.watch?.answered();
@@ -322,9 +327,10 @@ function* tracking(dispatches, host) {
       // Its replacement cannot add children or overwrite that identity; earlier descendants stay.
       const matching = table.filter(({ pid, started }) => !tracked.has(pid) || tracked.get(pid) === started);
       const [parents, added] = [new Set(), []];
-      // What descends from a tracked process is found first where the group alone shows no descent.
-      for (const throughGroup of ours ? [true] : [false, true]) {
-        for (const { pid, group } of matching) if (tracked.has(pid) || (throughGroup && listed && group === call.child.pid)) parents.add(pid);
+      // What this read proves descends from the dispatch is found first: from a process already proved, or through a group it ties. The ending
+      // acts on the rest too, but it proves nothing to a later pass.
+      for (const proves of [true, false]) {
+        for (const { pid, started, group } of matching) if ((tracked.has(pid) && (!proves || call.watch?.proved?.get(pid) === started)) || ((proves ? tied : listed) && group === call.child.pid)) parents.add(pid);
         let grew;
         do {
           grew = false;
@@ -333,7 +339,7 @@ function* tracking(dispatches, host) {
             parents.add(member.pid);
             grew = true;
             if (!ours && !tracked.has(member.parent)) continue;
-            tracked.set(member.pid, member.started);
+            for (const each of proves && call.watch?.proved ? [tracked, call.watch.proved] : [tracked]) each.set(member.pid, member.started);
             added.push({ pid: member.pid, started: member.started });
           }
         } while (grew);
@@ -1301,7 +1307,8 @@ async function runFor(watch, ...call) {
  * answers whether the failure a pass reads again for now stands, so that L0 begins no read for it. Beside them
  * stand `vacate`, called once the group's id has left the dispatch for good, `entry`, the dispatch's in
  * the record, which then says so as `vacated`, and `members`, which L0 keeps there: each process, a zombie too,
- * listed by the last read that confirmed the group and, in a pass, listed something alive, by its pid and when it started.
+ * listed by the last read that tied the group to the dispatch (`ties`) and, in a pass, listed something alive, by its pid and when it started;
+ * and `proved`, L1's, to which L0 adds each process a read proved the dispatch's (`prove`).
  *
  * A read whose answer cannot be used fails too, which only the step learns, so the step's `unread`
  * names the last read that ended as the one that failed, unless one already has.
@@ -2032,7 +2039,7 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
   // Each process it has told L1 of, and whether with its start time; and each start time read and not yet told.
   const told = new Map();
   const dates = new Map();
-  const tellDate = (pid) => { told.set(pid, true); step.seen({ pid, started: dates.get(pid) }); };
+  const tellDate = (pid) => { told.set(pid, true); prove(step, [[pid, dates.get(pid)]]); step.seen({ pid, started: dates.get(pid) }); };
   // When it first sent a process the kill.
   let killedAt;
   const list = function* (pids) {
@@ -2495,7 +2502,7 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
       const unsure = same && whole && members.size > 0 && !tied;
       // A read that lists nothing alive shows only that nothing there needs ending (`R-STATE-38`). The exited processes it lists can be another
       // program's, so it refreshes nothing that a later read or a signal rests on.
-      if (tied && watch !== undefined && members.size > 0) watch.members = members.all;
+      if (tied && watch !== undefined && members.size > 0) prove(watch, watch.members = members.all);
       if (unsure) same = false;
       for (const each of watch?.listed?.values() ?? []) watch.seen(each);
       watch?.listed?.clear();
