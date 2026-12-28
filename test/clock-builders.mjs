@@ -1,11 +1,6 @@
 // ABOUTME: Find test modules assembling both clock operations outside the shared fixtures.
 import { parse } from 'acorn';
 
-function key(node, scope) {
-  const property = node.property ?? node.key;
-  if (!node.computed) return property.name ?? property.value;
-  return property.type === 'Identifier' ? scope.get(property.name)?.literal : property.value;
-}
 const pair = () => new Map([['now', new Map()], ['pause', new Map()]]);
 
 // Track the statically named capabilities of each object. An alias shares writes,
@@ -14,6 +9,12 @@ export function buildsClock(source) {
   if (!/pause|clock/i.test(source)) return false;
   const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowReturnOutsideFunction: true });
   let found = false;
+  const literals = new WeakMap();
+  function key(node, scope) {
+    const property = node.property ?? node.key;
+    if (!node.computed) return property.name ?? property.value;
+    return property.type === 'Identifier' ? literals.get(scope.get(property.name)?.value) : property.value;
+  }
   const inputs = new WeakSet();
   const noncallable = new WeakSet();
   const operation = value => value && !noncallable.has(value);
@@ -29,6 +30,7 @@ export function buildsClock(source) {
     switch (node.type) {
       case 'Literal': {
         const value = new Map();
+        literals.set(value, node.value);
         noncallable.add(value);
         return value;
       }
@@ -128,6 +130,7 @@ export function buildsClock(source) {
       if (copies.has(value)) return copies.get(value);
       const result = new Map();
       copies.set(value, result);
+      if (literals.has(value)) literals.set(result, literals.get(value));
       if (inputs.has(value)) inputs.add(result);
       if (noncallable.has(value)) noncallable.add(result);
       for (const [name, field] of value) result.set(name, copy(field));
@@ -136,28 +139,44 @@ export function buildsClock(source) {
     return new Map(Array.from(scope, ([name, binding]) => [name, { ...binding, value: copy(binding.value) }]));
   }
 
-  function visit(node, scope, variables = scope) {
+  // A var belongs to the whole function. Install the binding before any
+  // nested block copies the map. An initializer later writes that binding.
+  function declareVars(node, scope, names) {
+    if (!node?.type || node.params) return;
+    if (node.type === 'VariableDeclaration' && node.kind === 'var') {
+      for (const { id } of node.declarations) {
+        const bindings = new Map();
+        bind(id, undefined, bindings);
+        for (const [name, binding] of bindings) {
+          if (!names.has(name)) scope.set(name, binding);
+          names.add(name);
+        }
+      }
+    }
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) for (const entry of child) declareVars(entry, scope, names);
+      else declareVars(child, scope, names);
+    }
+  }
+
+  function visit(node, scope) {
     if (!node?.type || found) return;
+    if (node.type === 'Program') declareVars(node, scope, new Set());
     if (node.params) {
       scope = functionScope(scope);
-      variables = scope;
-      for (const param of node.params) bind(param, undefined, scope);
+      const params = new Map();
+      for (const param of node.params) bind(param, undefined, params);
+      for (const [name, binding] of params) scope.set(name, binding);
+      declareVars(node.body, scope, new Set(params.keys()));
     } else if (['BlockStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'CatchClause'].includes(node.type)) {
       scope = new Map(scope);
       if (node.param) bind(node.param, undefined, scope);
     }
     if (node.type === 'VariableDeclaration') {
       for (const { id, init } of node.declarations) {
-        visit(init, scope, variables);
-        const target = node.kind === 'var' ? variables : scope;
-        bind(id, fields(init, scope), target);
-        if (target !== scope) {
-          for (const [name, binding] of target) if (!scope.has(name)) scope.set(name, binding);
-        }
-        if (node.kind === 'const' && id.type === 'Identifier' && init?.type === 'Literal') {
-          scope.get(id.name).literal = init.value;
-        }
-        visit(id, scope, variables);
+        visit(init, scope);
+        if (init || node.kind !== 'var') bind(id, fields(init, scope), scope, node.kind === 'var');
+        visit(id, scope);
       }
       return;
     }
@@ -175,8 +194,8 @@ export function buildsClock(source) {
       if (/\b(?:now|pause)\b/.test(worker) && /[{}]/.test(worker) && buildsClock(worker)) found = true;
     }
     for (const child of Object.values(node)) {
-      if (Array.isArray(child)) for (const entry of child) visit(entry, scope, variables);
-      else visit(child, scope, variables);
+      if (Array.isArray(child)) for (const entry of child) visit(entry, scope);
+      else visit(child, scope);
     }
   }
   visit(tree, new Map());

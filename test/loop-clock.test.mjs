@@ -30,6 +30,10 @@ test('a loop pause releases on its own deadline, independently of immediate paus
 test('clock construction guard follows spreads, methods and later writes within each scope', () => {
   for (const source of [
     'const { clock } = world.world.host; clock.pause = wait;',
+    'function build() { { var target = { now }; } target.pause = wait; }',
+    'const a = { now }; var b = a; var b; b.pause = wait;',
+    'const k = "pause"; const alias = k; const a = { now }; a[alias] = wait;',
+    'function build() { if (ready) { var { a } = { a: { now } }; } a.pause = wait; }',
     'const a = { now }; const key = "pause"; a[key] = wait;',
     'const key = "pause"; const a = { now, [key]: wait };',
     'const a = { now }; function unused() { delete a.now; } a.pause = wait;',
@@ -75,6 +79,7 @@ test('clock construction guard follows spreads, methods and later writes within 
     'const verbs = { pause, resume }; const sink = { now };',
     'function f() { const x = { now }; } function g() { const x = { pause }; }',
     'const a = { now: Date.now }; delete a.now; a.pause = async () => {};',
+    'const a = { now }; function inner() { var a; a = {}; a.pause = wait; }',
     'const a = {}; function unused() { a.now = read; } a.pause = wait;',
     'const a = {}; for (const a of items) { a.now = read; } a.pause = wait;',
     'const a = {}; for (let a = {}; pending;) { a.now = read; } a.pause = wait;',
