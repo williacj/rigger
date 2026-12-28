@@ -13,7 +13,7 @@ whole dispatch again a second after each try, and the failure stands 55 s after 
 
 ## Budget
 
-`npm run budget:package` counts 15,806 lines at round four's code, against 15,940, and 15,249 at the merge base 1f3ee36e. So
+`npm run budget:package` counts 15,806 lines at round four's code, against 15,940, and 15,249 at the merge base 4d637a35. So
 this card adds 557. By the script's per-file counts L0 grows by 268 and L1 by 289: `process.mjs` 1,238 to 1,506,
 `run.mjs` 506 to 755 and `groups.mjs` 129 to 169. Their rows rise by 270 and 290, and the package by 530. The figures further
 down are of their own rounds.
@@ -1287,6 +1287,85 @@ were listed as `Z` with the start they had alive, `startsIn` read them, and the 
 Linux is unproved here. From the source `startOf` cites, procps adds the start in the process's own `/proc` entry to the
 host's boot time, and that entry lasts until the parent reaps the process.
 
+## Round four: runs
+
+| Commit | What it is | Tests | Passed | Failed |
+|---|---|---|---|---|
+| 3f4d2f3f | only a dispatch's own reads speak for it | 10,475 | 10,472 | 0 |
+| de3deb78 | the test of the limit. The hook ran `failed-read` alone here and at the next | 609 | 609 | 0 |
+| 26a9ecb6 | the child that stays named | 616 | 616 | 0 |
+| 0c7aad16 | the late read, the last change to what the source does | 10,504 | 10,501 | 0 |
+| d5525028 | one comment of `tracking`, the last change under `src/` | 10,504 | 10,501 | 0 |
+| 151cd149 | the final text, and G13's rows. The hook ran `failed-read` and the tests of the documents | 635 | 635 | 0 |
+| ed59ac45 | `main` merged at 4d637a35. The hook ran the tests of what that merge brought | 173 | 173 | 0 |
+| 28f1ae93 | one more row in a table test, the last change to a test | 636 | 636 | 0 |
+
+At the runs of the whole tier one test was skipped and two are "todo". `main` was merged twice since d5525028, at 45c4153e and at ed59ac45,
+and neither merge changes a file under `src/`. The push hook runs the whole deterministic tier at the head, and CI runs it on Linux.
+
+### Round four: host files
+
+All 47 host files, by `npm run test:host -- <file>`, on one macOS host at d5525028: 2,848 tests, 2,783 passed, 0 failed, 65 skipped.
+Those skipped are in `gh-contract-host`, which runs them only against the live forge. An earlier part run at de3deb78 passed the
+36 files it finished.
+
+| File | Tests | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| `once-host` | 9 | 9 | 0 | 0 |
+| `kill-recorded` | 80 | 80 | 0 | 0 |
+| `restart-kill` | 23 | 23 | 0 | 0 |
+| `exit-cleanup` | 116 | 116 | 0 | 0 |
+| `dispatch` | 51 | 51 | 0 | 0 |
+| `directory-census` | 35 | 35 | 0 | 0 |
+| `run` | 27 | 27 | 0 | 0 |
+| `read-deadline` | 7 | 7 | 0 | 0 |
+| `process-adapter` | 107 | 107 | 0 | 0 |
+| `judge-leftovers` | 61 | 61 | 0 | 0 |
+| `card-workflow-host` | 81 | 81 | 0 | 0 |
+| `worktrees` | 68 | 68 | 0 | 0 |
+| `loop-host` | 7 | 7 | 0 | 0 |
+| `loop-pull-host` | 7 | 7 | 0 | 0 |
+| `loop-world-host` | 7 | 7 | 0 | 0 |
+| `maker-dispatch` | 13 | 13 | 0 | 0 |
+| `merge-activity-host` | 6 | 6 | 0 | 0 |
+| `escalation-once-host` | 4 | 4 | 0 | 0 |
+| `restart-concurrency` | 7 | 7 | 0 | 0 |
+| `step-restart-kill` | 1 | 1 | 0 | 0 |
+| `verb-forge-kill` | 21 | 21 | 0 | 0 |
+| `activities-host` | 4 | 4 | 0 | 0 |
+| `never-stop` | 505 | 505 | 0 | 0 |
+| `build-test-matrix-host` | 19 | 19 | 0 | 0 |
+| `call-events` | 26 | 26 | 0 | 0 |
+| `config-pin-readers` | 21 | 21 | 0 | 0 |
+| `coordinator-launchers` | 162 | 162 | 0 | 0 |
+| `dispatch-activities-host` | 15 | 15 | 0 | 0 |
+| `event-sink` | 42 | 42 | 0 | 0 |
+| `forge-runners` | 76 | 76 | 0 | 0 |
+| `forge-spawn` | 22 | 22 | 0 | 0 |
+| `gh-contract-host` | 66 | 1 | 0 | 65 |
+| `guard-probe-kill` | 20 | 20 | 0 | 0 |
+| `hold-close-verbs` | 44 | 44 | 0 | 0 |
+| `host-contract` | 13 | 13 | 0 | 0 |
+| `in-process-fixtures-host` | 23 | 23 | 0 | 0 |
+| `init` | 134 | 134 | 0 | 0 |
+| `listing-stand-in` | 2 | 2 | 0 | 0 |
+| `workflow-files` | 93 | 93 | 0 | 0 |
+| `stand-in-agent` | 23 | 23 | 0 | 0 |
+| `mutation-receipt` | 42 | 42 | 0 | 0 |
+| `suite-test-bound` | 7 | 7 | 0 | 0 |
+| `process-table` | 7 | 7 | 0 | 0 |
+| `suite-tiers` | 575 | 575 | 0 | 0 |
+| `suite-reaper` | 126 | 126 | 0 | 0 |
+| `process-fixtures` | 17 | 17 | 0 | 0 |
+| `package` | 26 | 26 | 0 | 0 |
+
+The merge of `main` at 1f3ee36e changed `rigger.config.mjs` and four worlds the tests share. So the 14 host files that import one of
+them directly ran again at 151cd149: 591 tests, 526 passed, 0 failed, 65 skipped. They are `call-events`, `card-workflow-host`, `dispatch-activities-host`, `escalation-once-host`, `gh-contract-host`, `init`, `judge-leftovers`, `loop-host`, `loop-pull-host`, `loop-world-host`, `maker-dispatch`, `once-host`, `workflow-files`, `worktrees`.
+
+The merge at 4d637a35 changed the release workflow, which `workflow-files` reads. It ran again at 28f1ae93: 93 tests, 93 passed.
+
+No host file ran on Linux, so what Linux does on a real host is unproved here.
+
 ### Round four: mutations
 
 Round three's 45 mutations were read against this source. 17 no longer matched it. 6 were rewritten to change the same behaviour
@@ -1304,3 +1383,84 @@ in the new lines: `empty-unmarked`, `empty-unasked`, `one-phase`, `group-child-t
 In a trial `one-phase` survived, since the cases of another dispatch's read that had killed it came out. A late read that lists
 a tracked process's child in the group then left the child running. FR "a late read that lists a tracked process's child in a
 group that has since emptied…" was written for it, and it kills the mutation.
+
+`npm run mutation:receipt` at 151cd149, but `table-members-first` at 28f1ae93, one mutation of `src/`
+each, and every restored run passed. Between the two commits no file under `src/` changes, and FR gains one row. 49 receipts: 48 killed, 1 survived.
+
+| Mutation | File | Status | Tests red |
+|---|---|---|---|
+| `late-leader-undated`: a leader with no recorded start counts | `descendant-tracker` | survived | none |
+| `begun-too`: the check of an earlier holder made for the dispatch's later reads too | FR | killed | "a whole-table read that began as the command ran, where the read of ..."; and 8 more |
+| `empty-unasked`: the entry marked there without a signal | FR | killed | "G3: it began before the group was made, holds no process of the ..." |
+| `empty-unmarked`: a signal not asked where a read lists none of the group | FR | killed | "a stop's ending: a group shown empty, whose mark the record refuses ..."; and 1 more |
+| `group-child-tracked`: a child tied by the group alone is tracked | FR | killed | "a whole-table read that began as the command ran, where the read of ..."; and 24 more |
+| `group-kill-unasked`: the mark not asked before a signal | FR | killed | "with nothing left to kill"; and 2 more |
+| `joined-marked`: a stranger in a marked group counts as having joined | FR | killed | "a whole-table read shows another leader as a group ending reads, at ..."; and 1 more |
+| `late-child-gone`: G4 names one that is over | FR | killed | "G4: it began as the command ran, lists no leader, and answers once a ..."; and 1 more |
+| `late-child-tracked`: G4 names a tracked process | FR | killed | "its leader has gone, and the later read shows a member of the group"; and 5 more |
+| `late-child-unmarked`: it names with no mark | FR | killed | "another dispatch's read begun as the command ran shows its leader at ..." |
+| `late-child-unnamed`: a late read names nothing at once | FR | killed | "the late read answers before another program takes the number, and ..."; and 8 more |
+| `late-leader-begun`: it counts only where the read began after the group | FR | killed | "G9: it began before the group was made, lists its leader, and answers ..." |
+| `late-leader-unshown`: a listed leader does not count | FR | killed | "G9: it began as the command ran, lists the recorded leader, and ..."; and 1 more |
+| `late-read-ours`: a late read of a marked group taken for the dispatch's | FR | killed | "a stop's read of the group answers after the ending emptied it, and ..." |
+| `leader-any-read`: it is passed over wherever it lists a leader, shown another's or not | FR | killed | "a whole-table read that began as the command ran, where the read of ..."; and 7 more |
+| `marks-while-runs`: the mark made while the command runs | FR | killed | "G7: a signal of a group ending finds no process in the group, and the ..." |
+| `one-phase`: the group taken as a parent before what descends from a tracked process | FR | killed | "a late read that lists a tracked process's child in a group that has ..." |
+| `others-leaderless`: a late read is passed over once another leader was shown, whatever it lists | FR | killed | "G13: a stop, where the late read answers after the read that shows ..."; and 5 more |
+| `others-listed`: a read that lists another leader still ties by the group's number | FR | killed | "its leader has gone, and the later read shows a member of the group"; and 9 more |
+| `others-never`: another program's leader not remembered | FR | killed | "L4: group, whose id is another's by the later read"; and 20 more |
+| `pass-check-all-modes`: the check made by a group ending too | FR | killed | "a process that leaves a directory between two listings of a group ..."; and 4 more |
+| `pass-check-off`: a pass takes any group with no live leader for the dispatch's | FR | killed | "it knows none"; and 7 more |
+| `pass-check-start`: a pid alone tells it the group | FR | killed | "it knows none, though one there has the number of a member" |
+| `pass-check-zombie`: a zombie does not tell it the group | FR | killed | "it knows its member, a zombie" |
+| `pass-members-untold`: a confirming read of the group does not say who is in it | FR | killed | "it knows one that joined it before an earlier pass, whose read listed it" |
+| `places-vacated`: a member of a marked group is given a place | `sign-refusal` | killed | "a recorded group whose id has since left the dispatch, its new leader ..." |
+| `ran-clears`: such a read is judged by the leader's start | FR | killed | "a group ending's read begun as the command ran shows its leader at a ..." |
+| `ran-marks`: a read begun as the command ran can mark the group | FR | killed | "a whole-table read that began as the command ran, where the read of ..."; and 9 more |
+| `recipients-own`: a read speaks for no dispatch that began as it ran | FR | killed | "three dispatches wait, each read running to its deadline"; and 7 more |
+| `recipients-settled`: a read speaks for a dispatch whose ending has had its last one | FR | killed | "it answers as the ending waits on its directory, with the group ..."; and 3 more |
+| `refuses-while-runs`: a read refused while the command runs | FR | killed | "G7: the first read of a group ending shows its leader at a later start"; and 1 more |
+| `settled-marks`: a dispatch L1 has let go is marked | FR | killed | "a running command"; and 2 more |
+| `settled-pass-marks`: the same, by a pass or a group ending | FR | killed | "the card's group ending" |
+| `stuck-confirms`: the group read again though it is gone | FR | killed | "a whole-table read shows another leader as a group ending reads, at ..."; and 1 more |
+| `stuck-listed-gone`: one it did hold is not named | FR | killed | "a whole-table read shows another leader as a group ending reads, at ..."; and 1 more |
+| `stuck-unlisted-named`: one the group did not hold before the kill is named | FR | killed | "a whole-table read shows another leader as a group ending reads, at ..." |
+| `table-members-first`: a whole-table read says it only where no read has yet | FR | killed | "it knows one that joined it as the command ran, which only a later ..." |
+| `told-dated`: a member not confirmed is told with a start time | FR | killed | "it knows none"; and 8 more |
+| `told-only-ours`: members told only where the group is confirmed | FR | killed | "it knows none"; and 6 more |
+| `unbegun-all`: a read begun before the group tells nothing | FR | killed | "a whole-table read that began as the command ran, where the read of ..."; and 10 more |
+| `unbegun-earlier`: the same, for its members alone | FR | killed | "G3: a read begun before the group was made lists a member of the ..." |
+| `unbegun-leader`: the same, for the earlier holder's leader alone | FR | killed | "G3: a read begun before the group was made lists its leader, at a ..." |
+| `unbegun-listed`: a read begun before the group tells what its earlier holder's hold | FR | killed | "G3: a read begun before the group was made lists its leader of the ..."; and 2 more |
+| `unbegun-ours`: a read begun before the group speaks for a running command | FR | killed | "G3: a read begun before the group was made lists its leader of the ..."; and 2 more |
+| `unreported-read`: the group read before Node reports the exit | FR | killed | "a command that still runs, whose leader Rigger has not reaped, is ..." |
+| `unsure-dated`: its members are told with start times | FR | killed | "it knows none"; and 7 more |
+| `unsure-quiet`: a group a pass cannot tell is not left unread | FR | killed | "it knows none"; and 1 more |
+| `vacated-listed`: a read begun after the mark still ties by the number | FR | killed | "its leader has gone, and the later read shows a member of the group"; and 3 more |
+| `vacated-mid-read-ours`: a group marked by the read itself still taken for the dispatch's | FR | killed | "it began before the group was made, and answers once the group has ..."; and 1 more |
+
+`late-leader-undated` survives for the reason round three gives.
+
+Three runs came before that table, and it holds none of them:
+
+| Attempt | Outcome |
+|---|---|
+| `table-members-untold`: a whole-table read does not say who is in the group. Run twice at 151cd149, on FR | no verdict both times, "mutant: cancelled named test". In the second run 98 of the 635 tests failed under it, and the tool gives no verdict where one is cancelled |
+| `table-members-first` at 151cd149, a narrower mutation of the same line | survived. No test held a pass to the last whole-table read, in place of the first |
+
+FR "it knows one that joined it as the command ran, which only a later read of the whole table listed" was then added, and
+`table-members-first` is killed by it at 28f1ae93.
+
+### Round four: `proof:diff`
+
+`npm run proof:diff -- <file> --timeout 600` at 28f1ae93, against the merge base 4d637a35. The counts include subtests.
+
+| File | Fail at the base | Pass at the base | No verdict at the base |
+|---|---|---|---|
+| `failed-read` | 459 | 114 | 63 |
+| `failed-read-loop` | 9 | 1 | 1 |
+| `emptying` | 0 | 179 | 0 |
+
+Every test passes at the head. Each test that claims a requirement of this card is red at the base, itself or through its
+subtests. The tests of `failed-read` that pass at the base whole are the seven round three lists, and each still holds a behaviour
+of `main` to be kept.
