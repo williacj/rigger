@@ -4059,8 +4059,11 @@ failed read until the failure is settled or stands:
   - A read of start times shows, at the leader's pid, a process that started at another time.
   - A read of start times shows a member of the group that started before the recorded leader.
 
-  Any dispatch's read can show the first or the third. A read shows nothing of a group created after the
-  read began.
+  Any dispatch's read can show the first or the third. A read that began before a group was created
+  can list an earlier holder of its id, so its start times never mark that group's entry. Such a read
+  ties a process to the dispatch through the group where it lists the leader at its recorded start.
+  Where it lists no leader, it does so only while the entry is unmarked and no member reads as started
+  before the recorded leader.
 - **The host's clock moves.** On Linux a change to the host's clock moves the start time each read
   gives. On any host, a process created after the clock moved back reads as started before an older
   one. So a process of the group that reads as started before the recorded leader can be the
@@ -4095,9 +4098,9 @@ failed read until the failure is settled or stands:
   settles. The read adds nothing to the dispatch's tracked set. Some reads answer once L0 has ended
   the group, or once another read has shown it empty. The group's id can then be another's. So where
   such a read does not list the leader at its recorded start, a process first shown so through the
-  group alone is told by its pid alone. Where another read had shown the group empty, the read is the
-  dispatch's own, and signal 0 still reaches the process, L1 names it as not ended, whether or not a
-  read failed.
+  group alone is told by its pid alone. L1 names that process as not ended, whether or not a read
+  failed, where three things hold. Another read had shown the group empty, signal 0 still reaches the
+  process, and the read is the dispatch's own and began after the group was created.
 - **A process known by its pid alone.** L0 signals none on that pid. Its sign stands until a read
   shows no process at that pid, so it can stand for another program given the pid since.
 - **A process not ended.** One named so only because a read failed is part of the pending failure, and
