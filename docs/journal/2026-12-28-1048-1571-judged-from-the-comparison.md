@@ -6,7 +6,11 @@ comparison of its commits. The route, the real-host proofs and the mutation evid
 - **Branch:** `rigger-1571`, the topic rule's `rigger-{number}`. Base `4d637a35ce234ac04de34714077e473d4f99002c`.
 - **Route:** kind `change` (`type:change`), no provider label. Maker `engineer` on claude; judges
   `reviewer` and `architect` on codex (`rigger.config.mjs`).
-- **Code head of the evidence below:** `4f01e657f0fa48af9aba1f92c7d04220517a9689`. Only this entry follows it.
+- **Code head of the evidence below:** `a5b09af80aeb5aa001cdad8f6e819b3d966567f5`. Only this entry follows it.
+  Since `4f01e657`, where most receipts ran, only `test/fake-gh.test.mjs` changed.
+- **Preflight:** `lands-in`, `matrix`, `spec-style`, `paths` and `added-timer` passed. `added-timer`
+  first failed on the fake test, which spawned the fake `gh`; it now answers in process. `clean` failed
+  on two untracked entries of the maker's session, neither part of the head.
 
 ## Real-host proofs
 
@@ -81,8 +85,17 @@ double standing for `gh`. No requirement row names the comparison read or the fa
 | contract case: the comparison's diff | the fake's answer has real `gh`'s form | fake `gh` answers `''` | `git reads no patch in the diff` |
 | forge case `F1-41-diff` | the fake's answer, as a literal | fake `gh` answers `''` | `F1-41-diff answer` |
 
-Each receipt is `mutation:receipt` at head `4f01e657`, status `killed`, anchor found the 1 time
-expected, the failure an assertion naming that test.
+Each receipt is `mutation:receipt` at head `4f01e657`, and the `fake-gh` one at `a5b09af8`, status
+`killed`, anchor found the 1 time expected, the failure an assertion naming that test. The test
+failed with, in the table's order:
+
+```text
+Expected values to be strictly deep-equal: ... -     '--allow-escape-sequences'
+Missing expected rejection.
+Missing expected rejection.
+git reads no patch in the diff: error: No valid patches in input (allow with "--allow-empty")
+F1-41-diff answer ... +   stdout: ''  -   stdout: '+added line\n-removed line\n'
+```
 
 ## Other receipts
 
