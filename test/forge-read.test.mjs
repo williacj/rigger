@@ -1093,16 +1093,6 @@ test('given a pull request number, the repository read answers its diff as the f
   assert.deepEqual(send.sent, [['gh', 'api', 'repos/williacj/rigger/pulls/12', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences']]);
 });
 
-test('given two full SHAs, the comparison read sends a GET of their comparison for the diff media type, allowing escape sequences, and answers its text', async () => {
-  const [base, head] = ['b'.repeat(40), 'a'.repeat(40)];
-  const send = repositoryForge({ [`repos/williacj/rigger/compare/${base}...${head}`]: DIFF });
-
-  const diff = await repositoryReads(BOARD, { send }).readComparisonDiff(base, head);
-
-  assert.equal(diff, DIFF);
-  assert.deepEqual(send.sent, [['gh', 'api', `repos/williacj/rigger/compare/${base}...${head}`, '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences']]);
-});
-
 test('readDiff preserves a diff holding an ESC byte through fake gh byte for byte', async () => {
   const served = 'diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+é\x1b[31m "quoted" \\ tail\n\\ No newline at end of file';
   const fake = forgeWithDiff(served);
@@ -1427,6 +1417,9 @@ test('every request a full repository read issues reaches the spawn through the 
 
   assert.ok(sent.length >= 7, `only ${sent.length} requests were recorded`);
   assert.deepEqual([...new Set(callers)], ['readRunner'], `requests reached the spawn from ${callers}`);
+  const compared = `repos/williacj/rigger/compare/${'b'.repeat(40)}...${'a'.repeat(40)}`;
+  assert.deepEqual(sent.filter((request) => request[2] === compared),
+    [['gh', 'api', compared, '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences']], 'the comparison read\'s request');
   for (const [command, ...args] of sent) {
     assert.equal(command, 'gh');
     const received = [];
