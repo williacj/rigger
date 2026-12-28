@@ -13,9 +13,10 @@ whole dispatch again a second after each try, and the failure stands 55 s after 
 
 ## Budget
 
-`npm run budget:package` counts 15389 lines at 7e43b859, against 15,430. This card's own 525 lines are L0's 237 and L1's
-288, by the script's per-file counts at 66bfbcb5 against `main` at 38a17190. So their rows rise by 240 and 290, and the
-package by 530, the ceiling the architect set. #2100 raised the same rows on `main`, and the table holds both rises.
+`npm run budget:package` counts 15,674 lines at 4dc15107, against 15,740. `main` at cba24d70 counts 15,145, so this card
+adds 529, one under the ceiling the architect set. By the script's per-file counts L0 grows by 239 and L1 by 290. So their
+rows rise by 240 and 290, and the package by 530. Those rises are what the card fixes. The totals follow `main`, where
+#2007, #2008, #2100, #2117, #2131, #2135 and #2160 changed the same counts.
 
 ## Each item and its test
 
@@ -28,10 +29,10 @@ package by 530, the ceiling the architect set. #2100 raised the same rows on `ma
 | 3 | FR "a part whose reads keep failing is not settled by good reads of the group" |
 | 4 | FR "a process past the bound on its kill", the sign at once; FL, the same case, no claim until t0 + 55 s |
 | 5 | FL "while a dispatch's reads fail for 30 s and then succeed" |
-| 6 | FR "a failure no read settles stands 55 s after", also with a read that began before that moment |
+| 6 | FR "a failure no read settles stands 55 s after", also with a read that began before that moment and with the clock set back or on; FR "a failure stands in time, and its dispatch settles, wherever in the dispatch's reads the host's clock is set back or on" |
 | 7 | FR "a read that fails after a failure was settled has 55 s of its own" |
-| 8 | FR "the failure of a stopped dispatch stands 30 s after the stop" |
-| 9 | FR item 2's test, L4; FR "a pass whose read hangs signals nothing in a group that took the id meanwhile", "a group ending whose confirming read fails" and "an exit during a pass kills its group only within a second" |
+| 8 | FR "the failure of a stopped dispatch stands 30 s after the stop", "a directory a stop's ending may not search stands 30 s after the stop" and "a stopped dispatch gives up a group L0 cannot confirm 30 s after its stop" |
+| 9 | FR item 2's test, L4, the older process and its two rows among them; FR "a group whose id a read or a signal shows has left the dispatch", "a pass whose read hangs signals nothing in a group that took the id meanwhile", "a group ending whose confirming read fails" and "an exit during a pass kills its group only within a second" |
 | 10 | FR "a descendant that left its group", E1 to E3 |
 | 11 | FR "a dispatch whose failure was settled hands back"; FL "a card whose failed read was settled goes on" |
 | 12 | FR "a command that prepares a dispatch settles only once" |
@@ -53,7 +54,7 @@ package by 530, the ceiling the architect set. #2100 raised the same rows on `ma
 | 28 | `test/directory-census.test.mjs` "a directory listing that passes L0's read deadline once" |
 | 29 | the diff against the merge base; "Existing tests changed" |
 | 30 | `docs/derived/test-matrix.md`; `npm run matrix:check` exits 0 |
-| `R-STATE-56`, its two rows marked in | FR "a process Rigger cannot tell is the dispatch's" |
+| `R-STATE-56`, its rows marked in | FR "a process Rigger cannot tell is the dispatch's"; FR item 2's test, L4, for a process older than the leader, with "a process that joins a group between two reads of one step", "a process that left its group before a read shows a member older" and "a start names and signals nothing in a group" |
 
 Each added test's defect stands in the comment above it. `R-STATE-41` is claimed by none: a comment names #2106.
 
@@ -74,6 +75,8 @@ Each added test's defect stands in the comment above it. `R-STATE-41` is claimed
 
 ## Runs
 
+This section, its receipts and its `proof:diff` are round one's. Round two's are in "Round two: runs".
+
 - Deterministic baseline, the merge commit's hook at 54491b75, which runs the test files the change
   reaches and not the whole tier: 204 files, 8458 tests, 8456 passed, 0 failed, 2 todo.
 - The first commit of the work was refused: 194 files, 8394 tests, 8391 passed, 1 failed, 2 todo.
@@ -93,17 +96,17 @@ Each added test's defect stands in the comment above it. `R-STATE-41` is claimed
 - Round one's first commit, cc16b8dc, by its hook: 8745 tests, 8743 passed, 0 failed, 2 todo.
 - 66bfbcb5, by its hook: 8857 tests, 8855 passed, 0 failed, 2 todo.
 - The merge of `main` at b31de87f, 14d8d9a3, by its hook: 9399 tests, 9397 passed, 0 failed, 2 todo.
-- 7d9db976, the last commit that changes `src/`, by its hook: 9803 tests, 9801 passed, 0 failed, 2 todo.
+- 7d9db976, round one's last change to `src/`, by its hook: 9803 tests, 9801 passed, 0 failed, 2 todo.
 - 7e43b859, which changes `test/census-sightings.mjs` alone, by its hook: 129 tests, 129 passed.
   The other four deterministic files that load it: `npm test -- <files>`, with
   that file, 551 of 551.
 - 0cf2fd11 and aff27c96, which change `test/failed-read.test.mjs` alone, each by its hook: 411 tests, 411 passed. That is
-  the last commit of this card that changes code or tests.
+  round one's last change to code or tests.
 - The merge of `main` at 3bd5ae0b, c30fddf1, by its hook: 139 tests, 138 passed, 0 failed, 1 skipped. It
   brings two journal entries and three test files, none of them this card's.
 - The push hook runs the whole deterministic tier at the head, and CI runs it on Linux.
 
-Every later commit of this card changes this entry alone, so c30fddf1 holds the head's code and tests.
+Round one was pushed as ccb90cb5, which changes this entry alone after c30fddf1.
 
 ### Host files
 
@@ -170,11 +173,12 @@ a busy Linux disk stays unproved, as the card says.
 ### Mutation receipts
 
 `npm run mutation:receipt`, one mutation of `src/` each, and every restored run passed. The first two rows are the
-replacements that keep every named behaviour. They ran at aff27c96, whose tests are the head's: `FR` 411 and `FL` 10.
+replacements that keep every named behaviour. They ran at aff27c96, whose tests are round one's last: `FR` 411 and `FL` 10.
 
 The table gives the commit of each receipt. `src/` is the same at all three, and from 7e43b859 to aff27c96 the test files
 only gained rows and assertions. A check that is added cannot turn a killed mutation into a surviving one, so a kill at
-an earlier commit stands, given that its test passes unmutated at the head. The push hook's run shows that.
+an earlier commit stands, given that its test passes unmutated at the head. The push hook's run shows that. Round two changes `src/`, and takes a
+receipt for each line it changes and each row it adds.
 
 | Mutation | What it does | File | Commit | Status | Tests red |
 |---|---|---|---|---|---|
@@ -482,3 +486,373 @@ blank row is now one L0 cannot read, so the stand-in's answer was a failed read.
 The stand-in now prints nothing and exits 1 there. `D33` rule 3.3 allows that change, and rule 3 reaches the helper. No
 test, assertion or `// proves` line changed, and the two tests still check the same events, now against the answer the real
 tool gives. The seven test files that load the helper, directly or through `test/never-stop-fixtures.mjs`, all pass with it.
+
+## Round two: a fact held and acted on too late
+
+Both judges ruled "needs revision" at ccb90cb5 on three faults of one class: L0 had learned something, and Rigger acted on
+it only after a later read, or never. The architect's rule for the class is that what a read or a signal has shown counts
+from the moment it is known, before anything else is awaited.
+
+| Fault | What went wrong | Fix |
+|---|---|---|
+| A | the census saw the group empty, and a later kill still went to its id after another program had taken it | the entry is marked as the read or the signal shows it, and no kill of a pass, a group ending or a start follows |
+| B | a stop Rigger was refused became a sign only once the next read answered, so a freed slot took a card meanwhile | L1 is told in the call that is refused |
+| C | the name and command line a read gave an unconfirmed member were lost when the later reads failed | L1 keeps each as the read answers |
+
+An independent attack on that build then found two more of the class, both also red at ccb90cb5:
+
+| Fault | What went wrong | Fix |
+|---|---|---|
+| R16 | a pass read the group as another program's and kept nothing of it. Its leader then ended, and the next pass took the group for ours and killed it | one mark, `vacated`, for every read or signal that shows the id gone. It replaces `empty` |
+| R15 | a member both confirmed and listed was recorded with no name, though a read gave one | what a listing said of it is laid over what the confirming read said |
+
+Where each fact is learned, and where it is handed on:
+
+| Where L0 learns it | Fact | Where it goes |
+|---|---|---|
+| any signal to the group, signal 0 included, finds no process | the id has left | `heard`, in that call |
+| a listing shows no process of the group, and signal 0 does not reach it | the id has left | the read, then `heard` |
+| a read of start times shows another process at the leader's pid | the id has left | `recorded`; `runFor` for every other such read |
+| the same, in the tracker's last whole-table read during the command's own ending | the id has left | `recorded`, as `tracking` calls it |
+| a read of start times shows a process of the group older than the recorded leader | the id is given up, since L0 cannot tell another program from our own after the host's clock moved back. Each process listed is named by its number, but not at a start | `recorded`, for the command's own ending, a pass and a card's group ending |
+| a stop or a kill of a pid is refused | not ended | `heard`, in that call |
+| a group member is alive past the bound on its kill | not ended | `ended`, before the confirming read; taken back where that read says the group is another's |
+| a stopped or tracked process is alive past the bound | not ended | `settled`, before the reads that follow |
+| a read gives a name or a command line | description | `watched`, as the read answers |
+| a group read shows a zombie, or a whole-table read lacks a recorded process | gone | at once |
+| a process L0 killed is no longer reached | gone | at the end of the step. Late, it only keeps a name longer |
+
+These do not show the id gone: a start time L0 cannot read, and a tracker table listing no member where signal 0 was not
+asked. The kill at Rigger's own exit during a command's own ending does not ask the mark, and stays with #2161.
+
+### Meeting #2117
+
+#2117 empties a directory Rigger has finished with, unless an entry of the record that names it is unsettled or holds a
+sign that stands. `vacated` is neither, so it changes no answer. `test/emptying.test.mjs` now has rows for a settled entry
+with a failed read of the group or of the dispatch, one whose process is known by its number alone, and an unsettled entry
+with no sign, each with the mark and without, for a workspace and for a judge's directory. All are kept.
+
+### The host's clock moves
+
+L0 knows a process by its pid and its start time, as `ps` prints it. On Linux a change to the host's clock moves the start
+time each read gives. On any host, a process created after the clock moved back reads as older than the one that made it. So
+a process of the group that reads as started before the recorded leader can be the dispatch's own, and L0 cannot tell.
+
+This card takes one step there. L0 signals none of such a group, and Rigger names each process the read listed, by its
+number. `fcd8f8c3` gave the group up and said nothing. `main` ends such a process at its command's own ending where no read
+failed. This card leaves it running there, names it, and starts no more work.
+
+Three more steps were built on it and taken out again. They named a process that had left its group, asked for one by its
+pid alone in a pass's last read, and dropped an old start time from a sign. They were built in increments, and each was sound for the order it was written
+for, and each time a further read turned out to compare start times. An attack on the third found four orders more: three
+broke this card's own rows, and three did worse than `main`. The class does not close by one read at a time, since its
+cause is the start time itself. #2170 takes that cause after this card.
+
+Until then the rest is a known fault, which the card states. `main` has it too. On Linux, with the clock moved, this card
+does worse than `main` in three of those four orders: it reads again where `main` has already killed the process or
+recorded it.
+
+One of my own mutations survived meanwhile, and showed a condition that lost a process. Where a listing showed a
+process that then left the group, and the next read gave the group up, nothing named it. The condition is out, and "a
+process that left its group before a read shows a member older" is red with it.
+
+### Elapsed time for asynchronous work, the time of day for the exit
+
+This is not the class above. The start times are the host's, but two bounds this card added were its own, and compared the
+time of day. The architect showed both faults on ede26d5b:
+
+- The exit may kill a group only within a second of the read that last confirmed it. With the clock set back while the next
+  read hung, that second lasted as long as the clock went back, and the exit killed another program's group.
+- A failure stands 55 s after its first failed read. With the clock set back an hour it stood 3,653 s after, and set on, at
+  1 s.
+
+Both now use the host clock's `elapsed()`. Two more waits, which `main` has too, had to follow, since the 60 s of
+`R-STATE-43` cannot hold without them. The tracker waited as long as the clock went back before its next read, so no later
+read ended. And the next read of a step was given that long before L0 gave it up.
+
+The rule is one line: every asynchronous read and wait of L0 runs on elapsed time, and every synchronous one keeps the time
+of day, as on `main`. What is left of the time of day in `src/substrate/process.mjs`, by a search for `now`, `clock.now` and
+`Date`:
+
+| Where | What it is |
+|---|---|
+| the exit cleanup's budget (`EXIT_CARE_BOUND`) | the exit's, synchronous |
+| `readingNow`, `runNow` | the synchronous reads and their limits |
+| `containNow` and its `within` | the exit's end of a group, synchronous |
+| `sweptNow`, and the exit's last read of the whole table | the exit's, synchronous |
+| `processSigns` | a synchronous read |
+| `killedAt` in `sweeping` | written on both paths, and read by `sweptNow` alone |
+| the default `now` of `census`, `beforeKill`, `emptied`, `settled`, `reaped` | used by synchronous callers. Each asynchronous one passes `elapsed` |
+| `secondsOf`, `lstartOf` | a start time as `ps` prints it, no clock |
+
+`src/execution/run.mjs` has none. Its one other clock times how long a dispatch ran, by `performance.now()`, as on `main`.
+
+**While the computer sleeps.** `elapsed()` counts that time on macOS and not on Linux. Neither does harm. While the host
+sleeps no process runs, so none can end, fork or take an id, and an answer is as true on waking as it was before. A second
+that does not count the sleep is still a second in which something could change. One that counts it has passed, and the exit
+then sends no kill. A failure's 55 s are there for later reads to answer. Where the sleep does not count, they get all of
+that time. Where it does, the failure can stand on waking, though never before a later read has ended.
+
+**The sweep.** "A failure stands in time, and its dispatch settles, wherever in the dispatch's reads the host's clock is set
+back or on" makes 184 orders. The clock goes back or on an hour at each of the first reads after the failed one: 6 while the
+command runs, 40 once it has returned. Every later read then hangs, or answers 4 s late. Each failure that stands does so
+at 55 s, and each dispatch whose command has returned settles within 60 s. While the command runs, a late answer settles the
+failure, and the reads go on. Without the tracker's change and the read's, the orders with the clock set back fail. The architect's
+three sweeps, with a stop among them, passed all 7,827 of their tests: no failure stood later than 60 s.
+
+An attack on the first of these changes made 510 orders of an exit. Without it 42 killed another program more than a second
+after the last confirming read, and with it none.
+
+**An older kill this closes.** L0 set the limit of a read of start times by the time of day too, on `main` as well. With the
+clock set back and that read held for a minute, the answer it had made at the start was believed, and L0 killed the program
+that had taken the id meanwhile. "A read of start times that hangs after the host's clock is set back" is red without the
+change. #2161 can leave this one out. What stays there is an answer that comes late within the read's limit.
+
+**Tests whose clocks changed.** The card's "Forced test changes" allows two kinds.
+
+- A clock given to the adapter gains `elapsed`: `test/loop-clock.mjs`, `test/exit-budget-world.mjs`,
+  `test/process-host.test.mjs` with its list of required methods, `test/fake-host.test.mjs`, `test/dispatch.test.mjs`,
+  `test/contain-now.test.mjs` and `test/exit-cleanup.test.mjs`. In the last two the adapter is synchronous, and their
+  `elapsed` fails if it is asked.
+- `test/never-stop.test.mjs`: the clock that cuts an asynchronous read short moves elapsed time. It still counts its jumps.
+
+`test/failed-read-world.mjs`, this card's own, starts its two clocks two hours apart. A time of one compared with the other
+then turns tests red that say nothing of clocks. With the two alike, a wrong comparison passed every test.
+
+### The attack on the final form
+
+An independent attack ran on this form's `src/` before the push. It found no new wrong kill, and nothing new that is worse
+than `main` with the clock still. In 6,324 orders that give a number to another program, the only kills are the two the card
+states as limits. 1,200 random orders were clean. Of 1,533 orders swept, 165 were flagged, all of kinds the card leaves out.
+
+### Test premises changed
+
+All are this card's own tests or their fixture, but for the rows added to `test/emptying.test.mjs`.
+
+- `test/failed-read-world.mjs`: an exited member is reaped before a signal as it is before a read. `keepsGroup` and `keeps`
+  hold a group open past its command's end, since no pass reads a group once it has emptied.
+- `test/failed-read-loop.test.mjs`: the wait for card 12's command holds the test's clock still. Real git makes that card's
+  workspace, and the clock had run on meanwhile, so a busy machine let the first card's 55 s pass before card 12 started.
+  How the cause was shown: in a scratch clone, with the exit of each real git call held back by
+  200 or 2,000 turns of the event loop, the test failed each time before the change ("card 12 did not start while the
+  failures were pending") and passed each time after it. With no delay both passed.
+- The longest test of `test/failed-read.test.mjs` is four now, one for each act, with the same rows. It takes 37 s on a busy
+  host, and under one limit of 240 s for all four acts it timed out once in a commit hook at a load of 24.
+
+## Round two: runs
+
+Each commit ran the deterministic files its change reaches, in its hook.
+
+| Commit | What it is | Tests | Passed | Failed |
+|---|---|---|---|---|
+| ede26d5b | the three faults, the attack's two and the sign of a group given up | 10,345 | 10,342 | 0 |
+| 8876eebb | the card's words on a moved clock | the hook passed, its count was not kept | | 0 |
+| a956da8c | the merge of `main` at cba24d70, which changes nothing in L0 or L1 | 9,257 | 9,255 | 0 |
+| 1955e125 | the longest test of `failed-read` made four | 509 | 509 | 0 |
+| 197ac9b5 | a row for a mark the record refused | the hook passed, its count was not kept | | 0 |
+| 7855ed48, 8d68f98c | elapsed time, in two steps. The second is the last change to `src/` | each hook passed, their counts were not kept | | 0 |
+| 4dc15107 | rows for each wait on elapsed time | 537 | 537 | 0 |
+| 1859b56d | a row for a directory no read failed on, the last change to a test of this card | 541 | 541 | 0 |
+| 19dbb087 | the merge of `main` at a46af241: two release test files and a journal entry | 10 | 10 | 0 |
+
+At ede26d5b one more test was skipped and two are "todo", as on `main`. The merge's hook was red once, by the time limit
+"Test premises changed" describes. The push hook runs the whole deterministic tier at the head, and CI runs it on Linux.
+
+### Round two: host files
+
+All 47 host files, by `npm run test:host -- <file>`, on three macOS hosts at `src/` of 8d68f98c, the last change to it:
+2,898 tests, 2,833 passed, 0 failed, 65 skipped, all in `gh-contract-host`, which runs those only against the live forge.
+
+| File | Host | Tests | Passed | Failed | Skipped |
+|---|---|---|---|---|---|
+| `once-host` | first | 9 | 9 | 0 | 0 |
+| `kill-recorded` | first | 80 | 80 | 0 | 0 |
+| `restart-kill` | first | 23 | 23 | 0 | 0 |
+| `exit-cleanup` | first | 116 | 116 | 0 | 0 |
+| `dispatch` | first | 51 | 51 | 0 | 0 |
+| `directory-census` | first | 35 | 35 | 0 | 0 |
+| `run` | first | 27 | 27 | 0 | 0 |
+| `read-deadline` | first | 7 | 7 | 0 | 0 |
+| `process-adapter` | first | 107 | 107 | 0 | 0 |
+| `judge-leftovers` | first | 61 | 61 | 0 | 0 |
+| `card-workflow-host` | first | 131 | 131 | 0 | 0 |
+| `worktrees` | first | 68 | 68 | 0 | 0 |
+| `loop-host` | first | 7 | 7 | 0 | 0 |
+| `loop-pull-host` | first | 7 | 7 | 0 | 0 |
+| `loop-world-host` | first | 7 | 7 | 0 | 0 |
+| `maker-dispatch` | first | 13 | 13 | 0 | 0 |
+| `merge-activity-host` | first | 6 | 6 | 0 | 0 |
+| `escalation-once-host` | first | 4 | 4 | 0 | 0 |
+| `restart-concurrency` | first | 7 | 7 | 0 | 0 |
+| `step-restart-kill` | first | 1 | 1 | 0 | 0 |
+| `verb-forge-kill` | first | 21 | 21 | 0 | 0 |
+| `activities-host` | first | 4 | 4 | 0 | 0 |
+| `never-stop` | second | 505 | 505 | 0 | 0 |
+| `build-test-matrix-host` | second | 19 | 19 | 0 | 0 |
+| `call-events` | second | 26 | 26 | 0 | 0 |
+| `config-pin-readers` | second | 21 | 21 | 0 | 0 |
+| `coordinator-launchers` | second | 162 | 162 | 0 | 0 |
+| `dispatch-activities-host` | second | 15 | 15 | 0 | 0 |
+| `event-sink` | second | 42 | 42 | 0 | 0 |
+| `forge-runners` | second | 76 | 76 | 0 | 0 |
+| `forge-spawn` | second | 22 | 22 | 0 | 0 |
+| `gh-contract-host` | second | 66 | 1 | 0 | 65 |
+| `guard-probe-kill` | second | 20 | 20 | 0 | 0 |
+| `hold-close-verbs` | second | 44 | 44 | 0 | 0 |
+| `host-contract` | third | 13 | 13 | 0 | 0 |
+| `in-process-fixtures-host` | third | 23 | 23 | 0 | 0 |
+| `init` | third | 134 | 134 | 0 | 0 |
+| `listing-stand-in` | third | 2 | 2 | 0 | 0 |
+| `workflow-files` | third | 93 | 93 | 0 | 0 |
+| `stand-in-agent` | third | 23 | 23 | 0 | 0 |
+| `mutation-receipt` | third | 42 | 42 | 0 | 0 |
+| `suite-test-bound` | third | 7 | 7 | 0 | 0 |
+| `process-table` | third | 7 | 7 | 0 | 0 |
+| `suite-tiers` | third | 575 | 575 | 0 | 0 |
+| `suite-reaper` | third | 126 | 126 | 0 | 0 |
+| `process-fixtures` | third | 17 | 17 | 0 | 0 |
+| `package` | third | 26 | 26 | 0 | 0 |
+
+`once-host` fails on the second host, whose git is 2.56.0, and does so on `main` at b64a8291 too, twice of two. It passes
+there with git 2.54.0. So the fault is not this card's, and the row above is from the first host. No host file ran on
+Linux, so what Linux does on a real host is unproved here.
+
+### Round two: mutation receipts
+
+`npm run mutation:receipt`, one mutation of `src/` each, and every restored run passed. The table gives each receipt's
+commit. FR, FL and EM are `failed-read`, `failed-read-loop` and `emptying`, and PH is `process-host`. The first rows are the
+replacements that keep every named behaviour. The receipts of ede26d5b were not repeated where neither the line nor its
+test changed since.
+
+| Mutation | What it does | File | Commit | Status | Tests red |
+|---|---|---|---|---|---|
+| `LONGEST_PAUSE = 50` to `130` | the pause between L0's looks, a judgment nothing fixes | FR | 4dc15107 | survived | none |
+| `signs.length === 0` to `signs.length < 1` in `entriesHeld` | the same for every list of signs | EM | 4dc15107 | survived | none |
+| `LONGEST_PAUSE = 50` to `130` | the pause between L0's looks, a judgment nothing fixes | FL | 1955e125 | survived | none |
+| `LONGEST_PAUSE = 50` to `130` | the pause between L0's looks, a judgment nothing fixes | FR | 1955e125 | survived | none |
+| the mark left out as a dispatch settles | a start reads the group | FR | 4dc15107 | killed | "what a read or a signal has shown is kept whatever then ends the ..." |
+| `elapsed` left out of the methods `requireHost` asks for | a clock without it fails part way through | PH | 4dc15107 | killed | "a supplied host clock is validated before process operations" |
+| `elapsed()` to `now()`: the exit's second, its end | it counts from the time of day | FR | 8d68f98c | killed | "an exit during a pass kills its group only within a second of the ..." |
+| `elapsed()` to `now()`: the exit's second, its start | it counts from the time of day | FR | 8d68f98c | killed | "an exit during a pass kills its group only within a second of the ..." |
+| `elapsed()` to `now()`: the tracker's wait, its start | it counts from the time of day | FR | 8d68f98c | killed | "O1 to O5: a dispatch keeps its entry until it settles, whatever ..."; "O6 to O9: an exit after L0 released the call, with a stop's sweep ..."; and 13 more |
+| `elapsed()` to `now()`: the start of the tracker's read | it counts from the time of day | FR | 1859b56d | killed | "a failure no read settles stands 55 s after the first failed read ..." |
+| `elapsed()` to `now()`: the wait after a group's kill, its start | it counts from the time of day | FR | 4dc15107 | killed | "a process that outlives a pass's kill is a sign 10 s after it, though ..." |
+| `elapsed()` to `now()`: the same, its end | it counts from the time of day | FR | 4dc15107 | killed | "a process past the bound on its kill, or that Rigger may not signal, ..."; "the failure of a stopped dispatch stands 30 s after the stop, and ..."; and 4 more |
+| `elapsed()` to `now()`: the wait on a process no one reaps, its end | it counts from the time of day | FR | 4dc15107 | killed | "a group a read shows empty once its command returned is never read or ..."; "a whole-table read made for another dispatch leaves no descendant it ..."; and 1 more |
+| `elapsed()` to `now()`: the same, its start | it counts from the time of day | FR | 1859b56d | killed | "a failure no read settles stands 55 s after the first failed read ..." |
+| `elapsed()` to `now()`: the wait after the kill of a process by pid | it counts from the time of day | FR | 4dc15107 | killed | "a process that outlives a pass's kill is a sign 10 s after it, though ..." |
+| `elapsed()` to `now()`: the limit of one read, its end | it counts from the time of day | FR | 8d68f98c | killed | "O1 to O5: a dispatch keeps its entry until it settles, whatever ..."; "O6 to O9: an exit after L0 released the call, with a stop's sweep ..."; and 58 more |
+| `elapsed()` to `now()`: the same, its start | it counts from the time of day | FR | 1859b56d | killed | "a failure stands in time, and its dispatch settles, wherever in the ..." |
+| `elapsed()` to `now()`: when a read began | it counts from the time of day | FR | 1859b56d | killed | "a failure no read settles stands 55 s after the first failed read ..." |
+| `elapsed()` to `now()`: the limit of a pass's reads of a group | it counts from the time of day | FR | 1859b56d | killed | "a failure no read settles stands 55 s after the first failed read ..." |
+| `elapsed()` to `now()`: the wait for two reads that agree | it counts from the time of day | FR | 4dc15107 | killed | "a process Rigger cannot tell is the dispatch's is recorded by its ..."; "the group's end by a pass or a group ending reads until its reads ..." |
+| `elapsed()` to `now()`: the last read before a kill | it counts from the time of day | FR | 4dc15107 | killed | "O1 to O5: a dispatch keeps its entry until it settles, whatever ..."; "O6 to O9: an exit after L0 released the call, with a stop's sweep ..."; and 13 more |
+| `elapsed()` to `now()`: the limit of a pass's reads of a directory | it counts from the time of day | FR | 1859b56d | killed | "a failure stands in time, and its dispatch settles, wherever in the ..." |
+| `elapsed()` to `now()`: the limit of a read of start times | it counts from the time of day | FR | 1859b56d | killed | "a failure no read settles stands 55 s after the first failed read ..." |
+| `elapsed()` to `now()`: when that read began | it counts from the time of day | FR | 1859b56d | killed | "the group's end by a pass or a group ending reads until its reads ..." |
+| `elapsed()` to `now()`: a stop's 30 s, its start | it counts from the time of day | FR | 4dc15107 | killed | "acting on one of two dispatches whose groups have the same id leaves ..."; "a stopped dispatch gives up a group L0 cannot confirm 30 s after its ..." |
+| `elapsed()` to `now()`: the same, its end | it counts from the time of day | FR | 8d68f98c | killed | "the failure of a stopped dispatch stands 30 s after the stop, and ..."; "an exit at any read of an ending leaves no process running ..."; and 1 more |
+| `elapsed()` to `now()`: the 55 s, its end | it counts from the time of day | FR | 8d68f98c | killed | "a whole-table read that failed with none succeeding after it leaves ..."; "a read of one part that fails as a dispatch ends is settled by a ..."; and 46 more |
+| `elapsed()` to `now()`: the 55 s, its start | it counts from the time of day | FR | 1859b56d | killed | "a directory a stop's ending may not search stands 30 s after the ..." |
+| `elapsed()` to `now()`: the timer of the 55 s | it counts from the time of day | FR | 4dc15107 | killed | "a failure no read settles stands 55 s after the first failed read ..." |
+| `elapsed()` to `now()`: the 30 s after a stop, its start | it counts from the time of day | FR | 8d68f98c | killed | "the failure of a stopped dispatch stands 30 s after the stop, and ..." |
+| `elapsed()` to `now()`: the pause between passes | it counts from the time of day | FR | 1859b56d | killed | "a failure no read settles stands 55 s after the first failed read ..."; "a read that prints no row, or a blank one, shows no process gone and ..." |
+| one word of the reason `entriesHeld` gives | the hold names its reason in other words | EM | 1955e125 | killed | "a finished workspace is emptied or kept whole as the second table of ..."; "a finished judge's directory is emptied or kept whole as the second ..." |
+| a standing failed read left out of `entriesHeld` | a directory with an unread sign is emptied | EM | 1955e125 | killed | "a finished directory is kept for an unsettled entry whose workspace ..." |
+| an unsettled entry passed over in `entriesHeld` | its directory is emptied | EM | 1955e125 | killed | "a finished workspace is emptied or kept whole as the second table of ..."; "a finished judge's directory is emptied or kept whole as the second ..."; and 1 more |
+| `processSigns` left out of `entriesHeld` | a directory whose process still runs is emptied | EM | 1955e125 | killed | "a finished directory is kept for an unsettled entry whose workspace ..."; "a judge's directory is kept whole while a setup step's process stands ..." |
+| a `vacated` entry passed over in `entriesHeld` | the mark frees a directory | EM | 1955e125 | killed | "a finished directory is kept for an unsettled entry whose workspace ..." |
+| listed members kept only where the group is still ours | one that left before the group was given up is forgotten | FR | ede26d5b | killed | "a process that left its group before a read shows a member older than ..." |
+| the events in `recorded` never added | a group given up is left running with nothing said | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a dispatch's own group left running since its host's clock was moved ..." |
+| `early` left out of that condition | another program's group has its processes named | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a pass whose read hangs signals nothing in a group that took the id ..."; and 2 more |
+| the table read adds events though the mark is set | a program that took the id is named | FR | ede26d5b | killed | "a whole-table read made for another dispatch leaves no descendant it ..." |
+| a start given `kills` for its events | a start names processes of a group it cannot tell | FR | ede26d5b | killed | "a start names and signals nothing in a group where a process reads as ..." |
+| the first read of a pass given none | a pass says nothing of the group it gives up | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a dispatch's own group left running since its host's clock was moved ..." |
+| the confirming read given none | the same, where only that read shows it | FR | 1955e125 | killed | "a process that joins a group between two reads of one step, and reads ..." |
+| `ours` left out where signs get start times | a sign of a group given up has a start time | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a group whose id a read or a signal shows has left the dispatch is ..."; and 1 more |
+| a sign made without what a read showed | it loses its name and command line | FR | ede26d5b | killed | "a sign keeps the name a read gave as a later pass finds the process ..." |
+| the mark in `recorded` removed | a group given up is read, and killed, again | FR | 1955e125 | killed | "an ending never signals again a group whose id a read or a signal ..."; "a pass never signals again a group whose id a read or a signal shows ..."; and 3 more |
+| the leader's own start not compared | another program's group is taken for the dispatch's | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "no order of failed or hung reads, survivors, a stop and an exit ..."; and 5 more |
+| an older member not looked for | a leaderless group of another's is taken for the dispatch's | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a group whose id a read or a signal shows has left the dispatch is ..."; and 4 more |
+| `told` tells L1 of no listed member | one that left before the next read is forgotten | FR | ede26d5b | killed | "what a read or a signal has shown is kept whatever then ends the ..."; "a member that leaves its group as the census reads it is ended or named"; and 4 more |
+| a signal that finds no group sets no mark | a pass kills whoever takes the id | FR | 1955e125 | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a group a read shows empty once its command returned is never read or ..."; and 7 more |
+| a refused stop or kill not told at once | it is no sign until a later read | FL | ede26d5b | killed | "a process past the bound on its kill, or that Rigger may not signal, ..." |
+| a refused stop or kill not told at once | it is no sign until a later read | FR | ede26d5b | killed | "a process past the bound on its kill, or that Rigger may not signal, ..."; "a sign keeps the name a read gave as a later pass finds the process ..." |
+| a refused stop not told | the same, for the stop | FR | ede26d5b | killed | "a process past the bound on its kill, or that Rigger may not signal, ..."; "a sign keeps the name a read gave as a later pass finds the process ..." |
+| one past the bound told only after the next read | the same, for one that outlives its kill | FR | ede26d5b | killed | "a process past the bound on its kill, or that Rigger may not signal, ..."; "a group whose id another program takes as the last read after its ..."; and 1 more |
+| that not taken back | another program's process stays a sign | FR | ede26d5b | killed | "a group whose id another program takes as the last read after its ..." |
+| one a directory listing shows past the bound not told at once | it is no sign until a later read | FR | ede26d5b | killed | "a process past the bound on its kill, or that Rigger may not signal, ..." |
+| any start at the leader's pid taken for another's | the dispatch's own group is given up | FR | ede26d5b | killed | "O1 to O5: a dispatch keeps its entry until it settles, whatever ..."; "a process past the bound on its kill, or that Rigger may not signal, ..."; and 15 more |
+| a start time L0 cannot read sets the mark | the same | FR | 1955e125 | killed | "a start time L0 cannot read at the leader gives up no group, and a ..." |
+| `runFor` hears no other leader | a pass kills a group once another's leader has gone | FR | ede26d5b | killed | "a pass whose read hangs signals nothing in a group that took the id ..."; "a process Rigger cannot tell is the dispatch's is recorded by its ..."; and 3 more |
+| `runFor` keeps the listed members | another program's process is named | FR | ede26d5b | killed | "a pass whose read hangs signals nothing in a group that took the id ..."; "a process Rigger cannot tell is the dispatch's is recorded by its ..."; and 2 more |
+| the table read gives a group up as its command runs | a live dispatch is given up | FR | 1955e125 | killed | "a group whose command still runs is not given up where its start ..." |
+| a name not told as it is read | an exit records the process without it | FR | ede26d5b | killed | "a process Rigger cannot tell is the dispatch's is recorded by its ..."; "a member the start-time read confirmed keeps the name a later listing ..." |
+| a command line not told as it is read | the same | FR | ede26d5b | killed | "a process Rigger cannot tell is the dispatch's is recorded by its ..."; "a member the start-time read confirmed keeps the name a later listing ..." |
+| the first description kept over a later one | the record holds an old one | FR | ede26d5b | killed | "a process Rigger cannot tell is the dispatch's is recorded by its ..." |
+| a later reading replaces what is known | a name read before is lost | FR | ede26d5b | killed | "a process Rigger cannot tell is the dispatch's is recorded by its ..."; "a member the start-time read confirmed keeps the name a later listing ..." |
+| signal 0 not asked where a listing is empty | an emptied group is read again | FR | ede26d5b | killed | "a pass whose read hangs signals nothing in a group that took the id ..." |
+| what a listing shows told though the mark is set | another program's process is named | FR | ede26d5b | killed | "a pass whose read hangs signals nothing in a group that took the id ..."; "a group whose id a read or a signal shows has left the dispatch is ..." |
+| the exit does not ask the mark | Rigger's exit during a pass kills another's group | FR | 1955e125 | killed | "a pass never signals again a group whose id a read or a signal shows ..."; "the card's group ending never signals again a group whose id a read ..." |
+| the kill does not ask the mark | a pass kills another's group | FR | 1955e125 | killed | "an ending never signals again a group whose id a read or a signal ..."; "a start never signals again a group whose id a read or a signal shows ..."; and 1 more |
+| a pass reads a group with the mark | it can take another's for the dispatch's | FR | 1955e125 | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a group a read shows empty once its command returned is never read or ..."; and 6 more |
+| the confirming read does not ask the mark | the same | FR | ede26d5b | killed | "a pass whose read hangs signals nothing in a group that took the id ..."; "a group whose id a read or a signal shows has left the dispatch is ..." |
+| signals of a command's own ending not heard | what they show is lost | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a group a read shows empty once its command returned is never read or ..."; and 2 more |
+| signals of a pass or a group ending not heard | the same | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a process past the bound on its kill, or that Rigger may not signal, ..."; and 5 more |
+| descriptions of one process not merged | a name read once is lost | FR | ede26d5b | killed | "a sign keeps the name a read gave as a later pass finds the process ..." |
+| what a confirming read said laid over a listing's | a listed name is lost | FR | ede26d5b | killed | "a member the start-time read confirmed keeps the name a later listing ..." |
+| listed members left out of the record | one is not named | FR | ede26d5b | killed | "a process that joins before a read and leaves after it is ended or ..."; "a process Rigger cannot tell is the dispatch's is recorded by its ..."; and 2 more |
+| a group ending shows no sign | a slot takes a card beside it | FR | ede26d5b | killed | "a process past the bound on its kill, or that Rigger may not signal, ..."; "a process a card's group ending could not stop or end is a sign in ..." |
+| a refusal in a group ending not kept | the same, and an exit loses it | FR | ede26d5b | killed | "a process past the bound on its kill, or that Rigger may not signal, ..."; "a process a card's group ending could not stop or end is a sign in ..." |
+| a group ending writes no mark | the next pass reads and kills the group | FR | ede26d5b | killed | "what a read or a signal has shown is kept whatever then ends the ..."; "a group whose id a read or a signal shows has left the dispatch is ..." |
+| a pass writes no mark | the same | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a group a read shows empty once its command returned is never read or ..."; and 6 more |
+| a pass not given the mark | the same, for a pass | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a group a read shows empty once its command returned is never read or ..."; and 5 more |
+| signs left out of an exit's count | a process Rigger could not end is not recorded | FR | ede26d5b | killed | "a process a card's group ending could not stop or end is a sign in ..." |
+| the mark left out of a write after a refused one | it is lost | FR | ede26d5b | killed | "a group a read shows empty once its command returned is never read or ..."; "what a read or a signal has shown is kept whatever then ends the ..."; and 1 more |
+| the mark not kept in memory | the same step acts on the group | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a group a read shows empty once its command returned is never read or ..."; and 6 more |
+| the mark not written at once | a kill of Rigger loses it | FR | ede26d5b | killed | "what a read or a signal has shown is kept whatever then ends the ..." |
+| a reason of a failed read not told from others | one past the bound is no sign at once | FR | ede26d5b | killed | "a process past the bound on its kill, or that Rigger may not signal, ..." |
+| members told with no read confirming the group | another program's process is named | FR | ede26d5b | killed | "a pass whose read hangs signals nothing in a group that took the id ..."; "a process Rigger cannot tell is the dispatch's is recorded by its ..."; and 2 more |
+| `gone` keeps the sign | it outlives its process | FR | ede26d5b | killed | "a group whose id another program takes as the last read after its ..." |
+| `gone` keeps the listed member | the same | FR | ede26d5b | killed | "a member the census listed is named where it left a group since ..." |
+| the same in a group ending | the same | FR | ede26d5b | killed | "a member the census listed is named where it left a group since ..." |
+| listed members not looked for in the closing read | one that ended stays named | FR | ede26d5b | killed | "a process Rigger cannot tell is the dispatch's is recorded by its ..." |
+| signs not looked for there | the same | FR | ede26d5b | killed | "a read of one part that fails as a dispatch ends is settled by a ..."; "a process past the bound on its kill, or that Rigger may not signal, ..."; and 1 more |
+
+**Attempts with another result.** These are the receipts the table leaves out.
+
+- At ede26d5b four survived: the mark left out as a dispatch settles, the confirming read of a pass that names nothing, the
+  table read that gives a group up as its command runs, and a start time L0 cannot read that sets the mark. Rows were
+  written for each, and the table has each killed by them.
+- 25 mutations of the last form ran against the whole file at 8d68f98c.
+
+  Five survived. "`elapsed()` to `now()`" for the wait after the kill of a process by pid, for the timer of the 55 s
+  and for the start of a failure an ending found are three. The rows of 4dc15107 and 1859b56d were written for these, and
+  the table has each killed by them, but for one: `since ??= clock.elapsed()` in `awaitsReads` of
+  `src/execution/run.mjs`. It survives at 4dc15107 too, because nothing reaches it: `take` sets `since` wherever a part or a
+  process is left. With a throw in its place 784 tests of four files passed. It is a guard without effect. The other two
+  are the start of the 55 s where no read failed, killed since, and the pause, meant to survive.
+- Seven gave no verdict, as the mutant broke the controlled clock or the count of tests: the end of the tracker's wait, the
+  start of its read, the wait after a group's kill, the limit of one read, of a pass's reads of a group and of a directory, and
+  of a read of start times. Each but the first was run again with `--test-name-pattern` until one test gave a verdict, at 4dc15107 or
+  1859b56d, and tests that do not reach the line let it survive.
+- That one never gave a verdict in eight runs. It is `Math.max(0, 1000 - (elapsed() - tracker.began))` with `now()`.
+  The wait is then nothing, and the test's clock refuses it: "clock scheduled more than 100 immediate wakes". So each run is
+  red, but not by an assertion. The mutation of that wait's start is killed.
+
+### Round two: `proof:diff`
+
+`npm run proof:diff -- <file> --timeout 600`, `failed-read` at 1859b56d and the others at 4dc15107. The counts include subtests.
+
+| File | Fail at the base | No verdict at the base | Pass at the base |
+|---|---|---|---|
+| `failed-read` | 392 | 49 | 100 |
+| `failed-read-loop` | 9 | 1 | 1 |
+| `emptying` | 0 | 0 | 179 |
+
+Each test that claims a requirement of this card is red at the base, itself or through its subtests. Eight tests of
+`failed-read` pass there whole, and claim nothing: the five round one names, "a start passes over a directory it may not
+search", "a group whose command still runs is not given up where its start times move" and "a start names and signals
+nothing in a group where a process reads as started before the recorded leader". Each holds a behaviour of `main` to be
+kept, and a receipt shows each red, for two of them round one's. `emptying` is #2117's file. This card's rows there keep its answers, and pass at the
+base. The receipts of EM show them red.
