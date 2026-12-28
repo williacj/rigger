@@ -4098,14 +4098,18 @@ failed read until the failure is settled or stands:
   reported the leader's exit, L0 makes no such read, because the system gives the id of a child not yet
   reaped to no other. The id can still pass to another program while that read answers, or between Node
   reaping the leader and reporting it. A check and a signal are never one step.
-- **A group whose leader has gone, in a pass.** The group's id can have passed on since the ending. So
-  where a pass's read lists no live leader, it confirms the group only by a process it shares with the
-  last read that did. That process, alive or a zombie, has the same pid and start time in both. Where
-  the two share none, L0 signals none of the group, and the group stays unread. L1 names each process
-  the read listed there by its pid. A read that lists no live process there is the exception. It can
-  still show that the id has left the dispatch, by a zombie at the leader's pid that started at another
-  time. Otherwise it proves nothing about whose the group is, so no later read or signal rests on it.
-  Either way it shows nothing alive there, so it does not leave the group unread.
+- **A group whose leader has gone, in a pass.** The group's id can have passed on since the ending.
+  So where a pass's read lists no live leader, it confirms the group only by a process it shares with
+  the last read that tied the group to the dispatch. That process, alive or a zombie, has the same
+  pid and start time in both. A read ties the group to the dispatch where the command runs throughout
+  the read, where it lists the leader at its recorded start, or where it shares such a process with
+  the last read that did. An ending can act on a read that does none of these, but no pass knows the
+  group by it. Where a pass's read shares none, L0 signals none of the group, and the group stays
+  unread. L1 names each process the read listed there by its pid. A read that lists no live process
+  there is the exception. It can still show that the id has left the dispatch, by a zombie at the
+  leader's pid that started at another time. Otherwise it proves nothing about whose the group is, so
+  no later read or signal rests on it. Either way it shows nothing alive there, so it does not leave
+  the group unread.
 - **A process listed in a group.** In a pass and in a group ending, a listing of the group counts once a
   read of its start times confirms the group. Until then L1 keeps each listed process by its pid,
   across passes, with the name and command line a read gave where L1 still holds them. The pid is never

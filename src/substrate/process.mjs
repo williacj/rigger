@@ -180,6 +180,14 @@ const calls = new Map();
 /** Whether the command of the dispatch `watch` is of still runs: a child Rigger has not reaped, whose pid the system gives to no other, whatever a read shows. */
 const runs = (watch) => watch !== undefined && [...calls.values()].some((call) => call.watch === watch && call.child.exitCode === null && call.child.signalCode === null);
 
+/**
+ * Whether a read ties `listing`, each process it listed in `group` by its pid and start, to the dispatch of `watch`, so that a later pass
+ * may know the group by it (`killRecordedGroup`): the command `ran` throughout the read, the read lists the leader at its start, or it
+ * lists a process, alive or a zombie, that the listing kept before holds too. That no member started before the leader ties nothing:
+ * another program's group can look the same.
+ */
+const ties = (watch, group, started, listing, ran) => ran || (listing.has(group) && listing.get(group) === started) || [...listing].some(([pid, start]) => watch?.members?.get(pid) === start);
+
 /** Has `watch` mark its entry `vacated`, but never while its command `runs`. Every mark L0 makes is made here. */
 const vacate = (watch) => { if (watch !== undefined && !runs(watch)) watch.vacate(); };
 
@@ -305,7 +313,7 @@ function* tracking(dispatches, host) {
       const listed = ours || !((!begun.has(call) && [...members].some(([pid, start]) => pid === call.child.pid || start < call.started)) || begun.get(call)?.vacated || (others.has(call.watch?.entry) && members.has(call.child.pid)));
       const { tracked } = call;
       // What a later pass knows the group by, once its leader has gone (`killRecordedGroup`).
-      if (ours && call.watch !== undefined) call.watch.members = members;
+      if (ours && call.watch !== undefined && ties(call.watch, call.child.pid, call.started, members, running && begun.has(call))) call.watch.members = members;
       if (call.readFailure !== undefined && !call.exiting) {
         call.readFailure = running ? undefined : 'answered';
         if (running) call.watch?.answered();
@@ -2483,10 +2491,11 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
     const told = (members, same) => {
       // The group's id can have passed on since the ending killed the group, with no read of the dispatch's to show it. So where a pass's
       // read lists no live leader, the group is the dispatch's only by a process it shares with the last read that confirmed the group.
-      const unsure = same && whole && members.size > 0 && !members.has(group) && ![...members.all].some(([pid, start]) => watch.members?.get(pid) === start);
+      const tied = same && ties(watch, group, started, members.all, runs(watch));
+      const unsure = same && whole && members.size > 0 && !tied;
       // A read that lists nothing alive shows only that nothing there needs ending (`R-STATE-38`). The exited processes it lists can be another
       // program's, so it refreshes nothing that a later read or a signal rests on.
-      if (same && !unsure && watch !== undefined && members.size > 0) watch.members = members.all;
+      if (tied && watch !== undefined && members.size > 0) watch.members = members.all;
       if (unsure) same = false;
       for (const each of watch?.listed?.values() ?? []) watch.seen(each);
       watch?.listed?.clear();
