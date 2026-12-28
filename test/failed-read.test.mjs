@@ -173,8 +173,9 @@ const placed = (world, part) => {
 };
 
 // The defects: one failed read of a part counted as a sign at once, whatever way it failed; and one
-// settled while a process of the dispatch was alive, or by a read of another's group or directory.
-// proves R-STATE-42, R-STATE-44
+// settled while a process of the dispatch was alive, or by a read of another's group or directory; and a
+// group with a process older than its recorded leader left running with nothing said.
+// proves R-STATE-42, R-STATE-44, R-STATE-56
 test('a read of one part that fails as a dispatch ends is settled by a later read that shows none of its processes alive', { timeout: 120_000 }, async (t) => {
   for (const part of PARTS) for (const [way, answer] of Object.entries(WAYS)) await t.test(`L2: ${part}, which ${way}`, async (t) => {
     const world = failedReadWorld(t);
@@ -2960,7 +2961,39 @@ test('a process that joins a group between two reads of one step, and reads as s
     assert.equal(typeof from, 'number', 'the premise: the group was listed after a read confirmed it');
     // A pass ends the member by its own number, where a read shows it with the start it had.
     assert.deepEqual(signedIn(world.state).sort((a, b) => a - b), [member, joins].filter((pid) => !world.isEnded(pid)), 'a process runs on, and no sign names it');
+    assert.ok(world.events.some(({ event, pid }) => event === 'recorded.unended' && pid === joins), 'the event record does not name it');
     assert.deepEqual([world.isEnded(joins), world.signals.slice(from).filter(({ target, name }) => name !== 0 && [-group, joins].includes(target))], [false, []], 'it was signalled');
+  });
+});
+
+// The defect: a group given up while its command ran, since its start times moved with the host's clock, and left
+// running by the next start.
+test("a group whose command still runs is not given up where its start times move, and a start after Rigger is killed ends it", { timeout: 30_000 }, async (t) => {
+  const world = failedReadWorld(t);
+  const [{ group }] = world.models;
+  await world.start();
+  const rows = [...world.table.values()].map((row) => [row, row.started]);
+  const reads = world.reads.length;
+  for (const [row] of rows) row.started = 'Thu Oct 29 11:59:59 2026';
+  await world.runsUntil(() => world.reads.slice(reads).filter(({ part }) => part === 'whole').length > 1, 'no read of the table answered');
+  for (const [row, started] of rows) row.started = started;
+  assert.deepEqual([readGroups(world.state).map(({ vacated }) => vacated), world.isEnded(group)], [[undefined], false], 'the group was given up as its command ran');
+  await nextStart(world);
+  assert.equal(world.isEnded(group), true, 'the start left the group running');
+});
+
+// The defect: a group given up, and left running, on a start time L0 could not read.
+test('a start time L0 cannot read at the leader gives up no group, and a later pass ends it', { timeout: 60_000 }, async (t) => {
+  for (const by of ACTS.slice(0, 2)) await t.test(by, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group }] = world.models;
+    const act = await acts(world, by, { begins: () => { world.runsProcess(group, { group, started: 'Thu Zzz 29 12:00:00 2026' }); } });
+    act.go();
+    await world.runsUntil(() => act.over, 'the act did not end');
+    assert.deepEqual([readGroups(world.state).map(({ vacated }) => vacated), world.isEnded(group)], [[undefined], false], 'the group was given up, or ended unconfirmed');
+    world.runsProcess(group, { group });
+    await nextStart(world);
+    assert.equal(world.isEnded(group), true, 'the group was left running');
   });
 });
 

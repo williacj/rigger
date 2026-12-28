@@ -4055,10 +4055,13 @@ failed read until the failure is settled or stands:
   - A signal L0 sends the group finds no process in it.
   - A read of start times shows, at the leader's pid, a process that started at another time.
   - A read of start times shows a member of the group that started before the recorded leader.
-- **A clock moved back.** On Linux a change to the host's clock moves the start time each read gives. So
-  a process of the group that reads as started before the recorded leader can be the dispatch's own.
+- **The host's clock moves.** On Linux a change to the host's clock moves the start time each read gives.
+  On any host, a process created after the clock moved back reads as started before an older one. So a
+  process of the group that reads as started before the recorded leader can be the dispatch's own.
   L0 signals none of that group. L1 names each process the read listed in it as not ended, by its pid,
-  but not at a start, since after the host restarts another program can have any pid.
+  where no read gives that process another start time. It names none at a start, since after the host
+  restarts another program can have any pid. Any other process whose start time a clock change moved,
+  L1 can take for another program's, and name nowhere.
 - **What L1 does then.** L1 marks the entry `vacated` as L0 learns it, before L0 waits on another read.
   From then on no ending, pass or start kills that group, and no later pass or start reads it. Rigger's
   own exit during a command's own ending does not ask the mark.

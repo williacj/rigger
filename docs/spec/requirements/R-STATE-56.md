@@ -12,7 +12,8 @@ Each row is one process that Rigger's reads showed as Rigger ended a dispatch. T
 |---|---|
 | a read listed it in the dispatch's process group, and no later read that confirmed the group as the one Rigger created listed it too | in |
 | a read that answered once Rigger had ended the dispatch's process group was the first to show it descended from the dispatch, and showed that only through the group | in |
-| either of the above, and a read shows it working in a directory Rigger made for the dispatch | out: Rigger ends it as `R-STATE-17` obliges |
-| either of the above, and a read shows no process with its number | out: it is gone |
 | either of the above, and a read shows that the group is another program's | out: it is not the dispatch's |
+| the same, that read shows a process of the group as started before the leader Rigger recorded, it lists this process or lists no live leader, no read gives this process another start time, and Rigger is not starting | in: a clock moved back can show the dispatch's own group so |
+| any of the above, and a read shows it working in a directory Rigger made for the dispatch | out: Rigger ends it as `R-STATE-17` obliges |
+| any of the above, and a read shows no process with its number | out: it is gone |
 | any other process | out |
