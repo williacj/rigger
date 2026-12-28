@@ -312,7 +312,7 @@ function* tracking(dispatches, host) {
       const running = call.child.exitCode === null && call.child.signalCode === null;
       // A read begun before the group was made can list an earlier one at its id, which the start times tell from it.
       const members = new Map(table.filter(({ pid, group }) => pid === call.child.pid || group === call.child.pid).map(({ pid, started }) => [pid, started]));
-      const shown = begun.has(call) && members.get(call.child.pid) === call.started && call.started !== undefined;
+      const shown = call.started !== undefined && members.get(call.child.pid) === call.started;
       const ours = shown || (running && (begun.has(call) || call.started === undefined)) || (recorded(begun.has(call) ? call.watch : undefined, call.watch?.entry?.vacated ? [] : call.events, 'survivor.unended', call.child.pid, call.started, members, begun.get(call)?.ran) && !call.watch?.entry?.vacated);
       const listed = ours || !(!begun.has(call) || begun.get(call).vacated || others.has(call.watch?.entry));
       const tracked = late ? new Map(call.tracked) : call.tracked;
