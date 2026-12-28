@@ -15,6 +15,7 @@ import { defaultFailureConverter, defaultPayloadConverter } from '@temporalio/co
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { DefaultLogger } from '@temporalio/worker';
 
+import { BRANCH_REFUSED, LINE_DELETED, LINE_MOVED } from '../src/execution/workspace.mjs';
 import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activities.mjs';
 import { failureConverter, holdSaved, MARKS } from '../src/scheduling/failures.mjs';
 import { tookMove } from '../src/scheduling/activities.mjs';
@@ -352,6 +353,20 @@ test('`decide` answers an action, a reason code and only values the Service may 
   assert.deepEqual(recorded.map(({ card, code }) => [card, code]), [[CARD, 'work-owed'], [CARD, 'line-held']]);
   explains(recorded[0].reason, ['change'], 'the first decision');
   explains(recorded[1].reason, 'the forge holds its line of work, rigger-12, so its work would not start from the beginning', 'the second decision');
+});
+
+// The break: a stop for the line of work deleted, or one for a branch refused, stored with the wrong
+// `lineStop`, so the engine counts a stop it should set aside at once, or sets aside a card it should
+// claim again (the architect's ruling on #2083). The workspace rejections are L1's codes as
+// `src/execution/workspace.mjs` exports them; each is an out-of-line failure, so its first attempt stops.
+// proves R-FAIL-8
+test('`decide`\'s stop for a workspace refused because its line of work moved or was deleted names that code as `lineStop`, and a stop for a branch refused names none', async () => {
+  for (const [code, lineStop] of [[LINE_MOVED, 'LINE_MOVED'], [LINE_DELETED, 'LINE_DELETED'], [BRANCH_REFUSED, undefined]]) {
+    const here = activitiesWorld({ handed: { ...PREPARED, outcomes: [], workspace: refused(code) } });
+    const { env } = context();
+    const answered = await env.run(here.acts.decide, { card: CARD });
+    assert.deepEqual(answered, { action: 'stop', code: 'attempts-spent', ...(lineStop === undefined ? {} : { lineStop }) }, code);
+  }
 });
 
 test('an activity fails where its result carries no code, no reason, or a value the Service may not store, one of another type that reads as an admitted one among them', async () => {

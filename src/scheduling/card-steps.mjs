@@ -207,3 +207,124 @@ export const judgeFinished = (settled) => settled.finished === true;
  * an activity's failure or timeout, and past nothing where `cancelled` says it is a cancellation.
  */
 export const pastEmptying = (failure, cancelled) => !cancelled && (failure instanceof ActivityFailure || failure instanceof ApplicationFailure);
+
+/** The merge outcomes a merge claim settles. */
+const SETTLED_MERGES = Object.freeze(['merged', 'already merged', 'refused']);
+
+/**
+ * The next step of a merge claim, where `done` holds what each step so far came to: the merge,
+ * `merge`; then, only where it answered merged, already merged or refused, the card's directories
+ * removed for a merge made, `remove`, and the merge's settle, `settle`, handed the outcome and each
+ * of the merge's marks of an unknown mergeability and of a last refusal for the gate's own check
+ * that is set (`R-SCHED-171`). The run answers the merge's answer, naming as `to` the column the
+ * settle names, where it names one. A step that failed fails the run.
+ */
+export function mergingNext({ done }) {
+  const last = done.at(-1);
+  if (last === undefined) return { step: 'merge' };
+  if (failed(last)) return { step: 'throw', failure: last.failure };
+  const merged = done[0].value;
+  if (!SETTLED_MERGES.includes(merged.outcome)) return { step: 'return', answer: merged };
+  if (last.step === 'merge' && merged.outcome !== 'refused') return { step: 'remove' };
+  if (last.step !== 'settle') return { step: 'settle', handed: { outcome: merged.outcome, ...(merged.unknown ? { unknown: true } : {}), ...(merged.gateBehind ? { gateBehind: true } : {}) } };
+  return { step: 'return', answer: { ...merged, ...(last.value.to === undefined ? {} : { to: last.value.to }) } };
+}
+
+/** The actions whose first act in a run is the claim's column change, as v0's claim makes it. */
+const CLAIMING = Object.freeze(['dispatch', 'continue', 'judge']);
+
+/**
+ * The steps `decision`, `decide`'s answer, has the workflow take, in order, where the claim's column
+ * change was `claimed` already in this run or not. `remove` has the workspace removed, `remove`,
+ * and then its `following` action acted on. The first `dispatch`, `continue` or `judge` in a run
+ * has the claim's column change, `claim`. Then `dispatch` and `continue` have a workspace L1 is to
+ * prepare made, `prepare`, and `decide` asked again, since a workspace L1 could not make is handed
+ * to L2 there, as v0's loop hands it; or else the dispatch, `dispatch`, of the step it names,
+ * `dispatchStep`, or of the role, `dispatchRole`. `again` has `decide` asked again; `settled` the
+ * maker's settle, `settle`; `judge` the panel, `panel`; `hold` the hold's notice, `notice`;
+ * `escalate` the escalation, `escalate`; and `move` the move, `move`, after the directories are
+ * removed for a move to Done. Any other action has none, and the run returns.
+ */
+export function decidedSteps({ decision, claimed }) {
+  const removing = decision.action === 'remove';
+  const action = removing ? decision.following : decision.action;
+  const steps = removing ? [{ step: 'remove' }] : [];
+  if (!claimed && CLAIMING.includes(action)) steps.push({ step: 'claim' });
+  if (action === 'dispatch' || action === 'continue') steps.push(decision.prepare ? { step: 'prepare' } : { step: 'dispatch', name: decision.step === undefined ? 'dispatchRole' : 'dispatchStep', decision }, ...(decision.prepare ? [{ step: 'decide' }] : []));
+  else if (action === 'again') steps.push({ step: 'decide' });
+  else if (action === 'settled') steps.push({ step: 'settle' });
+  else if (action === 'judge') steps.push({ step: 'panel', decision });
+  else if (action === 'hold') steps.push({ step: 'notice' });
+  else if (action === 'escalate') steps.push({ step: 'escalate', decision });
+  else if (action === 'move') steps.push(...(decision.to === 'done' ? [{ step: 'remove' }] : []), { step: 'move' });
+  return steps;
+}
+
+/**
+ * The step after a dispatch of a maker's step or role, `step` naming the step or undefined for the
+ * role, that answered `ran`: a maker's role whose outcome is `ran` is settled at once, `settle`, as
+ * v0's loop settles it, since the board still shows it in Coding; any other has `decide` asked
+ * again. A step's answer is not read.
+ */
+export const dispatchedNext = ({ step, ran }) => (step === undefined && ran.outcome === 'ran' ? 'settle' : 'decide');
+
+/**
+ * The step after the maker's settle answered `outcome`: `review`, which returned the card to Review
+ * (`settled` in transitions.mjs), has the finished directory emptied, `empty`, and then `decide`
+ * asked again; `unstarted`, a maker that never started, which v0's loop hands to L2, has `decide`
+ * asked again; `escalate` has the escalation, `escalate`; any other ends the run, `return`.
+ */
+export function settledNext(outcome) {
+  if (outcome === 'review') return 'empty';
+  if (outcome === 'unstarted') return 'decide';
+  return outcome === 'escalate' ? 'escalate' : 'return';
+}
+
+/**
+ * The column a dispatching run has left the card in so far, where `done` holds what each step came
+ * to: the one the claim's column change named, or Review where a later maker's settle answered
+ * `review`, as v0's loop takes each for the compared column; `{ to }`, or nothing where none did.
+ */
+export function placedOf(done) {
+  let at;
+  for (const each of done) {
+    if (each.step === 'claim') at = each.value.to;
+    else if (each.step === 'settle' && each.value.outcome === 'review') at = 'review';
+  }
+  return at === undefined ? {} : { to: at };
+}
+
+/**
+ * The next step of a dispatching claim, where `done` holds what each step so far came to: `decide`,
+ * then the steps its answer names, as `decidedSteps` lists them; after a dispatch, the step
+ * `dispatchedNext` names; and after the maker's settle, the step `settledNext` names, the escalation
+ * handed `decide`'s answer, and `decide` asked again once a finished directory is emptied. The
+ * run answers what its last step leaves it with, naming as `to` the column `placedOf` names unless
+ * that step names its own: the panel's answer, and the answer, the hold's notice's outcome or the
+ * settle's joined to it; the escalation's answer; or `decide`'s answer with the move's outcome, the
+ * move naming its own column. A step that failed fails the run.
+ */
+export function dispatchingNext({ done }) {
+  const last = done.at(-1);
+  if (last === undefined) return { step: 'decide' };
+  if (failed(last)) return { step: 'throw', failure: last.failure };
+  const placed = placedOf(done);
+  const start = done.findLastIndex(({ step }) => step === 'decide');
+  const decision = done[start].value;
+  const planned = decidedSteps({ decision, claimed: done.slice(0, start).some(({ step }) => step === 'claim') });
+  const since = done.length - start - 1;
+  if (since < planned.length) return planned[since].step === 'escalate' ? { ...planned[since], placed } : planned[since];
+  if (last.step === 'dispatch') return { step: dispatchedNext({ step: decision.step, ran: last.value }) };
+  if (last.step === 'settle') {
+    const { outcome } = last.value;
+    const next = settledNext(outcome);
+    if (next === 'return') return { step: 'return', answer: { ...decision, outcome, ...placed } };
+    return next === 'escalate' ? { step: 'escalate', decision, placed } : { step: next };
+  }
+  if (last.step === 'empty') return { step: 'decide' };
+  if (last.step === 'panel') return { step: 'return', answer: { ...placed, ...last.value } };
+  if (last.step === 'notice') return { step: 'return', answer: { ...decision, outcome: last.value.outcome, ...placed } };
+  if (last.step === 'escalate') return { step: 'return', answer: last.value };
+  if (last.step === 'move') return { step: 'return', answer: { ...decision, outcome: last.value.outcome } };
+  return { step: 'return', answer: { ...decision, ...placed } };
+}
