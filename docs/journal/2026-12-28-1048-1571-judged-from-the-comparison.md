@@ -6,12 +6,10 @@ comparison of its commits. The route, the real-host proofs and the mutation evid
 - **Branch:** `rigger-1571`, the topic rule's `rigger-{number}`. Base `4d637a35ce234ac04de34714077e473d4f99002c`.
 - **Route:** kind `change` (`type:change`), no provider label. Maker `engineer` on claude; judges
   `reviewer` and `architect` on codex (`rigger.config.mjs`).
-- **Code head of the evidence below:** `a5b09af80aeb5aa001cdad8f6e819b3d966567f5`. Only this entry follows it.
-  Since `4f01e657`, where most receipts ran, `test/fake-gh.test.mjs` changed, and one space in
-  `test/activities.test.mjs` was restored.
-- **Preflight:** `lands-in`, `matrix`, `spec-style`, `paths` and `added-timer` passed. `added-timer`
-  first failed on the fake test, which spawned the fake `gh`; it now answers in process. `clean` failed
-  on two untracked entries of the maker's session, neither part of the head.
+- **Code head of the evidence below:** `09ab3b2809693670da79abf1f4db03532b48c1c0`. Only this entry
+  follows it.
+- **Preflight:** `lands-in`, `matrix`, `spec-style`, `paths` and `added-timer` passed. `clean` failed
+  on the untracked `.claude-tmp/` of the maker's session, no part of the head.
 
 ## Real-host proofs
 
@@ -54,59 +52,89 @@ equalled `FACTS.pull.numstat` (`true`).
 
 ## Tests the change adds, and the defect each catches
 
-In `test/forge-facts.test.mjs`:
+Each defect below was applied to the code head with `mutation:receipt` and run against every file the
+change adds a test to: `forge-facts`, `forge-read`, `gh-contract`, `fake-gh` (the added test alone,
+by name) and `in-process-fixtures` (`F1-41-diff` alone, by name). `fake-gh` is selected by name
+because other tests in it fail in the receipt's disposable worktree before any mutation.
+`in-process-fixtures` is selected by name because its repeated test titles leave a whole-file receipt
+with no verdict. Each defect in the table failed only the test of its row.
 
-| Test | Defect |
-|---|---|
-| declines as too large | a declined diff, by files or lines, gets no judge or a `diff.refused` |
-| fails another way | the fallback is taken for `too_large` alone, missing a 406, a 502 or the deadline |
-| ESC byte and C-quoted path | the comparison is read without `--allow-escape-sequences`, or its bytes are rewritten |
-| comparison also fails | one of the two failures is lost, or a judge is named with no changed lines |
-| refused event record | a served comparison hides the lost record |
-| head moves | the comparison is read by branch name or a later head, not the SHAs the evidence names |
-| forge serves | a served diff is replaced, or a needless comparison is read |
-| lines exceed the limit | paths are taken from the failed read, or a path kind is lost |
-| paths exceed the limit | an oversized declined diff is dispatched instead of escalated |
+| Test | Defect only it catches | Mutation | Failure |
+|---|---|---|---|
+| declines as too large | a decline on line count is not read from the comparison | the fallback skips a reason naming `number of lines` | `{"action":"ignore"}` |
+| fails another way | the fallback is taken only for a too-large decline | the fallback skips every other reason | `{"action":"ignore"}` |
+| ESC byte and C-quoted path | L2 rewrites the comparison's bytes | strip `\x1b` from the compared text | `reviewer receives the diff byte for byte` |
+| comparison also fails | the diff read's failure is lost | the reason holds the comparison's failure alone | `a refusal` |
+| refused event record | a served comparison hides the lost record | drop the `EVENT_REFUSED` guard | `{"action":"judge", ...}` |
+| head moves | the evidence names a head the diff was not taken to | read the head again where `readDiff` failed | `reviewer: Card #7: ...` |
+| forge serves | a served diff of several files loses the hunks after its first | cut each later file's hunks from the served diff | `reviewer receives the diff byte for byte` |
+| lines exceed the limit | a path kind is lost | drop the equal-halves header parse in `judges.mjs` | `Expected values to be strictly equal` |
+| paths exceed the limit | an oversized declined diff is dispatched | escalate only past 100 times the limit | `{"action":"judge", ...}` |
+| `fake-gh`: the two fakes serve a comparison | the fake repository serves a comparison scripted as refused | its refusal never throws | `Missing expected rejection.` |
+| forge case `F1-41-diff` | the fake `gh` serves the comparison for Rigger's repository alone | refuse any other repository | `F1-41-diff answer` |
 
-`proof:diff test/forge-facts.test.mjs`, at head `46352e6c` against base `4d637a35`, gave `proves` for
-five and `no verdict at the base` for the two prompt-limit tests, which failed there by a `TypeError`.
-Their helper now asserts the `judge` answer first. The refused-event-record and served-diff tests
-pass at the base, as they must: each keeps the base's behaviour. Their `killed` receipts are below.
+Each receipt's status is `killed`, anchor found the 1 time expected, the failure an assertion.
+
+- The forge-serves test's other defects are caught by existing tests of its file: a needless
+  comparison, and a served diff with its end trimmed.
+- The contract case's own defect is its live side's, that real `gh` refuses the request or answers
+  another form: `test/gh-contract-host.test.mjs` alone asks real `gh`. Against the fake,
+  `every read command the fake gh answers is run by at least one contract case` runs every case and
+  fails with it, as for each case in that file. Acceptance item 21 asks for the case.
+
+## Redundancy search
+
+The added `forge-read` refusal test caught nothing the repository-read table does not. It is removed:
+`a repository read that fails rejects naming what it read and what gh said` holds item 19. The same
+search over every other added test found one more instance, the added `forge-read` test of the
+request: the fake `gh` refuses any other request, so `forge-facts` tests fail on its defects too. It
+is removed, and its request assertion is in `every request a full repository read issues reaches the
+spawn`, which already calls the read. That holds item 18.
+
+| Mutation in `read.mjs` | Fails in `forge-read` | Failure |
+|---|---|---|
+| drop `'--allow-escape-sequences'` from the comparison read | the request test above | `the comparison read's request` |
+| send the comparison read twice | the request test above | `the comparison read's request` |
+| add `.catch(() => '')` to the comparison read | the failing-read test, and the never-reached-`gh` test | `Missing expected rejection: readComparisonDiff` |
+
+The search for tests naming the read, `grep -rn readComparisonDiff test`, at the code head, long
+lines cut at `...`:
+
+```text
+test/forge-facts.test.mjs:225:    assert.match(reason, /readComparisonDiff /, name);
+test/fake-repository.mjs:270:    readComparisonDiff: async (base, head) => {
+test/activities.test.mjs:200:const unserved = (head) => `readDiff on board 6 failed: ... and readComparisonDiff on board 6 failed: ...
+test/fake-gh.test.mjs:687:    assert.equal(await serving.readComparisonDiff(base, head), diff);
+test/fake-gh.test.mjs:688:    await assert.rejects(refusing.readComparisonDiff(base, head), /too large/);
+test/fake-gh.test.mjs:689:    await assert.rejects(serving.readComparisonDiff(head, base), /404|holds no comparison/);
+test/forge-read.test.mjs:1294:  readComparisonDiff: { call: (reads) => reads.readComparisonDiff('b'.repeat(40), 'a'.repeat(40)), ...
+test/forge-read.test.mjs:1348:    if (name === 'readDiff' || name === 'readComparisonDiff' || name === 'readProtection') continue;
+test/forge-read.test.mjs:1456:    if (name === 'readDiff' || name === 'readComparisonDiff') continue;
+```
+
+`proof:diff test/forge-facts.test.mjs`, at the code head against base `4d637a35`, gave `proves` for
+seven of the added tests. The refused-event-record and served-diff tests pass at the base, as they
+must: each keeps the base's behaviour.
 
 ## Infrastructure tests with no `// proves`
 
-No registered requirement describes these: each is about the shape of one L0 request, or about a test
-double standing for `gh`. No requirement row names the comparison read or the fake.
+No registered requirement describes these: each is about a test double standing for `gh`, and no
+requirement row names the fake.
 
-| Test | Behaviour | Mutation, one each | Failure |
+| Test | Behaviour | Mutation | Failure |
 |---|---|---|---|
-| `forge-read`: comparison read sends a GET | the request L0 sends | drop `'--allow-escape-sequences'` from the comparison read | `Expected values to be strictly deep-equal` |
-| `forge-read`: the forge refuses | L0 rejects with the forge's reason | add `.catch(() => '')` to the read | `Missing expected rejection.` |
-| `fake-gh`: the two fakes serve a comparison | both fakes answer, refuse and hold none alike | fake `gh` passes `null` for the refusal | `Missing expected rejection.` |
-| contract case: the comparison's diff | the fake's answer has real `gh`'s form | fake `gh` answers `''` | `git reads no patch in the diff` |
-| forge case `F1-41-diff` | the fake's answer, as a literal | fake `gh` answers `''` | `F1-41-diff answer` |
+| `fake-gh`: the two fakes serve a comparison | both fakes answer, refuse and hold none alike | the fake repository's refusal never throws | `Missing expected rejection.` |
+| contract case: the comparison's diff | the fake's answer has real `gh`'s form | `comparisonIn` skips a merged pull request | `gh: Not Found (HTTP 404)` |
+| forge case `F1-41-diff` | the fake answers for any repository, as a literal | refuse any repository but Rigger's | `F1-41-diff answer` |
 
-Each receipt is `mutation:receipt` at head `4f01e657`, and the `fake-gh` one at `a5b09af8`, status
-`killed`, anchor found the 1 time expected, the failure an assertion naming that test. The test
-failed with, in the table's order:
+Each is a `killed` `mutation:receipt` at the code head.
 
-```text
-Expected values to be strictly deep-equal: ... -     '--allow-escape-sequences'
-Missing expected rejection.
-Missing expected rejection.
-git reads no patch in the diff: error: No valid patches in input (allow with "--allow-empty")
-F1-41-diff answer ... +   stdout: ''  -   stdout: '+added line\n-removed line\n'
-```
-
-## Other receipts
+## Surviving receipts
 
 | Receipt | Mutation | Status | Fact changed |
 |---|---|---|---|
-| `test/forge-facts.test.mjs`, the whole file, 31 tests | `; and ` to `. Also ` in `facts.mjs` | survived | the separator of the two reasons |
-| `forge-read`, `comparison read` | `the comparison of` to `the compared commits` in `read.mjs` | survived | the wording of the read's address |
+| `test/forge-facts.test.mjs`, the whole file, 31 tests | `}; and ${` to `}. Also ${` in `facts.mjs` | survived | the separator of the two reasons |
 | `fake-gh`, `serve the comparison` | `declines` to `refuses` in `fake-repository.mjs` | survived | the wording of the fake's refusal |
-| refused event record | drop the `EVENT_REFUSED` guard | killed | |
-| forge serves | drop `served.status === 'fulfilled' \|\|` | killed | |
 
 The contract case and forge case read only facts their sources fix: #1202's numstat, and the
 literal diff the manifest's world holds.
