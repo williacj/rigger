@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { delimiter } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { TOOLS, answer, assertToolingClean, codexCalls, forge, run, world } from './coordinator-fixtures.mjs';
+import { TOOLS, answer, assertToolingClean, codexCalls, forgeFromSeed, run, world } from './coordinator-fixtures.mjs';
 import { gateWorkflow, ghCalls, pinGate } from './coordinator-fixtures.mjs';
 import { ghCommand, ghCommandsIn } from './coordinator-fixtures.mjs';
 import { postWorld, referenceHeadings } from './coordinator-fixtures.mjs';
@@ -28,7 +28,7 @@ import { parseMarker } from '../src/workflow/marker.mjs';
 import { acceptanceDigest } from '../src/workflow/marker.mjs';
 import { ALLOW, COMMANDS, GH_VERSION } from '../tools/coordinator/post-check.mjs';
 import { closeSync, constants, openSync, rmSync, writeSync } from 'node:fs';
-import { secondHost } from './coordinator-fixtures.mjs';
+import { hostsFromSeed } from './coordinator-fixtures.mjs';
 import { tree } from './coordinator-fixtures.mjs';
 import { detachedWorktreeAt, worktreeList } from './git-repository.mjs';
 import { worktreeAt } from './git-repository.mjs';
@@ -39,11 +39,13 @@ import { renameSync } from 'node:fs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { lstatSync, readlinkSync } from 'node:fs';
 import { cpSync, linkSync } from 'node:fs';
-import { launcherHost } from './coordinator-fixtures.mjs';
 
 const LAUNCHERS = process.env.CODEX_TOOLS_DIR || TOOLS;
 const REAL_TOOLS = realpathSync.native(LAUNCHERS);
 const launcher = (name) => join(LAUNCHERS, name);
+
+const forge = forgeFromSeed();
+const { secondHost, launcherHost } = hostsFromSeed();
 
 /** Card 7's acceptance items, and a body holding them between prose and a later section. */
 const ITEMS = ['The launcher hands the judge a label.', 'The label is the acceptance digest.'];

@@ -23,7 +23,7 @@ import { openSink, readEvents } from '../src/observation/sink.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { settingsWriteSide } from '../src/substrate/forge/settings-write.mjs';
 import { installFakeGh } from './fake-gh.mjs';
-import { answer, forge, ghCalls, run, world as sweepWorld } from './coordinator-fixtures.mjs';
+import { answer, forgeFromSeed, ghCalls, run, seedCopies, world as sweepWorld } from './coordinator-fixtures.mjs';
 import { ABSENT, REFUSED_ROWS, ROUTES, headOf, importing, namedObjects, outsideImports, pinning, stored, writing } from './config-pin-rows.mjs';
 import { cloneInto, gitIn, partialCloneInto, repositoryAt, repositoryIn } from './git-repository.mjs';
 import { COLUMNS, CONSUMER, FIELDS, PROJECT, REPO } from './in-process-entry.mjs';
@@ -38,6 +38,8 @@ const BIN = join(ROOT, JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8
 const GATE = join(ROOT, 'scripts', 'gate-check.mjs');
 const SELF_HOSTING = join(ROOT, '.github', 'scripts', 'self-hosting-check.mjs');
 const SWEEP = join(ROOT, 'tools', 'coordinator', 'sweep.mjs');
+
+const forge = forgeFromSeed();
 
 /** A config naming the board the fake forge holds, and one naming a board it does not. */
 const READABLE = `export default ${JSON.stringify(CONSUMER)};\n`;
@@ -260,6 +262,17 @@ test('the verdict verb rules under the topic rule of the config at the commit th
   assert.match(printed(ran), /under the default branch's topic rule `pinned-\{number\}`/);
 });
 
+const copySweep = seedCopies(path => {
+  const dir = repositoryAt(path, { [CONFIG]: "export default { repo: 'pinned/repo', worktrees: { topic: 'pinned-{number}' } };\n" });
+  for (const path of ['tools/coordinator/sweep.mjs', 'src/config/pin.mjs', 'src/substrate/git-environment.mjs']) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    cpSync(join(ROOT, path), join(dir, path));
+  }
+  gitIn(dir, 'add', '-A');
+  gitIn(dir, 'commit', '-qm', 'the pinned commit');
+  return dir;
+});
+
 /**
  * A checkout holding the sweep, the modules it imports, and a config: its commit C names the repository
  * `pinned/repo` and topic rule `pinned-{number}`, and its working copy names `live/repo` and
@@ -267,13 +280,7 @@ test('the verdict verb rules under the topic rule of the config at the commit th
  * `replaced` too, the live config is committed, with a replacement ref putting that commit in C's place.
  */
 function sweepCheckout({ pin, replaced = false } = {}) {
-  const dir = repositoryAt(join(sweepWorld('sweep-pin-checkout-').base, 'checkout'), { [CONFIG]: "export default { repo: 'pinned/repo', worktrees: { topic: 'pinned-{number}' } };\n" });
-  for (const path of ['tools/coordinator/sweep.mjs', 'src/config/pin.mjs', 'src/substrate/git-environment.mjs']) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    cpSync(join(ROOT, path), join(dir, path));
-  }
-  gitIn(dir, 'add', '-A');
-  gitIn(dir, 'commit', '-qm', 'the pinned commit');
+  const dir = copySweep(join(sweepWorld('sweep-pin-checkout-').base, 'checkout'));
   const objects = namedObjects(dir, headOf(dir));
   writeFileSync(join(dir, CONFIG), "export default { repo: 'live/repo', worktrees: { topic: 'live-{number}' } };\n");
   if (replaced) {
