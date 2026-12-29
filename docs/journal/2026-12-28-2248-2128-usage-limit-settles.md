@@ -36,6 +36,10 @@ workflow, the run's choices over what the settle answers in card-steps.mjs, and 
 - `src/scheduling/workflows.mjs`: passes `card` to `panelNext` and `dispatchingNext`, schedules
   `limitNotice` as `holdNotice`, and returns `endedTry`'s answer in the settle-after-timeout branch.
 
+- `ARCHITECTURE.md`, "Budgets": L3's row to 3,160 and the package total to 15,510, with the paragraph
+  "The budget" pins, on the owner's ruling at 2128#issuecomment-8185916330. #2130 had not merged, so
+  the package row is 100 above 15,410. `npm run budget:package` at this head: 15270 against 15510.
+
 #2109 has not landed. It adds its own P6 input; whichever lands second adds its input to P6's precedence.
 
 ## Tests and the defect each catches
