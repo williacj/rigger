@@ -12,8 +12,16 @@ export function buildsClock(source) {
   const literals = new WeakMap();
   function key(node, scope) {
     const property = node.property ?? node.key;
-    if (!node.computed) return property.name ?? property.value;
-    return property.type === 'Identifier' ? literals.get(scope.get(property.name)?.value) : property.value;
+    const name = node.computed ? literals.get(fields(property, scope)) : property.name ?? property.value;
+    return name === undefined ? undefined : String(name);
+  }
+  const lengths = new WeakMap();
+  function lengthOf(array) {
+    let length = lengths.get(array) ?? 0;
+    for (const name of array.keys()) {
+      if (/^\d+$/.test(name)) length = Math.max(length, Number(name) + 1);
+    }
+    return length;
   }
   const clockInputs = new WeakSet();
   const assignments = new WeakMap();
@@ -38,6 +46,9 @@ export function buildsClock(source) {
         }
         return assignments.get(node);
       }
+      case 'TemplateLiteral':
+        if (node.expressions.length) break;
+        return fields({ type: 'Literal', value: node.quasis[0].value.cooked }, scope);
       case 'Literal': {
         const value = new Map();
         literals.set(value, node.value);
@@ -47,9 +58,20 @@ export function buildsClock(source) {
       case 'ArrayExpression': {
         const result = new Map();
         noncallable.add(result);
-        node.elements.forEach((item, index) => {
-          if (item) write(result, index, item, scope);
-        });
+        let index = 0;
+        for (const item of node.elements) {
+          if (item?.type === 'SpreadElement') {
+            const source = fields(item.argument, scope);
+            for (const [name, value] of source) {
+              if (/^\d+$/.test(name)) result.set(String(index + Number(name)), value);
+            }
+            index += lengthOf(source);
+          } else {
+            if (item) write(result, index, item, scope);
+            index++;
+          }
+        }
+        lengths.set(result, index);
         return result;
       }
       case 'Identifier': return scope.get(node.name)?.value ?? new Map();
@@ -80,7 +102,7 @@ export function buildsClock(source) {
             const source = property.argument;
             const known = fields(source, scope);
             if ((clockInputs.has(known) || (['clock', 'manual'].includes(source.name) && !scope.has(source.name))) && node.properties.some(p =>
-              p.value && operation(fields(p.value, scope)) && ['now', 'pause'].includes(p.key?.name ?? p.key?.value))) {
+              p.value && operation(fields(p.value, scope)) && ['now', 'pause'].includes(key(p, scope)))) {
               for (const [name, value] of pair()) result.set(name, value);
             }
             for (const [name, value] of known) result.set(name, value);
@@ -116,13 +138,23 @@ export function buildsClock(source) {
     if (pattern.type === 'AssignmentPattern') bind(pattern.left, value ?? fields(pattern.right, scope), scope, assign, names);
     if (pattern.type === 'ArrayPattern') {
       pattern.elements.forEach((item, index) => {
-        if (item) bind(item, value?.get(String(index)), scope, assign, names);
+        if (item?.type === 'RestElement') {
+          const rest = new Map();
+          for (const [name, field] of value ?? []) {
+            if (/^\d+$/.test(name) && Number(name) >= index) rest.set(String(Number(name) - index), field);
+          }
+          if (value) lengths.set(rest, Math.max(0, lengthOf(value) - index));
+          noncallable.add(rest);
+          bind(item.argument, rest, scope, assign, names);
+        } else if (item) bind(item, value?.get(String(index)), scope, assign, names);
       });
     }
     if (pattern.type === 'ObjectPattern') {
       const rest = new Map(value);
       for (const property of pattern.properties) {
         if (property.type === 'RestElement') {
+          if (both(rest)) found = true;
+          noncallable.add(rest);
           bind(property.argument, rest, scope, assign, names);
           break;
         }
@@ -141,6 +173,7 @@ export function buildsClock(source) {
       if (copies.has(value)) return copies.get(value);
       const result = new Map();
       copies.set(value, result);
+      if (lengths.has(value)) lengths.set(result, lengths.get(value));
       if (literals.has(value)) literals.set(result, literals.get(value));
       if (clockInputs.has(value)) clockInputs.add(result);
       if (noncallable.has(value)) noncallable.add(result);

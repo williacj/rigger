@@ -4,7 +4,7 @@ import './gh-guard.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { manualClock } from './loop-clock.mjs';
 
@@ -30,6 +30,14 @@ test('a loop pause releases on its own deadline, independently of immediate paus
 test('clock construction guard follows spreads, methods and later writes within each scope', () => {
   for (const source of [
     'const { clock } = world.world.host; clock.pause = wait;',
+    'const a = { now }; const [...refs] = [a]; refs[0].pause = wait;',
+    'const a = { now }; const [target] = [...[a]]; target.pause = wait;',
+    'const a = { now }; const { 0: target } = [a]; target.pause = wait;',
+    'const a = { now }; const key = `pause`; a[key] = wait;',
+    'function build(clock) { const key = "pause"; const x = clock; return { ...x, [key]: wait }; }',
+    'const { ...copy } = manualClock();',
+    'const a = { now }; const [first, ...refs] = [null, a]; refs[0].pause = wait;',
+    'const a = { now }; const [...refs] = [a]; const [ref] = refs; ref.pause = wait;',
     'function rogue(clock) { const local = clock; return { ...local, pause: wait }; }',
     'function build(manual) { const x = manual; return { ...x, now: read }; }',
     'let b; const a = b = { now }; a.pause = wait;',
@@ -101,6 +109,9 @@ test('clock construction guard follows spreads, methods and later writes within 
     'const x = { now }; const { now: read, ...y } = x; y.pause = wait;',
     'const x = { now }; const { ...y } = x; y.now = false; y.pause = wait;',
     'const flags = { now: true, pause: false };',
+    'const { pause, ...rest } = manualClock();',
+    'const a = { now }; const [first, ...refs] = [a, {}]; refs[0].pause = wait;',
+    'const a = { now }; const [first, second] = [...[a], {}]; second.pause = wait;',
     'const flags = {}; flags.now = true; flags.pause = false;',
     'function settings(clock) { return { ...clock, pause: false }; }',
     'const read = { now }; const opts = { ...read, now: false, pause };',
@@ -116,8 +127,15 @@ test('clock construction guard follows spreads, methods and later writes within 
 
 test('only the shared loop clock and fake host construct test clocks', () => {
   const root = dirname(fileURLToPath(import.meta.url));
-  const offenders = readdirSync(root, { recursive: true })
-    .filter(file => /\.[cm]?js$/.test(file) && file !== 'loop-clock.mjs' && file !== 'fake-host.mjs')
-    .filter(file => buildsClock(readFileSync(join(root, file), 'utf8')));
+  const offenders = [];
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const file = join(entry.parentPath, entry.name).slice(root.length + 1);
+    if (file === 'loop-clock.mjs' || file === 'fake-host.mjs') continue;
+    if (extname(file) && !/\.[cm]?js$/.test(file)) continue;
+    const source = readFileSync(join(root, file), 'utf8');
+    if (!extname(file) && source.startsWith('#!') && !/^#!.*\bnode\b/.test(source)) continue;
+    if (buildsClock(source)) offenders.push(file);
+  }
   assert.deepEqual(offenders.sort(), []);
 });

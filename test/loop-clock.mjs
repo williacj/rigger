@@ -53,3 +53,8 @@ export function clockWith(clock, changes) {
 export function immediateClock(clock) {
   return clockWith(clock, { pause: async () => {} });
 }
+
+// Preserve missing and malformed operations while making every callable one fail on use.
+export function tripwireClock(clock, tripwire) {
+  return Object.fromEntries(Object.entries(clock).map(([name, value]) => [name, typeof value === 'function' ? tripwire(`clock.${name}`) : value]));
+}

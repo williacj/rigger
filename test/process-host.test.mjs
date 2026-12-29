@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as processAdapter from '../src/substrate/process.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
-import { clockWith, controlledClock } from './loop-clock.mjs';
+import { clockWith, controlledClock, tripwireClock } from './loop-clock.mjs';
 
 // ARCHITECTURE.md's L0 clock contract supplies callback handles without native timers.
 function manualClock() {
@@ -43,7 +43,7 @@ test('a supplied host clock is validated before process operations', async () =>
       const host = { ending: realHost.ending, ps: '/controlled/ps', lsof: '/controlled/lsof', clock };
       for (const method of ['spawn', 'execFile', 'spawnSync', 'signal', 'killChild', 'stat', 'realpath', 'access', 'uid', 'pid']) host[method] = tripwire(method);
       if (clock) {
-        host.clock = Object.fromEntries(Object.entries(clock).map(([name, value]) => [name, typeof value === 'function' ? tripwire(`clock.${name}`) : value]));
+        host.clock = tripwireClock(clock, tripwire);
       }
       const emitter = { emit: tripwire('emit') };
       const invoke = () => entry === 'containNow'
