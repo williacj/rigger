@@ -40,7 +40,7 @@ workflow, the run's choices over what the settle answers in card-steps.mjs, and 
   "The budget" pins, on the owner's ruling at 2128#issuecomment-8185916330. #2130 had not merged, so
   the package row is 100 above 15,410. `npm run budget:package` at this head: 15270 against 15510.
 
-#2109 has not landed. It adds its own P6 input; whichever lands second adds its input to P6's precedence.
+#2109 landed first, so this card reconciles with it; see "Reconciling with #2109".
 
 ## Tests and the defect each catches
 
@@ -176,6 +176,52 @@ The attacker also noted, for whichever of this card and #2109 (PR #2183) lands s
 `endedTry(settled, ended)` positionally and words its own `held: 'unrecorded'` hold through `unheld` as
 a usage limit. Nothing here acts on it; if #2183 merges first, the merge reconciles both.
 
+## Reconciling with #2109
+
+#2109 (PR #2183) merged into `main` first, at `afd0238b`, so `162e1e54` merges `main` at `2a2c6c44` and
+adds this card's inputs beside #2109's, as both cards require.
+
+- **`endedTry`.** One function, #2109's positional `endedTry(settled, ended)`. `workflows.mjs` takes
+  `main`'s call; this card's P3 test calls it the same way.
+- **What tells the two holds apart.** Both put `held: 'unrecorded'` on a judge's try. #2109's comes
+  only from `unmadeJudge`, for a judge whose dispatch never started, and that try answers `outcome:
+  'held'`. A judge stopped at a usage limit ran, so `concluding` answers it `ran` or `escalate`, never
+  `held`. `heldByL2` names that test. `judgeLimit` reads a usage limit only from the other tries, and
+  `noticeOwed` and `panelNext` use it. `panelNext` reports #2109's refused record, in #2109's wording,
+  only for a try `heldByL2` names.
+- **P6's precedence.** A cancellation comes first, as `firstOf` has it. Then come #2109's refused
+  record, a judge's usage-limit hold not whole, the judges' failures, a failed `decide` or escalation
+  write, and a failed notice, kept where a hold other than a limit's owed it.
+- **`settleRole`.** It closes through `limitSettled` and keeps #2109's refused-record failure where the
+  settle then fails.
+- **Budgets.** `main`'s rows are kept (L0 4,210, L2 2,380), with L3 at 3,160 and the package total at
+  15,510, since #2130 (PR #2186) had not merged. #1571's paragraph comes first, then this card's,
+  before "#2056 deletes".
+
+#2109's P6 and C3 table is not this card's to change (`D33` rule 3 does not reach it), so the two cards'
+inputs are crossed in a new test. "P6, a usage limit beside #2109's refused hold record" takes 180 cases:
+#2109's try (ran, held, held with its record refused), each usage-limit hold, both orders, a decided
+hold or move, and a notice opened, failed or cancelled. It asserts the refusal is never worded as a
+usage limit. `git diff -U0 origin/main -- test/` removes no line.
+
+Receipts at `162e1e54`, guarded as above, the test pattern `P6 and C3|X1 and X2|P7, as|P6, a usage limit`.
+The first three add `|beside #2109`. #2109's probes are written again on the reconciled `panelNext`,
+whose `reported` became `refused`:
+
+| Probe | Mutation in `card-steps.mjs` | Status | Failing, on |
+|---|---|---|---|
+| limit-as-refusal-off | `heldByL2` answers false, so #2109's refusal reads as a usage limit | killed, 2 | "P6 and C3 ... tries unrecorded at [null] ..." |
+| limit-as-refused | `refused` reads any `held: 'unrecorded'`, so a limit's reads as #2109's | killed, 2 | "P6, a usage limit ... held unrecorded ...: the hold's failure first" |
+| refusal-as-limit | `judgeLimit` reads every try | survived | none: equivalent. A try `heldByL2` names with a `held` is #2109's refused one, which is reported first and owes the notice already |
+| c3 | no refused record | killed, 3 | "tries unrecorded at [null] ..." |
+| solo | a refused record only beside another try | killed | "tries unrecorded at [null] ..." |
+| retry | none for a refused retry after `again` | killed | "tries again,unrecorded at [null,0] ..." |
+| all | none where every settled try is refused | killed, 2 | "tries unrecorded at [null] ..." |
+| t-ended | none where the refused try ended | killed | "tries unrecorded:ended at [null] ..." |
+| three | none for three refused beside an ended one | killed | "tries unrecorded,unrecorded,unrecorded:ended ..." |
+| u-typed | the typed timeout only where a `ran` try ended | killed | "tries held:ended at [null], decide escalate ... 'return' !== 'throw'" |
+| notice | a held try owes its notice only where not ended | killed | "tries held:ended at [null] ..." |
+
 ## Searches
 
 The acceptance names no test fault class; the attacker's finding 2 has its search above. One search was made for this card's own fault, a settle's `held` dropped on its way to
@@ -195,5 +241,5 @@ one call.
 
 ## Not met here
 
-Nothing in the acceptance is left. #2109's P6 input is not here: whichever of #2109 and this card lands
-second adds its input to P6's precedence.
+Nothing in the acceptance is left. #2109 landed first, and this card added its input to P6's precedence
+beside #2109's (see "Reconciling with #2109").
