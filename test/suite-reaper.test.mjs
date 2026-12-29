@@ -1675,12 +1675,12 @@ function everyKind(tmp, hours) {
 }
 
 /** One run of the suite in `cwd`, whose temporary folder is `tmp`, over a test that passes or fails. */
-function suiteOver(t, tmp, { cwd = resolve('.'), passes = true } = {}) {
+function suiteOver(t, tmp, { cwd = resolve('.'), passes = true, environment = {} } = {}) {
   const probe = join(temporaryDirectory('rigger-old-folders-probe-', { context: t }), 'probe.test.mjs');
   writeFileSync(probe, `import { test } from 'node:test';\ntest('probe', () => { if (!${passes}) throw new Error('probe fails'); });\n`);
   const { NODE_TEST_CONTEXT, C615_EVIDENCE_ROOT, ...env } = process.env;
   // A named reporter, since a fixture tree holds none of the suite's own.
-  const ran = spawnSync('sh', ['test/suite.sh', '--test-reporter=spec', probe], { cwd,env: { ...env, TMPDIR: tmp }, encoding: 'utf8', timeout: 60_000 });
+  const ran = spawnSync('sh', ['test/suite.sh', '--test-reporter=spec', probe], { cwd,env: { ...env, ...environment, TMPDIR: tmp }, encoding: 'utf8', timeout: 60_000 });
   assert.equal(ran.status, passes ? 0 : 1, ran.stdout + ran.stderr);
   return ran;
 }
@@ -1750,12 +1750,25 @@ test('a run of the suite keeps old folders of other names, old files and symboli
   // A link in place of the shared folder is followed no more than any other.
   const linkedTmp = temporaryDirectory('rigger-old-folders-linked-', { context: t });
   symlinkSync(target, join(linkedTmp, 'rigger-1216-evidence'));
+  // An old `controls` with no young folder beside what it holds: a file alone, and a link alone,
+  // each keep it, while the old folder next to them goes.
+  const alone = ['file', 'link'].map((kind) => {
+    const temporary = temporaryDirectory('rigger-old-folders-alone-', { context: t });
+    const holder = join(temporary, 'rigger-1216-evidence', 'controls');
+    const stale = folderChanged(OLD, holder, 'stale');
+    const kept = join(holder, `rigger-proof-${kind}`);
+    if (kind === 'file') writeFileSync(kept, 'kept\n');
+    else symlinkSync(target, kept);
+    for (const path of [kept, holder]) lastChanged(path, OLD);
+    return { temporary, stale, kept };
+  });
   const before = lstatSync(target).mtimeMs;
 
-  const ran = [suiteOver(t, tmp), suiteOver(t, linkedTmp)].map(({ stderr }) => stderr).join('');
-  for (const path of [...others, recent, ...files, ...links, join(linkedTmp, 'rigger-1216-evidence')]) {
+  const ran = [tmp, linkedTmp, ...alone.map(({ temporary }) => temporary)].map((temporary) => suiteOver(t, temporary).stderr).join('');
+  for (const path of [...others, recent, ...files, ...links, join(linkedTmp, 'rigger-1216-evidence'), ...alone.map(({ kept }) => kept)]) {
     assert.ok(lstatSync(path, { throwIfNoEntry: false }), `${path} is gone: ${ran}`);
   }
+  for (const { stale } of alone) assert.equal(existsSync(stale), false, `${stale} is left: ${ran}`);
   assert.deepEqual(readdirSync(target), ['pointed'], ran);
   assert.equal(readFileSync(join(pointed, 'kept'), 'utf8'), 'kept\n');
   assert.equal(lstatSync(target).mtimeMs, before, 'what a link points to changed');
@@ -1778,17 +1791,14 @@ test('a run of the suite removes an old folder that holds a worktree of the repo
   }
 });
 
-for (const [program, constant] of [['ps', "const PS = '/bin/ps';"], ['lsof', 'const OPEN_FILES = LSOF;']]) {
+for (const [program, variable] of [['ps', 'RIGGER_OLD_FOLDERS_PS'], ['lsof', 'RIGGER_OLD_FOLDERS_LSOF']]) {
   // Host reason: wiring; the real suite.sh keeps its tests' exit code while its reaper reads a failing program, with no decision Rigger makes.
   test(`a run of the suite whose ${program} fails says so, keeps the folder and exits as its tests did`, (t) => {
-    const { root, tmp } = proofRepository(t);
-    const module = join(root, 'test', 'suite-old-folders.mjs');
-    const source = readFileSync(module, 'utf8');
-    assert.equal(source.split(constant).length, 2, `${module} holds ${constant} once`);
-    writeFileSync(module, source.replace(constant, `${constant.split('=')[0]}= '/usr/bin/false';`));
+    const tmp = temporaryDirectory('rigger-old-folders-', { context: t });
     const old = folderChanged(OLD, tmp, 'rigger-demo.aB3dE9');
     for (const passes of [true, false]) {
-      const ran = suiteOver(t, tmp, { cwd: root, passes });
+      // The real `/usr/bin/false`, which says nothing and exits 1, stands in for the program.
+      const ran = suiteOver(t, tmp, { passes, environment: { [variable]: '/usr/bin/false' } });
       // What is said names the program that failed.
       assert.match(ran.stderr, /\/usr\/bin\/false/);
       assert.equal(existsSync(join(old, 'kept')), true, ran.stderr);

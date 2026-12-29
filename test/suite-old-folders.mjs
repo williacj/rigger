@@ -2,15 +2,16 @@
 // running process uses, which the suite's reaper does once as each run starts.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { pruneWorktreesAt } from './git-repository.mjs';
 import { removeTemporaryDirectory } from './temporary-directory.mjs';
 import { LSOF } from '../src/substrate/process.mjs';
 
-const PS = '/bin/ps';
-const OPEN_FILES = LSOF;
+// The programs that list the host's processes. A test names one that fails in place of either.
+const PS = process.env.RIGGER_OLD_FOLDERS_PS ?? '/bin/ps';
+const OPEN_FILES = process.env.RIGGER_OLD_FOLDERS_LSOF ?? LSOF;
 const DAY = 24 * 60 * 60 * 1000;
 // The folders `test/suite.sh`, `test/demo-world.sh`, the mutation receipt and the host
 // declaration check each make one of at a time.
@@ -48,7 +49,7 @@ function reached(temporary) {
     const controls = join(shared, CONTROLS);
     found.push(...folders(controls).map((name) => ({ path: join(controls, name), named: name })));
     // `controls` is too common a word to be how a command line names this one.
-    found.push({ path: controls, named: `${SHARED}/${CONTROLS}`, holdsFolders: true });
+    found.push({ path: controls, named: `${SHARED}/${CONTROLS}`, onlyEmpty: true });
   }
   found.push(...inside.filter((name) => name !== CONTROLS).map((name) => ({ path: join(shared, name), named: name })));
   return found;
@@ -102,13 +103,16 @@ export function removeOldFolders(temporary, checkout) {
       return;
     }
     let prune = false;
-    for (const { path, named, holdsFolders } of stale) {
-      // A folder still in `controls` was not this rule's to remove, so neither is `controls`.
-      if (used.includes(named) || (holdsFolders && folders(path).length > 0)) continue;
+    for (const { path, named, onlyEmpty } of stale) {
+      if (used.includes(named)) continue;
       prune ||= HOLDS_WORKTREE.test(named);
       try {
-        removeTemporaryDirectory(path);
+        // Whatever is still in `controls` was not this rule's to remove, so `controls` goes only
+        // when empty, which `rmdir` itself holds to.
+        if (onlyEmpty) rmdirSync(path);
+        else removeTemporaryDirectory(path);
       } catch (error) {
+        if (onlyEmpty && error.code === 'ENOTEMPTY') continue;
         // Another run clearing the same folder may have finished first.
         if (existsSync(path)) say(`could not remove ${path}: ${error.message}`);
       }
