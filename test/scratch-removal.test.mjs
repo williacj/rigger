@@ -40,7 +40,7 @@ function world(t) {
   Object.assign(host, { execFile: listingCommandLines([]).execFile, pid: () => process.pid, uid: () => process.getuid() });
   const make = (dispatch = ID, role = 'reviewer') => makeScratch({ host, state, base, role, card: 12, dispatch, repository, sink });
   const remove = (path, over = {}) => removeScratch({ host, state, path, card: 12, role: 'reviewer', dispatch: ID, escalated: false, repository, sink, record: events, ...over });
-  const removeCard = () => removeCardDirectories({ host, root, topic: 'rigger-{number}', card: 12, repository, sink, record: events });
+  const removeCard = (over = {}) => removeCardDirectories({ host, root, topic: 'rigger-{number}', card: 12, repository, sink, record: events, ...over });
   /** The events of L1's removals naming `path`, without the envelope, in order. */
   const naming = (path) => events().filter(({ event, path: at }) => ['workspace.left', 'workspace.removed'].includes(event) && at === path).map(({ ts, run, layer, ...rest }) => rest);
   return { directory, root, base, state, host, repository, sink, events, make, remove, removeCard, naming };
@@ -105,6 +105,20 @@ test('a removal or a removal of the card\'s directories that reaches a scratch d
   assert.deepEqual(await removing, { left: [], unrecorded: [] });
   assert.equal(existsSync(path), false);
   assert.deepEqual(here.naming(path).map(({ event }) => event), ['workspace.removed']);
+
+  // The other order: a removal reaches the directory while the removal of the card's directories is deleting it.
+  const again = await here.make(OTHER);
+  mkdirSync(join(again, 'one'));
+  writeFileSync(join(again, 'one', 'file'), 'file\n');
+  const sweep = recordedFiles((name) => name === 'unlink');
+  const sweeping = here.removeCard({ files: sweep.files });
+  await turnsUntil(sweep.held, 'the deletion of the card\'s directories');
+  assert.deepEqual(await here.remove(again, { dispatch: OTHER }), { left: [], unrecorded: [] }, 'a removal reaching the directory the card\'s removal is deleting');
+  assert.ok(existsSync(again), 'the removal left the directory to the removal of the card\'s directories');
+  sweep.release();
+  await sweeping;
+  assert.equal(existsSync(again), false);
+  assert.deepEqual(here.naming(again).map(({ event }) => event), ['workspace.removed'], 'only the removal of the card\'s directories named it, as removed');
 });
 
 // proves R-WORK-78

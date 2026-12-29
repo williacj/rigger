@@ -249,7 +249,8 @@ const newestMakes = new Map();
 
 /**
  * The mark: the real path of each scratch directory a removal in this process is removing now, from
- * before its first walk to its end (`removeScratch`). Every other removal in the process passes
+ * before its first walk to its end (`removeScratch`, and the scratch deletion of
+ * `removeCardDirectories`). Every other removal in the process passes
  * over a marked directory and names nothing for it. A make cannot take its path meanwhile, because
  * the directory stays there until the deletion's last step (`ARCHITECTURE.md`, "A dispatch's
  * scratch directory").
@@ -1754,7 +1755,7 @@ export const escalationDirectoryHandle = ({ host, root, topic, repository, sink 
  * Removes a card's directories under their replace rules. `record` answers the events of the event
  * record, as `makeJudgeDirectory` is handed it, for the rule on a judge's directory.
  */
-export async function removeCardDirectories({ host, root, topic, card, repository, sink, timeout, record }) {
+export async function removeCardDirectories({ host, root, topic, card, repository, sink, timeout, record, files = promises }) {
   if (!isAbsolute(root)) throw new Error(`the root ${root} is not an absolute path`);
   const name = topicFor(topic, card);
   const events = sink.emitter({ layer: 'L1', card });
@@ -1828,17 +1829,24 @@ export async function removeCardDirectories({ host, root, topic, card, repositor
   /** The role of the scratch directory at `path`, named `name`: its make's, or its name where that is a role's, from before each dispatch had its own. */
   const roleAt = (path, name) => madeAt(path, record)?.role ?? (/^[0-9a-f]{8,}$/.test(name) ? undefined : name);
   await children('scratch', async ({ path, base, begin }) => {
-    // A removal in this process is removing it, and answers for it.
-    if (removing.has(nearestReal(path, () => {}))) return false;
-    const walk = walking(promises, () => false);
-    const there = await scratchReplaceable({ base, path, repository, adapter, walk });
-    if (!there) return false;
-    begin();
-    const remaining = [];
-    if (!await deleted(path, remaining, { ...walk, device: lstatSync(base, { bigint: true }).dev })) {
-      throw new Error(`L1 could not remove all of ${path}: ${remaining.map((each) => `${each.path}: ${each.reason}`).join('; ')}`);
+    // A removal in this process is removing it, and answers for it. Otherwise this one marks it,
+    // with no await between the check and the mark, as `removeScratch` does.
+    const real = join(nearestReal(base, () => {}), basename(path));
+    if (removing.has(real)) return false;
+    removing.add(real);
+    try {
+      const walk = walking(files, () => false);
+      const there = await scratchReplaceable({ base, path, repository, adapter, walk });
+      if (!there) return false;
+      begin();
+      const remaining = [];
+      if (!await deleted(path, remaining, { ...walk, device: lstatSync(base, { bigint: true }).dev })) {
+        throw new Error(`L1 could not remove all of ${path}: ${remaining.map((each) => `${each.path}: ${each.reason}`).join('; ')}`);
+      }
+      return true;
+    } finally {
+      removing.delete(real);
     }
-    return true;
   }, roleAt);
   for (const kind of ['judges', 'escalations']) {
     const parentPath = join(root, kind);
