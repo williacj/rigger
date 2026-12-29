@@ -13,9 +13,10 @@ import rigger from '../rigger.config.mjs';
 import { card, defaultConfig, map } from '../scripts/gate-check.mjs';
 import { GATE_CONTEXT, gateAnswer } from '../src/workflow/gate.mjs';
 import { acceptanceDigest, composeMarker } from '../src/workflow/marker.mjs';
-import { installFakeGh, seedRepository } from './fake-gh.mjs';
+import { repositoryReads } from '../src/substrate/forge/read.mjs';
+import { answerFakeGh, forgeAt, installFakeGh, seedRepository, seedRepositoryAt } from './fake-gh.mjs';
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
-import { CONTEXT, listsOf, touchedIn } from '../.github/scripts/self-hosting-check.mjs';
+import { CONTEXT, checkPull, listsOf, touchedIn } from '../.github/scripts/self-hosting-check.mjs';
 import { gitIn, repositoryIn } from './git-repository.mjs';
 import { fixture } from './process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -334,7 +335,7 @@ const changing = (path) => `diff --git a/${path} b/${path}\nindex 3b18e51..8c7e5
  * `main` gives, and whose other branches each add the files `branches` gives them; seeded with the
  * card's issue, its board item and `pullRequests`, as `createFakeRepository` takes them.
  */
-function forge({ main = MAIN, branches = {}, issues = [{ number: CARD, title: 'Card seven', body: BODY, labels: ['type:change'] }], pullRequests = [], permissions, permissionFailures } = {}) {
+function forgeSeed({ main = MAIN, branches = {}, issues = [{ number: CARD, title: 'Card seven', body: BODY, labels: ['type:change'] }], pullRequests = [], permissions, permissionFailures } = {}) {
   const origin = repositoryIn('rigger-self-hosting-origin-', main);
   gitIn(origin, 'branch', '-M', 'main');
   for (const [name, files] of Object.entries(branches)) {
@@ -345,9 +346,38 @@ function forge({ main = MAIN, branches = {}, issues = [{ number: CARD, title: 'C
     gitIn(origin, 'switch', '--quiet', 'main');
   }
   const items = issues.map(({ number, title, body, labels }) => ({ type: 'issue', repository: REPO, number, title, body, labels, column: 'Review' }));
-  const fake = installFakeGh(temporaryDirectory('rigger-self-hosting-gh-'), { repo: REPO, project: 6, board: { columns: ['Review'], items }, origin });
-  seedRepository(fake, { repo: REPO, issues, pullRequests, permissions, permissionFailures });
-  return { fake, origin, path: dirname(fake.gh) };
+  return {
+    board: { repo: REPO, project: 6, board: { columns: ['Review'], items }, origin },
+    seed: { repo: REPO, issues, pullRequests, permissions, permissionFailures },
+  };
+}
+
+function forge(input) {
+  const { board, seed } = forgeSeed(input);
+  const fake = installFakeGh(temporaryDirectory('rigger-self-hosting-gh-'), board);
+  seedRepository(fake, seed);
+  return { fake, origin: board.origin, path: dirname(fake.gh) };
+}
+
+/** Run the decision with the CLI's read adapter and capture its output for this invocation alone. */
+async function decided(input) {
+  const { board, seed } = forgeSeed(input);
+  const fake = forgeAt(temporaryDirectory('rigger-self-hosting-gh-'), board);
+  seedRepositoryAt(fake.statePath, seed);
+  const send = async (command, args, { side }) => {
+    assert.equal(command, 'gh');
+    assert.equal(side, 'read');
+    return { ...await answerFakeGh(fake.statePath, args), timedOut: false };
+  };
+  const reads = repositoryReads({ repo: REPO, project: 'none' }, { send });
+  let stdout = '';
+  let stderr = '';
+  const status = await checkPull({
+    env: { GITHUB_REPOSITORY: REPO }, reads, number: PULL,
+    out(line) { stdout += line + '\n'; },
+    log(line) { stderr += line + '\n'; },
+  });
+  return { status, stdout, stderr, lines: stdout.split('\n') };
 }
 
 /** An open pull request from the card's branch into `main`, at `HEAD`, changing `.githooks/pre-commit`. */
@@ -785,33 +815,33 @@ test('where the head moved after the owner\'s marker, the check fails a pull req
 const headPolicy = () => ({ ...MAIN, 'AGENTS.md': readFileSync(join(ROOT, 'AGENTS.md'), 'utf8') });
 
 // An arbitrary workflow must be protected even when its filename is absent from the policy.
-test('the head policy requires the owner marker for workflows and the config pin, and admits a sound marker', () => {
+test('the head policy requires the owner marker for workflows and the config pin, and admits a sound marker', async () => {
   const main = headPolicy();
   for (const path of ['.github/workflows/another.yml', '.github/workflows/self-hosting.yml', 'rigger.pin.json']) {
-    assertRefused(checked(forge({ main, pullRequests: [pullFrom({ diff: changing(path) })] })), /^owner: no marker$/);
-    assertPassed(checked(forge({ main, pullRequests: [pullFrom({ diff: changing(path), comments: [ownerMarker()] })] })));
+    assertRefused(await decided({ main, pullRequests: [pullFrom({ diff: changing(path) })] }), /^owner: no marker$/);
+    assertPassed(await decided({ main, pullRequests: [pullFrom({ diff: changing(path), comments: [ownerMarker()] })] }));
   }
 });
 
 // One representative of each bulleted file or directory in P4's judges-alone group.
-test('the head policy passes every judges-alone path without an owner marker', () => {
+test('the head policy passes every judges-alone path without an owner marker', async () => {
   const main = headPolicy();
   for (const path of [
     '.github/scripts/check-test-list-growth.mjs', '.github/scripts/self-hosted-job-guard.cjs',
     '.githooks/pre-commit', 'test/suite.sh', 'package.json', 'test/suite-guard.cjs',
     'test/suite-path.cjs', '.codex/config.toml', 'tools/coordinator/maker.sh',
   ]) {
-    const ran = checked(forge({ main, pullRequests: [pullFrom({ diff: changing(path) })] }));
+    const ran = await decided({ main, pullRequests: [pullFrom({ diff: changing(path) })] });
     assert.equal(ran.status, 0, `${path}: ${ran.stdout}${ran.stderr}`);
     assertPassed(ran);
   }
 });
 
 // Source named only in prose must not become a marker path.
-test('the head policy passes src/workflow/gate.mjs, the check source and the live config without an owner marker', () => {
+test('the head policy passes src/workflow/gate.mjs, the check source and the live config without an owner marker', async () => {
   const main = headPolicy();
   for (const path of ['src/workflow/gate.mjs', '.github/scripts/self-hosting-check.mjs', 'rigger.config.mjs']) {
-    const ran = checked(forge({ main, pullRequests: [pullFrom({ diff: changing(path) })] }));
+    const ran = await decided({ main, pullRequests: [pullFrom({ diff: changing(path) })] });
     assert.equal(ran.status, 0, `${path}: ${ran.stdout}${ran.stderr}`);
     assertPassed(ran);
   }
@@ -911,9 +941,9 @@ const SAME_AS_SERVED = [
 ];
 
 for (const [name, before, change, files] of SAME_AS_SERVED) {
-  test(`given a diff too large, the touches: line for ${name} is the one a served diff gives for the same change`, () => {
-    const served = checked(forge({ pullRequests: [pullFrom({ diff: diffOf(before, change) })] }));
-    const listed = checkedLarge(files);
+  test(`given a diff too large, the touches: line for ${name} is the one a served diff gives for the same change`, async () => {
+    const served = await decided({ pullRequests: [pullFrom({ diff: diffOf(before, change) })] });
+    const listed = await decided({ pullRequests: [largePull(files)] });
     assert.equal(touchesOf(listed), touchesOf(served));
     assert.equal(listed.status, served.status, listed.stdout + listed.stderr);
   });
@@ -1032,10 +1062,16 @@ const REFUSED = [
 for (const [row, states] of REFUSED) {
   for (const [held, first] of [['one entry answered is a listed path', entry('rigger.config.mjs')], ['no entry answered is a listed path', entry('docs/plain.md')]]) {
     for (const { name, pattern, files, facts, rules } of states) {
-      test(`row ${row}, ${name}, ${held}, the owner's marker sound: the check is refused`, () => {
+      test(`row ${row}, ${name}, ${held}, the owner's marker sound: the check is refused`, async () => {
         const listed = files([first, entry('docs/second.md')]);
-        const where = forge({ pullRequests: [largePull(listed, { comments: [ownerMarker()], ...facts() })] });
-        const ran = checked(intercepted(where, ...(typeof rules === 'function' ? rules(where) : rules)));
+        const input = { pullRequests: [largePull(listed, { comments: [ownerMarker()], ...facts() })] };
+        let ran;
+        if (['S4', 'S5', 'S6', 'S9', 'S10', 'S13'].includes(row) && Array.isArray(rules) && !rules.length) {
+          ran = await decided(input);
+        } else {
+          const where = forge(input);
+          ran = checked(intercepted(where, ...(typeof rules === 'function' ? rules(where) : rules)));
+        }
         assertRefused(ran, pattern);
         assert.ok(!ran.lines.includes('passed'), ran.stdout);
       });
