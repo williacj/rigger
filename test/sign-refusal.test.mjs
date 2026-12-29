@@ -14,7 +14,7 @@ import { manualClock } from './clock-report-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { descent, holdsMark } from '../src/execution/run.mjs';
 import { realHost } from '../src/substrate/host.mjs';
@@ -251,6 +251,39 @@ test('S3: a later start retries an unended process and refuses work while it rem
   assert.ok(namesPath(result.text, path), result.text);
   assertNamedSigns(events.find(({ event }) => event === 'sign.stopped').signs, result.text, [{ kind: 'record', path, reason: /Expected property name or '}' in JSON at position 1/ }]);
   assert.notEqual(result.code, 0);
+});
+
+/** The two sentences an unreadable record's reason ends with, copied from card #2113's "The message". */
+const CLEAR_THE_RECORD = 'Rigger leaves this file as it is. Once no agent Rigger started is alive, delete it and start Rigger again.';
+
+/** The reason the start gives for the record it could not read, from the one sign it refuses with. */
+async function recordReason(world) {
+  const [start] = await Promise.allSettled([killRecordedGroups({ directory: world.directory, sink: world.sink, host: world.host })]);
+  assert.equal(start.status, 'rejected', 'the start read the record');
+  assert.deepEqual(start.reason.signs.map(({ kind, path }) => ({ kind, path })), [{ kind: 'record', path: join(world.directory, 'groups.json') }]);
+  return start.reason.signs[0].reason;
+}
+
+// proves R-STATE-11, R-STATE-37
+test('a record holding valid JSON that is not a list of entries gives a reason ending with how to clear it', async (t) => {
+  for (const [text, held] of [['{}', '{}'], ['[{"group":1}]', '{"group":1}']]) {
+    const world = signWorld(t);
+    writeFileSync(join(world.directory, 'groups.json'), text);
+    const reason = await recordReason(world);
+    assert.ok(reason.includes(`cannot be read as entries: it holds ${held}`) && reason.endsWith(CLEAR_THE_RECORD), reason);
+  }
+});
+
+// proves R-STATE-11, R-STATE-37
+test('a record whose read fails with EACCES gives a reason without advice to delete it', async (t) => {
+  const world = signWorld(t);
+  const path = join(world.directory, 'groups.json');
+  writeFileSync(path, '[]');
+  chmodSync(path, 0o000);
+  assert.throws(() => readFileSync(path), { code: 'EACCES' });
+  const reason = await recordReason(world);
+  assert.match(reason, /EACCES/);
+  for (const sentence of CLEAR_THE_RECORD.split(/(?<=\.) /)) assert.ok(!reason.includes(sentence), reason);
 });
 
 // A record can become unreadable after dispatch.end's final read and before take's claim.
