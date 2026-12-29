@@ -2,7 +2,7 @@
 // that names the environment every child runs under, a repository built at a root, and a clone.
 
 import { execFileSync } from 'node:child_process';
-import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
@@ -202,8 +202,26 @@ export function withOrigin(repository, into) {
  * `origin` at `repository`. Answers the three paths.
  */
 export function clonedFromOrigin(directory, files = {}) {
-  const source = repositoryAt(join(directory, 'source'), { README: 'one\n', ...files });
+  return clones(directory, initialHistory(join(directory, 'source'), files));
+}
+
+function initialHistory(path, files) {
+  const source = repositoryAt(path, { README: 'one\n', ...files });
   gitIn(source, 'branch', '-M', 'main');
+  return source;
+}
+
+/** Copy only the initial main history. Neither remotes nor worktree registrations cross cases. */
+export function workspaceHistory(root) {
+  const seed = initialHistory(join(root, 'seed'), {});
+  return directory => {
+    const source = join(directory, 'source');
+    cpSync(seed, source, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+    return clones(directory, source);
+  };
+}
+
+function clones(directory, source) {
   const origin = join(directory, 'origin.git');
   withOrigin(source, origin);
   const repository = cloneInto(origin, join(directory, 'repository'));

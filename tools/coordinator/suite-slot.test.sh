@@ -794,11 +794,13 @@ survivor_case() {
   check "$case_name lock gone after waiter" [ ! -e "$SUITE_SLOT_DIR/lock" ]
 }
 before_workers=$BGPIDS
-for sink in normal closed full absent; do
+survivor_batch() {
+  local sink=$1 phase prefix jobs worker job status passed failed
+  shift
   # Each worker owns its pipes and slot. Publish counts only after the last
   # check so even an early exit with status zero cannot pass as completion.
   jobs=
-  for phase in none ignore signal; do
+  for phase in "$@"; do
     prefix="$ROOT/$sink-$phase"
     (
       PASS=0; FAIL=0; BGPIDS=
@@ -818,7 +820,9 @@ for sink in normal closed full absent; do
     wait "${job%:*}"; status=$?
     forget "${job%:*}"
     cat "$prefix.out" || bad "cannot read $sink-${job#*:} results"
-    if read -r passed failed <"$prefix.counts"; then
+    if read -r passed failed <"$prefix.counts" &&
+       [[ "$passed" =~ ^[0-9]+$ && "$failed" =~ ^[0-9]+$ ]] &&
+       cmp -s "$prefix.counts" <(printf '%s %s\n' "$passed" "$failed"); then
       PASS=$((PASS + passed))
       FAIL=$((FAIL + failed))
     else
@@ -826,10 +830,10 @@ for sink in normal closed full absent; do
     fi
     [ "$status" = 0 ] || bad "$sink-${job#*:} worker exited $status"
   done
-done
+}
+for sink in normal closed full absent; do survivor_batch "$sink" none ignore signal; done
+survivor_batch normal before during crash
 check "finished survivor workers leave tracking unchanged" [ "$BGPIDS" = "$before_workers" ]
-sink=normal
-for phase in before during crash; do survivor_case; done
 sink=full; phase=kill; survivor_case
 
 # Hold the wrapper across the leader's exit. A pending signal can outlive
@@ -950,6 +954,7 @@ for mode in early term ignore kill; do
     print $f "$$\n"; close $f;
     pause();
   ' "$T" "$mode" >"$T/pipe" 2>&1 & PA=$!; bg_track "$PA"
+  signal_status=none
   expected=7
   if [ "$mode" != early ]; then
     check "$mode command ready" wait_for 8 test -s "$T/child.pid"
@@ -957,14 +962,19 @@ for mode in early term ignore kill; do
     if [ "$mode" = kill ]; then
       # Record any other children, even timers that closed their own pipes.
       helpers=$(/bin/ps -axo pid=,ppid= | awk -v w="$PA" -v c="$child" '$2==w && $1!=c { print $1 }')
-      kill -KILL "$PA"; expected=137
+      kill -KILL "$PA"; signal_status=$?; expected=137
     else
-      kill -TERM "$PA"; expected=143
+      kill -TERM "$PA"; signal_status=$?; expected=143
     fi
   fi
   check "$mode pipe reached EOF" wait_for 17 dead "$reader"
-  reap "$reader"
-  reap "$PA" 2>/dev/null; check "$mode wrapper status" [ $? = "$expected" ]
+  reap "$reader"; reader_status=$?
+  reap "$PA" 2>"$T/wrapper.wait"; wrapper_status=$?
+  if [ "$wrapper_status" != "$expected" ]; then
+    echo "pipe evidence mode=$mode signal=$signal_status reader=$reader_status wrapper=$wrapper_status expected=$expected" >&2
+    cat "$T/wrapper.wait" >&2
+  fi
+  check "$mode wrapper status" [ "$wrapper_status" = "$expected" ]
   if [ "$mode" = kill ]; then
     for helper in $helpers; do check "timer exited with wrapper" wait_for 5 dead "$helper"; done
     check "past orphan deadline" wait_for 8 past "$(now)" 2.2
@@ -1045,9 +1055,25 @@ naps() {
     while IFS= read -r line; do count=$((count + 1)); done <"$T/$1.naps"
   fi
 }
-napped() { local count; naps "$1"; [ "$count" -ge "$2" ]; }
+# Observe in one process, keeping wait_for's condition before its expiry check.
+napped() {
+  perl -e '
+    use strict;
+    my ($path, $target) = @ARGV;
+    my $end = time + 20;
+    while (1) {
+      my $count = 0;
+      if (open my $file, "<", $path) {
+        while (<$file>) { ++$count if /\n\z/ }
+      }
+      exit 0 if $count >= $target;
+      exit 1 if time >= $end;
+      select undef, undef, undef, 0.05;
+    }
+  ' "$T/$1.naps" "$2"
+}
 # polls <name>: ten more polls, so that whatever the waiter was going to do or say it has.
-polls() { local count; naps "$1"; check "$CASE: $1 polls on" wait_for 20 napped "$1" $((count + 10)); }
+polls() { local count; naps "$1"; check "$CASE: $1 polls on" napped "$1" $((count + 10)); }
 in_first() { check "$CASE: $1 is in the first slot" has "$SUITE_SLOT_DIR/lock" "^label=$1\$"; }
 not_in_first() { check "$CASE: $1 is not in the first slot" [ -z "$(grep "^label=$1\$" "$SUITE_SLOT_DIR/lock" 2>/dev/null)" ]; }
 not_started() { check "$CASE: $1 has not started" [ -z "$(grep -Fx -- "$1" "$T/events")" ]; }

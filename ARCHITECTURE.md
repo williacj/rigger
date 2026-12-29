@@ -1695,6 +1695,13 @@ In a run a clock trigger keeps up, a poll that finds no card to pull reads the c
 aside after the others. The figures *a*, *b*, *c*, *r* and *o* count them, and that second read adds
 one more `readBranches`.
 
+From #1571's merge, the figure also leaves out one read for each card *r* counts whose `readDiff`
+fails, other than with `EVENT_REFUSED`, and whose `readMergeBase` answered. For such a card,
+`facts.mjs` reads the forge's comparison of the merge base and head that `readMergeBase` gave. It
+does so whether the forge declined the diff or the read got no answer, and again at every poll where
+both hold. The read can be large: for pull request #2062 it answered 298,641,945 bytes in 28
+seconds, measured once through `readRunner` with gh 2.105.0 on macOS on 2026-12-28.
+
 The figure leaves out admission's reads, which read the state directory and not the forge. It also
 leaves out the read of a card's body-edit history, which L2 makes at a column change, and which
 neither `take` nor `facts.mjs` makes ("L2's acceptance, escalation and merge events"). And, beyond
@@ -5476,9 +5483,9 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,190 |
+| L0 | 4,210 |
 | L1 | 1,950 |
-| L2 | 2,400 |
+| L2 | 2,380 |
 | The gate | 50 |
 | L3 | 3,060 |
 | L5 | 550 |
@@ -5525,6 +5532,11 @@ cards A and B in flight on 2026-12-27 (#2119, #2120), raises L3's row and the pa
 each. The sizes are judgments. Their premise is card A's 72 lines, measured by `npm run
 budget:package` in its pull request, and an allowance for card B. Work those cards do not name is
 outside the premise.
+
+Judging a pull request from the forge's comparison where its diff read fails (#1571) raises L0's row
+by 20. The rise is the 4 lines that card adds to the row and the 11 the row was already short,
+rounded up to the next ten. L2's row gives the 20, which it does not spend, so the package total
+does not change.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
