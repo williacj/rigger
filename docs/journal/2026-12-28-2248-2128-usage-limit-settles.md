@@ -1,0 +1,160 @@
+ABOUTME: Card 2128: a maker or a judge its provider stops at a usage limit closes admission in its settle on the card
+workflow, the run's choices over what the settle answers in card-steps.mjs, and the two live executions D45 admits.
+
+# 2128: a maker's or a judge's usage limit closes admission on the card workflow
+
+- **Branch:** `rigger-2128`, from `0cfdc43b`, by `rigger.config.mjs`'s topic rule `rigger-{number}`.
+- **Route:** kind `change` (label `type:change`, no `maker:codex` label), so the maker is `engineer` on its
+  config provider, Claude, and the judges are `reviewer` and `architect`, each mapped from Claude to Codex
+  by the kind's `provider` table: a Claude maker, Codex judges.
+
+## What changed
+
+- `src/scheduling/activities.mjs`: `limitSettled` closes admission through `limitHeld`, gives a saved or
+  unrecorded hold its notice, logging a notice that fails, and answers `{ held }` or nothing. `settleRole`
+  now calls it in place of its own copy; `settleMaker` calls it first, before `maker(...)` and
+  `l2.settled`, only where this run holds the maker's outcome; `settleJudge` calls it once L1's outcome
+  is awaited and before `concluded`. Each answers `held` beside its outcome.
+- `src/scheduling/card-steps.mjs`:
+  - P7, `noticeOwed`: a notice is also owed where any judge's settle answered `closed` or `unrecorded`.
+  - P6, `panelNext`: a judge's hold not whole is kept first among the failures, with the type and
+    wording `unheldFailure` gives it (`event-refused` for `unrecorded`, `activity-failed` for `unknown`
+    and `unsaved`); a failed notice is kept only where a hold other than a limit's owed it, so a notice
+    owed only for a limit ends the run as it would with no limit.
+  - S3 and S4, `dispatchingNext`: after the maker's settle answers `closed` or `unrecorded`, the step
+    `limitNotice` (the `holdNotice` activity), whose failure fails nothing; then the step `settledNext`
+    names. Where the maker's hold did not stand whole, every return point of the run throws that hold's
+    failure instead, and a failed step's failure comes after it unless it is a cancellation.
+  - P4 needs no source change: a try answers its settle's answer whole, `held` included; its test
+    proves it.
+  - `endedTry`: the try a judge's dispatch answers after the Service ended it by a timeout, the settle's
+    `outcome` and `held` beside `ended`. This is the architect's ruling R2 on #2109
+    (2109#issuecomment-8174400750). A limited judge whose dispatch timed out passes through that
+    branch, so this card built the function rather than let `held` drop there; #2109 uses it.
+  - `unheldFailure` takes whose hold it was, so the routed role's wording is unchanged and a maker's and
+    a judge's name them.
+- `src/scheduling/workflows.mjs`: passes `card` to `panelNext` and `dispatchingNext`, schedules
+  `limitNotice` as `holdNotice`, and returns `endedTry`'s answer in the settle-after-timeout branch.
+
+#2109 has not landed. It adds its own P6 input; whichever lands second adds its input to P6's precedence.
+
+## Tests and the defect each catches
+
+Every test below is new; no existing line under `test/` changes (`git diff -U0 0cfdc43b -- test/` removes
+no line). `test/activities-world.mjs` gains `noticeQueue`, the engine's notice queue driving L2's own
+notice on the closer L3 hands it, as `notify` in `src/scheduling/loop.mjs` does. `test/card-steps.test.mjs`
+gains `limitedRun`, `dispatchingRun` for card #12, since `dispatchingRun` names no card and its line is
+not this card's to change.
+
+Deterministic, `test/card-steps.test.mjs` (no `// proves`, as the file's header says of its rows):
+
+| Test | Acceptance | Defect it catches |
+|---|---|---|
+| P4, a usage limit | judge cells of "The run" (the try's answer) | a try that drops `held` or rejects, whether settled after its dispatch or after the Service ended it |
+| P7, a usage limit | judge cells, notice owed | a limit's saved hold given no notice, or a notice owed for one not saved |
+| P6, a usage limit: a panel ... | judge cells of "The run", every row | a hold not whole not reported, not first, or a limit-only notice's failure failing the run |
+| P6, a usage limit: a cancellation kept ... | judge cells | a hold not whole reported ahead of a cancellation |
+| S3 and S4, a usage limit: the maker's settle ... | maker cells of "The run", every row | no notice after the settle, or a hold not whole not failing the run where it would return |
+| S3 and S4, a usage limit: the maker's hold not whole ... | maker cells | a later step's failure reported ahead of the hold's, or the hold's ahead of a cancellation |
+| P3, a usage limit | R2 on #2109 | the settle-after-timeout branch dropping `held` |
+
+Deterministic, `test/dispatch-activities.test.mjs`, the settle activities under Temporal's
+`MockActivityEnvironment` over `test/activities-world.mjs`'s world, L1's dispatch doubled with the
+results `limitedBy` in `src/execution/run.mjs` leaves (sources named at each double):
+
+| Test | Acceptance item | Defect it catches |
+|---|---|---|
+| ... the closer's reason naming the provider and the time ... (`R-FAIL-9`) | 1 | a maker's or a judge's settle reading no limit, or a reason without the provider or the time |
+| ... close no admission for any row of R-FAIL-9 whose scope is out (`R-FAIL-9`) | 2 | a close for a dispatch L1 did not take as limited |
+| given admission closed by another card's hold ... (`R-FAIL-9`, `R-SCHED-25`) | 3 | no closer of the card's own, a second one under the claim, or the open status issue not told |
+| two judges of one panel ... (`R-FAIL-9`) | 4 | a closer per judge, in either order |
+| ... before L2's first forge read for the settle | 5 | the close after `l2.settled` or `judgeSettle`'s facts read |
+| a judge's settle of a dispatch the Service ended by a timeout ... (`R-FAIL-9`) | 6 | a timed-out judge's limit read by nothing |
+| ... no judge.failed recorded for it (`R-LOOP-50`) | 7 | a limit counted as a judge's failure |
+| ... go on and answer what became of the hold ... | 8 | a hold not whole or a failed notice rejecting the settle, or a failure not logged |
+
+The test of item 5 and the failure-cell test of item 8 claim no requirement: each proves where the settle
+closes, or what it answers, which `R-FAIL-9` reaches only through the tests that claim it; the receipts
+below show each discriminates.
+
+## Live executions (`D45` rule 3)
+
+Two, each admitted under `D45` rule 3, in `test/card-workflow-host.test.mjs`:
+
+| Execution | Rule 3.1, its layer and claim | Rule 3.2, its new sequence | Rule 3.3 | Rule 3.4 |
+|---|---|---|---|---|
+| L1, a maker stopped at a usage limit (`limit-maker`) | integration: the workflow schedules the hold's notice after the maker's settle, through a real dispatch, the adapter's read and the Service | `settleMaker` followed by `holdNotice`, which no execution in the file records | no test in the file runs a limited maker; it starts its own | waits out no deadline |
+| L2, a judge stopped at a usage limit while a peer still runs (`limit-judge`) | integration: the Service runs one judge's `settleJudge` while the other judge's `dispatchRole` is still open | the limited judge's `settleJudge` completing before the peer's `dispatchRole`, then the limit's `holdNotice` after `decide`; no execution in the file records it | no test in the file runs a limited judge; it starts its own | waits out no deadline: the peer's preparation waits on a file the test writes |
+
+What only the Service shows: the activity order a real worker and the Service record for the maker's
+settle and the notice, and a judge's settle scheduled as its own dispatch ends rather than after the
+panel's. Each observes, from the same execution, that the history holds neither the provider's name nor
+the reset time, in either the CLI's or Rigger's form (rule 3.3): `keepsNoLimit` encodes the history as
+the Service stores it and searches the bytes. Both were red at the base: L1's steps ended
+`...,dispatchRole,settleMaker` with no notice, and L2 waited its whole bound for a closer.
+
+Rule 3.5, the file's elapsed time, measured on one host through `test/suite.sh --host
+test/card-workflow-host.test.mjs` timed by the shell's `date +%s`: base `0cfdc43b`, 134 s, 81 tests
+passing; head `46ae28e0`, 138 s, 83 tests passing.
+
+## Mutation receipts
+
+Each is `npm run mutation:receipt`, run through the suite slot, its anchor found once as expected, the
+source restored byte-exact by its hashes. Receipts at `46ae28e0` unless they say `0fd7af7d`, whose only
+change is `reported` in `test/card-steps.test.mjs` asserting a throw before it reads the failure. The
+receipts are kept outside the tree, since each holds the host's temporary paths; this table carries
+their fields.
+
+| Receipt | Source, what the mutation does | Test run | Status | Failing, on |
+|---|---|---|---|---|
+| p7 | `card-steps.mjs`: `noticeOwed` drops the limit's clause, so no notice is owed for a saved limit | P7, a usage limit | killed | "decision move, a try held false, limit closed on try 0" |
+| p6-unheld (`0fd7af7d`) | `card-steps.mjs`: `panelNext` keeps no hold not whole, so the panel returns | P6, a usage limit: a panel | killed | "the run ends rejected, not {"step":"return",...}" |
+| p6-notice | `card-steps.mjs`: a failed notice is kept whatever owed it | P6, a usage limit: a panel | killed | "... decided move, notice fails true ..." |
+| s3-notice | `card-steps.mjs`: no `limitNotice` after the maker's settle | S3 and S4, the maker's settle | killed | "held closed, outcome review, notice fails false: the steps" |
+| s4-unheld (`0fd7af7d`) | `card-steps.mjs`: `dispatchingNext` never throws the maker's hold not whole | S3 and S4, a usage limit | killed, 2 tests | "the run ends rejected, not ..."; "the hold's failure ahead of the escalation's" |
+| s4-order | `card-steps.mjs`: a later step's failure kept ahead of the hold's | S3 and S4, the maker's hold not whole | killed | "the hold's failure ahead of the escalation's" |
+| p3-ended | `card-steps.mjs`: `endedTry` drops `held` | P3, a usage limit | killed | "held closed, ended HEARTBEAT, outcome ran" |
+| maker-close | `activities.mjs`: `settleMaker` reads no limit | the file's usage-limit tests | killed, 10 | "the settle answers the hold: {"outcome":"set-aside"}" |
+| judge-close | `activities.mjs`: `settleJudge` reads no limit | the file's usage-limit tests | killed, 14 | "the settle answers the hold: {"outcome":"ran"}" |
+| judge-order | `activities.mjs`: `settleJudge` concludes, reading the forge, before it closes | before L2's first forge read | killed | "a judge: closed before the first read" |
+| out-rows | `activities.mjs`: `limitSettled` takes every dispatch but a clean zero exit as limited | whose scope is out | killed, 7 | "no closer linked for the dispatch" |
+| notice | `activities.mjs`: `limitSettled` gives no notice | the file's usage-limit tests | killed, 4 | "the open status issue told"; "the worker's log told" |
+| one-closer | `activities.mjs`: `closed` closes for every hold of a run | link one closer, another card's hold | killed, 4 | "one closer linked for the card"; "and links no closer of its own" |
+| loop50 | `judges.mjs`: a judge's limit counts as its failure | no judge.failed | killed | "no judge.failed" |
+| host-notice | `workflows.mjs`: `limitNotice` schedules nothing | L1 and L2 | killed, L1 | "the settle followed by the hold's notice: ...settleMaker" |
+| p3-survived (`0fd7af7d`) | `card-steps.mjs`: `endedTry`'s keys in another order, which no caller reads | all of `test/card-steps.test.mjs` | survived, 26 passing | none: it fixes no fact a test reads |
+| settle-survived | `activities.mjs`: `limitSettled` answers `{ held: held }`, the same object | the file's usage-limit and out-row tests | survived, 30 passing | none |
+| host-survived | the same as settle-survived | L1 and L2 | survived, 2 passing | none |
+
+Every test this card adds is among those a survived receipt ran, at a commit where its file equals the
+head's.
+
+`npm run proof:diff` on `test/dispatch-activities.test.mjs` (base `0cfdc43b`, head `46ae28e0`): 18 of the
+added tests fail at the base and pass at the head; three parents report no verdict at the base, their
+subtests failing; the out-of-scope rows pass at both, as they should, and the out-rows receipt shows them
+discriminate. On `test/card-workflow-host.test.mjs` it reported no verdict at the base for all 83 tests
+("cancelled named test"); the base red of L1 and L2 is the run of those two tests against the base's
+`src/scheduling/` recorded under "Live executions".
+
+## Searches
+
+No judge has returned a finding yet, and the acceptance names no test fault class, so no search is owed
+under either rule. One search was made for this card's own fault, a settle's `held` dropped on its way to
+the run, at `46ae28e0`:
+
+```text
+$ git grep -n "settled.outcome" -- src
+src/scheduling/card-steps.mjs:69:export const endedTry = ...
+src/scheduling/card-steps.mjs:212:  if (settled.outcome === 'escalate' && owner === undefined) ...
+$ git grep -n "limitHeld(" -- src
+src/scheduling/activities.mjs:521:    const held = await limitHeld(card, item, role, outcome);
+```
+
+The first hit is `endedTry`, which keeps `held`; the second reads `outcome` alone to choose a step, and the
+settles it reads keep `held` in `limitOf`. Every settle reaches `limitHeld` through `limitSettled`, the
+one call.
+
+## Not met here
+
+Nothing in the acceptance is left. #2109's P6 input is not here: whichever of #2109 and this card lands
+second adds its input to P6's precedence.
