@@ -24,22 +24,25 @@ defect each added test catches, and the receipts behind it.
 
 ## Budget
 
-Measured at `dd696cdb` over `src/`, with `countProductionLines` from
-`scripts/package-budget.mjs`, against the card's figures, which are unchanged.
+Measured at `33c452f4`, which has `main` at `09007839` merged, with `check` from
+`scripts/package-budget.mjs` summed by row.
 
-| Row | Head | Figure |
-|---|---|---|
-| L0 | 4,213 | 4,220 |
-| L1 | 1,960 | 1,960 |
-| L2 | 2,366 | 2,380 |
-| The gate | 43 | 50 |
-| L3 | 3,060 | 3,060 |
-| L5 | 529 | 540 |
-| CLI and config | 3,188 | 3,190 |
-| Package | 15,359 | 15,410 |
+| Row | `main` | Head | Figure |
+|---|---|---|---|
+| L0 | 4,205 | 4,213 | 4,220 |
+| L1 | 1,904 | 1,960 | 1,960 |
+| L2 | 2,366 | 2,366 | 2,370 |
+| The gate | 43 | 43 | 50 |
+| L3 | 3,078 | 3,081 | 3,090 |
+| L5 | 529 | 529 | 530 |
+| L6 | 0 | 0 | 0 |
+| CLI and config | 3,170 | 3,188 | 3,190 |
+| Package | 15,295 | 15,380 | 15,410 |
 
-`main` at `2ebcb56f` already reads L3 at 3,057, above the card's 3,046, so the look was written
-into the 3 lines that left.
+`main` reads L3 past the card's 3,060 by itself. Acceptance 11 allows a figure measured again after
+a merge, so L3 rises to 3,090 and the rows of L2, L5 and L6 give 10 each, which keeps the package
+total the card's paragraph states. `ARCHITECTURE.md` says so in a paragraph after the card's. Which
+rows give is the maker's choice, for the owner to rule on with the marker.
 
 ## Added tests and what each catches
 
@@ -63,7 +66,7 @@ the commit.
 
 ## Mutation receipts
 
-Each from `npm run mutation:receipt` at `dd696cdb`, base `2ebcb56f`. Each replacement rewords a
+Each from `npm run mutation:receipt` at `33c452f4`, base `09007839`. Each replacement rewords a
 printed line, which no requirement or title fixes. Each anchor was found once, the source was
 restored to its preimage hash, and the unmutated, mutant and restored runs ran the same count.
 
@@ -80,7 +83,7 @@ they read no fact of this change that nothing fixes.
 
 ## `proof:diff`
 
-At `dd696cdb` against `2ebcb56f`.
+At `33c452f4` against `09007839`.
 
 - `test/closed-card-directories.test.mjs`: 31 prove. "the issue open" and "the issue's state not
   read" pass at the base, since the base keeps everything. The two parent tests have no verdict at
@@ -92,15 +95,14 @@ At `dd696cdb` against `2ebcb56f`.
 
 ## Verification
 
-- `npm test` passed with 11,587 tests and none failing, before the last commit. The pre-commit hook
-  passed on the files the last commit touches.
-- `npm run test:host` at an earlier head failed 5 of 3,291. Two were real: rule 10's stand-in in
+- `npm run test:host` at `33c452f4`: 3,299 tests, 3,176 passed, 123 skipped, none failed.
+- `npm test` after the merge: 11,614 tests, 11,611 passed, 1 skipped, none failed.
+- An earlier `npm run test:host` failed 5. Two were real: rule 10's stand-in in
   `test/worktrees.test.mjs` did not name `closedCardsHandle`, and `test/package.test.mjs` read an
   uncommitted tree. Three `C615` directory-listing tests failed while other suite runs loaded the
-  host. At `dd696cdb`, `test/worktrees.test.mjs`, `test/package.test.mjs` and
-  `test/never-stop.test.mjs` passed, 599 of 599.
-- The pre-commit hook refused one commit while the host suite ran beside it. `npm test` run again
-  at the same tree passed. The failing test's name was not kept, so no flake was filed.
+  host, and passed alone and in the run above.
+- The pre-commit hook refused one commit while the host suite ran beside it. `npm test` run again at
+  the same tree passed. The failing test's name was not kept, so no flake was filed.
 
 ## Fault-class searches
 
@@ -109,5 +111,5 @@ The acceptance names no test fault class, and no finding has been raised yet.
 ## Left in the workspace
 
 `tmp-register-2041.mjs`, a script this session wrote to edit the register, is untracked and in no
-commit. The permission mode refused `rm`, `git clean` and `mv` on it. With `.claude-tmp/` it is why
-preflight's `clean` check fails.
+commit. The permission mode refused `rm`, `git clean` and `mv` on it. It and `.claude-tmp/`, where
+the session also kept its raw receipt output, are why preflight's `clean` check fails.
