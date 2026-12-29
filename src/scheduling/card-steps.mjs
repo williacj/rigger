@@ -62,11 +62,11 @@ export function dispatchFailed({ name, input, failure, cancelled, run }) {
 }
 
 /**
- * What the try of a judge answers whose dispatch the Service ended by its timeout of type `ended`,
- * once that dispatch's settle answered `settled`: the settle's outcome, and its usage-limit hold as
- * `held` where it answered one, beside `ended` (the architect's ruling R2 on #2109).
+ * What a judge's try answers where the Service ended its dispatch by its timeout of type `ended` and
+ * the judge's settle answered `settled`: the settle's `outcome`, and its `held` where it tells what
+ * became of a hold, as they came, with the timeout type as `ended`.
  */
-export const endedTry = ({ settled, ended }) => ({ outcome: settled.outcome, ended, ...(settled.held === undefined ? {} : { held: settled.held }) });
+export const endedTry = (settled, ended) => ({ outcome: settled.outcome, ...(settled.held === undefined ? {} : { held: settled.held }), ended });
 
 /**
  * The next step of one try of a judge whose steps are `steps`, where `done` holds what each step so
@@ -112,6 +112,16 @@ const NOTICED = Object.freeze(['closed', 'unrecorded']);
 const limitOf = (settled) => settled.map((each) => each?.held).find((held) => held !== undefined && held !== null);
 
 /**
+ * Whether `value`, what a judge's try answered, is L2's hold of a judge whose dispatch never started,
+ * whose `held` tells of that hold's `admission.close` record (#2109), not of a usage limit: a judge
+ * stopped at a usage limit ran, so its try never answers `held`.
+ */
+const heldByL2 = (value) => value?.outcome === 'held';
+
+/** The first usage-limit hold any of `tries`, a panel's judges' tries, answered, as `limitOf` says; L2's holds are not among them. */
+const judgeLimit = (tries) => limitOf(tries.map((each) => each.value).filter((value) => !heldByL2(value)));
+
+/**
  * Whether a panel owes a hold other than a usage limit's its notice: where `decision`, L2's panel
  * decision, is a hold, where any of `tries` held, or where any of `failures`, those kept so far,
  * failed after it saved its hold's closer, as the `holdSaved` mark tells.
@@ -122,7 +132,13 @@ const holdOwed = ({ decision, tries, failures }) => decision?.action === 'hold' 
  * Whether a panel owes a hold its notice: where `holdOwed` says, or where any judge's settle answered
  * a usage-limit hold whose closer was saved, recorded or not.
  */
-export const noticeOwed = ({ decision, tries, failures }) => holdOwed({ decision, tries, failures }) || NOTICED.includes(limitOf(tries.map((each) => each.value)));
+export const noticeOwed = ({ decision, tries, failures }) => holdOwed({ decision, tries, failures }) || NOTICED.includes(judgeLimit(tries));
+
+/**
+ * The failure of run `run` where a judge's try answered a hold whose closer was saved and whose
+ * `admission.close` record the event sink refused, the recording halt (`R-RECORD-9`).
+ */
+const unrecordedHold = (run) => ApplicationFailure.create({ type: FAILURE_TYPES.unrecorded, message: `a judge of ${run} was held, and the closer of its hold was saved, but the event sink refused its admission.close record`, nonRetryable: true });
 
 /** The failure of `kept`, each `{ failure, cancellation }` in the order kept, that a run ends with: a cancellation, or else the first kept. */
 const firstOf = (kept) => (kept.find(({ cancellation }) => cancellation) ?? kept[0]).failure;
@@ -132,14 +148,15 @@ const firstOf = (kept) => (kept.find(({ cancellation }) => cancellation) ?? kept
  * tries came to, are done, where `done` holds what each step after them came to, the run `cancelled`
  * or not. A judge's failure in a cancelled run ends it as cancelled before `decide`. Otherwise
  * `decide` answers L2's panel decision, an escalation it answers is written (the architect's ruling
- * M6 on #1600), and then a hold's notice, where `noticeOwed` says one is owed. A judge's usage-limit
- * hold that did not stand whole, a judge's failure, a failed `decide`, a failed escalation write and
- * a failed notice are kept in that order, and the first fails the run only once all of these are done
- * (the architect's ruling on #2089; #2128's "The failure cells"). A notice owed only for a usage
- * limit, its failure logged by the settle that made it, is not kept unless it is a cancellation.
- * Otherwise the run ends on the decision, the notice's outcome joined to a hold's; where the Service
- * ended any of the judges' dispatches by its start-to-close timeout, it fails typed ("Redo on
- * Temporal").
+ * M6 on #1600), and then a hold's notice, where `noticeOwed` says one is owed. A hold of L2's whose
+ * `admission.close` record was refused, a judge's usage-limit hold that did not stand whole, a
+ * judge's failure, a failed `decide`, a failed escalation write and a failed notice are kept in that
+ * order, and the first fails the run only once all of these are done, a cancellation still ending
+ * the run as one (the architect's ruling on #2089; #2109; #2128's "The failure cells"). A notice
+ * owed only for a usage limit, its failure logged by the settle that made it, is not kept unless it
+ * is a cancellation. Otherwise the run ends on the decision, the notice's outcome joined to a hold's;
+ * where the Service ended any of the judges' dispatches by its start-to-close timeout, it fails typed
+ * ("Redo on Temporal").
  */
 export function panelNext({ card, tries, done, cancelled, run }) {
   const judged = tries.filter(failed);
@@ -154,7 +171,9 @@ export function panelNext({ card, tries, done, cancelled, run }) {
   const owing = { decision, tries, failures: failures.map(({ failure }) => failure) };
   const noticed = done.find(({ step }) => step === 'notice');
   if (noticed === undefined && noticeOwed(owing)) return { step: 'notice' };
-  const kept = [...unheld(card, limitOf(tries.map((each) => each.value)), 'judge'), ...failures, ...(noticed !== undefined && failed(noticed) && (noticed.cancellation || holdOwed(owing)) ? [noticed] : [])];
+  // A hold whose record was refused, or a usage limit's not whole, was known first, so it is reported ahead of every failure kept after it (`R-RECORD-9`).
+  const refused = tries.some((each) => heldByL2(each.value) && each.value.held === 'unrecorded') ? [{ failure: unrecordedHold(run), cancellation: false }] : [];
+  const kept = [...refused, ...unheld(card, judgeLimit(tries), 'judge'), ...failures, ...(noticed !== undefined && failed(noticed) && (noticed.cancellation || holdOwed(owing)) ? [noticed] : [])];
   if (kept.length > 0) return { step: 'throw', failure: firstOf(kept) };
   if (tries.some((each) => each.value?.ended === 'START_TO_CLOSE')) return { step: 'throw', failure: endedBy('dispatchRole', 'START_TO_CLOSE', run) };
   if (escalation !== undefined) return { step: 'return', answer: escalation.value };

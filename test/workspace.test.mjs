@@ -15,7 +15,8 @@ import { validate } from '../src/config/validate.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { EVENT_REFUSED, NOT_STARTED } from '../src/substrate/process.mjs';
 import rigger from '../rigger.config.mjs';
-import { cloneInto, clonedFromOrigin, gitIn, repositoryAt, worktreeAt, worktreeList } from './git-repository.mjs';
+import { cloneInto, workspaceHistory, gitIn, repositoryAt, worktreeAt, worktreeList } from './git-repository.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
 import { gitCalls, gitRecording, scratch, withFirstOnPath } from './process-fixtures.mjs';
 import { chmodSync, linkSync, rmSync, statSync } from 'node:fs';
 import { cardOfBranch } from '../src/execution/workspace.mjs';
@@ -43,6 +44,8 @@ import { once } from 'node:events';
 import { admission } from '../src/scheduling/admission.mjs';
 import { afterProcessTable, alive, ended, heldWorktreeAdd, hidingOtherAdds, spacedGit, unnamingProcessTable, unreadableProcessTable, untimedGit } from './process-fixtures.mjs';
 
+const fromHistory = workspaceHistory(temporaryDirectory('workspace-history-'));
+
 /**
  * A repository whose `origin` is a local bare repository, a root for workspaces and a sink, in a
  * scratch directory torn down with every process naming it. `push` commits in the repository
@@ -51,7 +54,7 @@ import { afterProcessTable, alive, ended, heldWorktreeAdd, hidingOtherAdds, spac
 function world(t) {
   const directory = scratch(t);
   hidingOtherAdds(directory);
-  const { source, origin, repository } = clonedFromOrigin(directory);
+  const { source, origin, repository } = fromHistory(directory);
   const root = join(directory, 'worktrees');
   const state = join(directory, '.rigger');
   const sink = openSink({ directory: state, run: 'r-test', now: () => 0 });

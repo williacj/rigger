@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import rigger from '../rigger.config.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { activities, configNames, dispatchActivities } from '../src/scheduling/activities.mjs';
+import { admission as admissionOver } from '../src/scheduling/admission.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { readSide } from '../src/substrate/forge/read.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
@@ -38,10 +39,12 @@ export const NOW = 1_797_328_800_000;
  * each event whose name `refuses` answers true for, as it does where its append fails. `calls` holds each in
  * order, and `alter` changes what the repository and the board hold, as a maker or a person does between two
  * activities. `at` names the world's directory where a test gives one: a world over a directory
- * already holding a forge keeps it, as a worker started again over the same forge does. The rest go to
- * `activities` as they are.
+ * already holding a forge keeps it, as a worker started again over the same forge does. Where
+ * `admitting` is given, admission is the engine's own module over the world's state directory and
+ * sink, its file system calls as `admitting.fs` replaces them, and `closers()` reads it; otherwise
+ * a double answers each close. The rest go to `activities` as they are.
  */
-export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, readHeartbeat = async () => HEARTBEAT, dispatching = {}, issueComments = [], ...given } = {}) {
+export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', labels = ['type:change'], body = PASSING, handLabels = [], beside = [], repository = {}, kinds = KINDS, escalate = rigger.escalate, handed = {}, answer, before = async () => {}, refuses = () => false, now = () => NOW, readHeartbeat = async () => HEARTBEAT, dispatching = {}, issueComments = [], admitting, ...given } = {}) {
   const directory = realpathSync.native(at ?? temporaryDirectory('rigger-activities-'));
   const statePath = join(directory, 'board.json');
   const config = { ...rigger, kinds, escalate, handLabels };
@@ -70,6 +73,7 @@ export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', lab
   } };
   const board = { ...config.board, repo: config.repo };
   const answers = new Map();
+  const admitted = admitting === undefined ? undefined : admissionOver({ directory: join(directory, 'state'), run: 'r-1', now, sink, ...(admitting.fs === undefined ? {} : { fs: admitting.fs }) });
   const reads = repositoryReads(board, { send, emitter: sink.emitter({ layer: 'L0' }) });
   const acts = activities({
     board: readSide(board, { send, emitter: sink.emitter({ layer: 'L0' }) }),
@@ -82,7 +86,7 @@ export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', lab
     makerOf: (item) => config.kinds[kindOf(item, config.kinds, config.epicLabel).kind].maker,
     readRecord: () => (existsSync(streamPath(join(directory, 'events'))) ? readEvents(join(directory, 'events')) : []),
     // The engine's admission handle: a hold's close answers the closer the notice queue's double hands each notice.
-    admission: { close: async ({ reason }) => ({ id: 'abc123', reason, run: 'r-1' }) },
+    admission: admitted ?? { close: async ({ reason }) => ({ id: 'abc123', reason, run: 'r-1' }) },
     send, sink, now, readHeartbeat, answers, awaited: async () => true, pause: async () => { throw new Error('this world waits only as its test says'); }, ...given,
   });
   const dispatches = dispatchActivities({
@@ -97,6 +101,7 @@ export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', lab
   const held = () => JSON.parse(readFileSync(statePath, 'utf8'));
   return {
     acts, dispatches, calls, config, held, sink, directory,
+    closers: () => { const read = admitted.read(); return read.state === 'closed' ? read.closers : []; },
     alter: (edit) => { const state = held(); edit(state.repository, state.model); writeFileSync(statePath, JSON.stringify(state)); },
     writes: () => calls.filter(({ side }) => side !== 'read'),
     moves: () => held().writes.filter(({ operation }) => operation === 'moveItem').map(({ args }) => args[1]),

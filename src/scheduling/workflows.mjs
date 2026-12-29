@@ -111,8 +111,8 @@ const REDO = Object.freeze({ outcome: 'redo' });
  * under the heartbeat timeout it read, and a start-to-close past the longest time L1 may run it by
  * the dispatch's own limit in `limits`. A dispatch that failed is acted on as `dispatchFailed` in
  * `card-steps.mjs` answers: its groups ended outside the cancellation and the run then failed as
- * cancelled; a judge's dispatch settled, answering what its settle came to as `endedTry` says;
- * a redo, answering `REDO`; or the failure it names.
+ * cancelled; a judge's dispatch settled, answering what its settle came to as `endedTry` there
+ * says; a redo, answering `REDO`; or the failure it names.
  */
 async function dispatched(card, name, input, limits, decision, step) {
   const scheduled = { ...limits[name], heartbeatTimeout: decision.heartbeatTimeout, startToCloseTimeout: decision.timeout + limits[name].startToCloseTimeout };
@@ -125,8 +125,7 @@ async function dispatched(card, name, input, limits, decision, step) {
       throw new CancelledFailure(`${runOf()} was cancelled, and its timed-out dispatch's groups have ended`);
     }
     if (next.step === 'settle-judge') {
-      const settled = await settlingJudge(card, limits, input.judge);
-      return endedTry({ settled, ended: next.ended });
+      return endedTry(await settlingJudge(card, limits, input.judge), next.ended);
     }
     if (next.step === 'redo') return REDO;
     throw next.failure;
