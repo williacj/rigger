@@ -873,6 +873,16 @@ test('P6, a usage limit beside #2109\'s refused hold record: a panel reports a c
   assert.equal(cases, 3 * LIMIT_HOLDS.length * 2 * 2 * 3, 'every combination ran');
 });
 
+// The break: a judge's settle that left as its refused admission.close record is reported behind an
+// earlier judge's ordinary failure, or ahead of a cancellation.
+test('P6, a usage limit: a judge\'s failure that is a refused record is reported ahead of an earlier judge\'s failure, and a cancellation ahead of it', () => {
+  const refused = { failure: ApplicationFailure.create({ message: 'the refused record', type: FAILURE_TYPES.unrecorded, nonRetryable: true }), cancellation: false };
+  for (const [earlier, expected] of [[keptFailure('judge 1', false), refused], [keptFailure('judge 1', true), undefined]]) {
+    const end = drive((sofar) => panelNext({ card: 12, tries: [earlier, refused], done: sofar, cancelled: false, run: RUN }), () => ({ value: { action: 'move', code: 'c' } })).end;
+    assert.deepEqual(end, { step: 'throw', failure: (expected ?? earlier).failure }, `the earlier judge ${earlier.cancellation ? 'cancelled' : 'failed'}`);
+  }
+});
+
 test('P6, a usage limit: a cancellation kept is reported ahead of a judge\'s hold not whole', () => {
   const cancelled = keptFailure('decide', true);
   const end = drive((sofar) => panelNext({ card: 12, tries: [{ value: { outcome: 'ran', held: 'unrecorded' } }], done: sofar, cancelled: false, run: RUN }), () => cancelled).end;

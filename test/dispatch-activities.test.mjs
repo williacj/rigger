@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import nodeFs from 'node:fs';
 import { join } from 'node:path';
 
+import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
 
 import { addGroup, partialPath } from '../src/execution/groups.mjs';
@@ -15,6 +16,8 @@ import { readGroups } from '../src/execution/groups.mjs';
 import { roleDispatch } from '../src/execution/role.mjs';
 import { dispatch as dispatchOnL1 } from '../src/execution/run.mjs';
 import { DISPATCH_LIMITS, dispatchLimits } from '../src/scheduling/activities.mjs';
+import { dispatchingNext, panelNext } from '../src/scheduling/card-steps.mjs';
+import { FAILURE_TYPES } from '../src/scheduling/failures.mjs';
 import { judgeIdentity } from '../src/workflow/judges.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { runUntilStopped } from '../src/substrate/process.mjs';
@@ -965,7 +968,33 @@ test('two judges of one panel each stopped at a usage limit link one closer for 
       assert.equal(asked.length, 1, `one closer linked for the card: ${JSON.stringify(asked)}`);
     });
   }
+  // The owner's `resume` removes the first closer, so the second limit closes admission again, with a notice of its own.
+  await t.test('the owner resuming admission between the two settles', async () => {
+    const admission = moduleOver(stateOf());
+    const peer = Promise.withResolvers();
+    const told = [];
+    const scene = await limitScene({ judges: ['reviewer', 'architect'], ends: { reviewer: limitedExit(RESETS), architect: peer.promise }, admission, ending: true,
+      notices: { hold: async ({ closer }) => { told.push(closer.id); return { issue: 30 }; } } });
+    await scene.dispatched[0];
+    assert.equal((await scene.settle('reviewer')).held, 'closed', 'the premise: the first settle closed admission');
+    await admission.resume();
+    assert.equal(admission.read().state, 'open', 'the premise: the owner resumed it');
+    peer.resolve(limitedExit(RESETS));
+    await scene.dispatched[1];
+    assert.equal((await scene.settle('architect')).held, 'closed', 'the second settle answers its hold');
+    assert.equal(admission.read().state, 'closed', 'admission closed again');
+    assert.equal(told.length, 2, `each closer given its own notice: ${JSON.stringify(told)}`);
+    assert.notEqual(told[0], told[1], 'on its own closer');
+  });
 });
+
+/**
+ * Whether `calls`, the forge calls a settle made, hold L2's own settle read for it: the maker's read of
+ * its branch's pull requests, or the judge's read of its pull request's comments. Neither `decide`
+ * before the settle nor a hold's notice makes either.
+ */
+const settledOn = (calls, judges) => calls.some(({ side, args = [] }) => side === 'read' && args.some((arg) => typeof arg === 'string'
+  && arg.includes(judges === undefined ? `pullRequests(headRefName: "rigger-${CARD}"` : 'pullRequest(number: ') && (judges === undefined || arg.includes('comments('))));
 
 /** An admission module over a fresh state directory whose close comes to `held` as `limitHeld` names it, by what its file system and its sink do. */
 function admissionHolding(held) {
@@ -990,11 +1019,50 @@ test('a maker\'s and a judge\'s settle at a usage limit go on and answer what be
       await t.test(`${whose}, ${cell}`, async () => {
         const admission = admissionHolding(held);
         const scene = await limitScene({ judges, ends: { [role]: limitedExit(RESETS) }, admission, ...(notices === undefined ? {} : { notices }) });
+        const at = scene.here.calls.length;
         const settled = await scene.settle(judges?.[0]);
         assert.equal(settled.held, held, `the settle answers the hold: ${JSON.stringify(settled)}`);
-        assert.ok(scene.here.calls.some(({ side }) => side === 'read'), 'and went on to L2\'s settle');
+        assert.ok(settledOn(scene.here.calls.slice(at), judges), `and went on to its own L2 settle: ${JSON.stringify(scene.here.calls.slice(at).map(({ args }) => args?.[3]?.slice(0, 60)))}`);
         assert.ok(scene.logged.some(({ level, message }) => level === 'ERROR' && message.includes(logs)), `the worker's log told: ${scene.logged.map(({ message }) => message.split('\n')[0]).join(' | ')}`);
       });
     }
   }
+});
+
+// The break: a settle whose L2 read fails after its hold's admission.close record was refused leaves
+// as that read's failure, so the run reports an ordinary failure where the refused record was known first.
+test('a maker\'s and a judge\'s settle at a usage limit whose admission.close record was refused, and whose L2 settle then fails, leave as the refused record, which the run reports', async () => {
+  for (const [whose, judges, role] of SETTLED) {
+    let failing = false;
+    const scene = await limitScene({ judges, ends: { [role]: limitedExit(RESETS) }, admission: admissionHolding('unrecorded'), notices: { hold: async () => ({ issue: 30 }) },
+      // The maker's settle fails at its forge read, and the judge's at its read of the event record, since L2 answers a judge's comments read that failed.
+      world: judges === undefined ? { before: async ({ side }) => { if (failing && side === 'read') throw new Error('the forge read failed'); } } : { readRecord: () => { throw new Error('the event record could not be read'); } } });
+    failing = true;
+    const [came] = await Promise.allSettled([scene.settle(judges?.[0])]);
+    assert.equal(came.status, 'rejected', `${whose}: the premise, the settle's read failed`);
+    assert.equal(came.reason.type, FAILURE_TYPES.unrecorded, `${whose}: it leaves as the refused record, not ${came.reason.type}`);
+    assert.ok(scene.logged.some(({ message }) => message.includes('admission.close')), `${whose}: the refusal in the worker's log`);
+    const tried = { failure: came.reason, cancellation: false };
+    const next = judges === undefined
+      ? dispatchingNext({ card: CARD, done: [{ step: 'decide', value: { action: 'settled' } }, { step: 'settle', ...tried }] })
+      : panelNext({ card: CARD, tries: [{ failure: ApplicationFailure.create({ message: 'a judge before it failed', type: FAILURE_TYPES.failed, nonRetryable: true }), cancellation: false }, tried], done: [{ step: 'decide', value: { action: 'move', code: 'c' } }], cancelled: false, run: 'run r-1' });
+    assert.deepEqual([next.step, next.failure?.type], ['throw', FAILURE_TYPES.unrecorded], `${whose}: the run reports the refused record first`);
+  }
+});
+
+// The break: a settle cancelled after a refused admission.close record leaves as the refused record,
+// so the run reports a recording halt where the Service cancelled it.
+test('a maker\'s settle at a usage limit whose admission.close record was refused, then cancelled, leaves as its cancellation', async () => {
+  let scene;
+  let cancelling = false;
+  scene = await limitScene({ ends: { engineer: limitedExit(RESETS) }, admission: admissionHolding('unrecorded'), notices: { hold: async () => ({ issue: 30 }) },
+    world: { maker: () => {
+      if (!cancelling) return {};
+      scene.env.cancel('the run was cancelled');
+      throw new CancelledFailure('the settle was cancelled');
+    } } });
+  cancelling = true;
+  const [came] = await Promise.allSettled([scene.settle()]);
+  assert.equal(came.status, 'rejected', 'the premise: the settle was cancelled');
+  assert.ok(came.reason instanceof CancelledFailure, `it leaves as its cancellation, not ${came.reason?.type ?? came.reason}`);
 });

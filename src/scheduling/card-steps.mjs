@@ -150,8 +150,8 @@ const firstOf = (kept) => (kept.find(({ cancellation }) => cancellation) ?? kept
  * `decide` answers L2's panel decision, an escalation it answers is written (the architect's ruling
  * M6 on #1600), and then a hold's notice, where `noticeOwed` says one is owed. A hold of L2's whose
  * `admission.close` record was refused, a judge's usage-limit hold that did not stand whole, a
- * judge's failure, a failed `decide`, a failed escalation write and a failed notice are kept in that
- * order, and the first fails the run only once all of these are done, a cancellation still ending
+ * judge's failure, one that refused a record first, a failed `decide`, a failed escalation write and
+ * a failed notice are kept in that order, and the first fails the run only once all of these are done, a cancellation still ending
  * the run as one (the architect's ruling on #2089; #2109; #2128's "The failure cells"). A notice
  * owed only for a usage limit, its failure logged by the settle that made it, is not kept unless it
  * is a cancellation. Otherwise the run ends on the decision, the notice's outcome joined to a hold's;
@@ -167,7 +167,9 @@ export function panelNext({ card, tries, done, cancelled, run }) {
   const decision = decided.value;
   const escalation = done.find(({ step }) => step === 'escalate');
   if (decision?.action === 'escalate' && escalation === undefined) return { step: 'escalate', decision };
-  const failures = [...judged, ...done.filter((each) => failed(each) && each.step !== 'notice')];
+  // A judge's settle that failed as its refused admission.close record was known first (`R-RECORD-9`).
+  const refusing = (each) => each.failure?.type === FAILURE_TYPES.unrecorded;
+  const failures = [...judged.filter(refusing), ...judged.filter((each) => !refusing(each)), ...done.filter((each) => failed(each) && each.step !== 'notice')];
   const owing = { decision, tries, failures: failures.map(({ failure }) => failure) };
   const noticed = done.find(({ step }) => step === 'notice');
   if (noticed === undefined && noticeOwed(owing)) return { step: 'notice' };
