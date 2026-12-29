@@ -29,6 +29,14 @@ test('a loop pause releases on its own deadline, independently of immediate paus
 // interpreting prose, CLI verb tables or unrelated options as clocks.
 test('clock construction guard follows spreads, methods and later writes within each scope', () => {
   for (const source of [
+    'const a = { now }; const { ref = a } = { ref: void 0 }; ref.pause = wait;',
+    'const a = { now }; class C { static { var a = {}; } } a.pause = wait;',
+    'const a = { now }; const f = class a { static { delete a.now; } }; a.pause = wait;',
+    'const a = { now }; const b = (0, a); b.pause = wait;',
+    'const a = { now }; for (const b of [a]) b.pause = wait;',
+    'const a = { now }; Object.assign(a, ...[{ pause }]);',
+    'const { a = { now } } = { a: void 0 }; a.pause = wait;',
+    'const a = { now }; class C { static { const a = {}; delete a.now; } } a.pause = wait;',
     'const { clock } = world.world.host; clock.pause = wait;',
     'const a = { now }; { function a() {} delete a.now; } a.pause = wait;',
     'const a = { now }; switch (1) { default: const a = {}; } a.pause = wait;',
@@ -91,6 +99,10 @@ test('clock construction guard follows spreads, methods and later writes within 
   ]) assert.equal(buildsClock(source), true, source);
 
   for (const source of [
+    'const a = { now }; delete a?.now; a.pause = wait;',
+    'const a = { now }; const C = class a { static { a.pause = wait; } };',
+    'const a = { now }; class C { static { var a = {}; a.pause = wait; } }',
+    'const opts = { now, pause: `delay ${ms}` };',
     'const options = { clock: { poll: 2 } }; const copy = { ...options.clock, now };',
     'const options = { timing: { now } }; options.timing = {}; options.timing.pause = wait;',
     'const clock = { poll: 2 }; const copy = { ...clock, pause };',

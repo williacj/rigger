@@ -33,6 +33,12 @@ export function buildsClock(source) {
     if (typeof name === 'string' || typeof name === 'number') target.set(String(name), fields(value, scope));
   }
 
+  function primitiveValue() {
+    const value = new Map();
+    noncallable.add(value);
+    return value;
+  }
+
   function fields(node, scope) {
     if (!node) return new Map();
     switch (node.type) {
@@ -46,15 +52,16 @@ export function buildsClock(source) {
         return assignments.get(node);
       }
       case 'ChainExpression': return fields(node.expression, scope);
+      case 'SequenceExpression': return fields(node.expressions.at(-1), scope);
       case 'UnaryExpression':
+        if (node.operator === 'void') return fields({ type: 'Literal', value: undefined }, scope);
+        return primitiveValue();
       case 'UpdateExpression':
       case 'BinaryExpression': {
-        const primitive = new Map();
-        noncallable.add(primitive);
-        return primitive;
+        return primitiveValue();
       }
       case 'TemplateLiteral':
-        if (node.expressions.length) break;
+        if (node.expressions.length) return primitiveValue();
         return fields({ type: 'Literal', value: node.quasis[0].value.cooked }, scope);
       case 'Literal': {
         const value = new Map();
@@ -90,10 +97,11 @@ export function buildsClock(source) {
       case 'CallExpression':
         if (['manualClock', 'controlledClock', 'clockWith', 'immediateClock'].includes(node.callee.name)) return pair();
         if (node.callee.object?.name === 'Object' && key(node.callee, scope) === 'assign') {
-          const [target, ...parts] = node.arguments;
-          const result = fields(target, scope);
-          for (const part of parts) {
-            for (const [name, value] of fields(part, scope)) {
+          const args = fields({ type: 'ArrayExpression', elements: node.arguments }, scope);
+          const result = args.get('0') ?? new Map();
+          for (const [index, part] of args) {
+            if (index === '0') continue;
+            for (const [name, value] of part) {
               result.set(name, value);
               if (['now', 'pause'].includes(name) && both(result)) found = true;
             }
@@ -142,7 +150,10 @@ export function buildsClock(source) {
       if (assign && scope.has(pattern.name)) scope.get(pattern.name).value = object;
       else scope.set(pattern.name, { value: object });
     }
-    if (pattern.type === 'AssignmentPattern') bind(pattern.left, value ?? fields(pattern.right, scope), scope, assign, names);
+    if (pattern.type === 'AssignmentPattern') {
+      const missing = !value || (literals.has(value) && literals.get(value) === undefined);
+      bind(pattern.left, missing ? fields(pattern.right, scope) : value, scope, assign, names);
+    }
     if (pattern.type === 'ArrayPattern') {
       pattern.elements.forEach((item, index) => {
         if (item?.type === 'RestElement') {
@@ -193,7 +204,7 @@ export function buildsClock(source) {
   // A var belongs to the whole function. Install the binding before any
   // nested block copies the map. An initializer later writes that binding.
   function declareVars(node, scope, names) {
-    if (!node?.type || node.params) return;
+    if (!node?.type || node.params || node.type === 'StaticBlock') return;
     if (node.type === 'VariableDeclaration' && node.kind === 'var') {
       for (const { id } of node.declarations) {
         const bindings = new Map();
@@ -226,6 +237,30 @@ export function buildsClock(source) {
       declareVars(node, scope, new Set());
       declarations(node.body, scope);
     }
+    if (node.type === 'ClassExpression' && node.id) {
+      scope = new Map(scope);
+      bind(node.id, new Map(), scope);
+    }
+    if (node.type === 'StaticBlock') {
+      scope = new Map(scope);
+      declareVars({ type: 'BlockStatement', body: node.body }, scope, new Set());
+      declarations(node.body, scope);
+    }
+    if (node.type === 'ForOfStatement' && node.right.type === 'ArrayExpression') {
+      const iterable = fields(node.right, scope);
+      if (lengths.has(iterable)) {
+        visit(node.right, scope);
+        const declaration = node.left.type === 'VariableDeclaration';
+        const pattern = declaration ? node.left.declarations[0].id : node.left;
+        for (const [index, item] of iterable) {
+          if (!/^\d+$/.test(index)) continue;
+          const local = new Map(scope);
+          bind(pattern, item, local, !declaration || node.left.kind === 'var');
+          visit(node.body, local);
+        }
+        return;
+      }
+    }
     if (node.type === 'SwitchStatement') {
       visit(node.discriminant, scope);
       const local = new Map(scope);
@@ -256,9 +291,12 @@ export function buildsClock(source) {
     if (node.type === 'AssignmentExpression') {
       fields(node, scope);
     }
-    if (node.type === 'UnaryExpression' && node.operator === 'delete' && node.argument.type === 'MemberExpression') {
-      const name = key(node.argument, scope);
-      if (name !== undefined) fields(node.argument.object, scope).delete(String(name));
+    if (node.type === 'UnaryExpression' && node.operator === 'delete') {
+      const target = node.argument.type === 'ChainExpression' ? node.argument.expression : node.argument;
+      if (target.type === 'MemberExpression') {
+        const name = key(target, scope);
+        if (name !== undefined) fields(target.object, scope).delete(String(name));
+      }
     }
     // The exit harness also writes JavaScript workers from raw templates.
     if (node.type === 'TaggedTemplateExpression' && node.tag.object?.name === 'String' && key(node.tag, scope) === 'raw') {
