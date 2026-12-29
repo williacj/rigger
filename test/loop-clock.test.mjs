@@ -30,6 +30,11 @@ test('a loop pause releases on its own deadline, independently of immediate paus
 test('clock construction guard follows spreads, methods and later writes within each scope', () => {
   for (const source of [
     'const { clock } = world.world.host; clock.pause = wait;',
+    'const a = { now }; { function a() {} delete a.now; } a.pause = wait;',
+    'const a = { now }; switch (1) { default: const a = {}; } a.pause = wait;',
+    'const a = { now }; const b = { a }; const c = b?.a; c.pause = wait;',
+    'const a = { now }; const k = "pa\\u0075se"; a[k] = wait;',
+    'const a = { now }; { class a {} delete a.now; } a.pause = wait;',
     'const a = { now }; const [...refs] = [a]; refs[0].pause = wait;',
     'const a = { now }; const [target] = [...[a]]; target.pause = wait;',
     'const a = { now }; const { 0: target } = [a]; target.pause = wait;',
@@ -109,6 +114,10 @@ test('clock construction guard follows spreads, methods and later writes within 
     'const x = { now }; const { now: read, ...y } = x; y.pause = wait;',
     'const x = { now }; const { ...y } = x; y.now = false; y.pause = wait;',
     'const flags = { now: true, pause: false };',
+    'const a = { now }; { function a() {} a.pause = wait; }',
+    'const a = { now }; { a.pause = wait; function a() {} }',
+    'const ready = true; const flags = { now: !ready, pause: !ready };',
+    'const a = { now }; switch (1) { default: const a = {}; a.pause = wait; }',
     'const { pause, ...rest } = manualClock();',
     'const a = { now }; const [first, ...refs] = [a, {}]; refs[0].pause = wait;',
     'const a = { now }; const [first, second] = [...[a], {}]; second.pause = wait;',

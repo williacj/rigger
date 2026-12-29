@@ -6,7 +6,6 @@ const pair = () => new Map([['now', new Map()], ['pause', new Map()]]);
 // Track the statically named capabilities of each object. An alias shares writes,
 // while a spread takes the fields available at the point of the copy.
 export function buildsClock(source) {
-  if (!/pause|clock|manual/i.test(source)) return false;
   const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowReturnOutsideFunction: true });
   let found = false;
   const literals = new WeakMap();
@@ -45,6 +44,14 @@ export function buildsClock(source) {
           assignments.set(node, value);
         }
         return assignments.get(node);
+      }
+      case 'ChainExpression': return fields(node.expression, scope);
+      case 'UnaryExpression':
+      case 'UpdateExpression':
+      case 'BinaryExpression': {
+        const primitive = new Map();
+        noncallable.add(primitive);
+        return primitive;
       }
       case 'TemplateLiteral':
         if (node.expressions.length) break;
@@ -203,16 +210,38 @@ export function buildsClock(source) {
     }
   }
 
+  // A block declaration shadows the outer binding throughout its lexical scope.
+  function declarations(statements, scope) {
+    for (const statement of statements) {
+      const declaration = statement.declaration ?? statement;
+      if (['FunctionDeclaration', 'ClassDeclaration'].includes(declaration.type) && declaration.id) {
+        bind(declaration.id, new Map(), scope);
+      }
+    }
+  }
+
   function visit(node, scope) {
     if (!node?.type || found) return;
-    if (node.type === 'Program') declareVars(node, scope, new Set());
+    if (node.type === 'Program') {
+      declareVars(node, scope, new Set());
+      declarations(node.body, scope);
+    }
+    if (node.type === 'SwitchStatement') {
+      visit(node.discriminant, scope);
+      const local = new Map(scope);
+      declarations(node.cases.flatMap(branch => branch.consequent), local);
+      for (const branch of node.cases) visit(branch, local);
+      return;
+    }
     if (node.params) {
       scope = functionScope(scope);
+      if (node.type === 'FunctionExpression' && node.id) bind(node.id, new Map(), scope);
       const params = new Set();
       for (const param of node.params) bind(param, undefined, scope, false, params);
       declareVars(node.body, scope, params);
     } else if (['BlockStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'CatchClause'].includes(node.type)) {
       scope = new Map(scope);
+      if (node.type === 'BlockStatement') declarations(node.body, scope);
       if (node.param) bind(node.param, undefined, scope);
     }
     if (node.type === 'VariableDeclaration') {
