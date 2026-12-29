@@ -647,8 +647,11 @@ const limitUnheld = (whose) => ({
   unsaved: [FAILURE_TYPES.failed, `card #12's ${whose} was stopped at a usage limit, and the closer of its hold was not saved, so admission may be open; the worker's log holds why`],
 });
 
-/** What `end`, a run's end, reports of a failure: its type, its message and whether it is retried. */
-const reported = (end) => [end.failure.type, end.failure.message, end.failure.nonRetryable];
+/** What `end`, a run's end, reports of a failure: its type, its message and whether it is retried, once it is shown to throw. */
+const reported = (end) => {
+  assert.equal(end.step, 'throw', `the run ends rejected, not ${JSON.stringify(end)}`);
+  return [end.failure.type, end.failure.message, end.failure.nonRetryable];
+};
 
 test('P4, a usage limit: a judge\'s try answers the hold its settle answered, settled after its dispatch or after the Service ended it, and is not rejected', () => {
   for (const held of LIMIT_HOLDS) {
