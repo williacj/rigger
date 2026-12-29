@@ -4214,6 +4214,23 @@ started after its scratch directory was made. L1 hands L3 the directory's path w
 dispatch then starts, since the name alone does not give it. Where Rigger exits or is killed before
 the removal, nothing is removed then, and the first retry removes the directory.
 
+**The removal yields the event loop.** On the Temporal path, every dispatch running in the engine's
+process heartbeats from one event loop (`D40` rule 6). So L1 makes each walk of the directory, and
+its deletion, as asynchronous file-system calls, never as one synchronous call whose cost grows with
+what the directory holds. The same holds where L1 removes a card's scratch directories with its
+other directories. While L1 removes a directory, it marks it in the engine's process, and every
+other removal in that process passes over a marked directory. A make cannot take its path
+meanwhile, because the directory stays there until the deletion's last step.
+
+**The removal has a deadline.** On the Temporal path, L3 hands the removal the time its dispatch
+activity has left before its start-to-close timeout, less a margin. The read of the card's labels,
+each call to git and the deletion end by then. L1 retains and names what it
+has not removed by then, as a removal that gets no answer in time (`R-WORK-78`). L3 then hands L2
+the outcome. v0's loop hands no deadline.
+
+What would reverse the mark: other work in the engine's process shown to reach a directory while L1
+removes it. L1 would then move the directory aside in one step before the walk.
+
 **A sign.** Where a standing sign names the directory, its dispatch, or that dispatch's process or
 group, L1 retains the directory. The first retry after no such sign stands removes it.
 

@@ -134,6 +134,18 @@ const OUTCOMES = ['moved', 'kept', 'routed', 'placed', 'closed', 'gone', 'review
  */
 const MARGIN = 3 * READ_TIMEOUT + 1_000;
 
+/**
+ * When the Service ends the attempt of the activity running now at its start-to-close timeout, on
+ * this host's clock `now` and short of `MARGIN`. The Service counts that timeout from when it
+ * started the attempt, which this code may run long after. It scheduled the attempt no later than
+ * that, so the time is counted from there; where this host's clock is behind the Service's, its own
+ * read is the earlier of the two, and the time is counted from that.
+ */
+const attemptEnds = (now) => {
+  const { startToCloseTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
+  return Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
+};
+
 /** The type `original` leaves its activity with, from it or any cause of it, however its thrower made it. */
 function typeOf(original) {
   if (original?.makerWork === 'unreadable') return FAILURE_TYPES.unread;
@@ -548,8 +560,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    * write is given no more than what is left of the earlier deadline, short of `MARGIN`.
    */
   const guarded = (last = () => {}, { confirmed } = {}) => {
-    const { workflowExecution, activityId, startToCloseTimeoutMs, heartbeatTimeoutMs, currentAttemptScheduledTimestampMs } = activityInfo();
-    const until = Math.min(currentAttemptScheduledTimestampMs, now()) + startToCloseTimeoutMs - MARGIN;
+    const { workflowExecution, activityId, startToCloseTimeoutMs, heartbeatTimeoutMs } = activityInfo();
+    const until = attemptEnds(now);
     /**
      * When the Service ends the activity, on this host's clock and short of `MARGIN`, as `beat`, its
      * record of the activity, gives it: `attempt` at its start-to-close timeout, and `beat` at its
@@ -1215,8 +1227,15 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
    * role's scratch directory is removed, as `scratchEnded` says, and only then is L1's outcome, as
    * `Promise.allSettled` records it, handed to `l1`, since a settle may close admission on it. `remember`
    * is handed it before the removal, which may run on after the Service has ended the dispatch.
+   *
+   * The removal has a deadline: the time the dispatch's activity has left before its start-to-close
+   * timeout, less `MARGIN` (`attemptEnds`). The read of the card's labels fails once it passes, and
+   * L1 is handed what is left of it, so that each call to git and the deletion end by then
+   * (`ARCHITECTURE.md`, "A dispatch's scratch directory").
    */
   const roleRun = async ({ id, card, held, answer, directories, place, stopping, through, remember, l1 }) => {
+    const ends = attemptEnds(now);
+    const timeLeft = () => ends - now();
     let scratch;
     const [settled] = await Promise.allSettled([(async () => {
       await earlierEnded(held, { id }, through);
@@ -1236,7 +1255,10 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
     remember?.(settled);
     // Inside what `beating` runs, since it throws on a cancel once this has settled, and through
     // `sink`, since a refused event of the removal fails no dispatch (`R-WORK-78`).
-    const ended = await scratchEnded({ path: scratch ?? settled.reason?.scratch, card, role: answer.role, dispatch: id, latest: held.labelReads, l2, removeScratch, sink });
+    const bounded = {
+      carriesEscalation: (...asked) => byDeadline(() => l2.carriesEscalation(...asked), timeLeft(), `the read of card #${card}'s labels`),
+    };
+    const ended = await scratchEnded({ path: scratch ?? settled.reason?.scratch, card, role: answer.role, dispatch: id, latest: held.labelReads, l2: bounded, removeScratch: (removed) => removeScratch({ ...removed, timeLeft }), sink });
     for (const each of ended?.left ?? []) log.warn(`card #${card}'s role \`${each.role}\` left ${each.path} in its scratch directory, which Rigger keeps`, each);
     for (const each of ended?.unrecorded ?? []) log.warn(`the ${each.event} of card #${card}'s role \`${each.role}\`'s scratch directory went unrecorded`, each);
     l1?.resolve(settled);
@@ -1260,6 +1282,15 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
     const outcome = await beating(card, { role: answer.role, round: 1 }, interval, (stopping, through) => roleRun({ id, card, held, answer, directories, place, stopping, through }));
     held.role = { outcome, dispatch: id };
     return { outcome: 'ran' };
+  };
+
+  /** What `read()` settles with, or a failure naming `what` once `left` milliseconds have passed by the timer first, or at once where none are left. */
+  const byDeadline = (read, left, what) => {
+    if (left <= 0) return Promise.reject(new Error(`${what} did not start, because the dispatch's deadline had passed`));
+    return new Promise((resolve, reject) => {
+      const stop = after(left, () => reject(new Error(`${what} gave no answer by the dispatch's deadline`)));
+      Promise.resolve().then(read).then((value) => { stop(); resolve(value); }, (failure) => { stop(); reject(failure); });
+    });
   };
 
   /** Settles where `stopping` is not aborted, and otherwise rejects as not started: a stopped dispatch starts nothing more at any await. */
