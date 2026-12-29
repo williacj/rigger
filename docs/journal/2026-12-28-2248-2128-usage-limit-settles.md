@@ -99,11 +99,11 @@ the Service stores it and searches the bytes. Both were red at the base: L1's st
 
 Rule 3.5, the file's elapsed time, measured on one host through `test/suite.sh --host
 test/card-workflow-host.test.mjs` timed by the shell's `date +%s`, base and head run one after the
-other in one suite-slot hold. At the merge base `2a2c6c44`, 137 s, 81 tests passing, with a one-minute
-load of 3.57 at its end. At `8e4f8f6a`, whose code the head carries unchanged, 134 s, 83 tests passing,
-with a load of 4.45 at its end. An earlier pair, before #2109 was merged in, measured base `0cfdc43b`
-at 134 s and `46ae28e0` at 138 s; it is superseded. After the timed pair, only two `// Ordinary decision
-counterpart:` comments in the file changed, to the deterministic tests' current titles.
+other in one suite-slot hold. At the merge base `09007839`, 135 s, 81 tests passing, with a one-minute
+load of 3.91 at its end. At `14005cda`, whose code and tests the head carries unchanged, 136 s, 83
+tests passing, with a load of 4.07 at its end. Two earlier pairs are superseded by later merges of
+`main`: `2a2c6c44` at 137 s against `8e4f8f6a` at 134 s, and `0cfdc43b` at 134 s against `46ae28e0`
+at 138 s.
 
 ## Mutation receipts
 
@@ -225,6 +225,12 @@ whose `reported` became `refused`:
 | three | none for three refused beside an ended one | killed | "tries unrecorded,unrecorded,unrecorded:ended ..." |
 | u-typed | the typed timeout only where a `ran` try ended | killed | "tries held:ended at [null], decide escalate ... 'return' !== 'throw'" |
 | notice | a held try owes its notice only where not ended | killed | "tries held:ended at [null] ..." |
+
+## Merging #2129
+
+#2129 (PR #2184) merged into `main` at `09007839` during round 1, changing `settleMaker`. `14005cda`
+merges it: `settleMaker` hands each L2 read #2129's `startBody` and `setAsidePosted`, inside this
+card's `settledAfter`. `npm run budget:package` at `14005cda`: 15333 against 15510.
 
 ## Round 1 of the judges (PR #2185 at `a761e40b`)
 
