@@ -921,7 +921,9 @@ function onL1({ missing = {}, refusedAt = {}, routed = async () => exited(0) } =
 }
 
 /** A link the file system refuses, as `node:fs` throws one. */
-const linkRefused = () => { throw Object.assign(new Error('EIO: i/o error, link'), { code: 'EIO' }); };
+/** Each file system call the closes below refused, by its name, in order. */
+const fsRefused = [];
+const linkRefused = () => { fsRefused.push('link'); throw Object.assign(new Error('EIO: i/o error, link'), { code: 'EIO' }); };
 
 /**
  * What became of a hold's close, by name, as the world's admission makes it: `admitting` and
@@ -934,7 +936,7 @@ const CLOSES = {
   recorded: { admitting: {} },
   unrecorded: { admitting: {}, refuses: (event) => event === 'admission.close' },
   unsaved: { admitting: { fs: { ...nodeFs, linkSync: linkRefused } } },
-  unknown: { admitting: { fs: { ...nodeFs, linkSync: linkRefused, openSync: (path, flags, ...rest) => (flags === 'wx' ? nodeFs.openSync(path, flags, ...rest) : (() => { throw Object.assign(new Error('EACCES: permission denied, open'), { code: 'EACCES' }); })()) } } },
+  unknown: { admitting: { fs: { ...nodeFs, linkSync: linkRefused, openSync: (path, flags, ...rest) => (flags === 'wx' ? nodeFs.openSync(path, flags, ...rest) : (() => { fsRefused.push('open'); throw Object.assign(new Error('EACCES: permission denied, open'), { code: 'EACCES' }); })()) } } },
 };
 
 /** Runs activity `name` of `here` for the card in `env`, with `input` beside it: `{ value }`, or `{ type }`, the type of the failure it left with. */
@@ -953,11 +955,12 @@ test('A1: a judge never started twice, whose hold L2 answers, is held where its 
     unknown: { type: FAILURE_TYPES.failed },
   };
   // What admission says of a close not saved, or not known to be, as `close` words each (`src/scheduling/admission.mjs`).
-  const WHY = { unsaved: /admission cannot close at /, unknown: /admission cannot tell whether it closed at / };
+  // The file system calls refused for a close not saved, the link alone, or not known to be, the link and then the read of its name.
+  const REFUSED = { unsaved: ['link'], unknown: ['link', 'open'] };
   for (const [close, world] of Object.entries(CLOSES)) {
     for (const concluding of ['dispatchRole', 'settleJudge']) {
       const here = activitiesWorld({ ...PAIRED, ...world, dispatching: onL1({ missing: { reviewer: 2 } }) });
-      const { env, logged } = context();
+      const { env } = context();
       const run = ranIn(env, here);
       const at = `the close ${close}, concluded by ${concluding}`;
       assert.equal((await run('decide')).value?.action, 'judge', `${at}: the premise: the panel answered`);
@@ -968,7 +971,10 @@ test('A1: a judge never started twice, whose hold L2 answers, is held where its 
       const dispatching = run('dispatchRole', { judge: 'reviewer', interval: 1_000 });
       const answers = concluding === 'dispatchRole' ? [await dispatching] : await Promise.all([run('settleJudge', { judge: 'reviewer' }), dispatching]);
       for (const answer of answers) assert.deepEqual(answer, EXPECTED[close], at);
-      if (WHY[close] !== undefined) assert.ok(logged.some(({ message }) => WHY[close].test(message)), `${at}: the premise: admission's own failure`);
+      if (REFUSED[close] !== undefined) {
+        assert.deepEqual(fsRefused.splice(0), REFUSED[close], `${at}: the premise: the calls admission's close had refused`);
+        assert.deepEqual(here.closers(), [], `${at}: the premise: no closer saved`);
+      }
     }
   }
 });

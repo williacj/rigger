@@ -239,22 +239,23 @@ const keptFailure = (from, cancelling) => {
 
 /**
  * What a judge's try came to, by name, as the panel hands it to `panelNext`: a failure, a cancellation
- * or not; `ran`, its dispatch ended by its start-to-close timeout (`ended`) or not; `held`, its hold's
- * record made; `unrecorded`, held with its hold's closer saved and its `admission.close` record
- * refused; or, for a first try only, `again`, L2 having the judge tried once more.
+ * or not; or a value: `ran`; `held`, its hold's record made; `unrecorded`, held with its hold's closer
+ * saved and its `admission.close` record refused; or, for a first try only, `again`, L2 having the
+ * judge tried once more. A value's name ends `:ended` where the Service ended its dispatch by the
+ * start-to-close timeout and its settle answered it, as `endedTry` makes such a try.
  */
-const triedAs = (kind, at) => ({
-  failed: () => keptFailure(`judge ${at}`, false),
-  cancelling: () => keptFailure(`judge ${at}`, true),
-  ran: () => ({ value: { outcome: 'ran' } }),
-  ended: () => ({ value: { outcome: 'ran', ended: 'START_TO_CLOSE' } }),
-  held: () => ({ value: { outcome: 'held' } }),
-  unrecorded: () => ({ value: { outcome: 'held', held: 'unrecorded' } }),
-  again: () => ({ value: { outcome: 'again' } }),
-}[kind]());
+const triedAs = (kind, at) => {
+  if (kind === 'failed' || kind === 'cancelling') return keptFailure(`judge ${at}`, kind === 'cancelling');
+  const [name, ended] = kind.split(':');
+  const value = { ran: { outcome: 'ran' }, held: { outcome: 'held' }, unrecorded: { outcome: 'held', held: 'unrecorded' }, again: { outcome: 'again' } }[name];
+  return { value: { ...value, ...(ended === undefined ? {} : { ended: 'START_TO_CLOSE' }) } };
+};
 
-const FIRSTS = ['failed', 'cancelling', 'ran', 'ended', 'held', 'unrecorded', 'again'];
-const RETRIES = FIRSTS.filter((kind) => kind !== 'again');
+/** Each value a try may answer, with its dispatch ended by the start-to-close timeout and without. */
+const timedOrNot = (names) => names.flatMap((name) => [name, `${name}:ended`]);
+const FIRSTS = ['failed', 'cancelling', ...timedOrNot(['ran', 'held', 'unrecorded', 'again'])];
+const RETRIES = ['failed', 'cancelling', ...timedOrNot(['ran', 'held', 'unrecorded'])];
+const isAgain = (kind) => kind.startsWith('again');
 
 /**
  * Every panel of one, two and three judges as the card workflow hands its tries to `panelNext`: each
@@ -266,7 +267,7 @@ function panels() {
   const all = [];
   for (const size of [1, 2, 3]) {
     for (const firsts of listsOf(FIRSTS, size)) {
-      const again = firsts.some((kind) => kind === 'failed' || kind === 'cancelling') ? [] : firsts.flatMap((kind, at) => (kind === 'again' ? [at] : []));
+      const again = firsts.some((kind) => kind === 'failed' || kind === 'cancelling') ? [] : firsts.flatMap((kind, at) => (isAgain(kind) ? [at] : []));
       for (const retried of listsOf(RETRIES, again.length)) {
         // A retry that failed is the last: the judges after it keep their `again`.
         const stop = retried.findIndex((kind) => kind === 'failed' || kind === 'cancelling');
@@ -287,17 +288,21 @@ function panels() {
 test('P6 and C3: a panel asks `decide` unless a judge failed in a cancelled run, writes the escalation L2 answers, gives a hold notice where L2 decided a hold or a try held, joins a hold\'s notice to its answer, and ends with the first cancellation kept, else a refused hold record\'s failure, else the first failure kept, else a start-to-close timeout\'s typed failure, else the answer', () => {
   const FAILS = [false, true].map((cancelling) => ({ fails: true, cancelling }));
   const DECIDES = [...FAILS, { action: 'escalate' }, { action: 'hold' }, { action: 'move' }];
-  const seen = { panels: 0, refused: 0, sole: 0, allRefused: 0, refusedRetry: 0 };
+  const seen = { panels: 0, refused: 0, sole: 0, allRefused: 0, refusedRetry: 0, refusedRetryEnded: 0, heldRetryEnded: 0, threeRefusedEnded: 0 };
   for (const { kinds, tries } of panels()) {
     const judged = tries.filter((each) => Object.hasOwn(each, 'failure'));
-    const refused = kinds.filter((kind) => kind === 'unrecorded').length;
+    const named = kinds.map((kind) => kind.split(':')[0]);
+    const refused = named.filter((name) => name === 'unrecorded').length;
+    const ended = kinds.some((kind) => kind.endsWith(':ended'));
     seen.panels += 1;
     if (refused > 0) seen.refused += 1;
     if (refused === 1 && kinds.length === 1) seen.sole += 1;
-    if (refused > 0 && refused === kinds.filter((kind) => kind !== 'again').length) seen.allRefused += 1;
+    if (refused > 0 && refused === named.filter((name) => name !== 'again').length) seen.allRefused += 1;
     if (tries.some((each) => each.at !== undefined && each.value?.held === 'unrecorded')) seen.refusedRetry += 1;
-    const tried = kinds.some((kind) => kind === 'held' || kind === 'unrecorded');
-    const ended = kinds.includes('ended');
+    if (tries.some((each) => each.at !== undefined && each.value?.held === 'unrecorded' && each.value.ended !== undefined)) seen.refusedRetryEnded += 1;
+    if (tries.some((each) => each.at !== undefined && each.value?.outcome === 'held' && each.value.held === undefined && each.value.ended !== undefined)) seen.heldRetryEnded += 1;
+    if (refused === 3 && ended) seen.threeRefusedEnded += 1;
+    const tried = named.some((name) => name === 'held' || name === 'unrecorded');
     for (const decide of DECIDES) {
       const owed = tried || decide.action === 'hold';
       for (const escalation of decide.action === 'escalate' ? [...FAILS, { fails: false }] : [undefined]) {
@@ -344,8 +349,9 @@ test('P6 and C3: a panel asks `decide` unless a judge failed in a cancelled run,
       }
     }
   }
-  // The premise: the panels hold a lone judge's refused first try, panels whose every settled try is refused, and refused retries.
-  assert.ok(seen.sole > 0 && seen.allRefused > 0 && seen.refusedRetry > 0, `every kind of panel ran: ${JSON.stringify(seen)}`);
+  // The premise: the panels hold a lone judge's refused first try, panels whose every settled try is
+  // refused, refused retries, and held retries, refused or not, whose dispatch the Service ended.
+  assert.ok(Object.values(seen).every((count) => count > 0), `every kind of panel ran: ${JSON.stringify(seen)}`);
 });
 
 // The break, for card #2109's X1 and X2: a judge's retry held with its `admission.close` record
