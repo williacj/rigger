@@ -38,7 +38,7 @@ workflow, the run's choices over what the settle answers in card-steps.mjs, and 
 
 - `ARCHITECTURE.md`, "Budgets": L3's row to 3,160 and the package total to 15,510, with the paragraph
   "The budget" pins, on the owner's ruling at 2128#issuecomment-8185916330. #2130 had not merged, so
-  the package row is 100 above 15,410. `npm run budget:package` at this head: 15270 against 15510.
+  the package row is 100 above 15,410. `npm run budget:package` at `8e4f8f6a`: 15299 against 15510.
 
 #2109 landed first, so this card reconciles with it; see "Reconciling with #2109".
 
@@ -98,8 +98,12 @@ the Service stores it and searches the bytes. Both were red at the base: L1's st
 `...,dispatchRole,settleMaker` with no notice, and L2 waited its whole bound for a closer.
 
 Rule 3.5, the file's elapsed time, measured on one host through `test/suite.sh --host
-test/card-workflow-host.test.mjs` timed by the shell's `date +%s`: base `0cfdc43b`, 134 s, 81 tests
-passing; head `46ae28e0`, 138 s, 83 tests passing.
+test/card-workflow-host.test.mjs` timed by the shell's `date +%s`, base and head run one after the
+other in one suite-slot hold. At the merge base `2a2c6c44`, 137 s, 81 tests passing, with a one-minute
+load of 3.57 at its end. At `8e4f8f6a`, whose code the head carries unchanged, 134 s, 83 tests passing,
+with a load of 4.45 at its end. An earlier pair, before #2109 was merged in, measured base `0cfdc43b`
+at 134 s and `46ae28e0` at 138 s; it is superseded. After the timed pair, only two `// Ordinary decision
+counterpart:` comments in the file changed, to the deterministic tests' current titles.
 
 ## Mutation receipts
 
@@ -221,6 +225,69 @@ whose `reported` became `refused`:
 | three | none for three refused beside an ended one | killed | "tries unrecorded,unrecorded,unrecorded:ended ..." |
 | u-typed | the typed timeout only where a `ran` try ended | killed | "tries held:ended at [null], decide escalate ... 'return' !== 'throw'" |
 | notice | a held try owes its notice only where not ended | killed | "tries held:ended at [null] ..." |
+
+## Round 1 of the judges (PR #2185 at `a761e40b`)
+
+Both Codex judges returned needs revision on items 8, 10, 11 and 13, with three blocking findings
+between them. The coordinator relayed all three, and added the reviewer's resume case as a fourth.
+
+1. **A refused `admission.close` was lost behind a later settle failure** (architect B1). Where
+   `concluded` or the maker's `l2.settled` failed after the close's record was refused, the settle
+   left as that later failure: `activity-failed` for a judge, `maker-work-unreadable` for a maker.
+   `settledAfter` now holds the rule `settleRole` already had, for all three settles. Such a settle
+   leaves as the refused record, typed `event-refused`, carrying the later failure's message. A
+   cancellation leaves as it came. `panelNext` now reports a judge's refused-record failure ahead of
+   other judges' failures. The new test drives both roles through the architect's probe and
+   hands the result to `panelNext` and `dispatchingNext`. A second test shows a cancellation after
+   the refusal still leaves as the cancellation.
+2. **A limit after the owner's `resume` left admission open** (reviewer). `closed()` answered a card's
+   first close of the run for every later hold. It now answers that close only while it stands, as
+   v0's `stands` says: the close failed, admission cannot be read, or its closer is listed. Once
+   `resume` removed the closer, the next hold closes admission again. Its hold is new, so `notified`
+   gives it a notice of its own. The two-judges test gains the reviewer's resume-between case. That
+   case also asserts two notices on two closers.
+3. **Item 8 missed "goes on"** (both judges). The failure-cell test now asserts the role's own L2
+   settle read among the calls made during the settle: the maker's read of its branch's pull requests,
+   and the judge's read of its pull request's comments. Neither `decide` nor a notice makes either.
+   The judges' early returns, theirs and the reviewer's, are killed below.
+4. **`D45` rule 3.5 timings for the reconciled code** (both judges). See "Live executions".
+
+Fault classes, searched at `8e4f8f6a`:
+
+```text
+$ git grep -n "limitSettled(\|closeHold(\|await closed(" -- src/scheduling/
+activities.mjs:371 (unmadeJudge's closeHold), 531 (limitHeld), 741 (decide's answeredHolding),
+861 (settleRole), 890 (settleJudge), 906 (settleMaker)
+$ git grep -n "holds.get(card)" -- src/scheduling/
+activities.mjs:499, 501 (closed), 687 (notified), 694 (saved), 825 (holdNotice)
+$ git grep -nE 'calls\.some\(.*side.*read|went on to' -- 'test/*.mjs'
+dispatch-activities.test.mjs:996, 1025 (settledOn, the fix); coordinator-sweep and temporal-start, unrelated
+```
+
+Finding 1's class is a settle that reads after a refused hold and loses the refusal when the read
+fails. The three settles that call `limitSettled` now all leave through `settledAfter`.
+`unmadeJudge` and `answeredHolding` read nothing after their close, and each already reports a
+refused record.
+
+Finding 2's class is a hold kept by card and run alone after its closer is gone. Every hold is made
+in `closed()`, which now checks `stands`. `notified` and `holdNotice` read the current hold, so a new
+close has its own notice. `saved` asks only whether the current hold's closer was saved.
+
+Finding 3's class has no other instance.
+
+Receipts at `8e4f8f6a`, guarded as above:
+
+| Probe | Mutation | Test | Status | Failing, on |
+|---|---|---|---|---|
+| shortmaker, the architect's | an unsaved maker returns `left` before L2 | go on and answer | killed, 2 | "a maker, its closer not saved: and went on to its own L2 settle" |
+| shortjudge, the architect's | an unsaved judge returns `ran` before `concluded` | go on and answer | killed, 2 | "a judge, its closer not saved: and went on to its own L2 settle" |
+| holdmaker, the reviewer's | an unsaved maker returns its hold alone | go on and answer | killed, 2 | as shortmaker |
+| holdjudge, the reviewer's | an unsaved judge returns its hold alone | go on and answer | killed, 2 | as shortjudge |
+| refusedmaker | the maker's settle ignores its hold's refusal | leave as the refused record | killed | "a maker: ... not maker-work-unreadable" |
+| refusedjudge | the judge's settle ignores its hold's refusal | leave as the refused record | killed | "a judge: ... not activity-failed" |
+| refusedorder | `panelNext` keeps judges' failures in their order | P6, a judge's failure that is a refused record | killed | "the earlier judge failed" |
+| cancelguard | `settledAfter` wraps a cancellation too | then cancelled, leaves as its cancellation | killed | "it leaves as its cancellation, not event-refused" |
+| resume | `closed()` answers its earlier close without asking `stands` | two judges of one panel | killed, 2 | "admission closed again: 'open' !== 'closed'" |
 
 ## Searches
 
