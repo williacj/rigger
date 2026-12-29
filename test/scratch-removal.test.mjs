@@ -52,19 +52,20 @@ function world(t) {
  * The file-system calls a removal makes, as `promises` answers them, each removal it made recorded
  * in `removed` once the file system answered it. Once `holding` answers true for a call, that call
  * and every later one waits until `release` is called. `busy` counts calls the file system has not
- * answered yet.
+ * answered yet, and `calls` every call that reached the file system.
  */
 function recordedFiles(holding = () => false) {
   const removed = [];
   const gate = Promise.withResolvers();
   let held = false;
-  const state = { removed, busy: 0, held: () => held, release: gate.resolve };
+  const state = { removed, busy: 0, calls: 0, held: () => held, release: gate.resolve };
   const through = (name) => async (...args) => {
     if (held || holding(name, args[0])) {
       held = true;
       await gate.promise;
     }
     state.busy += 1;
+    state.calls += 1;
     try {
       const answer = await promises[name](...args);
       if (name === 'unlink' || name === 'rmdir') removed.push(args[0]);
@@ -75,6 +76,15 @@ function recordedFiles(holding = () => false) {
   };
   state.files = Object.fromEntries(['lstat', 'readdir', 'chmod', 'unlink', 'rmdir'].map((name) => [name, through(name)]));
   return state;
+}
+
+/** Settles once the calls through `files`, as `recordedFiles` counts them, have stopped: none unanswered, and none more over many turns. */
+async function quiet(files) {
+  for (let still = 0, last = -1; still < 10_000; still += 1) {
+    if (files.busy > 0 || files.calls !== last) still = 0;
+    last = files.calls;
+    await new Promise((resolve) => { setImmediate(resolve); });
+  }
 }
 
 /** Turns the event loop until `done` answers true, failing after a bound of turns. */
@@ -313,8 +323,12 @@ test('where the read of the card\'s labels, a call to git or the deletion has no
 
   // The deletion's calls are held from its first removal until after the dispatch has ended.
   const slow = recordedFiles((name) => name === 'unlink');
-  const deleting = await makerEnds(t, { moves: true, files: slow.files, during: () => turnsUntil(slow.held, 'the deletion'), passed: slow.release });
+  const deleting = await makerEnds(t, { moves: true, files: slow.files, during: () => turnsUntil(slow.held, 'the deletion'), passed: async () => {
+    slow.release();
+    await quiet(slow);
+  } });
   retainedInTime(deleting, removed, 'the deletion');
+  assert.ok(existsSync(deleting.scratch), 'once let go, the deletion starts no call past the deadline, so the directory stays');
 });
 
 // proves R-WORK-78
