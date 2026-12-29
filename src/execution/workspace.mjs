@@ -355,15 +355,13 @@ function gitBy(timeLeft, options) {
 
 /**
  * Whether anything may still use the scratch path whose real path is `real`, though nothing may be
- * there now: a removal in this process while it is marked (`removing`); the dispatch this process
- * made a directory there for last, until its removal has ended;
+ * there now: the dispatch this process made a directory there for last, until its removal has ended;
  * and whatever L1's record of process groups in `state` names by that dispatch or by the path, an
  * unsettled entry or a standing sign, whichever Rigger recorded it. Where the record cannot be read,
  * a path this process made a directory at stays in use. No command could start at any other then, as
  * L1 starts none while it cannot read the record.
  */
 function stillUsed(real, { state, host }) {
-  if (removing.has(real)) return true;
   const made = newestMakes.get(real);
   if (made !== undefined && !made.ended) return true;
   try {
@@ -569,7 +567,7 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
     }
   })();
   // The removal answers by its deadline, whatever is still waiting on git or the file system then.
-  // What that work does after changes no name: the mark stays until it ends (`stillUsed`).
+  // What that work does after records nothing, and the dispatch's make holds the name until it ends.
   let stop = () => {};
   const deadline = after === undefined || timeLeft() === Infinity ? undefined
     : new Promise((resolve) => { stop = after(Math.max(0, timeLeft()), () => resolve(true)); });
