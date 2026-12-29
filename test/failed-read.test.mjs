@@ -2701,6 +2701,66 @@ test('a pass whose read lists no live leader ends the group where it knows a pro
   });
 });
 
+/** Has every signal asked for through `world` from now until the answer is called be that of a Rigger that then exits: from its exit on, its calls find no process there. */
+const exiting = (world) => {
+  const { signal, spawnSync } = world.host;
+  let exited = false;
+  // Each read of the exit's own takes time, so its wait on a process that outlives its kill comes to its bound.
+  world.host.spawnSync = (...call) => { if (!exited) world.clock.advance(world.clock.elapsed() + 5); return spawnSync(...call); };
+  world.host.signal = (...sent) => { if (exited) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' }); return signal(...sent); };
+  return () => { exitCleanup(); exited = true; world.healAll(); world.host.signal = signal; };
+};
+
+// The defect: an exit whose read after its kill left out a live process took the group for ended, so the next start began new work beside that process.
+// Part of R-STATE-46, whose own test is above.
+test('an exit marks its group as gone only where a signal finds nothing in it, whatever its reads after its kill list', { timeout: 60_000 }, async (t) => {
+  const exited = (group) => ({ status: 0, stdout: `${group + 9} Z 9\n`, stderr: '' });
+  for (const { lists, answer } of [
+    { lists: 'list what is there' },
+    { lists: 'list nothing', answer: () => ({ status: 1, stdout: '', stderr: '' }) },
+    { lists: 'list an exited process alone', answer: exited },
+    { lists: 'fail', answer: () => failing('the kernel table could not be read') },
+  ]) for (const survives of [true, false]) await t.test(`they ${lists}, and ${survives ? 'a process the entry knows outlived the kill' : 'the group has gone'}`, async (t) => {
+    const world = failedReadWorld(t);
+    const [{ group, escaped }] = world.models;
+    const [member, other] = [group + 1, group + 60];
+    await world.start();
+    await world.advance(1000);
+    world.table.delete(escaped);
+    world.fail('whole');
+    await world.advance(1000);
+    world.table.get(member).outlives = survives;
+    world.fail('whole', HANGS, 1);
+    world.finish();
+    await world.settles();
+    assert.equal(world.reads.at(-1).part, 'whole', 'the premise: the ending waits for that read');
+    world.healAll();
+    const leaves = exiting(world);
+    const { spawnSync } = world.host;
+    let asked = 0;
+    world.host.spawnSync = (tool, args, options) => {
+      const read = spawnSync(tool, args, options);
+      if (args.at(-1) !== 'pid=,stat=,xstat=' || !world.signals.some(({ target, name }) => target === -group && name === 'SIGKILL')) return read;
+      asked += 1;
+      return answer?.(group) ?? read;
+    };
+    leaves();
+    world.host.spawnSync = spawnSync;
+    assert.deepEqual([asked > 0, world.isEnded(member)], [true, !survives], 'the premise: the exit read the group after its kill');
+    const directory = recordNow(world, t);
+    const [{ members, vacated }] = readGroups(directory);
+    assert.ok(members.some(({ pid }) => pid === member), 'the premise: the entry knows the process');
+    assert.equal(vacated === true, !survives, 'whether the entry says that its group has gone');
+    if (survives) world.table.get(member).outlives = false;
+    else { for (const row of [...world.table.values()]) if (row.group === group) world.table.delete(row.pid); world.runsProcess(other, { group, started: LATER }); }
+    const from = world.signals.length;
+    const refused = await nextStart(world, directory);
+    if (survives) { assert.ok(refused !== undefined || world.isEnded(member), 'the start went on beside the dispatch\'s own process'); return; }
+    assert.deepEqual([world.signals.slice(from).filter(({ target }) => [-group, other].includes(target)), world.isEnded(other)], [[], false], 'another program was signalled');
+    assert.equal(refused, undefined, 'the start refused to go on, though the exit had found the group gone');
+  });
+});
+
 // The defects: a start or a group ending that ends another program by the number its group now has, and one that leaves the dispatch's own running.
 // proves R-STATE-56
 test('a start and the card\'s group ending signal a group whose leader has gone only where its entry says a process there is the dispatch\'s, or has no `members`', { timeout: 120_000 }, async (t) => {
@@ -2715,15 +2775,6 @@ test('a start and the card\'s group ending signal a group whose leader has gone 
   const anothers = (world, group) => {
     for (const row of [...world.table.values()]) if (row.group === group) world.table.delete(row.pid);
     return world.runsProcess(group + 60, { group, started: LATER });
-  };
-  /** Has every signal asked for through `world` from now until the answer is called be that of a Rigger that then exits: from its exit on, its calls find no process there. */
-  const exiting = (world) => {
-    const { signal, spawnSync } = world.host;
-    let exited = false;
-    // Each read of the exit's own takes time, so its wait on a process that outlives its kill comes to its bound.
-    world.host.spawnSync = (...call) => { if (!exited) world.clock.advance(world.clock.elapsed() + 5); return spawnSync(...call); };
-    world.host.signal = (...sent) => { if (exited) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' }); return signal(...sent); };
-    return () => { exitCleanup(); exited = true; world.healAll(); world.host.signal = signal; };
   };
   const stopped = (arrange = () => {}) => async (world, group) => {
     const stop = new AbortController();
