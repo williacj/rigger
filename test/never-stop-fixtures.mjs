@@ -67,6 +67,12 @@ const holdingTwo = (directory) => fixture(directory, 'command', [
   'while [ ! -f "$here/release" ]; do :; done',
 ].join('\n'));
 
+export let censusCommand = holdingTwo;
+
+export function prepareCensusCommands(prepare) {
+  censusCommand = prepare(holdingTwo);
+}
+
 /**
  * A signal call for a test in `directory`: `signalStandIn`'s, with the pid `$here/<refused>.pid`
  * names refused, the one `$here/<unkept>.pid` names unkept, and the one `$here/<flickers>.pid` names
@@ -678,7 +684,7 @@ async function censusExit(t, cell, afterKill = 'omit', prepare = holding) {
   }
   if (cell === 'X') reapingCommand(directory, true);
   else if (afterKill === 'zombie') joinedLate(directory);
-  else holdingTwo(directory);
+  else censusCommand(directory);
   sightingPs(directory, { cell, afterKill, prepared });
   const forcing = exitForcings.get(t);
   if (forcing) forceExit(directory, forcing);

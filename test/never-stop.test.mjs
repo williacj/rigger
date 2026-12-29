@@ -5,6 +5,7 @@
 // step where it cannot end the command.
 
 import { test } from 'node:test';
+import { prepareCensusCommand } from './never-stop-command.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { getEventListeners, once } from 'node:events';
@@ -32,7 +33,7 @@ import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { running } from './process-fixtures.mjs';
+import { running, sweep } from './process-fixtures.mjs';
 import { appendFileSync } from 'node:fs';
 import { removeTemporaryDirectory } from './temporary-directory.mjs';
 import {
@@ -45,6 +46,8 @@ import {
   exitCutoffs,
   pidIn,
   holdingTwo,
+  censusCommand,
+  prepareCensusCommands,
   standIn,
   CALLER,
   sightingEvidenceRoot,
@@ -172,6 +175,8 @@ function nestedTrace(t) {
     throw new Error('never-stop evidence enrollment refused');
   }
 }
+
+prepareCensusCommands(prepareCensusCommand);
 
 // Host reason: wiring.
 // Deterministic counterpart: test/never-stop-nested-ownership-decisions.test.mjs — never-stop recorder retains partial census originals through cleanup.
@@ -331,6 +336,53 @@ const groupStops = (pairs) => pairs.filter(([target, name]) => target < 0 && nam
 
 /** What a `tail` following `$here/hold` in `directory` is recorded as: its name and command line. */
 const tailOf = (directory) => ({ name: 'tail', cmd: `/usr/bin/tail -f ${directory}/hold` });
+
+// Host reason: OS behaviour. Execute private shell paths and observe their own descendants and release files.
+// This depends on no decision Rigger makes.
+test('a prepared census command runs in each private directory', SETTLES_WITHIN, async (t) => {
+  async function start(name) {
+    const root = holding(t);
+    const directory = join(root, name);
+    mkdirSync(directory);
+    writeFileSync(join(directory, 'hold'), '');
+    const path = censusCommand(directory);
+    assert.equal(path, join(directory, 'command'));
+    assert.equal(existsSync(join(directory, 'up')), false);
+    assert.equal(existsSync(join(directory, 'release')), false);
+    const child = spawn(path, [], { env: {}, stdio: 'ignore' });
+    const exit = once(child, 'exit');
+    await until(() => existsSync(join(directory, 'up')) || child.exitCode !== null, t);
+    assert.equal(pidIn(directory, 'group'), child.pid);
+    const members = ['one', 'two'].map(key => pidIn(directory, key));
+    assert.equal(new Set([child.pid, ...members]).size, 3);
+    for (const pid of members) assert.ok(Number.isInteger(pid) && alive(pid));
+    return { directory, child, members, exit, path };
+  }
+
+  async function release({ directory, exit }) {
+    writeFileSync(join(directory, 'release'), '');
+    assert.deepEqual(await exit, [0, null]);
+    sweep(directory);
+    removeTemporaryDirectory(directory);
+  }
+
+  const a = await start('first world');
+  const b = await start('second');
+  assert.equal(new Set([...a.members, ...b.members]).size, 4);
+  const original = readFileSync(a.path);
+  await release(a);
+  assert.equal(b.child.exitCode, null);
+  assert.equal(existsSync(join(b.directory, 'release')), false);
+  for (const pid of b.members) assert.ok(alive(pid));
+  const c = await start('third');
+  assert.deepEqual(readFileSync(c.path), original);
+  await release(b);
+  await release(c);
+  const occupied = holding(t);
+  writeFileSync(join(occupied, 'command'), 'private');
+  assert.throws(() => censusCommand(occupied), { code: 'EEXIST' });
+  assert.equal(readFileSync(join(occupied, 'command'), 'utf8'), 'private');
+});
 
 // Host reason: OS behaviour. Observe real group signals at all three entry points.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup records both original and newly confirmed survivors
