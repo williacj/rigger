@@ -878,7 +878,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
 
     /**
      * Has L2 settle the card's maker. After a maker that continued the card's work and exited 0, a
-     * stale head is read again every 5 seconds until a read that starts a minute after the first.
+     * stale head is read again every 5 seconds until a read that starts a minute after the first,
+     * each read handed what the last said of the set-aside comment, as v0's loop hands it.
      */
     settleMaker: async ({ card }) => {
       const held = kept(card);
@@ -897,7 +898,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
         for (let reads = 1; ; reads += 1) {
           const elapsedMs = now() - started;
           settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace } : {
-            startHead, startBody, rulings, expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, last: elapsedMs >= 60_000, reads, elapsedMs }) });
+            startHead, startBody, rulings, expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, setAsidePosted: settled?.setAsidePosted, last: elapsedMs >= 60_000, reads, elapsedMs }) });
           if (!settled?.waiting) break;
           await pause(5_000);
         }

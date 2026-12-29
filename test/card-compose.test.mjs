@@ -121,7 +121,8 @@ test('a maker dispatched after the owner answered two escalations is given both,
   const second = instruction.indexOf(LABEL_ALONE.reason);
   assert.ok(first !== -1 && second !== -1, `the maker is given both: ${instruction}`);
   assert.ok(first < second, 'the older escalation comes first');
-  assert.ok(instruction.indexOf('Blue, as the brand guide says.') < second, 'each answer follows its own escalation');
+  const answer = instruction.indexOf('Blue, as the brand guide says.');
+  assert.ok(first < answer && answer < second, 'the first answer follows its own escalation, before the second');
 });
 
 // proves R-ESCALATE-31
@@ -332,22 +333,40 @@ test('a timeline read that fails at the maker\'s composition dispatches no maker
   assert.match(entry.message, /issue #12's timeline failed/, 'it names the card and the read');
 });
 
-test('the digest `composed` gives a continuing maker of its pull request\'s description reaches that maker\'s settle', async () => {
+test('the digest `composed` gives a continuing maker of its pull request\'s description reaches that maker\'s settle, and the settle\'s post is kept across a read that fails after it', async (t) => {
   // The maker changes only the description of its pull request, at the head it was given: compared
   // with the digest taken before it started, the settle reads that as an answer (`R-LOOP-33`), not
-  // as nothing done (`R-LOOP-36`).
-  const head = 'b'.repeat(40);
-  const said = answering(continuing(head));
-  const world = composing([], {
-    facts: said.facts, stage: 'review',
-    repository: { branches: ['rigger-12'], rules: { main: [] }, pullRequests: [{ number: 21, head: 'rigger-12', sha: head, mergeBase: 'd'.repeat(40), body: 'The description the maker started from.' }] },
-    maker: () => ({ tip: head, workspace: WORKSPACE.path }),
-  });
-  const { reached } = await claim(world, toSettle);
-  assert.equal(reached?.step, 'settle');
-  world.here.alter((repository) => { repository.pullRequests[0].body = 'The description the maker wrote.'; });
-  const settled = await world.run('settleMaker');
-  assert.notEqual(settled.outcome, 'escalate', `the settle compared the description: ${JSON.stringify(settled)}`);
-  const described = world.here.events().filter(({ event }) => event === 'review.described');
-  assert.deepEqual(described.map(({ dispatch }) => dispatch), [world.started[0]], 'the settle read the maker as changing the description');
+  // as nothing done (`R-LOOP-36`). Where the read after the set-aside comment's post fails once, the
+  // next read keeps that post, so the comment is not read as an earlier maker's (`R-LOOP-40`).
+  for (const failing of [false, true]) {
+    await t.test(failing ? 'one comments read failing after the post' : 'every read answering', async () => {
+      const head = 'b'.repeat(40);
+      const said = answering(continuing(head));
+      let clock = NOW;
+      let posted = 0;
+      let missed = 0;
+      const world = composing([], {
+        facts: said.facts, stage: 'review', now: () => clock, pause: async (delay) => { clock += delay; },
+        // gh exits non-zero for a 502 from the forge, once, on the first read of the pull request's comments after the post.
+        before: async ({ args }) => {
+          if (args.includes('POST') && args.some((arg) => arg.endsWith('/issues/21/comments'))) posted += 1;
+          if (failing && posted > 0 && missed === 0 && args.join(' ').includes('pullRequest(number: 21) { comments(')) {
+            missed += 1;
+            throw new Error('gh: HTTP 502: Bad Gateway');
+          }
+        },
+        repository: { branches: ['rigger-12'], rules: { main: [] }, pullRequests: [{ number: 21, head: 'rigger-12', sha: head, mergeBase: 'd'.repeat(40), body: 'The description the maker started from.' }] },
+        maker: () => ({ tip: head, workspace: WORKSPACE.path }),
+      });
+      const { reached } = await claim(world, toSettle);
+      assert.equal(reached?.step, 'settle');
+      world.here.alter((repository) => { repository.pullRequests[0].body = 'The description the maker wrote.'; });
+      const settled = await world.run('settleMaker');
+      assert.equal(missed, failing ? 1 : 0, 'the read failed as the case says');
+      assert.equal(settled.outcome, 'review', `the settle returned the card to Review: ${JSON.stringify(settled)}`);
+      const described = world.here.events().filter(({ event }) => event === 'review.described');
+      assert.deepEqual(described.map(({ dispatch }) => dispatch), [world.started[0]], 'one record of the maker changing the description');
+      assert.equal(posted, 1, 'one set-aside comment posted');
+    });
+  }
 });
