@@ -359,8 +359,7 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
 
   return {
     concurrency,
-    claims,
-    inTurn,
+    claims, inTurn,
     killed,
     record,
     refused,
@@ -1141,10 +1140,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * no card to look at, it takes no turn, so no drain waits behind a pull for nothing.
    */
   const removeClosed = () => closedCards.list().length > 0 && inTurn(async () => {
-    if (claims.size > 0) return;
-    for (const card of closedCards.list()) {
-      if ((await stateOf(card)).read === 'closed') await closedCards.remove(card);
-    }
+    for (const card of claims.size > 0 ? [] : closedCards.list()) if ((await stateOf(card)).read === 'closed') await closedCards.remove(card);
   });
 
   /**
@@ -1814,10 +1810,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       } catch (refusal) {
         failures.push(refused('the event sink refused to record the drain trigger', refusal));
       }
-      if (recorded) {
-        await removeClosed();
-        drained?.();
-      }
+      if (recorded) { await removeClosed(); drained?.(); }
     }
     const worked = await Promise.allSettled(claimed.map((claim) => boundary.carryClaim(claim, freed, setAsides)));
     const ended = worked.map((result) => (result.status === 'fulfilled' ? result.value : { failure: result.reason }));
