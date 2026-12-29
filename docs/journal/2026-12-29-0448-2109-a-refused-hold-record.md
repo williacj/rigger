@@ -39,14 +39,19 @@ notice and its report. The branch and route, what moved where, the tests, the re
 |---|---|
 | P4 and C1 (P4 extended) | a judge's try drops `held: 'unrecorded'` from its dispatch's answer, or schedules a settle for it |
 | P5 and C2 (P5 extended) | a retry held with its record refused stops the retries, so a later `again` judge is never retried (X1) |
-| P6 and C3 (P6 rewritten over every panel) | the refused record goes unreported in any panel of one to three judges, as a first try or as a retry after its own `again`, with or without an ordinary peer; is reported behind another kept failure or the start-to-close failure; or replaces a kept cancellation |
+| P6 and C3 (P6 rewritten over every panel) | the refused record goes unreported in any panel of one to three judges, as a first try or as a retry after its own `again`, with or without an ordinary peer, its own dispatch ended by the start-to-close timeout or not; is reported behind another kept failure or the start-to-close failure; replaces a kept cancellation; or a held try, its record refused or not, whose dispatch the Service ended owes no notice or loses the typed timeout failure |
 | P7 and C4 (P7 extended) | a try held with its record refused owes no notice |
 | C5 | a judge's settle after a timeout loses `held` |
 | X1 and X2 | either order: the retries stop, a step is lost or repeated, or the notice's failure is reported in place of the refused record |
 
-The P4 to P7 tests are tests this acceptance names (`D33` rule 3.1). Each kept every value it covered
-at the base and gained the new input's values; none declares a requirement, and each still checks the
-behaviour it checked, so no behaviour moved elsewhere (rule 3.2).
+The P4 to P7 tests are tests this acceptance names (`D33` rule 3.1). None declares a requirement, and
+each still checks the behaviour it checked, so no behaviour moved elsewhere (rule 3.2). P4, P5 and P7
+kept every value they covered at the base and gained the new input's values. P6 did not keep its
+base's shape of inputs: the base crossed zero to three failed judges with one value try, held or not,
+ended or not. At the head it builds panels of one to three judges, which leaves out the base's four
+tries of three failed judges beside a value try. It covers each kind the base covered: failed and
+cancelled judges, a held or ordinary try, the start-to-close timeout, and up to three kept failures.
+Round 1's first rewrite lost the timeout on held tries, and round 2 found that, below.
 
 `test/activities.test.mjs`:
 
@@ -122,6 +127,30 @@ Receipts at `135d56a0`, each guarded as above:
 | X2's panel (test) | `judges: retries } });` → `judges: ['reviewer', 'architect'] } });` | `^X1 and X2` (activities) | `killed` | `X2: architect, reviewer: the premise: the panel in that order` |
 | the notice's closer (test) | `notices: HANDED_CLOSER,` → `notices: QUEUE,` | `^A2: a routed role's hold whose` | `killed` | `the notice names the saved hold's closer, <id>: api repos/.../issues -X POST ...` |
 | wording, survives | `a judge of ${run} was held` → `one judge of ${run} was held` | `P6 and C3` | `survived` | none: the test reads the run's ids and the record's name, not the sentence |
+
+## Round 2
+
+Both judges found that round 1's generator made the start-to-close timeout a kind of try of its own,
+always `ran`, so no held try, refused or not, was ever also ended. That happens when a judge answers
+`again` and its retry's dispatch then times out while its settle answers a hold, which `endedTry`
+passes on. Each value a try answers, `ran`, `held`, held with its record refused and `again`, now
+comes both with `ended: 'START_TO_CLOSE'` and without, as a first try or as a retry. The test asserts
+that panels ran holding a refused retry that ended, an ordinary held retry that ended, and three
+refused tries beside an ended one. A1's premise for a close not saved, or not known to be, now reads
+the file system calls admission's close had refused and the closers it left, not admission's wording.
+
+Receipts at `f8f39e49`, each guarded as above:
+
+| Probe | Replacement in `card-steps.mjs` | Test | Status | Failing assertion |
+|---|---|---|---|---|
+| T, the reviewer's | `reported`: no refused record where a held try ended | `^P6 and C3\|^X1 and X2\|^P7, as` | `killed` | `tries unrecorded:ended at [null], decide {"fails":true,...}: one event-refused failure` |
+| U, the reviewer's | the typed timeout only where a `ran` try ended | as T | `killed` | `tries held:ended at [null], decide {"action":"escalate"}, ...` (the answer, not the typed failure) |
+| the architect's notice | `noticeOwed`: a held try owes it only where not ended | `.` | `killed` | `tries held:ended at [null], ...: the steps` |
+| the architect's refusal | `reported`: only a refused try that did not end | `.` | `killed` | `tries unrecorded:ended at [null], ...: one event-refused failure` |
+| the architect's three | `reported`: none for three refused tries beside an ended one | `^P6 and C3` | `killed` | `tries unrecorded,unrecorded,unrecorded:ended at [null,null,null], ...: one event-refused failure` |
+| round 1's solo, retry and all, again | as in round 1 | `^P6 and C3\|^X1 and X2\|^P7, as` | each `killed` | `tries unrecorded at [null]`, `tries again,unrecorded at [null,0]`, `tries unrecorded at [null]` |
+| C3, again | `const reported = kept;` | `P6 and C3` | `killed` | `tries unrecorded at [null], ...: one event-refused failure` |
+| A1's wording, survives | `admission.mjs`: `admission cannot close at` → `admission could not close at` | `^A1` | `survived` | none: the premise reads the refused calls and the closers |
 
 ## Searches
 
