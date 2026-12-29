@@ -977,12 +977,16 @@ test('A1: a judge never started twice, whose hold L2 answers, is held where its 
 // a refused record or a later panel decision closes it a second time.
 test('X1 and X2: across each order\'s activities, a judge never started twice held with its admission.close record refused and the other judge\'s directory refused on its retry, admission is closed once', async () => {
   for (const [order, retries] of [['X1: reviewer, architect', ['reviewer', 'architect']], ['X2: architect, reviewer', ['architect', 'reviewer']]]) {
-    const here = activitiesWorld({ ...PAIRED, ...CLOSES.unrecorded, dispatching: onL1({ missing: { reviewer: 2, architect: 1 }, refusedAt: { architect: 2 } }) });
+    // The panel in the order its retries run in, as the card's kind names its judges.
+    const panel = review(pushed(HEAD), { change: { ...REVIEWED.change, judges: retries } });
+    const here = activitiesWorld({ ...panel, ...CLOSES.unrecorded, dispatching: onL1({ missing: { reviewer: 2, architect: 1 }, refusedAt: { architect: 2 } }) });
     const { env } = context();
     const run = ranIn(env, here);
-    assert.equal((await run('decide')).value?.action, 'judge', `${order}: the premise: the panel answered`);
-    for (const judge of ['reviewer', 'architect']) await run('prepareWorkspace', { judge });
-    for (const judge of ['reviewer', 'architect']) assert.deepEqual(await run('dispatchRole', { judge, interval: 1_000 }), { value: { outcome: 'again' } }, `${order}: ${judge}'s first try tried once more`);
+    const answered = (await run('decide')).value;
+    assert.equal(answered?.action, 'judge', `${order}: the premise: the panel answered`);
+    assert.deepEqual(answered.judges.map((judge) => judge.role), retries, `${order}: the premise: the panel in that order`);
+    for (const judge of retries) await run('prepareWorkspace', { judge });
+    for (const judge of retries) assert.deepEqual(await run('dispatchRole', { judge, interval: 1_000 }), { value: { outcome: 'again' } }, `${order}: ${judge}'s first try tried once more`);
     for (const judge of retries) {
       const prepared = await run('prepareWorkspace', { judge });
       if (judge === 'architect') assert.deepEqual(prepared, { value: { outcome: 'escalate' } }, `${order}: the architect's retry, its directory refused, escalates`);
@@ -992,6 +996,9 @@ test('X1 and X2: across each order\'s activities, a judge never started twice he
     assert.equal(here.closers().length, 1, `${order}: admission closed once`);
   }
 });
+
+/** The engine's queue of L2's notice calls, as `QUEUE`, but giving each hold's notice the closer admission linked, as the engine does. */
+const HANDED_CLOSER = { ...QUEUE, hold: ({ answer, closer, notice }) => driven(notice({ closer, others: [], hold: answer, admission: '/state/admission' })) };
 
 /** The time the routed role's usage limit resets, as its provider's output gives it. */
 const RESETS = '2026-12-15T15:00:00Z';
@@ -1009,7 +1016,7 @@ const SETTLE_READS = { comments: /issue\(number: 12\) \{ comments/, pulls: /pull
 async function routedSettle({ limited = true, close = 'recorded', refused } = {}) {
   let settling = false;
   const here = activitiesWorld({
-    escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices: QUEUE, ...CLOSES[close],
+    escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices: HANDED_CLOSER, ...CLOSES[close],
     before: async ({ args }) => { if (settling && refused !== undefined && SETTLE_READS[refused].test(args.join(' '))) throw new Error(`HTTP 502 refusing ${refused}`); },
     dispatching: onL1({ routed: async () => exited(1, limited ? { usageLimit: { provider: 'claude', resetsAt: RESETS } } : {}) }),
   });
@@ -1068,5 +1075,6 @@ test('A2: a routed role\'s hold whose admission.close record was refused closes 
   assert.ok(read !== -1 && opened[0] < read, `before the comments read: ${calls.join('\n')}`);
   const closers = here.closers();
   assert.equal(closers.length, 1, 'admission closed once');
+  assert.ok(calls[opened[0]].includes(closers[0].id), `the notice names the saved hold's closer, ${closers[0].id}: ${calls[opened[0]]}`);
   assert.ok(closers[0].reason.includes('claude') && closers[0].reason.includes(RESETS), `its reason naming the provider and the reset time: ${closers[0].reason}`);
 });

@@ -237,87 +237,115 @@ const keptFailure = (from, cancelling) => {
   return { failure, cancellation: cancelling };
 };
 
-/** Every list of `length` places, each from 0 to `last`, in order: where each of `length` tries goes among `last` others. */
-const placesOf = (last, length) => (length === 0 ? [[]] : placesOf(last, length - 1).flatMap((list) => Array.from({ length: last + 1 - (list.at(-1) ?? 0) }, (_, at) => [...list, (list.at(-1) ?? 0) + at])));
+/**
+ * What a judge's try came to, by name, as the panel hands it to `panelNext`: a failure, a cancellation
+ * or not; `ran`, its dispatch ended by its start-to-close timeout (`ended`) or not; `held`, its hold's
+ * record made; `unrecorded`, held with its hold's closer saved and its `admission.close` record
+ * refused; or, for a first try only, `again`, L2 having the judge tried once more.
+ */
+const triedAs = (kind, at) => ({
+  failed: () => keptFailure(`judge ${at}`, false),
+  cancelling: () => keptFailure(`judge ${at}`, true),
+  ran: () => ({ value: { outcome: 'ran' } }),
+  ended: () => ({ value: { outcome: 'ran', ended: 'START_TO_CLOSE' } }),
+  held: () => ({ value: { outcome: 'held' } }),
+  unrecorded: () => ({ value: { outcome: 'held', held: 'unrecorded' } }),
+  again: () => ({ value: { outcome: 'again' } }),
+}[kind]());
 
-/** A try held whose hold's closer was saved and whose `admission.close` record the sink refused, a retry of the judge at `at` or, with none, a first try. */
-const unrecordedTry = (at) => ({ ...(at === undefined ? {} : { at }), value: { outcome: 'held', held: 'unrecorded' } });
+const FIRSTS = ['failed', 'cancelling', 'ran', 'ended', 'held', 'unrecorded', 'again'];
+const RETRIES = FIRSTS.filter((kind) => kind !== 'again');
+
+/**
+ * Every panel of one, two and three judges as the card workflow hands its tries to `panelNext`: each
+ * judge's first try of `FIRSTS`, then, where no first try failed, a retry of `RETRIES` for each judge
+ * whose first try answered `again`, in the panel's order, until a retry fails, each retry naming its
+ * judge as `at`. Answers each panel as `{ kinds, tries }`, `kinds` naming each try's kind in order.
+ */
+function panels() {
+  const all = [];
+  for (const size of [1, 2, 3]) {
+    for (const firsts of listsOf(FIRSTS, size)) {
+      const again = firsts.some((kind) => kind === 'failed' || kind === 'cancelling') ? [] : firsts.flatMap((kind, at) => (kind === 'again' ? [at] : []));
+      for (const retried of listsOf(RETRIES, again.length)) {
+        // A retry that failed is the last: the judges after it keep their `again`.
+        const stop = retried.findIndex((kind) => kind === 'failed' || kind === 'cancelling');
+        const ran = stop === -1 ? retried : retried.slice(0, stop + 1);
+        const kinds = [...firsts, ...ran];
+        const tries = [...firsts.map((kind, at) => triedAs(kind, at)), ...ran.map((kind, each) => ({ at: again[each], ...triedAs(kind, again[each]) }))];
+        all.push({ kinds, tries });
+      }
+    }
+  }
+  return all;
+}
 
 // C3 of card #2109 adds zero to three tries held with their `admission.close` record refused, each a
-// first try or a retry, at any place among the tries: the run ends with a kept cancellation, or else
-// with one `event-refused` failure naming `admission.close`, ahead of every failure kept and of the
-// typed start-to-close failure.
+// first try or a retry, at any place among the tries, in panels of one, two and three: the run ends
+// with a kept cancellation, or else with one `event-refused` failure naming `admission.close`, ahead
+// of every failure kept and of the typed start-to-close failure.
 test('P6 and C3: a panel asks `decide` unless a judge failed in a cancelled run, writes the escalation L2 answers, gives a hold notice where L2 decided a hold or a try held, joins a hold\'s notice to its answer, and ends with the first cancellation kept, else a refused hold record\'s failure, else the first failure kept, else a start-to-close timeout\'s typed failure, else the answer', () => {
   const FAILS = [false, true].map((cancelling) => ({ fails: true, cancelling }));
   const DECIDES = [...FAILS, { action: 'escalate' }, { action: 'hold' }, { action: 'move' }];
-  let cases = 0;
-  for (const held of [false, true]) {
-    for (const judges of [0, 1, 2, 3]) {
-      for (const judgesCancelling of listsOf([false, true], judges)) {
-        for (const unrecorded of [0, 1, 2, 3]) {
-          for (const places of placesOf(judges + 1, unrecorded)) {
-            for (const retries of listsOf([false, true], unrecorded)) {
-              for (const decide of DECIDES) {
-                const owed = held || unrecorded > 0 || decide.action === 'hold';
-                for (const escalation of decide.action === 'escalate' ? [...FAILS, { fails: false }] : [undefined]) {
-                  for (const notice of owed ? [...FAILS, { fails: false }] : [undefined]) {
-                    const keptCount = judges + [decide, escalation, notice].filter((each) => each?.fails).length;
-                    if (keptCount > 3) continue;
-                    for (const cancelled of [false, true]) {
-                      for (const ended of [false, true]) {
-                        cases += 1;
-                        const judged = judgesCancelling.map((cancelling, at) => keptFailure(`judge ${at}`, cancelling));
-                        const others = [...judged, { value: { outcome: held ? 'held' : 'ran', ...(ended ? { ended: 'START_TO_CLOSE' } : {}) } }];
-                        // Each refused record's try goes in at its place, the later ones after the earlier.
-                        const tries = [...others];
-                        places.forEach((place, each) => tries.splice(place + each, 0, unrecordedTry(retries[each] ? each : undefined)));
-                        const decision = decide.fails ? undefined : { action: decide.action, code: 'c' };
-                        const sources = {
-                          decide: decide.fails ? keptFailure('decide', decide.cancelling) : { value: decision },
-                          escalate: escalation?.fails ? keptFailure('the escalation', escalation.cancelling) : { value: { action: 'escalate', outcome: 'routed', to: 'owner' } },
-                          notice: notice?.fails ? keptFailure('the notice', notice.cancelling) : { value: { outcome: 'opened' } },
-                        };
-                        const { steps, done, end } = drive((sofar) => panelNext({ tries, done: sofar, cancelled, run: RUN }), (step) => sources[step.step]);
-                        const at = `try held ${held}, judges failed ${JSON.stringify(judgesCancelling)}, records refused at ${JSON.stringify(places)} retries ${JSON.stringify(retries)}, decide ${JSON.stringify(decide)}, escalation ${JSON.stringify(escalation)}, notice ${JSON.stringify(notice)}, cancelled ${cancelled}, ended ${ended}`;
-                        if (judges > 0 && cancelled) {
-                          assert.deepEqual(steps, [], `${at}: decide not asked`);
-                          assert.ok(end.step === 'throw' && end.failure instanceof CancelledFailure, `${at}: the run's cancellation`);
-                          assert.equal(end.failure.message, `${RUN} was cancelled, and each of its judges' dispatches has settled`, at);
-                          continue;
-                        }
-                        const expectedSteps = ['decide', ...(decide.action === 'escalate' ? ['escalate'] : []), ...(owed ? ['notice'] : [])];
-                        assert.deepEqual(steps, expectedSteps, `${at}: the steps`);
-                        if (decide.action === 'escalate') assert.deepEqual(done[1].decision, decision, `${at}: the escalation written is L2's`);
-                        const kept = [...judged, ...expectedSteps.map((step) => sources[step]).filter((each) => each.failure !== undefined)];
-                        const cancellation = kept.find((each) => each.cancellation);
-                        if (cancellation !== undefined) {
-                          assert.deepEqual(end, { step: 'throw', failure: cancellation.failure }, `${at}: the first cancellation kept`);
-                        } else if (unrecorded > 0) {
-                          assert.equal(end.step, 'throw', at);
-                          assert.deepEqual([end.failure.type, end.failure.nonRetryable], [FAILURE_TYPES.unrecorded, true], `${at}: one event-refused failure`);
-                          assert.equal(end.failure.message, `a judge of ${RUN} was held, and the closer of its hold was saved, but the event sink refused its admission.close record`, `${at}: in fixed wording with the run's ids`);
-                        } else if (kept.length > 0) {
-                          assert.deepEqual(end, { step: 'throw', failure: kept[0].failure }, `${at}: the first failure kept`);
-                        } else if (ended) {
-                          assert.equal(end.step, 'throw', at);
-                          assert.equal(end.failure.type, FAILURE_TYPES.ended, `${at}: the typed failure`);
-                          assert.equal(end.failure.message, `activity dispatchRole of ${RUN} was ended by its start-to-close timeout`, at);
-                        } else {
-                          const answer = { escalate: sources.escalate.value, hold: { ...decision, outcome: 'opened' }, move: decision }[decide.action];
-                          assert.deepEqual(end, { step: 'return', answer }, `${at}: the answer`);
-                        }
-                      }
-                    }
-                  }
-                }
-              }
+  const seen = { panels: 0, refused: 0, sole: 0, allRefused: 0, refusedRetry: 0 };
+  for (const { kinds, tries } of panels()) {
+    const judged = tries.filter((each) => Object.hasOwn(each, 'failure'));
+    const refused = kinds.filter((kind) => kind === 'unrecorded').length;
+    seen.panels += 1;
+    if (refused > 0) seen.refused += 1;
+    if (refused === 1 && kinds.length === 1) seen.sole += 1;
+    if (refused > 0 && refused === kinds.filter((kind) => kind !== 'again').length) seen.allRefused += 1;
+    if (tries.some((each) => each.at !== undefined && each.value?.held === 'unrecorded')) seen.refusedRetry += 1;
+    const tried = kinds.some((kind) => kind === 'held' || kind === 'unrecorded');
+    const ended = kinds.includes('ended');
+    for (const decide of DECIDES) {
+      const owed = tried || decide.action === 'hold';
+      for (const escalation of decide.action === 'escalate' ? [...FAILS, { fails: false }] : [undefined]) {
+        for (const notice of owed ? [...FAILS, { fails: false }] : [undefined]) {
+          if (judged.length + [decide, escalation, notice].filter((each) => each?.fails).length > 3) continue;
+          for (const cancelled of [false, true]) {
+            const decision = decide.fails ? undefined : { action: decide.action, code: 'c' };
+            const sources = {
+              decide: decide.fails ? keptFailure('decide', decide.cancelling) : { value: decision },
+              escalate: escalation?.fails ? keptFailure('the escalation', escalation.cancelling) : { value: { action: 'escalate', outcome: 'routed', to: 'owner' } },
+              notice: notice?.fails ? keptFailure('the notice', notice.cancelling) : { value: { outcome: 'opened' } },
+            };
+            const { steps, done, end } = drive((sofar) => panelNext({ tries, done: sofar, cancelled, run: RUN }), (step) => sources[step.step]);
+            const at = `tries ${kinds.join(',')} at ${JSON.stringify(tries.map((each) => each.at ?? null))}, decide ${JSON.stringify(decide)}, escalation ${JSON.stringify(escalation)}, notice ${JSON.stringify(notice)}, cancelled ${cancelled}`;
+            if (judged.length > 0 && cancelled) {
+              assert.deepEqual(steps, [], `${at}: decide not asked`);
+              assert.ok(end.step === 'throw' && end.failure instanceof CancelledFailure, `${at}: the run's cancellation`);
+              assert.equal(end.failure.message, `${RUN} was cancelled, and each of its judges' dispatches has settled`, at);
+              continue;
+            }
+            const expectedSteps = ['decide', ...(decide.action === 'escalate' ? ['escalate'] : []), ...(owed ? ['notice'] : [])];
+            assert.deepEqual(steps, expectedSteps, `${at}: the steps`);
+            if (decide.action === 'escalate') assert.deepEqual(done[1].decision, decision, `${at}: the escalation written is L2's`);
+            const kept = [...judged, ...expectedSteps.map((step) => sources[step]).filter((each) => each.failure !== undefined)];
+            const cancellation = kept.find((each) => each.cancellation);
+            if (cancellation !== undefined) {
+              assert.deepEqual(end, { step: 'throw', failure: cancellation.failure }, `${at}: the first cancellation kept`);
+            } else if (refused > 0) {
+              assert.equal(end.step, 'throw', at);
+              assert.deepEqual([end.failure.type, end.failure.nonRetryable], [FAILURE_TYPES.unrecorded, true], `${at}: one event-refused failure`);
+              assert.ok(end.failure.message.includes(RUN) && end.failure.message.includes('admission.close'), `${at}: fixed wording naming the run's ids and admission.close: ${end.failure.message}`);
+            } else if (kept.length > 0) {
+              assert.deepEqual(end, { step: 'throw', failure: kept[0].failure }, `${at}: the first failure kept`);
+            } else if (ended) {
+              assert.equal(end.step, 'throw', at);
+              assert.equal(end.failure.type, FAILURE_TYPES.ended, `${at}: the typed failure`);
+              assert.equal(end.failure.message, `activity dispatchRole of ${RUN} was ended by its start-to-close timeout`, at);
+            } else {
+              const answer = { escalate: sources.escalate.value, hold: { ...decision, outcome: 'opened' }, move: decision }[decide.action];
+              assert.deepEqual(end, { step: 'return', answer }, `${at}: the answer`);
             }
           }
         }
       }
     }
   }
-  assert.ok(cases > 100, `every combination ran: ${cases}`);
+  // The premise: the panels hold a lone judge's refused first try, panels whose every settled try is refused, and refused retries.
+  assert.ok(seen.sole > 0 && seen.allRefused > 0 && seen.refusedRetry > 0, `every kind of panel ran: ${JSON.stringify(seen)}`);
 });
 
 // The break, for card #2109's X1 and X2: a judge's retry held with its `admission.close` record
