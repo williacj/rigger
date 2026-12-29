@@ -1024,11 +1024,9 @@ test('removing a card\'s directories that hold a scratch directory of 50,000 fol
  * each in a world of its own and run by a worker of its own in this test's process, on the dev
  * server, under `BESIDE`, the least heartbeat timeout. The first runs until the second's has
  * ended; the second's scratch directory holds 50,000 folders, each with one file, and L1 removes it
- * as its dispatch ends. Two tests observe it, each reading it for itself (rule 3.3): whichever reaches
- * it first starts it.
+ * as its dispatch ends.
  */
-let largeRemoval;
-const largeRemovalRan = (t) => (largeRemoval ??= (async () => {
+async function largeRemovalRan(t) {
   const kept = { ran: Promise.withResolvers(), release: Promise.withResolvers() };
   const keeping = makerWorld({
     role: async ({ answer, cwd }) => ({ command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout }),
@@ -1076,24 +1074,17 @@ const largeRemovalRan = (t) => (largeRemoval ??= (async () => {
   } finally {
     await worked.close();
   }
-})());
+}
 
-// Host reason: a real deadline; the Service's heartbeat timeout, the least the config admits, passes for no dispatch of a worker process that removes a large scratch directory.
+// Host reason: a real deadline; the Service's heartbeat timeout, the least the config admits, passes for no dispatch of a worker process that removes a large scratch directory, and the second dispatch heartbeats on its real timer from the event loop the removal shares.
 // Ordinary decision counterpart: test/scratch-removal.test.mjs :: given two judges' scratch directories of 50,000 folders each removed at once in one process, each removal removes only its own directory
 // proves R-WORK-78
-test('removing a dispatch\'s scratch directory of 50,000 folders, while a second dispatch runs in the same worker process under the least heartbeat timeout, ends no dispatch by a heartbeat timeout, and leaves no file of the directory', SETTLES_WITHIN, async (t) => {
+test('removing a dispatch\'s scratch directory of 50,000 folders, while a second dispatch runs in the same worker process under the least heartbeat timeout, ends no dispatch by a heartbeat timeout, leaves no file of the directory, and the second dispatch heartbeats within the bound throughout', SETTLES_WITHIN, async (t) => {
   const ran = await largeRemovalRan(t);
   assert.deepEqual([ran.kept, ran.removed], [{ outcome: 'ran' }, { outcome: 'ran' }], 'both dispatches ran to their end');
   for (const event of [ran.keptEvent, ran.removedEvent]) assert.equal(await event('activityTaskTimedOutEventAttributes'), undefined, 'the Service timed out no activity of either run');
   assert.deepEqual(ran.removal.answer, { left: [], unrecorded: [] });
   assert.ok(ran.removal.made.length >= 100_000, `the directory held ${ran.removal.made.length} paths`);
   assert.equal(existsSync(ran.removal.path), false, 'no file of the removed directory is left');
-});
-
-// Host reason: a real deadline; the second dispatch heartbeats on its real timer, from the event loop the removal shares, on the execution the test above starts.
-// Ordinary decision counterpart: its claim depends on no decision Rigger makes: the event loop turns between L1's asynchronous file-system calls as Node runs them.
-// proves R-WORK-78
-test('while a dispatch\'s scratch directory of 50,000 folders is removed in the worker process, the second dispatch there heartbeats within the bound', SETTLES_WITHIN, async (t) => {
-  const { removal, beats } = await largeRemovalRan(t);
-  heartbeatsWithin(beats, removal.from, removal.to, BESIDE.interval, 'the live removal');
+  heartbeatsWithin(ran.beats, ran.removal.from, ran.removal.to, BESIDE.interval, 'the live removal');
 });

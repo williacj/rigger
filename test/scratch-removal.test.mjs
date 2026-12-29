@@ -159,11 +159,14 @@ const INTERVAL = 7_000;
  * moves only as the test moves it, for L3 and L0 both. Each git call L0 starts once the command has
  * settled answers nothing until it is killed where `hanging` is set, as the controlled host's
  * scripted child does. `read` answers L2's read of the card's labels, and `files` is the removal's
- * file system. `during` is awaited once the dispatch has started, before the clock moves, and
- * `passed` is called once the clock has moved as far as it will. It answers the activity's outcome, what L2's settle of the maker then answered, the
+ * file system. The clock moves only where `moves` is set: a dispatch the deadline does not end
+ * runs to its end on a still clock, however long the host takes over its real git and file-system
+ * calls. `during` is awaited once the dispatch has started, before the clock moves, and so is the
+ * first git call that never answers where `hanging` is set; `passed` is called once the clock has
+ * moved as far as it will. It answers the activity's outcome, what L2's settle of the maker then answered, the
  * removal's events, the log, and the scratch directory.
  */
-async function makerEnds(t, { read = async () => false, hanging = false, files, during = async () => {}, passed = () => {} } = {}) {
+async function makerEnds(t, { read = async () => false, hanging = false, moves = false, files, during = async () => {}, passed = () => {} } = {}) {
   const directory = realpathSync.native(temporaryDirectory('rigger-deadline-', { context: t }));
   const repository = repositoryAt(join(directory, 'repository'), { README: 'fixture\n' });
   const workspace = join(directory, 'workspace');
@@ -174,11 +177,14 @@ async function makerEnds(t, { read = async () => false, hanging = false, files, 
   const { host } = controlled;
   Object.assign(host, { stat: realHost.stat, realpath: realHost.realpath, access: realHost.access });
   let hang = false;
+  let hung;
+  const hangs = new Promise((resolve) => { hung = resolve; });
   const { spawn } = host;
   host.spawn = (command, args, options) => {
     if (!(hang && command === 'git')) return spawn(command, args, options);
     const child = controlled.scriptedChild(command, options);
     table.push({ pid: child.pid, group: child.pid, ppid: host.pid(), state: 'S', name: command, command, started: 'Thu Oct 29 12:00:00 2026' });
+    hung();
     return child;
   };
   const now = () => NOW + host.clock.now();
@@ -206,15 +212,17 @@ async function makerEnds(t, { read = async () => false, hanging = false, files, 
   await env.run(here.acts.decide, { card: CARD });
   await env.run(here.dispatches.prepareWorkspace, { card: CARD });
   let settled;
-  env.run(here.dispatches.dispatchRole, { card: CARD, interval: INTERVAL }).then((value) => { settled = { value }; }, (reason) => { settled = { reason: reason.name } });
+  const running = env.run(here.dispatches.dispatchRole, { card: CARD, interval: INTERVAL }).then((value) => { settled = { value }; }, (reason) => { settled = { reason: reason.name }; });
   await during({ settled: () => settled !== undefined });
+  if (hanging) await hangs;
   // Time moves an interval at a time, as far as the start-to-close timeout and no further.
-  for (let at = INTERVAL; settled === undefined && at < START_TO_CLOSE; at += INTERVAL) {
+  for (let at = INTERVAL; moves && settled === undefined && at < START_TO_CLOSE; at += INTERVAL) {
     await controlled.advance(at);
     for (let turns = 0; turns < 100; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
   }
   passed();
-  await turnsUntil(() => settled !== undefined, 'the dispatch\'s end within its start-to-close timeout');
+  if (moves) await turnsUntil(() => settled !== undefined, 'the dispatch\'s end within its start-to-close timeout');
+  else await running;
   hang = false;
   const settle = await new MockActivityEnvironment({ startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: now() }).run(here.acts.settleMaker, { card: CARD });
   const removals = here.events().filter(({ event }) => ['workspace.left', 'workspace.removed', 'labels.unread'].includes(event)).map(({ event, path, row, reason }) => ({ event, path, row, reason }));
@@ -245,17 +253,17 @@ test('where the read of the card\'s labels, a call to git or the deletion has no
   assert.deepEqual(removed.outcome, { value: { outcome: 'ran' } });
 
   let asked = false;
-  const unread = await makerEnds(t, { read: () => { asked = true; return new Promise(() => {}); }, during: () => turnsUntil(() => asked, 'the read of the labels') });
+  const unread = await makerEnds(t, { moves: true, read: () => { asked = true; return new Promise(() => {}); }, during: () => turnsUntil(() => asked, 'the read of the labels') });
   retainedWhole(unread, removed, 'the read of the labels');
   assert.equal(unread.removals.filter(({ event }) => event === 'labels.unread').length, 1, 'the read that gave no answer is recorded as failed');
 
-  const unanswered = await makerEnds(t, { hanging: true });
+  const unanswered = await makerEnds(t, { moves: true, hanging: true });
   retainedWhole(unanswered, removed, 'a call to git');
   assert.match(unanswered.removals.find(({ event }) => event === 'workspace.left').reason, /ran past its timeout/);
 
   const slow = recordedFiles((name) => name === 'unlink');
   // The deletion's calls go on once the clock has passed the deadline.
-  const deleting = await makerEnds(t, { files: slow.files, during: () => turnsUntil(slow.held, 'the deletion'), passed: slow.release });
+  const deleting = await makerEnds(t, { moves: true, files: slow.files, during: () => turnsUntil(slow.held, 'the deletion'), passed: slow.release });
   retainedWhole(deleting, removed, 'the deletion');
   assert.ok(readdirSync(deleting.scratch).length > 0, 'the deletion stopped short');
 });
