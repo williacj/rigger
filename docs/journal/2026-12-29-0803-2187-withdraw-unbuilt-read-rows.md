@@ -39,6 +39,10 @@ Measured at `90463d80`, the commit before this paragraph:
   host files: 87 passed, 0 failed.
 - The full `npm run test:host` did not finish within the session's 30-minute command bound and
   was stopped, so the rest of the host tier is unproved here until CI runs it.
+- CI's `fast` check failed at `ab5dfc04`, job 162569326414 of run 52544086312. The session was
+  not permitted to read its log, so the cause is unknown. At that head on macOS, `npm test`
+  passed 11528 with 0 failed, and `budget:package`, `budget:instructions`, `check:ids`,
+  `check:words` and `check:headers` passed. The commit adding this line starts a second run.
 - Preflight's `lands-in` lists every changed path but the journal, because it reads only the
   backticked paths of the card's "Lands in" bullet. "What changes" names each of those files.
 - Preflight's `clean` fails on untracked files under `.claude-tmp/`: the harness's output and the
