@@ -108,8 +108,11 @@ export function retryNext(firsts, retried) {
 /** What a settle answers of a usage-limit hold whose closer was saved, recorded or not, which is owed its notice ("A provider's usage limit"). */
 const NOTICED = Object.freeze(['closed', 'unrecorded']);
 
-/** The first usage-limit hold any of `settled`, settles' answers, answered, as `held`; undefined where none did. */
-const limitOf = (settled) => settled.map((each) => each?.held).find((held) => held !== undefined && held !== null);
+/** Each usage-limit hold the settles in `settled` answered, in their order. */
+const limitsOf = (settled) => settled.map((each) => each?.held).filter((held) => held !== undefined && held !== null);
+
+/** The first usage-limit hold any of `settled`, settles' answers, answered, as `held`, which a routed role keeps across its tries (P8); undefined where none did. */
+const limitOf = (settled) => limitsOf(settled)[0];
 
 /**
  * Whether `value`, what a judge's try answered, is L2's hold of a judge whose dispatch never started,
@@ -118,8 +121,21 @@ const limitOf = (settled) => settled.map((each) => each?.held).find((held) => he
  */
 const heldByL2 = (value) => value?.outcome === 'held';
 
-/** The first usage-limit hold any of `tries`, a panel's judges' tries, answered, as `limitOf` says; L2's holds are not among them. */
-const judgeLimit = (tries) => limitOf(tries.map((each) => each.value).filter((value) => !heldByL2(value)));
+/**
+ * The usage-limit hold of the settles in `settled` that a run reports. Each close after the owner's
+ * `resume` is its own, so a later one may not stand whole where an earlier one did: a refused record
+ * comes ahead of any other, then the first hold not whole, then a closed one.
+ */
+const reportedLimit = (settled) => {
+  const held = limitsOf(settled);
+  return held.find((each) => each === 'unrecorded') ?? held.find((each) => each !== 'closed') ?? held[0];
+};
+
+/** The values of `tries`, a panel's judges' tries, but L2's holds. */
+const judgeValues = (tries) => tries.map((each) => each.value).filter((value) => !heldByL2(value));
+
+/** The usage-limit hold of `tries`, a panel's judges' tries, that the panel reports, as `reportedLimit` says. */
+const judgeLimit = (tries) => reportedLimit(judgeValues(tries));
 
 /**
  * Whether a panel owes a hold other than a usage limit's its notice: where `decision`, L2's panel
@@ -132,7 +148,7 @@ const holdOwed = ({ decision, tries, failures }) => decision?.action === 'hold' 
  * Whether a panel owes a hold its notice: where `holdOwed` says, or where any judge's settle answered
  * a usage-limit hold whose closer was saved, recorded or not.
  */
-export const noticeOwed = ({ decision, tries, failures }) => holdOwed({ decision, tries, failures }) || NOTICED.includes(judgeLimit(tries));
+export const noticeOwed = ({ decision, tries, failures }) => holdOwed({ decision, tries, failures }) || limitsOf(judgeValues(tries)).some((held) => NOTICED.includes(held));
 
 /**
  * The failure of run `run` where a judge's try answered a hold whose closer was saved and whose
@@ -360,7 +376,7 @@ export function placedOf(done) {
 export function dispatchingNext({ card, done }) {
   const next = dispatchingFrom(done);
   if (next.step !== 'return' && next.step !== 'throw') return next;
-  const limited = unheld(card, limitOf(done.filter(({ step }) => step === 'settle').filter((each) => !failed(each)).map(({ value }) => value)), 'maker');
+  const limited = unheld(card, reportedLimit(done.filter(({ step }) => step === 'settle').filter((each) => !failed(each)).map(({ value }) => value)), 'maker');
   if (limited.length === 0) return next;
   return { step: 'throw', failure: firstOf(next.step === 'throw' ? [...limited, done.at(-1)] : limited) };
 }

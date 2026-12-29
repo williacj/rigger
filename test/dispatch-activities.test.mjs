@@ -986,6 +986,38 @@ test('two judges of one panel each stopped at a usage limit link one closer for 
     assert.equal(told.length, 2, `each closer given its own notice: ${JSON.stringify(told)}`);
     assert.notEqual(told[0], told[1], 'on its own closer');
   });
+  // The second close, after the resume, is its own, so it may not stand whole where the first did; the panel reports it (the architect's probe on round 2).
+  for (const [cell, type] of [['unrecorded', FAILURE_TYPES.unrecorded], ['unsaved', FAILURE_TYPES.failed], ['unknown', FAILURE_TYPES.failed]]) {
+    await t.test(`the owner resuming admission between the two settles, the second close then ${cell}`, async () => {
+      let second = false;
+      const sink = recordingSink((event) => { if (second && cell === 'unrecorded' && event === 'admission.close') throw new Error('ENOSPC: no space left on device, write'); }).sink;
+      const fs = fsWith({
+        linkSync: (...args) => { if (second && cell !== 'unrecorded') throw Object.assign(new Error('EIO: i/o error, link'), { code: 'EIO' }); return nodeFs.linkSync(...args); },
+        openSync: (path, flags) => { if (second && cell === 'unknown' && typeof flags === 'number') throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); return nodeFs.openSync(path, flags); },
+      });
+      const admission = moduleOver(stateOf(), { fs, sink });
+      const peer = Promise.withResolvers();
+      const scene = await limitScene({ judges: ['reviewer', 'architect'], ends: { reviewer: limitedExit(RESETS), architect: peer.promise }, admission, ending: true, notices: { hold: async () => ({ issue: 30 }) } });
+      await scene.dispatched[0];
+      const first = await scene.settle('reviewer');
+      await admission.resume();
+      assert.deepEqual([first.held, admission.read().state], ['closed', 'open'], 'the premise: the first settle closed admission, and the owner resumed it');
+      second = true;
+      peer.resolve(limitedExit(RESETS));
+      await scene.dispatched[1];
+      const last = await scene.settle('architect');
+      assert.equal(last.held, cell, 'the premise: the second close came to the cell');
+      // In either panel order, the panel ends with the second close's failure, its notice, if any, asked as the workflow asks it.
+      for (const tries of [[{ value: first }, { value: last }], [{ value: last }, { value: first }]]) {
+        const run = (name) => scene.env.run(scene.here.acts[name], { card: CARD });
+        const done = [{ step: 'decide', value: { action: 'move', code: 'c' } }];
+        const next = () => panelNext({ card: CARD, tries, done, cancelled: false, run: 'run r-1' });
+        if (next().step === 'notice') done.push(await run('holdNotice').then((value) => ({ step: 'notice', value }), (failure) => ({ step: 'notice', failure, cancellation: false })));
+        const end = next();
+        assert.deepEqual([end.step, end.failure?.type], ['throw', type], `${tries[0].value.held} first: the run reports the second close's ${cell}`);
+      }
+    });
+  }
 });
 
 /**
