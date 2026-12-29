@@ -1830,6 +1830,31 @@ test('an exit during a pass kills its group only within a second of the read tha
   });
 });
 
+// The defect: a read that lists another program's process and nothing known, taken for one that confirms the group, so the exit just after kills that program.
+// Part of R-STATE-45, whose own test is above.
+test('an exit during a pass signals nothing in a group whose number another program took after the kill of that pass, however lately a read listed it', { timeout: 30_000 }, async (t) => {
+  const world = failedReadWorld(t);
+  const [{ group }] = world.models;
+  const [ours, other] = [group + 1, group + 61];
+  let [killed, listed] = [undefined, undefined];
+  const { signal } = world.host;
+  const act = await acts(world, 'a pass', {
+    begins() { world.table.delete(group + 9); world.runsProcess(ours, { group }); },
+    reads({ part }) { if (part === 'starts' && killed !== undefined) listed = world.clock.elapsed(); },
+  });
+  world.host.signal = (target, name) => {
+    const answer = signal(target, name);
+    if (act.begun && killed === undefined && target === -group && name === 'SIGKILL') { killed = world.clock.elapsed(); world.table.delete(ours); world.runsProcess(other, { group, started: LATER }); }
+    return answer;
+  };
+  act.go();
+  await world.runsUntil(() => act.over || (killed !== undefined && listed - killed > 1500), 'no read listed the other program');
+  assert.deepEqual([act.over, world.isEnded(ours), world.isEnded(other)], [false, true, false], 'the premise: the pass ended its own process and spared the other, and still waits on the group');
+  const from = world.signals.length;
+  exitCleanup();
+  assert.deepEqual([world.signals.slice(from).filter(({ target, name }) => name !== 0 && [-group, other].includes(target)), world.isEnded(other)], [[], false], 'another program was signalled');
+});
+
 // The defect: an exited process that no read had listed taken for proof of the group, so the exit just after kills another program that has joined it.
 // Part of R-STATE-45, whose own test is above.
 test('an exit just after a pass read only an exited process that no read had listed signals nothing in the group', { timeout: 30_000 }, async (t) => {
