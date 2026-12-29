@@ -251,6 +251,11 @@ export function committedAt(path) {
   return gitIn(path, 'rev-parse', 'HEAD').trim();
 }
 
+/** Has git forget each worktree of the repository at `repository` whose directory is gone. */
+export function pruneWorktreesAt(repository) {
+  gitIn(repository, 'worktree', 'prune');
+}
+
 /** Removes a fixture worktree, permitting dirty bytes to be discarded only with explicit force. */
 export function removeWorktreeAt(repository, path, force = false) {
   gitIn(repository, 'worktree', 'remove', ...(force ? ['--force'] : []), path);
