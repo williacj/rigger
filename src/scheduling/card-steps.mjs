@@ -62,6 +62,13 @@ export function dispatchFailed({ name, input, failure, cancelled, run }) {
 }
 
 /**
+ * What a judge's try answers where the Service ended its dispatch by its timeout of type `ended` and
+ * the judge's settle answered `settled`: the settle's `outcome`, and its `held` where it tells what
+ * became of a hold, as they came, with the timeout type as `ended`.
+ */
+export const endedTry = (settled, ended) => ({ outcome: settled.outcome, ...(settled.held === undefined ? {} : { held: settled.held }), ended });
+
+/**
  * The next step of one try of a judge whose steps are `steps`, where `done` holds what each step so
  * far came to: its directory, each of its steps in turn until L2 withholds it, its dispatch, and that
  * dispatch's settle. The try answers what its last step answered: a directory not made, a withheld
@@ -105,6 +112,12 @@ export function retryNext(firsts, retried) {
  */
 export const noticeOwed = ({ decision, tries, failures }) => decision?.action === 'hold' || tries.some((each) => each.value?.outcome === 'held') || failures.some(holdSaved);
 
+/**
+ * The failure of run `run` where a judge's try answered a hold whose closer was saved and whose
+ * `admission.close` record the event sink refused, the recording halt (`R-RECORD-9`).
+ */
+const unrecordedHold = (run) => ApplicationFailure.create({ type: FAILURE_TYPES.unrecorded, message: `a judge of ${run} was held, and the closer of its hold was saved, but the event sink refused its admission.close record`, nonRetryable: true });
+
 /** The failure of `kept`, each `{ failure, cancellation }` in the order kept, that a run ends with: a cancellation, or else the first kept. */
 const firstOf = (kept) => (kept.find(({ cancellation }) => cancellation) ?? kept[0]).failure;
 
@@ -115,7 +128,9 @@ const firstOf = (kept) => (kept.find(({ cancellation }) => cancellation) ?? kept
  * panel decision, an escalation it answers is written (the architect's ruling M6 on #1600), and then
  * a hold's notice, where `noticeOwed` says one is owed. A judge's failure, a failed `decide`, a failed
  * escalation write and a failed notice are kept, and the first fails the run only once all of these
- * are done (the architect's ruling on #2089). Otherwise the run ends on the decision, the notice's
+ * are done (the architect's ruling on #2089). Where any try answered a hold whose `admission.close`
+ * record was refused, `held: 'unrecorded'`, one failure saying so is reported ahead of them, a
+ * cancellation still ending the run as one. Otherwise the run ends on the decision, the notice's
  * outcome joined to a hold's; where the Service ended any of the judges' dispatches by its
  * start-to-close timeout, it fails typed ("Redo on Temporal").
  */
@@ -131,7 +146,9 @@ export function panelNext({ tries, done, cancelled, run }) {
   const kept = [...judged, ...done.filter(failed)];
   const noticed = done.find(({ step }) => step === 'notice');
   if (noticed === undefined && noticeOwed({ decision, tries, failures: kept.map(({ failure }) => failure) })) return { step: 'notice' };
-  if (kept.length > 0) return { step: 'throw', failure: firstOf(kept) };
+  // A hold whose record was refused was known first, so it is reported ahead of every failure kept after it (`R-RECORD-9`).
+  const reported = tries.some((each) => each.value?.held === 'unrecorded') ? [{ failure: unrecordedHold(run), cancellation: false }, ...kept] : kept;
+  if (reported.length > 0) return { step: 'throw', failure: firstOf(reported) };
   if (tries.some((each) => each.value?.ended === 'START_TO_CLOSE')) return { step: 'throw', failure: endedBy('dispatchRole', 'START_TO_CLOSE', run) };
   if (escalation !== undefined) return { step: 'return', answer: escalation.value };
   if (decision.action === 'hold' && noticed !== undefined) return { step: 'return', answer: { ...decision, outcome: noticed.value.outcome } };
