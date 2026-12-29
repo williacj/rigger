@@ -39,7 +39,7 @@ notice and its report. The branch and route, what moved where, the tests, the re
 |---|---|
 | P4 and C1 (P4 extended) | a judge's try drops `held: 'unrecorded'` from its dispatch's answer, or schedules a settle for it |
 | P5 and C2 (P5 extended) | a retry held with its record refused stops the retries, so a later `again` judge is never retried (X1) |
-| P6 and C3 (P6 extended) | the refused record goes unreported, is reported behind another kept failure or the start-to-close failure, or replaces a kept cancellation |
+| P6 and C3 (P6 rewritten over every panel) | the refused record goes unreported in any panel of one to three judges, as a first try or as a retry after its own `again`, with or without an ordinary peer; is reported behind another kept failure or the start-to-close failure; or replaces a kept cancellation |
 | P7 and C4 (P7 extended) | a try held with its record refused owes no notice |
 | C5 | a judge's settle after a timeout loses `held` |
 | X1 and X2 | either order: the retries stop, a step is lost or repeated, or the notice's failure is reported in place of the refused record |
@@ -53,10 +53,10 @@ behaviour it checked, so no behaviour moved elsewhere (rule 3.2).
 | Test | Defect it catches |
 |---|---|
 | A1 | a judge's hold whose record was refused fails its try, by its dispatch or by its settle; or a close not saved, or not known to be, stops failing |
-| X1 and X2 | across each order's activities admission is closed more than once, or a retry fails |
+| X1 and X2 | in either panel order, as `decide` answers it, the reviewer's retry fails rather than answering held with its record refused, the architect's refusal is not escalated, or the panel's decision does not escalate. It counts the closers, but each order asks for only one close, so it does not show a second hold reusing the first close |
 | A2 (every hold and read) | the refused record is lost behind a failed read, or another hold's answer changes |
 | A2 (the log entry), `R-RECORD-9` | the log entry under the failure's id lacks the refused record or the read's message |
-| A2 (once, and the notice), `R-FAIL-9` | the close is made twice, names no provider or reset time, or the notice waits for the read |
+| A2 (once, and the notice), `R-FAIL-9` | the close is made twice, names no provider or reset time, the notice waits for the read, or the notice names a closer other than the saved one |
 
 ## Mutation receipts
 
@@ -91,6 +91,38 @@ Rows C1, C2 and C4, and the A2 notice item, mutate code the base already had, as
   admission record's closers and the forge calls' arguments, each fixed by a documented contract
   (`admission.mjs`'s `close`, L0's reads). So no other survived receipt applies.
 
+## Round 1
+
+Both judges found three test gaps at `68551cec`, and no production defect:
+
+1. The C3 generator always added an ordinary `ran` or `held` try beside each refused hold, so no
+   panel had a lone refused try, only refused tries, or a refused retry after its own `again`. The P6
+   and C3 test now builds every panel of one to three judges as the workflow hands its tries over:
+   each first try failed, cancelled, `ran`, ended by start-to-close, `held`, held with its record
+   refused or `again`, then a retry for each `again` while no first try failed, in the panel's order
+   until a retry fails. It crosses each panel with P6's other inputs, and asserts that panels of each
+   of those three shapes ran.
+2. The X2 activity case used X1's panel, so `decide` still answered reviewer first. It now uses a kind
+   naming the judges architect first, and asserts the panel's order as `decide` answers it.
+3. The A2 notice was made through a queue handing a fixed closer, `abc123`, unlike the saved one. The
+   case now uses `HANDED_CLOSER`, a queue handing the closer admission linked, as the engine's does, and
+   asserts that the notice's issue names the saved closer's id.
+
+The P6 and C3 message assertion now asks for the run's ids and `admission.close` in the message, not
+one exact sentence.
+
+Receipts at `135d56a0`, each guarded as above:
+
+| Probe | Source: anchor, then replacement | Test | Status | Failing assertion |
+|---|---|---|---|---|
+| solo, the architect's | `panelNext`: `const reported = tries.some` → `const reported = tries.length > 1 && tries.some` | `P6 and C3\|^X1 and X2\|^P7, as` | `killed` | `tries unrecorded at [null], decide {"fails":true,...}: one event-refused failure` |
+| retry, the architect's | as solo → `const reported = !(tries.length === 2 && tries[0].value?.outcome === 'again' && tries[1].at === 0) && tries.some` | as solo | `killed` | `tries again,unrecorded at [null,0], ...: one event-refused failure` |
+| all, the reviewer's | as solo → `const reported = !tries.every((each) => each.value?.outcome === 'again' \|\| each.value?.held === 'unrecorded') && tries.some` | as solo | `killed` | `tries unrecorded at [null], ...: one event-refused failure` |
+| C3 | `const reported = tries.some(...) ? [...] : kept;` → `const reported = kept;` | `P6 and C3` | `killed` | `tries unrecorded at [null], ...: one event-refused failure` |
+| X2's panel (test) | `judges: retries } });` → `judges: ['reviewer', 'architect'] } });` | `^X1 and X2` (activities) | `killed` | `X2: architect, reviewer: the premise: the panel in that order` |
+| the notice's closer (test) | `notices: HANDED_CLOSER,` → `notices: QUEUE,` | `^A2: a routed role's hold whose` | `killed` | `the notice names the saved hold's closer, <id>: api repos/.../issues -X POST ...` |
+| wording, survives | `a judge of ${run} was held` → `one judge of ${run} was held` | `P6 and C3` | `survived` | none: the test reads the run's ids and the record's name, not the sentence |
+
 ## Searches
 
 - Every caller that closes admission for a hold, `grep -n "closeHold\|closed(card\|await closed(" src/scheduling/*.mjs`
@@ -99,6 +131,19 @@ Rows C1, C2 and C4, and the A2 notice item, mutate code the base already had, as
   instance.
 - The literal `{ outcome, ended }` (ruling R2), `grep -n "outcome: settled.outcome" src/scheduling/*.mjs`:
   only `endedTry` in `card-steps.mjs`.
+
+- Round 1's three fault classes, at `135d56a0`:
+  - A C3 generator needing an ordinary peer: `git grep -nE 'panelNext\(' -- test` hits
+    `card-steps.test.mjs` 313 (P6 and C3, now every panel), 363 (X1 and X2, two judges with an
+    escalating peer, as the card's X cases are) and 465 (P7 as the panel acts on it, no refused hold).
+    No other instance.
+  - An X2 fixture keeping X1's panel: `git grep -nE '\.\.\.PAIRED' -- test/activities.test.mjs` hits
+    853 and 860 (memory cases, no order claim) and 959 (A1, one judge driven, no order claim). No
+    other instance.
+  - A fixed notice closer beside a saved admission closer: `git grep -nE 'notices: QUEUE|admitting:|HANDED_CLOSER' -- 'test/activities*.mjs'`
+    hits `QUEUE` at 476, 569 and 599, each over the world's default admission double, whose closer id
+    is `QUEUE`'s own `abc123`, and `admitting:` only in `CLOSES`, which the A2 cases now pair with
+    `HANDED_CLOSER` (1019). A1 and X1/X2 give no notices queue. No other instance.
 
 ## Under `D45`
 
