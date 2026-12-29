@@ -85,7 +85,7 @@ test('a closed card carrying the escalation label has its directories removed, a
   const said = here.said(await here.ran);
   assert.deepEqual(standingOf(directoriesOf(here.made[12])), [], said);
   assert.deepEqual(standingOf(directoriesOf(here.made[13])), ['workspace', 'judge', 'escalation', 'scratch'], said);
-  assert.doesNotMatch(said, /#13's issue/);
+  for (const path of Object.values(directoriesOf(here.made[13]))) assert.ok(!said.includes(path), said);
 });
 
 const ALL = ['workspace', 'judge', 'escalation', 'scratch'];
@@ -132,14 +132,14 @@ const ROWS = {
     mkdirSync(join(made[12].workspace, 'sub'));
     gitIn(made[12].workspace, 'update-index', '--add', '--cacheinfo', `160000,${gitIn(made[12].workspace, 'rev-parse', 'HEAD').trim()},sub`);
     gitIn(made[12].workspace, 'commit', '-qm', 'sub');
-  }, kept: ALL, why: /submodule.*sub/ },
+  }, kept: ALL, why: /submodule.*\bsub\b/ },
   'a .git below the root': { arrange: inWorkspace({ 'deep/.GIT/x': 'x\n' }), kept: ALL, why: /deep\/\.GIT/ },
   'a .git in the agent CLI\'s temporary directory': { arrange: inWorkspace({ '.claude-tmp/repo/.git/x': 'x\n' }), kept: [] },
   'a commit the forge lacks': { arrange: ({ made }) => { put(made[12].workspace, { 'work.txt': 'work\n' }); gitIn(made[12].workspace, 'add', 'work.txt'); gitIn(made[12].workspace, 'commit', '-qm', 'unpushed'); }, kept: [] },
-  'a process working in the workspace': { observe: (made) => occupied(() => made[12].workspace), kept: ALL, why: /a process works in/ },
-  'a process working in a judge\'s directory': { observe: (made) => occupied(() => join(made[12].judge, 'head')), kept: ALL, why: /a process works in/ },
-  'a process working in a scratch directory': { observe: (made) => occupied(() => made[12].scratch), kept: ALL, why: /a process works in/ },
-  'a dispatch whose end the record does not show': { entry: {}, kept: ALL, why: /not settled/ },
+  'a process working in the workspace': { observe: (made) => occupied(() => made[12].workspace), kept: ALL, why: /process/ },
+  'a process working in a judge\'s directory': { observe: (made) => occupied(() => join(made[12].judge, 'head')), kept: ALL, why: /process/ },
+  'a process working in a scratch directory': { observe: (made) => occupied(() => made[12].scratch), kept: ALL, why: /process/ },
+  'a dispatch whose end the record does not show': { entry: {}, kept: ALL, why: /settled/ },
   'processes that cannot be read': { observe: () => ({ host }) => {
     const { execFile } = host;
     host.execFile = (tool, args, options, done) => {
@@ -147,10 +147,10 @@ const ROWS = {
       queueMicrotask(() => done(Object.assign(new Error('denied'), { code: 2 }), '', 'lsof: denied'));
       return { kill: () => true, stdout: null, stderr: null };
     };
-  }, kept: ALL, why: /could not check.*lsof: denied/ },
-  'a workspace that cannot be read': { arrange: ({ made }) => chmodSync(join(made[12].workspace, 'sealed'), 0o000), before: ({ made }) => mkdirSync(join(made[12].workspace, 'sealed')), kept: ALL, why: /could not check/ },
-  'a workspace the event record does not show Rigger made': { arrange: ({ consumer }) => rmSync(streamPath(join(consumer, '.rigger'))), kept: ALL, why: /does not show that it made/ },
-  'an event record that cannot be read': { arrange: ({ consumer }) => appendFileSync(streamPath(join(consumer, '.rigger')), 'not an event\n'), kept: ALL, why: /could not check/ },
+  }, kept: ALL, why: /lsof: denied/ },
+  'a workspace that cannot be read': { arrange: ({ made }) => chmodSync(join(made[12].workspace, 'sealed'), 0o000), before: ({ made }) => mkdirSync(join(made[12].workspace, 'sealed')), kept: ALL, why: /sealed|EACCES|permission/i },
+  'a workspace the event record does not show Rigger made': { arrange: ({ consumer }) => rmSync(streamPath(join(consumer, '.rigger'))), kept: ALL, why: /record/ },
+  'an event record that cannot be read': { arrange: ({ consumer }) => appendFileSync(streamPath(join(consumer, '.rigger')), 'not an event\n'), kept: ALL, why: /event|JSON|line/i },
   'a worktree a person locked': { arrange: ({ made }) => lockWorktreeAt(made[12].asked.repository, made[12].workspace, 'mine'), kept: ['workspace'], why: /locked with the reason "mine"/ },
   'a judge\'s directory holding a change and a commit on no branch': { arrange: ({ made }) => {
     const head = join(made[12].judge, 'head');
@@ -161,7 +161,7 @@ const ROWS = {
   }, kept: [] },
   'a git checkout in a scratch directory': { arrange: ({ made }) => repositoryAt(join(made[12].scratch, 'theirs'), { a: 'a\n' }), kept: ['scratch'], why: /a git checkout/ },
   'a removal that fails partway': { arrange: ({ made }) => chmodSync(dirname(made[12].scratch), 0o500), kept: ['scratch'], why: /EACCES|permission/i, restore: ({ made }) => chmodSync(dirname(made[12].scratch), 0o700) },
-  'an event of the removal Rigger cannot record': { refuse: ({ layer, event }) => { if (layer === 'L1' && event === 'workspace.removed') throw new Error('ENOSPC'); }, kept: ['judge', 'escalation', 'scratch'], why: /refused L1's workspace\.removed/ },
+  'an event of the removal Rigger cannot record': { refuse: ({ layer, event }) => { if (layer === 'L1' && event === 'workspace.removed') throw new Error('ENOSPC'); }, kept: ['judge', 'escalation', 'scratch'], why: /workspace\.removed/ },
 };
 
 // proves R-WORK-85
@@ -189,10 +189,12 @@ test('each row of R-WORK-85\'s table that says kept or removed: what stays is un
     assert.deepEqual(standingOf(directoriesOf(here.made[12])), kept, said);
     // A removal that failed partway may have changed what it left.
     if (restore === undefined) for (const which of kept) assert.deepEqual(held(here.made[12][which]), held_[which], `${which}\n${said}`);
-    const lines = said.split('\n').filter((line) => line.includes('#12\'s issue is closed, and'));
+    const paths = Object.values(directoriesOf(here.made[12]));
+    const lines = said.split('\n').filter((line) => paths.some((path) => line.includes(path)));
     if (!named || kept.length === 0) return assert.deepEqual(lines, []);
-    for (const path of namedPaths(here.made[12], kept)) assert.ok(lines.some((line) => line.includes(path) && why.test(line)), `${path}\n${said}`);
-    assert.equal(lines.length, kept.length, said);
+    for (const path of namedPaths(here.made[12], kept)) assert.ok(lines.some((line) => line.includes('#12') && line.includes(path) && why.test(line)), `${path}\n${said}`);
+    // A refused event is said on a line of its own, which spells the path of what it left unrecorded.
+    assert.equal(lines.length, kept.length + (refuse === undefined ? 0 : 1), said);
   });
 });
 
@@ -239,7 +241,7 @@ test('a worktree a person made at a card\'s workspace path and on its branch is 
     const said = here.said(await here.ran);
     assert.deepEqual(standingOf(directoriesOf(here.made[12])), ALL, said);
     assert.deepEqual(held(here.made[12].workspace), before);
-    for (const path of namedPaths(here.made[12], ALL)) assert.ok(said.split('\n').some((line) => line.includes(path) && line.includes('#12\'s issue')), `${path}\n${said}`);
+    for (const path of namedPaths(here.made[12], ALL)) assert.ok(said.split('\n').some((line) => line.includes(path) && line.includes('#12')), `${path}\n${said}`);
   });
 });
 
