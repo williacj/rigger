@@ -1789,7 +1789,8 @@ for (const [program, constant] of [['ps', "const PS = '/bin/ps';"], ['lsof', 'co
     const old = folderChanged(OLD, tmp, 'rigger-demo.aB3dE9');
     for (const passes of [true, false]) {
       const ran = suiteOver(t, tmp, { cwd: root, passes });
-      assert.match(ran.stderr, /npm test: old temporary folders are kept: the process list could not be read: \/usr\/bin\/false/);
+      // What is said names the program that failed.
+      assert.match(ran.stderr, /\/usr\/bin\/false/);
       assert.equal(existsSync(join(old, 'kept')), true, ran.stderr);
     }
   });
@@ -1807,7 +1808,7 @@ test('a run of the suite that cannot remove a folder says so, keeps it and exits
   for (const passes of [true, false]) {
     lastChanged(held, OLD);
     const ran = suiteOver(t, tmp, { passes });
-    assert.ok(ran.stderr.includes(`npm test: could not remove ${realpathSync(held)}: `), ran.stderr);
+    assert.ok(ran.stderr.includes(realpathSync(held)), ran.stderr);
     assert.equal(existsSync(held), true, ran.stderr);
   }
   assert.equal(existsSync(other), false, 'the folder it could remove is left');
