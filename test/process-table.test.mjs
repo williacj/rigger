@@ -63,7 +63,7 @@ test('the process table reports an unreaped command exit as a hexadecimal wait s
 });
 
 // The defect: a process that goes between the check of its name and the read of it taken as a failed read.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 // Host reason: OS behaviour, which is what bash and cat answer as the name goes.
 // Deterministic counterpart: test/network-boundary.test.mjs :: the real entry-point closure admits only the reviewed network boundaries,
 // which holds the script's text whole, so it fails where the read's order or its exits change. Only a shell shows what they do.
