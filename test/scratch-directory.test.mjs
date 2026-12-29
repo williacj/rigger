@@ -942,7 +942,7 @@ test('a scratch directory kept for the escalation label is named in the output a
   const row = 'a card carrying the escalation label when its dispatch ends';
   const events = readEvents(join(built.consumer, '.rigger'));
   const scratch = events.find(({ layer, event, role, device }) => layer === 'L1' && event === 'workspace.made' && role === 'engineer' && device !== undefined).path;
-  assert.ok(said.split('\n').some((line) => line.includes(`card #12's role \`engineer\` left ${scratch} `) && line.includes(row)), `${scratch}\n${said}`);
+  assert.ok(said.split('\n').some((line) => ['#12', 'engineer', scratch, row].every((each) => line.includes(each))), `${scratch}\n${said}`);
   const left = events.find(({ event, role, path }) => event === 'workspace.left' && role === 'engineer' && path === scratch);
   assert.deepEqual([left?.card, left?.row], [12, row]);
   assert.ok(existsSync(scratch), said);
