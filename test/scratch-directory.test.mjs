@@ -158,7 +158,7 @@ test('for each role the config names, the TMPDIR the Codex adapter sets is 22 by
 
 /** Each row of R-WORK-78 that retains a leftover, by how its "Situation" opens there. */
 const ROWS = {
-  sign: 'a sign under R-STATE-31 or R-STATE-46',
+  sign: 'a sign under R-STATE-31 or R-STATE-58',
   escalated: 'a card carrying the escalation label when its dispatch ends',
   untaken: "a git checkout, or a worktree of the repository Rigger works, under the scratch directory, that Rigger does not take as the dispatch's",
   elsewhere: 'a worktree of another repository',

@@ -338,7 +338,7 @@ export async function makeScratch({ host, state, base, role, card, dispatch, rep
 
 /** The rows of `R-WORK-78` that retain a leftover as its dispatch ends, by how each one's "Situation" opens. */
 const RETAINS = {
-  sign: 'a sign under R-STATE-31 or R-STATE-46',
+  sign: 'a sign under R-STATE-31 or R-STATE-58',
   escalated: 'a card carrying the escalation label when its dispatch ends',
   untaken: "a git checkout, or a worktree of the repository Rigger works, under the scratch directory, that Rigger does not take as the dispatch's",
   elsewhere: 'a worktree of another repository, or any other git checkout whose git directory lies outside the scratch directory',

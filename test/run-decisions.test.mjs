@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { run as runVerb } from '../src/cli/run.mjs';
 import { admissionOf, closerText, seed, TIME } from './admission-world.mjs';
@@ -11,6 +11,7 @@ import { transitionsIn, assertSinglePull, assertNestedOutcomes, mostHeld, FOUR_R
 import { claim, consumerHolding, columnsOf, movesOf, eventsOf, claimBoard, claimWithAgent, plannedAgent, refusingJudgeStart as refuseJudge } from './claim-world.mjs';
 import { run as surface } from '../src/cli/verbs.mjs';
 import { forgeAt, seedRepositoryAt } from './fake-gh.mjs';
+import { namesPath } from './judge-record.mjs';
 
 /** The consumer's config: the template's, with its repository, its board and N filled in, and kinds listing no provisioning. */
 const config = (concurrency) => consumerConfig(concurrency);
@@ -683,4 +684,26 @@ test('run finishes its panel and refuses the freed-slot pull when admission beco
   const world = controlledPolicy(TWO_READY.items, { rules: FEATURE_REFUSED, actions: { ...panelled(10), ...panelled(20) } });
   const ran = await world.verb('run', () => seed(world.state, 'not-a-closer'));
   await assertUnreadablePull(world, world.agent, ran);
+});
+
+/** The two sentences an unreadable record's reason ends with, copied from card #2113's "The message". */
+const CLEAR_THE_RECORD = 'Rigger leaves this file as it is. Once no agent Rigger started is alive, delete it and start Rigger again.';
+
+// proves R-STATE-11, R-STATE-37
+test('run over a record of process groups holding only NUL bytes names the file and how to clear it, claims nothing and leaves its bytes', async () => {
+  const bytes = Buffer.alloc(64);
+  let path;
+  const ran = await claimBoard(FOUR_READY, { settings: config(3), initial: runVerb, prepare: ({ consumer }) => {
+    path = join(consumer, '.rigger', 'groups.json');
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
+  } });
+
+  assert.ok(namesPath(ran.err, path), ran.err);
+  assert.ok(ran.err.includes(CLEAR_THE_RECORD), ran.err);
+  assert.notEqual(ran.code, 0, ran.out);
+  assert.deepEqual(await columnsOf(ran), { 10: 'Ready', 20: 'Ready', 30: 'Ready', 40: 'Ready' });
+  assert.deepEqual(await movesOf(ran), []);
+  assert.deepEqual(ran.agentRuns(), []);
+  assert.deepEqual(readFileSync(path), bytes);
 });
