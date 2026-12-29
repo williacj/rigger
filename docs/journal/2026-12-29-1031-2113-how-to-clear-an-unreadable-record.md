@@ -54,3 +54,6 @@ Run on macOS on 2026-12-29:
 - `npm test` at the merge base: 11,538 tests, 11,535 passed, 0 failed.
 - `npm run test:host -- test/kill-recorded.test.mjs test/run.test.mjs test/dispatch.test.mjs`, with
   the source change in place: 158 tests, 158 passed.
+- `npm run preflight -- 2113`: `lands-in`, `matrix`, `spec-style`, `paths` and `added-timer` passed. `clean`
+  failed on one untracked directory, `.claude-tmp/`, the agent session's own sockets and temporary files.
+  It is not part of the change and stays uncommitted.
