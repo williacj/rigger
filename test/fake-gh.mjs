@@ -13,6 +13,7 @@ import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
 import { defaultBranchIn, entryIn, pullStateOf, recordEvent, timelineNodes } from './fake-repository.mjs';
 import { blockerNode, bodyHistoryOf } from './fake-repository.mjs';
 import { changedCountOf, changedFilesOf } from './fake-repository.mjs';
+import { comparisonIn } from './fake-repository.mjs';
 
 /** How the fake `gh` names a command it was run with: as the command line itself. */
 const spelled = (args) => ['gh', ...args].join(' ');
@@ -640,12 +641,17 @@ async function fileAt(board, state, operation) {
 async function diffReply(board, state, args) {
   const pull = repositoryOf(state).pull(Number(pathIn(state, args).split('/')[1]));
   if (!pull) throw notFound('https://docs.github.com/rest/pulls/pulls#get-a-pull-request');
-  const errors = pull.declinedErrors ?? [{ resource: 'PullRequest', field: 'diff', code: 'too_large' }];
-  if (pull.declined) throw new GhPrinted(`gh: ${pull.declined} (HTTP 406)`, JSON.stringify({ message: pull.declined, errors, status: '406' }));
-  if (pull.diff.includes('\x1b') && !args.includes('--allow-escape-sequences')) {
+  return printedDiff(args, pull.diff, pull.declined, pull.declinedErrors);
+}
+
+/** What gh prints of `diff`, asked for with `args`, or of the forge's refusal `declined` to serve it. */
+function printedDiff(args, diff, declined, declinedErrors) {
+  const errors = declinedErrors ?? [{ resource: 'PullRequest', field: 'diff', code: 'too_large' }];
+  if (declined) throw new GhPrinted(`gh: ${declined} (HTTP 406)`, JSON.stringify({ message: declined, errors, status: '406' }));
+  if (diff.includes('\x1b') && !args.includes('--allow-escape-sequences')) {
     throw new GhFailure('the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway');
   }
-  return pull.diff;
+  return diff;
 }
 
 /** The `changed_files` of a pull request the test listed files or gave a count for, `null` answering none. */
@@ -883,6 +889,15 @@ const COMMANDS = {
     const mergeBase = held?.mergeBase ?? (state.origin ? comparedIn(state.origin, base, head).mergeBase : null);
     if (!mergeBase) throw notFound('https://docs.github.com/rest/commits/commits#compare-two-commits');
     return JSON.stringify({ merge_base_commit: { sha: mergeBase } });
+  },
+  // The comparison's diff, served as a pull request's is (`comparisonIn`).
+  // Where real gh can differ (D29 rule 12.5): a refusal is scripted and untied, in the form of a
+  // pull request diff's HTTP 406; a comparison the fake holds none of answers 404 here.
+  [commandOf(['api', 'repos/_/_/compare/_..._', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences'])]: async (board, state, args) => {
+    const [base, head] = pathIn(state, args).slice('compare/'.length).split('...');
+    const compared = comparisonIn(repositoryOf(state).held().pullRequests, state.origin, base, head);
+    if (!compared) throw notFound('https://docs.github.com/rest/commits/commits#compare-two-commits');
+    return printedDiff(args, compared.diff, compared.declined);
   },
   // Where real gh can differ (D29 rule 12.5): scripted `permissionFailures`, the default role `write` for
   // an account no seed names, and the `permission` this derives from a role are copies no read-only
