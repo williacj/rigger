@@ -1613,13 +1613,13 @@ function reachedUnread(named = [], stuck, { unlisted, unconfirmed }, kill) {
  * `UNREAPED_BOUND` has passed, and the cleanup goes on: it cannot wait longer on a process table it
  * cannot read.
  */
-export function containNow(group, { readTimeout, watch, host = realHost }) {
+export function containNow(group, { readTimeout, host = realHost }) {
   requireHost(host);
   const { ps } = host;
   const { now } = host.clock;
   const spawn = host.spawnSync;
   const kill = host.signal;
-  if (!occupied(group, kill)) return watch?.vacate(), { kills: [] };
+  if (!occupied(group, kill)) return { kills: [] };
   // Each step ends `readTimeout` after it begins, and its reads are given up `spare` after that.
   const within = (step, spare = 0) => {
     const deadline = now() + readTimeout;
@@ -1642,8 +1642,7 @@ export function containNow(group, { readTimeout, watch, host = realHost }) {
   let stuck = [];
   try {
     ({ leader, stuck } = readingNow(emptied(group, seen, kill, readTimeout, now), ps, readTimeout, undefined, now, spawn));
-    // Where signal 0 finds no such group, its id has left the dispatch.
-    if (stuck.length === 0) { if (watch !== undefined && !occupied(group, kill)) watch.vacate(); if (leader === undefined) unread = 'the process table did not list it'; }
+    if (leader === undefined && stuck.length === 0) unread = 'the process table did not list it';
   } catch (error) {
     // A failed first look is retained in seen.beforeUnread; send its pending group kill now.
     if (!seen.sent) signal(group, 'SIGKILL', kill);
@@ -2498,10 +2497,10 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
     // A read that says whose the group is answers whether it is the dispatch's, tells L1 of its members where it is, and of each member a read
     // before it listed, by pid alone. One that shows another's leader has dropped those (`runFor`). One that fails says neither, so what was listed waits on.
     const told = (members, same) => {
-      // The group's id can have passed on since the ending killed the group, with no read of the dispatch's to show it. So where the read of a
-      // pass, or of an entry that says what its group is known by, lists no live leader, the group is the dispatch's only by a process it shares with the last read that confirmed the group.
+      // The group's id can have passed on since the ending killed the group, with no read of the dispatch's to show it. So where a pass's
+      // read lists no live leader, the group is the dispatch's only by a process it shares with the last read that confirmed the group.
       const tied = same && ties(watch, group, started, members.all, runs(watch));
-      const unsure = same && (whole || watch?.entry?.members !== undefined) && members.size > 0 && !tied;
+      const unsure = same && whole && members.size > 0 && !tied;
       // A read that lists nothing alive shows only that nothing there needs ending (`R-STATE-38`). The exited processes it lists can be another
       // program's, so it refreshes nothing that a later read or a signal rests on.
       if (tied && watch !== undefined && members.size > 0) prove(watch, watch.members = members.all);
@@ -2511,7 +2510,7 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
       if (same && pass !== undefined && members.size > 0) pass.confirmed = host.clock.elapsed();
       // Where the group emptied as the read ran, each it lists may have left the group before, so L1 is told of it by pid alone.
       if (same || !others.has(watch?.entry)) for (const [pid, start] of members) watch?.seen({ pid, ...(same ? { started: start } : {}) });
-      if (unsure) throw Object.assign(new Error('its leader has gone, and no process in it is one the last read that confirmed it listed, so L0 could not tell whether it is the dispatch\'s'), { unsure });
+      if (unsure) throw new Error('its leader has gone, and no process in it is one the last read that confirmed it listed, so L0 could not tell whether it is the dispatch\'s');
       return same;
     };
     if (groupRead) {
@@ -2521,7 +2520,7 @@ export async function killRecordedGroup({ group, started, tracked = [], emitter,
         ours = told(starts, recorded(watch, starting ? [] : kills, 'recorded.unended', group, started, starts, ran));
       } catch (error) {
         // A pass over the whole dispatch goes on to its other parts, and hands back the group as unread.
-        if (!(whole || error.unsure) || pass?.exited) throw error;
+        if (!whole || pass.exited) throw error;
         pendingReads.push({ kind: 'group', group, reason: error.message });
       }
     }

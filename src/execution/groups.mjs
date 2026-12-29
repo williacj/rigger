@@ -82,8 +82,7 @@ function readEntries(path) {
  * Whether `entry` names a group a dispatch can hold, the start of its leader, the dispatch's
  * directory by an absolute path where it has one, with its device and inode as decimal strings
  * where it has them, its scratch directory as `scratch`, an absolute `path` with its device and
- * inode likewise, where it has one, its tracked processes as `tracked` where it has any, what its
- * group is known by once its command has returned as `members`, each likewise by pid and start, whether a
+ * inode likewise, where it has one, its tracked processes as `tracked` where it has any, whether a
  * read or a signal has shown that the group's id has left the dispatch as `vacated`, the
  * attempt at its card it was made for as `attemptId`, a string, where its caller named one, and a
  * dispatch the record can hold. No group
@@ -96,7 +95,7 @@ const isEntry = (entry) => typeof entry === 'object' && entry !== null
   && (entry.workspace === undefined || (typeof entry.workspace === 'string' && isAbsolute(entry.workspace)))
   && [entry.device, entry.inode].every(isDecimal)
   && (entry.scratch === undefined || (typeof entry.scratch === 'object' && entry.scratch !== null && typeof entry.scratch.path === 'string' && isAbsolute(entry.scratch.path) && [entry.scratch.device, entry.scratch.inode].every(isDecimal)))
-  && [entry.tracked, entry.members].every((named) => named === undefined || (Array.isArray(named) && named.every(isTracked)))
+  && (entry.tracked === undefined || (Array.isArray(entry.tracked) && entry.tracked.every(isTracked)))
   && [entry.settled, entry.vacated].every((mark) => mark === undefined || typeof mark === 'boolean')
   && (entry.unended === undefined || (Array.isArray(entry.unended) && entry.unended.every(isUnended)))
   && (entry.unread === undefined || (Array.isArray(entry.unread) && entry.unread.every(isUnread)))
@@ -227,12 +226,12 @@ export const signsOf = (entry, wrote, { unended = [], unread = [] }) => {
  * Writes `fields` over those of `held`'s entry in the record in `directory`, adding the entry where the
  * record holds none. An empty list leaves the entry without that field, and any other field stays.
  * Given `wrote`, the signs the entry's dispatch wrote before, `fields` replaces those signs alone,
- * and `wrote` then names what they hold. What `held` says of the group, `vacated` and `members`, goes in with every write.
+ * and `wrote` then names what they hold.
  */
 export function keepEntry(directory, held, fields, { wrote, ...options } = {}) {
   const entries = readGroups(directory);
   const at = entries.findIndex((entry) => sameEntry(entry, held));
-  const before = { ...(at < 0 ? held : entries[at]), ...(held.vacated === true ? { vacated: true } : {}), ...(held.members === undefined ? {} : { members: held.members }) };
+  const before = { ...(at < 0 ? held : entries[at]), ...(held.vacated === true ? { vacated: true } : {}) };
   const kept = Object.fromEntries(Object.entries({ ...before, ...fields, ...(wrote === undefined ? {} : signsOf(before, wrote, fields)) }).filter(([, value]) => value !== undefined && !(Array.isArray(value) && value.length === 0)));
   for (const sign of fields.unended ?? []) wrote?.add(processOf(sign));
   for (const sign of fields.unread ?? []) wrote?.add(partOf(sign));
@@ -263,7 +262,7 @@ export function settleGroup(directory, group, { unended = [], unread = [], answe
   const left = none ? signs : signsOf(signs, new Set(), { unread: answered });
   try {
     if (none) writeGroups(directory, entries.filter((each) => !isOf(each, group, held)), options);
-    else if (entry !== undefined) keepEntry(directory, held ?? entry, { ...fields, settled: true, ...left }, options);
+    else if (entry !== undefined) keepEntry(directory, entry, { ...fields, settled: true, ...left }, options);
   } catch (refusal) {
     refusedSettles.set(asHeld(directory, entry), left);
     throw refusal;
