@@ -510,6 +510,18 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       return admissions(failure) && failure.unknown ? 'unknown' : 'unsaved';
     }
   };
+  /**
+   * What a dispatch's settle answers beside its outcome of `role`'s dispatch for `card`, the board's
+   * `item`, that ended `outcome`: `held`, as `limitHeld` says, where its provider stopped it at a usage
+   * limit, and nothing otherwise. A hold whose closer was saved, recorded or not, has its notice first,
+   * so a forge read of the settle that fails after it leaves it given; a notice that fails is written
+   * to the worker's log, and `holdNotice` answers the same.
+   */
+  const limitSettled = async (card, item, role, outcome) => {
+    const held = await limitHeld(card, item, role, outcome);
+    if (held === 'closed' || held === 'unrecorded') await notified(card).catch((failure) => logged(`card #${card}'s usage-limit hold notice`, failure));
+    return held === undefined ? {} : { held };
+  };
   const itemOf = async (card) => {
     const item = (await board.readItems()).find((each) => each.number === card);
     if (item === undefined) throw new Error(`card #${card} is not on the board`);
@@ -810,10 +822,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const held = kept(card);
       if (held.escalation === undefined || held.role === undefined) throw new Error(`card #${card} has no routed role of this run's to settle`);
       const { outcome, dispatch } = held.role;
-      const limit = await limitHeld(card, held.item, held.answer.role.role, { ...outcome, dispatch });
-      const hold = limit === undefined ? {} : { held: limit };
-      // A saved hold has its notice before the settle reads the forge, so a read that fails leaves it given; `holdNotice` answers the same.
-      if (limit === 'closed' || limit === 'unrecorded') await notified(card).catch((failure) => logged(`card #${card}'s usage-limit hold notice`, failure));
+      const hold = await limitSettled(card, held.item, held.answer.role.role, { ...outcome, dispatch });
       const ended = await guarded().roleSettled(held.item, held.escalation, outcome, { dispatch, firstFailure: held.roleFailure });
       if (ended?.action === 'again') {
         held.roleFailure = outcome;
@@ -833,25 +842,30 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * in this process, L1 having ended its group, so the outcome keeps its exit code, and concludes
      * it once (`concluded`), answering what that came to. A dispatch that never started is handed to
      * L2 as v0's `directories` ask hands it. One this process holds no outcome of, as a dead
-     * engine's, is not settled.
+     * engine's, is not settled. A dispatch its provider stopped at a usage limit closes admission
+     * before L2 reads the forge for it, as `limitSettled` says, and answers `held` beside its outcome.
      */
     settleJudge: async ({ card, judge: role }) => {
       const held = kept(card);
       const ran = held.panel?.[role];
       if (ran?.pending === undefined) return { outcome: 'left' };
       const { judge, outcome } = await ran.pending;
-      return concluded(held, role, judge, outcome);
+      const hold = await limitSettled(card, held.item, role, outcome);
+      return { ...(await concluded(held, role, judge, outcome)), ...hold };
     },
 
     /**
      * Has L2 settle the card's maker. After a maker that continued the card's work and exited 0, a
      * stale head is read again every 5 seconds until a read that starts a minute after the first.
+     * A maker this run dispatched that its provider stopped at a usage limit closes admission first,
+     * before L2 reads the forge, as `limitSettled` says, and the settle answers `held` beside its outcome.
      */
     settleMaker: async ({ card }) => {
       const held = kept(card);
       const { attempt } = held;
       if (attempt === undefined) throw new Error(`card #${card} has no attempt of this run's to settle`);
       const { item, continuing, startHead, rulings } = attempt;
+      const hold = attempt.maker === undefined ? {} : await limitSettled(card, item, makerOf(item), attempt.maker);
       attempt.settled = true;
       const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path };
       const { outcome, dispatch, tip, tipFailure, workspace, noClock } = { ...left, ...maker(card, left) };
@@ -869,20 +883,20 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
           await pause(5_000);
         }
       } catch (failure) {
-        if (failure?.code === REVIEW_WITHHELD) return { outcome: 'withheld' };
+        if (failure?.code === REVIEW_WITHHELD) return { outcome: 'withheld', ...hold };
         throw failure;
       }
       if (settled?.action === 'escalate') keep(card, item, settled);
-      if (settled?.action !== undefined) return { outcome: settled.action, category: settled.category };
+      if (settled?.action !== undefined) return { outcome: settled.action, category: settled.category, ...hold };
       // A maker that never started is handed back to L2 for its attempt decision, as v0's loop hands it.
       if (unstarted(outcome)) {
         attempt.settled = false;
-        return { outcome: 'unstarted' };
+        return { outcome: 'unstarted', ...hold };
       }
-      if (settled?.open === undefined) return { outcome: 'left' };
+      if (settled?.open === undefined) return { outcome: 'left', ...hold };
       // The facts the settle answered stand for this run's next `decide`, whatever the board shows by then.
       held.settle = settled;
-      return { outcome: 'review', pull: settled.open[0].number, head: settled.open[0].head };
+      return { outcome: 'review', pull: settled.open[0].number, head: settled.open[0].head, ...hold };
     },
 
     /**

@@ -103,3 +103,18 @@ export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', lab
     events: () => (existsSync(streamPath(join(directory, 'events'))) ? readEvents(join(directory, 'events')) : []),
   };
 }
+
+/**
+ * The engine's queue of L2's notice calls, as `activities` is handed it: each hold's call is driven
+ * to its end, each rename it asks for answered made, on the closer L3 hands it, with no other
+ * closer's issue and `admission` as the admission record's path, as `notify` in
+ * `src/scheduling/loop.mjs` drives it.
+ */
+export const noticeQueue = (admission = '/state/admission') => ({
+  hold: async ({ answer, closer, notice }) => {
+    const steps = notice({ closer, others: [], hold: answer, admission });
+    let step = await steps.next();
+    while (!step.done) step = await steps.next({ status: 'fulfilled' });
+    return step.value;
+  },
+});

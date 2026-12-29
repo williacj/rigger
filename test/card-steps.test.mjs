@@ -14,6 +14,7 @@ import { ActivityFailure, ApplicationFailure, CancelledFailure, RetryState, Time
 
 import { acted, decideNoticeOwed, dispatchFailed, escalationNext, judgeFinished, judgingNext, noticeOwed, panelNext, pastEmptying, retryNext, timeoutOf } from '../src/scheduling/card-steps.mjs';
 import { dispatchingNext, mergingNext } from '../src/scheduling/card-steps.mjs';
+import { endedTry } from '../src/scheduling/card-steps.mjs';
 import { defaultPayloadConverter } from '@temporalio/common';
 
 import { FAILURE_TYPES, failureConverter, MARKS } from '../src/scheduling/failures.mjs';
@@ -626,5 +627,162 @@ test('S1 to S4: a step of a dispatching claim that failed fails the run with its
     const { steps, end } = dispatchingRun(decisions, { ...ANSWERS, settle, [failing]: { failure } });
     assert.equal(steps.at(-1), failing, `a failed ${failing} is the last step`);
     assert.deepEqual(end, { step: 'throw', failure }, `a failed ${failing} fails the run`);
+  }
+});
+
+/** What a maker's or a judge's settle answers of its usage-limit hold, as `limitHeld` in `src/scheduling/activities.mjs` names each, or none for no limit. */
+const LIMIT_HOLDS = Object.freeze([undefined, 'closed', 'unrecorded', 'unknown', 'unsaved']);
+
+/** The holds whose closer was saved, recorded or not, which a notice is owed for ("A provider's usage limit", step 4). */
+const NOTICED = Object.freeze(['closed', 'unrecorded']);
+
+/**
+ * The failure a maker's or a judge's usage-limit hold that did not stand whole is reported with, by
+ * what its settle said of it, `whose` naming whose dispatch it was: card #2128's "The failure cells",
+ * worded as `UNHELD` words a routed role's.
+ */
+const limitUnheld = (whose) => ({
+  unrecorded: [FAILURE_TYPES.unrecorded, `card #12's ${whose} was stopped at a usage limit, and the closer of its hold was saved, but the event sink refused its admission.close record`],
+  unknown: [FAILURE_TYPES.failed, `card #12's ${whose} was stopped at a usage limit, and whether the closer of its hold was saved cannot be told, so admission may be open; the worker's log holds why`],
+  unsaved: [FAILURE_TYPES.failed, `card #12's ${whose} was stopped at a usage limit, and the closer of its hold was not saved, so admission may be open; the worker's log holds why`],
+});
+
+/** What `end`, a run's end, reports of a failure: its type, its message and whether it is retried. */
+const reported = (end) => [end.failure.type, end.failure.message, end.failure.nonRetryable];
+
+test('P4, a usage limit: a judge\'s try answers the hold its settle answered, settled after its dispatch or after the Service ended it, and is not rejected', () => {
+  for (const held of LIMIT_HOLDS) {
+    for (const ended of [false, true]) {
+      const hold = held === undefined ? {} : { held };
+      const answers = {
+        prepareWorkspace: { outcome: 'made' },
+        // A dispatch the Service ended is settled in the workflow's `dispatched`, which answers what that settle came to.
+        dispatchRole: { outcome: 'ran', ...(ended ? { ended: 'HEARTBEAT', ...hold } : {}) },
+        settleJudge: { outcome: 'ran', ...hold },
+      };
+      const { steps, end } = drive((sofar) => judgingNext({ steps: [], done: sofar }), (step) => ({ value: answers[step.step] }));
+      const at = `held ${held ?? 'none'}, ended ${ended}`;
+      assert.deepEqual(steps, ['prepareWorkspace', 'dispatchRole', ...(ended ? [] : ['settleJudge'])], `${at}: the steps`);
+      assert.deepEqual(end, { step: 'return', answer: { outcome: 'ran', ...(ended ? { ended: 'HEARTBEAT' } : {}), ...hold } }, `${at}: the try answers the hold`);
+    }
+  }
+});
+
+test('P7, a usage limit: a panel owes a hold notice where any judge\'s settle answered a hold whose closer was saved, recorded or not, and not for one not saved or not known to be', () => {
+  for (const decision of [{ action: 'hold' }, { action: 'move' }]) {
+    for (const heldTry of [false, true]) {
+      for (const held of LIMIT_HOLDS) {
+        for (const at of [0, 1]) {
+          const tries = [{ value: { outcome: heldTry ? 'held' : 'ran' } }, { value: { outcome: 'ran' } }, { failure: applied() }];
+          if (held !== undefined) tries[at] = { value: { ...tries[at].value, held } };
+          const where = `decision ${decision.action}, a try held ${heldTry}, limit ${held ?? 'none'} on try ${at}`;
+          assert.equal(noticeOwed({ decision, tries, failures: [] }), decision.action === 'hold' || heldTry || NOTICED.includes(held), where);
+        }
+      }
+    }
+  }
+});
+
+test('P6, a usage limit: a panel whose judge\'s hold did not stand whole ends rejected with that hold\'s failure first, once it has done all it would do with no limit, and a notice owed only for the limit ends as it would with no limit whatever came of it', () => {
+  const UNHELD_JUDGE = limitUnheld('judge');
+  let cases = 0;
+  for (const held of LIMIT_HOLDS) {
+    for (const both of [false, true]) {
+      for (const judgeFailed of [false, true]) {
+        for (const decided of ['hold', 'move', 'escalate']) {
+          for (const noticeFails of [false, true]) {
+            for (const ended of [false, true]) {
+              cases += 1;
+              const hold = held === undefined ? {} : { held };
+              // One judge stopped at the limit, or two, the second answering the first's hold as `limitHeld` answers it for a card's one hold.
+              const tries = [{ value: { outcome: 'ran', ...hold, ...(ended ? { ended: 'START_TO_CLOSE' } : {}) } }, ...(both ? [{ value: { outcome: 'ran', ...hold } }] : []), ...(judgeFailed ? [keptFailure('judge 2', false)] : [])];
+              const decision = { action: decided, code: 'c' };
+              const notice = noticeFails ? keptFailure('the notice', false) : { value: { outcome: 'opened' } };
+              const sources = { decide: { value: decision }, escalate: { value: { action: 'escalate', outcome: 'routed', to: 'owner' } }, notice };
+              const { steps, end } = drive((sofar) => panelNext({ card: 12, tries, done: sofar, cancelled: false, run: RUN }), (step) => sources[step.step]);
+              const at = `held ${held ?? 'none'}, both ${both}, a judge failed ${judgeFailed}, decided ${decided}, notice fails ${noticeFails}, ended ${ended}`;
+              // The rule: `decide`, the escalation, then a notice where a hold was decided or a limit's closer saved.
+              const owed = decided === 'hold' || NOTICED.includes(held);
+              assert.deepEqual(steps, ['decide', ...(decided === 'escalate' ? ['escalate'] : []), ...(owed ? ['notice'] : [])], `${at}: the steps`);
+              // Then the hold not whole first, a judge's failure, and a failed notice only where a decided hold owed it.
+              const kept = [
+                ...(held !== undefined && held !== 'closed' ? ['limit'] : []),
+                ...(judgeFailed ? ['judge'] : []),
+                ...(noticeFails && decided === 'hold' ? ['notice'] : []),
+              ];
+              if (kept[0] === 'limit') assert.deepEqual(reported(end), [...UNHELD_JUDGE[held], true], `${at}: the hold's failure first`);
+              else if (kept[0] === 'judge') assert.deepEqual(end, { step: 'throw', failure: tries.at(-1).failure }, `${at}: the judge's failure`);
+              else if (kept[0] === 'notice') assert.deepEqual(end, { step: 'throw', failure: notice.failure }, `${at}: the decided hold's failed notice`);
+              else if (ended) assert.equal(end.failure?.type, FAILURE_TYPES.ended, `${at}: the start-to-close timeout's typed failure`);
+              else {
+                const answer = { hold: { ...decision, outcome: 'opened' }, move: decision, escalate: sources.escalate.value }[decided];
+                assert.deepEqual(end, { step: 'return', answer: noticeFails && decided === 'hold' ? undefined : answer }, `${at}: the answer it gives with no limit`);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.equal(cases, LIMIT_HOLDS.length * 2 * 2 * 3 * 2 * 2, 'every combination ran');
+});
+
+test('P6, a usage limit: a cancellation kept is reported ahead of a judge\'s hold not whole', () => {
+  const cancelled = keptFailure('decide', true);
+  const end = drive((sofar) => panelNext({ card: 12, tries: [{ value: { outcome: 'ran', held: 'unrecorded' } }], done: sofar, cancelled: false, run: RUN }), () => cancelled).end;
+  assert.deepEqual(end, { step: 'throw', failure: cancelled.failure });
+});
+
+/** `dispatchingRun` for card #12, whose number the failure of a hold not whole names. */
+function limitedRun(decisions, answers) {
+  let decided = 0;
+  return drive((done) => dispatchingNext({ card: 12, done }), (step) => {
+    if (step.step !== 'decide') return answers[step.step] ?? { value: { outcome: `${step.step} answered` } };
+    decided += 1;
+    return { value: decisions[decided - 1] ?? WAIT };
+  });
+}
+
+test('S3 and S4, a usage limit: the maker\'s settle answering a hold whose closer was saved has the hold\'s notice next, and one not whole has the run rejected with its failure where it would otherwise return, whatever came of the notice', () => {
+  const UNHELD_MAKER = limitUnheld('maker');
+  let cases = 0;
+  for (const held of LIMIT_HOLDS) {
+    for (const outcome of ['review', 'escalate', 'finished']) {
+      for (const noticeFails of [false, true]) {
+        cases += 1;
+        const decision = { action: 'dispatch', code: 'd' };
+        const answers = { ...ANSWERS, settle: { value: { outcome, ...(held === undefined ? {} : { held }) } }, limitNotice: noticeFails ? keptFailure('the notice', false) : { value: { outcome: 'opened' } } };
+        const { steps, end } = limitedRun([decision], answers);
+        const at = `held ${held ?? 'none'}, outcome ${outcome}, notice fails ${noticeFails}`;
+        const after = { review: ['empty', 'decide'], escalate: ['escalate'], finished: [] }[outcome];
+        assert.deepEqual(steps, ['decide', 'claim', 'dispatch', 'settle', ...(NOTICED.includes(held) ? ['limitNotice'] : []), ...after], `${at}: the steps`);
+        if (held !== undefined && held !== 'closed') assert.deepEqual(reported(end), [...UNHELD_MAKER[held], true], `${at}: the hold's failure, where the run would return`);
+        else {
+          const answer = { review: { ...WAIT, to: 'review' }, escalate: ANSWERS.escalate.value, finished: { ...decision, outcome, to: 'coding' } }[outcome];
+          assert.deepEqual(end, { step: 'return', answer }, `${at}: the answer it gives with no limit`);
+        }
+      }
+    }
+  }
+  assert.equal(cases, LIMIT_HOLDS.length * 3 * 2, 'every combination ran');
+});
+
+test('S3 and S4, a usage limit: the maker\'s hold not whole is reported ahead of a later step\'s failure, and a cancellation ahead of it', () => {
+  const settle = { value: { outcome: 'escalate', held: 'unsaved' } };
+  const failed = keptFailure('the escalation', false);
+  const ahead = limitedRun([{ action: 'settled' }], { ...ANSWERS, settle, escalate: failed }).end;
+  assert.deepEqual(reported(ahead), [...limitUnheld('maker').unsaved, true], 'the hold\'s failure ahead of the escalation\'s');
+  const cancelling = keptFailure('the escalation', true);
+  assert.deepEqual(limitedRun([{ action: 'settled' }], { ...ANSWERS, settle, escalate: cancelling }).end, { step: 'throw', failure: cancelling.failure }, 'a cancellation ahead of it');
+});
+
+test('P3, a usage limit: a judge\'s dispatch the Service ended by a timeout answers its settle\'s outcome and usage-limit hold beside the timeout type, and nothing else of the settle', () => {
+  for (const held of LIMIT_HOLDS) {
+    for (const ended of ['HEARTBEAT', 'START_TO_CLOSE']) {
+      for (const outcome of ['ran', 'escalate', 'left']) {
+        const settled = { outcome, finished: true, ...(held === undefined ? {} : { held }) };
+        assert.deepEqual(endedTry({ settled, ended }), { outcome, ended, ...(held === undefined ? {} : { held }) }, `held ${held ?? 'none'}, ended ${ended}, outcome ${outcome}`);
+      }
+    }
   }
 });

@@ -1918,6 +1918,55 @@ test('R1: the role an escalation is routed to, exiting non-zero after its provid
   });
 });
 
+/**
+ * Asserts the history `events`, as the Service stores it encoded, holds neither the provider's name
+ * nor the time its limit resets, in either form the CLI or Rigger words it (`D45` rule 3.3).
+ */
+const keepsNoLimit = (events, what) => {
+  const stored = Buffer.from(proto.temporal.api.history.v1.History.encode({ events }).finish());
+  for (const text of [rigger.roles.engineer.provider, RESETS, '1798236000']) assert.equal(stored.includes(text), false, `${what}: the history holds no ${text}`);
+};
+
+// Host reason: wiring; a maker's dispatch stopped at its provider's usage limit reaches the admission record through the card workflow, a real dispatch, the provider adapter's read and the Service, which schedules the hold's notice after the maker's settle.
+// Ordinary decision counterpart: test/card-steps.test.mjs :: S3 and S4, a usage limit: the maker's settle answering a hold whose closer was saved has the hold's notice next, and one not whole has the run rejected with its failure where it would otherwise return, whatever came of the notice
+// proves R-FAIL-9
+test('L1: a maker its provider stops at a usage limit has its settle close admission, naming the provider and the reset time, and the hold\'s notice scheduled after that settle, the history holding neither', SETTLES_WITHIN, async (t) => {
+  const here = await built(t, 'limit-maker', { world: ready(), doubles: { engineer: 'push' } });
+  writeFileSync(join(here.root, 'engineer.limited'), '');
+  const { result, events } = await here.ran(await here.claim());
+  assert.equal(dispatchesOf(events, 'engineer').length, 1, `the premise: the maker dispatched:\n${traceOf(events)}`);
+  assert.equal(here.runs('engineer'), 0, 'the premise: its double never ran, its CLI stopped at the limit');
+  const steps = scheduledOn(events).map(({ name }) => name);
+  const settled = steps.indexOf('settleMaker');
+  assert.ok(settled !== -1 && steps[settled + 1] === 'holdNotice', `the settle followed by the hold's notice: ${steps.join(',')}`);
+  assert.equal(here.closers().length, 1, `admission closed:\n${traceOf(events)}`);
+  const [{ reason }] = here.closers();
+  assert.ok(reason.includes(rigger.roles.engineer.provider) && reason.includes(RESETS), `the reason names the provider and the reset time: ${reason}`);
+  assert.equal(statusTexts(here).length, 1, 'the hold\'s notice given');
+  assert.equal(result.status, 'fulfilled', `the run ends as it would with no limit: ${result.reason?.cause?.message}`);
+  keepsNoLimit(events, 'L1');
+});
+
+// Host reason: wiring; one judge's settle is scheduled as its own dispatch ends, so the Service runs it, and closes admission, while a peer judge's dispatch still runs in the same panel.
+// Ordinary decision counterpart: test/card-steps.test.mjs :: P6, a usage limit: a panel whose judge's hold did not stand whole ends rejected with that hold's failure first, once it has done all it would do with no limit, and a notice owed only for the limit ends as it would with no limit whatever came of it
+// proves R-FAIL-9
+test('L2: a judge its provider stops at a usage limit closes admission while another judge of its panel still runs, before that judge\'s dispatch ends, the history holding neither the provider nor the reset time', SETTLES_WITHIN, async (t) => {
+  const here = await built(t, 'limit-judge', { world: reviewing(['reviewer', 'architect']), doubles: { reviewer: 'mark', architect: 'mark' }, holds: ['architect'] });
+  writeFileSync(join(here.root, 'reviewer.limited'), '');
+  const handle = await here.claim();
+  await until(() => existsSync(join(here.root, 'architect.preparing')) && here.closers().length === 1, t);
+  const running = await handle.fetchHistory();
+  const [peer] = dispatchesOf(running.events, 'architect');
+  assert.ok(peer !== undefined && settledOn(running.events, peer) === undefined, `the other judge's dispatch still runs as admission closes:\n${traceOf(running.events)}`);
+  writeFileSync(join(here.root, 'architect.go'), '');
+  const { events } = await here.ran(handle);
+  const settle = scheduledOn(events).find(({ name, input }) => name === 'settleJudge' && input.judge === 'reviewer');
+  assert.ok(settle !== undefined && settledOn(events, settle).id < settledOn(events, dispatchesOf(events, 'architect')[0]).id, `the limited judge settled before the other's dispatch ended:\n${traceOf(events)}`);
+  assert.equal(here.closers().length, 1, 'one closer');
+  assert.ok(here.closers()[0].reason.includes(rigger.roles.reviewer.provider) && here.closers()[0].reason.includes(RESETS), `naming the provider and the reset time: ${here.closers()[0].reason}`);
+  keepsNoLimit(events, 'L2');
+});
+
 /** Reads `handle`'s run until the Service no longer holds its dispatch of judge `role` pending, as it is once it has ended it by a timeout. */
 async function timedOut(handle) {
   for (;;) {
