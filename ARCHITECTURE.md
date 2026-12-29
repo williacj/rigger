@@ -5540,11 +5540,11 @@ CLI and config row.
 |---|---|
 | L0 | 4,220 |
 | L1 | 1,960 |
-| L2 | 2,380 |
+| L2 | 2,370 |
 | The gate | 50 |
-| L3 | 3,060 |
-| L5 | 540 |
-| L6 | 10 |
+| L3 | 3,090 |
+| L5 | 530 |
+| L6 | 0 |
 | CLI and config | 3,190 |
 | **Package** | **15,410** |
 
@@ -5602,6 +5602,12 @@ and the CLI and config row each give 10 they do not spend, and the package total
 sizes are judgments. Their premise is the architect's sketch of that look, measured with `npm run
 budget:package` on 2026-12-29 over `main` at `c3620bc4` with #1571's change merged. It read L0 at
 4,212 lines, L1 at 1,946, L5 at 529, and the CLI and config at 3,183.
+
+`main` at `09007839` reads L3's row at 3,078 lines, past its figure, and the look for closed
+cards' directories adds 3. L3's row rises by 30, to the next ten above what the two read together.
+L2's, L5's and L6's rows each give 10 they do not spend, and the package total is unchanged. The
+premise is `npm run budget:package` on 2026-12-29 with that `main` merged, which read L2 at 2,366
+lines, L3 at 3,081 and L5 at 529.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.
