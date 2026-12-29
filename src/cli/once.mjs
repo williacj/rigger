@@ -9,7 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { OWNER, validate, worktreeTopic } from '../config/validate.mjs';
 import { killRecordedGroups } from '../execution/run.mjs';
-import { emptyingHandle, escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, scratchRemovalHandle, workspaceHandle } from '../execution/workspace.mjs';
+import { closedCardsHandle, emptyingHandle, escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, scratchRemovalHandle, workspaceHandle } from '../execution/workspace.mjs';
 import { loop } from '../scheduling/loop.mjs';
 import { readEvents, streamPath } from '../observation/sink.mjs';
 import { failedPushLine } from '../observation/push.mjs';
@@ -341,6 +341,25 @@ async function claiming(verb, limit, opened, {
       ...unrecorded.map(({ event, reason }) => `rigger ${verb}: the sink refused ${event} as ${whose} was emptied, so it went unrecorded: ${outsideText(reason)}`),
     );
   };
+  // At each drain, what L1 kept of each closed card's directories, printed at every look (`R-WORK-85`).
+  const closed = closedCardsHandle({ host, state, root, topic: worktreeTopic(config), repository: named, sink, record, readTimeout });
+  const closedCards = {
+    list: () => {
+      try {
+        return closed.list();
+      } catch (failure) {
+        directoryLines.push(`rigger ${verb}: closed cards' directories under ${outsideText(root)} could not be listed: ${outsideText(failure.message)}`);
+        return [];
+      }
+    },
+    remove: async (card) => {
+      const { left, unrecorded } = await closed.remove(card);
+      directoryLines.push(
+        ...left.map(({ path, reason }) => `rigger ${verb}: card #${card}'s issue is closed, and ${outsideText(path)} is kept: ${outsideText(reason)}`),
+        ...(unrecorded === undefined ? [] : [`rigger ${verb}: card #${card}'s issue is closed: ${outsideText(unrecorded)}`]),
+      );
+    },
+  };
   // L3's read of the event record, handed down as the sink is: its events in order, none where no
   // stream exists yet, as `report` reads it, and otherwise what `readEvents` throws. `stream`
   // names the stream, so L3 can name the line it refuses.
@@ -577,7 +596,7 @@ async function claiming(verb, limit, opened, {
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.
   const [settledRun] = await Promise.allSettled([(async () => {
     const drained = push === undefined ? undefined : (handOver) => push({ sink, run: opened.run, config, repository: named, directory: state, handOver });
-    const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, state, readRecord, environment: process.env, run: opened.run, clock, drained, counting });
+    const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, closedCards, state, readRecord, environment: process.env, run: opened.run, clock, drained, counting });
     return verb === 'run' ? l3.run({ handOver, stop }) : l3.pull(limit, { seen: (held) => { seen = held; } });
   })()]);
   if (handed.code === undefined) return rendered(settledRun, { onBoard: boardLine(seen) });

@@ -360,6 +360,7 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
   return {
     concurrency,
     claims,
+    inTurn,
     killed,
     record,
     refused,
@@ -695,6 +696,8 @@ export async function scratchEnded({ path, card, role, dispatch, latest, l2, rem
  * `card-<n>` run starts is left out of later pulls (the architect's ruling on #2083). A `run` uses
  * it in place of its own, and a loop declaring a clock trigger refuses one.
  * `emptyDirectory`, where supplied, is L1's emptying of a directory L2 answered is finished with.
+ * `closedCards`, where supplied, is L1's look at closed cards' directories, which each drain makes:
+ * `list()` answers the cards with directories, and `remove(card)` removes a closed one's.
  * `drained`, where supplied, is L5's injected push step. A clock-held run calls it after a drain's
  * event is recorded, without waiting, handing it the verb's `handOver` unread.
  * `sink` is L5's, and L3 writes its own events through it under layer `L3`:
@@ -734,7 +737,7 @@ export async function scratchEnded({ path, card, role, dispatch, latest, l2, rem
  * the card through that handle on its first `hold` answer, as `holding` says. Where a hold's close
  * rejects, no pull of this loop claims a card after it, and claims already held finish.
  */
-export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch = async () => {}, emptyDirectory = async () => {}, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory, counting }) {
+export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch = async () => {}, emptyDirectory = async () => {}, closedCards = { list: () => [] }, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory, counting }) {
   if (invocationMemory !== undefined && Object.keys(config.clock?.triggers ?? {}).length > 0) {
     throw new Error('L3 was handed a no-clock memory, and the config declares a clock trigger, so a clock-held run would leave judges out by a memory none of its runs keeps: the memory is refused');
   }
@@ -765,7 +768,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   const boundary = runs === undefined
     ? { open: undefined, carryClaim: (claim, freed, setAsides) => (claim.next.action === 'merge' ? merged(claim, setAsides) : work(claim, freed, setAsides)) }
     : { open: (card) => runs.describe(card), carryClaim: (claim, freed, setAsides) => carried(claim, freed, setAsides) };
-  const { concurrency, claims, killed, record, refused, partly, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, open: boundary.open, counting, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
+  const { concurrency, claims, inTurn, killed, record, refused, partly, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, open: boundary.open, counting, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
   // The column each merge's end left its card in, by card, which `merged` takes for the run's memory.
   const mergeEnds = new Map();
   const endedAt = (card, column) => {
@@ -1128,6 +1131,21 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     }
     return { notices, unrecorded };
   };
+
+  /**
+   * L3's look at a drain for closed cards' directories (`R-WORK-85`; `ARCHITECTURE.md`, "A closed
+   * card's directories"). For each card `closedCards` lists, it reads the card's issue by its number
+   * and, just after, has L1 remove the directories of one that is closed. An open issue, one the
+   * forge does not hold and a failed read leave the card as it is. It holds the claims' turn, so no
+   * pull claims a card while it looks. It moves no card and writes nothing to the forge. Where it has
+   * no card to look at, it takes no turn, so no drain waits behind a pull for nothing.
+   */
+  const removeClosed = () => closedCards.list().length > 0 && inTurn(async () => {
+    if (claims.size > 0) return;
+    for (const card of closedCards.list()) {
+      if ((await stateOf(card)).read === 'closed') await closedCards.remove(card);
+    }
+  });
 
   /**
    * Closes admission for L2's `hold` answer `answer` for `card`'s judge `role`, as `holding` says,
@@ -1796,7 +1814,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       } catch (refusal) {
         failures.push(refused('the event sink refused to record the drain trigger', refusal));
       }
-      if (recorded) drained?.();
+      if (recorded) {
+        await removeClosed();
+        drained?.();
+      }
     }
     const worked = await Promise.allSettled(claimed.map((claim) => boundary.carryClaim(claim, freed, setAsides)));
     const ended = worked.map((result) => (result.status === 'fulfilled' ? result.value : { failure: result.reason }));

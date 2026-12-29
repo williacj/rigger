@@ -2595,3 +2595,18 @@ export async function commandLines(host = realHost) {
 export async function commandName(pid, host = realHost) {
   return (await run(host.ps, ['-ww', '-p', String(pid), '-o', 'comm='], READ_TIMEOUT, READ_TIMEOUT, host)).trimEnd();
 }
+
+/**
+ * Which of `directories` a process of Rigger's own user works in, or under, whoever started it, read
+ * from one census of working directories, which changes nothing. It rejects where the census cannot
+ * be read or a directory cannot be compared with it (`placed`), so no caller takes a failed read for
+ * a directory no process works in. A file a process working elsewhere holds open is not looked for.
+ */
+export async function directoriesInUse(directories, { host = realHost, readTimeout = READ_TIMEOUT } = {}) {
+  if (directories.length === 0) return [];
+  const places = directories.map((directory) => placed(directory, host));
+  const unfit = places.find(({ why }) => why !== undefined);
+  if (unfit !== undefined) throw new Error(unfit.why);
+  const printed = await run(host.lsof, listing(undefined, host), readTimeout, readTimeout, host);
+  return directories.filter((_, at) => workingIn(printed, places[at].real, host).length > 0);
+}

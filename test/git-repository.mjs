@@ -238,6 +238,11 @@ export function worktreeAt(repository, path, branch, ...flags) {
   return path;
 }
 
+/** A worktree of the repository at `repository` at `path` on `branch`, which already exists, as a person makes one. */
+export function branchWorktreeAt(repository, path, branch) {
+  gitIn(repository, 'worktree', 'add', '--quiet', path, branch);
+}
+
 /** Commits `sentinel`, a file holding `kept`, in the checkout at `path`, on whatever its `HEAD` is, and answers the commit. */
 export function committedAt(path) {
   writeFileSync(join(path, 'sentinel'), 'kept\n');

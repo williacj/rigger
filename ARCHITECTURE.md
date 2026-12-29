@@ -3649,7 +3649,7 @@ L2 compares the bodies exactly as the forge answers them. It does not ask who ch
 
 Where a maker that started a card's work from the beginning exits 0 and L2 reads no open pull request from its line of work, L2 answers a loop-raised `ambiguous` escalation in place of leaving the card in Coding. `R-LOOP-21` to `R-LOOP-24` require it. L3 hands L2 the tip L1 read of the workspace, and the workspace's path, unread. The answer lies within one settle, so it needs no memory.
 
-L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`. The emptying of one directory under `R-WORK-80` lives beside it ("A directory Rigger has finished with").
+L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`. L3 also invokes it with no answer of L2's, for a card whose issue is closed (`R-WORK-85`; "A closed card's directories"). The emptying of one directory under `R-WORK-80` lives beside it ("A directory Rigger has finished with").
 
 Once L2 reads a card's pull request as merged, whoever merged it, L3 has L1 remove the card's
 directories: its workspace, each of its roles' judge and escalation directories, and each of its
@@ -4180,7 +4180,8 @@ record still covers that agent's commands while they run in a recorded group or 
 ### A dispatch's scratch directory
 
 This section places where each scratch directory lies, what removes it once its dispatch ends
-(`R-WORK-78`), and what tries again (`R-WORK-46`). L1's part lives in `src/execution/workspace.mjs`.
+(`R-WORK-78`), and what becomes of one it retains (`R-WORK-87`). L1's part lives in
+`src/execution/workspace.mjs`.
 
 **The path.** L1 makes each dispatch of a role a scratch directory at `scratch/<topic>/<digits>`. The
 digits are the first eight hex digits of the dispatch's id, after its `d-`.
@@ -4206,8 +4207,8 @@ role out for the same reason, and L1 reads the role from the event of the make.
 
 The name is flat because of what may lie at `scratch/<topic>/<role>`, a path that names no dispatch.
 A directory there is a leftover from before `R-WORK-78` was met. L1 makes no dispatch's directory at
-that path or under it, and leaves what is there for a person, except where `R-WORK-35` or
-`R-WORK-56` removes the card's directories. Where it is a git checkout, a directory under it would
+that path or under it, and leaves what is there for a person, except where `R-WORK-35`, `R-WORK-56`
+or `R-WORK-85` removes the card's directories. Where it is a git checkout, a directory under it would
 lie in a checkout, and `R-WORK-26` would refuse the dispatch. A sibling of it is not refused.
 
 What would reverse the short name: a provider adapter that no longer puts `TMPDIR` under the scratch
@@ -4219,10 +4220,10 @@ rejected, and L0's containment with it, and before L3 hands L2 the outcome. L3 h
 dispatch's output at the same point. One call there covers a command that ran, and one that never
 started after its scratch directory was made. L1 hands L3 the directory's path whether or not the
 dispatch then starts, since the name alone does not give it. Where Rigger exits or is killed before
-the removal, nothing is removed then, and the first retry removes the directory.
+the removal, nothing is removed then, and the directory goes with the card's (`R-WORK-87`).
 
 **A sign.** Where a standing sign names the directory, its dispatch, or that dispatch's process or
-group, L1 retains the directory. The first retry after no such sign stands removes it.
+group, L1 retains the directory. It goes with the card's directories (`R-WORK-87`).
 
 **The escalation label.** L2 answers whether the card carries the label, and L1 reads no label.
 
@@ -4248,9 +4249,8 @@ and removes it with the directory, only where all of these hold (`R-WORK-78`):
   the repository Rigger works.
 
 L1 records the directory's real path, device and inode in the event of its make, under the dispatch's
-id. A removal reads the identity from that event, whether it comes as the dispatch ends, at a retry,
-or after a restart, when the dispatch's entry in the record of process groups may be gone. Where L1
-cannot read that event, it does not take the checkout as the dispatch's.
+id. The removal as the dispatch ends reads the identity from that event. Where L1 cannot read that
+event, it does not take the checkout as the dispatch's.
 
 Where only a sign stops it, "A sign" above says what follows. L1 changes nothing in any other
 checkout, retains the scratch directory holding it, and leaves both for a person.
@@ -4259,27 +4259,18 @@ These conditions do not show who made a checkout. Rigger gives the path to that 
 nothing else, so the directory is treated as the dispatch's alone. What would reverse it: a checkout
 removed this way that a person needed.
 
-**The retries.** L1 tries again to remove each retained leftover of a card, at these points:
+**What is retained.** L1 tries no retained leftover again before the card's next dispatch. L1's
+directory-removal operation takes it with the card's other directories, for `R-WORK-35`, `R-WORK-56`
+or `R-WORK-85`. It removes a scratch directory only where `R-WORK-26` lets Rigger replace it, so one
+holding a git checkout is left for a person, whichever dispatch made the checkout. The operation
+reads no label.
 
-- L3 invokes it under the card's claim, before it dispatches each maker, each escalation role and
-  each panel. L3 never invokes it between two judges of one panel.
-- L1's directory-removal operation runs it first, before it removes anything for `R-WORK-35` or
-  `R-WORK-56`.
-
-L1 stores no reason for a retained leftover. At each retry it sorts the card's scratch directories
-in this order:
-
-1. One whose name is not eight or more hex digits is left for a person.
-2. One that an unsettled entry or a sign in L1's record of process groups names is skipped. Its
-   dispatch still runs, or its processes are not shown gone.
-3. L1 reads every other one again by the rules of the removal. One holding a checkout those rules do
-   not take as the dispatch's is left for a person, and L1 removes the rest.
-
-The rules of the removal include the label read, except where `R-WORK-35` removes the card's
-directories, as `R-WORK-78`'s table has it.
+A leftover takes no later dispatch's path ("The path"), so an open card's costs only its space. What
+would reverse this: leftovers of open cards often enough to fill a disk, which would bring back a
+retry before the card's next dispatch.
 
 **What `doctor` names.** `rigger doctor` names the retained directories (`R-WORK-49`) from the code
-of two layers. L1 lists the directories. L2 answers which row of `R-WORK-79` retains one, because
+of two layers. L1 lists the directories. L2 answers which row of `R-WORK-86` retains one, because
 only L2 has the facts for that, such as the card's column.
 
 ### A directory Rigger has finished with
@@ -4291,8 +4282,8 @@ Escalation directories and scratch directories are outside it.
 **Emptying.** L1 deletes everything in each worktree of the directory but its `.git`, and asks git for
 no removal. What is left takes almost no space, and is still a worktree of the repository, on its
 branch or its detached commit. The replace rule that serves its path passes it as it passed the full
-one (`R-WORK-13`, `R-WORK-20`). So the next attempt or judging replaces it, and `R-WORK-35` and
-`R-WORK-56` remove it, whether the emptying ended, failed partway or was cut short.
+one (`R-WORK-13`, `R-WORK-20`). So the next attempt or judging replaces it, and `R-WORK-35`,
+`R-WORK-56` and `R-WORK-85` remove it, whether the emptying ended, failed partway or was cut short.
 
 Git's own removal cannot give that. Where it cannot delete the directory, it still drops the
 registration, and every later attempt then refuses what is left.
@@ -4423,9 +4414,73 @@ On Temporal, the card workflow goes on after a workspace removal activity asked 
 or timed out, as it does after L1's answer. A cancel still ends the run. The activity's start-to-close
 timeout is longer than L1's bound, so one that times out starts no further delete.
 
-Nothing tries again. A directory left here, or left by a Rigger stopped or killed before the emptying
-ended, stays until its next use replaces it or the card's directories are removed (`R-WORK-35`,
-`R-WORK-56`). What would reverse that: directories left this way often enough to fill a disk.
+Nothing tries again. A directory left here, or left by a Rigger stopped or killed before the
+emptying ended, stays until its next use replaces it or the card's directories are removed
+(`R-WORK-35`, `R-WORK-56`, `R-WORK-85`). What would reverse that: directories left this way often
+enough to fill a disk.
+
+### A closed card's directories
+
+A person's merge, or a person's close, can take a card out of the columns Rigger works before Rigger
+reads it, and no next action then removes the card's directories. This section places the look that
+finds them (`R-WORK-85`).
+
+**When.** L3 looks at each drain, once it has recorded the drain trigger and before L5 pushes. L3
+holds no claim then, so no dispatch of this engine's runs. That matters because parts of L1's removal
+are synchronous, and would hold up a running dispatch's output and time limits. The run waits for the
+look to end. A `run` that ends at the drain looks at every start that finds nothing to pull. One that a
+clock trigger keeps up looks as each idle period begins.
+
+A board that never drained would never be looked at. One host's event record from 2026-12-24 to
+2026-12-29 held 289 drains. One gap between two was 32.7 hours, and no other was above 9.4. What
+would reverse the drain as the one moment: a host whose disk fills between two drains. A look beside
+a running dispatch would first need a removal with no synchronous part.
+
+**Which cards.** L1 lists the cards the topic names a directory for, under the worktree root and under
+its `judges`, `escalations` and `scratch`. So the look finds what any earlier run left, whichever
+version made it. L3 reads each one's issue by its number, through the read it follows a hold's closer
+with, just before it has L1 act on that card. Only a closed issue goes on. An open one, an issue the
+forge does not hold and a failed read each leave the card as it is.
+
+L2 has no part. The look takes no next action, moves no card and writes nothing to the forge. So it
+leaves `D27` rule 1 as it stands, and reads neither the card's labels nor its column.
+
+**What keeps them.** L1 asks these in order, and keeps all of the card's directories at the first that
+holds. A check it cannot make keeps them too.
+
+1. An unsettled entry in L1's record of process groups, or a standing sign, names the card or one of
+   the directories.
+2. A process of Rigger's own user works in one of them, whoever started it. L0 answers from one census
+   of working directories. A file that a process working elsewhere holds open is not looked for.
+3. The event record does not show that Rigger made the workspace. The newest `workspace.made` or
+   `workspace.removed` for its real path must be a `workspace.made`.
+4. The workspace may hold another repository, as "Another repository" above says. A directory a
+   provider adapter gives its CLI for temporary files is passed over.
+5. The workspace holds a change to a tracked file that is still there, or an untracked file, by the
+   reads "Work the pull request lacks" describes. A tracked file that is missing is not one, since
+   emptying leaves a workspace so. Neither is a file in an adapter's temporary directory, or the note
+   an escalating maker writes.
+
+L1 then runs the directory-removal operation, and its replace rules refuse what they refuse for
+`R-WORK-35`. L1 answers each path left, with why, and L3 hands it to the verb, which prints it at each
+look. No answer changes a card's work, and nothing is retried before the next look.
+
+**Whose workspace.** The replace rule passes any worktree of the repository on the card's branch, so
+it passes one a person made at the card's path. Check 3 is what keeps that one. The event carries no
+device or inode, so a worktree a person makes after removing Rigger's own by hand is taken as
+Rigger's. Checks 2, 4 and 5 still hold for it, so what can go is a clean checkout and its ignored
+files. What would reverse this: such a worktree removed that a person needed, which would put the
+identity in the event, as a scratch directory's make has it.
+
+**Commits.** Removing a workspace leaves the card's local branch, and every commit on it, in the
+repository. L1 does not compare them with the forge or name them. A card merged by a squash has a
+branch whose commits the forge's main line never holds, so that comparison would name every such card.
+A commit made on a detached HEAD in a judge's or an escalation's directory goes with the directory, as
+it does when Rigger replaces one (`R-WORK-20`, `R-WORK-32`).
+
+**What goes without a word.** The untracked files read leaves out what the repository's `.gitignore`
+files match, so L1 neither keeps nor names such a file. A local settings file or a database is one.
+Emptying already treats them so (`R-WORK-80`).
 
 ### Redo on Temporal
 
@@ -5483,14 +5538,14 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,210 |
-| L1 | 1,950 |
+| L0 | 4,220 |
+| L1 | 1,960 |
 | L2 | 2,380 |
 | The gate | 50 |
 | L3 | 3,060 |
-| L5 | 550 |
+| L5 | 540 |
 | L6 | 10 |
-| CLI and config | 3,200 |
+| CLI and config | 3,190 |
 | **Package** | **15,410** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
@@ -5541,6 +5596,12 @@ does not change.
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
 adds there, as `npm run budget:package` counts them.
+
+The look for closed cards' directories (`R-WORK-85`) raises L0's row by 10 and L1's by 10. L5's row
+and the CLI and config row each give 10 they do not spend, and the package total is unchanged. The
+sizes are judgments. Their premise is the architect's sketch of that look, measured with `npm run
+budget:package` on 2026-12-29 over `main` at `c3620bc4` with #1571's change merged. It read L0 at
+4,212 lines, L1 at 1,946, L5 at 529, and the CLI and config at 3,183.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.
