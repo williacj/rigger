@@ -136,9 +136,10 @@ const firstOf = (kept) => (kept.find(({ cancellation }) => cancellation) ?? kept
  * hold that did not stand whole, a judge's failure, a failed `decide`, a failed escalation write and
  * a failed notice are kept in that order, and the first fails the run only once all of these are done
  * (the architect's ruling on #2089; #2128's "The failure cells"). A notice owed only for a usage
- * limit, its failure logged by the settle that made it, is not kept. Otherwise the run ends on the
- * decision, the notice's outcome joined to a hold's; where the Service ended any of the judges'
- * dispatches by its start-to-close timeout, it fails typed ("Redo on Temporal").
+ * limit, its failure logged by the settle that made it, is not kept unless it is a cancellation.
+ * Otherwise the run ends on the decision, the notice's outcome joined to a hold's; where the Service
+ * ended any of the judges' dispatches by its start-to-close timeout, it fails typed ("Redo on
+ * Temporal").
  */
 export function panelNext({ card, tries, done, cancelled, run }) {
   const judged = tries.filter(failed);
@@ -153,7 +154,7 @@ export function panelNext({ card, tries, done, cancelled, run }) {
   const owing = { decision, tries, failures: failures.map(({ failure }) => failure) };
   const noticed = done.find(({ step }) => step === 'notice');
   if (noticed === undefined && noticeOwed(owing)) return { step: 'notice' };
-  const kept = [...unheld(card, limitOf(tries.map((each) => each.value)), 'judge'), ...failures, ...(noticed !== undefined && failed(noticed) && holdOwed(owing) ? [noticed] : [])];
+  const kept = [...unheld(card, limitOf(tries.map((each) => each.value)), 'judge'), ...failures, ...(noticed !== undefined && failed(noticed) && (noticed.cancellation || holdOwed(owing)) ? [noticed] : [])];
   if (kept.length > 0) return { step: 'throw', failure: firstOf(kept) };
   if (tries.some((each) => each.value?.ended === 'START_TO_CLOSE')) return { step: 'throw', failure: endedBy('dispatchRole', 'START_TO_CLOSE', run) };
   if (escalation !== undefined) return { step: 'return', answer: escalation.value };
@@ -330,9 +331,10 @@ export function placedOf(done) {
  * the column `placedOf` names unless that step names its own: the panel's answer, and the answer, the
  * hold's notice's outcome or the settle's joined to it; the escalation's answer; or `decide`'s answer
  * with the move's outcome, the move naming its own column. A step that failed fails the run, but for
- * the usage-limit notice, whose failure the settle that made it logged. Where a maker's usage-limit
- * hold did not stand whole, the run fails with that hold's failure where it would otherwise end,
- * ahead of any failure but a cancellation (#2128's "The failure cells").
+ * the usage-limit notice, whose failure the settle that made it logged, unless it is a
+ * cancellation. Where a maker's usage-limit hold did not stand whole, the run fails with that hold's
+ * failure where it would otherwise end, ahead of any failure but a cancellation (#2128's "The failure
+ * cells").
  */
 export function dispatchingNext({ card, done }) {
   const next = dispatchingFrom(done);
@@ -346,7 +348,7 @@ export function dispatchingNext({ card, done }) {
 function dispatchingFrom(done) {
   const last = done.at(-1);
   if (last === undefined) return { step: 'decide' };
-  if (failed(last) && last.step !== 'limitNotice') return { step: 'throw', failure: last.failure };
+  if (failed(last) && (last.step !== 'limitNotice' || last.cancellation)) return { step: 'throw', failure: last.failure };
   const placed = placedOf(done);
   const start = done.findLastIndex(({ step }) => step === 'decide');
   const decision = done[start].value;

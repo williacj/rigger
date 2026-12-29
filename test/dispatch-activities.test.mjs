@@ -932,6 +932,16 @@ test('given admission closed by another card\'s hold, a maker\'s settle at a usa
   // Its card's hold now stands under the claim, so a later settle in the run links no second closer.
   assert.equal((await scene.settle()).held, 'closed', 'a later settle answers the same hold');
   assert.equal(admission.read().closers.length, 2, 'and links no closer of its own');
+  // A later run's claim: the card's closer is the earlier run's, so a settle at a usage limit links one of its own.
+  const later = new MockActivityEnvironment({ heartbeatTimeoutMs: READ.timeout, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: NOW, workflowExecution: { workflowId: `card-${CARD}`, runId: 'a-later-run' } });
+  await later.run(scene.here.acts.decide, { card: CARD });
+  await later.run(scene.here.acts.changeColumn, { card: CARD });
+  await later.run(scene.here.dispatches.prepareWorkspace, { card: CARD });
+  await later.run(scene.here.dispatches.dispatchRole, { card: CARD, interval: READ.interval });
+  assert.equal((await later.run(scene.here.acts.settleMaker, { card: CARD })).held, 'closed', 'the later run\'s settle answers its own hold');
+  const ours = admission.read().closers.filter(({ reason }) => reason.includes(`card #${CARD}'s role \`engineer\``));
+  assert.equal(ours.length, 2, `the later run links a closer of its own: ${JSON.stringify(admission.read().closers)}`);
+  assert.equal(admission.read().state, 'closed', 'and admission stays closed');
 });
 
 // The break: each judge's limit links a closer of its own, or the second judge's settle, run while the first's close is in flight, closes again.
