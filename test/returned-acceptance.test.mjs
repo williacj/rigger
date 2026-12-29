@@ -45,7 +45,7 @@ function reseed(world, { comments, head = HEAD, issued = [], events = [], refuse
   seedRepositoryAt(world.statePath, {
     permissions: PERMISSIONS,
     issues: [{ number: 10, title: 'Card 10', body: ADMITTED, labels: ['type:change'], comments: issued, events }],
-    pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: BASE, mergeable: 'mergeable', comments, ...(declined ? { declined: 'the diff is too large' } : {}) }],
+    pullRequests: [{ number: 11, head: 'rigger-10', sha: head, mergeBase: BASE, mergeable: 'mergeable', comments, ...(declined ? { declined: 'the diff is too large', comparisonDeclined: 'the comparison is too large' } : {}) }],
     ...(refused ? { commentReplies: { 10: { status: '403', message: 'the forge refuses the comment' } } } : {}),
   });
 }

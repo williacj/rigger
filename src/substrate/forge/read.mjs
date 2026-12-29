@@ -1355,6 +1355,15 @@ export function repositoryReads(board, { send, emitter, timeout } = {}) {
     const addressed = reading(board, `pull request #${number}'s changed files`);
     return labelled('readChangedPaths', board, addressed, () => changedPaths(board, via, number, head, addressed));
   };
+  /**
+   * The diff of the forge's comparison of the commits `base` and `head`, two full SHAs, as the forge
+   * serves it under the diff's media type. A comparison the forge declines to serve rejects with the
+   * forge's reason.
+   */
+  reads.readComparisonDiff = (base, head) => {
+    const addressed = reading(board, `the comparison of ${base} and ${head}`);
+    return labelled('readComparisonDiff', board, addressed, () => restRead('readComparisonDiff', board, via, `compare/${base}...${head}`, ['-H', DIFF_HEADER, '--allow-escape-sequences'], addressed));
+  };
   reads.readFileAt = (commit, path) => {
     const addressed = reading(board, `${path} at ${commit}`);
     return labelled('readFileAt', board, addressed, () => fileAt(board, via, commit, path, addressed));

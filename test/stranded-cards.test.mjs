@@ -67,7 +67,7 @@ const ROWS = [
     who: ['the owner'], names: [['#104', 'ci', 'failed']] },
   { row: 'T6', card: card(6, 'Review'), pull: pullFor(6, [sound(6)]), mergeable: 'UNKNOWN',
     who: ['no one yet: the forge'], names: [['#106', 'mergeability', 'unknown']] },
-  { row: 'T7', card: card(7, 'Review'), pull: pullFor(7, [], { declined: 'the diff is too large' }),
+  { row: 'T7', card: card(7, 'Review'), pull: pullFor(7, [], { declined: 'the diff is too large', comparisonDeclined: 'the comparison is too large' }),
     who: ['no one yet: the forge'], names: [['#107', 'the diff is too large']] },
   { row: 'T8', card: card(8, 'Review'), pull: pullFor(8, [], { sha: headOf(7) }), arrange: movedBetweenReads,
     who: ['no one yet: Rigger, at its next pull'], names: [['#108', 'no judge of reviewer owes a marker', headOf(8)]] },
@@ -921,7 +921,7 @@ test('given a returned card in the owner\'s column whose author then changes the
   }
   for (const [what, comments, extra] of [
     ['its one judge owing no marker', [markerComment({ card: 2, pull: 102, head: headOf(2), body: ADMITTED, verdict: 'needs revision', items: ['unmet'], toSound: 'Turn it blue.' })], {}],
-    ['its diff refused', [], { declined: 'the diff is too large' }],
+    ['its diff refused', [], { declined: 'the diff is too large', comparisonDeclined: 'the comparison is too large' }],
   ]) {
     await t.test(what, async (t) => {
       const held = { card: card(2, 'Owner', { labels: ['type:spec'] }), pull: pullFor(2, comments, extra) };
