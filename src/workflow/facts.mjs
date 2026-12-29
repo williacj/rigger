@@ -6,6 +6,7 @@
 import { worktreeTopic } from '../config/validate.mjs';
 import { sameHandLabel } from '../config/validate.mjs';
 import { topicFor } from '../execution/workspace.mjs';
+import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { answerFacts, pendingEscalation, readAnswers, standingEscalation, timelineOf } from './escalation.mjs';
 import { LINE_HELD, escalationStatus, makerAction, nextAction } from './next-action.mjs';
 
@@ -23,21 +24,37 @@ async function forCards(cards, read) {
 }
 
 /**
+ * The changed lines of a pull request, as an outcome `Promise.allSettled` records: `served`,
+ * `readDiff`'s, or, where that read failed and `base`, `readMergeBase`'s, answered, the forge's
+ * comparison of the merge base and head it answered, read through `reads`. Where that read fails
+ * too, the failure says why each did. A diff read rejected for a refused event record stands as it
+ * is, so no comparison hides the lost record.
+ */
+async function changedLines(served, base, reads) {
+  if (served.status === 'fulfilled' || served.reason?.code === EVENT_REFUSED || base.status !== 'fulfilled') return served;
+  const { mergeBase, head } = base.value;
+  const [compared] = await Promise.allSettled([(async () => reads.readComparisonDiff(mergeBase, head))()]);
+  if (compared.status === 'fulfilled') return compared;
+  return { status: 'rejected', reason: new Error(`${why(served)}; and ${why(compared)}`, { cause: compared.reason }) };
+}
+
+/**
  * What the forge holds of a card's one open pull request `pull`, `{ number, head, base }` as
  * `readPullRequests` answers it, read through `reads`, the forge adapter's repository reads, each
  * as `Promise.allSettled` records its outcome: `pull`, the pull request's `{ number, base, head }`,
  * `base` the merge base its diff is taken from and `head` its head SHA, both as the forge answers
- * them; `diff`; `comments`, which hold its markers; `mergeable`, the forge's mergeability answer;
+ * them; `diff`, as `changedLines` answers it; `comments`, which hold its markers; `mergeable`, the forge's mergeability answer;
  * `rules`, the effective rules of its base branch, by name; and `checks`, the states at its head
  * of the checks those rules require, which a failed read of the rules leaves unread, failing as
  * that read did. These are the facts L2's review loop reads, and a read that fails is answered as
  * its failure, which the review loop names (`reviewAnswer`).
  */
 async function reviewed(pull, reads) {
-  const [base, diff, comments, mergeable, rules] = await Promise.allSettled([
+  const [base, served, comments, mergeable, rules] = await Promise.allSettled([
     reads.readMergeBase(pull.number), reads.readDiff(pull.number), reads.readComments(pull.number),
     reads.readMergeable(pull.number), reads.readEffectiveRules(pull.base),
   ]);
+  const diff = await changedLines(served, base, reads);
   const [checks] = rules.status === 'fulfilled' ? await Promise.allSettled([reads.readCheckStates(pull.head, rules.value)]) : [rules];
   const read = base.status === 'fulfilled' ? { status: 'fulfilled', value: { number: pull.number, base: base.value.mergeBase, head: base.value.head } } : base;
   return { pull: read, diff, comments, mergeable, rules, checks };

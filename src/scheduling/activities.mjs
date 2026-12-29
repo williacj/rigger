@@ -474,10 +474,12 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     // Each attempt keeps what it has run so far, for `decide` to hand L2 as v0's loop does: its steps'
     // outcomes and its maker's, and, after another try, the first attempt's failure.
     const fresh = { outcomes: [], maker: undefined };
-    if (answer.action === 'continue') return { item, continuing: true, continued: answer, startHead: answer.head, startsFrom: answer.head, rulings: answer.markers ?? [], settled: false, ...fresh, ...next };
+    // The line of work the attempt began on, as v0's loop keeps its card: the head and `from` its first answer named.
+    const line = { head: answer.head, from: answer.from };
+    if (answer.action === 'continue') return { item, line, continuing: true, continued: answer, startHead: answer.head, startsFrom: answer.head, rulings: answer.markers ?? [], settled: false, ...fresh, ...next };
     if (held?.attempt !== undefined && answer.action === 'again') return { ...held.attempt, settled: false, workspace: undefined, unmade: undefined, unstarted: undefined, ...fresh, firstFailure: held.attempt.firstFailure ?? answer.failure, ...next };
     if (answer.action !== 'dispatch') return undefined;
-    return held?.attempt?.settled === false ? held.attempt : { item, continuing: answer.from !== undefined, startsFrom: answer.from, rulings: [], settled: false, ...fresh, ...next };
+    return held?.attempt?.settled === false ? held.attempt : { item, line, continuing: answer.from !== undefined, startsFrom: answer.from, rulings: [], settled: false, ...fresh, ...next };
   };
   const kept = (card) => keptIn(answers, card);
   // Each card's close for its first hold under this run's claim, with the hold it closed for.
@@ -735,6 +737,25 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     return result;
   };
 
+  /**
+   * L2's maker of `next`, L2's answer for `card`, the board's `item`, composed for the dispatch `id`
+   * in `attempt`, whose workspace is made, as v0's loop composes it: from the head the maker starts
+   * from, the continuing answer's or else the card's, with the commits L1 kept (`R-ESCALATE-31`). A
+   * line of work L2 finds moved or gone answers `{ refused }`, the workspace's failure for L2's
+   * attempt decision (`R-FAIL-8`); an L2 with no composition answers the maker as L2 gave it.
+   */
+  const composition = async (item, next, attempt, id) => {
+    const l2 = guarded();
+    if (typeof l2.composed !== 'function') return { maker: next.maker };
+    const card = attempt.line?.head === undefined ? item : { ...item, head: attempt.line.head, ...(attempt.line.from === undefined ? {} : { from: attempt.line.from }) };
+    try {
+      return { maker: await l2.composed(card, next.maker, id, attempt.continued?.head ?? card.head, attempt.continued?.pull, { kept: attempt.workspace.kept ?? [], continued: attempt.continuing }) };
+    } catch (failure) {
+      if (![LINE_MOVED, LINE_DELETED].includes(failure?.code)) throw failure;
+      return { refused: { status: 'rejected', reason: Object.assign(failure, { path: attempt.workspace.path }) } };
+    }
+  };
+
   const acts = {
     /**
      * Reads `card` and its facts, answers L2's next action for it, and records why in full. L2 is
@@ -742,7 +763,10 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * facts the maker's settle answered, which stand where the board has not caught up with them
      * yet (the architect's ruling M2 on #1600). Once this run's judges have run, it answers L2's
      * panel decision instead, and reads nothing for a next action. A hold it answers has admission
-     * closed before it returns (`R-FAIL-8`).
+     * closed before it returns (`R-FAIL-8`). Where it answers the maker's dispatch in a workspace
+     * already made, L2 first composes the maker under the dispatch id allocated here, which
+     * `dispatchRole` dispatches it under; a line of work L2 finds moved or gone has L2's attempt
+     * decision answered instead (`ARCHITECTURE.md`, "Activities").
      */
     decide: async ({ card }) => {
       const own = ours(card);
@@ -754,8 +778,16 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       // A no-clock run's panel holds only the judges it has not started, as its pull offers them
       // (the architect's ruling on #2083); a panel with none left is `ignore`.
       const owed = said.action === 'remove' ? said.following : said;
-      const next = owed.action === 'judge' && memory !== undefined ? keptWhy(eligible(item, owed, memory), owed) : owed;
-      const answer = said === owed ? next : recoded(said, { ...said, following: next });
+      let next = owed.action === 'judge' && memory !== undefined ? keptWhy(eligible(item, owed, memory), owed) : owed;
+      let answer = said === owed ? next : recoded(said, { ...said, following: next });
+      const begun = attemptOf(item, next, own);
+      // Each answer dispatching the maker allocates its dispatch id, and L2 composes the maker under it once the workspace is made.
+      const makerId = ['dispatch', 'continue'].includes(next.action) && next.step === undefined && next.maker !== undefined && begun !== undefined ? `d-${randomUUID()}` : undefined;
+      const composed = makerId !== undefined && begun.workspace !== undefined ? await composition(item, next, begun, makerId) : {};
+      if (composed.refused !== undefined) {
+        next = answering(item, [], { ...handed, workspace: composed.refused });
+        answer = next;
+      }
       // The live heartbeat settings are read once for a dispatch, as it is answered ("Live settings").
       const timeout = longestTimeout(next);
       const read = timeout === undefined ? undefined : await readHeartbeat();
@@ -776,7 +808,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const ask = (options) => answering(item, [], { ...handed, ...options });
       // A judge's settle and a judge's hold, wherever L2 answers them in this run, go through the same read.
       const settleJudge = (judge, outcome) => judgeSettle({ card, judge, outcome, ask, facts, readRecord });
-      keep(card, item, next, attempt, { judged, round, ask, settleJudge, closeHold: (answer) => closed(card, answer), ...(next.action === 'judge' ? { panel: {} } : {}) });
+      if (composed.maker !== undefined) attempt.startBody = composed.maker.startBody;
+      keep(card, item, composed.maker === undefined ? next : { ...next, maker: composed.maker }, attempt, { judged, round, ask, settleJudge, closeHold: (answer) => closed(card, answer), ...(composed.refused === undefined ? { makerId } : {}), ...(next.action === 'judge' ? { panel: {} } : {}) });
       return result;
     },
 
@@ -870,13 +903,14 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
 
     /**
      * Has L2 settle the card's maker. After a maker that continued the card's work and exited 0, a
-     * stale head is read again every 5 seconds until a read that starts a minute after the first.
+     * stale head is read again every 5 seconds until a read that starts a minute after the first,
+     * each read handed what the last said of the set-aside comment, as v0's loop hands it.
      */
     settleMaker: async ({ card }) => {
       const held = kept(card);
       const { attempt } = held;
       if (attempt === undefined) throw new Error(`card #${card} has no attempt of this run's to settle`);
-      const { item, continuing, startHead, rulings } = attempt;
+      const { item, continuing, startHead, startBody, rulings } = attempt;
       attempt.settled = true;
       const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path };
       const { outcome, dispatch, tip, tipFailure, workspace, noClock } = { ...left, ...maker(card, left) };
@@ -889,7 +923,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
         for (let reads = 1; ; reads += 1) {
           const elapsedMs = now() - started;
           settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace } : {
-            startHead, rulings, expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, last: elapsedMs >= 60_000, reads, elapsedMs }) });
+            startHead, startBody, rulings, expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, setAsidePosted: settled?.setAsidePosted, last: elapsedMs >= 60_000, reads, elapsedMs }) });
           if (!settled?.waiting) break;
           await pause(5_000);
         }
@@ -1407,7 +1441,9 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
       if (escalation) return routedRole(card, held, interval);
       if (judge === undefined && held.answer.maker === undefined) throw new Error(`card #${card} was answered ${held.answer.action}, which names no maker`);
       const place = made(held, judge);
-      const id = `d-${randomUUID()}`;
+      // A maker runs under the id `decide` allocated for it, and was composed under; a judge's is allocated here.
+      if (judge === undefined && held.makerId === undefined) throw new Error(`card #${card}'s maker has no dispatch id \`decide\` allocated for it, so it is not started`);
+      const id = judge === undefined ? held.makerId : `d-${randomUUID()}`;
       // A judge is prepared as v0's loop prepares it, its prompt within its provider's limit. An answer
       // naming no such judge, such as an escalation for a prompt still too long, starts nothing, and
       // is kept for the panel's decision (the architect's ruling M2 on #1600).

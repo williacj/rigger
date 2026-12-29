@@ -327,27 +327,32 @@ async function main(argv, env) {
   return recording(async ({ sink }) => {
     // The check reads the repository the event names and no board, so its reads name none.
     const reads = repositoryReads({ repo: env.GITHUB_REPOSITORY, project: 'none' }, { emitter: sink.emitter({ layer: 'L0' }) });
-    let answered;
-    try {
-      answered = await rule({ env, reads, number });
-    } catch (error) {
-      log(`self-hosting-check: ${error.message}`);
-      return UNREAD;
-    }
-    out(`# ${CONTEXT} on pull request #${number}`);
-    out('');
-    if (answered.unread !== undefined) {
-      log(answered.unread);
-      return UNREAD;
-    }
-    out(`head: ${answered.head}`);
-    for (const line of answered.said) out(line);
-    // One line each: a reason can hold a name the forge answered, whose own lines are no answer of this check.
-    for (const reason of answered.refusals) out(`refused: ${reason.replace(/[\r\n]+/g, ' ')}`);
-    if (answered.refusals.length > 0) return 1;
-    out('passed');
-    return 0;
+    return checkPull({ env, reads, number, log, out });
   });
+}
+
+/** Rule on a validated pull request and emit the check's answer one line at a time. */
+export async function checkPull({ env, reads, number, log, out }) {
+  let answered;
+  try {
+    answered = await rule({ env, reads, number });
+  } catch (error) {
+    log(`self-hosting-check: ${error.message}`);
+    return UNREAD;
+  }
+  out(`# ${CONTEXT} on pull request #${number}`);
+  out('');
+  if (answered.unread !== undefined) {
+    log(answered.unread);
+    return UNREAD;
+  }
+  out(`head: ${answered.head}`);
+  for (const line of answered.said) out(line);
+  // One line each: a reason can hold a name the forge answered, whose own lines are no answer of this check.
+  for (const reason of answered.refusals) out(`refused: ${reason.replace(/[\r\n]+/g, ' ')}`);
+  if (answered.refusals.length > 0) return 1;
+  out('passed');
+  return 0;
 }
 
 // Run as a script, it rules on the pull request its argument names; imported, it runs nothing. The

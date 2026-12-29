@@ -77,11 +77,11 @@ export function forgeStore(statePath) {
 const FINDINGS = { digest: 'd'.repeat(64), evidence: 'e'.repeat(64), dispatch: 'd-01234567-89ab-cdef-0123-456789abcdef' };
 
 /** The shared fake gh holding Review card 7's pull request 301, without an executable stand-in. */
-export function forgeWithDiff(diff) {
+export function forgeWithDiff(diff, facts = {}, origin = undefined) {
   const statePath = join(temporaryDirectory('rigger-diff-'), 'board.json');
-  writeFileSync(statePath, JSON.stringify({ repo: 'williacj/rigger', project: 6, model: {}, writes: [], sent: [] }));
+  writeFileSync(statePath, JSON.stringify({ repo: 'williacj/rigger', project: 6, model: {}, origin, writes: [], sent: [] }));
   seedRepositoryAt(statePath, { branches: ['rigger-7'], pullRequests: [
-    { number: 301, head: 'rigger-7', sha: 'a'.repeat(40), mergeBase: 'b'.repeat(40), diff },
+    { number: 301, head: 'rigger-7', sha: 'a'.repeat(40), mergeBase: 'b'.repeat(40), diff, ...facts },
   ] });
   const store = forgeStore(statePath);
   return { statePath, answer: store.answer, send: (command, args) => {
@@ -2189,6 +2189,23 @@ export const FORGE_MANIFEST = {
    ],
    "status": 0,
    "stdout": "{\"merge_base_commit\":{\"sha\":\"dddddddddddddddddddddddddddddddddddddddd\"}}",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-41-diff",
+   "key": 41,
+   "args": [
+    "api",
+    "repos/example/widgets/compare/dddddddddddddddddddddddddddddddddddddddd...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "-X",
+    "GET",
+    "-H",
+    "Accept: application/vnd.github.diff",
+    "--allow-escape-sequences"
+   ],
+   "status": 0,
+   "stdout": "+added line\n-removed line\n",
    "stderr": "",
    "after": "unchanged"
   },
