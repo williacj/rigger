@@ -5,11 +5,11 @@ and a line of work moved or gone starts no maker. Route, placement, limits, test
 
 - **Branch:** `rigger-2129`, from `origin/main` at `0cfdc43bee14473df0b08ee75017c8b880897ca2`. It matches `rigger.config.mjs`'s topic rule,
   `rigger-{number}`.
-- **Work commit:** `22792cb2c00a4b875c8c0a1533c08cd86c3e3ce1`. Only this entry follows it.
+- **Work commits:** `22792cb2c00a4b875c8c0a1533c08cd86c3e3ce1`, then round 1's `55d4e177` (below). Only this entry follows them.
 - **Route:** kind `change`, label `type:change`, no `maker:codex` label. So the maker is `engineer` on
   Claude, and the judges are `reviewer` and `architect`, each on Codex, as `rigger.config.mjs`'s
   `change` kind maps a Claude maker. Hand work in the coordinator's session; the pull request needs the
-  owner's marker for `ARCHITECTURE.md` (`D37` rule 7).
+  owner's marker for `ARCHITECTURE.md` (`D48` rule 7, which superseded `D37`).
 
 ## What changed
 
@@ -71,9 +71,41 @@ admissible (`D45` rule 3.2), and none is added.
 | a line of work moved since the head the maker starts from … fresh … continuing | the line checked against the wrong head for either start |
 | where the event sink refuses `escalation.answers` … | a refused record dispatching the maker anyway |
 | a timeline read that fails at the maker's composition … | a failed read dispatching the maker, or a failure the log does not name |
-| the digest `composed` gives … reaches that maker's settle | the settle handed no digest, so a description-only answer reads as nothing done |
+| the digest `composed` gives … reaches that maker's settle, and the settle's post is kept … (2 cases) | the settle handed no digest, so a description-only answer reads as nothing done; or a read failing after the set-aside post losing that post, so the maker's own comment reads as an earlier maker's |
 
 `D33` rule 3: no existing line under `test/` changes.
+
+## Round 1: the set-aside post kept across settle reads
+
+The reviewer's B1 (PR #2184, round 1): with the digest reaching L2's settle, a read that waits after
+the set-aside comment was posted lost what the last read said of that post. The next read compared the
+description again, found the dispatch's own comment, took it for an earlier maker's (`R-LOOP-40`), and
+escalated the card as `ambiguous` instead of returning it to Review (`R-LOOP-33`).
+
+`settleMaker` now hands each read `setAsidePosted` from the last, as v0's loop does
+(`src/scheduling/loop.mjs`, the continuing maker's settle). L2's rules do not change. The digest test
+gained the reviewer's recovery case first, and it failed at `fdb4fdbb` with
+`{"outcome":"escalate","category":"ambiguous"}`.
+
+Fault class: a settle read loop on the card workflow that drops what v0 carries from one read to the
+next. Searched over `src/scheduling/` at `55d4e177`:
+
+```text
+$ grep -n "for (let reads\|pause(" src/scheduling/activities.mjs
+579:        await pause(HEARD);
+898:        for (let reads = 1; ; reads += 1) {
+903:          await pause(5_000);
+1026:        await pause(delay);
+1040:          await pause(delay);
+```
+
+Line 898 is `settleMaker`'s loop, now carrying both `forgeHead` and `setAsidePosted`, the two values
+v0's loop carries. Line 579 is the merge's heartbeat confirmation, and lines 1026 and 1040 the merge's
+re-reads of mergeability; each reads the forge afresh by design and carries no answer of L2's between
+reads, so none is an instance.
+
+The reviewer's non-blocking note on the two-escalation test is taken: it now checks that the first
+answer falls between the two escalations' reasons.
 
 ## Mutation receipts
 
@@ -97,3 +129,14 @@ mutation applied (`mutated: true`), its readback and diff, and the original rest
 
 s2 keeps every behaviour the card, a requirement or a test title names, and changes a fact every test
 here reads that none fixes: the value of the maker's dispatch id. It ran the whole file.
+
+Round 1, at `55d4e177`, the same command:
+
+| Receipt | Replacement | Status | Tests failed on it |
+|---|---|---|---|
+| b1 | the settle's reads not handed `setAsidePosted` | killed | the digest test's failing-read case: `{"outcome":"escalate","category":"ambiguous"}` instead of Review |
+| n1 | the answers dropped where two escalations are answered | killed | the two-escalation test: "the first answer follows its own escalation, before the second" |
+| s3 | the maker's id value, first character fixed, as s2 | survived | none: all 23 passed |
+
+s3 replaces s2 for the test file at this head.
+
