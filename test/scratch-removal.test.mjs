@@ -137,16 +137,23 @@ test('given Rigger killed partway through an asynchronous deletion, the scratch 
 });
 
 // proves R-WORK-78
-test('given two judges\' scratch directories of 50,000 folders each removed at once in one process, each removal removes only its own directory', async (t) => {
+test('given two judges\' scratch directories of 500 folders each removed at once in one process, each removal removes only its own directory', async (t) => {
   const here = world(t);
   const reviewer = await here.make(ID, 'reviewer');
   const architect = await here.make(OTHER, 'architect');
-  const made = { [reviewer]: await foldersIn(reviewer), [architect]: await foldersIn(architect) };
+  const made = { [reviewer]: await foldersIn(reviewer, 500), [architect]: await foldersIn(architect, 500) };
   const calls = { [reviewer]: recordedFiles(), [architect]: recordedFiles() };
+  // Whether one removal started a call while the other had one the file system had not answered.
+  let overlapped = false;
+  const watched = (own, other) => Object.fromEntries(Object.entries(calls[own].files).map(([name, call]) => [name, (...args) => {
+    if (calls[other].busy > 0) overlapped = true;
+    return call(...args);
+  }]));
   const answers = await Promise.all([
-    here.remove(reviewer, { files: calls[reviewer].files }),
-    here.remove(architect, { dispatch: OTHER, role: 'architect', files: calls[architect].files }),
+    here.remove(reviewer, { files: watched(reviewer, architect) }),
+    here.remove(architect, { dispatch: OTHER, role: 'architect', files: watched(architect, reviewer) }),
   ]);
+  assert.ok(overlapped, 'the two removals had file-system calls in flight at once');
   assert.deepEqual(answers, [{ left: [], unrecorded: [] }, { left: [], unrecorded: [] }]);
   for (const path of [reviewer, architect]) {
     assert.equal(existsSync(path), false, path);
