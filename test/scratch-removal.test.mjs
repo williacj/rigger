@@ -12,7 +12,7 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import { makeScratch, removeCardDirectories, removeScratch } from '../src/execution/workspace.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { realHost } from '../src/substrate/host.mjs';
-import { GIT_TIMEOUT } from '../src/substrate/worktrees.mjs';
+import { GIT_TIMEOUT, workspaces } from '../src/substrate/worktrees.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { fakeHost } from './fake-host.mjs';
 import { repositoryAt } from './git-repository.mjs';
@@ -25,6 +25,8 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 /** Two dispatch ids of the form L3 gives, for two judges of one panel. */
 const ID = 'd-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 const OTHER = 'd-9f8e7d6c-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+/** A later dispatch id for each, whose first digits are the same, so it takes its directory's name once that is free. */
+const LATER = { [ID]: 'd-0a1b2c3d-5e5f-4a6b-8c7d-9e0f1a2b3c4d', [OTHER]: 'd-9f8e7d6c-5e5f-4a6b-8c7d-9e0f1a2b3c4d' };
 
 /** A worktree root, a repository beside it, and a state directory with a sink on it, for card 12, whose git runs on a clock that never advances. */
 function world(t) {
@@ -98,6 +100,7 @@ test('a removal or a removal of the card\'s directories that reaches a scratch d
   const removing = here.remove(path, { files: first.files });
   await turnsUntil(first.held, 'the first removal\'s deletion');
   assert.deepEqual(await here.remove(path), { left: [], unrecorded: [] }, 'a second removal of the directory');
+  assert.deepEqual(await here.remove(path, { escalated: true }), { left: [], unrecorded: [] }, 'a second removal of the directory, for a card carrying the escalation label');
   await here.removeCard();
   assert.ok(existsSync(path), 'the removal of the card\'s directories left the directory to the first removal');
   assert.deepEqual(here.naming(path), [], 'and neither named it');
@@ -105,6 +108,7 @@ test('a removal or a removal of the card\'s directories that reaches a scratch d
   assert.deepEqual(await removing, { left: [], unrecorded: [] });
   assert.equal(existsSync(path), false);
   assert.deepEqual(here.naming(path).map(({ event }) => event), ['workspace.removed']);
+  assert.equal(await here.make(LATER[ID]), path, 'the name is free once the removal has ended');
 
   // The other order: a removal reaches the directory while the removal of the card's directories is deleting it.
   const again = await here.make(OTHER);
@@ -114,11 +118,13 @@ test('a removal or a removal of the card\'s directories that reaches a scratch d
   const sweeping = here.removeCard({ files: sweep.files });
   await turnsUntil(sweep.held, 'the deletion of the card\'s directories');
   assert.deepEqual(await here.remove(again, { dispatch: OTHER }), { left: [], unrecorded: [] }, 'a removal reaching the directory the card\'s removal is deleting');
+  assert.deepEqual(await here.remove(again, { dispatch: OTHER, escalated: true }), { left: [], unrecorded: [] }, 'and one for a card carrying the escalation label');
   assert.ok(existsSync(again), 'the removal left the directory to the removal of the card\'s directories');
   sweep.release();
   await sweeping;
   assert.equal(existsSync(again), false);
   assert.deepEqual(here.naming(again).map(({ event }) => event), ['workspace.removed'], 'only the removal of the card\'s directories named it, as removed');
+  assert.equal(await here.make(LATER[OTHER]), again, 'the name is free once the dispatch and the removal of the card\'s directories have both ended');
 });
 
 // proves R-WORK-78
@@ -187,7 +193,7 @@ const INTERVAL = 7_000;
  * moved as far as it will. It answers the activity's outcome, what L2's settle of the maker then answered, the
  * removal's events, the log, and the scratch directory.
  */
-async function makerEnds(t, { read = async () => false, hanging = false, moves = false, files, during = async () => {}, passed = () => {} } = {}) {
+async function makerEnds(t, { read = async () => false, hanging = false, queued = false, moves = false, files, during = async () => {}, passed = () => {} } = {}) {
   const directory = realpathSync.native(temporaryDirectory('rigger-deadline-', { context: t }));
   const repository = repositoryAt(join(directory, 'repository'), { README: 'fixture\n' });
   const workspace = join(directory, 'workspace');
@@ -198,11 +204,13 @@ async function makerEnds(t, { read = async () => false, hanging = false, moves =
   const { host } = controlled;
   Object.assign(host, { stat: realHost.stat, realpath: realHost.realpath, access: realHost.access });
   let hang = false;
+  let gitStarts = 0;
   let hung;
   const hangs = new Promise((resolve) => { hung = resolve; });
   const { spawn } = host;
   host.spawn = (command, args, options) => {
     if (!(hang && command === 'git')) return spawn(command, args, options);
+    gitStarts += 1;
     const child = controlled.scriptedChild(command, options);
     table.push({ pid: child.pid, group: child.pid, ppid: host.pid(), state: 'S', name: command, command, started: 'Thu Oct 29 12:00:00 2026' });
     hung();
@@ -223,7 +231,9 @@ async function makerEnds(t, { read = async () => false, hanging = false, moves =
       return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout, scratch };
     },
     dispatch: async () => {
-      hang = hanging;
+      hang = hanging || queued;
+      // Another git call of the process, which never answers, holds the queue every git call waits in.
+      if (queued) void workspaces({ host, repository, timeout: 10 * START_TO_CLOSE, emitter: { emit() {} } }).listing().catch(() => {});
       return { exit: 1, stdout: Buffer.from(''), stderr: Buffer.from('') };
     },
     l2: { carriesEscalation: (...asked) => read(...asked) },
@@ -233,21 +243,24 @@ async function makerEnds(t, { read = async () => false, hanging = false, moves =
   await env.run(here.acts.decide, { card: CARD });
   await env.run(here.dispatches.prepareWorkspace, { card: CARD });
   let settled;
-  const running = env.run(here.dispatches.dispatchRole, { card: CARD, interval: INTERVAL }).then((value) => { settled = { value }; }, (reason) => { settled = { reason: reason.name }; });
+  let settledAt;
+  const running = env.run(here.dispatches.dispatchRole, { card: CARD, interval: INTERVAL }).then((value) => { settled = { value }; }, (reason) => { settled = { reason: reason.name }; }).finally(() => { settledAt = host.clock.now(); });
   await during({ settled: () => settled !== undefined });
-  if (hanging) await hangs;
+  if (hanging || queued) await hangs;
   // Time moves an interval at a time, as far as the start-to-close timeout and no further.
   for (let at = INTERVAL; moves && settled === undefined && at < START_TO_CLOSE; at += INTERVAL) {
     await controlled.advance(at);
     for (let turns = 0; turns < 100; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
   }
-  passed();
+  // A dispatch the deadline ends has ended by now, before `passed` lets anything held go on.
   if (moves) await turnsUntil(() => settled !== undefined, 'the dispatch\'s end within its start-to-close timeout');
   else await running;
+  const onDisk = existsSync(scratch) ? [scratch, ...under(scratch)] : [];
+  await passed({ controlled });
   hang = false;
   const settle = await new MockActivityEnvironment({ startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: now() }).run(here.acts.settleMaker, { card: CARD });
   const removals = here.events().filter(({ event }) => ['workspace.left', 'workspace.removed', 'labels.unread'].includes(event)).map(({ event, path, row, reason }) => ({ event, path, row, reason }));
-  return { outcome: settled, settle, removals, log, scratch, clock: host.clock.now() };
+  return { outcome: settled, settle, removals, log, scratch, onDisk, clock: settledAt, gitStarts };
 }
 
 /** How many folders the scratch directory of a dispatch here holds. */
@@ -256,14 +269,23 @@ const FEW = 20;
 /** The row of `R-WORK-78` that retains what a removal could not remove in time, by how its "Situation" opens. */
 const IN_TIME = 'a removal that fails wholly or partway through, or a check that git or the file system gives no answer to';
 
-/** Asserts `ended` handed on the outcome `removed` did, and retained and named its whole scratch directory, in the event record and the log, as nothing removed in time, for `why`. */
-function retainedWhole(ended, removed, why) {
+/**
+ * Asserts `ended` handed on the outcome `removed` did, before its start-to-close timeout, and retained
+ * and named each path its scratch directory still held as it ended, in the event record and the log,
+ * as not removed in time, for `why`. Where `whole` is set, L1 had not read what the directory holds,
+ * and names the directory alone, retained whole.
+ */
+function retainedInTime(ended, removed, why, { whole = false } = {}) {
   assert.deepEqual([ended.outcome, ended.settle], [removed.outcome, removed.settle], `${why}: the outcome is handed on as it is where the removal succeeds`);
   assert.ok(ended.clock < START_TO_CLOSE, `${why}: the dispatch ended ${ended.clock} ms into its attempt`);
-  assert.ok(existsSync(ended.scratch), why);
+  assert.ok(ended.onDisk.includes(ended.scratch), why);
   const left = ended.removals.filter(({ event }) => event === 'workspace.left');
-  assert.deepEqual(left.map(({ path, row }) => [path, row.startsWith(IN_TIME)]), [[ended.scratch, true]], `${why}: ${JSON.stringify(ended.removals)}`);
-  assert.ok(ended.log.some((line) => line.includes(ended.scratch) && line.includes(IN_TIME)), `${why}: the log names it: ${ended.log}`);
+  assert.ok(ended.onDisk.length > 1, `${why}: the directory still holds what it held`);
+  assert.deepEqual(left.map(({ path }) => path).sort(), whole ? [ended.scratch] : [...ended.onDisk].sort(), `${why}: each path still there is named: ${JSON.stringify(ended.removals)}`);
+  for (const { path, row } of left) {
+    assert.ok(row.startsWith(IN_TIME), `${why}: ${path} is retained by the row for a removal not ended in time`);
+    assert.ok(ended.log.some((line) => line.includes(path) && line.includes(IN_TIME)), `${why}: the log names ${path}`);
+  }
 }
 
 // proves R-WORK-78
@@ -275,18 +297,24 @@ test('where the read of the card\'s labels, a call to git or the deletion has no
 
   let asked = false;
   const unread = await makerEnds(t, { moves: true, read: () => { asked = true; return new Promise(() => {}); }, during: () => turnsUntil(() => asked, 'the read of the labels') });
-  retainedWhole(unread, removed, 'the read of the labels');
+  retainedInTime(unread, removed, 'the read of the labels', { whole: true });
   assert.equal(unread.removals.filter(({ event }) => event === 'labels.unread').length, 1, 'the read that gave no answer is recorded as failed');
 
   const unanswered = await makerEnds(t, { moves: true, hanging: true });
-  retainedWhole(unanswered, removed, 'a call to git');
-  assert.match(unanswered.removals.find(({ event }) => event === 'workspace.left').reason, /ran past its timeout/);
+  retainedInTime(unanswered, removed, 'a call to git', { whole: true });
 
+  // The removal's first git call waits behind another that never answers, until well past the deadline.
+  const waiting = await makerEnds(t, { moves: true, queued: true, passed: async ({ controlled }) => {
+    await controlled.advance(20 * START_TO_CLOSE);
+    for (let turns = 0; turns < 1_000; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
+  } });
+  retainedInTime(waiting, removed, 'a git call waiting its turn', { whole: true });
+  assert.equal(waiting.gitStarts, 1, 'the waiting call never starts once the deadline has passed');
+
+  // The deletion's calls are held from its first removal until after the dispatch has ended.
   const slow = recordedFiles((name) => name === 'unlink');
-  // The deletion's calls go on once the clock has passed the deadline.
   const deleting = await makerEnds(t, { moves: true, files: slow.files, during: () => turnsUntil(slow.held, 'the deletion'), passed: slow.release });
-  retainedWhole(deleting, removed, 'the deletion');
-  assert.ok(readdirSync(deleting.scratch).length > 0, 'the deletion stopped short');
+  retainedInTime(deleting, removed, 'the deletion');
 });
 
 // proves R-WORK-78

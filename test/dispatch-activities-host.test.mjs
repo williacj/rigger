@@ -1077,7 +1077,7 @@ async function largeRemovalRan(t) {
 }
 
 // Host reason: a real deadline; the Service's heartbeat timeout, the least the config admits, passes for no dispatch of a worker process that removes a large scratch directory, and the second dispatch heartbeats on its real timer from the event loop the removal shares.
-// Ordinary decision counterpart: test/scratch-removal.test.mjs :: given two judges' scratch directories of 50,000 folders each removed at once in one process, each removal removes only its own directory
+// Ordinary decision counterpart: test/scratch-removal.test.mjs :: given two judges' scratch directories of 500 folders each removed at once in one process, each removal removes only its own directory
 // proves R-WORK-78
 test('removing a dispatch\'s scratch directory of 50,000 folders, while a second dispatch runs in the same worker process under the least heartbeat timeout, ends no dispatch by a heartbeat timeout, leaves no file of the directory, and the second dispatch heartbeats within the bound throughout', SETTLES_WITHIN, async (t) => {
   const ran = await largeRemovalRan(t);

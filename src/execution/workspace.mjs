@@ -334,28 +334,36 @@ function walking(files, expired) {
 
 /**
  * L0's workspace adapter over `options`, as `workspaces` makes it, for a removal whose deadline
- * `timeLeft` gives as the milliseconds left before it: each git call starts only while time is
- * left, and runs for no longer than what is left, or its own timeout where that is sooner.
+ * `timeLeft` gives as the milliseconds left before it. Each git call starts only while time is left
+ * as its turn in L0's queue comes, and runs for no longer than what is left then, or its own timeout
+ * where that is sooner. L0 checks the stop's `signal` as the turn comes and starts the call through
+ * its `recorded`, whose settings replace the call's own (`runUntilStopped`); this stop records no group.
  */
 function gitBy(timeLeft, options) {
   const bounded = (name) => async (...args) => {
     const left = timeLeft();
     if (left <= 0) throw retains('failed', `the removal's deadline passed before L1 asked git for its ${name}`);
-    const timeout = left === Infinity ? options.timeout : Math.min(options.timeout ?? GIT_TIMEOUT, Math.ceil(left));
-    return workspaces({ ...options, timeout })[name](...args);
+    if (left === Infinity) return workspaces(options)[name](...args);
+    const stopping = {
+      signal: { get aborted() { return timeLeft() <= 0; } },
+      recorded: (start) => start({ timeout: Math.min(options.timeout ?? GIT_TIMEOUT, Math.ceil(timeLeft())) }),
+    };
+    return workspaces({ ...options, stopping })[name](...args);
   };
   return Object.fromEntries(['listing', 'gitPlaces', 'commonDirectory', 'unlock', 'remove'].map((name) => [name, bounded(name)]));
 }
 
 /**
  * Whether anything may still use the scratch path whose real path is `real`, though nothing may be
- * there now: the dispatch this process made a directory there for last, until its removal has ended;
+ * there now: a removal in this process while it is marked (`removing`); the dispatch this process
+ * made a directory there for last, until its removal has ended;
  * and whatever L1's record of process groups in `state` names by that dispatch or by the path, an
  * unsettled entry or a standing sign, whichever Rigger recorded it. Where the record cannot be read,
  * a path this process made a directory at stays in use. No command could start at any other then, as
  * L1 starts none while it cannot read the record.
  */
 function stillUsed(real, { state, host }) {
+  if (removing.has(real)) return true;
   const made = newestMakes.get(real);
   if (made !== undefined && !made.ended) return true;
   try {
@@ -474,77 +482,104 @@ const notingIn = (sink, { card, role, dispatch }, unrecorded) => (layer) => ({ e
  * Each walk of the directory, and its deletion, is a run of asynchronous calls through `files`, so
  * the event loop turns between them, and every other dispatch in the process heartbeats meanwhile
  * (`D40` rule 6). The directory is marked from before its first walk to the end, and a removal that
- * finds it marked passes over it, answering nothing (`removing`). Where `timeLeft` is given, it
- * answers the milliseconds left before the removal's deadline: each call to git and the deletion end
- * by then, and the directory is retained, named with what it still holds, where it is not removed by
- * then. v0's loop gives none.
+ * finds it marked passes over it, answering nothing, whatever would retain it otherwise (`removing`).
+ * Where `timeLeft` is given, it answers the milliseconds left before the removal's deadline, and
+ * `after` is the timer that ends the wait at it. No call to git or the file system starts after it,
+ * and the removal answers by then whatever it is still waiting on. Each path the directory still
+ * holds is then retained and named, or the directory alone where L1 had not yet read what it holds.
+ * The mark stays until what was waiting has ended. v0's loop gives neither.
  *
  * It never rejects, since nothing about a removal changes the dispatch's outcome. It answers each
  * path retained as `left`, with its card, its role, the row that retains it and why, and records
  * each as a `workspace.left`, or a whole removal as a `workspace.removed`. Each event the sink
  * refused, L0's for its git calls among them, is added to `unrecorded` and answered with it.
  */
-export async function removeScratch({ host, state, path, card, role, dispatch, escalated, repository, sink, record, timeout, readTimeout, unrecorded = [], timeLeft = () => Infinity, files = promises }) {
+export async function removeScratch({ host, state, path, card, role, dispatch, escalated, repository, sink, record, timeout, readTimeout, unrecorded = [], timeLeft = () => Infinity, after, files = promises }) {
   const noting = notingIn(sink, { card, role, dispatch }, unrecorded);
   const events = noting('L1');
   const left = [];
+  const named = new Set();
+  // Once the removal has answered at its deadline, what it does after records nothing.
+  let answered = false;
   const retained = (at, reason, row = 'failed') => {
+    if (answered || named.has(at)) return;
+    named.add(at);
     left.push({ card, role, path: at, row: RETAINS[row], reason });
     events.emit('workspace.left', { role, path: at, row: RETAINS[row], reason });
   };
-  let marked;
-  try {
-    let held;
-    try {
-      held = dispatchHeld(state, { dispatch, scratch: join(nearestReal(dirname(path), () => {}), basename(path)) }, { host, readTimeout });
-    } catch (error) {
-      throw retains('sign', error.message);
-    }
-    if (held !== undefined) throw retains('sign', held);
-    if (escalated) throw retains('escalated', `card #${card} carries the escalation label`);
-    const base = dirname(path);
-    scratchAbove(base);
-    const real = join(nearestReal(base), basename(path));
-    // Another removal in this process is removing it, and answers for it.
-    if (removing.has(real)) return { left, unrecorded };
-    removing.add(marked = real);
-    const adapter = gitBy(timeLeft, { host, repository, emitter: noting('L0'), timeout, rejectFailedChecks: true });
-    // A registration whose directory is gone is git's to forget, except under a person's lock.
-    const registered = (await adapter.listing()).filter(({ at, locked }) => underOrAt(nearestReal(at, () => {}), real)
-      && (locked === undefined || locked === ADDING || present(at)));
+  const real = join(nearestReal(dirname(path), () => {}), basename(path));
+  // Another removal in this process is removing it, and answers for it, whatever would retain it here.
+  const passed = removing.has(real);
+  if (!passed) removing.add(real);
+  // Each path the last walk read, and each the deletion removed, so the deadline can name what is left.
+  const progress = { paths: undefined, removed: new Set() };
+  const inTime = () => {
+    const read = progress.paths ? progress.paths.split('\n').filter(Boolean) : [];
+    const paths = [...new Set([path, ...read])].filter((at) => !progress.removed.has(at)).sort();
+    for (const at of paths) retained(at, `the removal's deadline passed before L1 removed ${at}`);
+  };
+  const work = passed ? Promise.resolve() : (async () => {
     const walk = walking(files, () => timeLeft() <= 0);
-    let seen = '';
-    if (lstatOrAbsent(path)?.isDirectory()) seen = await checkoutsTaken({ path, real, base, dispatch, registered, adapter, record, walk });
-    // The mark keeps every other removal in this process off the directory from here to the end of
-    // the deletion. Whatever else reaches it meanwhile, the read below and the deletion meet.
-    const there = lstatOrAbsent(path);
-    if (there !== undefined) {
-      ownMake({ path, real, dispatch, record });
-      const now = (await checkoutsIn(path, walk)).seen;
-      if (now !== seen) throw new Error(`what ${path} holds changed while L1 asked git about the checkouts there`);
-    }
-    const remaining = [];
-    const gone = await deleted(path, remaining, { ...walk, device: lstatSync(base, { bigint: true }).dev });
-    // What the deadline stopped is named by the directory that still holds it.
-    if (!gone && !remaining.some((each) => each.path === path)) retained(path, `the removal's deadline passed before ${path} was removed, so it holds what the deletion had not reached`);
-    for (const each of remaining.sort((one, other) => (one.path < other.path ? -1 : 1))) retained(each.path, each.reason);
-    for (const { at, locked } of registered) {
-      if (present(at)) continue;
+    try {
+      let held;
       try {
-        if (locked !== undefined) await adapter.unlock(at, { taken: true });
-        await adapter.remove(at);
+        held = dispatchHeld(state, { dispatch, scratch: real }, { host, readTimeout });
       } catch (error) {
-        retained(at, `git did not forget the worktree removed there: ${error.message}`);
+        throw retains('sign', error.message);
       }
+      if (held !== undefined) throw retains('sign', held);
+      if (escalated) throw retains('escalated', `card #${card} carries the escalation label`);
+      const base = dirname(path);
+      scratchAbove(base);
+      const adapter = gitBy(timeLeft, { host, repository, emitter: noting('L0'), timeout, rejectFailedChecks: true });
+      // A registration whose directory is gone is git's to forget, except under a person's lock.
+      const registered = (await adapter.listing()).filter(({ at, locked }) => underOrAt(nearestReal(at, () => {}), real)
+        && (locked === undefined || locked === ADDING || present(at)));
+      let seen = '';
+      if (lstatOrAbsent(path)?.isDirectory()) seen = await checkoutsTaken({ path, real, base, dispatch, registered, adapter, record, walk });
+      // The mark keeps every other removal in this process off the directory from here to the end of
+      // the deletion. Whatever else reaches it meanwhile, the read below and the deletion meet.
+      const there = lstatOrAbsent(path);
+      if (there !== undefined) {
+        ownMake({ path, real, dispatch, record });
+        const now = await checkoutsIn(path, walk);
+        if (now.seen !== seen) throw new Error(`what ${path} holds changed while L1 asked git about the checkouts there`);
+        progress.paths = now.paths;
+      }
+      const remaining = [];
+      const gone = await deleted(path, remaining, { ...walk, device: lstatSync(base, { bigint: true }).dev, removed: progress.removed });
+      for (const each of remaining.sort((one, other) => (one.path < other.path ? -1 : 1))) retained(each.path, each.reason);
+      if (!gone && walk.expired()) inTime();
+      for (const { at, locked } of registered) {
+        if (present(at)) continue;
+        try {
+          if (locked !== undefined) await adapter.unlock(at, { taken: true });
+          await adapter.remove(at);
+        } catch (error) {
+          retained(at, `git did not forget the worktree removed there: ${error.message}`);
+        }
+      }
+      if (left.length === 0 && there !== undefined && !answered) events.emit('workspace.removed', { role, path: real });
+    } catch (failure) {
+      retained(path, failure === PAST ? `the removal's deadline passed while L1 read what ${path} holds` : failure.message, failure.row);
+    } finally {
+      if (!passed) removing.delete(real);
+      // By dispatch and not by path, since the path may lead elsewhere by now.
+      for (const made of newestMakes.values()) if (made.dispatch === dispatch) made.ended = true;
     }
-    if (left.length === 0 && there !== undefined) events.emit('workspace.removed', { role, path: real });
-  } catch (failure) {
-    retained(path, failure === PAST ? `the removal's deadline passed while L1 read what ${path} holds` : failure.message, failure.row);
-  } finally {
-    if (marked !== undefined) removing.delete(marked);
+  })();
+  // The removal answers by its deadline, whatever is still waiting on git or the file system then.
+  // What that work does after changes no name: the mark stays until it ends (`stillUsed`).
+  let stop = () => {};
+  const deadline = after === undefined || timeLeft() === Infinity ? undefined
+    : new Promise((resolve) => { stop = after(Math.max(0, timeLeft()), () => resolve(true)); });
+  const late = await (deadline === undefined ? work : Promise.race([work, deadline]));
+  stop();
+  if (late === true) {
+    inTime();
+    answered = true;
   }
-  // By dispatch and not by path, since the path may lead elsewhere by now.
-  for (const made of newestMakes.values()) if (made.dispatch === dispatch) made.ended = true;
+  if (passed) for (const made of newestMakes.values()) if (made.dispatch === dispatch) made.ended = true;
   return { left, unrecorded };
 }
 
@@ -631,7 +666,7 @@ function madeAt(path, record) {
  *
  * It answers as `seen`, one line each, what identifies each directory, and each `.git` and
  * `commondir` in one, and when it last changed, in the same order. A directory changes as an entry in it is made, removed,
- * renamed or replaced.
+ * renamed or replaced. It answers as `paths` every path it read there, `path` among them, one a line.
  */
 async function checkoutsIn(path, walk) {
   const { fileCall } = walk;
@@ -660,9 +695,11 @@ async function checkoutsIn(path, walk) {
     const seen = [own, git, common].map((each, index) => `${held[index]}\0${each?.dev}\0${each?.ino}\0${each?.ctimeNs}\n`).join('');
     const holds = (...names) => names.every((name) => entries.some((entry) => entry.name === name));
     const below = await allInOrder(entries.filter((entry) => entry.isDirectory()), (entry) => within(join(at, entry.name)));
+    const files = entries.filter((entry) => !entry.isDirectory()).map((entry) => `${join(at, entry.name)}\n`).join('');
     return {
       checkouts: [...(git !== undefined || holds('HEAD', 'objects', 'refs') || holds('HEAD', 'commondir') ? [at] : []), ...below.flatMap((each) => each.checkouts)],
       seen: below.reduce((all, each) => all + each.seen, seen),
+      paths: below.reduce((all, each) => all + each.paths, `${at}\n${files}`),
     };
   };
   return within(path);
@@ -674,9 +711,10 @@ async function checkoutsIn(path, walk) {
  * (`walking`). It makes each directory owner-readable, -writable and -searchable before it reads it,
  * so that it can delete what is in it, and changes no file's mode. Each path that will not go is
  * added to `left` with why, and the deletion goes on past it. Once the deadline has passed, it starts
- * no more calls and adds nothing. It answers whether `path` is gone.
+ * no more calls and adds nothing. Each path the file system answered as removed is added to
+ * `removed`. It answers whether `path` is gone.
  */
-async function deleted(path, left, { fileCall, device }) {
+async function deleted(path, left, { fileCall, device, removed = new Set() }) {
   let held;
   try {
     held = await fileCall('lstat', path, { bigint: true });
@@ -690,11 +728,12 @@ async function deleted(path, left, { fileCall, device }) {
       if (held.dev !== device) throw new Error(`${path} is on another file system, mounted there`);
       if ((held.mode & 0o700n) !== 0o700n) await fileCall('chmod', path, Number(held.mode | 0o700n));
       const names = await fileCall('readdir', path);
-      await inOrder(names.sort(), (name) => deleted(join(path, name), left, { fileCall, device }));
+      await inOrder(names.sort(), (name) => deleted(join(path, name), left, { fileCall, device, removed }));
       await fileCall('rmdir', path);
     } else {
       await fileCall('unlink', path);
     }
+    removed.add(path);
     return true;
   } catch (error) {
     if (error !== PAST) left.push({ path, reason: `the added path could not be removed: ${error.message}` });

@@ -1243,7 +1243,7 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
    *
    * The removal has a deadline: the time the dispatch's activity has left before its start-to-close
    * timeout, less `MARGIN` (`attemptEnds`). The read of the card's labels fails once it passes, and
-   * L1 is handed what is left of it, so that each call to git and the deletion end by then
+   * L1 is handed what is left of it, and the timer `after`, so that the removal answers by then
    * (`ARCHITECTURE.md`, "A dispatch's scratch directory").
    */
   const roleRun = async ({ id, card, held, answer, directories, place, stopping, through, remember, l1 }) => {
@@ -1271,7 +1271,7 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
     const bounded = {
       carriesEscalation: (...asked) => byDeadline(() => l2.carriesEscalation(...asked), timeLeft(), `the read of card #${card}'s labels`),
     };
-    const ended = await scratchEnded({ path: scratch ?? settled.reason?.scratch, card, role: answer.role, dispatch: id, latest: held.labelReads, l2: bounded, removeScratch: (removed) => removeScratch({ ...removed, timeLeft }), sink });
+    const ended = await scratchEnded({ path: scratch ?? settled.reason?.scratch, card, role: answer.role, dispatch: id, latest: held.labelReads, l2: bounded, removeScratch: (removed) => removeScratch({ ...removed, timeLeft, after }), sink });
     for (const each of ended?.left ?? []) log.warn(`card #${card}'s role \`${each.role}\` left ${each.path} in its scratch directory, which Rigger keeps`, each);
     for (const each of ended?.unrecorded ?? []) log.warn(`the ${each.event} of card #${card}'s role \`${each.role}\`'s scratch directory went unrecorded`, each);
     l1?.resolve(settled);
