@@ -66,7 +66,7 @@ const commentNode = ({ body, createdAt, login = 'williacj', edited = false }) =>
 /** An event node shaped as the fixture's are, by `login`, or by a deleted account where it is null. */
 const eventNode = (type, createdAt, login = 'williacj', label) => ({ __typename: type, createdAt, actor: login === null ? null : { login }, ...(label && { label: { name: label } }) });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('the timeline read sends the command the recaptured fixture names, and answers every entry of gh\'s unedited answer in order', async () => {
   const send = forge({ null: { status: 0, stdout: PRINTED, stderr: '' } });
 
@@ -90,7 +90,7 @@ test('the timeline read sends the command the recaptured fixture names, and answ
   assert.equal(send.sent.filter((args) => args[1] !== 'graphql').length, 1);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('the timeline read reads every page, passing each cursor on, and answers each entry of every page', async () => {
   // A fake built from the fixture: its nodes split over three pages.
   const send = forge({ null: page(NODES.slice(0, 5), 'P2'), P2: page(NODES.slice(5, 10), 'P3'), P3: page(NODES.slice(10)) });
@@ -102,7 +102,7 @@ test('the timeline read reads every page, passing each cursor on, and answers ea
   assert.deepEqual(send.sent.filter((args) => args[1] === 'graphql').map((args) => cursorOf(documentOf(args))), [null, 'P2', 'P3']);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('the timeline read answers a page refused partway as a failure naming the issue\'s timeline, and no part of it', async () => {
   const send = forge({ null: page(NODES.slice(0, 5), 'P2'), P2: { status: 1, stdout: '', stderr: 'gh: HTTP 502: Bad Gateway (https://api.github.com/graphql)\n' } });
 
@@ -113,7 +113,7 @@ test('the timeline read answers a page refused partway as a failure naming the i
   });
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('the timeline read answers every close whoever made it, a deleted account\'s entries with a null actor, and each comment\'s author permission and edit', async () => {
   // Constructed from the fixture's shapes. A bot's login and a board workflow's are as GitHub names
   // the accounts acting for them; a deleted account's actor and author are null.
@@ -144,7 +144,7 @@ test('the timeline read answers every close whoever made it, a deleted account\'
   assert.equal(timeline[0].createdAt, '2026-10-01T00:00:00Z');
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('the recaptured removal of another label, read from the fixture, is not a status-label change to L2: a close after it still counts for the hold', async () => {
   const timeline = await repositoryReads(BOARD, { send: forge({ null: { status: 0, stdout: PRINTED, stderr: '' } }) }).readIssueTimeline(794);
   const changes = timeline.slice(-2);

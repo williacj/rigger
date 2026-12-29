@@ -17,12 +17,12 @@ import { stepDispatch } from '../execution/step.mjs';
 import { LINE_DELETED, LINE_MOVED, SCRATCH_REFUSED } from '../execution/workspace.mjs';
 import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
-import { admissions } from './admission.mjs';
+import { admissions, refusedAgain } from './admission.mjs';
 import { judgeIdentity } from '../workflow/judges.mjs';
 import { FAILURE_TYPES, MARKS } from './failures.mjs';
 import { CODES, coded, recoded } from '../workflow/next-action.mjs';
 import { limitReason } from '../workflow/status-issue.mjs';
-import { REVIEW_WITHHELD, unrecordedNamed, usageLimitAnswer } from '../workflow/transitions.mjs';
+import { REVIEW_WITHHELD, limitCleared, unrecordedNamed, usageLimitAnswer } from '../workflow/transitions.mjs';
 import { eligible, labelsUnread, scratchEnded } from './loop.mjs';
 import { mergeWaits } from './merge-wait.mjs';
 
@@ -506,7 +506,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     const whose = answer.role === undefined ? `card #${card}` : `card #${card}'s judge \`${answer.role}\``;
     const reason = answer.limit !== undefined ? limitReason(answer) : `${whose} was held after two failures the same way: ${JSON.stringify(answer.firstFailure)}, then ${JSON.stringify(answer.failure)}`;
     // A closer saved whose `admission.close` record the sink refused is a refused record, as `recorded` reports one (`R-RECORD-9`).
-    const closing = admission.close({ kind: 'hold', reason }).catch((thrown) => {
+    const closing = admission.close({ kind: 'hold', reason, limit: answer.limit, card }).catch((thrown) => {
       if (!admissions(thrown) || thrown.closed === undefined) throw thrown;
       throw Object.assign(new Error(`card #${card}'s hold saved its closer, but the sink refused its admission.close record`, { cause: thrown }), { code: EVENT_REFUSED, closed: thrown.closed });
     });
@@ -525,9 +525,13 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    * L2 reads the forge (`R-FAIL-9`; "A provider's usage limit"). A dispatch's settle calls it first,
    * and then goes on whatever it came to, as v0's `limited` has it. It answers what became of the
    * hold, as `HELD` names it, a failed close written to the worker's log, or undefined for no limit.
+   * Where L2 answers that the dispatch met no limit, its provider's closers go, as v0's `limited`
+   * removes them, what failed of it written to the worker's log (`R-SCHED-178`).
    */
   const limitHeld = async (card, item, role, outcome) => {
     const hold = usageLimitAnswer(item, role, outcome);
+    const met = hold === undefined ? limitCleared(outcome) : undefined;
+    if (met !== undefined && typeof admission?.unlimited === 'function') await reopened(card, () => admission.unlimited({ ...met, started: outcome.started, card }));
     if (hold === undefined) return undefined;
     try {
       await closed(card, hold);
@@ -537,6 +541,18 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       if (failure.code === EVENT_REFUSED && failure.closed !== undefined) return 'unrecorded';
       return admissions(failure) && failure.unknown ? 'unknown' : 'unsaved';
     }
+  };
+  /**
+   * Has `reset` remove limits' closers, and where admission is then open, has L2 close every status
+   * issue, saying the limit reset, as v0's `reopened` does; what failed goes to the worker's log.
+   */
+  const reopened = async (card, reset) => {
+    const { opened, failed } = await reset();
+    for (const failure of failed) logged(`card #${card}'s removal of a reset limit's closer`, failure);
+    if (opened.length === 0 || admission.read().state !== 'open') return;
+    const issues = opened.filter(({ issue }) => issue !== undefined).map(({ issue }) => Number(issue));
+    const [closing] = await Promise.allSettled([guarded().notice.close(issues, { reset: true })]);
+    for (const failure of closing.status === 'rejected' ? [closing.reason] : closing.value.left) logged(`card #${card}'s close of a status issue once its limit reset`, failure);
   };
   /**
    * What a dispatch's settle answers beside its outcome of `role`'s dispatch for `card`, the board's
@@ -687,7 +703,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    */
   const notified = (card) => {
     const hold = holds.get(card);
-    hold.notice ??= hold.closer.then((closer) => noticed((notice) => notices.hold({ card, answer: hold.answer, closer, notice })));
+    // A trial's refused dispatch after another of its provider's is noticed without a comment, as v0's `noticed` has it.
+    const quietly = (notice, closer) => (asked) => notice({ ...asked, quiet: closer?.limit?.trial === true && refusedAgain(closer, admission.read().closers ?? []) });
+    hold.notice ??= hold.closer.then((closer) => noticed((notice) => notices.hold({ card, answer: hold.answer, closer, notice: quietly(notice, closer) })));
     hold.notice.catch(() => {});
     return hold.notice;
   };
@@ -891,7 +909,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const held = kept(card);
       if (held.escalation === undefined || held.role === undefined) throw new Error(`card #${card} has no routed role of this run's to settle`);
       const { outcome, dispatch } = held.role;
-      const hold = await limitSettled(card, held.item, held.answer.role.role, { ...outcome, dispatch });
+      const hold = await limitSettled(card, held.item, held.answer.role.role, { ...outcome, dispatch, started: held.role.started });
       const ended = await settledAfter(card, 'routed role', hold, () => guarded().roleSettled(held.item, held.escalation, outcome, { dispatch, firstFailure: held.roleFailure }));
       if (ended?.action === 'again') {
         held.roleFailure = outcome;
@@ -1344,9 +1362,10 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
     const id = `d-${randomUUID()}`;
     const answer = dispatchedEscalation(held.answer.role, id);
     started(card, id, { role: answer.role, tier: answer.tier }, `role \`${answer.role}\``);
+    const began = now();
     const directories = { cwd: place.main, directory: place.path, reach: place.head === undefined ? [] : [place.head] };
     const outcome = await beating(card, { role: answer.role, round: 1 }, interval, (stopping, through) => roleRun({ id, card, held, answer, directories, place, stopping, through }));
-    held.role = { outcome, dispatch: id };
+    held.role = { outcome, dispatch: id, started: began };
     return { outcome: 'ran' };
   };
 
@@ -1465,10 +1484,11 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
       // The role is handed L2's instruction for the id L3 records: a maker's escalation, a judge's marker.
       const answer = judge === undefined ? dispatchedEscalation(held.answer.maker, id) : namedIn(ready, judge);
       started(card, id, { role: answer.role, tier: answer.tier, ...(judge === undefined ? { attempt: held.attempt.number } : {}) }, `role \`${answer.role}\``);
+      const began = now();
       const directories = judge === undefined ? { cwd: place.path, directory: place.path, reach: [], maker: true } : { cwd: place.main, directory: place.path, reach: [place.head], judge: true };
       const ran = judge === undefined ? undefined : panelOf(held, judge);
       const l1 = Promise.withResolvers();
-      if (ran !== undefined) ran.pending = l1.promise.then((outcome) => ({ judge: answer, outcome: { ...outcome, dispatch: id } }));
+      if (ran !== undefined) ran.pending = l1.promise.then((outcome) => ({ judge: answer, outcome: { ...outcome, dispatch: id, started: began } }));
       // A judge L1 settled with a result ran, so a no-clock run's later pulls and panels leave it out,
       // as `judgeWork` remembers it (the architect's ruling on #2083). It is recorded as L1 settles,
       // so a dispatch the Service then ends by a timeout or a cancellation is remembered too.
@@ -1482,7 +1502,7 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
         l1.resolve({ status: 'rejected', reason: Object.assign(new Error(`dispatch ${id} started nothing`), { code: NOT_STARTED }) });
       }
       if (judge === undefined) {
-        Object.assign(held.attempt, { maker: { ...outcome, dispatch: id }, provider: answer.provider });
+        Object.assign(held.attempt, { maker: { ...outcome, dispatch: id, started: began }, provider: answer.provider });
         return { outcome: 'ran' };
       }
       // One that never started is concluded at once; one that ran, by its settle.

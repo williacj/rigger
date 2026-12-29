@@ -39,7 +39,7 @@ export function holdBody({ id, reason, run, hold, admission }) {
   const dispatches = (limit === undefined ? attempts : [hold]).map((failure) => failure?.dispatch).filter((dispatch) => dispatch !== undefined);
   const lines = [
     ...(hold === undefined ? [] : [`- Card: #${hold.card}`]),
-    ...(limit === undefined ? [] : [`- Provider: ${limit.provider}`, `- Limit resets: ${limit.resetsAt ?? 'not known'}`]),
+    ...(limit === undefined ? [] : [`- Provider: ${limit.provider}`, `- Limit resets: ${limit.resetsAt ?? 'not known'}`, `- ${admitsAgain(limit)}`]),
     ...attempts.map((failure, at) => `- Attempt ${at + 1}: ${failure.class}, ${failedPart(failure)}`),
     ...(dispatches.length === 0 ? [] : [`- Dispatch ids: ${dispatches.join(', ')}`]),
     `- Run: ${run}`,
@@ -49,10 +49,22 @@ export function holdBody({ id, reason, run, hold, admission }) {
 }
 
 /**
- * The comment for hold `id` on a status issue already open (`R-SCHED-25`): its closer's `reason`,
- * and the failing `card` where the hold names one. It names no home directory (`R-SAFE-13`).
+ * When Rigger admits cards again after usage limit `limit` (`R-SCHED-177`, `R-SCHED-178`): at its
+ * reset time where its CLI gave one, and otherwise once a trial card's dispatch meets no limit.
  */
-export const holdComment = ({ id, reason, card }) => withoutHome(`Rigger closed admission again: ${reason}\n\n${card === undefined ? '' : `- Card: #${card}\n\n`}${holdLine(id)}\n`);
+const admitsAgain = ({ provider, resetsAt }) => (resetsAt === undefined
+  ? `Rigger admits cards again once a trial card's dispatch on ${provider} meets no usage limit; it admits one an hour after this close, and doubles that wait, up to 24 hours, for each trial the limit refuses`
+  : `Rigger admits cards again at ${resetsAt}, when the limit resets`);
+
+/**
+ * The comment for hold `id` on a status issue already open (`R-SCHED-25`): its closer's `reason`,
+ * the failing `card` where the hold names one, and, for a usage limit `limit`, when Rigger admits
+ * cards again. A trial's refused dispatch says so. It names no home directory (`R-SAFE-13`).
+ */
+export const holdComment = ({ id, reason, card, limit }) => withoutHome(`${limit?.trial ? 'Rigger\'s trial card met the usage limit again, so admission stays closed' : 'Rigger closed admission again'}: ${reason}\n\n${card === undefined ? '' : `- Card: #${card}\n`}${limit === undefined ? '' : `- ${admitsAgain(limit)}\n`}${card === undefined && limit === undefined ? '' : '\n'}${holdLine(id)}\n`);
+
+/** The comment Rigger leaves on each status issue it closes once usage limits reset (`R-SCHED-180`). */
+const RESET = 'Rigger reopened admission: the usage limit that closed it has reset.\n';
 
 /**
  * One printable line saying what `thrown` was, whatever value was thrown, and never itself a
@@ -127,7 +139,7 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
   const status = FIXED_LABELS.status;
   /** Whether `issue`, as `readIssue` answers it, is open and carries the status label. */
   const isStatus = (issue) => issue !== null && issue.state === 'open' && issue.labels.includes(status);
-  async function* notice({ closer, others = [], hold, admission, state }) {
+  async function* notice({ closer, others = [], hold, admission, state, quiet = false }) {
     let at;
     /** Answers `act`'s answer as the step `named`, so that a failure names that step. */
     const step = (named, act) => {
@@ -162,9 +174,10 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       const opened = holdOf(issue.body) === closer.id && issue.author !== null
         && WRITERS.includes(await step(`read ${issue.author}'s permission`, () => reads.readPermission(issue.author)));
       const { closed, reached } = noticeIn(closer.id, status, opened, timeline);
-      if (closed) return 'closed';
+      // A trial's closer may have been linked without a comment, so the issue's close is its notice's close.
+      if (closed || (closer.limit?.trial && issue.state === 'closed')) return 'closed';
       if (!isStatus(issue)) return 'gone';
-      if (!reached) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card })));
+      if (!reached && !quiet) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
       return 'notice';
     };
     try {
@@ -217,7 +230,7 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       number ??= (await step(`read the open issues labelled ${status}`, () => reads.readLabelledIssues(status)))[0];
       if (number !== undefined) {
         yield* renamed('issue', number);
-        await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card })));
+        if (!quiet) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
       } else {
         yield* renamed('after', await step('read the newest number', () => reads.readNewestNumber()));
         number = await step('open the status issue', () => writes.openIssue(TITLE, holdBody({ id: closer.id, reason: closer.reason, run: closer.run, hold, admission }), status));
@@ -240,7 +253,7 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
    * unrecorded as `{ issue, write, why }`, `write` being `label` or `close`, and, where the read of
    * the labelled issues was refused, why, in which case only the issues `named` gave were closed.
    */
-  notice.close = async (named) => {
+  notice.close = async (named, { reset = false } = {}) => {
     let labelled = [];
     let unread;
     try {
@@ -265,6 +278,7 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       try {
         const issue = await reads.readIssue(number);
         if (issue === null || issue.state === 'closed') continue;
+        if (reset) await made(number, 'comment', () => writes.postIssueComment(number, RESET));
         if (issue.labels.includes(status)) {
           await made(number, 'label', () => writes.removeIssueLabel(number, status));
           unlabelled = true;

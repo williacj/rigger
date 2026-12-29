@@ -20,8 +20,8 @@ import { judgeIdentity } from '../workflow/judges.mjs';
 import { actionIdentity, makerAction } from '../workflow/next-action.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
 import { causeOf, limitReason } from '../workflow/status-issue.mjs';
-import { usageLimitAnswer } from '../workflow/transitions.mjs';
-import { admission, admissionPath, admissions } from './admission.mjs';
+import { limitCleared, usageLimitAnswer } from '../workflow/transitions.mjs';
+import { admission, admissionPath, admissions, limitsAt, refusedAgain } from './admission.mjs';
 import { lane } from './lane.mjs';
 import { boardHeld, pullOrder } from './pull-order.mjs';
 import { DEFAULT_CONCURRENCY } from '../config/validate.mjs';
@@ -209,8 +209,11 @@ function setAside(clockHeld) {
  * "Failure model").
  *
  * `open(card)`, where handed, is the claims dependency's describe: whether a run of `card-<n>` is open.
+ *
+ * `admitting()` answers the engine's admission handle, which holds a trial, and `now()` the time a
+ * trigger reads to ask whether one is due ("Admission after a usage limit").
  */
-function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow, halted, hasSigns, open, counting }) {
+function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow, halted, hasSigns, open, counting, admitting, now }) {
   if (typeof kill !== 'function') throw new Error(`L3 was handed no kill of recorded process groups, so it cannot start: kill is ${typeof kill}`);
   if (typeof facts !== 'function') throw new Error(`L3 was handed no facts call of L2's, so it cannot ask L2 about a card before claiming it: the facts call is ${typeof facts}`);
   const concurrency = config.concurrency ?? DEFAULT_CONCURRENCY;
@@ -275,6 +278,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
    * The rest of a trigger's read once `take` has recorded the trigger and `follow` has acted:
    * reads the board, has a no-clock run's skips end as `endSkips` says, awaits L2's facts call, reads
    * admission and takes the claims, answering as `take` does with `failures` and `notices` beside them.
+   * Where admission is closed and a trial is due, it takes one card whose answer dispatches a role,
+   * marked `trial`, adopts no open run, and has the handle hold the trial.
    */
   const claim = async (limit, setAsides, poll, read, failures, notices, memory) => {
     // The cards claimed as this read begins. One's work can end while the read is in flight, which may then show the card as it was before.
@@ -323,11 +328,13 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       });
       return boardHeld({ items, columns, order, answers: counted, admission: admissionState });
     };
-    if (admissionState.state === 'closed') return { claims: [], failures, admission: admissionState, notices, board: await holding() };
+    // Where admission is closed only by usage limits whose wait has run, one trial card is admitted ("Admission after a usage limit").
+    const trying = admissionState.state === 'closed' && admitting().trial() === undefined ? limitsAt(admissionState.closers, now()) : undefined;
+    if (admissionState.state === 'closed' && !trying?.due) return { claims: [], failures, admission: admissionState, notices, board: await holding() };
     // A card whose run is open is claimed already: the engine awaits that run as its claim, which
     // holds a slot whatever N leaves, and starts no other for it.
     const adopted = [];
-    for (const card of offered.filter((item) => running.has(item.number) && available(item))) {
+    for (const card of trying ? [] : offered.filter((item) => running.has(item.number) && available(item))) {
       claims.add(card.number);
       slots.add(card.number);
       setAsides?.claimed(card.number, card.column, read);
@@ -335,18 +342,20 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     }
     const taken = [];
     for (const pull of pulls) {
-      if (limit !== undefined && taken.length >= limit) break;
+      if ((limit !== undefined && taken.length >= limit) || (trying && taken.length > 0)) break;
       const next = answers.get(pull.card);
       // A merge claim holds no slot, so N does not bound it (the architect's r2 ruling 3); a limit
-      // given counts every card claimed, since each claim finishes a card.
+      // given counts every card claimed, since each claim finishes a card. A trial dispatches a role.
       const merge = next.action === 'merge';
-      if (!merge && slots.size >= concurrency) continue;
+      if ((!merge && slots.size >= concurrency) || (trying && !['dispatch', 'continue', 'judge'].includes(next.action))) continue;
+      if (trying) admitting().admit(pull.card, trying.providers);
       claims.add(pull.card);
       if (!merge) slots.add(pull.card);
       const card = unclaimed.find((item) => item.number === pull.card);
       setAsides?.claimed(card.number, card.column, read, decide.ordinals?.get(card.number));
-      taken.push({ ...pull, card, next, decide, order: order++, scope: memory === undefined ? undefined : { memory }, queueDepth: pulls.length - taken.length - 1, inFlight: slots.size });
+      taken.push({ ...pull, card, next, decide, order: order++, scope: memory === undefined ? undefined : { memory }, queueDepth: pulls.length - taken.length - 1, inFlight: slots.size, ...(trying && { trial: true }) });
     }
+    if (trying && taken.length === 0) return { claims: [], failures, admission: admissionState, notices, board: await holding() };
     return { claims: [...adopted, ...taken], failures, notices, ...(taken.length + adopted.length === 0 && { board: await holding() }) };
   };
 
@@ -436,12 +445,13 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
      * the move, as `ARCHITECTURE.md`, "Failure model", orders a start. A pull event the sink
      * refuses is the halt: the start is not made, the claim is released, nothing is recorded for
      * it, since no pull holds a slot in the record, and the failure names the card not started and
-     * the sink's error.
+     * the sink's error. A trial's pull event carries `trial`, and a refused one ends the trial.
      */
-    start: async ({ card, kind, next, queueDepth, inFlight }) => {
+    start: async ({ card, kind, next, queueDepth, inFlight, trial }) => {
       try {
-        record('pull', { kind, queueDepth, inFlight }, card.number);
+        record('pull', { kind, queueDepth, inFlight, ...(trial && { trial }) }, card.number);
       } catch (refusal) {
+        admitting().endTrial(card.number);
         claims.delete(card.number);
         slots.delete(card.number);
         throw refused(`card #${card.number} was not started, because the event sink refused to record its pull`, refusal);
@@ -453,9 +463,11 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     /**
      * Releases `card`'s slot, which ends its claim, and records the release. A claim already
      * released, as a refused pull event releases one, holds no slot in the record, so nothing is
-     * recorded for it. A release event the sink refuses is reported naming the card.
+     * recorded for it. A release event the sink refuses is reported naming the card. A trial the
+     * card held ends with no answer.
      */
     release: (card) => {
+      admitting().endTrial(card.number);
       if (!claims.delete(card.number)) return;
       if (!slots.delete(card.number)) return;
       try {
@@ -765,7 +777,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   const boundary = runs === undefined
     ? { open: undefined, carryClaim: (claim, freed, setAsides) => (claim.next.action === 'merge' ? merged(claim, setAsides) : work(claim, freed, setAsides)) }
     : { open: (card) => runs.describe(card), carryClaim: (claim, freed, setAsides) => carried(claim, freed, setAsides) };
-  const { concurrency, claims, killed, record, refused, partly, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, open: boundary.open, counting, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
+  const { concurrency, claims, killed, record, refused, partly, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, open: boundary.open, counting, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), admitting: () => admissionRecord, now: () => now(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
   // The column each merge's end left its card in, by card, which `merged` takes for the run's memory.
   const mergeEnds = new Map();
   const endedAt = (card, column) => {
@@ -874,6 +886,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       throw refusedStart(`card #${card.number}'s role \`${answer.role}\` was not started, because the event sink refused to record its start`, refusal);
     }
     let made;
+    const began = now();
     const run = async () => {
       const handed = await roleDispatch({ host, state, answer: stamp(answer, id), cwd, directory, scratch, repository, reach, maker, judge, env: environment, sink, id, card: card.number });
       made = handed.scratch;
@@ -887,7 +900,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     const result = outcome.status === 'fulfilled' ? outcome.value : outcome.reason?.result;
     if (result !== undefined) keepOutput({ directory: state, id, card: card.number, sink, result });
     const ended = { ...outcome, dispatch: id };
-    await limited(card, answer.role, ended);
+    await limited(card, answer.role, { ...ended, started: began });
     return ended;
   };
 
@@ -969,7 +982,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     let closer;
     const refused = [];
     try {
-      closer = await admissionRecord.close({ kind: 'hold', reason });
+      closer = await admissionRecord.close({ kind: 'hold', reason, limit, card });
     } catch (thrown) {
       if (!admissions(thrown) || thrown.closed === undefined) {
         unsaved ??= thrown;
@@ -993,10 +1006,17 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * usage limit ("Failure model", "A provider's usage limit"). The settle goes on whatever became of
    * that hold, so a closer not saved, a notice that failed and a step whose record the sink refused
    * are kept for the card's own report. A card whose earlier
-   * hold `stands` links no second closer.
+   * hold `stands` links no second closer. Where L2 answers instead that the dispatch met no limit,
+   * L3 removes its provider's closers and reopens admission, as `reopened` says (`R-SCHED-178`).
    */
   const limited = async (card, role, outcome) => {
     const answer = usageLimitAnswer(card, role, outcome);
+    const met = answer === undefined ? limitCleared(outcome) : undefined;
+    if (met !== undefined) {
+      const reopening = await reopened(() => admissionRecord.unlimited({ ...met, started: outcome.started, card: card.number }));
+      const failures = [...reopening.notices.map(noticeFailure), ...reopening.unrecorded];
+      if (failures.length > 0) limitFailures.set(card.number, [...(limitFailures.get(card.number) ?? []), ...failures]);
+    }
     if (answer === undefined || await stands(card.number)) return;
     const { closer, failure, unrecorded = [] } = await holding(answer);
     const failures = [
@@ -1005,6 +1025,32 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       ...unrecorded,
     ];
     if (failures.length > 0) limitFailures.set(card.number, [...(limitFailures.get(card.number) ?? []), ...failures]);
+  };
+
+  /**
+   * Has `reset`, an admission handle's removal of limits' closers by reset, remove them (`R-SCHED-176`),
+   * and where admission is then open, has L2's notice function close every status issue, saying the
+   * limit reset, in the order of the notices. Answers `notices`, each issue left open as a failed
+   * notice that is also recorded, and `unrecorded`, each removal's failure.
+   */
+  const reopened = async (reset) => {
+    const notices = [];
+    const [removing] = await Promise.allSettled([reset()]);
+    const { opened = [], failed: unrecorded = [removing.reason] } = removing.value ?? {};
+    if (opened.length === 0 || admissionRecord.read().state !== 'open' || l2.notice?.close === undefined) return { notices, unrecorded };
+    const ran = noticing.then(() => l2.notice.close(opened.filter(({ issue }) => issue !== undefined).map(({ issue }) => Number(issue)), { reset: true }));
+    noticing = ran.catch(() => {});
+    const { left } = await ran.catch((thrown) => ({ left: [{ why: causeOf(thrown) }] }));
+    for (const { issue, why } of left) {
+      const failed = { id: opened[0].id, step: issue === undefined ? 'close the status issues' : `close the status issue #${issue}`, cause: why };
+      try {
+        record('notice.failed', { hold: failed.id, ...(issue === undefined ? {} : { issue }), step: failed.step, cause: why });
+      } catch (refusal) {
+        failed.cause = `${why}; and the sink refused its notice.failed event: ${causeOf(refusal)}`;
+      }
+      notices.push(failed);
+    }
+    return { notices, unrecorded };
   };
 
   /** The tail of L3's calls to L2's notice function, which run one at a time ("Failure model"). */
@@ -1047,7 +1093,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     // Each action L3 makes whose record the sink refused, kept by L3 whatever L2 does next.
     const unrecorded = [];
     try {
-      const steps = l2.notice({ closer, others, hold, admission: admissionPath(state), ...(issueState === undefined ? {} : { state: issueState.state }) });
+      const steps = l2.notice({ closer, others, hold, admission: admissionPath(state), quiet: refusedAgain(closer, closers), ...(issueState === undefined ? {} : { state: issueState.state }) });
       let { done, value } = await steps.next();
       while (!done) {
         const asked = value;
@@ -1103,9 +1149,12 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * opening whose event the sink refused, which the trigger reports whether or not admission opened.
    */
   const follow = async () => {
-    const listed = admissionRecord.read();
-    const notices = [];
-    const unrecorded = [];
+    let listed = admissionRecord.read();
+    if (listed.state !== 'closed') return { notices: [], unrecorded: [] };
+    // Each limit's closer whose reset time has passed is removed first ("Admission after a usage limit").
+    const { reset } = limitsAt(listed.closers, now());
+    const { notices, unrecorded } = await reopened(() => admissionRecord.reset(reset));
+    if (reset.length > 0) listed = admissionRecord.read();
     if (listed.state !== 'closed') return { notices, unrecorded };
     const states = new Map();
     for (const { kind, id, issue } of listed.closers) {

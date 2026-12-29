@@ -108,7 +108,7 @@ test('an opening whose event the sink refuses rejects; a resume removal answers 
   assert.deepEqual(namesIn(resumed), []);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('resume returns a refused removal event after unlinking its only closer', async () => {
   const state = stateOf();
   seed(state, 'hold-a1-issue-7.json');
@@ -121,7 +121,7 @@ test('resume returns a refused removal event after unlinking its only closer', a
   assert.match(answer.unrecorded[0].why, /hold-a1-issue-7\.json.*admission\.open.*EIO/);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('resume returns a middle removal refusal with controls escaped on one line', async () => {
   const state = stateOf();
   for (const name of ['hold-a1-issue-7.json', 'hold-b2-issue-8.json', 'hold-c3-issue-9.json']) seed(state, name);
@@ -154,12 +154,12 @@ async function middleRefusal(value) {
   return answer.unrecorded[0].why;
 }
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('resume returns the one-line Error message for a middle removal refusal', async () => {
   assert.match(await middleRefusal(new Error('one-line EIO')), /admission\.open event: one-line EIO$/);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('resume names the middle refused event for a string, null, undefined and an object without message', async () => {
   for (const value of ['string EIO', null, undefined, {}]) {
     const why = await middleRefusal(value);

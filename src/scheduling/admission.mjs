@@ -47,11 +47,49 @@ function parseName(name) {
   return { kind: 'hold', id: hold[1], ...(hold[2] !== undefined && { after: hold[2] }), ...(hold[3] !== undefined && { issue: hold[3] }) };
 }
 
+/** The first wait for a trial after a usage limit with no reset time, and the longest (`R-SCHED-181`). */
+const HOUR = 3_600_000;
+const LONGEST = 24 * HOUR;
+
+/** Whether `limit` is a usage limit's as a hold records it: a provider, and a reset time and a trial's mark where given. */
+const isLimit = (limit) => typeof limit === 'object' && limit !== null && typeof limit.provider === 'string' && limit.provider !== ''
+  && (limit.resetsAt === undefined || Number.isFinite(Date.parse(limit.resetsAt))) && [undefined, true].includes(limit.trial);
+
 /** Whether `content` is a closer's: an object with a non-empty reason and run, and a finite time. */
 const isContent = (content) => typeof content === 'object' && content !== null && !Array.isArray(content)
   && typeof content.reason === 'string' && content.reason !== ''
   && typeof content.time === 'number' && Number.isFinite(content.time)
   && typeof content.run === 'string' && content.run !== '';
+
+/** Whether `content` is a closer's whose limit, where it records one, is a usage limit's. */
+const isCloser = (content) => isContent(content) && (content.limit === undefined || isLimit(content.limit));
+
+/**
+ * Whether `closer` is a trial's refused dispatch after another of its provider's among `closers`,
+ * whose notice then links it to the status issue without a comment (`R-SCHED-176`).
+ */
+export const refusedAgain = ({ id, time, limit }, closers) => limit?.trial === true
+  && closers.some((other) => other.id !== id && other.limit?.trial && other.limit.provider === limit.provider && other.time <= time);
+
+/**
+ * What admission's `closers` answer at `time` after a usage limit ("Admission after a usage limit"):
+ * `reset`, each limit's closer whose reset time has passed; and `due`, whether a trial is, every
+ * closer left being a limit's with no reset time and each provider's wait having run. A provider's
+ * wait is an hour, doubled for each of its closers a trial's dispatch met, and never more than 24
+ * hours, from its latest closer. `providers` names those providers.
+ */
+export function limitsAt(closers, time) {
+  const reset = closers.filter(({ limit }) => limit?.resetsAt !== undefined && time >= Date.parse(limit.resetsAt));
+  const left = closers.filter((closer) => !reset.includes(closer));
+  const providers = [...new Set(left.map(({ limit }) => limit?.provider))];
+  if (left.length === 0 || left.some(({ limit }) => limit === undefined || limit.resetsAt !== undefined)) return { reset, due: false, providers };
+  const due = providers.every((provider) => {
+    const its = left.filter(({ limit }) => limit.provider === provider);
+    const wait = Math.min(HOUR * 2 ** its.filter(({ limit }) => limit.trial).length, LONGEST);
+    return time >= Math.max(...its.map((closer) => closer.time)) + wait;
+  });
+  return { reset, due, providers };
+}
 
 /**
  * One printable line for `thrown`, whatever value was thrown, never itself a throw: an Error's
@@ -156,9 +194,10 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
         if (!entry.isFile()) { unreadable.push({ path, cause: 'not a regular file' }); continue; }
         const found = contentOf(path);
         if (found.gone) { vanished = true; break; }
-        if (found.failed || !isContent(found.content)) { unreadable.push({ path, cause: found.failed ?? 'no reason, time or run' }); continue; }
+        if (found.failed || !isCloser(found.content)) { unreadable.push({ path, cause: found.failed ?? 'no reason, time or run' }); continue; }
         const { reason, time, run: by } = found.content;
         closers.push({ name: entry.name, path, ...named, reason, time, run: by });
+        if (found.content.limit !== undefined) closers.at(-1).limit = found.content.limit;
       }
       if (vanished) continue;
       if (unreadable.length > 0) return { state: 'unreadable', unreadable, closers };
@@ -211,9 +250,12 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
    * of admission's own marked `unknown`. Where the sink refuses the event of a saved closer, the
    * close rejects with a failure of admission's own carrying that closer as `closed`.
    */
-  async function close({ kind, reason }) {
+  async function close({ kind, reason, limit, card }) {
     if (!KINDS.includes(kind)) throw new Error(`admission closes only as owner or hold, not as ${JSON.stringify(kind)}`);
+    const met = limit !== undefined && held !== undefined && held.card === card && held.providers.includes(limit.provider);
+    if (met) held = undefined;
     const content = { reason, time: now(), run };
+    if (limit !== undefined) content.limit = { provider: limit.provider, ...(limit.resetsAt && { resetsAt: limit.resetsAt }), ...(met && { trial: true }) };
     if (!isContent(content)) throw new Error(`admission cannot record the closer ${JSON.stringify(content)}: it needs a reason, a time and a run`);
     const id = ids();
     if (typeof id !== 'string' || !ID.test(id)) throw new Error(`admission was handed the id ${JSON.stringify(id)}, which is not a run of 0-9 and a-z`);
@@ -278,7 +320,7 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
    * admission. A closer already gone answers so, and records nothing, since nothing changed. Where
    * the close of status issue `issue` reopened it, the event names that issue as what raised it.
    */
-  async function open(name, { issue } = {}) {
+  async function open(name, { issue, reset } = {}) {
     const named = parseName(name);
     if (named?.kind !== 'hold') throw new Error(`admission opens only by a hold closer's name, not ${JSON.stringify(name)}`);
     const path = join(dir, name);
@@ -288,7 +330,7 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
       throw new Error(`admission opens only a readable closer, and ${path} is not one (${found.failed ?? 'no reason, time or run'}), so it removes nothing`);
     }
     if (!remove(name)) return { name, ...named, alreadyGone: true };
-    record('admission.open', { kind: named.kind, id: named.id, name, ...(issue === undefined ? { by: 'opening' } : { by: 'issue', issue }) });
+    record('admission.open', { kind: named.kind, id: named.id, name, ...(reset ? { by: 'reset' } : issue === undefined ? { by: 'opening' } : { by: 'issue', issue }) });
     return { name, ...named, alreadyGone: false };
   }
 
@@ -408,5 +450,48 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
     return { removed, gone, unrecorded };
   }
 
-  return { read, close, open, resume, rename };
+  /** The trial this handle holds in memory, the card it admitted and the providers it tries, or none (`D11`). */
+  let held;
+
+  /**
+   * The engine's trial after a usage limit ("Admission after a usage limit"): `admit` holds one for
+   * `card`, trying `providers`; `trial` answers it; `endTrial` ends it where `card` holds it, as the
+   * release of its claim does. `close` ends it where its card's dispatch met a limit it tries, and
+   * marks that closer a trial's.
+   */
+  const trial = () => held;
+  const admit = (card, providers) => { held = { card, providers }; };
+  const endTrial = (card) => { if (held?.card === card) held = undefined; };
+
+  /**
+   * Opens admission by each hold closer of `closers` as their limits reset, as `open` does, each
+   * event naming the reset. Answers `opened`, each closer this call removed, and `failed`, each
+   * opening's failure, one failing leaving the others to be tried.
+   */
+  async function reset(closers) {
+    const opened = [];
+    const failed = [];
+    for (const { name } of closers) {
+      try {
+        const answer = await open(name, { reset: true });
+        if (!answer.alreadyGone) opened.push(answer);
+      } catch (failure) {
+        failed.push(failure);
+      }
+    }
+    return { opened, failed };
+  }
+
+  /**
+   * A dispatch of `card` on `provider`, started at `started`, that exited within its time and met no
+   * usage limit (`R-SCHED-178`): removes each closer of that provider's limits linked by then, as
+   * `reset` does, and ends a trial it answers.
+   */
+  function unlimited({ provider, started, card }) {
+    if (held?.providers.includes(provider)) endTrial(card);
+    const { closers = [] } = read();
+    return reset(closers.filter(({ limit, time }) => limit?.provider === provider && time < started));
+  }
+
+  return { read, close, open, resume, rename, trial, admit, endTrial, reset, unlimited };
 }

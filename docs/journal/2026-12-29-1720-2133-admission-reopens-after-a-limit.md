@@ -1,0 +1,134 @@
+ABOUTME: Journal for #2133: admission reopens by itself after a usage limit resets, with the evidence.
+
+# #2133 — Admission reopens after a usage limit
+
+Branch `rigger-2133`, which `rigger.config.mjs`'s topic rule `rigger-{number}` names. Route, from
+`rigger.config.mjs` and the card's one label `type:change`: kind `change`, maker `engineer` on
+`claude`, judges `reviewer` and `architect` on `codex`. The base is #2128's branch at `85bca8b9`.
+
+## The proposal
+
+The card's proposal names these checks. Each was run at the base, `85bca8b9`.
+
+| Check | Result at `85bca8b9` |
+|---|---|
+| `git grep -c "proves R-SCHED-23\|proves R-SCHED-172"`, summed | 120: 119 lines under `test/`, and 1 in `docs/spikes/existing-suite-audit.json`. The same command gives 120 at `bf674e1f` too, so the card's 119 counts `test/` alone. |
+| `src/substrate/providers/codex.mjs`, "Codex gives no reset field" | present, at line 149 |
+| `R-FAIL-9` built by #2005 | `d6a5675d` merges main into #2071 "with #2005" |
+| Claude's and Codex's published limits | not rerun: web pages, read by the card's author on 2026-12-26, which no ref holds |
+
+At the head the same `git grep` gives 1, the spike audit's line, which is outside `test/`, `src/`,
+`docs/spec/requirements/` and `docs/guide.md`.
+
+## What was built
+
+- `src/scheduling/admission.mjs` answers `limitsAt(closers, time)`: the limits' closers whose reset
+  time has passed, and whether a trial is due. A provider's wait is `min(2^n hours, 24 hours)`, `n`
+  being its closers a trial's dispatch met, counted from the latest of its closers. The handle holds
+  the trial in memory (`trial`, `admit`, `endTrial`), marks a closer a trial's in `close`, opens by
+  reset (`reset`, recording `admission.open` with `by: 'reset'`), and removes a provider's closers
+  linked before a dispatch that met no limit started (`unlimited`).
+- `src/workflow/transitions.mjs` answers `limitCleared(outcome)`, L2's reading of whether a dispatch
+  is evidence of no limit: it names a provider, did not time out and met no usage limit.
+- `src/execution/run.mjs` puts the role's `provider` on every result it was handed one for.
+- `src/scheduling/loop.mjs`: `follow` removes the closers that have reset before `take` reads
+  admission; `claim` admits one trial card, the first whose answer dispatches a role, where a trial
+  is due; its `pull` event carries `trial`; `limited` hands L2's answer to `unlimited`. Where
+  admission is then open, L3 has the notice function close every status issue.
+- `src/scheduling/activities.mjs`: `limitHeld` does as `limited` does over the handle the workers
+  share; `routedRole` and `dispatchRole` record when the dispatch started.
+- `src/workflow/status-issue.mjs` says when Rigger admits cards again, comments differently for a
+  trial, stays quiet for a trial refused after the first, and posts "Rigger reopened admission" as
+  it closes an issue at a reset.
+
+## Choices the card left open
+
+- A dispatch is evidence of no limit only where it started after the closer was linked (`time <
+  started`), so a dispatch running across the close answers nothing.
+- The status issue is closed only where admission is open, which is stricter than "no closer left
+  names that issue": with admission open, no closer is left at all.
+- `R-SCHED-23` and `R-SCHED-172` are entered in `docs/spec/requirements-retired.md` as withdrawn on
+  2026-12-29. The card says "on the day of merge"; the date wants moving if the merge falls later.
+
+## Test changes outside the added tests
+
+- **Declarations.** Each `// proves` line that named `R-SCHED-23` or `R-SCHED-172` names
+  `R-SCHED-175` or `R-SCHED-174`, and nothing else in the line changed: the card's test-line grant.
+- **Comments.** Seven comment lines cited `R-SCHED-23` and one cited `R-SCHED-172`
+  (`escalation-loop-host` 351 and 437, `hold-close-verbs` 826, `hold-notice-loop` 1307, 1445, 1549
+  and 1718, `loop` 2959). The acceptance's fourth item names every file under `test/` that cites
+  either, so these are tests the acceptance names (`D33` rule 3.1). Only the id changed.
+- **`test/network-boundary.test.mjs`.** It passes at the base and failed at the head (`D33` rule
+  3.3). The reviewed inventory names five source lines this card changed and three it added, and
+  the `dispatch` pin's offset moved with `run.mjs`'s doc comment. Each entry now holds the head's
+  text and line, and the three new ones each a reason. Its protection is unchanged: each line is
+  still matched by its exact text and counted mentions. Two names the card first used, `ended` and
+  `cleared`, are reviewed wrapper names elsewhere; the source names them `endTrial` and `unlimited`
+  instead, rather than admit them.
+- **`test/loop-admission-observer.mjs`.** The helper re-exports `admission.mjs`'s names to the
+  loop it observes; it also re-exports `limitsAt` and `refusedAgain`, which `loop.mjs` now imports,
+  or every test loading it fails at import (`D33` rule 3, a helper of a failing test).
+
+## Each added test's defect
+
+`test/usage-limit.test.mjs`, on v0's inline path with the manual clock:
+
+- "an hour after a limit with no reset time, one trial card is admitted…": a trial never admitted,
+  or admitted before the hour; a trial that met no limit leaving admission closed or the issue open.
+- "each row of R-SCHED-176 one pull answers…": per row, a closer removed before its reset time or
+  kept after it, a trial admitted where another closer holds admission, a wait not doubled or not
+  capped, the issue closed while a closer still names it.
+- "across separate invocations… 1, 2, 4, 8, 16, 24 and 24 hours…": a backoff held in memory, so
+  lost between invocations; a comment on each refused trial instead of the first.
+- "after the owner reopens admission, the next limit… waits an hour again": a backoff counted from
+  trials before the owner's reopening.
+- "a limit met by the dispatch of a card admitted before the close…": a refusal outside a trial
+  doubling the wait.
+- "a dispatch on the limited provider of a card admitted before the close…": a dispatch that started
+  before the close taken as evidence of no limit.
+- "a trial's dispatch that meets a limit with a reset time…": that refusal doubling a wait.
+- "a trial whose card ran only a dispatch on another provider…": another provider's dispatch ending
+  the limit, or the trial never ending.
+- "a trial due with no card a pull would admit…": admission opened, or a non-dispatching card taken.
+- "a trial admits one card and no other…": a second card admitted under one trial; a trial outliving
+  its invocation.
+- "a limit that resets while the status issue's close is refused…": admission left closed, or the
+  issue left open unnamed.
+- "a limit that resets while the admission record cannot be read…": admission opened over an
+  unreadable record, or the record unnamed.
+- "the status issue of a limit with a reset time names that time…": `R-SCHED-177`'s text missing.
+- "once admission reopens after a limit, every open issue carrying the status label is closed…":
+  only the closer's own issue closed (`R-SCHED-180`).
+- "rigger once and rigger run, invoked after a limit has reset or its hour has run…": the verbs
+  not reaching the reopening or the trial.
+
+`test/dispatch-activities.test.mjs`, over one admission handle shared with the engine, for a maker
+and a judge:
+
+- "…met no limit reopens admission, ends the trial and closes the status issue": `limitHeld` not
+  handing L2's answer to the handle, or the issue not closed.
+- "…a dispatch that answers nothing for the limit leaves admission closed, and the trial held": a
+  dispatch started before the close, on another provider, or past its time taken as evidence.
+- "…met the limit again marks its closer a trial's only where the trial's card dispatched it…": every
+  refusal marked a trial's, so the wait doubling for non-trial cards.
+
+`test/activities.test.mjs`: "a routed role's settle answers a trial as a maker's does…": `routedRole`
+not recording when it started, so the routed settle answering nothing.
+
+`test/loop.test.mjs`: "a trial due while the card first in pull order answers merge…": a trial taking a
+merge, which dispatches no role and so can never answer it.
+
+RECEIPTS
+
+## Searches
+
+- Citations (acceptance items 3 and 4):
+  `git grep -n -P "R-SCHED-(23|172)(?!\d)" -- src test docs/spec/requirements docs/guide.md ARCHITECTURE.md`.
+  At the head: no hits.
+- Timers and the dev server in the added test lines (item 15): `git diff -U0 <base> -- test`, its
+  added lines searched for `setTimeout|setInterval|devServer|dev-server|startDevServer|TestWorkflowEnvironment|createLocal|sleep(`,
+  case ignored. At the head: no hits. The added tests run on `test/loop-clock.mjs`'s manual clock
+  or `MockActivityEnvironment`.
+- Changed existing test lines (item 17): `git diff -U0 <base> -- test`, its removed lines not
+  matching `R-SCHED-(23|172)(?!\d)`. At the head: the six `test/network-boundary.test.mjs`
+  inventory lines and the observer's re-export line set out above.

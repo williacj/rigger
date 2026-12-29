@@ -1066,3 +1066,86 @@ test('a maker\'s settle at a usage limit whose admission.close record was refuse
   assert.equal(came.status, 'rejected', 'the premise: the settle was cancelled');
   assert.ok(came.reason instanceof CancelledFailure, `it leaves as its cancellation, not ${came.reason?.type ?? came.reason}`);
 });
+
+// Card #2133: admission after a usage limit, answered by a maker's or a judge's settle over the engine's one admission handle.
+
+/** An hour, the first wait for a trial after a usage limit with no reset time. */
+const HOUR = 3_600_000;
+
+/** The status issue a limit's hold opened, open and labelled, as L2's notice leaves it. */
+const STATUS_ISSUE = { number: 30, title: 'Rigger closed admission', body: 'Rigger closed admission: a usage limit.\n\nHold: `abc123`\n', labels: ['rigger:status'] };
+
+/**
+ * What L1's `dispatch` leaves of a command that exited within its time and met no usage limit: its
+ * exit, and the role's provider, which L1 puts on every result (`src/execution/run.mjs`).
+ */
+const clearExit = (exit = 0, provider = 'claude') => ({ exit, stdout: Buffer.from(''), stderr: Buffer.from(''), provider });
+
+/**
+ * Card `CARD` admitted as the engine's trial for `providers`, on one admission handle the engine and
+ * the settle activities share, closed by a limit of each closer in `closers`, `{ provider, resetsAt,
+ * at }`, linked `at` milliseconds before the scene's clock; its maker, or judge `reviewer`, ending as
+ * `end`. Where `trial` is false, the card is no trial's, as a claim admitted before the close is not.
+ */
+async function trialScene({ judges, role, end, closers = [{ provider: 'claude', at: HOUR }], trial = true, providers = ['claude'] }) {
+  const state = stateOf();
+  let time;
+  const admission = moduleOver(state, { now: () => time });
+  for (const { provider, resetsAt, at } of closers) {
+    time = NOW - at;
+    await admission.close({ kind: 'hold', reason: 'a usage limit', limit: { provider, ...(resetsAt && { resetsAt }) } });
+  }
+  time = NOW;
+  if (trial) admission.admit(CARD, providers);
+  const scene = await limitScene({ judges, ends: { [role]: end }, admission, world: { repository: { ...(judges === undefined ? {} : pushed), issues: [STATUS_ISSUE] } } });
+  const settled = await scene.settle(judges?.[0]);
+  const issue = () => scene.here.held().repository.issues.find(({ number }) => number === STATUS_ISSUE.number);
+  // The stand-in forge keeps an issue's close as an event on it.
+  const closed = () => (issue().events ?? []).some(({ kind }) => kind === 'closed');
+  return { ...scene, admission, settled, closed, read: () => admission.read() };
+}
+
+// The break: a trial's or another dispatch's settle on the card workflow leaves its provider's
+// limit closed though the dispatch met none, or keeps the status issue open once admission reopens.
+// proves R-SCHED-178, R-SCHED-180
+test('a maker\'s and a judge\'s settle of a dispatch on the limited provider, started after the close, that met no limit reopens admission, ends the trial and closes the status issue', async (t) => {
+  for (const [whose, judges, role] of SETTLED) for (const trial of [true, false]) await t.test(`${whose}, ${trial ? 'the trial\'s' : 'another\'s'}`, async () => {
+    const scene = await trialScene({ judges, role, end: clearExit(), trial });
+    assert.equal(scene.read().state, 'open', JSON.stringify(scene.read()));
+    assert.equal(scene.admission.trial(), undefined, 'no trial is held');
+    assert.deepEqual(scene.admission.events.filter(({ event }) => event === 'admission.open').map(({ by }) => by), ['reset']);
+    assert.equal(scene.closed(), true, 'the status issue is closed');
+  });
+});
+
+// The break: a dispatch that started before the close, or on another provider, or ran past its time,
+// is taken as evidence that the limit reset.
+// proves R-SCHED-178, R-SCHED-179
+test('a maker\'s and a judge\'s settle of a dispatch that answers nothing for the limit leaves admission closed, and the trial held', async (t) => {
+  const rows = {
+    // A card admitted before the close; a trial's card is admitted only once a closer stands.
+    'started before the close': { closers: [{ provider: 'claude', at: 0 }], end: clearExit(), trial: false },
+    'on another provider': { end: clearExit(0, 'codex') },
+    'ran past its time': { end: { ...clearExit(137), timedOut: true } },
+  };
+  for (const [whose, judges, role] of SETTLED) for (const [name, row] of Object.entries(rows)) await t.test(`${whose}, ${name}`, async () => {
+    const scene = await trialScene({ judges, role, ...row });
+    assert.equal(scene.read().state, 'closed');
+    assert.deepEqual(scene.admission.trial(), row.trial === false ? undefined : { card: CARD, providers: ['claude'] });
+    assert.equal(scene.closed(), false, 'the status issue stays open');
+  });
+});
+
+// The break: a trial's refused dispatch is not marked a trial's, so its wait never doubles, or a
+// dispatch of a card admitted before the close is, so the wait doubles once for each slot.
+// proves R-SCHED-179, R-SCHED-181
+test('a maker\'s and a judge\'s settle of a dispatch that met the limit again marks its closer a trial\'s only where the trial\'s card dispatched it, and ends the trial', async (t) => {
+  for (const [whose, judges, role] of SETTLED) for (const [trial, resetsAt] of [[true, undefined], [false, undefined], [true, RESETS]]) await t.test(`${whose}, ${trial ? 'the trial\'s' : 'another\'s'}, ${resetsAt ?? 'no reset time'}`, async () => {
+    const scene = await trialScene({ judges, role, end: limitedExit(resetsAt), trial });
+    assert.equal(scene.settled.held, 'closed');
+    const { state, closers } = scene.read();
+    assert.equal(state, 'closed');
+    assert.deepEqual(closers.map(({ limit }) => limit).sort((a, b) => (a.trial ? 1 : 0) - (b.trial ? 1 : 0)).at(-1), { provider: 'claude', ...(resetsAt && { resetsAt }), ...(trial && { trial: true }) });
+    assert.equal(scene.admission.trial(), undefined, 'no trial is held');
+  });
+});

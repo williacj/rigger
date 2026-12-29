@@ -111,7 +111,7 @@ test('resume removes the closers it read before it reads the config or makes any
   assert.deepEqual(atFirstRequest, [[]]);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('resume whose closers were each already gone at their removal changes nothing: it names each one gone, reads no config, makes no forge call and exits 0', async () => {
   // Injected: each closer goes between the read and the unlink, as another `resume` removing it would.
   const mark = join(temporaryDirectory('rigger-resume-close-mark-'), 'evaluated');
@@ -165,7 +165,7 @@ test('a read or write refused for one issue, its own read, its label removal or 
   }
 });
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('with no rigger.config.mjs, or one that does not validate, resume removes every closer first, closes no issue, and exits non-zero naming the closers removed and why no issue was closed', async () => {
   for (const [what, config, why] of [['no config', false, /`rigger\.config\.mjs` is not in /], ['an invalid config', 'export default { repo: 7 };\n', /`rigger\.config\.mjs`: /]]) {
     const here = world({ closers: ['hold-a1-issue-7.json', 'owner-o4.json'], issues: [status(7, 'a1')], config });
@@ -182,7 +182,7 @@ test('with no rigger.config.mjs, or one that does not validate, resume removes e
   }
 });
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('where the read of the open issues carrying the label is refused, resume still removes every closer, removes the label from each issue a closer named and closes it, leaves every other open, and exits non-zero naming the read', async () => {
   const here = world({
     closers: ['hold-a1-issue-7.json'],
@@ -200,7 +200,7 @@ test('where the read of the open issues carrying the label is refused, resume st
   assert.equal((await here.issue(9)).state, 'open');
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('resume over an unreadable closer names it, changes nothing, closes no issue and exits non-zero', async () => {
   const here = world({ closers: ['hold-a1-issue-7.json'], issues: [status(7, 'a1')] });
   seed(join(here.repository, '.rigger'), 'not-a-closer');
@@ -214,7 +214,7 @@ test('resume over an unreadable closer names it, changes nothing, closes no issu
   assert.equal((await here.issue(7)).state, 'open');
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('resume with nothing to remove removes no label, closes no issue, reads no config and exits 0', async () => {
   const mark = join(temporaryDirectory('rigger-resume-close-mark-'), 'evaluated');
   const here = world({ issues: [status(7, 'a1')], config: marking(mark) });
@@ -382,7 +382,7 @@ test('resume, whose admission.open record is refused after a later removal, name
   assert.match(text, /^rigger resume: closed the status issue #8$/m, text);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('resume whose admission rejects with a failure admission did not build, carrying removed and unreadable fields, says that failure whole and reads neither field', async () => {
   // The round-14 audit on #1079: only a failure admission built is read for the closers it removed.
   const here = world({ closers: ['hold-a1-issue-7.json'], issues: [status(7, 'a1')] });
@@ -455,7 +455,7 @@ test('resume prints a refused record of a write the forge made, whose refusal ho
   printed(text);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('resume prints a config that throws text holding terminal controls with each control written as its escape, after naming the closers it removed', async () => {
   const here = world({ closers: ['hold-a1-issue-7.json'], issues: [status(7, 'a1')], config: `throw new Error(${JSON.stringify(`the config refused${ESCAPE}`)});\n` });
 
@@ -466,7 +466,7 @@ test('resume prints a config that throws text holding terminal controls with eac
   printed(text);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('resume prints a failure admission did not build, holding terminal controls, with each control written as its escape', async () => {
   const here = world({ closers: ['hold-a1-issue-7.json'], issues: [status(7, 'a1')] });
   const closeSync = () => { throw new Error(`EIO a foreign close${ESCAPE}`); };
@@ -493,7 +493,7 @@ test('resume prints a forge refusal of an issue\'s label removal or its close, w
   }
 });
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume closes every status issue after the only closer removal event is refused, then a second resume finds admission open', async () => {
   const here = world({ closers: ['hold-a1-issue-7.json'], issues: [status(7, 'a1'), status(9, 'z9')] });
   const first = await withRemovalRecords(here, ['hold-a1-issue-7.json']);
@@ -559,28 +559,28 @@ async function removalCell(closers, numbers, refusedNames) {
 
 const THREE = ['hold-a1-issue-7.json', 'hold-b2-issue-8.json', 'hold-c3-issue-9.json'];
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume continues after the first of three removal records is refused', () => removalCell(THREE, [7, 8, 9], [THREE[0]]));
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume continues after the middle of three removal records is refused', () => removalCell(THREE, [7, 8, 9], [THREE[1]]));
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume reports the last of three removal records refused after closing all issues', () => removalCell(THREE, [7, 8, 9], [THREE[2]]));
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume reports both removal records refused and closes all issues', () => removalCell(THREE.slice(0, 2), [7, 8], THREE.slice(0, 2)));
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume reports all three removal records refused and closes all issues', () => removalCell(THREE, [7, 8, 9], THREE));
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume with one or three closers and no refused record closes all issues and exits zero', async () => {
   await removalCell(THREE.slice(0, 1), [7], []);
   await removalCell(THREE, [7, 8, 9], []);
 });
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume names a first refused record and a later unlink failure, leaves the second closer and closes no issue', async () => {
   const here = world({ closers: THREE.slice(0, 2), issues: [status(7, 'a1'), status(8, 'b2'), status(10, 'extra')] });
   const { sink } = recordingSink((event, fields) => {
@@ -602,7 +602,7 @@ test('resume names a first refused record and a later unlink failure, leaves the
   assert.match(text, /no status issue was closed/, text);
 });
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume names a refused removal and missing config after unlinking, leaving every issue open', async () => {
   await l3Removal([THREE[0]], [THREE[0]]);
   const here = world({ closers: [THREE[0]], issues: [status(7, 'a1'), status(10, 'extra')], config: false });
@@ -645,19 +645,19 @@ async function forgeRecordCell(count, write) {
   assert.match(text, new RegExp(`(?:removed the status label from issue|closed the status issue) #7, but the sink refused its record: .*call\\.end went unrecorded`), text);
 }
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume with one closer completes after a label-removal event is refused', () => forgeRecordCell(1, 'label'));
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume with two closers completes after a label-removal event is refused', () => forgeRecordCell(2, 'label'));
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume with one closer completes after a close event is refused', () => forgeRecordCell(1, 'close'));
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume with two closers completes after a close event is refused', () => forgeRecordCell(2, 'close'));
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume prints a middle removal refusal with line break, tab and control character as escapes on one line', async () => {
   const here = world({ closers: THREE, issues: [status(7, 'a1'), status(8, 'b2'), status(9, 'c3'), status(10, 'extra')] });
   const { sink } = recordingSink((event, fields) => {
@@ -674,7 +674,7 @@ test('resume prints a middle removal refusal with line break, tab and control ch
   assert.doesNotMatch(line, /[\u0000-\u001f\u007f-\u009f]/);
 });
 
-// proves R-SCHED-23, R-SCHED-24
+// proves R-SCHED-175, R-SCHED-24
 test('resume records each accepted closer removal around a refused middle event in the real stream', async () => {
   const here = world({ closers: THREE, issues: [status(7, 'a1'), status(8, 'b2'), status(9, 'c3'), status(10, 'extra')] });
   const { text, code } = await withRemovalRecords(here, [THREE[1]]);

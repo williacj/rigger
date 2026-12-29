@@ -39,7 +39,7 @@ function forge(answer) {
  */
 const issueAnswer = (state, repo = 'williacj/rigger') => ok({ repository: { issue: { number: 7, title: 'Rigger closed admission', body: 'Hold: `a1`', state, author: { login: 'williacj' }, repository: { nameWithOwner: repo }, labels: { pageInfo: { hasNextPage: false, endCursor: 'MQ' }, nodes: [{ name: 'rigger:status' }] } } } });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('board.readIssueState answers an open issue as { state: open } and a closed one as { state: closed }, with exactly that key and no labels, from one request selecting no label', async () => {
   for (const [given, state] of [['OPEN', 'open'], ['CLOSED', 'closed']]) {
     const send = forge(() => issueAnswer(given));
@@ -55,7 +55,7 @@ test('board.readIssueState answers an open issue as { state: open } and a closed
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('board.readIssueState answers the closed issue gh printed for this repository as { state: closed }', async () => {
   // Captured with gh 2.103.2 on 2026-10-28, by `gh api graphql -f query='query { repository(owner:
   // "williacj", name: "rigger") { issue(number: 949) { state repository { nameWithOwner } } } }'`:
@@ -67,7 +67,7 @@ test('board.readIssueState answers the closed issue gh printed for this reposito
   assert.equal(documentOf(send.sent[0]), 'query { repository(owner: "williacj", name: "rigger") { issue(number: 949) { state repository { nameWithOwner } } } }');
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('board.readIssueState answers { state: none } for a number naming no issue, from the not-found answer gh gave for this repository, and for an issue the forge answers in another repository', async () => {
   // Captured with gh 2.99.0 on 2026-10-11: #999999 names nothing in williacj/rigger.
   const notFound = { status: 1, stdout: readFileSync(join(HERE, 'fixtures', 'rigger-issue-not-found-2026-10-11.json'), 'utf8'), stderr: 'gh: Could not resolve to an Issue with the number of 999999.\n' };
@@ -76,7 +76,7 @@ test('board.readIssueState answers { state: none } for a number naming no issue,
   assert.deepEqual(await readSide(BOARD, { send: forge(() => issueAnswer('OPEN', 'someone/elsewhere')) }).readIssueState(7), { state: 'none' });
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('board.readIssueState rejects a refused read, naming the issue and gh\'s first line, and never answers a state in its place', async () => {
   const send = forge(() => ({ status: 1, stdout: '', stderr: 'gh: HTTP 502: Bad Gateway (https://api.github.com/graphql)\n' }));
 
@@ -99,7 +99,7 @@ const memberOf = (name, indent) => {
   return end < 0 ? rest : rest.slice(0, end + 1);
 };
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('readIssue and board.readIssueState both call issueIn for the not-found and other-repository check, whose code read.mjs holds once', async () => {
   // The defect this catches is the check copied into the state read rather than shared: a fix to
   // one copy would leave the other answering a transferred issue as this repository's.

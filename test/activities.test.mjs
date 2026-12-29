@@ -25,6 +25,7 @@ import { judgeAnswer } from '../src/workflow/judges.mjs';
 import { judgeIdentity } from '../src/workflow/judges.mjs';
 import { CODES, coded, nextAction } from '../src/workflow/next-action.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
+import { moduleOver, stateOf } from './admission-world.mjs';
 import { HEARTBEAT } from './activities-world.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
@@ -1086,4 +1087,62 @@ test('A2: a routed role\'s hold whose admission.close record was refused closes 
   assert.equal(closers.length, 1, 'admission closed once');
   assert.ok(calls[opened[0]].includes(closers[0].id), `the notice names the saved hold's closer, ${closers[0].id}: ${calls[opened[0]]}`);
   assert.ok(closers[0].reason.includes('claude') && closers[0].reason.includes(RESETS), `its reason naming the provider and the reset time: ${closers[0].reason}`);
+});
+
+// Card #2133: admission after a usage limit, answered by a routed role's settle over the engine's one admission handle.
+
+/**
+ * Card #12's maker escalating as ambiguous to the role `pm`, whose dispatch ends as `end`, while
+ * a usage limit of Claude Code's with no reset time, linked an hour before, holds admission closed
+ * on one admission handle the engine and the activities share, and the card is the engine's trial
+ * where `trial` is set. The status issue its hold opened stands open. Answers what the role's
+ * settle answered, the handle, and whether the status issue was closed.
+ */
+async function routedTrial({ end, trial = true }) {
+  let time = NOW - 3_600_000;
+  const admission = moduleOver(stateOf(), { now: () => time });
+  await admission.close({ kind: 'hold', reason: 'a usage limit', limit: { provider: 'claude' } });
+  time = NOW;
+  if (trial) admission.admit(CARD, ['claude']);
+  const here = activitiesWorld({
+    escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices: HANDED_CLOSER, admission,
+    repository: { issues: [{ number: 30, title: 'Rigger closed admission', body: 'Rigger closed admission: a usage limit.\n\nHold: `abc123`\n', labels: [STATUS] }] },
+    dispatching: onL1({ routed: async () => end }),
+  });
+  const { env } = context();
+  const run = ranIn(env, here);
+  for (const [name, input] of [['decide'], ['changeColumn'], [note('ambiguous')], ['settleMaker'], ['escalate'], ['prepareWorkspace', { escalation: true }], ['dispatchRole', { escalation: true, interval: 1_000 }]]) {
+    if (typeof name === 'function') name(here);
+    else assert.ok('value' in await run(name, input), `the premise: ${name} answered`);
+  }
+  const settled = await env.run(here.acts.settleRole, { card: CARD });
+  // The stand-in forge keeps an issue's close as an event on it.
+  const closed = (here.held().repository.issues.find(({ number }) => number === 30).events ?? []).some(({ kind }) => kind === 'closed');
+  return { settled, admission, closed };
+}
+
+// The break: a routed role's settle on the card workflow leaves the limit closed though its dispatch
+// met none, takes a dispatch that answers nothing as evidence, or does not mark a trial's refusal.
+// proves R-SCHED-178, R-SCHED-179, R-SCHED-180, R-SCHED-181
+test('a routed role\'s settle answers a trial as a maker\'s does: no limit reopens admission and closes the status issue, a limit marks the trial\'s closer, and a dispatch past its time answers nothing', async (t) => {
+  await t.test('no limit', async () => {
+    const { admission, closed } = await routedTrial({ end: exited(1, { provider: 'claude' }) });
+    assert.equal(admission.read().state, 'open');
+    assert.equal(admission.trial(), undefined);
+    assert.equal(closed, true, 'the status issue is closed');
+  });
+  await t.test('the limit again', async () => {
+    const { admission, settled } = await routedTrial({ end: exited(1, { provider: 'claude', usageLimit: { provider: 'claude' } }) });
+    assert.equal(settled.held, 'closed');
+    const limits = admission.read().closers.map(({ limit }) => limit);
+    assert.equal(limits.length, 2, JSON.stringify(limits));
+    assert.deepEqual(limits.filter(({ trial }) => trial), [{ provider: 'claude', trial: true }]);
+    assert.equal(admission.trial(), undefined);
+  });
+  await t.test('past its time', async () => {
+    const { admission, closed } = await routedTrial({ end: exited(137, { provider: 'claude', timedOut: true }) });
+    assert.equal(admission.read().state, 'closed');
+    assert.deepEqual(admission.trial(), { card: CARD, providers: ['claude'] });
+    assert.equal(closed, false);
+  });
 });

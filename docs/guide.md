@@ -586,12 +586,18 @@ instead ([`R-SCHED-25`](spec/requirements/R-SCHED-25.md)).
 Clear the hold by running `rigger resume`, which also closes every open issue carrying that label
 ([`R-SCHED-24`](spec/requirements/R-SCHED-24.md)), or by closing the status issue yourself. Closing the issue
 never lifts your own `rigger pause`: only `rigger resume` does
-([`R-SCHED-23`](spec/requirements/R-SCHED-23.md)).
+([`R-SCHED-175`](spec/requirements/R-SCHED-175.md)).
 
 A provider's usage limit also closes admission, at the first dispatch it stops
 ([`R-FAIL-9`](spec/requirements/R-FAIL-9.md)). The issue then names the provider, and the time the limit
-resets or that Rigger does not know it. Rigger does not reopen admission at the reset: run `rigger resume`
-once the limit has reset.
+resets or that Rigger does not know it. Rigger reopens admission by itself
+([`R-SCHED-176`](spec/requirements/R-SCHED-176.md)). Where a clock trigger keeps `rigger run` up, it does so
+at the first trigger after the reset time. Where the limit gave no reset time, the first trigger an hour
+or more after the close admits one trial card. A trial whose dispatch meets no limit reopens admission and
+closes the issue; one that meets it again doubles the wait, up to 24 hours. Where no clock trigger keeps
+`rigger run` up, nothing happens while no Rigger process runs: the next `rigger once` or `rigger run`
+reopens admission at its first trigger if the reset time has passed, or admits the trial card there if
+the wait has run. `rigger resume` still reopens admission at once.
 
 A judge the limit stopped is dispatched again after that. A maker the limit stopped may need more from
 you. Where a clock trigger keeps `rigger run` up, that run starts the maker again only
@@ -614,7 +620,7 @@ Where one fails, do this:
 | board priority field | Give the board the priority field and options your config declares, in the form the "Engine settings" row of [`ARCHITECTURE.md`, "Extension points"](../ARCHITECTURE.md#extension-points) gives. |
 | board sharing | Remove from the board every issue or pull request of another repository. A board Rigger works holds none ([`R-WORK-8`](spec/requirements/R-WORK-8.md)). |
 | gate check required | Provision the forge settings [What the owner provisions](../ARCHITECTURE.md#what-the-owner-provisions) lists, with the steps in [Provisioning the gate](#provisioning-the-gate). |
-| admission | The line reports admission open, closed or unreadable ([`R-SCHED-17`](spec/requirements/R-SCHED-17.md)). A closed admission passes and names each closer; run [`rigger resume`](../README.md#install-and-usage) to reopen it ([`R-SCHED-23`](spec/requirements/R-SCHED-23.md)). An unreadable one fails and names each path and cause: remove or repair each path, then run `rigger resume`, which changes nothing while a closer is unreadable ([`ARCHITECTURE.md`, "Failure model"](../ARCHITECTURE.md#failure-model)). |
+| admission | The line reports admission open, closed or unreadable ([`R-SCHED-17`](spec/requirements/R-SCHED-17.md)). A closed admission passes and names each closer; run [`rigger resume`](../README.md#install-and-usage) to reopen it ([`R-SCHED-175`](spec/requirements/R-SCHED-175.md)). An unreadable one fails and names each path and cause: remove or repair each path, then run `rigger resume`, which changes nothing while a closer is unreadable ([`ARCHITECTURE.md`, "Failure model"](../ARCHITECTURE.md#failure-model)). |
 | launchd job | Check the loaded program path and exit timeout against [Installing the launchd job](../README.md#installing-the-launchd-job), then re-install the edited job with those steps. |
 
 A card that seems stuck usually has one of these causes:
