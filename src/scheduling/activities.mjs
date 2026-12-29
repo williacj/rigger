@@ -352,8 +352,10 @@ const unstarted = (outcome) => outcome.status === 'rejected' && [NOT_STARTED, SC
  * or whose dispatch never started, as `outcome` records it: handed to L2 as v0's `directories` ask
  * hands it, with the first such failure where L2 had the judge tried once more. For a dispatch,
  * `retried`, L2's first answer of one more try answers `again`. A hold closes admission at once,
- * as v0's `heldJudge` closes it, and answers `held`; an escalation answers `escalate`, and any other
- * answer `withheld`, each kept for the panel's decision. L2's halt fails with the failure.
+ * as v0's `heldJudge` closes it, and answers `held`, and beside it `held: 'unrecorded'` where its
+ * closer was saved and the sink refused its `admission.close` record, written to the worker's log;
+ * an escalation answers `escalate`, and any other answer `withheld`, each kept for the panel's
+ * decision. L2's halt fails with the failure.
  */
 async function unmadeJudge(held, role, outcome, { retried = false } = {}) {
   const ran = held.panel[role];
@@ -365,7 +367,13 @@ async function unmadeJudge(held, role, outcome, { retried = false } = {}) {
   }
   ran.decision = decision;
   if (decision.action === 'hold') {
-    await held.closeHold({ ...decision, role });
+    try {
+      await held.closeHold({ ...decision, role });
+    } catch (failure) {
+      if (failure.code !== EVENT_REFUSED || failure.closed === undefined) throw failure;
+      logged(`card #${held.item.number}'s judge \`${role}\`'s hold`, failure);
+      return { outcome: 'held', held: 'unrecorded' };
+    }
     return { outcome: 'held' };
   }
   return { outcome: decision.action === 'escalate' ? 'escalate' : 'withheld' };
@@ -804,7 +812,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * escalation to the owner, kept for `escalate` to write; or the role handled, with the column
      * it moved the card to. A dispatch its provider stopped at a usage limit closes admission first,
      * as `limitHeld` says, and the settle goes on and answers `held`, what became of that hold,
-     * beside its outcome.
+     * beside its outcome. Where that hold's `admission.close` record was refused and the settle then
+     * fails, it fails as the refused record, which was known first, carrying the later failure's
+     * message (`R-RECORD-9`).
      */
     settleRole: async ({ card }) => {
       const held = kept(card);
@@ -814,7 +824,10 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const hold = limit === undefined ? {} : { held: limit };
       // A saved hold has its notice before the settle reads the forge, so a read that fails leaves it given; `holdNotice` answers the same.
       if (limit === 'closed' || limit === 'unrecorded') await notified(card).catch((failure) => logged(`card #${card}'s usage-limit hold notice`, failure));
-      const ended = await guarded().roleSettled(held.item, held.escalation, outcome, { dispatch, firstFailure: held.roleFailure });
+      const ended = await guarded().roleSettled(held.item, held.escalation, outcome, { dispatch, firstFailure: held.roleFailure }).catch((failure) => {
+        if (limit !== 'unrecorded') throw failure;
+        throw Object.assign(new Error(`card #${card}'s routed role was stopped at a usage limit, and the closer of its hold was saved, but the event sink refused its admission.close record; its settle then failed: ${reading(() => failure.message, '')}`, { cause: failure }), { code: EVENT_REFUSED });
+      });
       if (ended?.action === 'again') {
         held.roleFailure = outcome;
         held.role = undefined;
