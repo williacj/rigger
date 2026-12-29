@@ -71,3 +71,22 @@ Each run restored the source.
 None declares `// proves`: the card claims no requirement.
 
 ## Verification
+
+All on macOS 27.2.1, arm64, Node 26.
+
+| Run | At | Result |
+|---|---|---|
+| `npm test` | `ed29dc20` | exit 0: 11542 tests, 11539 passed, 0 failed |
+| `npm run test:host`, the whole tier | the working tree later committed as `49423df2` | exit 0: 3298 tests, 3176 passed, 0 failed |
+| `npm run test:host` on the eight files below | `7718082e`'s tests | 854 tests, 854 passed |
+| `npm run preflight -- 2192` | `ed29dc20` | `clean` failed; `lands-in`, `retired ids`, `matrix`, `spec-style`, `paths` and `added-timer` passed |
+
+The eight host files are `suite-reaper`, `suite-tiers`, `check-host-declarations-host`,
+`mutation-receipt`, `proof-diff`, `suite-test-bound`, `suite-record` and `test-list-growth-host`.
+
+`clean` failed on untracked files under `.claude-tmp/` alone: the session's own temporary folder, which
+was there when the session started, holding command output and the receipt scratch files. None is in a
+commit.
+
+The first `npm test` failed two tests in `test/git-environment.test.mjs`: a spawn that named no
+environment, and a `git worktree` reached outside the fixture. Both are fixed at the head.
