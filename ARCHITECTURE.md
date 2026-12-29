@@ -3106,8 +3106,6 @@ cannot record runs no command. Each entry names:
   where it has any;
 - `settled`, where the dispatch's containment settled whole, so a later start owes the entry
   nothing but its signs;
-- `members`, once the command has returned or Rigger exits: the group's leader, and each process the
-  last read that tied the group to the dispatch listed, each by pid and start time;
 - `vacated`, where the group's id has left the dispatch, so no ending, pass or start kills that
   group on its number.
 
@@ -4097,10 +4095,8 @@ failed read until the failure is settled or stands:
   dispatch's. So what it ties to the dispatch through the group is the dispatch's, and Rigger ends that
   by its own pid. A process a read tied to the dispatch before the mark stays the dispatch's, and
   Rigger still ends it by its own pid. Rigger's own exit during a command's own ending does not ask the
-  mark. Where signal 0 no longer reaches the group at that exit, or at any other exit of Rigger's, L1
-  marks the entry it keeps. A listing that shows no live process there marks nothing, because it can
-  miss one. A process the exit has just killed can still answer signal 0 until something reaps it. So
-  the entry can go unmarked where the exit ended the whole group.
+  mark. Nor does it mark the entry it keeps, even where it ends the whole group or finds it empty. So
+  the next start reads that group, unless the entry was already marked.
 - **A kill of the group.** In a pass and in a group ending, L0 reads the start times of the group's
   processes again just before each kill of the group, with no other read between. It kills only where
   that read shows the group still the one recorded. Where it shows the group empty or another's, L0
@@ -4120,19 +4116,11 @@ failed read until the failure is settled or stands:
   left the dispatch, by a zombie at the leader's pid that started at another time. Otherwise it
   proves nothing about whose the group is, so no later read or signal rests on it. Either way it
   shows nothing alive there, so it does not leave the group unread.
-- **A group whose leader has gone, at a start or a group ending.** Once the command has returned, or
-  Rigger exits, L1 writes under `members` in the entry it keeps what the group is known by. That is the
-  leader, and each process the last read that tied the group to the dispatch listed. A start or a group
-  ending on such an entry confirms the group only as a pass does. Where it cannot, it signals none of
-  the group and names what it listed there by pid, and the group stays unread. An entry has no
-  `members` where L1 last wrote it before the command returned: Rigger was then killed, or a stop gave
-  the command up. One an earlier Rigger wrote has none either. Where the record refuses a
-  write, the entry can lack `members` or `vacated`, or hold older ones, and a start acts on it as it
-  stands.
-  There the start times of the group's processes alone confirm it, so that the next start still ends a
-  group whose leader died with Rigger away. Neither reads the group again once it has swept the
-  directories. So the group stays unread even where that sweep ended the last process in it, until the
-  next start or group ending.
+- **A group whose leader has gone, at a start or a group ending.** Neither asks for such a process. The
+  start times of the group's processes alone confirm the group, so that the next start still ends a
+  group whose leader died with Rigger away. Another program's group can pass that check once its own
+  leader has gone, and a start or a group ending then ends it. It does not where the entry is marked
+  `vacated`.
 - **A process listed in a group.** In a pass and in a group ending, a listing of the group counts once a
   read of its start times confirms the group. Until then L1 keeps each listed process by its pid,
   across passes, with the name and command line a read gave where L1 still holds them. The pid is never
@@ -4156,17 +4144,27 @@ failed read until the failure is settled or stands:
   does not list the leader at its recorded start, L0 tells L1 by its pid alone of a process first shown
   through the group alone. L1 names that process as not ended where signal 0 still reaches it, whether
   or not a read failed. It does so even where another read has already shown another program's leader at
-  the number, because the late read can still show a child of the dispatch's own. The one exception then
-  is a late read that lists a leader at another start itself: L0 tells L1 of nothing it ties so. Where
-  the host builds its table up over time, such a read can also show a child of the dispatch's own that
-  no other read has shown. That child runs on, and nothing names it.
+  the number, because the late read can still show a child of the dispatch's own. The one exception is
+  a late read that lists a leader at another start itself. Where that read began once the command had
+  returned, or another read had already shown another program's leader, L0 tells L1 of nothing it ties
+  so. Where the host builds its table up over time, such a read can also show a child of the
+  dispatch's own that no other read has shown. That child runs on, and nothing names it.
 - **A process known by its pid alone.** L0 signals none on that pid. Its sign stands until a read
   shows no process at that pid, so it can stand for another program given the pid since.
 - **A process not ended.** One named so only because a read failed is part of the pending failure, and
   no sign of its own. One that L0 may not signal, or that a read shows alive past the bound on its
   kill, is a sign at once (`R-STATE-31`). L0 tells L1 of it before it waits on another read. Where no
-  failure is pending, a process a read listed in the group can leave it before the kill, and run on
-  with nothing naming it. `### R-STATE-56 — A process Rigger cannot tell is the dispatch's` bounds that.
+  failure is pending as a command's own ending, a stop or an exit finishes, two kinds of process can
+  run on with nothing naming them. One left the group before the kill. The other is still there, but
+  the last read of the group after a kill did not list it as alive. A third can do so even where a read
+  failed. Only a listing of the group that gave no start times showed it, and that listing answered once
+  the entry was marked `vacated`. L0 tells L1 of nothing in such a listing. The process can have left the
+  group before that, and the failure can settle while it runs.
+  A fourth is in no group Rigger created, and no read tied it to the dispatch. It worked in a directory
+  of the dispatch's and left before a listing made for that directory showed it. L0 tells L1 of no such
+  process, even where a listing made for the dispatch's other directory prints it. A failed read can
+  settle while it runs.
+  `### R-STATE-56 — A process Rigger cannot tell is the dispatch's` bounds that.
 - **What a pass records.** For one failure, the event record names each process, group and directory
   once, however many passes name it.
 - **What settles it.** An ending or a pass settles the failure only where it read every part of the

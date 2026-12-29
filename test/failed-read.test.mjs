@@ -2802,7 +2802,7 @@ test('a start and the card\'s group ending end the dispatch\'s own group whose l
       world.table.delete(world.models[0].escaped);
       outlives(world, group);
       exits();
-    } },
+    }, settled: true },
     { id: 'a start after passes whose one good read of the group listed a process that had joined it, beside one they knew', leaves: async (world, group) => {
       const act = await acts(world, 'a pass', { begins() {
         world.runsProcess(group + 1, { group });
@@ -2818,7 +2818,7 @@ test('a start and the card\'s group ending end the dispatch\'s own group whose l
       assert.deepEqual([group + 1, group + 2].map(world.isEnded), [false, false], 'the premise: the passes ended neither');
       world.table.delete(group + 1);
       world.onRead = () => {};
-    }, own: 2 },
+    }, own: 2, settled: true },
     ...['a start', "the card's group ending"].map((by) => ({ id: `${by} after a stop gave up a group whose reads failed for 30 s`, by, leaves: async (world, group) => {
       const stop = new AbortController();
       await world.start({ stopping: stop.signal });
@@ -2855,12 +2855,13 @@ test('a start and the card\'s group ending end the dispatch\'s own group whose l
       return recordNow(world, t);
     } },
   ];
-  for (const { id, by = 'a start', leaves, own = 1 } of WAYS_LEFT) await t.test(id, async (t) => {
+  for (const { id, by = 'a start', leaves, own = 1, settled } of WAYS_LEFT) await t.test(id, async (t) => {
     const world = failedReadWorld(t);
     const [{ group }] = world.models;
     const directory = await leaves(world, group, t) ?? recordNow(world, t);
     world.healAll();
     world.table.delete(world.models[0].escaped);
+    assert.deepEqual(readGroups(directory).map((entry) => [entry.settled, entry.vacated]), [[settled, undefined]], 'the premise: how the entry is marked');
     const pid = leavesOwn(world, group, own);
     if (by === 'a start') await nextStart(world, directory);
     else { const ending = groupEnding(world); await world.runsUntil(() => ending.settled, 'the group ending did not settle'); }
@@ -4109,6 +4110,7 @@ test('a read under way as another shows that the group id has left the dispatch 
 
 // The defects: a whole-table read made for one dispatch that says something of another's group; or one taken before a group was made, which marks it.
 // Part of R-STATE-44, whose own test is above.
+// proves R-STATE-56
 test('a whole-table read says whose a group is only for a dispatch it is made for, and says nothing of a group newer than itself', { timeout: 60_000 }, async (t) => {
   const whole = (world, extra = []) => [...world.table.values(), ...extra].map(({ pid, parent, group, started }) => `${pid} ${parent} ${group} ${started}\n`).join('');
   const signalled = (world, ...targets) => world.signals.filter(({ target, name }) => targets.includes(target) && ['SIGSTOP', 'SIGTERM', 'SIGKILL'].includes(name)).map(({ target }) => target);
