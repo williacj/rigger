@@ -1642,7 +1642,7 @@ export function containNow(group, { readTimeout, watch, host = realHost }) {
   let stuck = [];
   try {
     ({ leader, stuck } = readingNow(emptied(group, seen, kill, readTimeout, now), ps, readTimeout, undefined, now, spawn));
-    // Nothing in it can run again, so its id leaves the dispatch as Rigger goes.
+    // Where signal 0 finds no such group, its id has left the dispatch.
     if (stuck.length === 0) { if (watch !== undefined && !occupied(group, kill)) watch.vacate(); if (leader === undefined) unread = 'the process table did not list it'; }
   } catch (error) {
     // A failed first look is retained in seen.beforeUnread; send its pending group kill now.

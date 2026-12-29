@@ -2708,7 +2708,16 @@ const exiting = (world) => {
   // Each read of the exit's own takes time, so its wait on a process that outlives its kill comes to its bound.
   world.host.spawnSync = (...call) => { if (!exited) world.clock.advance(world.clock.elapsed() + 5); return spawnSync(...call); };
   world.host.signal = (...sent) => { if (exited) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' }); return signal(...sent); };
-  return () => { exitCleanup(); exited = true; world.healAll(); world.host.signal = signal; };
+  return () => {
+    // Node reaps no child while the exit's cleanup runs, so a leader still there stays, exited, until Rigger has gone.
+    const leader = world.table.get(world.models[0].group);
+    if (leader !== undefined) leader.kept = true;
+    exitCleanup();
+    exited = true;
+    if (leader !== undefined) leader.kept = false;
+    world.healAll();
+    world.host.signal = signal;
+  };
 };
 
 // The defect: an exit whose read after its kill left out a live process took the group for ended, so the next start began new work beside that process.
@@ -2796,11 +2805,11 @@ test('a start and the card\'s group ending signal a group whose leader has gone 
   const outlives = (world, group) => { world.table.get(group + 1).outlives = true; };
   /** Each way Rigger leaves an entry, `leaves`, and what then acts on it. */
   const WAYS_LEFT = [
-    { id: 'a start after an exit that ended the whole group during a stop', leaves: stopped(), only: 'another', begins: true },
+    { id: 'a start after an exit that ended the whole group during a stop', leaves: stopped(), only: 'another' },
     { id: 'a start after an exit that ended the whole group during a stop, though a process outside it outlived that for a while', leaves: stopped((world) => {
       world.runsProcess(world.models[0].escaped, { parent: world.models[0].group + 1 });
       world.table.get(world.models[0].escaped).outlives = true;
-    }), only: 'another', begins: true },
+    }), only: 'another' },
     { id: 'a start after an exit during a stop, whose kill one process outlived', leaves: stopped(outlives) },
     { id: 'a start after an exit during a stop, whose reads of the group failed', leaves: stopped((world, group) => { outlives(world, group); world.exitReadsHang(); }) },
     { id: 'a start after an exit as the command ran, whose kill one process outlived', leaves: async (world, group) => {
@@ -2861,7 +2870,7 @@ test('a start and the card\'s group ending signal a group whose leader has gone 
       if (empty) for (const row of [...world.table.values()]) if (row.group === group) world.table.delete(row.pid);
       exits();
     } })),
-    { id: 'a start after an exit that ended the whole group as the command ran, once a read of the table had failed', only: 'another', begins: true, leaves: async (world, group) => {
+    { id: 'a start after an exit that ended the whole group as the command ran, once a read of the table had failed', only: 'another', leaves: async (world, group) => {
       const exits = exiting(world);
       await world.start();
       await world.advance(1000);
@@ -2873,13 +2882,13 @@ test('a start and the card\'s group ending signal a group whose leader has gone 
       exits();
       assert.ok(world.isEnded(group + 1), 'the premise: the exit ended the group');
     } },
-    ...[false, true].map((empty) => ({ id: `a start after an exit that ${empty ? 'found empty' : 'ended'} the whole group of a preparation command`, only: 'another', begins: true, leaves: async (world, group) => {
+    ...[false, true].map((empty) => ({ id: `a start after an exit that ${empty ? 'found empty' : 'ended'} the whole group of a preparation command`, only: 'another', begins: empty || undefined, leaves: async (world, group) => {
       const exits = exiting(world);
       world.prepare('d-0', new AbortController().signal).then(() => {}, () => {});
       await world.settles();
       await world.advance(1000);
       assert.equal(readGroups(world.state).length, 1, 'the premise: the record names it');
-      // Its leader is Rigger's child, which has exited with no word of it to Rigger yet.
+      // Its leader, Rigger's child, has exited and been reaped, with no word of it to Rigger yet.
       if (empty) for (const row of [...world.table.values()]) if (row.group === group) world.table.delete(row.pid);
       exits();
       assert.ok(world.isEnded(group + 1), 'the premise: nothing of the group runs');

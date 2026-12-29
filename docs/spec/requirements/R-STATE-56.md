@@ -11,10 +11,11 @@ Each row is one process that Rigger's reads showed as Rigger ended a dispatch. A
 | What the reads showed | Scope |
 |---|---|
 | a read listed it in the dispatch's process group, and neither that read nor a later one that listed it confirmed the group as the one Rigger created | in |
-| a read was the first to show it descended from the dispatch, and showed that only through the group. That read began before any read had shown the group empty. It answered once Rigger had ended the group, or once another read had shown it empty | in |
+| a read was the first to show it descended from the dispatch, and showed that only through the group. That read began before any read had shown the group empty. It answered once another read or a signal had shown the group empty | in |
 | only reads that confirmed the group by nothing but when its processes started listed it there, or showed it descended through the group. The ending that made them left it running, and Rigger has begun no group ending and no start since | in |
 | any of the above, and a read shows that the group is another program's | out: the group's number no longer says whose it is. This row gives Rigger no leave to signal it on that number. Rigger can still record it as not ended, where a read that began before that one listed it |
 | the same, that read shows a process of the group as started before the leader Rigger recorded, it lists this process or lists no live leader, no read gives this process another start time, and Rigger is not starting | in: a clock moved back can show the dispatch's own group so |
+| any of the above but the second row's, in the ending of a command that has returned or been stopped, or at Rigger's own exit. The process had left the group, or was never in it, by the time Rigger ended the group or found it empty. No failed read made for the dispatch was then unsettled | out: Rigger can record it, and need not. This row gives Rigger no leave to signal it |
 | any of the above, and a read shows it working in a directory Rigger made for the dispatch | out: Rigger ends it as `R-STATE-17` obliges |
 | any of the above, and a read shows no process with its number, or only one that has exited | out: it is gone, as `R-STATE-38` has it |
 | any other process | out |

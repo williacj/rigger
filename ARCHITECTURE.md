@@ -4097,7 +4097,10 @@ failed read until the failure is settled or stands:
   dispatch's. So what it ties to the dispatch through the group is the dispatch's, and Rigger ends that
   by its own pid. A process a read tied to the dispatch before the mark stays the dispatch's, and
   Rigger still ends it by its own pid. Rigger's own exit during a command's own ending does not ask the
-  mark. Where that exit ends the whole group, or finds it empty, L1 marks the entry it keeps.
+  mark. Where signal 0 no longer reaches the group at that exit, or at any other exit of Rigger's, L1
+  marks the entry it keeps. A listing that shows no live process there marks nothing, because it can
+  miss one. A process the exit has just killed can still answer signal 0 until something reaps it. So
+  the entry can go unmarked where the exit ended the whole group.
 - **A kill of the group.** In a pass and in a group ending, L0 reads the start times of the group's
   processes again just before each kill of the group, with no other read between. It kills only where
   that read shows the group still the one recorded. Where it shows the group empty or another's, L0
@@ -4161,7 +4164,9 @@ failed read until the failure is settled or stands:
   shows no process at that pid, so it can stand for another program given the pid since.
 - **A process not ended.** One named so only because a read failed is part of the pending failure, and
   no sign of its own. One that L0 may not signal, or that a read shows alive past the bound on its
-  kill, is a sign at once (`R-STATE-31`). L0 tells L1 of it before it waits on another read.
+  kill, is a sign at once (`R-STATE-31`). L0 tells L1 of it before it waits on another read. Where no
+  failure is pending, a process a read listed in the group can leave it before the kill, and run on
+  with nothing naming it. `### R-STATE-56 — A process Rigger cannot tell is the dispatch's` bounds that.
 - **What a pass records.** For one failure, the event record names each process, group and directory
   once, however many passes name it.
 - **What settles it.** An ending or a pass settles the failure only where it read every part of the
