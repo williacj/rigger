@@ -30,3 +30,17 @@ Checks on this change, measured on the working tree committed with this entry, o
 
      0  pointers, across the documents doc-references.json names
 ```
+
+Measured at `90463d80`, the commit before this paragraph:
+
+- `npm run preflight -- 2187` ran the deterministic files the change touches: 8883 passed, 0
+  failed.
+- `npm run test:host -- test/kill-recorded.test.mjs test/process-table.test.mjs`, the changed
+  host files: 87 passed, 0 failed.
+- The full `npm run test:host` did not finish within the session's 30-minute command bound and
+  was stopped, so the rest of the host tier is unproved here until CI runs it.
+- Preflight's `lands-in` lists every changed path but the journal, because it reads only the
+  backticked paths of the card's "Lands in" bullet. "What changes" names each of those files.
+- Preflight's `clean` fails on untracked files under `.claude-tmp/`: the harness's output and the
+  throwaway scripts under `apply-2187/`, which applied the card's quoted text. The session was
+  not permitted to remove them. None is committed.
