@@ -1144,17 +1144,35 @@ start_worker() {
   bg_track "$worker"
 }
 
+# A signal can bypass the worker's EXIT trap. The held jobs release on
+# directory removal. Their wrappers also name that private job path.
+worker_gone() {
+  local commands
+  commands=$(/bin/ps -axo command=) || return 1
+  [[ "$commands" != *"$1/"* ]]
+}
+
 collect_worker() {
   local pid=$1 name=$2 prefix="$ROOT/$2" status passed failed
   wait "$pid"; status=$?
   forget "$pid" || bad "$name missing from tracking"
-  cat "$prefix.out" || bad "cannot read $name results"
+  if [ -d "$prefix.work" ]; then
+    ( ROOT="$prefix.work"; BGPIDS=; cleanup )
+    wait_for 5 worker_gone "$prefix.work" || bad "$name worker still active"
+    [ ! -e "$prefix.work" ] || bad "$name scratch remained"
+  fi
   passed=$(grep -c '^ok   - ' "$prefix.out")
   failed=$(grep -c '^FAIL - ' "$prefix.out")
-  if [ "$passed" -gt 0 ] && cmp -s "$prefix.counts" <(printf '%s %s\n' "$passed" "$failed"); then
+  # Check framing too. A prefix count accepts an unterminated last check
+  # and ignores stray output entirely.
+  if [ "$passed" -gt 0 ] &&
+     perl -ne '/\A(?:ok   |FAIL )- [^\x00\r\n]+\n\z/ or exit 1' <"$prefix.out" &&
+     cmp -s "$prefix.counts" <(printf '%s %s\n' "$passed" "$failed"); then
+    cat "$prefix.out" || bad "cannot read $name results"
     PASS=$((PASS + passed))
     FAIL=$((FAIL + failed))
   else
+    [ -r "$prefix.out" ] || bad "cannot read $name results"
     bad "$name incomplete"
   fi
   [ "$status" = 0 ] || bad "$name worker exited $status"
