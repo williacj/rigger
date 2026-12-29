@@ -5501,14 +5501,14 @@ CLI and config row.
 | Budget | Production lines |
 |---|---|
 | L0 | 4,210 |
-| L1 | 2,050 |
+| L1 | 2,100 |
 | L2 | 2,380 |
 | The gate | 50 |
 | L3 | 3,060 |
 | L5 | 550 |
 | L6 | 10 |
 | CLI and config | 3,200 |
-| **Package** | **15,510** |
+| **Package** | **15,560** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5556,9 +5556,10 @@ rounded up to the next ten. L2's row gives the 20, which it does not spend, so t
 does not change.
 
 Removing a scratch directory without holding the event loop, and by a deadline (#2130), raises L1's
-row and the package total by 100 each, on 2026-12-29. The sizes are judgments. Their premise is
-`src/execution/` at 1,903 lines on `main` at `f1b246d3`, measured by `npm run budget:package`, and
-about 2,023 at #2130's head. Work that card does not name is outside the premise.
+row and the package total by 150 each, on 2026-12-29: by 100, and by 50 more on the owner's ruling at
+2130#8199694492. The sizes are judgments. Their premise is `src/execution/` at 1,903 lines on `main`
+at `f1b246d3`, measured by `npm run budget:package`, and 2,063 at #2130's head. Work that card
+does not name is outside the premise.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it

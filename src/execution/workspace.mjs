@@ -568,7 +568,6 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
       if (left.length === 0 && there !== undefined && !answered) events.emit('workspace.removed', { role, path: real });
     } catch (failure) {
       retained(path, failure === PAST ? `the removal's deadline passed while L1 read what ${path} holds` : failure.message, failure.row);
-      if (walk.expired()) inTime();
     } finally {
       if (!passed) removing.delete(real);
       // By dispatch and not by path, since the path may lead elsewhere by now.
