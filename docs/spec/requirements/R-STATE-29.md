@@ -17,6 +17,7 @@ In these rows, a process's parent is the process that started it, as the `R-STAT
 | the same, Rigger recorded it, and Rigger's next start confirms the process is still the one recorded | Rigger is killed outright | in: ended by Rigger's next start, as `R-STATE-10` has it |
 | the same, and Rigger's next start cannot confirm the process at that pid is still the one recorded | Rigger is killed outright, or its own exit runs past the fixed time of `R-STATE-28` | out: the next start ends nothing at that pid, and records the process as not ended |
 | the same, and Rigger had not yet recorded it | Rigger is killed outright | out: no record of it survives |
-| no read showed it while its parent was in the dispatch's process group or descended from the dispatch, and a read failed while the dispatch ran | any | out: Rigger records the dispatch and why in its place, as `R-STATE-19` records a group it cannot read |
+| no read showed it while its parent was in the dispatch's process group or descended from the dispatch, and a read failed while the dispatch ran that no later read settled, as `R-STATE-58` has it | any | out: Rigger records the dispatch and why in its place, as `R-STATE-19` records a group it cannot read |
+| the same, and a later read settled that failure | any | out: a known escape, and no sign |
 | no read showed it while its parent was in the dispatch's process group or descended from the dispatch, and no read failed | any | out: a known escape. An immediate double fork is the known case: a descendant starts a process that leaves the dispatch's process group, starts this one, and exits at once |
 | it started after the last read before Rigger ended the dispatch's process group | any | out: no read could show it |
