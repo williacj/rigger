@@ -6,7 +6,7 @@ const pair = () => new Map([['now', new Map()], ['pause', new Map()]]);
 // Track the statically named capabilities of each object. An alias shares writes,
 // while a spread takes the fields available at the point of the copy.
 export function buildsClock(source) {
-  if (!/pause|clock/i.test(source)) return false;
+  if (!/pause|clock|manual/i.test(source)) return false;
   const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowReturnOutsideFunction: true });
   let found = false;
   const literals = new WeakMap();
@@ -15,7 +15,8 @@ export function buildsClock(source) {
     if (!node.computed) return property.name ?? property.value;
     return property.type === 'Identifier' ? literals.get(scope.get(property.name)?.value) : property.value;
   }
-  const inputs = new WeakSet();
+  const clockInputs = new WeakSet();
+  const assignments = new WeakMap();
   const noncallable = new WeakSet();
   const operation = value => value && !noncallable.has(value);
   const both = keys => operation(keys.get('now')) && operation(keys.get('pause'));
@@ -28,6 +29,15 @@ export function buildsClock(source) {
   function fields(node, scope) {
     if (!node) return new Map();
     switch (node.type) {
+      case 'AssignmentExpression': {
+        // The value of a chained assignment is the same object at every destination.
+        if (!assignments.has(node)) {
+          const value = fields(node.right, scope);
+          bind(node.left, value, scope, true);
+          assignments.set(node, value);
+        }
+        return assignments.get(node);
+      }
       case 'Literal': {
         const value = new Map();
         literals.set(value, node.value);
@@ -69,7 +79,7 @@ export function buildsClock(source) {
           if (property.type === 'SpreadElement') {
             const source = property.argument;
             const known = fields(source, scope);
-            if (['clock', 'manual'].includes(source.name) && (!scope.has(source.name) || inputs.has(known)) && node.properties.some(p =>
+            if ((clockInputs.has(known) || (['clock', 'manual'].includes(source.name) && !scope.has(source.name))) && node.properties.some(p =>
               p.value && operation(fields(p.value, scope)) && ['now', 'pause'].includes(p.key?.name ?? p.key?.value))) {
               for (const [name, value] of pair()) result.set(name, value);
             }
@@ -88,7 +98,7 @@ export function buildsClock(source) {
 
   // Destructuring binds the selected object itself, so writes through the
   // local name also change what a later spread of the original object sees.
-  function bind(pattern, value, scope, assign = false) {
+  function bind(pattern, value, scope, assign = false, names) {
     if (pattern.type === 'MemberExpression') {
       const target = fields(pattern.object, scope);
       const name = key(pattern, scope);
@@ -96,28 +106,29 @@ export function buildsClock(source) {
       if (['now', 'pause'].includes(name) && both(target)) found = true;
     }
     if (pattern.type === 'Identifier') {
+      names?.add(pattern.name);
       const object = value ?? new Map();
-      if (!value) inputs.add(object);
+      if (!value && ['clock', 'manual'].includes(pattern.name)) clockInputs.add(object);
       // A block shares the outer binding until a declaration shadows it.
       if (assign && scope.has(pattern.name)) scope.get(pattern.name).value = object;
       else scope.set(pattern.name, { value: object });
     }
-    if (pattern.type === 'AssignmentPattern') bind(pattern.left, value ?? fields(pattern.right, scope), scope, assign);
+    if (pattern.type === 'AssignmentPattern') bind(pattern.left, value ?? fields(pattern.right, scope), scope, assign, names);
     if (pattern.type === 'ArrayPattern') {
       pattern.elements.forEach((item, index) => {
-        if (item) bind(item, value?.get(String(index)), scope, assign);
+        if (item) bind(item, value?.get(String(index)), scope, assign, names);
       });
     }
     if (pattern.type === 'ObjectPattern') {
       const rest = new Map(value);
       for (const property of pattern.properties) {
         if (property.type === 'RestElement') {
-          bind(property.argument, rest, scope, assign);
+          bind(property.argument, rest, scope, assign, names);
           break;
         }
         const name = key(property, scope);
         rest.delete(name);
-        bind(property.value, value?.get(name) ?? (name === 'clock' ? pair() : undefined), scope, assign);
+        bind(property.value, value?.get(name) ?? (name === 'clock' ? pair() : undefined), scope, assign, names);
       }
     }
   }
@@ -131,7 +142,7 @@ export function buildsClock(source) {
       const result = new Map();
       copies.set(value, result);
       if (literals.has(value)) literals.set(result, literals.get(value));
-      if (inputs.has(value)) inputs.add(result);
+      if (clockInputs.has(value)) clockInputs.add(result);
       if (noncallable.has(value)) noncallable.add(result);
       for (const [name, field] of value) result.set(name, copy(field));
       return result;
@@ -164,10 +175,9 @@ export function buildsClock(source) {
     if (node.type === 'Program') declareVars(node, scope, new Set());
     if (node.params) {
       scope = functionScope(scope);
-      const params = new Map();
-      for (const param of node.params) bind(param, undefined, params);
-      for (const [name, binding] of params) scope.set(name, binding);
-      declareVars(node.body, scope, new Set(params.keys()));
+      const params = new Set();
+      for (const param of node.params) bind(param, undefined, scope, false, params);
+      declareVars(node.body, scope, params);
     } else if (['BlockStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'CatchClause'].includes(node.type)) {
       scope = new Map(scope);
       if (node.param) bind(node.param, undefined, scope);
@@ -182,7 +192,7 @@ export function buildsClock(source) {
     }
     if (node.type === 'ObjectExpression' || node.type === 'CallExpression') fields(node, scope);
     if (node.type === 'AssignmentExpression') {
-      bind(node.left, fields(node.right, scope), scope, true);
+      fields(node, scope);
     }
     if (node.type === 'UnaryExpression' && node.operator === 'delete' && node.argument.type === 'MemberExpression') {
       const name = key(node.argument, scope);

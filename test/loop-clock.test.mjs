@@ -30,6 +30,13 @@ test('a loop pause releases on its own deadline, independently of immediate paus
 test('clock construction guard follows spreads, methods and later writes within each scope', () => {
   for (const source of [
     'const { clock } = world.world.host; clock.pause = wait;',
+    'function rogue(clock) { const local = clock; return { ...local, pause: wait }; }',
+    'function build(manual) { const x = manual; return { ...x, now: read }; }',
+    'let b; const a = b = { now }; a.pause = wait;',
+    'let a, b; a = b = { now }; b.pause = wait;',
+    'let b; const a = b = {}; b.now = read; a.pause = wait;',
+    'const base = { now }; function build(a = base) { a.pause = wait; }',
+    'const base = { now }; function build(a = base, b = a) { b.pause = wait; }',
     'function build() { { var target = { now }; } target.pause = wait; }',
     'const a = { now }; var b = a; var b; b.pause = wait;',
     'const k = "pause"; const alias = k; const a = { now }; a[alias] = wait;',
@@ -102,6 +109,7 @@ test('clock construction guard follows spreads, methods and later writes within 
     'const x = manualClock(); x.pause(1); use({ clock: x });',
     'function settings(clock) { return { ...clock, poll: 2 }; }',
     'const manual = {}; use({ ...manual, pause });',
+    'function options(value) { const x = value; return { ...x, pause: wait }; }',
     'const settings = { clock: { poll: 2 } };',
   ]) assert.equal(buildsClock(source), false, source);
 });
