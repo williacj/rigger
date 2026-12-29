@@ -870,7 +870,7 @@ Temporal").
 
 | Class | Activities | Worker |
 |---|---|---|
-| Decide | `decide`, which reads the card's facts, then answers L2's next action | `rigger` |
+| Decide | `decide`, which reads the card's facts, then answers L2's next action. Where that answer dispatches a maker in a workspace already made, L2 first composes the maker under the dispatch id `decide` allocates for it (`R-ESCALATE-31`). A line of work L2 finds moved or gone goes back to L2, and `decide` answers L2's attempt decision instead (`R-FAIL-8`) | `rigger` |
 | Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | `rigger` |
 | Merge | merge, with the re-reads `R-SCHED-26` and `R-SCHED-171` bound | `rigger-merge` |
 | Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, workspace removal, which has L1 remove the card's directories, or empty one it has finished with, under its claim, and group ending. Group ending has L1 end the groups of a cancelled run's dispatch the Service ended by a timeout | `rigger` |
