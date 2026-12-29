@@ -7,8 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { realpathSync, readdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
-import { clonedFromOrigin, repositoryAt, detachedWorktreeAt, gitIn, worktreeList, removeWorktreeAt, lockWorktreeAt, unlockWorktreeAt } from './git-repository.mjs';
-import { temporaryDirectory } from './temporary-directory.mjs';
+import { clonedFromOrigin, workspaceHistory, repositoryAt, detachedWorktreeAt, gitIn, worktreeList, removeWorktreeAt, lockWorktreeAt, unlockWorktreeAt } from './git-repository.mjs';
+import { removeTemporaryDirectory, temporaryDirectory } from './temporary-directory.mjs';
 
 /**
  * The environment a traced git call runs under: git traces every git process it starts, the
@@ -306,4 +306,38 @@ test('a locked configuration stops setup before the requested commit', t => {
   assert.throws(() => repositoryAt(root, { extra: 'pending' }), /config/);
   assert.equal(readFileSync(lock, 'utf8'), 'held');
   assert.equal(gitIn(root, 'rev-parse', 'HEAD'), head);
+});
+
+test('private workspace histories survive a neighbouring push and removal', (t) => {
+  const directory = () => realpathSync(temporaryDirectory('workspace history-', { context: t }));
+  const make = workspaceHistory(directory());
+  const first = directory();
+  const a = make(first);
+  const b = make(directory());
+  const head = gitIn(a.source, 'rev-parse', 'HEAD');
+  function pristine({ source, origin, repository }) {
+    for (const path of [source, origin, repository]) {
+      assert.equal(gitIn(path, 'rev-parse', 'HEAD'), head);
+      assert.equal(gitIn(path, 'symbolic-ref', 'HEAD'), 'refs/heads/main\n');
+      assert.equal(gitIn(path, 'config', '--local', 'maintenance.auto'), 'false\n');
+      assert.equal(gitIn(path, 'config', '--local', 'gc.auto'), '0\n');
+    }
+    for (const path of [source, repository]) {
+      assert.equal(gitIn(path, 'remote', 'get-url', 'origin').trim(), origin);
+      assert.equal(gitIn(path, 'config', '--local', 'user.name'), 'fixture\n');
+      assert.equal(readFileSync(join(path, 'README'), 'utf8'), 'one\n');
+      assert.equal(gitIn(path, 'status', '--porcelain'), '');
+    }
+  }
+  pristine(a);
+  pristine(b);
+  writeFileSync(join(a.source, 'README'), 'changed\n');
+  gitIn(a.source, 'config', 'user.name', 'changed');
+  gitIn(a.source, 'commit', '-qam', 'changed');
+  gitIn(a.source, 'push', '-q', 'origin', 'main');
+  assert.notEqual(gitIn(a.origin, 'rev-parse', 'HEAD'), head);
+  removeTemporaryDirectory(first);
+  pristine(b);
+  gitIn(b.repository, 'fetch', 'origin');
+  pristine(make(directory()));
 });
