@@ -56,9 +56,9 @@ Deterministic, `test/card-steps.test.mjs` (no `// proves`, as the file's header 
 |---|---|---|
 | P4, a usage limit | judge cells of "The run" (the try's answer) | a try that drops `held` or rejects, whether settled after its dispatch or after the Service ended it |
 | P7, a usage limit | judge cells, notice owed | a limit's saved hold given no notice, or a notice owed for one not saved |
-| P6, a usage limit: a panel ... | judge cells of "The run", every row | a hold not whole not reported, not first, or a limit-only notice's failure failing the run |
+| P6, a usage limit: a panel ... | judge cells of "The run", every row | a hold not whole not reported, not first, a limit-only notice's failure failing the run, or its cancellation dropped |
 | P6, a usage limit: a cancellation kept ... | judge cells | a hold not whole reported ahead of a cancellation |
-| S3 and S4, a usage limit: the maker's settle ... | maker cells of "The run", every row | no notice after the settle, or a hold not whole not failing the run where it would return |
+| S3 and S4, a usage limit: the maker's settle ... | maker cells of "The run", every row | no notice after the settle, a hold not whole not failing the run where it would return, or a cancelled notice dropped |
 | S3 and S4, a usage limit: the maker's hold not whole ... | maker cells | a later step's failure reported ahead of the hold's, or the hold's ahead of a cancellation |
 | P3, a usage limit | R2 on #2109 | the settle-after-timeout branch dropping `held` |
 
@@ -129,6 +129,9 @@ their fields.
 | p3-survived (`0fd7af7d`) | `card-steps.mjs`: `endedTry`'s keys in another order, which no caller reads | all of `test/card-steps.test.mjs` | survived, 26 passing | none: it fixes no fact a test reads |
 | settle-survived | `activities.mjs`: `limitSettled` answers `{ held: held }`, the same object | the file's usage-limit and out-row tests | survived, 30 passing | none |
 | host-survived | the same as settle-survived | L1 and L2 | survived, 2 passing | none |
+| later-run (`ade52345`) | `activities.mjs`: `closed()`'s guard `holds.get(card) === undefined`, so a later run's claim answers an earlier run's closer | given admission closed by another card's hold | killed | "the later run links a closer of its own" |
+| p6-cancel (`ade52345`) | `card-steps.mjs`: `panelNext` keeps a failed notice only where `holdOwed` says | P6, a usage limit | killed | "held closed, both false, a judge failed false, decided move, notice cancelled, ended false: the notice's cancellation" |
+| s3-cancel (`ade52345`) | `card-steps.mjs`: `dispatchingFrom` skips every failed `limitNotice` | S3 and S4, a usage limit | killed | "held closed, outcome review, notice cancelled: the steps" |
 
 Every test this card adds is among those a survived receipt ran, at a commit where its file equals the
 head's.
@@ -140,10 +143,42 @@ discriminate. On `test/card-workflow-host.test.mjs` it reported no verdict at th
 ("cancelled named test"); the base red of L1 and L2 is the run of those two tests against the base's
 `src/scheduling/` recorded under "Live executions".
 
+## Round 1: the attacker's findings
+
+The attacker on PR #2185 reported two findings, and the coordinator relayed both to be fixed before round 1.
+
+1. **Item 3's "unless its card already holds one under that claim" was untested** (blocking). The
+   item-3 test now goes on into a later run (`runId` `a-later-run`). That run's claim decides, claims,
+   dispatches and settles a limited maker, and the test asserts a second closer of the card's own.
+   Receipt `later-run` kills `closed()`'s guard turned into `holds.get(card) === undefined`.
+2. **A cancelled limit notice was dropped.** `dispatchingFrom` skipped any failed `limitNotice`, and
+   `panelNext` kept a failed notice only where `holdOwed` said, so a cancellation of a notice owed
+   only for a limit ended the run fulfilled, or with the hold's failure. Each now keeps the notice's
+   failure where it is a cancellation, so `firstOf` reports it first, as everywhere else. A cancelled
+   run with no limit also ends as the cancellation, so "ends as it would with no limit" holds. The
+   S3/S4 and P6 tables gain the cell `cancelled` beside `opened` and `failed` (45 and 720 cases).
+
+The fault class of finding 2 is a step's failure skipped by its step's name without asking whether it is
+a cancellation. Searched at `ade52345`:
+
+```text
+$ git grep -n -E "failed\((last|noticed|each)\) && .*(!==|step)" -- src/scheduling/
+src/scheduling/card-steps.mjs:153:  const failures = [...judged, ...done.filter((each) => failed(each) && each.step !== 'notice')];
+src/scheduling/card-steps.mjs:202:  if (failed(last) && !KEPT.includes(last.step)) return { step: 'throw', failure: last.failure };
+src/scheduling/card-steps.mjs:351:  if (failed(last) && (last.step !== 'limitNotice' || last.cancellation)) return { step: 'throw', failure: last.failure };
+```
+
+Line 153 takes the notice out of `failures` only to add it back, cancellation included, at line 156.
+Line 202 is `escalationNext`, which keeps a failed notice in `KEPT` whatever owed it, and `firstOf`
+reports a cancellation first, as P8 proves. Line 351 is the fix. No other instance.
+
+The attacker also noted, for whichever of this card and #2109 (PR #2183) lands second, that #2109 defines
+`endedTry(settled, ended)` positionally and words its own `held: 'unrecorded'` hold through `unheld` as
+a usage limit. Nothing here acts on it; if #2183 merges first, the merge reconciles both.
+
 ## Searches
 
-No judge has returned a finding yet, and the acceptance names no test fault class, so no search is owed
-under either rule. One search was made for this card's own fault, a settle's `held` dropped on its way to
+The acceptance names no test fault class; the attacker's finding 2 has its search above. One search was made for this card's own fault, a settle's `held` dropped on its way to
 the run, at `46ae28e0`:
 
 ```text
