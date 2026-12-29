@@ -15,7 +15,7 @@ import { realHost } from '../src/substrate/host.mjs';
 import { GIT_TIMEOUT, workspaces } from '../src/substrate/worktrees.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { fakeHost } from './fake-host.mjs';
-import { repositoryAt } from './git-repository.mjs';
+import { repositoryAt, worktreeAt, worktreeList } from './git-repository.mjs';
 import { loopAgent } from './loop-agent.mjs';
 import { manualClock } from './loop-clock.mjs';
 import { listingCommandLines } from './process-fixtures.mjs';
@@ -125,12 +125,29 @@ test('a removal or a removal of the card\'s directories that reaches a scratch d
   mkdirSync(join(again, 'one'));
   writeFileSync(join(again, 'one', 'file'), 'file\n');
   const sweep = recordedFiles((name) => name === 'unlink');
-  const sweeping = here.removeCard({ files: sweep.files });
+  // Its last call, the directory's own removal, answers only once let go, so its mark outlasts the directory.
+  const emptied = Promise.withResolvers();
+  const finishing = Promise.withResolvers();
+  const rmdir = async (at) => {
+    await sweep.files.rmdir(at);
+    if (at === again) {
+      emptied.resolve();
+      await finishing.promise;
+    }
+  };
+  const sweeping = here.removeCard({ files: { ...sweep.files, rmdir } });
   await turnsUntil(sweep.held, 'the deletion of the card\'s directories');
   assert.deepEqual(await here.remove(again, { dispatch: OTHER }), { left: [], unrecorded: [] }, 'a removal reaching the directory the card\'s removal is deleting');
   assert.deepEqual(await here.remove(again, { dispatch: OTHER, escalated: true }), { left: [], unrecorded: [] }, 'and one for a card carrying the escalation label');
   assert.ok(existsSync(again), 'the removal left the directory to the removal of the card\'s directories');
   sweep.release();
+  await emptied.promise;
+  const next = await here.make(LATER[OTHER]);
+  assert.notEqual(next, again, 'the name is not taken again while the removal of the card\'s directories marks it');
+  writeFileSync(join(next, 'file'), 'file\n');
+  assert.deepEqual(await here.remove(next, { dispatch: LATER[OTHER] }), { left: [], unrecorded: [] }, 'the next dispatch\'s removal');
+  assert.equal(existsSync(next), false, 'the next dispatch\'s directory is not left behind');
+  finishing.resolve();
   await sweeping;
   assert.equal(existsSync(again), false);
   assert.deepEqual(here.naming(again).map(({ event }) => event), ['workspace.removed'], 'only the removal of the card\'s directories named it, as removed');
@@ -198,12 +215,17 @@ const INTERVAL = 7_000;
  * scripted child does. `read` answers L2's read of the card's labels, and `files` is the removal's
  * file system. The clock moves only where `moves` is set: a dispatch the deadline does not end
  * runs to its end on a still clock, however long the host takes over its real git and file-system
- * calls. `during` is awaited once the dispatch has started, before the clock moves, and so is the
- * first git call that never answers where `hanging` is set; `passed` is called once the clock has
- * moved as far as it will. It answers the activity's outcome, what L2's settle of the maker then answered, the
- * removal's events, the log, and the scratch directory.
+ * calls. Where `hanging` is a function, only the git calls whose arguments it answers true for
+ * hang. `holding` adds to the scratch directory once its folders are there. `during` is awaited once
+ * the dispatch has started, before the clock moves, and so is the first git call that never answers
+ * where `hanging` is set; `passed` is called once the clock has moved as far as it will, and lets
+ * each outstanding call end. It answers the activity's outcome, what L2's settle of the maker then
+ * answered, the removal's events, the log, and the scratch directory, with what it held as the
+ * removal began (`began`), the worktrees git listed then (`listed`), what it held as the dispatch
+ * ended (`onDisk`), the folders the removal had read by then (`read`), and what it held once each
+ * call had ended (`after`).
  */
-async function makerEnds(t, { read = async () => false, hanging = false, queued = false, moves = false, files, during = async () => {}, passed = () => {} } = {}) {
+async function makerEnds(t, { read: labels = async () => false, hanging = false, queued = false, moves = false, files = promises, holding = () => {}, during = async () => {}, passed = () => {} } = {}) {
   const directory = realpathSync.native(temporaryDirectory('rigger-deadline-', { context: t }));
   const repository = repositoryAt(join(directory, 'repository'), { README: 'fixture\n' });
   const workspace = join(directory, 'workspace');
@@ -219,7 +241,7 @@ async function makerEnds(t, { read = async () => false, hanging = false, queued 
   const hangs = new Promise((resolve) => { hung = resolve; });
   const { spawn } = host;
   host.spawn = (command, args, options) => {
-    if (!(hang && command === 'git')) return spawn(command, args, options);
+    if (!(hang && command === 'git' && (typeof hanging !== 'function' || hanging(args)))) return spawn(command, args, options);
     gitStarts += 1;
     const child = controlled.scriptedChild(command, options);
     table.push({ pid: child.pid, group: child.pid, ppid: host.pid(), state: 'S', name: command, command, started: 'Thu Oct 29 12:00:00 2026' });
@@ -228,6 +250,14 @@ async function makerEnds(t, { read = async () => false, hanging = false, queued 
   };
   const now = () => NOW + host.clock.now();
   let scratch;
+  let began;
+  let listed;
+  const read = new Set();
+  const watched = { ...files, readdir: async (at, ...rest) => {
+    const entries = await files.readdir(at, ...rest);
+    read.add(at);
+    return entries;
+  } };
   const log = [];
   const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map((each) => (typeof each === 'string' ? each : JSON.stringify(each))).join(' '))]));
   // L1's read of the maker's line answers nothing, which the settle of a maker that exited 1 never reads.
@@ -238,16 +268,19 @@ async function makerEnds(t, { read = async () => false, hanging = false, queued 
     role: async ({ answer, cwd, id, card, sink, state, scratch: base }) => {
       scratch = await makeScratch({ host, state, base, role: answer.role, card, dispatch: id, repository, sink });
       await foldersIn(scratch, FEW);
+      holding({ scratch, repository });
       return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout, scratch };
     },
     dispatch: async () => {
-      hang = hanging || queued;
+      began = [scratch, ...under(scratch)];
+      listed = worktreeList(repository).split('\n').filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length));
+      hang = Boolean(hanging) || queued;
       // Another git call of the process, which never answers, holds the queue every git call waits in.
       if (queued) void workspaces({ host, repository, timeout: 10 * START_TO_CLOSE, emitter: { emit() {} } }).listing().catch(() => {});
       return { exit: 1, stdout: Buffer.from(''), stderr: Buffer.from('') };
     },
-    l2: { carriesEscalation: (...asked) => read(...asked) },
-    removeScratch: (ended) => removeScratch({ host, state: join(here.directory, 'state'), repository, sink: here.sink, record: here.events, files, ...ended }),
+    l2: { carriesEscalation: (...asked) => labels(...asked) },
+    removeScratch: (ended) => removeScratch({ host, state: join(here.directory, 'state'), repository, sink: here.sink, record: here.events, files: watched, ...ended }),
   } });
   const env = new MockActivityEnvironment({ heartbeatTimeoutMs: 100 * START_TO_CLOSE, startToCloseTimeoutMs: START_TO_CLOSE, currentAttemptScheduledTimestampMs: NOW }, { logger });
   await env.run(here.acts.decide, { card: CARD });
@@ -265,12 +298,15 @@ async function makerEnds(t, { read = async () => false, hanging = false, queued 
   // A dispatch the deadline ends has ended by now, before `passed` lets anything held go on.
   if (moves) await turnsUntil(() => settled !== undefined, 'the dispatch\'s end within its start-to-close timeout');
   else await running;
-  const onDisk = existsSync(scratch) ? [scratch, ...under(scratch)] : [];
+  const there = () => (existsSync(scratch) ? [scratch, ...under(scratch)] : []);
+  const onDisk = there();
+  const readThen = new Set(read);
   await passed({ controlled });
+  const after = there();
   hang = false;
   const settle = await new MockActivityEnvironment({ startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: now() }).run(here.acts.settleMaker, { card: CARD });
   const removals = here.events().filter(({ event }) => ['workspace.left', 'workspace.removed', 'labels.unread'].includes(event)).map(({ event, path, row, reason }) => ({ event, path, row, reason }));
-  return { outcome: settled, settle, removals, log, scratch, onDisk, clock: settledAt, gitStarts };
+  return { outcome: settled, settle, removals, log, scratch, began, listed, onDisk, read: readThen, after, clock: settledAt, gitStarts };
 }
 
 /** How many folders the scratch directory of a dispatch here holds. */
@@ -280,26 +316,36 @@ const FEW = 20;
 const IN_TIME = 'a removal that fails wholly or partway through, or a check that git or the file system gives no answer to';
 
 /**
- * Asserts `ended` handed on the outcome `removed` did, before its start-to-close timeout, and retained
- * and named each path its scratch directory still held as it ended, in the event record and the log,
- * as not removed in time, for `why`. Where `whole` is set, L1 had not read what the directory holds,
- * and names the directory alone, retained whole.
+ * Asserts the paths `ended`'s removal named, each in the event record and the log, retained by the
+ * row for a removal that did not finish, for `why`, are `names`, and that once each call had ended
+ * they held as "What a removal names when it does not finish" says: each path still at or under the
+ * scratch directory is named, or lies under a named folder whose entries the removal had not read
+ * when it answered, and each name was there as the removal began, or is a worktree git listed then.
  */
-function retainedInTime(ended, removed, why, { whole = false } = {}) {
-  assert.deepEqual([ended.outcome, ended.settle], [removed.outcome, removed.settle], `${why}: the outcome is handed on as it is where the removal succeeds`);
-  assert.ok(ended.clock < START_TO_CLOSE, `${why}: the dispatch ended ${ended.clock} ms into its attempt`);
-  assert.ok(ended.onDisk.includes(ended.scratch), why);
+function named(ended, names, why) {
   const left = ended.removals.filter(({ event }) => event === 'workspace.left');
-  assert.ok(ended.onDisk.length > 1, `${why}: the directory still holds what it held`);
-  assert.deepEqual(left.map(({ path }) => path).sort(), whole ? [ended.scratch] : [...ended.onDisk].sort(), `${why}: each path still there is named: ${JSON.stringify(ended.removals)}`);
+  const paths = left.map(({ path }) => path);
+  assert.deepEqual([...paths].sort(), [...names].sort(), `${why}: what is named: ${JSON.stringify(ended.removals)}`);
+  for (const at of ended.after) assert.ok(paths.includes(at) || paths.some((name) => at.startsWith(`${name}${sep}`) && !ended.read.has(name)), `${why}: ${JSON.stringify(at)} is named, or lies under a named folder not read`);
+  for (const name of paths) assert.ok(ended.began.includes(name) || ended.listed.includes(name), `${why}: ${JSON.stringify(name)} was there as the removal began`);
   for (const { path, row } of left) {
-    assert.ok(row.startsWith(IN_TIME), `${why}: ${path} is retained by the row for a removal not ended in time`);
-    assert.ok(ended.log.some((line) => line.includes(path) && line.includes(IN_TIME)), `${why}: the log names ${path}`);
+    assert.ok(row.startsWith(IN_TIME), `${why}: ${path} is retained by the row for a removal that did not finish`);
+    assert.ok(ended.log.some((line) => [path, JSON.stringify(path).slice(1, -1)].some((each) => line.includes(each)) && line.includes(IN_TIME)), `${why}: the log names ${JSON.stringify(path)}`);
   }
 }
 
+/** Asserts `ended` handed on the outcome `removed` did, before its start-to-close timeout, and named `names` as `named` checks. */
+function retainedInTime(ended, removed, why, names) {
+  assert.deepEqual([ended.outcome, ended.settle], [removed.outcome, removed.settle], `${why}: the outcome is handed on as it is where the removal succeeds`);
+  assert.ok(ended.clock < START_TO_CLOSE, `${why}: the dispatch ended ${ended.clock} ms into its attempt`);
+  named(ended, names, why);
+}
+
+/** Adds to the scratch directory `scratch` a file whose name holds a newline. */
+const newline = ({ scratch }) => writeFileSync(join(scratch, 'one\ntwo'), 'file\n');
+
 // proves R-WORK-78
-test('where the read of the card\'s labels, a call to git or the deletion has not ended at the dispatch\'s deadline, L3\'s activity hands on the dispatch\'s outcome as it does where the removal succeeds, and the scratch directory is retained and named', async (t) => {
+test('where the read of the card\'s labels, a call to git or the deletion has not ended at the dispatch\'s deadline, L3\'s activity hands on the dispatch\'s outcome as it does where the removal succeeds, and names each path it had not seen go', async (t) => {
   assert.ok(START_TO_CLOSE < GIT_TIMEOUT, 'only the deadline can end a git call here');
   const removed = await makerEnds(t);
   assert.equal(existsSync(removed.scratch), false, `the removal succeeds unhindered: ${JSON.stringify(removed.removals)}`);
@@ -307,44 +353,55 @@ test('where the read of the card\'s labels, a call to git or the deletion has no
 
   let asked = false;
   const unread = await makerEnds(t, { moves: true, read: () => { asked = true; return new Promise(() => {}); }, during: () => turnsUntil(() => asked, 'the read of the labels') });
-  retainedInTime(unread, removed, 'the read of the labels', { whole: true });
+  retainedInTime(unread, removed, 'the read of the labels', [unread.scratch]);
   assert.equal(unread.removals.filter(({ event }) => event === 'labels.unread').length, 1, 'the read that gave no answer is recorded as failed');
 
   const unanswered = await makerEnds(t, { moves: true, hanging: true });
-  retainedInTime(unanswered, removed, 'a call to git', { whole: true });
+  retainedInTime(unanswered, removed, 'a call to git before L1 walks the directory', [unanswered.scratch]);
+
+  // Git is asked where the repository's git directories are once the first walk has read every path.
+  const walked = await makerEnds(t, { moves: true, hanging: (args) => args.includes('rev-parse'), holding: (made) => {
+    repositoryAt(join(made.scratch, 'repository'), { README: 'fixture\n' });
+    newline(made);
+  } });
+  retainedInTime(walked, removed, 'a call to git after L1 walks the directory', walked.began);
+
+  // Git is asked to forget a worktree whose directory the deletion removed.
+  const forgetting = await makerEnds(t, { moves: true, hanging: (args) => args.includes('remove'), holding: ({ scratch, repository }) => worktreeAt(repository, join(scratch, 'tree'), 'rigger-12-tree') });
+  assert.ok(forgetting.listed.includes(join(forgetting.scratch, 'tree')), 'git listed the worktree as the removal began');
+  retainedInTime(forgetting, removed, 'a call to git forgetting a worktree', [join(forgetting.scratch, 'tree')]);
 
   // The removal's first git call waits behind another that never answers, until well past the deadline.
   const waiting = await makerEnds(t, { moves: true, queued: true, passed: async ({ controlled }) => {
     await controlled.advance(20 * START_TO_CLOSE);
     for (let turns = 0; turns < 1_000; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
   } });
-  retainedInTime(waiting, removed, 'a git call waiting its turn', { whole: true });
+  retainedInTime(waiting, removed, 'a git call waiting its turn', [waiting.scratch]);
   assert.equal(waiting.gitStarts, 1, 'the waiting call never starts once the deadline has passed');
 
   // The deletion's calls are held from its first removal until after the dispatch has ended.
   const slow = recordedFiles((name) => name === 'unlink');
-  const deleting = await makerEnds(t, { moves: true, files: slow.files, during: () => turnsUntil(slow.held, 'the deletion'), passed: async () => {
+  const deleting = await makerEnds(t, { moves: true, files: slow.files, holding: newline, during: () => turnsUntil(slow.held, 'the deletion'), passed: async () => {
     slow.release();
     await quiet(slow);
   } });
-  retainedInTime(deleting, removed, 'the deletion');
+  retainedInTime(deleting, removed, 'the deletion', deleting.onDisk);
   assert.ok(existsSync(deleting.scratch), 'once let go, the deletion starts no call past the deadline, so the directory stays');
 });
 
 // proves R-WORK-78
 test('given a removal by asynchronous deletion in place that fails partway through, L3\'s activity hands on the dispatch\'s outcome as it does where the removal succeeds, and each remaining path is retained and named', async (t) => {
   const removed = await makerEnds(t);
+  const failure = (call, path) => Promise.reject(Object.assign(new Error(`EIO: i/o error, ${call} '${path}'`), { code: 'EIO' }));
   const failing = recordedFiles();
-  const refused = (path) => path.endsWith(`${sep}${join('7', 'file')}`);
-  const files = { ...failing.files, unlink: async (path) => (refused(path) ? Promise.reject(Object.assign(new Error(`EIO: i/o error, unlink '${path}'`), { code: 'EIO' })) : failing.files.unlink(path)) };
-  const ended = await makerEnds(t, { files });
-  assert.deepEqual([ended.outcome, ended.settle], [removed.outcome, removed.settle]);
-  const remaining = [ended.scratch, join(ended.scratch, '7'), join(ended.scratch, '7', 'file')];
-  assert.deepEqual([ended.scratch, ...under(ended.scratch)], remaining, 'everything else went');
-  const left = ended.removals.filter(({ event }) => event === 'workspace.left');
-  assert.deepEqual(left.map(({ path }) => path).sort(), remaining, JSON.stringify(left));
-  for (const { path, row } of left) {
-    assert.ok(row.startsWith(IN_TIME), row);
-    assert.ok(ended.log.some((line) => line.includes(path) && line.includes(row)), `the log names ${path}`);
+  const unlinking = { ...failing.files, unlink: async (path) => (path.endsWith(`${sep}${join('7', 'file')}`) ? failure('unlink', path) : failing.files.unlink(path)) };
+  // Only the deletion reads a folder's entries by name alone; the walks before it read their types.
+  const reading = { ...failing.files, readdir: async (path, ...rest) => (rest.length === 0 && path.endsWith(`${sep}7`) ? failure('scandir', path) : failing.files.readdir(path, ...rest)) };
+  for (const [what, files] of [['unlinking a file under a folder', unlinking], ['reading a folder\'s entries during the deletion', reading]]) {
+    const ended = await makerEnds(t, { files });
+    assert.deepEqual([ended.outcome, ended.settle], [removed.outcome, removed.settle], what);
+    const remaining = [ended.scratch, join(ended.scratch, '7'), join(ended.scratch, '7', 'file')];
+    assert.deepEqual(ended.after, remaining, `${what}: everything else went`);
+    named(ended, remaining, what);
   }
 });
