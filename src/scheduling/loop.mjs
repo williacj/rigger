@@ -59,12 +59,13 @@ function noticeFailed({ step, cause, made, unrecorded }) {
 /**
  * The failure L3 reports for hold `id`'s notice, as its caller would otherwise answer it under a
  * closed admission's `notices`: a step L2's notice failed to take, and its cause, or a step the
- * forge made whose record the sink refused, with its unrecorded events. It carries the notice as
- * `notice`, so nothing of it is lost where admission is open or a later read fails.
+ * forge made short of what was asked, and the unrecorded events of one whose record the sink refused,
+ * as `once` says them. It carries the notice as `notice`, so nothing of it is lost where admission is
+ * open or a later read fails.
  */
 const noticeFailure = ({ id, step, cause, made, unrecorded }) => Object.assign(new Error(made === undefined
   ? `the notice for hold ${id} failed to ${step}: ${cause}`
-  : `the notice for hold ${id} made its step to ${step}, but the sink refused its record, so these events went unrecorded: ${eventsOf(unrecorded)}: ${cause}`), { notice: { id, step, cause, ...(made === undefined ? {} : { made, unrecorded }) } });
+  : `the notice for hold ${id} made its step to ${step}${unrecorded === undefined ? '' : `, but the sink refused its record, so these events went unrecorded: ${eventsOf(unrecorded)}`}: ${cause}`), { notice: { id, step, cause, ...(made === undefined ? {} : { made, ...(unrecorded === undefined ? {} : { unrecorded }) }) } });
 
 /** Every unrecorded event's name, in producer order, as one printable list. */
 function eventsOf(unrecorded) {

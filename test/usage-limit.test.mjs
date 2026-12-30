@@ -1631,7 +1631,8 @@ test('once admission reopens after a limit, an issue its closer named that no lo
  * `verb`, `rigger once` or a `rigger run` its clock trigger keeps up, invoked on v0's inline path
  * over a consumer whose one Ready card's maker exits 0, with admission closed by a usage limit of the
  * maker's provider: one whose reset time `resets` has passed, or, with none, linked an hour before.
- * With `refusing`, the forge refuses the status issue's opening once. Answers the admission left,
+ * With `refusing`, the forge refuses the status issue's opening once, or, as `'unlabelled'`, opens
+ * it as issue #90 without the label asked for, as the forge may answer. Answers the admission left,
  * the `pull` and `notice.failed` events recorded, and what the verb wrote and answered.
  */
 async function invokedAfter(verb, resets, refusing = false) {
@@ -1640,7 +1641,11 @@ async function invokedAfter(verb, resets, refusing = false) {
   const consumer = withOrigin(repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) }), join(root, 'origin.git'));
   const fake = forgeAt(temporaryDirectory('rigger-usage-limit-reset-gh-'), { repo: REPO, project: PROJECT, board: { columns: CONSUMER_COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] } });
   const clock = manualClock(undefined, { onPause: async () => {} });
-  const { options } = verbWorld(consumer, fake, clock, { 10: { engineer: { exit: 0 } } }, ...(refusing ? ['title=Rigger closed admission'] : []));
+  const { options } = verbWorld(consumer, fake, clock, { 10: { engineer: { exit: 0 } } }, ...(refusing === true ? ['title=Rigger closed admission'] : []));
+  if (refusing === 'unlabelled') {
+    const { send } = options;
+    options.send = (command, args, ...rest) => (args.includes('title=Rigger closed admission') ? Promise.resolve({ status: 0, stdout: JSON.stringify({ number: 90, labels: [] }), stderr: '' }) : send(command, args, ...rest));
+  }
   const state = join(realpathSync(consumer), '.rigger');
   const provider = settings.roles[settings.kinds.change?.maker ?? 'engineer']?.provider ?? 'claude';
   const now = clock.now();
@@ -1678,5 +1683,16 @@ test('rigger once and rigger run, invoked after a limit has reset or its hour ha
     assert.equal(said.split('the test fails this forge read once').length - 1, 1, `the verb says the refusal once: ${said}`);
     assert.match(said, /hold a failed to open the status issue/);
     assert.match(said, /card #10/, 'beside the trial card\'s result');
+  });
+  // An opening the forge made without the status label is a made step, which no refused record
+  // follows: the trial still runs, and the verb says the opening once, naming the issue and label.
+  for (const [name, verb] of [['once', onceVerb], ['run', runVerb]]) await t.test(`rigger ${name}, no reset time, and the status issue opened at the trial without its label`, async () => {
+    const { pulls, failed, said } = await invokedAfter(verb, false, 'unlabelled');
+    assert.deepEqual(pulls.map(({ trial }) => trial), [true], 'the trial is admitted');
+    assert.match(said, /card #10/, 'and its card\'s result is said');
+    assert.deepEqual(failed, [], 'the made opening is no failed step');
+    assert.equal(said.split('openIssue created issue #90 without label rigger:status').length - 1, 1, `the verb says the made opening once: ${said}`);
+    assert.match(said, /hold a made its step to open the status issue: /);
+    assert.doesNotMatch(said, /unrecorded/, 'and names no refused record, since none was refused');
   });
 });
