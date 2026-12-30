@@ -459,7 +459,7 @@ test('a drain removes no closed card\'s directories while a card-<n> run no clai
       const built = controlledWorld({
         fake, claims: double,
         board: { ...handleOn(fake), readIssueState: async () => ({ state: 'closed' }) },
-        closedCards: { list: () => [1, 2], remove: async (card) => { removed.push(card); } },
+        closedCards: { list: () => [1, 2], remove: async (card) => { removed.push(card); return { left: [] }; } },
       });
       row.arrange({ double, built });
       const failure = await built.loop.run().then(() => undefined, (thrown) => thrown);

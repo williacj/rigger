@@ -1764,7 +1764,7 @@ async function keptWhole({ host, state, root, name, card, repository, sink, reco
  * Removes the directories of card `card`, whose issue L3 read as closed, unless one of `keptWhole`'s
  * checks keeps them all (`R-WORK-85`), and answers each path left as `left`, with why. It removes
  * through `removeCardDirectories`, whose rules keep a path alone. It never rejects, since no card's
- * work turns on it. What a refused event left unsaid is answered as `unrecorded`.
+ * work turns on it. What a refused event left unsaid, in the checks too, is answered as `unrecorded`.
  */
 export async function removeClosedCard(options) {
   const { root, topic, card, sink } = options;
@@ -1776,7 +1776,7 @@ export async function removeClosedCard(options) {
   /** `sink`, keeping each path the removal records as left, whether or not the sink takes the record. */
   const noting = { emitter: (context, events = sink.emitter(context)) => ({ emit: (event, fields) => { if (event === 'workspace.left') left.push({ path: fields.path, reason: fields.reason }); events.emit(event, fields); } }) };
   try {
-    const why = await keptWhole({ ...options, name }).catch((failure) => `L1 could not check what the card's directories hold: ${failure.message}`);
+    const why = await keptWhole({ ...options, name }).catch((failure) => { if (failure.code === EVENT_REFUSED) throw failure; return `L1 could not check what the card's directories hold: ${failure.message}`; });
     if (why !== undefined) keep(why);
     else await removeCardDirectories({ ...options, sink: noting });
   } catch (failure) {

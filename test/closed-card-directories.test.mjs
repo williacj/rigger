@@ -418,6 +418,44 @@ test('a closed card\'s workspace whose emptying stopped partway is removed, and 
   }
 });
 
+/** Where the sink refuses an event in the look at card 12, the first of two closed cards: what stays of it, and the event. */
+const REFUSED = {
+  'its issue\'s read': { kept: ALL, event: /call\.end/, answering: (args) => {
+    if (!/issue\(number: 12\) \{ state/.test(args.join(' '))) return undefined;
+    throw Object.assign(new Error('the sink refused L0\'s call.end {}, so it went unrecorded: ENOSPC'), { code: EVENT_REFUSED, unrecorded: [{ event: 'call.end' }] });
+  } },
+  // Past the issue's read, the first of L0's calls about card 12 is git's, which checks what the workspace holds.
+  'the checks of what its workspace holds': { kept: ALL, event: /call\.end/, refused: ({ layer, event, card: number }) => layer === 'L0' && event === 'call.end' && number === 12 },
+  'its removal': { kept: ALL.slice(1), event: /workspace\.removed/, refused: ({ layer, event }) => layer === 'L1' && event === 'workspace.removed' },
+};
+
+// proves R-WORK-85, R-RECORD-9
+test('once the sink refuses an event the look ends: no later closed card is read or removed at that drain, the refusal is said, and the next drain removes both', async (t) => {
+  for (const [name, { kept, event, refused = () => false, answering = () => undefined }] of Object.entries(REFUSED)) await t.test(name, SETTLES_WITHIN, async () => {
+    let refusing = false;
+    let recovered = false;
+    const reads = [];
+    const here = world({
+      items: [card(12, 'Done'), card(13, 'Done')], cards: { 12: {}, 13: {} },
+      // Only the first refusal is made, so that what follows it is the look's own choice.
+      refuse: (given) => { if (!recovered && !refusing && refused(given)) { refusing = true; throw new Error('ENOSPC'); } },
+      answering: (args) => {
+        const read = /issue\(number: (\d+)\) \{ state/.exec(args.join(' '));
+        if (read !== null) reads.push(Number(read[1]));
+        return recovered ? undefined : answering(args);
+      },
+    });
+    const said = here.said(await here.ran);
+    assert.deepEqual(standingOf(directoriesOf(here.made[12])), kept, said);
+    assert.deepEqual(standingOf(directoriesOf(here.made[13])), ALL, said);
+    assert.deepEqual(reads, [12], 'card 13\'s issue is not read');
+    assert.match(said, event);
+    recovered = true;
+    const again = await here.invoke();
+    for (const number of [12, 13]) assert.deepEqual(standingOf(directoriesOf(here.made[number])), [], again.stdout + again.stderr);
+  });
+});
+
 // proves R-WORK-85
 test('nothing of a closed card is removed while another card is at work, and it is removed once the run drains', SETTLES_WITHIN, async () => {
   const sessions = [];

@@ -358,6 +358,7 @@ async function claiming(verb, limit, opened, {
         ...left.map(({ path, reason }) => `rigger ${verb}: card #${card}'s issue is closed, and ${outsideText(path)} is kept: ${outsideText(reason)}`),
         ...(unrecorded === undefined ? [] : [`rigger ${verb}: card #${card}'s issue is closed: ${outsideText(unrecorded)}`]),
       );
+      return { unrecorded };
     },
   };
   // L3's read of the event record, handed down as the sink is: its events in order, none where no

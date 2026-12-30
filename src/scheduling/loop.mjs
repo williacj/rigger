@@ -696,9 +696,11 @@ export async function scratchEnded({ path, card, role, dispatch, latest, l2, rem
  * it in place of its own, and a loop declaring a clock trigger refuses one.
  * `emptyDirectory`, where supplied, is L1's emptying of a directory L2 answered is finished with.
  * `closedCards`, where supplied, is L1's look at closed cards' directories, which each drain makes:
- * `list()` answers the cards with directories, and `remove(card)` removes a closed one's.
+ * `list()` answers the cards with directories, and `remove(card)` removes a closed one's and
+ * answers as `unrecorded` what the sink refused of that, where it refused any.
  * `drained`, where supplied, is L5's injected push step. A clock-held run calls it after a drain's
- * event is recorded, without waiting, handing it the verb's `handOver` unread.
+ * event is recorded and its look met no refused event, without waiting, handing it the verb's
+ * `handOver` unread.
  * `sink` is L5's, and L3 writes its own events through it under layer `L3`:
  *
  * - `run.start`, with `concurrency`, the run's N, as a run starts.
@@ -1139,18 +1141,21 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * pull claims a card while it looks. An open `card-<n>` run is work in progress that no pull may
    * have taken up, as after a restart, so where one of the cards has one, or may, it removes nothing.
    * Such a run it could not ask after, and an issue read whose event the sink refused, it adds to
-   * `failures`, the pull's, which reports them (`R-RECORD-9`).
+   * `failures`, the pull's, which reports them. It ends at the first event the sink refuses, in a read
+   * or a removal, and answers whether one was, so the drain starts nothing more either, as where its
+   * own trigger event is refused (`R-RECORD-9`). The next drain looks again.
    * It moves no card and writes nothing to the forge. Where it has
    * no card to look at, it takes no turn, so no drain waits behind a pull for nothing.
    */
   const removeClosed = (failures) => closedCards.list().length > 0 && inTurn(async () => {
     const cards = claims.size > 0 ? [] : closedCards.list();
-    if (boundary.open !== undefined && (await Promise.all(cards.map((card) => boundary.open(card).catch((failure) => failures.push(failure) > 0)))).includes(true)) return;
+    if (boundary.open !== undefined && (await Promise.all(cards.map((card) => boundary.open(card).catch((failure) => failures.push(failure) > 0)))).includes(true)) return false;
     for (const card of cards) {
       const { read, thrown } = await stateOf(card);
-      if (recordingRefusal(thrown)) failures.push(thrown);
-      if (read === 'closed') await closedCards.remove(card);
+      if (recordingRefusal(thrown)) return failures.push(thrown) > 0;
+      if (read === 'closed' && (await closedCards.remove(card)).unrecorded !== undefined) return true;
     }
+    return false;
   });
 
   /**
@@ -1820,7 +1825,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       } catch (refusal) {
         failures.push(refused('the event sink refused to record the drain trigger', refusal));
       }
-      if (recorded) { await removeClosed(failures); drained?.(); }
+      if (recorded && !(await removeClosed(failures))) drained?.();
     }
     const worked = await Promise.allSettled(claimed.map((claim) => boundary.carryClaim(claim, freed, setAsides)));
     const ended = worked.map((result) => (result.status === 'fulfilled' ? result.value : { failure: result.reason }));
