@@ -120,9 +120,9 @@ merge, which dispatches no role and so can never answer it.
 
 ### Receipts
 
-Each was taken with `npm run mutation:receipt` at `189c6dff`, and the one over
-`test/dispatch-activities.test.mjs` again at `3f31aebc`, after #2128's round 2 changed that file;
-each test file then equals the head's.
+Each was taken with `npm run mutation:receipt` at a commit where the test file equals the head's:
+over `test/usage-limit.test.mjs` at `70fc34ae`, over `test/dispatch-activities.test.mjs` at
+`3f31aebc`, and over `test/activities.test.mjs` and `test/loop.test.mjs` at `189c6dff`.
 
 | Source, and what changed | Tests run | Status | The fact it changes, which nothing fixes |
 |---|---|---|---|
@@ -134,13 +134,20 @@ receipt, which is their receipt.
 
 ### Proof reports
 
-`npm run proof:diff` compares the head with its merge base with `main`, `09007839`, which #2128 is
-not yet in. At that base `test/usage-limit.test.mjs` cannot load #2128's helpers, so each of its
-tests is "no verdict at the base", the added ones among them; so are the added tests in
-`test/dispatch-activities.test.mjs` and `test/activities.test.mjs`, whose base lacks the handle's
-`unlimited`. The added test in `test/loop.test.mjs` "proves": it fails at the base and passes at the
-head. These reports are to be taken again once #2128 has merged and `main` is merged in.
+`npm run proof:diff` against the merge base with `main`, `ff84bb8d`, which holds #2128:
 
+| File, at | Added tests that prove | Added tests with no verdict at the base, and why |
+|---|---|---|
+| `test/usage-limit.test.mjs`, `70fc34ae` | 21: every added top-level test without subtests, and each subtest | the three parents of subtests, as a parent whose subtests fail has no verdict of its own |
+| `test/dispatch-activities.test.mjs`, `6f61e1d1` | the four "another's" subtests | the "trial's" subtests and their parents: the base's handle has no `admit`, `trial` or `unlimited`, so they throw a `TypeError` |
+| `test/activities.test.mjs`, `6f61e1d1` | none | the routed test and its three subtests, for the same `TypeError` |
+| `test/loop.test.mjs`, `6f61e1d1` | the trial-and-merge test | none |
+
+At the first run against `ff84bb8d`, two added tests in `test/usage-limit.test.mjs` waited for a
+trial's dispatch that the base never makes, ran to the test timeout, and left the whole file with
+no verdict. `dbe3f536` bounds those waits at 20 s of the host's clock, then asserts; at the head the
+condition holds at once. `70fc34ae` has the owner-reopen test read a closer with no `limit` as no
+trial, so its premise fails as an assertion at the base.
 
 ## Searches
 
@@ -157,11 +164,9 @@ head. These reports are to be taken again once #2128 has merged and `main` is me
 
 ## Preflight
 
-`npm run preflight -- 2133` at `3f31aebc` passes every check but `lands-in`, which names
-`docs/spec/requirements/R-SCHED-23.md`, `R-SCHED-172.md`, `R-SCHED-175.md` and `R-SCHED-176.md`. The
-card's "Lands in" names each: the new files as "`R-SCHED-174.md` to `R-SCHED-176.md`", a range, and
-the deleted ones by file name alone, under `docs/spec/requirements/`. The check matches paths
-literally, so it reads neither form.
+`npm run preflight -- 2133` at `6f61e1d1` passes every check, `lands-in` among them, once the card's
+"Lands in" listed each requirement file by its full path. At `3f31aebc` it had failed `lands-in`
+on the range "`R-SCHED-174.md` to `R-SCHED-176.md`" and the deleted files' bare names.
 
 Within `src/scheduling/loop.mjs` and `activities.mjs`, the change reaches beyond the functions "Lands
 in" names: `claiming`'s arguments and `start`, the hold's `close` call, and when a dispatch started,
