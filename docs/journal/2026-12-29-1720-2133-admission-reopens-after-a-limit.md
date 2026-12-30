@@ -118,7 +118,29 @@ not recording when it started, so the routed settle answering nothing.
 `test/loop.test.mjs`: "a trial due while the card first in pull order answers merge…": a trial taking a
 merge, which dispatches no role and so can never answer it.
 
-RECEIPTS
+### Receipts
+
+Each was taken with `npm run mutation:receipt` at `189c6dff`, and the one over
+`test/dispatch-activities.test.mjs` again at `3f31aebc`, after #2128's round 2 changed that file;
+each test file then equals the head's.
+
+| Source, and what changed | Tests run | Status | The fact it changes, which nothing fixes |
+|---|---|---|---|
+| `admission.mjs`: a closer's `limit` written `{ trial?, resetsAt?, provider }` in place of `{ provider, resetsAt?, trial? }` | every test in `test/usage-limit.test.mjs`, `test/dispatch-activities.test.mjs` and `test/activities.test.mjs` | `survived`, each | the order of a closer file's `limit` fields, which each added test reads through the file |
+| `loop.mjs`: the `pull` event written `{ trial?, kind, queueDepth, inFlight }` | `test/loop.test.mjs`, the trial-and-merge test | `survived` | the order of the pull event's fields, which the test reads |
+
+The added tests in `test/usage-limit.test.mjs` read the `pull` events too, and ran under the first
+receipt, which is their receipt.
+
+### Proof reports
+
+`npm run proof:diff` compares the head with its merge base with `main`, `09007839`, which #2128 is
+not yet in. At that base `test/usage-limit.test.mjs` cannot load #2128's helpers, so each of its
+tests is "no verdict at the base", the added ones among them; so are the added tests in
+`test/dispatch-activities.test.mjs` and `test/activities.test.mjs`, whose base lacks the handle's
+`unlimited`. The added test in `test/loop.test.mjs` "proves": it fails at the base and passes at the
+head. These reports are to be taken again once #2128 has merged and `main` is merged in.
+
 
 ## Searches
 
@@ -132,3 +154,17 @@ RECEIPTS
 - Changed existing test lines (item 17): `git diff -U0 <base> -- test`, its removed lines not
   matching `R-SCHED-(23|172)(?!\d)`. At the head: the six `test/network-boundary.test.mjs`
   inventory lines and the observer's re-export line set out above.
+
+## Preflight
+
+`npm run preflight -- 2133` at `3f31aebc` passes every check but `lands-in`, which names
+`docs/spec/requirements/R-SCHED-23.md`, `R-SCHED-172.md`, `R-SCHED-175.md` and `R-SCHED-176.md`. The
+card's "Lands in" names each: the new files as "`R-SCHED-174.md` to `R-SCHED-176.md`", a range, and
+the deleted ones by file name alone, under `docs/spec/requirements/`. The check matches paths
+literally, so it reads neither form.
+
+Within `src/scheduling/loop.mjs` and `activities.mjs`, the change reaches beyond the functions "Lands
+in" names: `claiming`'s arguments and `start`, the hold's `close` call, and when a dispatch started,
+in `loop.mjs`; `closed`, `notified`, `routedRole` and `dispatchRole` in `activities.mjs`. Each carries
+what the named functions need: the closer's `limit` and card, the time a dispatch started, and the
+quiet notice of a refused trial.
