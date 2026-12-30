@@ -136,15 +136,17 @@ test('given a card whose maker\'s outcome moves it to Review, L3 dispatches the 
 
 // L3 starts a card's judges at once, in no fixed order, and reads the forge again after each one
 // ends. So the window of reads made before the judges ends at whichever judge's dispatch is first.
+// It starts at the first pull-request read after the maker ends, so a repeated one falls inside it.
 function assertOnlySettleReads(built) {
-  const settle = built.log.findLastIndex((entry) => entry.read?.[0] === 'readPullRequests' && entry.read[1] === 'rigger-3');
+  const dispatched = at(built, (entry) => appended(entry, 'L3', 'dispatch', (each) => each.fields.role === 'engineer'));
+  const ended = at(built, (entry) => appended(entry, 'L1', 'dispatch.end', (each) => each.dispatch === built.log[dispatched]?.append.dispatch));
+  assert.ok(dispatched >= 0 && ended > dispatched, `the maker's dispatch did not end: ${JSON.stringify(built.log)}`);
+  const settle = built.log.findIndex((entry, index) => index > ended && entry.read?.[0] === 'readPullRequests' && entry.read[1] === 'rigger-3');
   const judges = at(built, (entry) => appended(entry, 'L3', 'dispatch', (each) => ['reviewer', 'architect'].includes(each.fields.role)));
-  assert.ok(settle > 0 && judges > settle, JSON.stringify(built.log));
+  assert.ok(settle > ended && judges > settle, JSON.stringify(built.log));
   const between = built.log.slice(settle + 1, judges).filter((entry) => entry.read !== undefined);
   // The settle reads its pull facts once; the accepted move also reads this card's history.
   assert.deepEqual(between.map((entry) => entry.read).sort(), [['readCheckStates', HEAD], ['readComments', 1003], ['readDiff', 1003], ['readEffectiveRules', 'main'], ['readIssueHistory', 3], ['readMergeBase', 1003], ['readMergeable', 1003]]);
-  const dispatched = at(built, (entry) => appended(entry, 'L3', 'dispatch', (each) => each.fields.role === 'engineer'));
-  assert.ok(built.log.slice(dispatched, settle).some((entry) => appended(entry, 'L1', 'dispatch.end')), 'the settle read came before the maker ended');
 }
 
 test('in that case, the fake forge reads only the settle\'s pull facts and moved card\'s acceptance history before the judges\' dispatch', SETTLES_WITHIN, async () => {
