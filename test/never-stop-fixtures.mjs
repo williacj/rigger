@@ -57,14 +57,21 @@ const pidIn = (directory, name) => (existsSync(join(directory, `${name}.pid`)) ?
 
 /**
  * A command that writes its pid, its group's id, to `$here/group.pid`, leaves two `tail`s in its
- * group, `one` and `two`, marks `$here/up`, and runs until the test writes `release`, or until killed.
+ * group, `one` and `two`, and marks `$here/up`. Normally it waits for release or a kill.
+ * Only the two-tail census exit awaits a kill unconditionally. Open both ends after
+ * starting the tails so the shell alone owns the unlinked FIFO.
  */
-const holdingTwo = (directory) => fixture(directory, 'command', [
+const holdingTwo = (directory, { park = false } = {}) => fixture(directory, 'command', [
   'echo $$ > "$here/group.pid"',
   leave(TAIL, 'one'),
   leave(TAIL, 'two'),
+  ...(park ? [
+    '/usr/bin/mkfifo "$here/park" || exit 1',
+    'exec 8<> "$here/park" || exit 1',
+    '/bin/rm "$here/park" || exit 1',
+  ] : []),
   ': > "$here/up"',
-  'while [ ! -f "$here/release" ]; do :; done',
+  park ? 'IFS= read -r unused <&8' : 'while [ ! -f "$here/release" ]; do :; done',
 ].join('\n'));
 
 /**
@@ -678,7 +685,7 @@ async function censusExit(t, cell, afterKill = 'omit', prepare = holding) {
   }
   if (cell === 'X') reapingCommand(directory, true);
   else if (afterKill === 'zombie') joinedLate(directory);
-  else holdingTwo(directory);
+  else holdingTwo(directory, { park: true });
   sightingPs(directory, { cell, afterKill, prepared });
   const forcing = exitForcings.get(t);
   if (forcing) forceExit(directory, forcing);
