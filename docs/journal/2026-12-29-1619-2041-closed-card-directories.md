@@ -319,3 +319,120 @@ measured. `D39` rule 4 keeps macOS the only host Rigger supports, so Linux is no
   `test/once-host.test.mjs`, `test/loop-host.test.mjs`, `test/loop-pull-host.test.mjs`,
   `test/loop-world-host.test.mjs`, `test/run.test.mjs`, `test/never-stop.test.mjs` and
   `test/escalation-loop-host.test.mjs`. The whole host tier was not run again after the merge.
+
+## Round 3
+
+Two judges ruled at `b2ccbace`, `reviewer` and `architect`, both "needs revision". An independent
+attacker then found F1. The engineer worked by hand on `claude`, so the judges stay on `codex`. The
+code, texts and tests are at `d11b838e`, which has `main` at `4e9be310` merged (`535d7cc0`, no
+conflict). Where an earlier section differs, this one holds.
+
+### Each finding
+
+| Finding | Failing test | Fix |
+|---|---|---|
+| Reviewer B: the census left out Rigger's own process | Row "this run's own process working in a scratch directory", and `test/directory-census.test.mjs`, which now works in one of its directories | `directoriesInUse` has `workingIn` spare no process. The other caller, which ends processes, still spares this one |
+| Reviewer C: a refused event of an issue read went unsaid | Row "the issue's state read, and the sink refused the read's event" | `removeClosed` adds the refusal to the pull's failures, as the drain trigger's own refusal is. The directories stay, unnamed |
+| Reviewer A, architect 1: a person's worktree made after a removal Rigger could not record | Case "it was made after Rigger removed its own workspace and could not record that" | `keptWhole` keeps a workspace whose `.git` file is younger than the recorded make, and names why |
+| Architect 2: an older make recorded through a link | Case "an older Rigger recorded its make through a link that is a directory now" | The same condition |
+| The gap the card had accepted | Case "it was made after a person removed Rigger's own workspace by hand" | The same condition |
+| F1: an emptying that stopped partway took a `.gitignore` before the files it covers, so they read as a person's | "a closed card's workspace whose emptying stopped partway", eight cases | In each directory an emptying takes a `.gitignore` last, and leaves it where anything beside or below it stayed |
+
+Each test failed on the code before its fix, for the reason its finding gives.
+
+### The other calls of the look
+
+Searched by reading every call `removeClosed` and L1's `removeClosedCard` make, for a refused event or
+a failed read whose report is dropped.
+
+- **Asking whether `card-<n>` is open.** One found. A failed answer stopped the look and nothing said
+  so. It now joins the pull's failures. The row "whether card 1's run is open cannot be read" in
+  `test/claims.test.mjs` failed first.
+- **The issue read that fails with no event refused.** It stays unsaid: `R-WORK-85` has it "kept, and
+  not named".
+- **The listing of cards.** The verb prints a failure.
+- **L1's checks and removal.** A refused event or a failed read is the reason printed for each path, or
+  the card's `unrecorded` line. No git call in them swallows a refusal.
+
+### The time of a workspace's `.git` file
+
+Checked before taking the condition:
+
+- `makeWorkspace` is the one path that makes a workspace. It always adds the worktree new, and records
+  `workspace.made` after `git worktree add` has ended. Nothing reuses one.
+- Nothing Rigger does later writes that file. An emptying passes over it, and `git worktree unlock` and
+  `prune` write only in the repository. Rigger runs no `git worktree repair` or `move`.
+- With no `.git` there, the condition passes and the next check keeps all, as "not a worktree".
+- A time that does not parse is not "no younger", so it keeps all. `readEvents` already refuses such an
+  event, which keeps all as an unreadable record. Both have a test. The one of `readEvents` passed
+  before the change. The other's first failing run was a fault of its fixture, so its receipt below is
+  what shows it discriminates.
+
+`test/standing-directories.mjs` gave its events a clock two months behind the files L1 made. They now
+carry the host's own time. So each row that says "removed" is a real make by L1, compared with the time
+of a real `.git` file, and no file's time is set by hand.
+
+### What the F1 fix does not reach
+
+A workspace an emptying of an earlier version left without its `.gitignore`, or one `git worktree
+remove` was stopped in after deleting it, still reads as holding a person's files. It is kept and named.
+
+### Changed assertion
+
+`test/emptying.test.mjs`, "a workspace the file system refuses a delete in" and its judge's twin, listed
+exactly what stays. They now list the `.gitignore` too (`D33` rule 3.3). Every other fact they check
+stands.
+
+### Budget
+
+Measured at `d11b838e`, as above. No figure in `ARCHITECTURE.md` changes.
+
+| Row | Head | Figure |
+|---|---|---|
+| L0 | 4,217 | 4,220 |
+| L1 | 1,959 | 1,960 |
+| L2 | 2,366 | 2,380 |
+| The gate | 43 | 50 |
+| L3 | 3,132 | 3,160 |
+| L5 | 529 | 540 |
+| L6 | 0 | 10 |
+| CLI and config | 3,188 | 3,190 |
+| Package | 15,434 | 15,510 |
+
+### Mutation receipts in round 3
+
+Each from `npm run mutation:receipt` at `d11b838e`, base `4e9be310`. Each anchor was found once and
+restored, and the unmutated and restored runs passed. All nine were killed.
+
+| Mutation | What failed, beside its parent |
+|---|---|
+| The look's census spares this process again | "this run's own process working in a scratch directory" |
+| A refused event of an issue read is not reported | "the issue's state read, and the sink refused the read's event" |
+| A failed ask after `card-<n>` is not reported | "whether card 1's run is open cannot be read" |
+| An emptying takes each directory's names as listed | All eight cases of "whose emptying stopped partway" |
+| A `.gitignore` goes though something beside or below it stayed | The four cases where a file would not delete |
+| No `.git` file counts as younger, over the person's-worktree test | The three new cases |
+| The same, over the table test | "a workspace whose own .git file is younger" |
+| The comparison turned round, so an unreadable time passes | "a make whose recorded time L1 cannot read" |
+| Every `.git` file counts as younger | "rigger run removes every directory of a card whose issue was closed" |
+
+### `proof:diff` in round 3
+
+Against `4e9be310`:
+
+- `test/closed-card-directories.test.mjs` at `b387a3d7`: 64 prove. The two rows that keep an unread or
+  open issue's card pass at the base. Three parents have no verdict there, and nor does "a make whose
+  recorded time L1 cannot read", since the base exports no `closedCardsHandle`.
+- `test/claims.test.mjs` at `d11b838e`: "no run is open" and "cannot be read" prove. The other two rows
+  pass at the base, which removes nothing at a drain.
+- `test/emptying.test.mjs` at `d11b838e`: the four subtests of the changed assertion prove.
+
+### Verification in round 3
+
+All under the suite slot. `b387a3d7`, after `d11b838e`, moves one import in a test alone.
+
+- `npm test` at `d11b838e`: 11,706 tests, 11,703 passed, 1 skipped, 2 to do, none failed.
+- `npm run test:host` at `d11b838e`, on 17 files: 941 tests, all passed. They are the twelve above and
+  `test/escalation-directory-host.test.mjs`, `test/escalation-once-host.test.mjs`,
+  `test/judge-dispatch-host.test.mjs`, `test/process-adapter.test.mjs` and `test/process-table.test.mjs`.
+  The whole host tier was not run.
