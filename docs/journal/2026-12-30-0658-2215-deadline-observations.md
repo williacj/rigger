@@ -235,3 +235,41 @@ queue. The final run shared the last selected admission above.
 
 No failures, cancellations, skips or todos. The title multisets matched
 the earlier base and grouped inventories respectively.
+
+### Clock challenges at 18c22540d7039851f7ff223f6b6264f46c37d5ef
+
+On the tree committed as 18c22540, `npm run matrix:check` and
+`npm test` passed (11,626 passes, one existing skip, two todos,
+no failures or cancellations). The hook passed 129 controls. Clean
+`npm run preflight -- 2215` passed. The two-title inversion and
+singleton faults above were killed again and the basename variation
+survived. All three restored cleanly.
+
+Run the following at this revision to select both callers. Each
+receipt checked the expected count, diff, written source and clean
+restoration. Each original and restored run passed both tests.
+
+```bash
+pattern='^(live and recorded processes retain their own kill bounds and read cutoffs|without a live post-kill answer, an async state read cut before start records the unread reason)$'
+clock_receipt() {
+  npm run --silent mutation:receipt -- --source src/substrate/process.mjs \
+    --anchor "$1" --count "$2" --replacement "$3" \
+    --test test/never-stop.test.mjs --test-name-pattern "$pattern"
+}
+clock_receipt 'reading(' 6 'readProcessTable('
+limit='if (remaining <= 0) return reject(late(timeout));'
+clock_receipt "$limit" 1 "if (remaining < -1000) remaining = timeout; else $limit"
+```
+
+The rename survived with both titles passing. Giving a retry more than
+one second overdue a fresh budget failed both by assertion. The answered
+case reported `a read ran after LATE` and the failed-read case reported
+`a state read started after LATE`. Both saw `true !== false`.
+
+Two exploratory replacements at that same anchor are excluded from
+the kill count. Giving every expired read a fresh budget cancelled
+the grouped test at its guard, so the receipt returned no verdict.
+Using the second command with -10000 instead of -1000 survived.
+The clock jumps 20 seconds over a budget that includes the 10-second
+kill bound and the 300 ms read allowance, so a threshold of ten
+seconds overdue does not reliably exercise this fault.
