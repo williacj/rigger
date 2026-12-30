@@ -546,6 +546,55 @@ budget:package` measured `src/scheduling/` at 3,283 lines, 8 over L3's 3,275, be
 added L3 lines since `390ecac5`. On the owner's ruling at 2133#8230465199, L3's row rises by 10 to
 3,285 and L6's row gives the 10, so the package total stays 15,790.
 
+## Round 6
+
+Both round-5 judges found a defect that round 5's own retry introduced. A pull that takes a trial
+hands the trigger closers but no closed admission record, so `closed` is undefined. The trigger had
+already turned the pull's notices into failures before it retried each unattached closer's notice,
+so a retry that failed was recorded as `notice.failed` and never reached the caller or the verb's
+output. `R-SCHED-175`'s refused-opening row and the "Failure model" require both.
+
+`32e3b934` moves that conversion after the retries, so each failed retry is reported once, beside the
+trial card's result and its event; where `closed` is defined, its notices still go with the answer
+as before. Each reproduction became a case that failed first:
+
+- In "rigger once and rigger run, invoked…", the cases "rigger once" and "rigger run, no reset time,
+  and the status issue's opening refused at the trial" check that the verb says the refusal once,
+  naming the hold and the step, beside card #10's result.
+- The delayed close-history case runs twice: once with the retry made, as before, and once with its
+  timeline read refused ("…its notice's read of the timeline refused again"). The second checks that
+  the caller is told once, naming the hold and the step.
+
+The Temporal path in `activities.mjs` has no loss of its own. Its settles log a failed notice and
+leave the hold for the engine's next trigger (`notified`, `limitSettled`), and that trigger is the
+shared one fixed here. Both judges probed the maker, judge and routed settles and found the same.
+
+### Round 6's receipts
+
+At `32e3b934`, `npm run mutation:receipt` against `test/usage-limit.test.mjs`:
+
+| Mutant | Pattern | Result |
+|---|---|---|
+| A trial's notices never become failures (`closed === undefined && closers === undefined`) | "rigger once and rigger run, invoked" | killed |
+| The same | "only where the issue carried the status label" | killed |
+| Each notice reported twice | "only where the issue carried the status label" | killed |
+| Each notice reported twice | "rigger once and rigger run, invoked" | survived: the verb prints a repeated failure once, so the verb case cannot see a doubled report; the close-history case checks it at the caller |
+
+### Round 6's checks
+
+At `32e3b934`, the commit hook's suite passes 7,059 tests and fails none. `budget:package` measures
+15,772 production lines against 15,790, and `src/scheduling/` at 3,283 against L3's 3,285: the fix
+moves lines and adds none.
+
+### The class, searched
+
+- **A notice failure turned into a failure before the step that can add one**:
+  `grep -n "notices.map(noticeFailure)\|notices.push" src/scheduling/loop.mjs`, at `32e3b934`.
+  The trigger's conversion now follows its retries, and its throw adds the notices only where
+  `closed` carries them, so each is reported once. The other hits are no instance: `follow`'s and
+  `reopened`'s pushes (1071, 1194 to 1206) run before the take returns; the take's catch (438), the
+  limit settle (1033) and the run's hand-over (2161) each convert after every push in their scope.
+
 ## Searches
 
 - Citations (acceptance items 3 and 4):
