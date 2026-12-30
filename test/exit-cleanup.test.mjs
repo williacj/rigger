@@ -1061,7 +1061,7 @@ for (const { title, options, signal, ended } of ENDINGS) {
   });
 
   // Host reason: wiring; observe the actual bytes delivered to standard error on caller termination.
-  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit records the named survivor before handing the group back to its caller
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`given a sink that has no state directory yet, after ${title} no process of either group is alive, each kill is on standard error, and the caller ends as it would have`, ENDS_WITHIN, async (t) => {
     const { directory, processes, status, signal: killedBy, stderr } = await endCaller(t, { ...options, sink: 'unnamed', groups: true }, { signal });
 
@@ -1387,7 +1387,7 @@ for (const [ps, what, mark] of [['ps-partial', 'exits 0 listing only the leader 
 }
 
 // Host reason: wiring; native reader exit, missing output and survivor names must agree at the adapter boundary.
-// Deterministic counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit records the named survivor before handing the group back to its caller
 test('given a census whose read of a survivor\'s name exits 1 and prints nothing, as ps answers for a pid no process holds, the cleanup reads again and records each process by name', ENDS_WITHIN, async (t) => {
   const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, ps: 'ps-gone' }, { signal: 'SIGTERM' });
 
@@ -1674,7 +1674,7 @@ test('given a dispatch whose command has exited 3 and is not yet reaped when the
 // call's read bound, which is how a loaded host once ended the dispatch above before its command
 // was up, and the caller then waited for it until the test's own bound ended the test (#397).
 // Host reason: real deadline; the actual reader and child status must settle within the existing bound.
-// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 test('given a dispatch that L0 ends before its command is up, because the read of its leader\'s start time does not answer, the caller stops waiting for it, says why and ends, and the dispatch\'s one end names the unread start time', ENDS_WITHIN, async (t) => {
   const { directory, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1], commands: { 1: 'unready' }, ps: 'ps-start-hangs', readTimeout: 300 }, { signal: 'SIGTERM' });
 

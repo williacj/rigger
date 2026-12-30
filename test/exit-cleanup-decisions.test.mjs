@@ -18,6 +18,17 @@ import { assertNamesKills, invalidRecords, groupProbe, stateOf, killIn, leavePar
 
 // These fixtures never launch children. The deterministic runner rejects any spawn.
 const noChildren = () => [];
+
+function captureError(invoke) {
+  const bytes = [];
+  const write = mutableFs.writeSync;
+  withBinding('writeSync', (fd, chunk, ...args) => {
+    if (fd !== 2) return write(fd, chunk, ...args);
+    bytes.push(Buffer.from(chunk));
+    return chunk.length;
+  }, invoke);
+  return Buffer.concat(bytes).toString();
+}
 const { 20_000: SETTLES_WITHIN } = BOUNDS;
 const mutableFs = createRequire(import.meta.url)('node:fs');
 
@@ -34,7 +45,7 @@ function withBinding(name, replacement, invoke) {
   }
 }
 
-// proves R-STATE-10
+// A missing file exercises the no-write branch. Recovery requires an entry.
 test('given no record in the state directory, the call kills nothing, reports no failure, and creates no file', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t, noChildren);
   const before = readdirSync(directory);
@@ -228,6 +239,36 @@ test('exit records the named survivor before handing the group back to its calle
     ['survivor.killed', { pid: 413, name: 'worker', cmd: 'worker task' }],
     ['returned', 413],
   ]);
+  for (const refusal of [false, true]) {
+    const { host } = worker();
+    let missed = false;
+    const delivered = [];
+    const done = runCommand({
+      command: 'worker', args: [], cwd: '/', env: {}, timeout: 1000, readTimeout: 731,
+      host: { ...host, spawnSync(tool, args, options) {
+        if (!missed && args.includes('ucomm=')) {
+          missed = true;
+          return fakeHost({ reads: [{ status: 1 }] }).host.spawnSync(tool, args, options);
+        }
+        return host.spawnSync(tool, args, options);
+      } },
+      emitter: { emit(event, fields) {
+        if (refusal) throw new Error('kill refused');
+        delivered.push([event, fields]);
+      } },
+    });
+    const output = captureError(() => host.ending.emit('exit', 0));
+    await done;
+    assert.equal(missed, true);
+    if (refusal) {
+      assert.match(output, /survivor\.killed/);
+      assert.match(output, /kill refused/);
+      assert.match(output, /413/);
+    } else {
+      assert.equal(output, '');
+      assert.deepEqual(delivered, atExit.slice(0, 1));
+    }
+  }
 });
 
 // The native ps case in host-contract.test.mjs supplies the lstart format.
@@ -267,6 +308,20 @@ test('a leaderless recorded group checks every live start against its entry', SE
   }
 });
 
+// L1 resolves placement before yielding. Keep record storage native and
+// supply only the placement calls from the same paths as L0.
+function placedDispatch(options) {
+  const { workspace, host } = options;
+  const stat = mutableFs.statSync;
+  const resolve = mutableFs.realpathSync;
+  const realpath = Object.assign((...args) => resolve(...args), {
+    native: path => path === workspace ? host.realpath(path) : resolve.native(path),
+  });
+  return withBinding('realpathSync', realpath, () =>
+    withBinding('statSync', (path, flags) => path === workspace ? host.stat(path, flags) : stat(path, flags),
+      () => dispatch(options)));
+}
+
 // The physical aliases and working directory census cases in host-contract.test.mjs
 // tie stat identity and the nested and unrelated rows to actual host answers.
 // proves R-STATE-17, R-STATE-7, R-STATE-12
@@ -283,14 +338,10 @@ test('dispatch records its directory identity and attributes only the escaped me
     { ...member(415, 2, 415), ppid: 1, cwd: workspace + '-sibling' },
   ];
   const { host, children, exit, close, signals, advance, pending } = fakeHost({ paths, table, starts: [{ pid: 413 }] });
-  // L1 obtains placement synchronously through the default stat binding.
-  // Route that one workspace to the same fake as L0 before yielding.
-  const nativeStat = mutableFs.statSync;
-  const settled = withBinding('statSync', (path, options) =>
-    path === workspace ? host.stat(path, options) : nativeStat(path, options), () => dispatch({
+  const settled = placedDispatch({
       id: 'd-census', card: 1412, directory, sink, workspace, cwd: workspace,
       command: 'worker', args: [], env: {}, timeout: 1000, host, clock: host.clock.now,
-    }));
+    });
   if (!children.length) await settled;
   const entries = readGroups(directory);
   table.shift();
@@ -523,8 +574,9 @@ test('a held workspace refuses both itself and its child before a second command
   const child = join(workspace, 'sub');
   mkdirSync(child);
   for (const cwd of [workspace, child]) {
-    const { host, children, signals } = fakeHost({ starts: [{ pid: 415 }] });
-    const failure = await failureOf(dispatch({
+    const paths = new Map([[cwd, { directory: true, executable: true, dev: 1, ino: cwd === workspace ? 3 : 4 }]]);
+    const { host, children, signals } = fakeHost({ paths, starts: [{ pid: 415 }] });
+    const failure = await failureOf(placedDispatch({
       id: 'd-second', card: 1413, directory, sink, cwd, workspace: cwd,
       command: 'worker', args: [], env: {}, timeout: 1000, host, clock: host.clock.now,
     }));
@@ -578,10 +630,22 @@ test('a recorded scratch census attributes a kill only while the recorded identi
   }
 });
 
+// The four native hopper cases fork and exit between listing and stop.
+// Removing the first row makes the shared host supply ESRCH for that PID.
+function forkAtStop(host, table, cwd, vanished) {
+  return { ...host, signal(pid, name) {
+    if (pid === 415 && name === 'SIGSTOP' && !table.some(row => row.pid === 416)) {
+      if (vanished) table.splice(table.findIndex(row => row.pid === 415), 1);
+      table.push({ ...member(416, 2, 416), cwd });
+    }
+    return host.signal(pid, name);
+  } };
+}
+
 // host-contract.test.mjs checks nested and unrelated working directories.
 // As fake-host.mjs documents, a native listing may hide foreign UIDs entirely.
 // Script the partial bytes and a stalled read to isolate the two deadline cuts.
-async function directoryCall({ reads, workspace = true, refuse = false, successor = false }) {
+async function directoryCall({ reads, workspace = true, refuse = false, successor = false, ending }) {
   const cwd = '/dispatch';
   const paths = new Map([[cwd, { directory: true, executable: true, dev: 1, ino: 2 }]]);
   const table = [{ ...member(415, 1, 415), cwd }];
@@ -593,31 +657,30 @@ async function directoryCall({ reads, workspace = true, refuse = false, successo
     events.push([event, fields]);
     if (refuse) throw new Error('append refused');
   } };
+  const observed = successor ? forkAtStop(host, table, cwd, Boolean(ending)) : host;
+  if (ending === 'timeout' || ending === 'signal') table.push({ ...member(413, 0), ppid: 17, cwd: '/' });
   const call = runCommand({
     command: 'worker', args: [], env: {}, cwd, directory: workspace ? cwd : undefined,
-    timeout: 1000, readTimeout: 7, emitter, host: {
-      ...host,
-      signal(pid, name) {
-        // Simulate a fork just before the first stop. The native successor
-        // cases in directory-census.test.mjs perform the fork in the child.
-        if (successor && pid === 415 && name === 'SIGSTOP') table.push({ ...member(416, 2, 416), cwd });
-        return host.signal(pid, name);
-      },
-    },
+    timeout: 1000, readTimeout: 7, emitter, host: observed,
   });
   const outcome = refuse ? failureOf(call) : call;
-  exit(children[0], 0);
-  close(children[0]);
+  if (ending === 'timeout') await advance(1000);
+  else if (ending === 'signal') host.ending.emit('SIGTERM', 'SIGTERM');
+  else {
+    exit(children[0], 0);
+    close(children[0]);
+  }
   await nextTurn();
   if (reads?.some(read => read.stalled)) {
     await advance(6);
     assert.deepEqual(killedReads, []);
     await advance(7);
   } else {
-    await advance(1);
+    const base = ending === 'timeout' ? 1000 : 0;
+    await advance(base + 1);
     if (successor) {
       await nextTurn();
-      await advance(3);
+      await advance(base + 3);
     }
   }
   return { result: await outcome, events, table, signals: signals.filter(([pid]) => pid > 0), killedReads };
@@ -650,12 +713,39 @@ test('a foreign listing or a call without a workspace leaves the outside process
 });
 
 // proves R-STATE-17, R-STATE-7, R-STATE-12
-test('a directory sweep repeats after delivery and ends a successor absent from its first listing', async () => {
+test('a directory sweep repeats after delivery and ends a successor absent from its first listing', SETTLES_WITHIN, async t => {
   const { events, result, table } = await directoryCall({ successor: true });
   assert.equal(result.exit, 0);
   assert.deepEqual(table, []);
   assert.deepEqual(events.map(([event, fields]) => [event, fields.pid]),
     [['survivor.killed', 415], ['survivor.killed', 416]]);
+  for (const ending of ['return', 'timeout', 'signal']) {
+    const run = await directoryCall({ successor: true, ending });
+    assert.deepEqual(run.table, [], ending);
+    assert.equal(run.result.timedOut, ending === 'timeout', ending);
+    assert.deepEqual(run.signals.filter(([, name]) => name === 'SIGSTOP'), [[415, 'SIGSTOP'], [416, 'SIGSTOP']], ending);
+    assert.deepEqual(run.events.filter(([, fields]) => fields.pid !== 413)
+      .map(([event, fields]) => [event, fields.pid, fields.name, fields.cmd]),
+      [['survivor.killed', 416, 'worker', 'worker task']], ending);
+  }
+  const directory = scratch(t, noChildren);
+  const state = stateOf(directory);
+  const workspace = join(directory, 'workspace');
+  const paths = new Map([[workspace, { directory: true, executable: true, dev: 1, ino: 3 }]]);
+  writeGroups(state, [{ group: 413, started: recordedStart, dispatch: 'd-dead', card: 1412,
+    workspace, device: '1', inode: '3' }]);
+  const members = [{ ...member(415, 1, 415), cwd: workspace }];
+  const { host, advance } = fakeHost({ paths, table: members });
+  const restart = killIn(directory, { host: forkAtStop(host, members, workspace, true) });
+  await nextTurn();
+  await advance(1);
+  await nextTurn();
+  // The missed stop adds a second confirmation pause of two milliseconds.
+  await advance(3);
+  await restart;
+  assert.deepEqual(members, []);
+  assert.deepEqual(readEvents(state).map(({ event, pid, name, cmd, dispatch, card }) =>
+    [event, pid, name, cmd, dispatch, card]), [['recorded.killed', 416, 'worker', 'worker task', 'd-dead', 1412]]);
 });
 
 // proves R-STATE-17, R-STATE-12
@@ -670,9 +760,9 @@ test('refusing the directory kill event reports its identity after ending the pr
 // controlled listener stays alive to observe both cleanup and later settlement.
 // proves R-STATE-9, R-STATE-12
 test('exit removes a dispatch before its one end event and a continuing listener sees every kill first', SETTLES_WITHIN, async t => {
-  for (const [ending, refusal] of [['exit'], ['SIGTERM'], ['SIGTERM', 'record'], ['SIGTERM', 'end']]) {
+  for (const [ending, refusal] of [['exit'], ['SIGTERM'], ['SIGTERM', 'record'], ['SIGTERM', 'end'], ['SIGTERM', 'held']]) {
     const directory = stateOf(scratch(t, noChildren));
-    const sink = openSink({ directory, run: 'r-test', now: () => 0 });
+    const sink = openSink({ directory: refusal === 'held' ? undefined : directory, run: 'r-test', now: () => 0 });
     const atEnd = [];
     const observed = { ...sink, emitter(fields) {
       const emitter = sink.emitter(fields);
@@ -688,7 +778,9 @@ test('exit removes a dispatch before its one end event and a continuing listener
     const paths = new Map([['/', { directory: true, executable: true, dev: 1, ino: 2 }]]);
     const { host, signals, children } = fakeHost({ starts: [{ pid: 413 }], table, paths });
     const after = [];
-    host.ending.on(ending, () => after.push(readEvents(directory).map(event => event.event)));
+    host.ending.on(ending, () => {
+      if (refusal !== 'held') after.push(readEvents(directory).map(event => event.event));
+    });
     const result = dispatch({
       directory, sink: observed, id: 'd-end', card: 7, command: 'worker', args: [], env: {}, cwd: '/',
       timeout: 1000, host, clock: host.clock.now,
@@ -696,22 +788,19 @@ test('exit removes a dispatch before its one end event and a continuing listener
     if (!children.length) await result;
     assert.deepEqual(readGroups(directory).map(({ dispatch, group }) => [dispatch, group]), [['d-end', 413]]);
     if (refusal === 'record') mkdirSync(join(directory, 'groups.json.partial'));
-    const bytes = [];
-    const write = mutableFs.writeSync;
-    withBinding('writeSync', (fd, chunk, ...args) => {
-      if (fd !== 2) return write(fd, chunk, ...args);
-      bytes.push(Buffer.from(chunk));
-      return chunk.length;
-    }, () => host.ending.emit(ending, ending === 'exit' ? 0 : 'SIGTERM'));
+    const output = captureError(() => {
+      host.ending.emit(ending, ending === 'exit' ? 0 : 'SIGTERM');
+      if (refusal === 'held') sink.end();
+    });
     assert.equal(atEnd.length, 1);
-    const events = readEvents(directory);
+    const events = refusal === 'held' ? output.trim().split('\n').map(line => JSON.parse(line)) : readEvents(directory);
     const order = ['dispatch.start', 'survivor.killed', 'survivor.killed'];
     if (refusal === 'end') {
-      const lines = Buffer.concat(bytes).toString().split('\n');
+      const lines = output.split('\n');
       assert.equal(lines.filter(line => line.includes('dispatch.end') && line.includes('d-end') &&
         line.includes('#7') && line.includes('end refused')).length, 1, lines.join('\n'));
     } else {
-      assert.deepEqual(bytes, []);
+      if (refusal !== 'held') assert.equal(output, '');
       order.push('dispatch.end');
     }
     assert.deepEqual(events.map(event => event.event), order);
@@ -721,11 +810,24 @@ test('exit removes a dispatch before its one end event and a continuing listener
     } else assert.deepEqual(atEnd[0], []);
     assert.deepEqual(events.slice(1, 3).map(event => event.pid).sort(), [413, 414]);
     assert.equal(events.every(event => event.dispatch === 'd-end' && event.card === 7), true);
-    if (ending === 'SIGTERM') assert.deepEqual(after, [events.map(event => event.event)]);
+    if (ending === 'SIGTERM' && refusal !== 'held') assert.deepEqual(after, [events.map(event => event.event)]);
     assert.deepEqual(signals.filter(([, signal]) => signal !== 0), [[-413, 'SIGKILL']]);
     await result;
     assert.equal(atEnd.length, 1);
     assert.deepEqual(readGroups(directory), atEnd[0]);
-    assert.deepEqual(readEvents(directory), events);
+    if (refusal !== 'held') assert.deepEqual(readEvents(directory), events);
   }
+  const directory = stateOf(scratch(t, noChildren));
+  const sink = openSink({ directory, run: 'r-test', now: () => 0 });
+  const { host } = fakeHost({
+    paths: new Map([['/', { directory: true, executable: true, dev: 1, ino: 2 }]]),
+    table: [member(413, 1)], starts: [{ pid: 413 }], reads: [{ elapsed: 7 }],
+  });
+  await assert.rejects(dispatch({
+    directory, sink, id: 'd-start', card: 7, command: 'worker', args: [], env: {}, cwd: '/',
+    timeout: 1000, readTimeout: 7, host, clock: host.clock.now,
+  }), /ETIMEDOUT/);
+  const ends = readEvents(directory).filter(event => event.event === 'dispatch.end');
+  assert.equal(ends.length, 1);
+  assert.match(ends[0].reason, /could not read when the leader of group 413 started.*ETIMEDOUT/);
 });
