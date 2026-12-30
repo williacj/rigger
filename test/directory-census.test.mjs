@@ -38,11 +38,11 @@ const leavingInSub = (directory) => fixture(directory, 'command', `${leaveWorkin
  * A command in `directory` that leaves a `tail` working in `sub/` outside its group, marks `ready`,
  * and then runs until the test writes `release`, or until killed.
  */
-const holdingInSub = (directory) => fixture(directory, 'command', [
+const holdingInSub = (directory, { untilKilled = false } = {}) => fixture(directory, 'command', [
   'echo $$ > "$here/command.pid"',
   leaveWorking('sub', 'left'),
   ': > "$here/ready"',
-  'while [ ! -f "$here/release" ]; do :; done',
+  untilKilled ? `exec ${TAIL}` : 'while [ ! -f "$here/release" ]; do :; done',
 ].join('\n'));
 
 /** The state directory a test's dispatches name: `.rigger/` in the scratch directory. */
@@ -251,7 +251,8 @@ test('T6: the immediate double fork no read attributes to the dispatch is the kn
 test('given a dispatch that outlives its timeout and has started a process that leaves its group, working under the dispatch\'s directory, that process is not alive when the dispatch settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   // Warmed, so the first exec's hold does not spend the time the command has to be ready.
-  const command = holdingInSub(directory);
+  // This case never writes release. Block in the same process until the real timeout.
+  const command = holdingInSub(directory, { untilKilled: true });
 
   const result = await dispatchIn(directory, { id: 'd-census', card: 1412, command, timeout: 3_000 });
 
