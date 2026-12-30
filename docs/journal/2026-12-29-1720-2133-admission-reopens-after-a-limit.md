@@ -407,6 +407,81 @@ The round's fixes reach `noticed`'s answer through `noticeAnswer`, `follow` and 
 in `status-issue.mjs`. Each is in a file "Lands in" lists, and each change fixes a finding the
 coordinator relayed.
 
+## Round 3 and round 4
+
+Both judges ruled `7eef9efe` needs revision on three findings. Under the three-round cap the PM
+narrowed the card ([2133#8214813981](https://github.com/williacj/rigger/issues/2133#issuecomment-8214813981)).
+Two findings went to #2213: the doubled wait after the owner's labelled close, and a reset time a
+later refusal first gives. The owner allowed a fourth round for the first finding: a refusal's hold
+lifted by an owner close made before it, where the refusal's notice failed.
+
+That finding has three cases. One went to #2213 by the owner's ruling, with the fix that reorders
+step 4 of "A hold runs in this order": a refusal after one refused trial whose comment fails. Its
+closer names the issue with no notice of its own. That leaves the same record as a refusal
+linked silently before a later close, so no rule over the record tells the two apart. Round 4
+fixed the other two cases, each from a test that failed first, at `b3d00fb7`:
+
+| Case | What was wrong | The fix | Test, failing before the fix |
+|---|---|---|---|
+| No refused trial before it, its comment refused | Any trial's closer with no notice of its own followed the notices beside it, so the owner's earlier close lifted it | `followed` follows the notices beside a closer only where L3 hands it as `quiet`. `follow` decides that from the trigger's listing with `refusedAgain`. Any other closer follows its own notice, makes the one it owes, and only a close after that lifts it | "…only where the issue carried the status label…": "0 refused, the issue closed and reopened while the next trial ran, and the refusal's notice failed at its comment" |
+| One refused trial before it, its timeline read refused | The read that decides whether a refusal comments came after the closer named the issue, so a failed read left it attached and silent | `written` reads the timeline before L3 renames the closer, so a failed read leaves `hold-<id>.json`, which the trigger's notice call makes again. Step 3 already reads before the rename; step 4's rename-then-comment order is unchanged | the same test: "1 refused…and the refusal's notice failed at its read of the timeline" |
+
+Each case shows admission closed, no dispatch, the refusal's closer kept and its notice made again,
+and then a close after it reopening admission. "2 refused, the issue closed and reopened before the
+next trigger" is unchanged and passes.
+
+`4018e0aa`'s case "2 refused, listed in the order they were refused, the issue closed after the
+second was linked without a comment" gives the closers fixed names. The trigger lists closers in
+directory order, so with the random ids of the case above, whether the first trial's closer goes
+before the silent refusal is followed is left to chance. With the names fixed, the case shows the
+refusal is called silent from the trigger's listing.
+
+The retired rows of `R-SCHED-23` and `R-SCHED-172` take 2026-12-30, the merge day the coordinator gave.
+
+### Round 4's receipts
+
+Each was taken with `npm run mutation:receipt` at the head the second column gives, with
+`--test-name-pattern` naming "…only where the issue carried the status label…". Each is `killed`.
+
+| Mutant | Head | Assertion that failed |
+|---|---|---|
+| `status-issue.mjs`: any trial's closer follows the notices beside it | `b3d00fb7` | "0 refused…failed at its comment": "the close before the refusal does not reopen admission" |
+| `status-issue.mjs`: the timeline read after the rename | `b3d00fb7` | "1 refused…failed at its read of the timeline": the same |
+| `loop.mjs`: `quiet` from the closers left after this trigger's removals | `4018e0aa` | "2 refused, listed in the order they were refused…": "the close after the silent refusal reopens admission" |
+
+At `b3d00fb7` the third mutant survived, the order of the random ids letting it pass; the named
+closers above are the test that catches it.
+
+### Round 4's checks
+
+At `4018e0aa`: the commit hook's suite passed (7154 pass, 0 fail at `b3d00fb7`); `npm run
+matrix:check`, `check:ids`, `check:references`, `lint:spec-style` and `budget:package` each exit 0;
+and the host files `activities-host`, `card-workflow-host`, `dispatch-activities-host`,
+`escalation-loop-host`, `loop-world-host` and `merge-activity-host` pass, 150 of 150.
+
+### Round 4's proof report
+
+`npm run proof:diff -- test/usage-limit.test.mjs` against `ff84bb8d`. At `4018e0aa` the whole file
+had no verdict at the base: at the base no trial is admitted, so each of the test's four bounded
+waits for one ran its full 20 s, and the test ran past its 60 s bound. `d189ce63` ends each wait
+when the pull settles, so the premise fails at once where no trial runs. At `d189ce63`, 41 tests
+prove, this round's three cases and the round-2 case "0 refused…before its limit" among them; 10
+are parents of subtests or tests whose trial the base never admits, with no verdict at the base.
+
+### The classes, searched
+
+- **A closer borrowing notices it did not follow**:
+  `grep -n "standing(\|quiet" src/workflow/status-issue.mjs src/scheduling/loop.mjs`, at `d189ce63`.
+  Hits in `status-issue.mjs`: the doc comment (154), `notice`'s parameter (164), `followed`'s
+  `standing` calls (205 to 206), the instance, fixed, and its owed comment (210); and `written`'s
+  silent link (266), which reads before the rename now. In `loop.mjs`: the doc comment (1090),
+  `noticed`'s `quiet` (1113), the trigger's where it follows an issue, and `follow`'s (1199 to 1200).
+- **A read whose failure leaves a closer attached**: `grep -n "renamed(" src/workflow/status-issue.mjs`.
+  Hits: the definition (174); the after scan's rename (219), after the reads that found the issue;
+  `written`'s rename to the issue (267), now after the timeline read; its rename to `after` (270),
+  after the read of the newest number; and the rename after opening an issue (272), which no read
+  follows.
+
 ## Searches
 
 - Citations (acceptance items 3 and 4):
