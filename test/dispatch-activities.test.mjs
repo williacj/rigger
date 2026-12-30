@@ -1234,6 +1234,25 @@ test('a maker\'s and a judge\'s settle that reopens admission closes the status 
       assert.match(failed[0].cause, /HTTP 502/);
       assert.match(logLines(scene.logged), new RegExp(`#${STATUS_ISSUE.number}[^]*HTTP 502`));
     });
+    await t.test(`${whose}, the close made, its record refused`, async () => {
+      const queue = noticeQueue();
+      // L2's answer for a close the forge made whose record the sink refused (`notice.close` in `src/workflow/status-issue.mjs`).
+      const notices = { ...queue, close: async ({ issues, notice }) => ({ ...(await notice(issues)), unrecorded: [{ issue: STATUS_ISSUE.number, write: 'close', why: 'call.end went unrecorded' }] }) };
+      const scene = await trialScene({ judges, role, end: clearExit(), notices });
+      assert.equal(scene.read().state, 'open', 'admission reopens');
+      assert.equal(scene.closed(), true, 'the close stands as made');
+      assert.match(logLines(scene.logged), new RegExp(`#${STATUS_ISSUE.number}[^]*close[^]*call\\.end went unrecorded`));
+    });
+    await t.test(`${whose}, the labelled issues not listed`, async () => {
+      const refusing = async ({ args }) => { if (args.some((arg) => String(arg).includes('issues(states: [OPEN], labels:'))) throw new Error('HTTP 502 refusing the list'); };
+      const scene = await trialScene({ judges, role, end: clearExit(), world: { before: refusing } });
+      assert.equal(scene.read().state, 'open', 'admission reopens');
+      const failed = scene.here.events().filter(({ event }) => event === 'notice.failed');
+      assert.equal(failed.length, 1, JSON.stringify(failed));
+      assert.match(failed[0].step, /rigger:status/);
+      assert.match(failed[0].cause, /HTTP 502/);
+      assert.match(logLines(scene.logged), /rigger:status[^]*HTTP 502/);
+    });
   }
 });
 

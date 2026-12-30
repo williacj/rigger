@@ -389,7 +389,7 @@ test('an issue whose read or timeline read is refused, or a page of it, counts a
 
     const ran = await followed(world, 'a1', 12, 'closed');
 
-    assert.deepEqual(ran.value, { failed: { step, cause: 'gh: HTTP 502' } }, refused);
+    assert.deepEqual(ran.value, { failed: { step, cause: 'gh: HTTP 502' }, unread: true }, refused);
     assert.deepEqual(ran.events, [{ layer: 'L2', event: 'notice.failed', hold: 'a1', step, cause: 'gh: HTTP 502' }], refused);
     assert.deepEqual(ran.writes, [], refused);
   }
@@ -607,7 +607,7 @@ test('a notice step that throws a value no template can print still ends the cal
 
     const ran = await followed(world, 'a1', 12);
 
-    assert.deepEqual(ran.value, { failed: { step: 'read issue #12\'s timeline', cause } }, cause);
+    assert.deepEqual(ran.value, { failed: { step: 'read issue #12\'s timeline', cause }, unread: true }, cause);
     assert.deepEqual(ran.events, [{ layer: 'L2', event: 'notice.failed', hold: 'a1', step: 'read issue #12\'s timeline', cause }], cause);
   }
 });

@@ -8,7 +8,7 @@ import { inspect } from 'node:util';
 
 import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, heartbeat, log } from '@temporalio/activity';
 
-import { CATEGORIES, OWNER, stepTimeout } from '../config/validate.mjs';
+import { CATEGORIES, FIXED_LABELS, OWNER, stepTimeout } from '../config/validate.mjs';
 import { SIGN_STOPPED } from '../execution/groups.mjs';
 import { keepOutput } from '../execution/kept-output.mjs';
 import { roleDispatch } from '../execution/role.mjs';
@@ -556,8 +556,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    * Has `reset` remove limits' closers, and where admission is then open, has L2 close every status
    * issue, saying the limit reset, as v0's `reopened` does: the close takes its turn in `notices`,
    * the engine's queue of L2's notice calls ("Admission after a usage limit", steps 1 and 3). What
-   * failed goes to the worker's log, and each issue left open is also recorded as `notice.failed`
-   * naming it (`R-SCHED-176`).
+   * failed goes to the worker's log, and each issue left open, and a listing of the labelled issues
+   * that failed, is also recorded as `notice.failed` naming it (`R-SCHED-176`, `R-SCHED-180`). A write
+   * made whose record the sink refused stands as made, and goes to the log (`R-RECORD-9`).
    */
   const reopened = async (card, reset) => {
     const [removing] = await Promise.allSettled([reset()]);
@@ -567,9 +568,11 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     const issues = opened.filter(({ issue }) => issue !== undefined).map(({ issue }) => Number(issue));
     const notice = (named) => guarded().notice.close(named, { reset: true });
     const [closing] = await Promise.allSettled([notices.close({ issues, notice })]);
-    const left = closing.status === 'rejected' ? [{ why: reading(() => `${closing.reason.message}`, `a thrown ${typeof closing.reason}`) }] : closing.value.left;
-    for (const { issue, why } of left) {
-      const step = issue === undefined ? 'close the status issues' : `close the status issue #${issue}`;
+    const { left = [], unrecorded = [], unread } = closing.status === 'rejected' ? { left: [{ why: reading(() => `${closing.reason.message}`, `a thrown ${typeof closing.reason}`) }] } : closing.value;
+    for (const { issue, write, why } of unrecorded) logged(`card #${card}'s status issue #${issue}'s ${write} once its limit reset, made, and its record`, new Error(`the sink refused its record: ${why}`));
+    const failures = [...(unread === undefined ? [] : [{ step: `read the open issues labelled ${FIXED_LABELS.status}`, why: unread }]), ...left];
+    for (const { issue, why, step: named } of failures) {
+      const step = named ?? (issue === undefined ? 'close the status issues' : `close the status issue #${issue}`);
       let said = why;
       try {
         sink.emitter({ layer: 'L3', card }).emit('notice.failed', { hold: opened[0].id, ...(issue === undefined ? {} : { issue }), step, cause: why });

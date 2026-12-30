@@ -1128,6 +1128,34 @@ test('the close of the status issue reopens admission after refused trials only 
       assert.equal(world.admission().state, 'open');
     });
   }
+  for (const refused of [0, 1]) {
+    await t.test(`${refused} refused, the issue closed and reopened while the next trial ran, before its limit`, async () => {
+      const world = await refusedTrials(refused);
+      await world.clock.advance(world.clock.now() + HOUR * 2 ** refused);
+      world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1, hold: true });
+      const pulling = world.pull();
+      await waitFor(() => world.agent.held(7, 'reviewer'), ADMITTED_WITHIN);
+      assert.equal(pulled(world).at(-1).trial, true, 'the premise: a trial runs');
+      const [issue] = openStatus(world);
+      await world.issues.writes.closeIssue(issue.number);
+      issue.timeline.push({ kind: 'reopened', actor: 'the-owner', createdAt: issue.timeline.at(-1).createdAt });
+      issue.state = 'open';
+      world.agent.release(7, 'reviewer');
+      await pulling;
+      const [refusal] = world.admission().closers.filter(({ limit, time }) => limit?.trial && time === world.clock.now());
+      assert.ok(refusal !== undefined, 'the premise: the trial met the limit after the close');
+      world.agent.plan(7, 'reviewer', { exit: 0 });
+      const dispatched = world.dispatched('reviewer').length;
+      await world.pull();
+      assert.equal(world.admission().state, 'closed', 'the close before the refusal does not reopen admission');
+      assert.ok(world.admission().closers.some(({ id }) => id === refusal.id), 'the refusal\'s closer stands');
+      assert.equal(world.dispatched('reviewer').length, dispatched, 'no card is dispatched');
+      // A close after the refusal is the owner's reopening, whether or not the refusal commented.
+      await world.issues.writes.closeIssue(issue.number);
+      await world.pull();
+      assert.equal(world.admission().state, 'open', 'a later close reopens admission');
+    });
+  }
 });
 
 // The break: a limit met by a card admitted before the close doubles the wait, once for each slot.
@@ -1294,21 +1322,43 @@ test('a trial\'s dispatch that meets the limit after the owner reopened admissio
   assert.equal(await pullAt(world, closed + HOUR), 2, 'a trial at the hour');
 });
 
-// The break: a trial is admitted at a trigger where a status issue the closers name could not be read.
+// The break: a trial is admitted at a trigger where a status issue the closers name could not be
+// read: its state by L3, or the issue or its timeline by L2.
 // proves R-SCHED-175, R-SCHED-176
-test('a trial due while the status issue cannot be read admits no card, and the next trigger that reads it admits one', SETTLES_WITHIN, async () => {
-  const world = followingWorld();
-  await limitedUndated(world);
-  const reading = world.handed.board.readIssueState;
-  world.handed.board.readIssueState = async () => { throw new Error('HTTP 502 refusing the read'); };
-  world.agent.plan(7, 'reviewer', { exit: 0 });
-  await world.clock.advance(world.clock.now() + HOUR);
-  await world.pull();
-  assert.ok(recorded(world, 'L3', 'notice.failed').some(({ step }) => /read issue #\d+'s state/.test(step)), 'the premise: the issue could not be read');
-  assert.equal(world.dispatched('reviewer').length, 1, 'no trial card');
-  world.handed.board.readIssueState = reading;
-  await world.pull();
-  assert.equal(pulled(world).at(-1).trial, true, 'the next trigger admits a trial card');
+test('a trial due while the status issue cannot be read admits no card, and the next trigger that reads it admits one', SETTLES_WITHIN, async (t) => {
+  // Each way a trigger fails to read the issue, as the `notice.failed` step that names it.
+  const unreadable = [
+    ['its state, by L3', 'L3', /read issue #\d+'s state/, (world) => {
+      const reading = world.handed.board.readIssueState;
+      world.handed.board.readIssueState = async () => { throw new Error('HTTP 502 refusing the read'); };
+      return () => { world.handed.board.readIssueState = reading; };
+    }],
+    ['the issue, by L2', 'L2', /^read issue #\d+$/, (world, refuse) => {
+      refuse.readIssue = 'HTTP 502 refusing the read';
+      return () => { delete refuse.readIssue; };
+    }],
+    ['its timeline, by L2', 'L2', /read issue #\d+'s timeline/, (world, refuse) => {
+      refuse.readIssueTimeline = 'HTTP 502 refusing the read';
+      return () => { delete refuse.readIssueTimeline; };
+    }],
+  ];
+  for (const [what, layer, step, refusing] of unreadable) {
+    await t.test(what, async () => {
+      const refuse = {};
+      const world = followingWorld({ refuse });
+      await limitedUndated(world);
+      const restore = refusing(world, refuse);
+      world.agent.plan(7, 'reviewer', { exit: 0 });
+      await world.clock.advance(world.clock.now() + HOUR);
+      await world.pull();
+      assert.ok(recorded(world, layer, 'notice.failed').some((each) => step.test(each.step)), 'the premise: the issue could not be read');
+      assert.equal(world.dispatched('reviewer').length, 1, 'no trial card');
+      assert.equal(world.admission().closers.length, 1, 'the closer is kept');
+      restore();
+      await world.pull();
+      assert.equal(pulled(world).at(-1).trial, true, 'the next trigger admits a trial card');
+    });
+  }
 });
 
 // The break: a refused close of the status issue keeps admission closed, or the issue left open goes
@@ -1328,6 +1378,48 @@ test('a limit that resets while the status issue\'s close is refused reopens adm
   assert.match(failed[0].cause, /HTTP 502/);
   const said = [ending.reason, ...(ending.reason?.errors ?? [])].map((each) => each?.message ?? '').join('\n');
   assert.match(said, /close the status issue #99[^]*HTTP 502/);
+});
+
+/** A made write as the forge's write side marks it once the sink refused its record (`src/substrate/forge/write-made.mjs`). */
+const madeUnrecorded = (what) => Object.assign(new Error(`the sink refused 1 L0 event: call.end went unrecorded (${what})`), { code: 'EVENT_REFUSED', made: { answer: undefined }, unrecorded: [{ event: 'call.end' }] });
+
+// The break: a reset's close of the status issues drops what the notice function answered beside
+// the issues left open: a write made whose record the sink refused, or a listing of the labelled
+// issues that failed, so the sweep's gaps go unreported.
+// proves R-SCHED-176, R-SCHED-180, R-RECORD-9
+test('a limit that resets while a close\'s record is refused, or the labelled issues cannot be listed, reopens admission and the pull names what went unrecorded or unlisted', SETTLES_WITHIN, async (t) => {
+  await t.test('the close made, its record refused', async () => {
+    const world = followingWorld();
+    statusOpen(world);
+    const close = world.issues.writes.closeIssue;
+    world.issues.writes.closeIssue = async (number) => {
+      await close(number);
+      throw madeUnrecorded('close');
+    };
+    world.agent.plan(7, 'reviewer', { exit: 0 });
+    closedBy(world, 'hold-a.json', world.clock.now() - HOUR, { provider: 'claude', resetsAt: iso(world.clock.now()) });
+    const ending = await world.pull();
+    assert.equal(world.admission().state, 'open');
+    assert.equal(openStatus(world).length, 0, 'the close stands as made');
+    assert.equal(ending.status, 'rejected');
+    const said = [ending.reason, ...(ending.reason?.errors ?? [])].map((each) => each?.message ?? '').join('\n');
+    assert.match(said, /#99[^]*close[^]*call\.end/);
+  });
+  await t.test('the labelled issues not listed', async () => {
+    const world = followingWorld({ refuse: { readLabelledIssues: 'HTTP 502 refusing the list' } });
+    statusOpen(world);
+    world.agent.plan(7, 'reviewer', { exit: 0 });
+    closedBy(world, 'hold-a.json', world.clock.now() - HOUR, { provider: 'claude', resetsAt: iso(world.clock.now()) });
+    const ending = await world.pull();
+    assert.equal(world.admission().state, 'open');
+    const failed = recorded(world, 'L3', 'notice.failed');
+    assert.equal(failed.length, 1, JSON.stringify(failed));
+    assert.match(failed[0].step, /rigger:status/);
+    assert.match(failed[0].cause, /HTTP 502/);
+    assert.equal(ending.status, 'rejected');
+    const said = [ending.reason, ...(ending.reason?.errors ?? [])].map((each) => each?.message ?? '').join('\n');
+    assert.match(said, /rigger:status[^]*HTTP 502/);
+  });
 });
 
 // The break: a reset's removal whose admission.open record the sink refused is dropped from what
@@ -1404,6 +1496,25 @@ test('once admission reopens after a limit, every open issue carrying the status
   assert.deepEqual(openStatus(world), []);
   for (const issue of world.statusIssues()) assert.match(issue.comments.at(-1), /usage limit that closed it has reset/);
   assert.deepEqual(recorded(world, 'L3', 'admission.open').map(({ by }) => by), ['reset']);
+});
+
+// The break: a reset closes the issue its closer named even once its status label was removed, so
+// an issue the owner took out of the status set is commented on and closed.
+// proves R-SCHED-180
+test('once admission reopens after a limit, an issue its closer named that no longer carries the status label is left open, without a comment', SETTLES_WITHIN, async () => {
+  const world = followingWorld();
+  world.agent.plan(7, 'reviewer', { print: REFUSED, exit: 1 });
+  await world.pull();
+  statusOpen(world);
+  const [named] = world.statusIssues().filter(({ number }) => number !== 99);
+  named.labels = named.labels.filter((label) => label !== 'rigger:status');
+  const comments = [...(named.comments ?? [])];
+  assert.deepEqual(openStatus(world).map(({ number, labels }) => [number, labels.includes('rigger:status')]), [[named.number, false], [99, true]], 'the premise: the hold\'s issue unlabelled, and a labelled copy');
+  world.agent.plan(7, 'reviewer', { exit: 0 });
+  await pullAt(world, Date.parse(RESETS));
+  assert.deepEqual(recorded(world, 'L3', 'admission.open').map(({ by }) => by), ['reset']);
+  assert.deepEqual(openStatus(world).map(({ number }) => number), [named.number], 'the labelled copy is closed, and the formerly labelled issue left open');
+  assert.deepEqual(named.comments ?? [], comments, 'and is not commented on');
 });
 
 /**

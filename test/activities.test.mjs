@@ -1206,6 +1206,24 @@ test('a routed role\'s settle that reopens admission closes the status issues th
     assert.match(failed[0].cause, /HTTP 502/);
     assert.match(logged, /#30[^]*HTTP 502/);
   });
+  await t.test('the close made, its record refused', async () => {
+    // L2's answer for a close the forge made whose record the sink refused (`notice.close` in `src/workflow/status-issue.mjs`).
+    const notices = { ...HANDED_CLOSER, close: async ({ issues, notice }) => ({ ...(await notice(issues)), unrecorded: [{ issue: 30, write: 'close', why: 'call.end went unrecorded' }] }) };
+    const { admission, closed, logged } = await routedTrial({ end: exited(1, { provider: 'claude' }), notices });
+    assert.equal(admission.read().state, 'open', 'admission reopens');
+    assert.equal(closed, true, 'the close stands as made');
+    assert.match(logged, /#30[^]*close[^]*call\.end went unrecorded/);
+  });
+  await t.test('the labelled issues not listed', async () => {
+    const before = async ({ args }) => { if (args.some((arg) => String(arg).includes('issues(states: [OPEN], labels:'))) throw new Error('HTTP 502 refusing the list'); };
+    const { admission, events, logged } = await routedTrial({ end: exited(1, { provider: 'claude' }), before });
+    assert.equal(admission.read().state, 'open', 'admission reopens');
+    const failed = events.filter(({ event }) => event === 'notice.failed');
+    assert.equal(failed.length, 1, JSON.stringify(failed));
+    assert.match(failed[0].step, /rigger:status/);
+    assert.match(failed[0].cause, /HTTP 502/);
+    assert.match(logged, /rigger:status[^]*HTTP 502/);
+  });
 });
 
 // The break: a routed role's settle that met no limit clears the provider's closers from a record

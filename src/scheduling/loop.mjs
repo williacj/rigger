@@ -24,7 +24,7 @@ import { limitCleared, usageLimitAnswer } from '../workflow/transitions.mjs';
 import { admission, admissionPath, admissions, limitsAt, refusedAgain } from './admission.mjs';
 import { lane } from './lane.mjs';
 import { boardHeld, pullOrder } from './pull-order.mjs';
-import { DEFAULT_CONCURRENCY } from '../config/validate.mjs';
+import { DEFAULT_CONCURRENCY, FIXED_LABELS } from '../config/validate.mjs';
 import { schedule } from '../config/validate.mjs';
 import { report as deriveReport } from '../observation/report.mjs';
 import { clockWakes } from './clock.mjs';
@@ -42,9 +42,10 @@ const noOutcome = (sentence, reason) => {
 const unsavedCloser = (failure) => (admissions(failure) && failure.unknown ? 'whether its closer was saved cannot be told' : 'its closer was not saved');
 
 /** L3 selects its notice fields while retaining the producer's made mark and refused events. */
-function noticeAnswer({ failed, issue, closed }) {
+function noticeAnswer({ failed, issue, closed, unread }) {
   return {
     ...(failed === undefined ? {} : { failed: noticeFailed(failed) }),
+    ...(unread === true ? { unread: true } : {}),
     ...(Number.isSafeInteger(issue) ? { issue } : {}),
     ...(closed === true ? { closed: true } : {}),
   };
@@ -1050,9 +1051,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (opened.length === 0 || admissionRecord.read().state !== 'open' || l2.notice?.close === undefined) return { notices, unrecorded };
     const ran = noticing.then(() => l2.notice.close(opened.filter(({ issue }) => issue !== undefined).map(({ issue }) => Number(issue)), { reset: true }));
     noticing = ran.catch(() => {});
-    const { left } = await ran.catch((thrown) => ({ left: [{ why: causeOf(thrown) }] }));
-    for (const { issue, why } of left) {
-      const failed = { id: opened[0].id, step: issue === undefined ? 'close the status issues' : `close the status issue #${issue}`, cause: why };
+    const { left, unrecorded: unwritten = [], unread } = await ran.catch((thrown) => ({ left: [{ why: causeOf(thrown) }] }));
+    // A write the forge made whose record the sink refused stands as made, and is reported unrecorded (`R-RECORD-9`).
+    for (const { issue, write, why } of unwritten) unrecorded.push(new Error(`the status issue #${issue}'s ${write} was made once its limit reset, and the sink refused its record: ${why}`));
+    // A listing of the labelled issues that failed leaves the sweep incomplete, which is reported as a failed step (`R-SCHED-180`).
+    const failures = [...(unread === undefined ? [] : [{ step: `read the open issues labelled ${FIXED_LABELS.status}`, why: unread }]), ...left];
+    for (const { issue, why, step } of failures) {
+      const failed = { id: opened[0].id, step: step ?? (issue === undefined ? 'close the status issues' : `close the status issue #${issue}`), cause: why };
       try {
         record('notice.failed', { hold: failed.id, ...(issue === undefined ? {} : { issue }), step: failed.step, cause: why });
       } catch (refusal) {
@@ -1158,7 +1163,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * closer, records `notice.failed` naming the issue, and the next trigger reads again. Answers
    * `notices`, each failed notice as `{ id, step, cause }`, `unrecorded`, the failure of each
    * opening whose event the sink refused, which the trigger reports whether or not admission opened,
-   * and `unread` where an issue's state could not be read, so the trigger admits no trial.
+   * and `unread` where an issue's state could not be read, or L2 answered that it could not read the
+   * issue or its timeline, so the trigger admits no trial.
    */
   const follow = async () => {
     let listed = admissionRecord.read();
@@ -1189,6 +1195,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const beside = listed.closers.filter((each) => each.issue === issue && each.id !== id).map((each) => each.id);
       const ended = await notify(id, undefined, { issue, state: read, beside });
       if (ended?.failed !== undefined) notices.push({ id, ...ended.failed });
+      // L2 could not read the issue or its timeline, so the issue counts as unreadable, as a failed state read does.
+      if (ended?.unread) unread = true;
       unrecorded.push(...(ended?.unrecorded ?? []));
     }
     return { notices, unrecorded, unread };
