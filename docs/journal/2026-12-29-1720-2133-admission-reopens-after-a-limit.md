@@ -482,6 +482,60 @@ are parents of subtests or tests whose trial the base never admits, with no verd
   after the read of the newest number; and the rename after opening an issue (272), which no read
   follows.
 
+## Round 5
+
+Round 4's reviewer found a regression that round 4's own fix made. The timeline read that decides
+whether a refusal comments now comes before the rename, so a refusal whose read fails stays at
+`hold-<id>.json`. `follow` skips a closer that names no issue. A pull that took a trial returned
+no closed admission record, so the trigger's retry of an owed notice found no closers. The owner's
+later close then lifted only the attached closers, and the next pull was still a trial.
+
+`721fa669` keeps both round-4 protections. A pull that takes a trial now carries the closers it was
+admitted on, and the trigger makes each unattached closer's notice again before it carries the
+trial. The close-history test gains the reviewer's case, with no early owner action. One trial is
+refused; the next refusal's timeline read fails; a day later a trial is taken and refused again;
+then the owner closes the issue. The case asserts three things: the refusal is attached to the
+issue, `admission.open` records only `issue`, and the next pull is an ordinary one.
+
+### Round 5's receipts
+
+At `721fa669`, `npm run mutation:receipt` against `test/usage-limit.test.mjs`, pattern "only where
+the issue carried the status label". Each receipt is killed:
+
+| Mutant | Killed by |
+|---|---|
+| The trigger retries only a closed admission record's closers (`closed?.closers ?? []`) | "1 refused, the next refusal's read of the timeline refused, and a trial a day later…" |
+| Round 4's borrow-any-trial, retaken | "0 refused, the issue closed and reopened while the next trial ran…" |
+| Round 4's read-after-rename, retaken | "1 refused, the issue closed and reopened while the next trial ran…" |
+| Round 4's quiet-after-removals, retaken | "2 refused, listed in the order they were refused…" |
+
+### Round 5's proof report
+
+`npm run proof:diff -- test/usage-limit.test.mjs --timeout 900` at `721fa669`, against the base
+`390ecac5`. 42 tests prove, this round's case among them, failing at the base and passing at the
+head. 152 pass at the base, and 10 have no verdict there, as in round 4.
+
+### Round 5's checks
+
+At `721fa669`:
+
+- `matrix:check`, `check:ids`, `check:references`, `lint:spec-style` and `budget:package` exit 0.
+- `budget:package` measures 15,676 production lines against 15,790. `src/scheduling/` measures
+  3,273 lines against L3's 3,275, unchanged, because the one line added is a comment.
+- The commit hook's suite passes 6,972 tests and fails none.
+- The affected host files, `activities-host`, `card-workflow-host`, `dispatch-activities-host`,
+  `escalation-loop-host`, `loop-world-host` and `merge-activity-host`, pass 152 of 152.
+
+### The class, searched
+
+- **A pull that admits work but carries no closers for the trigger's retry**:
+  `grep -n "return { claims\|return boardHeld" src/scheduling/loop.mjs`, at `721fa669`.
+  - Hits 334, 338 and 363 return the closed admission record. 323 and 331 return it in the board.
+  - 365 is the instance. It is fixed and now carries the closers where a trial is taken.
+  - 308 (halted), 419 (not due), 420 (signs) and 432 (a poll whose write went unrecorded) claim
+    nothing and read no admission, so the next trigger makes the retry. None of them is an
+    instance.
+
 ## Searches
 
 - Citations (acceptance items 3 and 4):
