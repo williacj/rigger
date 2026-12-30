@@ -308,6 +308,100 @@ The round's fixes reach functions "Lands in" does not name: `holding` and `stand
 `holdBody` and `noticeIn` in `status-issue.mjs` (items 5 and 6). Each is a file "Lands in" lists,
 and each change is the fix for a finding the coordinator relayed.
 
+## Round 2
+
+The reviewer and the architect judged `e4b47036` needs revision. The coordinator relayed three
+findings, A to C, and the architect's third. Each fix below began with a test that failed for the
+defect, at `c0f19b05`.
+
+| Finding | What was wrong | The fix | Test, failing before the fix |
+|---|---|---|---|
+| A | A close made before a trial's refusal released it: the trial's closer followed the notice of the closers beside it on the issue, which a close and reopen during the trial had already closed | in `status-issue.mjs`, a trial's closer whose own notice reached the issue follows that notice alone, and the notice beside it only where its own never reached it. A refusal L3 hands as quiet comments where the notice standing on the issue was closed since it was last written, so it has a notice of its own | `usage-limit`, "…only where the issue carried the status label…": "0 refused" and "1 refused, the issue closed and reopened while the next trial ran, before its limit" |
+| B | A failed L2 read of the followed issue or its timeline let a trial in, since only L3's state read set `unread` | L2's notice answers `unread` where the step that failed read the followed issue, its timeline or its opener's permission; `follow` takes it as it takes a failed state read, and `claim` admits no trial | `usage-limit`, "a trial due while the status issue cannot be read…": the issue, and its timeline, by L2; the closer is kept, and the next trigger that reads it admits a trial |
+| C | A reset's close dropped what `notice.close` answers beside `left`: a write made whose record the sink refused, and a failed listing of the labelled issues | `loop.mjs`'s `reopened` reports each unrecorded write in the pull's answer and the listing as a `notice.failed` step; `activities.mjs`'s logs the first and records and logs the second. The changes made and the reopened admission stand | `usage-limit`, "a limit that resets while a close's record is refused, or the labelled issues cannot be listed…"; `dispatch-activities` and `activities`, "…queue of notice calls…": the close made, its record refused, and the labelled issues not listed |
+| Architect 3 | An automatic reset commented on and closed an issue its closer named after the status label was removed | `notice.close` with `reset` leaves a named issue that no longer carries the label; `rigger resume` still closes it | `usage-limit`, "once admission reopens after a limit, an issue its closer named that no longer carries the status label is left open, without a comment" |
+
+### Round 2's design note
+
+Finding A's fix for a quiet refusal reads the status issue's timeline when L2 links the refusal, and
+comments where the issue was closed, while labelled, after the last comment naming a hold. The
+timeline holds no mark of when a quiet refusal was linked, so its order cannot tell a close before
+the refusal from one after it. A comment gives the refusal a mark of its own. `R-SCHED-176` has
+Rigger comment "only at the first such trial after a limit". The owner's close is the owner's
+reopening (`R-SCHED-175`), so a refusal after it is the first since, and its comment is that one.
+
+### Round 2's receipts
+
+Each was taken with `npm run mutation:receipt` at `c0f19b05`, with `--test-name-pattern` naming
+the test the second column gives. Each is `killed`.
+
+| Mutant | Test run | Assertion that failed |
+|---|---|---|
+| `status-issue.mjs`: a trial's closer follows the notice beside it though its own reached the issue | `usage-limit`, "…only where the issue carried the status label…" | "0 refused…while the next trial ran…": "the close before the refusal does not reopen admission" |
+| `status-issue.mjs`: `closedSince` never finds a close | the same | "1 refused…while the next trial ran…": the same |
+| `status-issue.mjs`: no failed read answers `unread` | `usage-limit`, "a trial due while the status issue cannot be read…" | "the issue, by L2": "no trial card", 2 !== 1 |
+| `loop.mjs`: `follow` ignores L2's `unread` | the same | the same |
+| `loop.mjs`: `reopened` drops unrecorded writes | `usage-limit`, "…a close's record is refused, or the labelled issues cannot be listed…" | "the close made, its record refused": the pull fulfilled |
+| `loop.mjs`: `reopened` drops a failed listing | the same | "the labelled issues not listed": no `notice.failed`, 0 !== 1 |
+| `activities.mjs`: `reopened` drops unrecorded writes | `dispatch-activities` and `activities`, "…queue of notice calls…", one receipt each | "the close made, its record refused": the log names no refused record |
+| `activities.mjs`: `reopened` drops a failed listing | the same, one receipt each | "the labelled issues not listed": no `notice.failed`, 0 !== 1 |
+| `status-issue.mjs`: a reset closes a named issue whatever its labels | `usage-limit`, "…no longer carries the status label…" | "the labelled copy is closed, and the formerly labelled issue left open" |
+
+### Round 2's proof reports
+
+`npm run proof:diff` at `c0f19b05` against `ff84bb8d`:
+
+| File | Prove | No verdict at the base, and why |
+|---|---|---|
+| `usage-limit` | 37, this round's among them: "1 refused…while the next trial ran…", the issue and its timeline by L2, the close made with its record refused, the labelled issues not listed, the unlabelled issue left open | the parents of subtests; "0 refused…while the next trial ran…", whose trial the base never admits, so its bounded wait throws |
+| `hold-notice` | the two tests whose expected answer gains `unread` | — |
+| `dispatch-activities` and `activities` | — this round | this round's subtests: the base's handle has no `admit` |
+
+The no-verdict tests rest on the receipts above.
+
+### Round 2's checks
+
+At `c0f19b05`: the commit hook's deterministic suite passed (7167 pass, 0 fail); `npm run
+matrix:check`, `check:ids`, `check:references`, `lint:spec-style` and `budget:package` each exit 0;
+and the host files `activities-host`, `card-workflow-host`, `dispatch-activities-host`,
+`escalation-loop-host`, `loop-world-host` and `merge-activity-host` pass, 150 of 150.
+
+### The classes, searched
+
+The searches and their hits, at `c0f19b05`:
+
+- **A close counted from before the closer's own notice** (A): `grep -rn "noticeIn(\|closedSince(" src`.
+  Hits: `noticeIn`'s and `closedSince`'s definitions; `followed`'s `standing`, the instance, fixed;
+  and `written`'s quiet link, the fix.
+- **A failed read of the followed issue that admits a trial** (B): `grep -rn "ended?.failed\|notify(" src`.
+  Hits in `loop.mjs`: the hold's own call (line 1005), at a settle, which admits nothing; `follow`'s
+  call (1196 to 1197), the instance, fixed; and the hand-over's call (1856 to 1857), for a closer
+  naming no issue, which L2 never follows, so no issue read is in it.
+- **A caller of `notice.close` reading `left` alone** (C): `grep -rn "notice.close(\|notices.close(" src`.
+  Hits: `activities.mjs` (569 to 570) and `loop.mjs` (1052), the instances, fixed; and `rigger
+  resume` (`resume.mjs`, 76), which already reports `closed`, `left`, `unrecorded` and `unread`.
+- **A reset closing what the status label no longer marks** (architect 3): `grep -rn "reset: true" src`.
+  Hits: the two reset closes above, which reach `notice.close`, fixed there; and `admission.mjs`'s
+  `open(name, { reset: true })`, the record's cause and not a close.
+
+### Test changes outside the added tests, this round
+
+- `test/hold-notice.test.mjs`: "an issue whose read or timeline read is refused…counts as
+  unreadable…" and "a notice step that throws a value no template can print…" expect L2's answer
+  with `unread: true`. Each passes at the base and fails at the head without it (`D33` rule 3.3), and
+  now asserts more than before.
+- `test/network-boundary.test.mjs`: the inventory holds the head's text and line for the three
+  changed lines naming `step`, and an entry for each of the three new ones (`D33` rule 3.3).
+- Tests this card added and this round changed: the unreadable-issue test runs each way the issue
+  cannot be read as a subtest; the refused-trials test gains the close-during-trial subtests.
+
+### Lands in
+
+The round's fixes reach `noticed`'s answer through `noticeAnswer`, `follow` and `reopened` in
+`loop.mjs`; `reopened` in `activities.mjs`; and `notice`, `followed`, `written` and `notice.close`
+in `status-issue.mjs`. Each is in a file "Lands in" lists, and each change fixes a finding the
+coordinator relayed.
+
 ## Searches
 
 - Citations (acceptance items 3 and 4):
