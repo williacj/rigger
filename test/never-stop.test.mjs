@@ -37,7 +37,6 @@ import { appendFileSync } from 'node:fs';
 import { removeTemporaryDirectory } from './temporary-directory.mjs';
 import {
   SETTLES_WITHIN,
-  OUTLASTS_KILL_BOUND,
   CLEANUP_BOUND,
   exitForcings,
   exitAnswerRequired,
@@ -2446,6 +2445,14 @@ test('given a dispatch\'s directory holding a process L0 may not signal, the cal
   assert.ok(settled - began < KILL_BOUND, `the call settled ${settled - began} ms after it began`);
 });
 
+// heldOutput writes its marker after printing. Once the command settles,
+// a missing marker is a failed premise, not a reason to wait for test abort.
+async function observedCut(directory, settled) {
+  const result = await settled;
+  assert.ok(existsSync(join(directory, 'printed')), 'the command settled without the cut read printing');
+  return result;
+}
+
 // Host reason: A real deadline. Observe the native read cutoff and the surviving directory process after cleanup.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: call discards partial name output at the read deadline for a refused directory process
 async function refusedName(t) {
@@ -2464,8 +2471,7 @@ async function refusedName(t) {
   const signals = standIn(directory, { refused: 'outside' });
 
   const settled = called(directory, { command: '/usr/bin/true', directory: work, ps, lsof, readTimeout: 300, kill: signals.kill });
-  await cut.started();
-  const { events } = await settled;
+  const { events } = await observedCut(directory, settled);
 
   assert.deepEqual(recordOf(events, outside), [{ event: 'survivor.unended', name: undefined, cmd: undefined, reason: 'EPERM' }]);
   assert.equal(alive(outside), true, 'the refused directory process was ended');
@@ -2491,8 +2497,7 @@ async function unnamedKill(t) {
   const signals = standIn(directory, { unkept: 'outside' });
 
   const settled = called(directory, { command: '/usr/bin/true', directory: work, ps, lsof, readTimeout: 300, kill: signals.kill });
-  await cut.started();
-  const { events } = await settled;
+  const { events } = await observedCut(directory, settled);
 
   assert.deepEqual(recordOf(events, outside), [{ event: 'survivor.unended', name: undefined, cmd: undefined, reason: 'not shown to have ended: the process table could not be read' }]);
   assert.equal(alive(outside), true, 'the unnamed process was ended');
@@ -2527,8 +2532,7 @@ async function answeredWait(t) {
   };
 
   const settled = called(directory, { command: '/usr/bin/true', directory: work, ps, lsof, readTimeout: 300, kill });
-  await cut.started();
-  const { events } = await settled;
+  const { events } = await observedCut(directory, settled);
 
   assert.ok(existsSync(join(directory, 'answered')), 'no earlier read showed the process alive');
   const answer = readFileSync(join(directory, 'post-kill-answer'), 'utf8');

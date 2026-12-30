@@ -109,3 +109,40 @@ The second survived, exits 0, 0, 0. Changing the temporary basename
 varies the actual directories, PID record paths and command arguments
 the observations read. The paths in the actual records still have to
 match the fixture and each scenario keeps its own state.
+
+## Resilience layer and readiness
+
+The combined host test belongs to the D45 resilience layer. Each case
+exercises a real deadline or process failure. The original combined
+selection could lose multiple failures when one command settled without
+ever starting its held read. In the architect's single-member cleanup
+fault on aa604318, the reporter showed only `test timed out after 20000ms`.
+The three held reads now require the fixture's printed marker on settlement.
+The marker is written after printing and persists until cleanup. Waiting
+longer would conceal a command that finished without the expected read.
+The 20-second guard is unchanged. The unused 60-second binding and its
+import and export have been removed.
+
+## Uninterrupted comparison
+
+The earlier series acquired the slot separately per command. It is
+excluded from this decision. The same Mini, versions, selections and
+accounting above apply to the following comparison of 6084f835 and
+tree 07383210. One suite-slot admission covers all six commands,
+including gaps. Queue is outside elapsed. One-second process samples
+check for local Actions and concurrent suite reapers.
+
+~~~text
+queued 2215-07383210-1798643202420271000 1798643202.420274
+acquired 1798644042.268181 queue 839.8479070663452
+2215-07383210-1798643202420271000-1-base-host 45e2f2ca62fbda22cac9e301d3928fe826e97407 88.178446458 4.049028 5.097642 queue 0 overlap 0
+2215-07383210-1798643202420271000-1-head-host 0738321018cea689311e6eac0c672d19212eacd6 15.840601625 2.490984 2.826463 queue 0 overlap 0
+2215-07383210-1798643202420271000-2-base-host 45e2f2ca62fbda22cac9e301d3928fe826e97407 88.012117375 4.023062 4.865744 queue 0 overlap 0
+2215-07383210-1798643202420271000-2-head-host 0738321018cea689311e6eac0c672d19212eacd6 15.964040333000002 2.497397 2.759664 queue 0 overlap 0
+2215-07383210-1798643202420271000-3-base-host 45e2f2ca62fbda22cac9e301d3928fe826e97407 87.759091 3.932817 4.744161 queue 0 overlap 0
+2215-07383210-1798643202420271000-3-head-host 0738321018cea689311e6eac0c672d19212eacd6 15.827482709 2.504692 2.7948209999999998 queue 0 overlap 0
+~~~
+
+The retained admission had 296 samples and no overlap. Every control passed eight titles and every candidate passed one. No failures, cancellations, skips or todos.
+Median elapsed fell from 88.012117 to 15.840602 seconds.
+Median user plus system fell from 8.888806 to 5.299513 seconds.
