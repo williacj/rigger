@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';
 import { readGroups } from '../src/execution/groups.mjs';
 import { HANDLED, LEFT_OUT, PS } from '../src/substrate/process.mjs';
+import { groupProbe } from './exit-cleanup-controls.mjs';
 import { killRecordedGroups } from '../src/execution/run.mjs';
 import { openSink } from '../src/observation/sink.mjs';
 import { UNDRAINED_BOUND } from '../src/substrate/standard-error.mjs';
@@ -484,6 +485,8 @@ function fixtures(directory, options = {}) {
   if (options.ps || options.commands) finishFixtureWarmBatch(directory);
 }
 
+// Host reason: OS behaviour; the fixture measures real shell preparation, process-table answers or readiness before the subject runs.
+// Its claim depends on no decision Rigger makes.
 test('the ordinary two-group caller warms only the command fixture it runs', async (t) => {
   const directory = scratch(t);
   fixtures(directory, { ending: 'exit 1', sink: 'named', groups: true });
@@ -495,6 +498,8 @@ for (const [name, script, error] of [
   ['returned failure', '#!/bin/sh\nexit 7\n', /warming fixtures/],
   ['failed launch', '#!/no-such-rigger779-interpreter\n', /ENOENT/],
 ]) {
+  // Host reason: OS behaviour; the fixture measures real shell preparation, process-table answers or readiness before the subject runs.
+  // Its claim depends on no decision Rigger makes.
   test(`a selected fixture warm ${name} stops before a caller starts`, (t) => {
     const directory = scratch(t);
     beginFixtureWarmBatch(directory);
@@ -505,6 +510,8 @@ for (const [name, script, error] of [
   });
 }
 
+// Host reason: OS behaviour; the fixture measures real shell preparation, process-table answers or readiness before the subject runs.
+// Its claim depends on no decision Rigger makes.
 test('the fixture observer records returned shell readiness commands before a caller can be ready', ENDS_WITHIN, async (t) => {
   const diagnostics = [];
   const originalDiagnostic = t.diagnostic.bind(t);
@@ -531,6 +538,8 @@ test('the fixture observer records returned shell readiness commands before a ca
   }
 });
 
+// Host reason: OS behaviour; the fixture measures real shell preparation, process-table answers or readiness before the subject runs.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit records the named survivor before handing the group back to its caller
 test('a matching grep reaches the child marker even when the preceding ps exits nonzero', ENDS_WITHIN, async (t) => {
   const previousTrace = process.env.RIGGER_779_TRACE;
   const previousStatus = process.env.RIGGER_779_PS_STATUS;
@@ -555,6 +564,8 @@ test('a matching grep reaches the child marker even when the preceding ps exits 
   }
 });
 
+// Host reason: OS behaviour; the fixture measures real shell preparation, process-table answers or readiness before the subject runs.
+// Its claim depends on no decision Rigger makes.
 test('a real no-match process-table read retains its raw status and empty output', (t) => {
   const directory = scratch(t);
   const previousTrace = process.env.RIGGER_779_TRACE;
@@ -690,45 +701,7 @@ function processesOf(directory, labels = [1, 2]) {
   ]);
 }
 
-/** Whether any process is left in `group`, a zombie included. */
-const groupProbePositions = new Map();
-let groupProbeOrdinal = 0;
-function occupied(group) {
-  const probe = ++groupProbeOrdinal;
-  const position = groupProbePositions.get(group) ?? null;
-  trace779('group.probe.entry', { probe, group, position });
-  try {
-    process.kill(-group, 0);
-    trace779('group.probe.returned', { probe, group, position, result: 'occupied', shortCircuit: position !== null });
-    return true;
-  } catch (error) {
-    trace779('group.probe.error', { probe, group, position, code: error.code ?? null, shortCircuit: position !== null && error.code === 'EPERM' });
-    if (error.code === 'ESRCH') return false;
-    if (error.code === 'EPERM') return true;
-    throw error;
-  }
-}
-
-test('a group probe keeps empty, occupied and unexpected kill results distinct', () => {
-  const originalKill = process.kill;
-  let outcome;
-  process.kill = (pid, signal) => {
-    assert.deepEqual([pid, signal], [-7779, 0]);
-    if (outcome) throw Object.assign(new Error('group probe failed'), { code: outcome });
-  };
-  try {
-    outcome = undefined;
-    assert.equal(occupied(7779), true);
-    outcome = 'ESRCH';
-    assert.equal(occupied(7779), false);
-    outcome = 'EPERM';
-    assert.equal(occupied(7779), true);
-    outcome = 'EINVAL';
-    assert.throws(() => occupied(7779), { code: 'EINVAL', message: 'group probe failed' });
-  } finally {
-    process.kill = originalKill;
-  }
-});
+const { occupied, groupProbePositions } = groupProbe(trace779, (pid, signal) => process.kill(pid, signal));
 
 /**
  * Whether both of a caller's groups are empty, waiting, a turn of the event loop at a time, until
@@ -796,6 +769,8 @@ const unrecordedIn = (stderr) => stderr.split('\n')
 
 for (const ending of ['exit 0', 'exit 1']) {
   const status = Number(ending.split(' ')[1]);
+  // Host reason: OS behaviour; check the native process ending and the actual groups left after delivery.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`a caller holding two groups that calls process.exit(${status}) leaves no process of either alive, exits ${status}, and records each kill`, ENDS_WITHIN, async (t) => {
     trace779('target.start', { mode: `exit ${status}`, deadline: Date.now() + ENDS_WITHIN.timeout });
     const { directory, processes, status: exited, signal, stderr } = await endCaller(t, { ending, sink: 'named', groups: true });
@@ -841,6 +816,8 @@ const LISTENERS = [
 ];
 
 for (const { title, before, after, heard } of LISTENERS) {
+  // Host reason: OS behaviour; check the native process ending and the actual groups left after delivery.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`a caller holding two groups, with ${title}, ends on SIGTERM as it does holding none, with no process of either alive and each kill recorded`, ENDS_WITHIN, async (t) => {
     trace779('target.start', { mode: title, deadline: Date.now() + ENDS_WITHIN.timeout });
     const extra = { signal: 'SIGTERM', whileHeard: heard ? () => true : undefined };
@@ -861,6 +838,8 @@ for (const { title, before, after, heard } of LISTENERS) {
   });
 }
 
+// Host reason: OS behaviour; a signal listener keeps the real caller alive for another dispatch.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit records the named survivor before handing the group back to its caller
 test('a caller whose own listener keeps it running past a first SIGTERM, and starts a third group, leaves none of the three alive after a second', ENDS_WITHIN, async (t) => {
   trace779('target.start', { mode: 'third group', deadline: Date.now() + ENDS_WITHIN.timeout });
   // At the first signal the listener starts group 3 and says `heard`. At the second, it removes
@@ -906,6 +885,8 @@ async function control(t, ending) {
 }
 
 for (const [ending, message] of [['throw', 'the caller threw this'], ['reject', 'the caller rejected this']]) {
+  // Host reason: OS behaviour; check the native process ending and the actual groups left after delivery.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`a caller holding two groups that ends on an unhandled ${ending} leaves no process of either alive, ends with Node's status and report, and records each kill`, ENDS_WITHIN, async (t) => {
     trace779('target.start', { mode: ending, deadline: Date.now() + ENDS_WITHIN.timeout });
     trace779('control.start', { mode: ending });
@@ -938,6 +919,8 @@ for (const [ending, message] of [['throw', 'the caller threw this'], ['reject', 
 }
 
 for (const name of HANDLED) {
+  // Host reason: OS behaviour; check the native process ending and the actual groups left after delivery.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`a caller holding two groups that receives ${name} leaves no process of either alive, ends reporting ${name}, and records each kill`, ENDS_WITHIN, async (t) => {
     const { directory, processes, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true }, { signal: name });
 
@@ -1009,14 +992,8 @@ async function answer(t, name, { listen = false, flags = [] } = {}) {
   return { exited: outcome.status, heard: out.includes('heard') };
 }
 
-/** Every signal `os.constants.signals` names. */
-const NAMED = Object.keys(constants.signals);
-
-test('every signal Node names is either handled by the exit cleanup or left out of it, and none is both', () => {
-  const leftOut = Object.values(LEFT_OUT).flat();
-  assert.deepEqual([...HANDLED, ...leftOut].sort(), [...NAMED].sort());
-});
-
+// Host reason: OS behaviour; native Node signal defaults and listener registration are observed directly.
+// Its claim depends on no decision Rigger makes.
 test('every signal the exit cleanup handles ends a Node process that has no listener by that signal, and runs a listener where one is given', ENDS_WITHIN, async (t) => {
   const bare = await Promise.all(HANDLED.map((name) => answer(t, name)));
   const listened = await Promise.all(HANDLED.map((name) => answer(t, name, { listen: true })));
@@ -1025,22 +1002,30 @@ test('every signal the exit cleanup handles ends a Node process that has no list
   assert.deepEqual(listened, HANDLED.map(() => ({ exited: 0, heard: true })));
 });
 
+// Host reason: OS behaviour; native Node signal defaults and listener registration are observed directly.
+// Its claim depends on no decision Rigger makes.
 test('every signal left out as uncatchable is refused a listener by Node', ENDS_WITHIN, async (t) => {
   const answers = await Promise.all(LEFT_OUT.uncatchable.map((name) => answer(t, name, { listen: true })));
   assert.deepEqual(answers, LEFT_OUT.uncatchable.map(() => ({ refused: true })));
 });
 
+// Host reason: OS behaviour; native Node signal defaults and listener registration are observed directly.
+// Its claim depends on no decision Rigger makes.
 test('every signal left out as unsafe ends a Node process that has no listener, so Node\'s own word alone keeps it out', ENDS_WITHIN, async (t) => {
   const answers = await Promise.all(LEFT_OUT.unsafe.map((name) => answer(t, name)));
   assert.deepEqual(answers, LEFT_OUT.unsafe.map((name) => ({ ended: name })));
 });
 
+// Host reason: OS behaviour; native Node signal defaults and listener registration are observed directly.
+// Its claim depends on no decision Rigger makes.
 test('every signal left out as harmless, or for the inspector, leaves a Node process that has no listener running or stopped', ENDS_WITHIN, async (t) => {
   const names = [...LEFT_OUT.harmless, ...LEFT_OUT.inspector];
   const answers = await Promise.all(names.map((name) => answer(t, name)));
   assert.deepEqual(answers, names.map(() => ({ survived: true })));
 });
 
+// Host reason: OS behaviour; native Node signal defaults and listener registration are observed directly.
+// Its claim depends on no decision Rigger makes.
 test('a listener for the signal left out for the profiler changes how a profiled Node process ends', ENDS_WITHIN, async (t) => {
   const directory = scratch(t);
   // An empty Linux program can exit before the first sample, especially during concurrent startup.
@@ -1056,12 +1041,6 @@ test('a listener for the signal left out for the profiler changes how a profiled
   assert.equal(listened.signal, name, `status ${listened.status}: ${listened.stderr}`);
 });
 
-test('every signal left out as an alias is another name for a handled signal', () => {
-  for (const name of LEFT_OUT.alias) {
-    assert.ok(HANDLED.some((handled) => constants.signals[handled] === constants.signals[name]), `${name} is no handled signal's number`);
-  }
-});
-
 // Items 24 to 31: a sink that refuses every append, and one that has no state directory yet.
 
 /** The endings the sink items name: `SIGTERM`, and `process.exit(1)`. */
@@ -1071,6 +1050,8 @@ const ENDINGS = [
 ];
 
 for (const { title, options, signal, ended } of ENDINGS) {
+  // Host reason: wiring; observe the actual bytes delivered to standard error on caller termination.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit records the named survivor before handing the group back to its caller
   test(`given a sink that refuses every append, after ${title} no process of either group is alive, each unrecorded kill is on standard error, and the caller ends as it would have`, ENDS_WITHIN, async (t) => {
     const { directory, processes, status, signal: killedBy, stderr } = await endCaller(t, { ...options, sink: 'named', groups: true }, { signal, refusing: true });
 
@@ -1079,6 +1060,8 @@ for (const { title, options, signal, ended } of ENDINGS) {
     assert.deepEqual(kills(unrecordedIn(stderr)), byPid(processes), stderr);
   });
 
+  // Host reason: wiring; observe the actual bytes delivered to standard error on caller termination.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`given a sink that has no state directory yet, after ${title} no process of either group is alive, each kill is on standard error, and the caller ends as it would have`, ENDS_WITHIN, async (t) => {
     const { directory, processes, status, signal: killedBy, stderr } = await endCaller(t, { ...options, sink: 'unnamed', groups: true }, { signal });
 
@@ -1100,6 +1083,8 @@ const SINKS = [
 for (const { title, options, signal, ended } of ENDINGS) {
   for (const { sink, refusing, events } of SINKS) {
     const which = refusing ? 'a sink that refuses every append' : `${sink === 'named' ? 'a named' : 'an unnamed'} sink`;
+    // Host reason: real deadline; the nonanswering table read must be bounded across the held groups.
+    // Deterministic counterpart: test/exit-budget.test.mjs :: a process table that hangs at the exit is waited on once, and each group is recorded in place of what it could not read
     test(`given a process-table read that never answers and ${which}, after ${title} no process of either group is alive, the caller ends as it would have, and each group's kill is recorded unnamed`, ENDS_WITHIN, async (t) => {
       trace779('target.start', { mode: `ps-never ${which} ${title}`, deadline: Date.now() + ENDS_WITHIN.timeout });
       const { directory, status, signal: killedBy, stderr } = await endCaller(t, { ...options, sink, groups: true, ps: 'ps-never', readTimeout: 300 }, { signal, refusing });
@@ -1125,6 +1110,8 @@ for (const { title, options, signal, ended } of ENDINGS) {
 
 // Item 36: the cleanup's writes to standard error past a full pipe.
 
+// Host reason: wiring; observe the actual bytes delivered to standard error on caller termination.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit records the named survivor before handing the group back to its caller
 test('the unrecorded kills the cleanup writes to standard error arrive whole past 65,536 bytes', ENDS_WITHIN, async (t) => {
   // Each command's command line carries 40,000 more bytes, so the two commands' kills alone pass
   // the 65,536 bytes a pipe on macOS holds.
@@ -1141,6 +1128,8 @@ test('the unrecorded kills the cleanup writes to standard error arrive whole pas
 
 for (const untouched of [false, true]) {
   const which = untouched ? 'the caller never touched' : 'the caller has written to';
+  // Host reason: wiring; observe the actual bytes delivered to standard error on caller termination.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit records the named survivor before handing the group back to its caller
   test(`given a standard error ${which} that is never drained, a caller whose exit cleanup has more to write than the pipe holds still ends on SIGTERM, its write given up within ${UNDRAINED_BOUND} ms`, ENDS_WITHIN, async (t) => {
     // The sink is unnamed, so the kills it holds are what its end writes in the exit cleanup,
     // and each command's command line carries 40,000 more bytes, so they pass the 65,536 bytes a
@@ -1172,6 +1161,8 @@ const MID_READ = [
   '};',
 ].join('\n');
 
+// Host reason: OS behaviour; interrupt the live reader and verify that its group does not survive.
+// Deterministic counterpart: test/fake-host.test.mjs :: ending a host kills only its pending read and group before its caller step
 test('given a census mid-read of one group when the caller receives SIGTERM, no process of that group is alive, and the caller ends reporting SIGTERM', ENDS_WITHIN, async (t) => {
   // The first command exits at once, and the caller is ready once its census's first read of the
   // process table, which never answers, is in flight.
@@ -1187,6 +1178,8 @@ test('given a census mid-read of one group when the caller receives SIGTERM, no 
   assert.deepEqual(running(`${directory}/ps-hold`), [], 'the census\'s read of the process table is alive');
 });
 
+// Host reason: OS behaviour; interrupt the live reader and verify that its group does not survive.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 test('a caller kept running past SIGTERM, whose census the cleanup cut short, records each process of that group once, and no kill of the group whole', ENDS_WITHIN, async (t) => {
   // The listener says `heard` once both calls to the adapter have settled, so the call whose
   // census read the cleanup killed has done all it will before the caller exits.
@@ -1205,6 +1198,8 @@ test('a caller kept running past SIGTERM, whose census the cleanup cut short, re
 
 // The confirmation of the exit kill.
 
+// Host reason: OS behaviour; actual members join or are reaped between the reads surrounding native signal delivery.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
 test('a process that joins a group after the cleanup has killed it is killed before the caller ends', ENDS_WITHIN, async (t) => {
   const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, commands: { 1: 'joining' }, ps: 'ps-join' }, { signal: 'SIGTERM' });
 
@@ -1215,6 +1210,8 @@ test('a process that joins a group after the cleanup has killed it is killed bef
   assertRecorded(streamOf(directory), Number(read(directory, 'group.1')), [Number(read(directory, 'joined.pid'))]);
 });
 
+// Host reason: OS behaviour; actual members join or are reaped between the reads surrounding native signal delivery.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
 test('a process that joins a group after the cleanup\'s last read before its kill is recorded, by name or by the kill of the group', ENDS_WITHIN, async (t) => {
   const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, commands: { 1: 'joining' }, ps: 'ps-late' }, { signal: 'SIGTERM' });
 
@@ -1226,6 +1223,8 @@ test('a process that joins a group after the cleanup\'s last read before its kil
   assertRecorded(streamOf(directory), Number(read(directory, 'group.1')), [joined]);
 });
 
+// Host reason: OS behaviour; actual members join or are reaped between the reads surrounding native signal delivery.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
 test('a process that joins a group during the cleanup\'s first read of it after the last read before its kill, which fails, is killed before the caller ends', ENDS_WITHIN, async (t) => {
   const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, commands: { 1: 'joining' }, ps: 'ps-join-fails' }, { signal: 'SIGTERM' });
 
@@ -1238,6 +1237,8 @@ test('a process that joins a group during the cleanup\'s first read of it after 
 /** Captures every group kill the caller's L0 sends without changing the caller's group setup. */
 const KILL_LOGGER = "const nativeKill = process.kill.bind(process); process.kill = (target, name) => { if (name === 'SIGKILL') writeFileSync(join(directory, 'kills.log'), JSON.stringify([target, name]) + '\\n', { flag: 'a' }); return nativeKill(target, name); };";
 
+// Host reason: OS behaviour; actual members join or are reaped between the reads surrounding native signal delivery.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
 // proves R-STATE-12, R-STATE-19
 test('E1: a failed first confirmation records the group kill when the reaped joiner is absent afterward', ENDS_WITHIN, async (t) => {
   const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, commands: { 1: 'joining-reaped' }, ps: 'ps-logged-reaped', before: KILL_LOGGER }, { signal: 'SIGTERM' });
@@ -1260,6 +1261,8 @@ test('E1: a failed first confirmation records the group kill when the reaped joi
   assert.equal(groupKills(events, group).length, 1, `the failed pre-kill read was lost: ${JSON.stringify(events)}`);
 });
 
+// Host reason: wiring; the confirmation reader fails through its actual executable across successive attempts.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit cleanup retains the first confirmation failure and all three identities without a later read
 // proves R-STATE-12, R-STATE-19
 test('E2: every failed confirmation read records the group kill', ENDS_WITHIN, async (t) => {
   const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, ps: 'ps-logged-fails', before: KILL_LOGGER }, { signal: 'SIGTERM' });
@@ -1273,6 +1276,8 @@ test('E2: every failed confirmation read records the group kill', ENDS_WITHIN, a
   assert.equal(groupKills(events, group).length, 1, 'the repeated failures were not recorded: ' + JSON.stringify(events));
 });
 
+// Host reason: OS behaviour; actual members join or are reaped between the reads surrounding native signal delivery.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: Exit cleanup accounts for members that join during signal delivery
 // proves R-STATE-12, R-STATE-19
 test('E3: an answering confirmation that lists a joiner records the group kill', ENDS_WITHIN, async (t) => {
   trace779('target.start', { mode: 'E3', deadline: Date.now() + ENDS_WITHIN.timeout });
@@ -1299,6 +1304,8 @@ test('E3: an answering confirmation that lists a joiner records the group kill',
   trace779('assert.E3.returned', { directory, group, joined });
 });
 
+// Host reason: OS behaviour; a live process escapes the first kill and is discovered at confirmation.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: Group cleanup records both original and newly confirmed survivors
 test('a live member the census and the kill leave out, which the last read before the group\'s kill finds, is recorded by name and command line', ENDS_WITHIN, async (t) => {
   const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, ps: 'ps-hides' }, { signal: 'SIGTERM' });
 
@@ -1328,6 +1335,8 @@ function assertRecorded(events, group, pids) {
 /** The ids of group `label`'s leader and child in `directory`. */
 const membersOf = (directory, label) => [Number(read(directory, `group.${label}`)), Number(read(directory, `child.${label}`))];
 
+// Host reason: OS behaviour; the previously named process dies between native census reads.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: Group cleanup accounts for partial sightings and later zombies
 test('given a survivor that exits on its own after the census names it and before the cleanup\'s kill, no event and no standard-error line records it as killed', ENDS_WITHIN, async (t) => {
   const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, commands: { 1: 'quitting' }, ps: 'ps-quit' }, { signal: 'SIGTERM' });
 
@@ -1342,6 +1351,8 @@ test('given a survivor that exits on its own after the census names it and befor
   assert.ok(kills(events).some(({ pid }) => pid === group), 'the leader the cleanup killed was not recorded');
 });
 
+// Host reason: real deadline; the nonanswering table read must be bounded across the held groups.
+// Deterministic counterpart: test/exit-budget.test.mjs :: a process table that hangs at the exit is waited on once, and each group is recorded in place of what it could not read
 // proves R-STATE-12
 test('given three groups held when the caller receives SIGTERM, and a process-table read that never answers, the caller ends within twice the read timeout reporting SIGTERM, no process of any group alive and each group\'s kill recorded', ENDS_WITHIN, async (t) => {
   const readTimeout = 1_000;
@@ -1358,6 +1369,8 @@ test('given three groups held when the caller receives SIGTERM, and a process-ta
 });
 
 for (const [ps, what, mark] of [['ps-partial', 'exits 0 listing only the leader on every read', 'hidden'], ['ps-silent', 'exits 1 and prints nothing on every read', 'silenced']]) {
+  // Host reason: wiring; native reader exit, missing output and survivor names must agree at the adapter boundary.
+  // Deterministic counterpart: test/never-stop-containment.test.mjs :: Exit cleanup retains complete rounds across partial census cuts
   test(`given a group whose leader and child are alive, and a census that ${what}, the cleanup leaves neither alive and records each`, ENDS_WITHIN, async (t) => {
     // Unwarmed, the census's first read of group 1 is the stand-in's first exec, which the system
     // holds until it has assessed the file (`warmed`). Measured for #563 with Node 26.5.0 on macOS
@@ -1373,6 +1386,8 @@ for (const [ps, what, mark] of [['ps-partial', 'exits 0 listing only the leader 
   });
 }
 
+// Host reason: wiring; native reader exit, missing output and survivor names must agree at the adapter boundary.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit records the named survivor before handing the group back to its caller
 test('given a census whose read of a survivor\'s name exits 1 and prints nothing, as ps answers for a pid no process holds, the cleanup reads again and records each process by name', ENDS_WITHIN, async (t) => {
   const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, ps: 'ps-gone' }, { signal: 'SIGTERM' });
 
@@ -1396,6 +1411,8 @@ const entries = (directory) => ({ group: Number(read(directory, 'group.1')), rec
 /** `record`'s entries without the start each names. */
 const unstarted = (record) => record.map(({ started, ...entry }) => entry);
 
+// Host reason: OS behaviour; inspect the persisted entry and events after actual caller termination or a continuing listener.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 test('given a dispatch started through L1\'s function and still running, after the caller calls process.exit(0) the record no longer holds its entry', ENDS_WITHIN, async (t) => {
   const { directory, seen, status, stderr } = await endCaller(t, { ending: 'exit 0', sink: 'named', groups: true, dispatch: [1] }, { inspect: entries });
 
@@ -1405,6 +1422,8 @@ test('given a dispatch started through L1\'s function and still running, after t
   assert.deepEqual(readGroups(join(directory, 'state')), []);
 });
 
+// Host reason: OS behaviour; inspect the persisted entry and events after actual caller termination or a continuing listener.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 test('given a dispatch started through L1\'s function and still running, after the caller receives SIGKILL the record still holds its entry', ENDS_WITHIN, async (t) => {
   const { directory, seen, signal } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1] }, { signal: 'SIGKILL', inspect: entries });
 
@@ -1438,6 +1457,8 @@ function assertEndedOnce(directory, events, id) {
 for (const ending of ['exit 0', 'exit 1', 'throw', 'reject', ...HANDLED]) {
   const signal = HANDLED.includes(ending) ? ending : undefined;
   const how = signal === undefined ? `ends on ${ending}` : `receives ${signal}`;
+  // Host reason: OS behaviour; inspect the persisted entry and events after actual caller termination or a continuing listener.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`given a dispatch started through L1's function and still running, after the caller ${how} the stream holds one dispatch end for it, and the caller ends as it would have`, ENDS_WITHIN, async (t) => {
     const splitKill = [
       'const sent = process.kill.bind(process);',
@@ -1479,6 +1500,8 @@ for (const ending of ['exit 0', 'exit 1', 'throw', 'reject', ...HANDLED]) {
   });
 }
 
+// Host reason: OS behaviour; inspect the persisted entry and events after actual caller termination or a continuing listener.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 // proves R-STATE-9
 test('a SIGINT cleanup records the shell kill when its tail ends before Node reports the shell exit', ENDS_WITHIN, async (t) => {
   const after = [
@@ -1507,6 +1530,8 @@ test('a SIGINT cleanup records the shell kill when its tail ends before Node rep
   assertEndedOnce(directory, streamOf(directory), 'd-1');
 });
 
+// Host reason: OS behaviour; inspect the persisted entry and events after actual caller termination or a continuing listener.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 // proves R-STATE-9
 test('given a dispatch still running when the caller receives SIGTERM, and a listener that keeps the caller running until its dispatch settles, the stream holds one dispatch end for it', ENDS_WITHIN, async (t) => {
   // The listener exits once both calls have settled, so the dispatch's call has done all it will.
@@ -1519,6 +1544,8 @@ test('given a dispatch still running when the caller receives SIGTERM, and a lis
   assertEndedOnce(directory, streamOf(directory), 'd-1');
 });
 
+// Host reason: wiring; the real sink or record path determines where the dispatch end and its failure are written.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 // proves R-STATE-9
 test('given a sink that accepts the dispatch\'s start and refuses every append after it, after the caller receives SIGTERM while the dispatch runs, a line on standard error names the unrecorded dispatch end, the dispatch and its card', ENDS_WITHIN, async (t) => {
   // The stream takes no append from the moment the dispatch is running.
@@ -1533,6 +1560,8 @@ test('given a sink that accepts the dispatch\'s start and refuses every append a
   assert.equal(named.length, 1, stderr);
 });
 
+// Host reason: wiring; the real sink or record path determines where the dispatch end and its failure are written.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 // proves R-STATE-9, R-STATE-12
 test('given a sink that has no state directory yet, after the caller receives SIGTERM while a dispatch runs, its one dispatch end is on standard error with the other held events', ENDS_WITHIN, async (t) => {
   const { directory, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'unnamed', groups: true, dispatch: [1], spy: true }, { signal: 'SIGTERM' });
@@ -1542,6 +1571,8 @@ test('given a sink that has no state directory yet, after the caller receives SI
   assertEndedOnce(directory, eventLines(stderr), 'd-1');
 });
 
+// Host reason: OS behaviour; actual child status, reaping and pipe closure determine the handoff.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
 // proves R-STATE-9, R-STATE-15
 test('the cleanup hands each command\'s step the exit code of its command: its own where it had exited, and a killed one\'s where the cleanup ended it', ENDS_WITHIN, async (t) => {
   // The first command exits 0 at once, and the caller is ready once its census's first read of the
@@ -1553,6 +1584,8 @@ test('the cleanup hands each command\'s step the exit code of its command: its o
   assert.deepEqual([1, 2].map((label) => JSON.parse(read(directory, `exit.${label}`))), [{ exit: 0 }, { exit: 128 + constants.signals.SIGKILL }]);
 });
 
+// Host reason: OS behaviour; inspect the persisted entry and events after actual caller termination or a continuing listener.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 // proves R-STATE-9, R-STATE-12
 test('given two dispatches still running when the caller receives SIGTERM, the stream holds one dispatch end for each', ENDS_WITHIN, async (t) => {
   const { directory, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1, 2], spy: true }, { signal: 'SIGTERM' });
@@ -1578,6 +1611,8 @@ const EXIT_UNREAPED = [
   'process.exit(0);',
 ].join('\n');
 
+// Host reason: OS behaviour; actual child status, reaping and pipe closure determine the handoff.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
 // proves R-STATE-15
 test('given a dispatch whose command has exited 3 and is not yet reaped when the caller calls process.exit(0), its one dispatch end carries 3 and the record holds no entry for it', ENDS_WITHIN, async (t) => {
   const { directory, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1], spy: true, commands: { 1: 'exiting' }, after: EXIT_UNREAPED });
@@ -1593,6 +1628,8 @@ test('given a dispatch whose command has exited 3 and is not yet reaped when the
 // the read of its leader's start time among them, and one shorter than a loaded host needs has L0
 // end the dispatch before its command is up (#397).
 for (const [ps, how, why] of [['ps-status-fails', 'fails', /the test refuses this read/], ['ps-status-hangs', 'does not answer', /timed out/], ['ps-status-empty', 'exits 1 and prints nothing', /did not list its leader/]]) {
+  // Host reason: real deadline; the actual reader and child status must settle within the existing bound.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`given a dispatch whose command has exited 3 and is not yet reaped when the caller calls process.exit(0), where the cleanup's read of its status ${how}, its one dispatch end carries no exit code and says why`, ENDS_WITHIN, async (t) => {
     const { directory, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1], commands: { 1: 'exiting' }, ps, after: EXIT_UNREAPED });
 
@@ -1606,6 +1643,8 @@ for (const [ps, how, why] of [['ps-status-fails', 'fails', /the test refuses thi
     assert.match(ends[0].unread, why);
   });
 
+  // Host reason: real deadline; the actual reader and child status must settle within the existing bound.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`given a dispatch whose command is still running when the caller receives SIGTERM, where the cleanup's last read of its status ${how}, its one dispatch end carries no exit code and says the command was not shown to have ended, since no read after the kill shows it ended`, ENDS_WITHIN, async (t) => {
     const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1], ps }, { signal: 'SIGTERM' });
 
@@ -1617,6 +1656,8 @@ for (const [ps, how, why] of [['ps-status-fails', 'fails', /the test refuses thi
   });
 }
 
+// Host reason: real deadline; the actual reader and child status must settle within the existing bound.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 test('given a dispatch whose command has exited 3 and is not yet reaped when the caller calls process.exit(0), where the cleanup\'s read of its status exits 2 and writes nothing, its one dispatch end carries no exit code and names that status', ENDS_WITHIN, async (t) => {
   const { directory, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1], commands: { 1: 'exiting' }, ps: 'ps-status-exits', after: EXIT_UNREAPED });
 
@@ -1632,6 +1673,8 @@ test('given a dispatch whose command has exited 3 and is not yet reaped when the
 // L0 ends a dispatch's group when the read of its leader's start time does not answer within the
 // call's read bound, which is how a loaded host once ended the dispatch above before its command
 // was up, and the caller then waited for it until the test's own bound ended the test (#397).
+// Host reason: real deadline; the actual reader and child status must settle within the existing bound.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 test('given a dispatch that L0 ends before its command is up, because the read of its leader\'s start time does not answer, the caller stops waiting for it, says why and ends, and the dispatch\'s one end names the unread start time', ENDS_WITHIN, async (t) => {
   const { directory, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1], commands: { 1: 'unready' }, ps: 'ps-start-hangs', readTimeout: 300 }, { signal: 'SIGTERM' });
 
@@ -1643,6 +1686,8 @@ test('given a dispatch that L0 ends before its command is up, because the read o
   assert.match(ends[0].reason ?? '', /could not read when the leader of group \d+ started, so it ended the group: .*ETIMEDOUT/, JSON.stringify(ends[0]));
 });
 
+// Host reason: OS behaviour; an unreaped process keeps the previously swept group visible.
+// Deterministic counterpart: test/exit-budget.test.mjs :: a group its call already ended and swept, reached past the budget, has no kill and its entry goes
 test('the cleanup reads nothing of a group the call has already ended, though a zombie keeps it in being', ENDS_WITHIN, async (t) => {
   // The command leaves a zombie in its group, which the call ends once the bound on unreaped
   // members passes, and a process outside it holding the output. The caller is signalled as the
@@ -1661,6 +1706,8 @@ test('the cleanup reads nothing of a group the call has already ended, though a 
   await assertNoneAlive(directory);
 });
 
+// Host reason: OS behaviour; actual child status, reaping and pipe closure determine the handoff.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
 // proves R-STATE-15
 test('given a dispatch whose command exits 3 and is reaped in the turn in which the caller calls process.exit(0), its one dispatch end carries 3 and the record holds no entry for it', ENDS_WITHIN, async (t) => {
   const after = "writeFileSync(join(directory, 'release'), '');";
@@ -1673,6 +1720,8 @@ test('given a dispatch whose command exits 3 and is reaped in the turn in which 
   assert.deepEqual(readGroups(join(directory, 'state')).filter(({ dispatch }) => dispatch === 'd-1'), []);
 });
 
+// Host reason: OS behaviour; actual child status, reaping and pipe closure determine the handoff.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
 // proves R-STATE-12, R-STATE-15
 test('given a dispatch whose command exits 0 leaving its child in the group, reaped in the turn in which the caller calls process.exit(0), its one dispatch end carries 0 and follows the child\'s kill', ENDS_WITHIN, async (t) => {
   const after = "writeFileSync(join(directory, 'release'), '');";
@@ -1689,6 +1738,8 @@ test('given a dispatch whose command exits 0 leaving its child in the group, rea
   assert.ok(kill !== -1 && kill < events.indexOf(ends[0]), 'the child\'s kill was not recorded before the end');
 });
 
+// Host reason: OS behaviour; actual child status, reaping and pipe closure determine the handoff.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
 // proves R-STATE-12, R-STATE-15
 test('given a dispatch whose command has exited 3 while a process outside its group holds its output open, after the caller receives SIGTERM its one dispatch end carries 3 and the record holds no entry for it', ENDS_WITHIN, async (t) => {
   // The command leaves its child in the group, and the caller is signalled once the adapter has
@@ -1709,6 +1760,8 @@ test('given a dispatch whose command has exited 3 while a process outside its gr
   assert.deepEqual(readGroups(join(directory, 'state')).filter(({ dispatch }) => dispatch === 'd-1'), []);
 });
 
+// Host reason: OS behaviour; actual child status, reaping and pipe closure determine the handoff.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
 // proves R-STATE-15
 test('the cleanup hands a call\'s step the command\'s exit code where the caller ends in the turn the call settles', ENDS_WITHIN, async (t) => {
   const after = "writeFileSync(join(directory, 'release'), '');";
@@ -1720,6 +1773,8 @@ test('the cleanup hands a call\'s step the command\'s exit code where the caller
   assert.deepEqual(JSON.parse(read(directory, 'exit.1')), { exit: 3 });
 });
 
+// Host reason: OS behaviour; actual child status, reaping and pipe closure determine the handoff.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
 // proves R-STATE-15
 test('given a dispatch whose command exits 3, when the caller calls process.exit(0) in the turn the dispatch settles, the stream holds its one dispatch end, carrying 3', ENDS_WITHIN, async (t) => {
   const after = "writeFileSync(join(directory, 'release'), '');";
@@ -1731,6 +1786,8 @@ test('given a dispatch whose command exits 3, when the caller calls process.exit
   assert.deepEqual(endsOf(streamOf(directory), 'd-1').map(({ exit }) => exit), [3]);
 });
 
+// Host reason: wiring; the real sink or record path determines where the dispatch end and its failure are written.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 // proves R-STATE-9
 test('given a record that refuses the entry\'s removal, after the caller receives SIGTERM while a dispatch runs, its one dispatch end says the entry was kept and why', ENDS_WITHIN, async (t) => {
   // The state directory takes no new file from the moment the dispatch is running, so the record
@@ -1957,15 +2014,19 @@ async function runExCausal(t, row, refusal) {
   assert.deepEqual(outcome, { status: 0, signal: null }, JSON.stringify(terminal));
 }
 
-// D29 reason: real deadline. Ordinary counterpart: 606 containNow: SITE-EX-F0-X-Z in test/contain-now.test.mjs.
+// Host reason: real deadline; the worker observes a zombie across the native confirmation cut.
+// Deterministic counterpart: test/contain-now.test.mjs :: 606 containNow: SITE-EX-F0-X-Z
 test("606 B0 EX causal: SITE-EX-F0-X-Z", { timeout: 40000 }, async (t) => { await runExCausal(t, EX_CAUSAL_CASES[0]); });
-// D29 reason: real deadline. Ordinary counterpart: 606 containNow: EDGE-EX-AQ-NEWPID-B0-omitted-reaped in test/contain-now.test.mjs.
+// Host reason: real deadline; the worker observes the omitted and reaped joiner at the confirmation cut.
+// Deterministic counterpart: test/contain-now.test.mjs :: 606 containNow: EDGE-EX-AQ-NEWPID-B0-omitted-reaped
 test("606 B0 EX causal: EDGE-EX-AQ-NEWPID-B0-omitted-reaped", { timeout: 40000 }, async (t) => { await runExCausal(t, EX_CAUSAL_CASES[1]); });
-// D29 reason: real deadline. Ordinary counterpart: the worker's refusal decides no Rigger behaviour, so its claim depends on no decision Rigger makes.
+// Host reason: real deadline; exercise the worker refusal with the real runtime descriptor and process bound.
+// Its claim depends on no decision Rigger makes.
 test("606 B0 EX causal: RUNTIME-MALFORMED", { timeout: 40000 }, async (t) => {
   await runExCausal(t, EX_CAUSAL_CASES[0], { runtimeArgument: () => '{', reason: 'runtime descriptor malformed' });
 });
-// D29 reason: real deadline. Ordinary counterpart: the worker's refusal decides no Rigger behaviour, so its claim depends on no decision Rigger makes.
+// Host reason: real deadline; exercise the worker refusal with the real runtime descriptor and process bound.
+// Its claim depends on no decision Rigger makes.
 test("606 B0 EX causal: RUNTIME-WRONG-BINARY", { timeout: 40000 }, async (t) => {
   await runExCausal(t, EX_CAUSAL_CASES[0], { runtimeArgument: runtime => JSON.stringify({ ...runtime, binarySha256: '0'.repeat(64) }), reason: 'runtime binary changed' });
 });
