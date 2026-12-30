@@ -1057,7 +1057,7 @@ test('after the owner reopens admission, the next limit with no reset time waits
   await limitedUndated(world);
   await pullAt(world, world.clock.now() + HOUR);
   await pullAt(world, world.clock.now() + 2 * HOUR);
-  assert.equal(world.admission().closers.filter(({ limit }) => limit.trial).length, 2, 'the premise: two refused trials');
+  assert.equal(world.admission().closers.filter(({ limit }) => limit?.trial).length, 2, 'the premise: two refused trials');
   await resumed(world);
   await pullAt(world, world.clock.now() + 1);
   assert.equal(world.admission().state, 'closed', 'the limit met again after the reopening');
