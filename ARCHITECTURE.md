@@ -5540,13 +5540,13 @@ CLI and config row.
 |---|---|
 | L0 | 4,220 |
 | L1 | 1,960 |
-| L2 | 2,370 |
+| L2 | 2,380 |
 | The gate | 50 |
-| L3 | 3,090 |
-| L5 | 530 |
-| L6 | 0 |
+| L3 | 3,160 |
+| L5 | 540 |
+| L6 | 10 |
 | CLI and config | 3,190 |
-| **Package** | **15,410** |
+| **Package** | **15,510** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5593,6 +5593,12 @@ by 20. The rise is the 4 lines that card adds to the row and the 11 the row was 
 rounded up to the next ten. L2's row gives the 20, which it does not spend, so the package total
 does not change.
 
+Closing admission at a maker's and a judge's usage limit on the card workflow (#2128), with #2109
+beside it, raises L3's row and the package total by 100 each, on 2026-12-29. The sizes are
+judgments. Their premise is `src/scheduling/` at 3,046 lines on `main` at `f1b246d3`, measured by
+`npm run budget:package`, with about 21 lines from #2128 and about 11 from #2109. Work those cards
+do not name is outside the premise.
+
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
 adds there, as `npm run budget:package` counts them.
@@ -5602,12 +5608,6 @@ and the CLI and config row each give 10 they do not spend, and the package total
 sizes are judgments. Their premise is the architect's sketch of that look, measured with `npm run
 budget:package` on 2026-12-29 over `main` at `c3620bc4` with #1571's change merged. It read L0 at
 4,212 lines, L1 at 1,946, L5 at 529, and the CLI and config at 3,183.
-
-`main` at `09007839` reads L3's row at 3,078 lines, past its figure, and the look for closed
-cards' directories adds 3. L3's row rises by 30, to the next ten above what the two read together.
-L2's, L5's and L6's rows each give 10 they do not spend, and the package total is unchanged. The
-premise is `npm run budget:package` on 2026-12-29 with that `main` merged, which read L2 at 2,366
-lines, L3 at 3,081 and L5 at 529.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.
