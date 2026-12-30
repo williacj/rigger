@@ -474,3 +474,67 @@ Measured at `340a8e6a`: L3 3,133 of 3,160, CLI and config 3,189 of 3,190, L1 1,9
 
 - `npm test` at `340a8e6a`: 11,714 tests, 11,711 passed, 1 skipped, 2 to do, none failed.
 - `npm run test:host` at `340a8e6a`, on the same 17 files: 941 tests, all passed.
+
+## The merge of `main` at `390ecac5`, and five known gaps
+
+`701d4d96` merges `main`, which carries #2186 (#2130's change to the scratch removal). `ARCHITECTURE.md`
+and the matrix conflicted; `src/execution/workspace.mjs` merged as text and was then read as code.
+`7fe8c3d2` adds the settled text below.
+
+### The five known gaps
+
+The third round's judges, on `367bf620`, found five faults. The owner accepted all five as known gaps
+(PV-U140, 1542#8220220882). No code was written for them. `ARCHITECTURE.md`, "A closed card's
+directories", lists them under "Known gaps", and `R-WORK-85` points there:
+
+1. A worktree git cannot reach at that moment: the prune forgets its registration and what was staged.
+2. A link at a closed card's path to another card's workspace, switched to the closed card's branch.
+3. A person's lock with the reason `initializing`.
+4. A tracked file gone, with a directory of only ignored files in its place.
+5. A parent directory L1 cannot list.
+
+### What #2186 changes for a closed card
+
+`removeClosedCard` runs `removeCardDirectories`, whose scratch deletion #2186 rewrote. Read in the
+merged code, and no fault of the merge was found:
+
+- **Every path left is still named.** A deletion that leaves anything fails with each path and why, and
+  the scratch directory is named with that. It now goes on past a path that will not go, where the
+  synchronous delete stopped at the first.
+- **A directory another removal in the process has marked** is passed over and not named itself. The
+  card's directory under `scratch` is then not empty, so that one is named. The look runs with no claim
+  held and no `card-<n>` workflow open, so no such removal is expected then.
+- **A refused event** is still answered as `unrecorded`. The new walk and deletion emit no event, and
+  turn only file-system failures into reasons.
+- **The checks before a scratch deletion** now run by asynchronous calls. Before, the search for a
+  checkout and the deletion after it were one synchronous run. The mark keeps this process's other
+  removals and makes off the directory between them. It does not stop another process, so a checkout
+  one makes there in that time would go. The checks of the whole card already had such a gap before
+  its removal, since git calls run between them.
+- `emptied` and `keptWhole` use nothing #2186 changed.
+
+### Budget after this merge
+
+`npm run budget:package` at `7fe8c3d2`, summed by row:
+
+| Row | Measured | Budget |
+|---|---|---|
+| L0 | 4,217 | 4,220 |
+| L1 | 2,118 | 2,120 |
+| L2 | 2,366 | 2,380 |
+| The gate | 43 | 50 |
+| L3 | 3,149 | 3,160 |
+| L5 | 529 | 530 |
+| L6 | 0 | 10 |
+| CLI and config | 3,189 | 3,190 |
+| Package | 15,611 | 15,660 |
+
+### Verification after this merge
+
+The merge and the text changed no code or test of this card, so the receipts above were not run again.
+
+- `npm test` at `7fe8c3d2`: 11,720 tests, 11,717 passed, 1 skipped, 2 to do, none failed.
+- `npm run test:host` at `7fe8c3d2`: 1,084 tests, all passed. The files are the 17 of round 3, #2186's
+  `test/dispatch-activities-host.test.mjs` among them, and `test/judge-leftovers.test.mjs`,
+  `test/dispatch.test.mjs`, `test/maker-dispatch.test.mjs`, `test/restart-concurrency.test.mjs` and
+  `test/coordinator-suite-slot.test.mjs`. The whole host tier was not run.
