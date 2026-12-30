@@ -786,36 +786,39 @@ test('P7, a usage limit: a panel owes a hold notice where any judge\'s settle an
   }
 });
 
-test('P6, a usage limit: a panel whose judge\'s hold did not stand whole ends rejected with that hold\'s failure first, once it has done all it would do with no limit, a notice owed only for the limit that failed ends as it would with no limit, and a cancelled notice ends it cancelled', () => {
+test('P6, a usage limit: a panel whose judge\'s hold did not stand whole ends rejected with that hold\'s failure first, a refused record ahead of another, whichever judge held it, once it has done all it would do with no limit, a notice owed only for the limit that failed ends as it would with no limit, and a cancelled notice ends it cancelled', () => {
   const UNHELD_JUDGE = limitUnheld('judge');
   let cases = 0;
   for (const held of LIMIT_HOLDS) {
-    for (const both of [false, true]) {
+    // No second judge (`null`), or a second whose own hold, after the owner's `resume` removed the first's closer, came to any of the holds.
+    for (const second of [null, ...LIMIT_HOLDS]) {
       for (const judgeFailed of [false, true]) {
         for (const decided of ['hold', 'move', 'escalate']) {
           for (const noticeCame of ['opened', 'failed', 'cancelled']) {
             for (const ended of [false, true]) {
               cases += 1;
-              const hold = held === undefined ? {} : { held };
-              // One judge stopped at the limit, or two, the second answering the first's hold as `limitHeld` answers it for a card's one hold.
-              const tries = [{ value: { outcome: 'ran', ...hold, ...(ended ? { ended: 'START_TO_CLOSE' } : {}) } }, ...(both ? [{ value: { outcome: 'ran', ...hold } }] : []), ...(judgeFailed ? [keptFailure('judge 2', false)] : [])];
+              const holdOf = (each) => (each === undefined ? {} : { held: each });
+              const tries = [{ value: { outcome: 'ran', ...holdOf(held), ...(ended ? { ended: 'START_TO_CLOSE' } : {}) } }, ...(second === null ? [] : [{ value: { outcome: 'ran', ...holdOf(second) } }]), ...(judgeFailed ? [keptFailure('judge 3', false)] : [])];
+              const holds = [held, second].filter((each) => each !== undefined && each !== null);
+              // The hold the run reports: a refused record ahead of any other, then the first not whole.
+              const unwhole = holds.find((each) => each === 'unrecorded') ?? holds.find((each) => each !== 'closed');
               const decision = { action: decided, code: 'c' };
               const notice = noticeCame === 'opened' ? { value: { outcome: 'opened' } } : keptFailure('the notice', noticeCame === 'cancelled');
               const noticeFails = noticeCame !== 'opened';
               const sources = { decide: { value: decision }, escalate: { value: { action: 'escalate', outcome: 'routed', to: 'owner' } }, notice };
               const { steps, end } = drive((sofar) => panelNext({ card: 12, tries, done: sofar, cancelled: false, run: RUN }), (step) => sources[step.step]);
-              const at = `held ${held ?? 'none'}, both ${both}, a judge failed ${judgeFailed}, decided ${decided}, notice ${noticeCame}, ended ${ended}`;
+              const at = `held ${held ?? 'none'}, second ${second === null ? 'no judge' : second ?? 'none'}, a judge failed ${judgeFailed}, decided ${decided}, notice ${noticeCame}, ended ${ended}`;
               // The rule: `decide`, the escalation, then a notice where a hold was decided or a limit's closer saved.
-              const owed = decided === 'hold' || NOTICED.includes(held);
+              const owed = decided === 'hold' || holds.some((each) => NOTICED.includes(each));
               assert.deepEqual(steps, ['decide', ...(decided === 'escalate' ? ['escalate'] : []), ...(owed ? ['notice'] : [])], `${at}: the steps`);
               // Then a cancelled notice ahead of all, the hold not whole, a judge's failure, and a failed notice only where a decided hold owed it.
               const kept = owed && noticeCame === 'cancelled' ? ['cancelled'] : [
-                ...(held !== undefined && held !== 'closed' ? ['limit'] : []),
+                ...(unwhole !== undefined ? ['limit'] : []),
                 ...(judgeFailed ? ['judge'] : []),
                 ...(noticeFails && decided === 'hold' ? ['notice'] : []),
               ];
               if (kept[0] === 'cancelled') assert.deepEqual(end, { step: 'throw', failure: notice.failure }, `${at}: the notice's cancellation`);
-              else if (kept[0] === 'limit') assert.deepEqual(reported(end), [...UNHELD_JUDGE[held], true], `${at}: the hold's failure first`);
+              else if (kept[0] === 'limit') assert.deepEqual(reported(end), [...UNHELD_JUDGE[unwhole], true], `${at}: the hold's failure first`);
               else if (kept[0] === 'judge') assert.deepEqual(end, { step: 'throw', failure: tries.at(-1).failure }, `${at}: the judge's failure`);
               else if (kept[0] === 'notice') assert.deepEqual(end, { step: 'throw', failure: notice.failure }, `${at}: the decided hold's failed notice`);
               else if (ended) assert.equal(end.failure?.type, FAILURE_TYPES.ended, `${at}: the start-to-close timeout's typed failure`);
@@ -829,7 +832,7 @@ test('P6, a usage limit: a panel whose judge\'s hold did not stand whole ends re
       }
     }
   }
-  assert.equal(cases, LIMIT_HOLDS.length * 2 * 2 * 3 * 3 * 2, 'every combination ran');
+  assert.equal(cases, LIMIT_HOLDS.length * (LIMIT_HOLDS.length + 1) * 2 * 3 * 3 * 2, 'every combination ran');
 });
 
 // The break: a hold of L2's whose admission.close record was refused (#2109) is read as a usage limit's,
@@ -925,6 +928,36 @@ test('S3 and S4, a usage limit: the maker\'s settle answering a hold whose close
     }
   }
   assert.equal(cases, LIMIT_HOLDS.length * 3 * 3, 'every combination ran');
+});
+
+// A maker's settle answering `review` has `decide` asked again, which may dispatch a maker again; that
+// maker's close, after the owner's `resume`, is its own, so it may not stand whole where the first did.
+test('S3 and S4, a usage limit: two makers\' settles in one run report a refused record ahead of another hold not whole, then the first not whole, in either order, and the notice comes once', () => {
+  const UNHELD_MAKER = limitUnheld('maker');
+  let cases = 0;
+  for (const first of LIMIT_HOLDS) {
+    for (const second of LIMIT_HOLDS) {
+      cases += 1;
+      const holdOf = (held) => (held === undefined ? {} : { held });
+      const settles = [{ value: { outcome: 'review', ...holdOf(first) } }, { value: { outcome: 'finished', ...holdOf(second) } }];
+      const decision = { action: 'dispatch', code: 'd' };
+      let settled = 0;
+      const run = drive((done) => dispatchingNext({ card: 12, done }), (step) => {
+        if (step.step === 'settle') { settled += 1; return settles[settled - 1]; }
+        if (step.step === 'decide') return { value: settled < 2 ? decision : WAIT };
+        return { ...ANSWERS, limitNotice: { value: { outcome: 'opened' } } }[step.step] ?? { value: { outcome: `${step.step} answered` } };
+      });
+      const at = `holds ${first ?? 'none'} then ${second ?? 'none'}`;
+      assert.equal(run.steps.filter((each) => each === 'settle').length, 2, `${at}: the premise, two makers settled`);
+      const holds = [first, second].filter((each) => each !== undefined);
+      const noticed = holds.some((each) => NOTICED.includes(each));
+      assert.equal(run.steps.filter((each) => each === 'limitNotice').length, noticed ? 1 : 0, `${at}: the notice once, for the first saved closer`);
+      const unwhole = holds.find((each) => each === 'unrecorded') ?? holds.find((each) => each !== 'closed');
+      if (unwhole !== undefined) assert.deepEqual(reported(run.end), [...UNHELD_MAKER[unwhole], true], `${at}: the hold's failure`);
+      else assert.equal(run.end.step, 'return', `${at}: the answer it gives with no limit`);
+    }
+  }
+  assert.equal(cases, LIMIT_HOLDS.length * LIMIT_HOLDS.length, 'every combination ran');
 });
 
 test('S3 and S4, a usage limit: the maker\'s hold not whole is reported ahead of a later step\'s failure, and a cancellation ahead of it', () => {
