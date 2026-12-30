@@ -30,6 +30,7 @@ import { LEAST_HEARTBEAT_INTERVAL } from '../src/config/validate.mjs';
 import { liveHeartbeat } from '../src/config/live.mjs';
 import { activitiesWorld, CARD } from './activities-world.mjs';
 import { alive, fixture, processState, until } from './process-fixtures.mjs';
+import { closesAfter } from './workflow-observation.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
 import { fileNamespace, runDevServer, temporalCli } from './temporal-dev-server.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -177,13 +178,6 @@ async function goneAt(t, pids) {
   return Date.now();
 }
 
-/** Reads `handle`'s run until every one of `pids` has ended, failing where the Service shows it closed while one still ran. */
-async function closesAfter(handle, pids, what) {
-  while (pids.some(alive)) {
-    const { closeTime } = await handle.describe();
-    assert.ok(!(closeTime && pids.some(alive)), `${what}: the run closed while a process of its groups still ran`);
-  }
-}
 
 /** The last confirmed contact with the Service the worker recorded in `contacts` at or before `by`. */
 const lastContact = (contacts, by = Infinity) => Math.max(...readFileSync(contacts, 'utf8').split('\n').filter(Boolean).map(Number).filter((at) => at <= by));
@@ -476,8 +470,9 @@ test('W1 and W2: a cancelled run whose dispatch is slow to end, or was cut off u
       assert.ok(Object.values(pids).some(alive), 'W2: a process of the dispatch\'s groups still runs as the relay passes again');
       here.relay.pass();
     }
-    await closesAfter(handle, Object.values(pids), row);
-    const took = Date.now() - asked;
+    const ended = await closesAfter({ connection, namespace, handle, signal: t.signal },
+      Object.values(pids), row, alive, asked + HEARTBEAT.timeout);
+    const took = ended - asked;
     // The premise: the groups outlasted the heartbeat timeout, which the activity heartbeats through.
     assert.ok(took > HEARTBEAT.timeout, `${row}: the groups took ${took} ms to end, no longer than the heartbeat timeout`);
     process.stderr.write(`# ${JSON.stringify({ row, took })}\n`);

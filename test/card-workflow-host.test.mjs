@@ -35,6 +35,7 @@ import { PULL, TIP } from './card-doubles.mjs';
 import { markerComment, recordEvent } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
 import { alive, fixture, until } from './process-fixtures.mjs';
+import { closesAfter, heartbeatEnded } from './workflow-observation.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
 import { fileNamespace, runDevServer } from './temporal-dev-server.mjs';
 import { temporalCli } from './temporal-dev-server.mjs';
@@ -283,13 +284,6 @@ const writesAfter = (here, time) => here.calls().filter(({ side, started }) => s
 /** The close time of the run whose events are `events`, as the Service recorded it. */
 const closedAt = (events) => { const last = events.at(-1); return Number(last.eventTime.seconds) * 1_000 + last.eventTime.nanos / 1e6; };
 
-/** Reads `handle`'s run until every one of `pids` has ended, failing where the Service shows it closed while one still ran. */
-async function closesAfter(handle, pids, what) {
-  while (pids.some(alive)) {
-    const { closeTime } = await handle.describe();
-    assert.ok(!(closeTime && pids.some(alive)), `${what}: the run closed while a process of its groups still ran`);
-  }
-}
 
 /** The settle of the activity scheduled as `scheduled` in `events`: its completion, failure, cancellation or timeout. */
 const settleOf = (events, scheduled) => ['activityTaskCompletedEventAttributes', 'activityTaskFailedEventAttributes', 'activityTaskCanceledEventAttributes', 'activityTaskTimedOutEventAttributes']
@@ -355,7 +349,7 @@ test('E1, E1b, E2, E5 and E6: a run ended during a dispatch or during `decide` c
     const pid = await here.pid('engineer');
     const asked = Date.now();
     await handle.cancel();
-    await closesAfter(handle, [pid], 'E1');
+    await closesAfter({ connection, namespace, handle, signal: t.signal }, [pid], 'E1', alive);
     const events = await closed(handle);
     assert.ok(first(events, 'workflowExecutionCanceledEventAttributes'), 'E1: closed cancelled');
     const maker = scheduledIn(events).find(({ name }) => name === 'dispatchRole');
@@ -370,7 +364,7 @@ test('E1, E1b, E2, E5 and E6: a run ended during a dispatch or during `decide` c
     const pids = [await here.pid('reviewer'), await here.pid('architect')];
     const asked = Date.now();
     await handle.cancel();
-    await closesAfter(handle, pids, 'E1b');
+    await closesAfter({ connection, namespace, handle, signal: t.signal }, pids, 'E1b', alive);
     const events = await closed(handle);
     const canceled = first(events, 'workflowExecutionCanceledEventAttributes');
     assert.ok(canceled, 'E1b: closed cancelled');
@@ -403,13 +397,10 @@ test('E1, E1b, E2, E5 and E6: a run ended during a dispatch or during `decide` c
     const asked = Date.now();
     await handle.cancel();
     // The Service ends the dispatch by its heartbeat timeout, while the worker cannot reach it.
-    for (;;) {
-      const { raw } = await handle.describe();
-      if (!raw.pendingActivities.some(({ activityType }) => activityType.name === 'dispatchRole')) break;
-    }
+    await timedOut(t, handle, 'engineer');
     assert.ok(alive(pid), 'E5: a process of the dispatch\'s groups still runs as the path is restored');
     here.relay.pass();
-    await closesAfter(handle, [pid], 'E5');
+    await closesAfter({ connection, namespace, handle, signal: t.signal }, [pid], 'E5', alive);
     const events = await closed(handle);
     assert.ok(first(events, 'workflowExecutionCanceledEventAttributes'), 'E5: closed cancelled');
     assert.equal(first(events, 'activityTaskTimedOutEventAttributes')?.failure.timeoutFailureInfo.timeoutType, HEARTBEAT_TIMEOUT, 'E5: the Service ended the dispatch by its heartbeat timeout');
@@ -1967,12 +1958,10 @@ test('L2: a judge its provider stops at a usage limit closes admission while ano
   keepsNoLimit(events, 'L2');
 });
 
-/** Reads `handle`'s run until the Service no longer holds its dispatch of judge `role` pending, as it is once it has ended it by a timeout. */
-async function timedOut(handle) {
-  for (;;) {
-    const { raw } = await handle.describe();
-    if (!raw.pendingActivities.some(({ activityType }) => activityType.name === 'dispatchRole')) return;
-  }
+/** Pin the timeout and pending-activity check to the same dispatch and run. */
+function timedOut(t, handle, role) {
+  return heartbeatEnded({ connection, namespace, handle, signal: t.signal },
+    events => dispatchesOf(events, role)[0]?.id, HEARTBEAT_TIMEOUT);
 }
 
 /** The timeout type the Service ended the first dispatch of `role` in `events` with. */
@@ -1990,7 +1979,7 @@ test('a judge\'s dispatch the Service ends by a timeout is settled as v0 settles
     const handle = await here.claim();
     await here.pid('reviewer');
     here.relay.refuse();
-    await timedOut(handle);
+    await timedOut(t, handle, 'reviewer');
     here.relay.pass();
     const { result, events } = await here.ran(handle);
     assert.equal(endedWith(events, 'reviewer'), HEARTBEAT_TIMEOUT, `the Service ended it by its heartbeat timeout:\n${traceOf(events)}`);
