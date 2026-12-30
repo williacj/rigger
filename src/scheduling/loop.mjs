@@ -1087,7 +1087,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * issue numbers the other hold closers name. L3 makes each rename L2 answers through `admission.mjs`
    * and hands L2 the outcome unread, as `Promise.allSettled` records it, before L2 writes again.
    * A closer naming an issue is followed only where L3 read that issue's state, `issueState`, as `{
-   * issue, state, beside }`, `beside` the ids of the other closers naming it as the trigger listed
+   * issue, state, beside, quiet }`, `beside` the ids of the other closers naming it and `quiet` whether
+   * `refusedAgain` calls the closer a silent refusal, each as the trigger listed
    * them, and only while the closer still names the issue that state was read for: a
    * call queued behind another that renamed the closer hands L2 nothing, and the next trigger reads
    * the issue it now names. L3 hands L2 that state; where L2 answers that the notice closed for that
@@ -1109,7 +1110,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     // Each action L3 makes whose record the sink refused, kept by L3 whatever L2 does next.
     const unrecorded = [];
     try {
-      const steps = l2.notice({ closer, others, hold, admission: admissionPath(state), quiet: refusedAgain(closer, closers), ...(issueState === undefined ? {} : { state: issueState.state, beside: issueState.beside }) });
+      const steps = l2.notice({ closer, others, hold, admission: admissionPath(state), quiet: issueState?.quiet ?? refusedAgain(closer, closers), ...(issueState === undefined ? {} : { state: issueState.state, beside: issueState.beside }) });
       let { done, value } = await steps.next();
       while (!done) {
         const asked = value;
@@ -1193,7 +1194,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       }
       // The ids of the other closers naming the issue as the trigger listed them, whose notice a trial's closer follows.
       const beside = listed.closers.filter((each) => each.issue === issue && each.id !== id).map((each) => each.id);
-      const ended = await notify(id, undefined, { issue, state: read, beside });
+      // Whether the refusal was linked without a comment, as the trigger listed the closers, so that
+      // the closers this trigger removes first do not make a silent link look like a notice owed.
+      const quiet = refusedAgain(listed.closers.find((each) => each.id === id), listed.closers);
+      const ended = await notify(id, undefined, { issue, state: read, beside, quiet });
       if (ended?.failed !== undefined) notices.push({ id, ...ended.failed });
       // L2 could not read the issue or its timeline, so the issue counts as unreadable, as a failed state read does.
       if (ended?.unread) unread = true;

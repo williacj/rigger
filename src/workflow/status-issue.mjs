@@ -152,7 +152,8 @@ function closedSince(status, timeline) {
  * issue in Owner where it is still the notice, first commenting where the notice never reached it;
  * and otherwise finds or opens another, as the hold's steps 2 to 6 do. A trial's closer, which a
  * `quiet` refusal links without a comment, follows the notice of the holds `beside`, the ids of the
- * other closers naming that issue, as well as its own.
+ * other closers naming that issue, as well as its own, where its own never reached the issue. Any
+ * other closer follows its own notice alone, and comments where that notice never reached the issue.
  *
  * The function also carries `close`, `rigger resume`'s third step.
  */
@@ -198,10 +199,11 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       /** Where the notice of the holds `ids` stands on the issue, as `noticeIn` says. */
       const standing = async (ids) => noticeIn(ids, status, ids.includes(holdOf(issue.body)) && issue.author !== null
         && WRITERS.includes(await step(`read ${issue.author}'s permission`, () => reads.readPermission(issue.author))), timeline);
-      // A trial's closer linked without a comment has as its notice that of the holds beside it on
-      // the issue; one its own notice reached has only that, so no close before it counts.
+      // A refusal L3 calls `quiet`, linked without a comment, has as its notice that of the holds
+      // beside it on the issue; one its own notice reached, or any other, has only that, so no close
+      // before it counts, and a notice it still owes is made below.
       const own = await standing([closer.id]);
-      const { closed, reached } = own.reached || !closer.limit?.trial ? own : await standing([closer.id, ...beside]);
+      const { closed, reached } = own.reached || !quiet ? own : await standing([closer.id, ...beside]);
       reading = false;
       if (closed) return 'closed';
       if (!isStatus(issue)) return 'gone';
@@ -258,10 +260,11 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       }
       number ??= (await step(`read the open issues labelled ${status}`, () => reads.readLabelledIssues(status)))[0];
       if (number !== undefined) {
-        yield* renamed('issue', number);
         // A refusal linked without a comment follows the notice standing on the issue, so where that
         // notice was closed since it was written, as by the owner's close and reopen, it comments.
+        // The read comes before the closer names the issue, so one that fails leaves it naming none.
         const silent = quiet && !closedSince(status, await step(`read issue #${number}'s timeline`, () => reads.readIssueTimeline(number)));
+        yield* renamed('issue', number);
         if (!silent) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
       } else {
         yield* renamed('after', await step('read the newest number', () => reads.readNewestNumber()));

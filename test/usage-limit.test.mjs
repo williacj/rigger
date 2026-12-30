@@ -1156,6 +1156,42 @@ test('the close of the status issue reopens admission after refused trials only 
       assert.equal(world.admission().state, 'open', 'a later close reopens admission');
     });
   }
+  // Each step of the refusal's notice that can fail after the owner's close: its comment, with no
+  // refused trial before it, and its read of the issue's timeline, with one.
+  for (const [refused, step, read] of [[0, 'its comment', 'postIssueComment'], [1, 'its read of the timeline', 'readIssueTimeline']]) {
+    await t.test(`${refused} refused, the issue closed and reopened while the next trial ran, and the refusal's notice failed at ${step}`, async () => {
+      const refuse = {};
+      const world = followingWorld({ refuse });
+      await limitedUndated(world);
+      for (let at = 0; at < refused; at += 1) await pullAt(world, world.clock.now() + HOUR * 2 ** at);
+      await world.clock.advance(world.clock.now() + HOUR * 2 ** refused);
+      world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1, hold: true });
+      const pulling = world.pull();
+      await waitFor(() => world.agent.held(7, 'reviewer'), ADMITTED_WITHIN);
+      assert.equal(pulled(world).at(-1).trial, true, 'the premise: a trial runs');
+      const [issue] = openStatus(world);
+      await world.issues.writes.closeIssue(issue.number);
+      issue.timeline.push({ kind: 'reopened', actor: 'the-owner', createdAt: issue.timeline.at(-1).createdAt });
+      issue.state = 'open';
+      refuse[read] = 'HTTP 502 refusing the notice';
+      world.agent.release(7, 'reviewer');
+      await pulling;
+      delete refuse[read];
+      const [refusal] = world.admission().closers.filter(({ limit, time }) => limit?.trial && time === world.clock.now());
+      assert.ok(refusal !== undefined, 'the premise: the trial met the limit after the close');
+      assert.ok(recorded(world, 'L2', 'notice.failed').some((each) => each.hold === refusal.id && /HTTP 502/.test(each.cause)), 'the premise: the refusal\'s notice failed');
+      world.agent.plan(7, 'reviewer', { exit: 0 });
+      const dispatched = world.dispatched('reviewer').length;
+      await world.pull();
+      assert.equal(world.admission().state, 'closed', 'the close before the refusal does not reopen admission');
+      assert.ok(world.admission().closers.some(({ id }) => id === refusal.id), 'the refusal\'s closer stands');
+      assert.equal(world.dispatched('reviewer').length, dispatched, 'no card is dispatched');
+      assert.ok(issue.comments.some((body) => body.includes(refusal.id)), 'the notice owed is made again');
+      await world.issues.writes.closeIssue(issue.number);
+      await world.pull();
+      assert.equal(world.admission().state, 'open', 'a later close reopens admission');
+    });
+  }
 });
 
 // The break: a limit met by a card admitted before the close doubles the wait, once for each slot.
