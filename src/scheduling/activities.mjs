@@ -352,8 +352,10 @@ const unstarted = (outcome) => outcome.status === 'rejected' && [NOT_STARTED, SC
  * or whose dispatch never started, as `outcome` records it: handed to L2 as v0's `directories` ask
  * hands it, with the first such failure where L2 had the judge tried once more. For a dispatch,
  * `retried`, L2's first answer of one more try answers `again`. A hold closes admission at once,
- * as v0's `heldJudge` closes it, and answers `held`; an escalation answers `escalate`, and any other
- * answer `withheld`, each kept for the panel's decision. L2's halt fails with the failure.
+ * as v0's `heldJudge` closes it, and answers `held`, and beside it `held: 'unrecorded'` where its
+ * closer was saved and the sink refused its `admission.close` record, written to the worker's log;
+ * an escalation answers `escalate`, and any other answer `withheld`, each kept for the panel's
+ * decision. L2's halt fails with the failure.
  */
 async function unmadeJudge(held, role, outcome, { retried = false } = {}) {
   const ran = held.panel[role];
@@ -365,7 +367,13 @@ async function unmadeJudge(held, role, outcome, { retried = false } = {}) {
   }
   ran.decision = decision;
   if (decision.action === 'hold') {
-    await held.closeHold({ ...decision, role });
+    try {
+      await held.closeHold({ ...decision, role });
+    } catch (failure) {
+      if (failure.code !== EVENT_REFUSED || failure.closed === undefined) throw failure;
+      logged(`card #${held.item.number}'s judge \`${role}\`'s hold`, failure);
+      return { outcome: 'held', held: 'unrecorded' };
+    }
     return { outcome: 'held' };
   }
   return { outcome: decision.action === 'escalate' ? 'escalate' : 'withheld' };
@@ -454,42 +462,62 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     // Each attempt keeps what it has run so far, for `decide` to hand L2 as v0's loop does: its steps'
     // outcomes and its maker's, and, after another try, the first attempt's failure.
     const fresh = { outcomes: [], maker: undefined };
-    if (answer.action === 'continue') return { item, continuing: true, continued: answer, startHead: answer.head, startsFrom: answer.head, rulings: answer.markers ?? [], settled: false, ...fresh, ...next };
+    // The line of work the attempt began on, as v0's loop keeps its card: the head and `from` its first answer named.
+    const line = { head: answer.head, from: answer.from };
+    if (answer.action === 'continue') return { item, line, continuing: true, continued: answer, startHead: answer.head, startsFrom: answer.head, rulings: answer.markers ?? [], settled: false, ...fresh, ...next };
     if (held?.attempt !== undefined && answer.action === 'again') return { ...held.attempt, settled: false, workspace: undefined, unmade: undefined, unstarted: undefined, ...fresh, firstFailure: held.attempt.firstFailure ?? answer.failure, ...next };
     if (answer.action !== 'dispatch') return undefined;
-    return held?.attempt?.settled === false ? held.attempt : { item, continuing: answer.from !== undefined, startsFrom: answer.from, rulings: [], settled: false, ...fresh, ...next };
+    return held?.attempt?.settled === false ? held.attempt : { item, line, continuing: answer.from !== undefined, startsFrom: answer.from, rulings: [], settled: false, ...fresh, ...next };
   };
   const kept = (card) => keptIn(answers, card);
-  // Each card's close for its first hold under this run's claim, with the hold it closed for.
+  // Each card's close for its hold under this run's claim that `stands`, with the hold it closed for.
   const holds = new Map();
+  /**
+   * Whether `hold`, a card's close under this run's claim, still answers for the card, as v0's
+   * `stands` says: its close failed, admission cannot be read, or its closer is listed. A closer the
+   * owner's `resume` removed answers for nothing, so the card's next hold closes admission again.
+   */
+  const stands = async (hold) => {
+    const closer = await hold.closer.catch(() => undefined);
+    if (closer === undefined || typeof admission.read !== 'function') return true;
+    try {
+      const { closers = [], unreadable } = admission.read();
+      return unreadable !== undefined || closers.some((each) => each.id === closer.id);
+    } catch {
+      return true;
+    }
+  };
   /**
    * Closes admission for L2's `hold` answer `answer` of `card` through `admission`, as v0's
    * `holding` closes it, its reason naming the card, the judge where the hold is a judge's, and each
-   * of L2's two failures, or, for a dispatch stopped at a usage limit, what `limitReason` says. Only
-   * the card's first hold in this run closes it; a later one answers that close. A closer admission
-   * saved whose `admission.close` record the sink refused stands as the hold's, as v0's `closing`
-   * has it, so its notice is given from it; the close still rejects, carrying it as `closed`.
+   * of L2's two failures, or, for a dispatch stopped at a usage limit, what `limitReason` says. A
+   * card's hold in this run answers its earlier close while that close `stands`, in flight or done,
+   * and closes admission again once it does not. A closer admission saved whose `admission.close`
+   * record the sink refused stands as the hold's, as v0's `closing` has it, so its notice is given
+   * from it; the close still rejects, carrying it as `closed`.
    */
-  const closed = (card, answer) => {
+  const closed = async (card, answer) => {
     const run = activityInfo().workflowExecution.runId;
-    if (holds.get(card)?.run !== run) {
-      if (typeof admission?.close !== 'function') throw new Error(`L3 was handed no admission handle, so it could not close admission for card #${card}'s hold`);
-      const whose = answer.role === undefined ? `card #${card}` : `card #${card}'s judge \`${answer.role}\``;
-      const reason = answer.limit !== undefined ? limitReason(answer) : `${whose} was held after two failures the same way: ${JSON.stringify(answer.firstFailure)}, then ${JSON.stringify(answer.failure)}`;
-      // A closer saved whose `admission.close` record the sink refused is a refused record, as `recorded` reports one (`R-RECORD-9`).
-      const closing = admission.close({ kind: 'hold', reason }).catch((thrown) => {
-        if (!admissions(thrown) || thrown.closed === undefined) throw thrown;
-        throw Object.assign(new Error(`card #${card}'s hold saved its closer, but the sink refused its admission.close record`, { cause: thrown }), { code: EVENT_REFUSED, closed: thrown.closed });
-      });
-      const closer = closing.catch((thrown) => {
-        if (thrown.code === EVENT_REFUSED && thrown.closed !== undefined) return thrown.closed;
-        throw thrown;
-      });
-      // Whoever reads the close reads its failure; the closer's own is read by the hold's notice, if any.
-      closer.catch(() => {});
-      holds.set(card, { run, answer, closing, closer });
+    for (let hold = holds.get(card); hold?.run === run; hold = holds.get(card)) {
+      if (await stands(hold)) return hold.closing;
+      if (holds.get(card) === hold) holds.delete(card);
     }
-    return holds.get(card).closing;
+    if (typeof admission?.close !== 'function') throw new Error(`L3 was handed no admission handle, so it could not close admission for card #${card}'s hold`);
+    const whose = answer.role === undefined ? `card #${card}` : `card #${card}'s judge \`${answer.role}\``;
+    const reason = answer.limit !== undefined ? limitReason(answer) : `${whose} was held after two failures the same way: ${JSON.stringify(answer.firstFailure)}, then ${JSON.stringify(answer.failure)}`;
+    // A closer saved whose `admission.close` record the sink refused is a refused record, as `recorded` reports one (`R-RECORD-9`).
+    const closing = admission.close({ kind: 'hold', reason }).catch((thrown) => {
+      if (!admissions(thrown) || thrown.closed === undefined) throw thrown;
+      throw Object.assign(new Error(`card #${card}'s hold saved its closer, but the sink refused its admission.close record`, { cause: thrown }), { code: EVENT_REFUSED, closed: thrown.closed });
+    });
+    const closer = closing.catch((thrown) => {
+      if (thrown.code === EVENT_REFUSED && thrown.closed !== undefined) return thrown.closed;
+      throw thrown;
+    });
+    // Whoever reads the close reads its failure; the closer's own is read by the hold's notice, if any.
+    closer.catch(() => {});
+    holds.set(card, { run, answer, closing, closer });
+    return closing;
   };
   /**
    * Closes admission where `outcome`, how the dispatch of `role` for `card`, the board's `item`,
@@ -510,6 +538,28 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       return admissions(failure) && failure.unknown ? 'unknown' : 'unsaved';
     }
   };
+  /**
+   * What a dispatch's settle answers beside its outcome of `role`'s dispatch for `card`, the board's
+   * `item`, that ended `outcome`: `held`, as `limitHeld` says, where its provider stopped it at a usage
+   * limit, and nothing otherwise. A hold whose closer was saved, recorded or not, has its notice first,
+   * so a forge read of the settle that fails after it leaves it given; a notice that fails is written
+   * to the worker's log, and `holdNotice` answers the same.
+   */
+  const limitSettled = async (card, item, role, outcome) => {
+    const held = await limitHeld(card, item, role, outcome);
+    if (held === 'closed' || held === 'unrecorded') await notified(card).catch((failure) => logged(`card #${card}'s usage-limit hold notice`, failure));
+    return held === undefined ? {} : { held };
+  };
+  /**
+   * The settle of `whose` for `card` that `settle` runs, after `hold`, what `limitSettled` answered.
+   * Where its closer was saved but the sink refused its `admission.close` record, a settle that then
+   * fails leaves as that refused record, known first, carrying the later failure's message
+   * (`R-RECORD-9`); a cancellation, and any failure after any other hold, leaves as it came.
+   */
+  const settledAfter = (card, whose, hold, settle) => settle().catch((failure) => {
+    if (hold.held !== 'unrecorded' || reading(() => cancels(failure), false)) throw failure;
+    throw Object.assign(new Error(`card #${card}'s ${whose} was stopped at a usage limit, and the closer of its hold was saved, but the event sink refused its admission.close record; its settle then failed: ${reading(() => failure.message, '')}`, { cause: failure }), { code: EVENT_REFUSED });
+  });
   const itemOf = async (card) => {
     const item = (await board.readItems()).find((each) => each.number === card);
     if (item === undefined) throw new Error(`card #${card} is not on the board`);
@@ -715,6 +765,25 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     return result;
   };
 
+  /**
+   * L2's maker of `next`, L2's answer for `card`, the board's `item`, composed for the dispatch `id`
+   * in `attempt`, whose workspace is made, as v0's loop composes it: from the head the maker starts
+   * from, the continuing answer's or else the card's, with the commits L1 kept (`R-ESCALATE-31`). A
+   * line of work L2 finds moved or gone answers `{ refused }`, the workspace's failure for L2's
+   * attempt decision (`R-FAIL-8`); an L2 with no composition answers the maker as L2 gave it.
+   */
+  const composition = async (item, next, attempt, id) => {
+    const l2 = guarded();
+    if (typeof l2.composed !== 'function') return { maker: next.maker };
+    const card = attempt.line?.head === undefined ? item : { ...item, head: attempt.line.head, ...(attempt.line.from === undefined ? {} : { from: attempt.line.from }) };
+    try {
+      return { maker: await l2.composed(card, next.maker, id, attempt.continued?.head ?? card.head, attempt.continued?.pull, { kept: attempt.workspace.kept ?? [], continued: attempt.continuing }) };
+    } catch (failure) {
+      if (![LINE_MOVED, LINE_DELETED].includes(failure?.code)) throw failure;
+      return { refused: { status: 'rejected', reason: Object.assign(failure, { path: attempt.workspace.path }) } };
+    }
+  };
+
   const acts = {
     /**
      * Reads `card` and its facts, answers L2's next action for it, and records why in full. L2 is
@@ -722,7 +791,10 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * facts the maker's settle answered, which stand where the board has not caught up with them
      * yet (the architect's ruling M2 on #1600). Once this run's judges have run, it answers L2's
      * panel decision instead, and reads nothing for a next action. A hold it answers has admission
-     * closed before it returns (`R-FAIL-8`).
+     * closed before it returns (`R-FAIL-8`). Where it answers the maker's dispatch in a workspace
+     * already made, L2 first composes the maker under the dispatch id allocated here, which
+     * `dispatchRole` dispatches it under; a line of work L2 finds moved or gone has L2's attempt
+     * decision answered instead (`ARCHITECTURE.md`, "Activities").
      */
     decide: async ({ card }) => {
       const own = ours(card);
@@ -734,8 +806,16 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       // A no-clock run's panel holds only the judges it has not started, as its pull offers them
       // (the architect's ruling on #2083); a panel with none left is `ignore`.
       const owed = said.action === 'remove' ? said.following : said;
-      const next = owed.action === 'judge' && memory !== undefined ? keptWhy(eligible(item, owed, memory), owed) : owed;
-      const answer = said === owed ? next : recoded(said, { ...said, following: next });
+      let next = owed.action === 'judge' && memory !== undefined ? keptWhy(eligible(item, owed, memory), owed) : owed;
+      let answer = said === owed ? next : recoded(said, { ...said, following: next });
+      const begun = attemptOf(item, next, own);
+      // Each answer dispatching the maker allocates its dispatch id, and L2 composes the maker under it once the workspace is made.
+      const makerId = ['dispatch', 'continue'].includes(next.action) && next.step === undefined && next.maker !== undefined && begun !== undefined ? `d-${randomUUID()}` : undefined;
+      const composed = makerId !== undefined && begun.workspace !== undefined ? await composition(item, next, begun, makerId) : {};
+      if (composed.refused !== undefined) {
+        next = answering(item, [], { ...handed, workspace: composed.refused });
+        answer = next;
+      }
       // The live heartbeat settings are read once for a dispatch, as it is answered ("Live settings").
       const timeout = longestTimeout(next);
       const read = timeout === undefined ? undefined : await readHeartbeat();
@@ -756,7 +836,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const ask = (options) => answering(item, [], { ...handed, ...options });
       // A judge's settle and a judge's hold, wherever L2 answers them in this run, go through the same read.
       const settleJudge = (judge, outcome) => judgeSettle({ card, judge, outcome, ask, facts, readRecord });
-      keep(card, item, next, attempt, { judged, round, ask, settleJudge, closeHold: (answer) => closed(card, answer), ...(next.action === 'judge' ? { panel: {} } : {}) });
+      if (composed.maker !== undefined) attempt.startBody = composed.maker.startBody;
+      keep(card, item, composed.maker === undefined ? next : { ...next, maker: composed.maker }, attempt, { judged, round, ask, settleJudge, closeHold: (answer) => closed(card, answer), ...(composed.refused === undefined ? { makerId } : {}), ...(next.action === 'judge' ? { panel: {} } : {}) });
       return result;
     },
 
@@ -804,17 +885,14 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * escalation to the owner, kept for `escalate` to write; or the role handled, with the column
      * it moved the card to. A dispatch its provider stopped at a usage limit closes admission first,
      * as `limitHeld` says, and the settle goes on and answers `held`, what became of that hold,
-     * beside its outcome.
+     * beside its outcome; a settle that then fails leaves as `settledAfter` says.
      */
     settleRole: async ({ card }) => {
       const held = kept(card);
       if (held.escalation === undefined || held.role === undefined) throw new Error(`card #${card} has no routed role of this run's to settle`);
       const { outcome, dispatch } = held.role;
-      const limit = await limitHeld(card, held.item, held.answer.role.role, { ...outcome, dispatch });
-      const hold = limit === undefined ? {} : { held: limit };
-      // A saved hold has its notice before the settle reads the forge, so a read that fails leaves it given; `holdNotice` answers the same.
-      if (limit === 'closed' || limit === 'unrecorded') await notified(card).catch((failure) => logged(`card #${card}'s usage-limit hold notice`, failure));
-      const ended = await guarded().roleSettled(held.item, held.escalation, outcome, { dispatch, firstFailure: held.roleFailure });
+      const hold = await limitSettled(card, held.item, held.answer.role.role, { ...outcome, dispatch });
+      const ended = await settledAfter(card, 'routed role', hold, () => guarded().roleSettled(held.item, held.escalation, outcome, { dispatch, firstFailure: held.roleFailure }));
       if (ended?.action === 'again') {
         held.roleFailure = outcome;
         held.role = undefined;
@@ -833,56 +911,66 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * in this process, L1 having ended its group, so the outcome keeps its exit code, and concludes
      * it once (`concluded`), answering what that came to. A dispatch that never started is handed to
      * L2 as v0's `directories` ask hands it. One this process holds no outcome of, as a dead
-     * engine's, is not settled.
+     * engine's, is not settled. A dispatch its provider stopped at a usage limit closes admission
+     * before L2 reads the forge for it, as `limitSettled` says, and answers `held` beside its outcome;
+     * a settle that then fails leaves as `settledAfter` says.
      */
     settleJudge: async ({ card, judge: role }) => {
       const held = kept(card);
       const ran = held.panel?.[role];
       if (ran?.pending === undefined) return { outcome: 'left' };
       const { judge, outcome } = await ran.pending;
-      return concluded(held, role, judge, outcome);
+      const hold = await limitSettled(card, held.item, role, outcome);
+      return { ...(await settledAfter(card, 'judge', hold, () => concluded(held, role, judge, outcome))), ...hold };
     },
 
     /**
      * Has L2 settle the card's maker. After a maker that continued the card's work and exited 0, a
-     * stale head is read again every 5 seconds until a read that starts a minute after the first.
+     * stale head is read again every 5 seconds until a read that starts a minute after the first,
+     * each read handed what the last said of the set-aside comment, as v0's loop hands it. A maker
+     * this run dispatched that its provider stopped at a usage limit closes admission first, before
+     * L2 reads the forge, as `limitSettled` says, and the settle answers `held` beside its outcome; a
+     * settle that then fails leaves as `settledAfter` says.
      */
     settleMaker: async ({ card }) => {
       const held = kept(card);
       const { attempt } = held;
       if (attempt === undefined) throw new Error(`card #${card} has no attempt of this run's to settle`);
-      const { item, continuing, startHead, rulings } = attempt;
-      attempt.settled = true;
-      const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path };
-      const { outcome, dispatch, tip, tipFailure, workspace, noClock } = { ...left, ...maker(card, left) };
-      const l2 = guarded();
+      const { item, continuing, startHead, startBody, rulings } = attempt;
+      const hold = attempt.maker === undefined ? {} : await limitSettled(card, item, makerOf(item), attempt.maker);
+      return settledAfter(card, 'maker', hold, async () => {
+        attempt.settled = true;
+        const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path };
+        const { outcome, dispatch, tip, tipFailure, workspace, noClock } = { ...left, ...maker(card, left) };
+        const l2 = guarded();
 
-      const exitedZero = outcome.status === 'fulfilled' && outcome.value.exit === 0;
-      const started = now();
-      let settled;
-      try {
-        for (let reads = 1; ; reads += 1) {
-          const elapsedMs = now() - started;
-          settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace } : {
-            startHead, rulings, expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, last: elapsedMs >= 60_000, reads, elapsedMs }) });
-          if (!settled?.waiting) break;
-          await pause(5_000);
+        const exitedZero = outcome.status === 'fulfilled' && outcome.value.exit === 0;
+        const started = now();
+        let settled;
+        try {
+          for (let reads = 1; ; reads += 1) {
+            const elapsedMs = now() - started;
+            settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace } : {
+              startHead, startBody, rulings, expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, setAsidePosted: settled?.setAsidePosted, last: elapsedMs >= 60_000, reads, elapsedMs }) });
+            if (!settled?.waiting) break;
+            await pause(5_000);
+          }
+        } catch (failure) {
+          if (failure?.code === REVIEW_WITHHELD) return { outcome: 'withheld', ...hold };
+          throw failure;
         }
-      } catch (failure) {
-        if (failure?.code === REVIEW_WITHHELD) return { outcome: 'withheld' };
-        throw failure;
-      }
-      if (settled?.action === 'escalate') keep(card, item, settled);
-      if (settled?.action !== undefined) return { outcome: settled.action, category: settled.category };
-      // A maker that never started is handed back to L2 for its attempt decision, as v0's loop hands it.
-      if (unstarted(outcome)) {
-        attempt.settled = false;
-        return { outcome: 'unstarted' };
-      }
-      if (settled?.open === undefined) return { outcome: 'left' };
-      // The facts the settle answered stand for this run's next `decide`, whatever the board shows by then.
-      held.settle = settled;
-      return { outcome: 'review', pull: settled.open[0].number, head: settled.open[0].head };
+        if (settled?.action === 'escalate') keep(card, item, settled);
+        if (settled?.action !== undefined) return { outcome: settled.action, category: settled.category, ...hold };
+        // A maker that never started is handed back to L2 for its attempt decision, as v0's loop hands it.
+        if (unstarted(outcome)) {
+          attempt.settled = false;
+          return { outcome: 'unstarted', ...hold };
+        }
+        if (settled?.open === undefined) return { outcome: 'left', ...hold };
+        // The facts the settle answered stand for this run's next `decide`, whatever the board shows by then.
+        held.settle = settled;
+        return { outcome: 'review', pull: settled.open[0].number, head: settled.open[0].head, ...hold };
+      });
     },
 
     /**
@@ -1363,7 +1451,9 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
       if (escalation) return routedRole(card, held, interval);
       if (judge === undefined && held.answer.maker === undefined) throw new Error(`card #${card} was answered ${held.answer.action}, which names no maker`);
       const place = made(held, judge);
-      const id = `d-${randomUUID()}`;
+      // A maker runs under the id `decide` allocated for it, and was composed under; a judge's is allocated here.
+      if (judge === undefined && held.makerId === undefined) throw new Error(`card #${card}'s maker has no dispatch id \`decide\` allocated for it, so it is not started`);
+      const id = judge === undefined ? held.makerId : `d-${randomUUID()}`;
       // A judge is prepared as v0's loop prepares it, its prompt within its provider's limit. An answer
       // naming no such judge, such as an escalation for a prompt still too long, starts nothing, and
       // is kept for the panel's decision (the architect's ruling M2 on #1600).

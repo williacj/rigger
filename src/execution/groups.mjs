@@ -9,6 +9,8 @@ import { processSigns } from '../substrate/process.mjs';
 import { isAbsolute, join } from 'node:path';
 
 const RECORD = 'groups.json';
+// Said of a record that was read and does not hold entries, never of one that could not be read.
+const CLEARING = 'Rigger leaves this file as it is. Once no agent Rigger started is alive, delete it and start Rigger again.';
 const written = new Map();
 const failedWrites = new Map();
 
@@ -43,11 +45,11 @@ function readEntries(path) {
   try {
     entries = JSON.parse(text, (key, value) => (key === 'cmd' && typeof value === 'string' ? withoutUserinfo(value) : value));
   } catch (cause) {
-    throw new Error(`L1's record of process groups ${path} cannot be read as entries: ${cause.message}`, { cause });
+    throw new Error(`L1's record of process groups ${path} cannot be read as entries: ${cause.message}. ${CLEARING}`, { cause });
   }
   const unreadable = Array.isArray(entries) ? entries.find((entry) => !isEntry(entry)) : entries;
   if (!Array.isArray(entries) || unreadable !== undefined) {
-    throw new Error(`L1's record of process groups ${path} cannot be read as entries: it holds ${JSON.stringify(unreadable)}`);
+    throw new Error(`L1's record of process groups ${path} cannot be read as entries: it holds ${JSON.stringify(unreadable)}. ${CLEARING}`);
   }
   return entries;
 }

@@ -108,7 +108,7 @@ const dispatchSign = (at = 0) => ({ kind: 'read', dispatch: `d-${at}` });
 const lsofFails = (tool) => (tool === '/controlled/lsof' ? failing('lsof: controlled failure') : undefined);
 
 // The defect: one failed read marks a running dispatch for good, so the run ends though every later read answered.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('run claims the next card after a dispatch during which one whole-table read failed and a later one succeeded', { timeout: 60_000 }, async (t) => {
   for (const [way, failure] of Object.entries(FAILURES)) await t.test(way, async (t) => {
     const world = await signLoopWorld(t);
@@ -139,7 +139,7 @@ test('run claims the next card after a dispatch during which one whole-table rea
 });
 
 // The defect: the read that succeeds settles the failure for one of the dispatches it serves, not for each.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('one later whole-table read settles a failed one for each of three running dispatches it served', { timeout: 20_000 }, async (t) => {
   const world = settlingWorld(t, { count: 3 });
   for (let at = 0; at < 3; at += 1) await world.start();
@@ -189,7 +189,7 @@ const CASES = [
 
 // The defects: a failure kept past the read that settled it, or dropped where none did or another sign
 // stands; a last read not made again, or made a third time; and a leftover the kill then hides.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('each case of a failed whole-table read leaves the signs, the event and the leftovers the card gives', { timeout: 30_000 }, async (t) => {
   for (const { id, expires, signal, running, last, directory, outlives, ends, signs, why, event } of CASES) await t.test(id, async (t) => {
     const limit = 1000 * running.length + 500;
@@ -223,7 +223,7 @@ test('each case of a failed whole-table read leaves the signs, the event and the
 // The defect: a dispatch that waits on a read of its own, behind those of the dispatches ending with it.
 // `base` holds when the base began each group's kill, in milliseconds after the ending, measured by
 // this test's own steps with `src/substrate/process.mjs` as b6c66d50 has it.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('three dispatches ending together as every whole-table read hangs have each group killed at most 5 s later than one last read allowed', { timeout: 60_000 }, async (t) => {
   for (const { expires, base } of [
     { expires: false, base: [5001, 10_015, 15_029] },
@@ -243,7 +243,7 @@ test('three dispatches ending together as every whole-table read hangs have each
 });
 
 // The defect: a second read of its own beside the one another ending makes.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('a dispatch whose last whole-table read failed takes the next one made for another ending as its second', { timeout: 20_000 }, async (t) => {
   const world = settlingWorld(t, { count: 2 });
   await world.start();
@@ -260,7 +260,7 @@ test('a dispatch whose last whole-table read failed takes the next one made for 
 
 // The defects: taking a queued periodic read that, with its dispatch ended, reads nothing as the
 // second last read; and making that read for it, ahead of the last read of the dispatch that ended.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('a dispatch whose last whole-table read failed waits past a queued periodic read that has no dispatch left to serve', { timeout: 20_000 }, async (t) => {
   const world = settlingWorld(t, { count: 2 });
   await world.start();
@@ -283,7 +283,7 @@ test('a dispatch whose last whole-table read failed waits past a queued periodic
 
 // The defects: a read judged by when it began, so it settles outright; and one that began before the
 // ending taken as the second last read.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('a whole-table read that began as the command ran and succeeds after it returned settles a failure only as a last read does', { timeout: 20_000 }, async (t) => {
   for (const { id, last, directory, ends, signs } of [
     { id: 'C1', last: [undefined], ends: true, signs: 0 },
@@ -315,7 +315,7 @@ test('a whole-table read that began as the command ran and succeeds after it ret
 });
 
 // The defect: an exit's read, or an ending the exit takes over, settling a failure no read settled before it.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('an earlier failed whole-table read still leaves its sign where Rigger exits before the dispatch has ended', { timeout: 20_000 }, async (t) => {
   // X1, with a second dispatch the exit's first read also serves.
   await t.test('as the command runs', async (t) => {
@@ -360,7 +360,7 @@ test('an earlier failed whole-table read still leaves its sign where Rigger exit
 });
 
 // The defect: the exit waiting on, or the ending it took over making, one more read.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('a last whole-table read that fails as Rigger exits is not made again', { timeout: 20_000 }, async (t) => {
   for (const returned of [false, true]) await t.test(returned ? 'the ending under way' : 'the command running', async (t) => {
     const world = settlingWorld(t);
@@ -403,7 +403,7 @@ const settles = async (t) => { for (let turns = 0; turns < 40; turns += 1) await
 
 // The defects: a failed read's sign dropped where only a sweep L1 makes beside the ending left another
 // sign, in either order; or kept where neither did.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('a sweep beside the ending that leaves a sign keeps the sign of an earlier failed whole-table read, and a clean one does not', { timeout: 30_000 }, async (t) => {
   // A sweep waits on a process that outlives its kill for longer than the last read may take, so none over before the ending leaves one.
   // The dispatch does not wait on the card's group ending, so only what that left by then can stand beside the failure.
@@ -467,7 +467,7 @@ test('a sweep beside the ending that leaves a sign keeps the sign of an earlier 
 });
 
 // The defect: an exit after the ending handed its signs over, but before L1 has settled them, taking the failure as settled.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('an exit as the ending settles, with the stop still sweeping, keeps the sign of an earlier failed whole-table read once', { timeout: 20_000 }, async (t) => {
   const stop = new AbortController();
   const world = settlingWorld(t);
@@ -497,7 +497,7 @@ test('an exit as the ending settles, with the stop still sweeping, keeps the sig
 });
 
 // The defect: L0 handing over, at an exit, a failed read as one another sign must stand beside.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('an exit that takes an ending over hands L1 an earlier failed whole-table read as a sign that stands', { timeout: 20_000 }, async (t) => {
   const clock = manualClock(0);
   const model = trackerWorld(clock);
@@ -528,7 +528,7 @@ test('an exit that takes an ending over hands L1 an earlier failed whole-table r
 
 // The defects: an entry written for a group L1's record refused, where a settled failure is all its
 // ending left; or no entry, or one short of a sign, where the ending left another.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('a dispatch that returned as the record refused its group has an entry only for the signs that stand', { timeout: 20_000 }, async (t) => {
   for (const { id, last, other, signs } of [
     { id: 'the second last read succeeds', last: [E1, undefined], signs: [] },
@@ -556,7 +556,7 @@ test('a dispatch that returned as the record refused its group has an entry only
 });
 
 // The defect: a process that outlived only a sweep beside the ending, which L0 never saw, counted as no other sign.
-// Part of R-STATE-44, which it alone does not prove.
+// Part of R-STATE-58, which it alone does not prove.
 test('a failed read a later one answered is kept beside a process that would not end, and dropped with no other sign', (t) => {
   const directory = realpathSync.native(temporaryDirectory('rigger-settlement-', { context: t }));
   const answered = [{ kind: 'dispatch', reason: 'the first failure' }];

@@ -131,6 +131,9 @@ const FAKE_REPOSITORY = {
     title: 'A merged pull request', body: 'Its body.', diff: DIFF,
     files: FACTS.pull.numstat.map(({ path, deleted }) => ({ filename: path, status: deleted === 0 ? 'added' : 'modified' })),
     comments: [comment('A ruling.', 'williacj', '2026-11-04T00:00:00Z'), comment('Another.', 'williacj', '2026-11-05T00:00:00Z')],
+  }, {
+    // Holds the diff the comparison of #1202's own merge base and head serves, on a branch and base no other case reads.
+    number: FACTS.issue.number - 1, head: 'compared', sha: FACTS.pull.head, base: 'compared-base', merged: true, mergeBase: FACTS.pull.mergeBase, diff: DIFF,
   }],
   branches: ['main', FACTS.pull.branch],
   mergeable: { [FACTS.pull.number]: null },

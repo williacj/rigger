@@ -419,7 +419,7 @@ test('one pull fills every slot free as it decides, those freed while it was hel
   assert.deepEqual(built.l3Events().filter(({ event, inFlight }) => event === 'pull' && inFlight > 3), []);
 });
 
-// Part of `R-STATE-47`, which this alone does not prove.
+// Part of `R-STATE-59`, which this alone does not prove.
 test('a pull waiting its turn as a dispatch\'s end raises a sign begins nothing and claims nothing, and gives up its turn to the pull behind it', async (t) => {
   const waiting = gate(t);
   const built = turnWorld({ cards: [1, 2, 3], concurrency: 2, at: { board: async (count, answer) => { if (count === 2) await waiting.hold(); return answer(); } } });

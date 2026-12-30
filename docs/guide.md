@@ -541,6 +541,21 @@ running, wait until `rigger run` ends by itself, or prints a new line that begin
 is closed by`. Under launchd, look for it in both logs that [Installing the launchd
 job](../README.md#installing-the-launchd-job) names.
 
+### Restarting the machine
+
+Restarting the machine under a running Rigger ends its agents, and loses any work they had not
+pushed. This holds for a virtual machine too, WSL2 included. To restart safely:
+
+1. Run `rigger pause`, and wait until no agent is running, as [Pausing and
+   resuming](#pausing-and-resuming) says.
+2. Stop Rigger. Where launchd runs it, unload its job. Otherwise, if `rigger run` is still up, press
+   Ctrl-C.
+3. Restart the machine.
+4. Run `rigger resume`. It reopens admission. It also lifts a hold Rigger made and closes its status
+   issue, so read any open one first.
+5. Start `rigger run`. Where launchd runs it, the job normally starts again when you log in, so load it
+   only if it is not loaded. Unloading it first would end any agent it has started.
+
 ### Upgrading Rigger
 
 1. Run `rigger pause`, and wait until no agent is running, as [Pausing and
@@ -627,3 +642,19 @@ settings" and "Kinds of work" rows of [`ARCHITECTURE.md`, "Extension
 points"](../ARCHITECTURE.md#extension-points) and in [`ARCHITECTURE.md`,
 "Escalation"](../ARCHITECTURE.md#escalation), which the reference's [board columns and
 labels](reference.md#board-columns-and-labels) links.
+
+### A record Rigger cannot read
+
+Where `rigger run` or `rigger once` stops because a file of its record of process groups cannot be
+read as entries, Rigger no longer knows which agents an earlier run left. The message names the file,
+in the .rigger/ folder. Rigger starts nothing until you clear it.
+
+If the disk was full, free space first. For a virtual machine, that includes the drive of the computer
+that holds its disk. Then:
+
+1. Make sure no agent Rigger started is alive. If the machine, or the virtual machine Rigger runs
+   in, has restarted since that run, none is. If not, run `lsof -d cwd` and look for a process working
+   under Rigger's worktree folder. End what you find. An agent's process can work elsewhere, so
+   restart the machine if you are not sure.
+2. Delete the file the message names.
+3. Start Rigger again. If it then names a second file, do the same for that one.

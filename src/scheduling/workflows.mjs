@@ -6,7 +6,7 @@
 
 import { ApplicationFailure, CancellationScope, CancelledFailure, isCancellation, proxyActivities, upsertSearchAttributes, workflowInfo } from '@temporalio/workflow';
 
-import { acted, decideNoticeOwed, dispatchFailed, dispatchingNext, escalationNext, judgeFinished, judgingNext, mergingNext, panelNext, pastEmptying, retryNext } from './card-steps.mjs';
+import { acted, decideNoticeOwed, dispatchFailed, dispatchingNext, endedTry, escalationNext, judgeFinished, judgingNext, mergingNext, panelNext, pastEmptying, retryNext } from './card-steps.mjs';
 import { WORKFLOW_CODE } from './failures.mjs';
 
 /** The activities the card workflow schedules, by type name: the closed set `RiggerStep` names. */
@@ -111,8 +111,8 @@ const REDO = Object.freeze({ outcome: 'redo' });
  * under the heartbeat timeout it read, and a start-to-close past the longest time L1 may run it by
  * the dispatch's own limit in `limits`. A dispatch that failed is acted on as `dispatchFailed` in
  * `card-steps.mjs` answers: its groups ended outside the cancellation and the run then failed as
- * cancelled; a judge's dispatch settled, answering what its settle came to, as `judging` says, with
- * the timeout type as `ended`; a redo, answering `REDO`; or the failure it names.
+ * cancelled; a judge's dispatch settled, answering what its settle came to as `endedTry` there
+ * says; a redo, answering `REDO`; or the failure it names.
  */
 async function dispatched(card, name, input, limits, decision, step) {
   const scheduled = { ...limits[name], heartbeatTimeout: decision.heartbeatTimeout, startToCloseTimeout: decision.timeout + limits[name].startToCloseTimeout };
@@ -125,8 +125,7 @@ async function dispatched(card, name, input, limits, decision, step) {
       throw new CancelledFailure(`${runOf()} was cancelled, and its timed-out dispatch's groups have ended`);
     }
     if (next.step === 'settle-judge') {
-      const settled = await settlingJudge(card, limits, input.judge);
-      return { outcome: settled.outcome, ended: next.ended };
+      return endedTry(await settlingJudge(card, limits, input.judge), next.ended);
     }
     if (next.step === 'redo') return REDO;
     throw next.failure;
@@ -138,7 +137,8 @@ async function dispatched(card, name, input, limits, decision, step) {
  * `card-steps.mjs` names them: its directory, each of its steps, its dispatch, and that dispatch's
  * settle. Answers what the try came to: `again` where its dispatch never started and L2 has it tried
  * once more, `held`, `escalate`, `withheld`, `ran` for one settled, or `left` for one this process
- * holds no outcome of, with `ended`, the timeout type, where the Service ended its dispatch by one.
+ * holds no outcome of, with `ended`, the timeout type, where the Service ended its dispatch by one,
+ * and `held`, its settle's usage-limit hold, where it answered one.
  */
 async function judging(card, limits, decision, { role, steps }) {
   const step = { role, round: decision.round };
@@ -178,7 +178,7 @@ async function panel(card, limits, decision) {
   const retried = [];
   for (let at = retryNext(firsts, retried); at !== undefined; at = retryNext(firsts, retried)) retried.push({ at, ...(await trying(decision.judges[at])) });
   const tries = [...firsts, ...retried];
-  return driven((done) => panelNext({ tries, done, cancelled: CancellationScope.current().consideredCancelled, run: runOf() }), {
+  return driven((done) => panelNext({ card, tries, done, cancelled: CancellationScope.current().consideredCancelled, run: runOf() }), {
     decide: () => act('decide', { card }, limits.decide),
     escalate: ({ decision: decided }) => escalated(card, limits, decided),
     notice: () => act('holdNotice', { card }, limits.holdNotice),
@@ -212,7 +212,7 @@ async function escalated(card, limits, decision, placed = {}) {
  * settle's, escalation's or move's, as v0's loop takes each for the compared column.
  */
 async function dispatching({ card, limits }) {
-  return driven((done) => dispatchingNext({ done }), {
+  return driven((done) => dispatchingNext({ card, done }), {
     decide: () => deciding(card, limits),
     remove: () => act('removeWorkspace', { card }, limits.removeWorkspace),
     claim: () => act('changeColumn', { card }, limits.changeColumn),
@@ -222,6 +222,7 @@ async function dispatching({ card, limits }) {
     empty: () => emptying(card, limits),
     panel: ({ decision }) => panel(card, limits, decision),
     notice: () => act('holdNotice', { card }, limits.holdNotice),
+    limitNotice: () => act('holdNotice', { card }, limits.holdNotice),
     escalate: ({ decision, placed }) => escalated(card, limits, decision, placed),
     move: () => act('changeColumn', { card }, limits.changeColumn),
   });

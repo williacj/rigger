@@ -183,9 +183,10 @@ export function settledJudge(card, { judge, outcome, comments, record: history }
  * `judgeOf` composes it, with `steps`, the card's selected steps for the judge's `head`, in the
  * order the kind lists them, as `nextAction` answers each.
  *
- * Where the forge would not serve the diff, it names no judge, since two SHAs do not tell a judge
- * what changed (Codex 5 on #467). It records a `diff.refused` event under the card through `sink`,
- * naming the pull request and the forge's reason, and answers `ignore`.
+ * Where the facts hold no diff, neither the pull request's nor the comparison of its commits served,
+ * it names no judge, since two SHAs do not tell a judge what changed (Codex 5 on #467). It records a
+ * `diff.refused` event under the card through `sink`, naming the pull request and why each read
+ * failed, and answers `ignore`.
  *
  * `directories` holds, by role, the outcome of L1's make of a judge's directory where L1 could not
  * make it, or L1's report that a judge's dispatch did not start, which L3 hands L2 unread. A refused

@@ -1,4 +1,5 @@
-// ABOUTME: Ends a test run's processes after its suite shell closes a pipe, even if that shell was killed.
+// ABOUTME: Removes the suite's old temporary folders as a test run starts, then ends the run's
+// processes after its suite shell closes a pipe, even if that shell was killed.
 
 import { spawnSync } from 'node:child_process';
 import { closeSync, constants as files, createReadStream, existsSync, lstatSync, openSync, realpathSync, statSync, writeSync } from 'node:fs';
@@ -7,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { targetReadRecord } from './suite-reaper-probe.mjs';
 
 import { removeTemporaryDirectory } from './temporary-directory.mjs';
+import { removeOldFolders } from './suite-old-folders.mjs';
 import { SWEEPS } from './process-fixtures.mjs';
 import { LSOF } from '../src/substrate/process.mjs';
 
@@ -217,7 +219,11 @@ async function closed() {
 }
 
 try {
-  await closed();
+  const ended = closed();
+  // The pipe opens on the next turn, which the suite shell waits for before it starts its tests.
+  await new Promise((resolve) => setImmediate(resolve));
+  removeOldFolders(dirname(run), process.cwd());
+  await ended;
   const observed = new Map();
   for (let round = 0; round < SWEEPS; round += 1) {
     const left = processes();

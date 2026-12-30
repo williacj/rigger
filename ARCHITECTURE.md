@@ -870,7 +870,7 @@ Temporal").
 
 | Class | Activities | Worker |
 |---|---|---|
-| Decide | `decide`, which reads the card's facts, then answers L2's next action | `rigger` |
+| Decide | `decide`, which reads the card's facts, then answers L2's next action. Where that answer dispatches a maker in a workspace already made, L2 first composes the maker under the dispatch id `decide` allocates for it (`R-ESCALATE-31`). A line of work L2 finds moved or gone goes back to L2, and `decide` answers L2's attempt decision instead (`R-FAIL-8`) | `rigger` |
 | Writes | column changes, the status notice, a hold's notice, an escalation, the maker's settle with its re-reads, and the settle of a judge's dispatch the Service ended by a timeout ("Redo on Temporal") | `rigger` |
 | Merge | merge, with the re-reads `R-SCHED-26` and `R-SCHED-171` bound | `rigger-merge` |
 | Dispatch | `dispatchStep`, `dispatchRole`, workspace preparation, which has L1 make an attempt's workspace, workspace removal, which has L1 remove the card's directories, or empty one it has finished with, under its claim, and group ending. Group ending has L1 end the groups of a cancelled run's dispatch the Service ended by a timeout | `rigger` |
@@ -1694,6 +1694,13 @@ requests it sends. A further page, and the read of a comment author's permission
 In a run a clock trigger keeps up, a poll that finds no card to pull reads the cards the run set
 aside after the others. The figures *a*, *b*, *c*, *r* and *o* count them, and that second read adds
 one more `readBranches`.
+
+From #1571's merge, the figure also leaves out one read for each card *r* counts whose `readDiff`
+fails, other than with `EVENT_REFUSED`, and whose `readMergeBase` answered. For such a card,
+`facts.mjs` reads the forge's comparison of the merge base and head that `readMergeBase` gave. It
+does so whether the forge declined the diff or the read got no answer, and again at every poll where
+both hold. The read can be large: for pull request #2062 it answered 298,641,945 bytes in 28
+seconds, measured once through `readRunner` with gh 2.105.0 on macOS on 2026-12-28.
 
 The figure leaves out admission's reads, which read the state directory and not the forge. It also
 leaves out the read of a card's body-edit history, which L2 makes at a column change, and which
@@ -3825,8 +3832,7 @@ table:
   unchanged. A process already tracked so stays tracked and is ended with its dispatch. The failed
   read fails no dispatch.
 - **What settles a failed read.** A later read of the whole table that succeeds while the dispatch's
-  command still runs settles the failure (`R-STATE-44`). A read in exit cleanup settles none
-  (`R-STATE-45`).
+  command still runs settles the failure (`R-STATE-58`). A read in exit cleanup settles none.
 
 A dispatch's tracked set is each process outside the dispatch's group whose parent is in the group
 or is tracked. L0 closes the set within one read, so a chain of descendants that one read shows is
@@ -3998,7 +4004,8 @@ already running, as running cards finish under a closed admission (`R-SCHED-3`).
 
 ### Signs of an earlier dispatch's process
 
-`R-STATE-30` to `R-STATE-39` have Rigger start no dispatch while a sign of an earlier dispatch's
+`R-STATE-31`, `R-STATE-33` to `R-STATE-35`, `R-STATE-37` to `R-STATE-39`, and `R-STATE-57` to
+`R-STATE-59` have Rigger start no dispatch while a sign of an earlier dispatch's
 process stands. This section places where L1 keeps each sign, the one point that refuses a
 dispatch, the layer that ends the run, and what a start does. Its subject is a dispatch's
 processes alone. A command that is not a dispatch passes no L1 `dispatch`, so a process of one
@@ -4013,7 +4020,7 @@ too. Neither settle fails the dispatch, and L1 keeps what each recorded as a sig
 | Sign | Where L1 keeps it |
 |---|---|
 | a process L0 could not end (`R-STATE-31`) | the dispatch's entry in the record, under `unended`: its pid, its start time where a read gave one, its name and its command line |
-| a group, directory or dispatch recorded in place of processes L0 could not read (`R-STATE-32`) | the dispatch's entry, under `unread`: which of the three it is, what L0 needs to tell it from a later one at the same id or path, and why the read failed |
+| a group, directory or dispatch recorded in place of processes L0 could not read (`R-STATE-58`) | the dispatch's entry, under `unread`: which of the three it is, what L0 needs to tell it from a later one at the same id or path, and why the read failed |
 | a record L1 cannot read (`R-STATE-33`) | the record itself |
 | a write of the record that failed while Rigger runs, and left out a process it would have named (`R-STATE-34`) | L1's memory, in `src/execution/groups.mjs`, the one module that writes the record |
 | a write of the record that did not complete (`R-STATE-34`) | the record's temporary file, which the write left beside the record |
@@ -4043,7 +4050,7 @@ has shown it gone. Past the budget, that entry stays unmarked, so the next start
 whole cleanup. A write that fails then leaves the record's temporary file, which the next start
 reads. Exit cleanup also writes the sign to standard error, as `R-STATE-37` names it. Where that
 write leaves no temporary file either, no record of the sign survives. That case is out of scope,
-as `### R-STATE-30 — Signs Rigger stops on` puts it (M8-U110 on #1293).
+as `### R-STATE-57 — Signs Rigger stops on` puts it (M8-U110 on #1293).
 
 **The one point that refuses a dispatch.** Every dispatch passes L1's `dispatch`, in
 `src/execution/run.mjs`, before its command starts, whatever its role or card. There L1 reads the
@@ -4059,7 +4066,7 @@ start. A dispatch whose start L3 recorded before a sign arose, and whose command
 therefore reaches the point after the sign, and its command does not start. A change that adds an
 await between them moves the read after it.
 
-**The layer that ends the run.** L3 ends a run on a sign (`R-STATE-36`). L1 hands it each sign two
+**The layer that ends the run.** L3 ends a run on a sign (`R-STATE-59`). L1 hands it each sign two
 ways:
 
 - on the outcome of every dispatch, naming each sign standing when it settled, whether its command
@@ -4102,7 +4109,7 @@ previous run (`R-STATE-35`). The reap runs in this order:
    the start owes it.
 5. For each group, directory or dispatch under `unread` that is still the one recorded, L0 reads it.
    It ends each process the read shows alive there.
-6. L1 writes the record. It keeps each sign whose condition under `R-STATE-31`, `R-STATE-32` or
+6. L1 writes the record. It keeps each sign whose condition under `R-STATE-31`, `R-STATE-58` or
    `R-STATE-34` does not yet hold, and each sign the reap left. It marks `settled` each entry kept
    for its signs whose step 3 settled whole. That write's rename replaces the temporary file.
 7. Where a sign still stands, the start starts no work. L3 records `sign.stopped`, and the verb
@@ -4471,8 +4478,8 @@ once per outage naming the address, and tries the Service again at each of the r
 whether or not a clock trigger keeps `run` up. It reads the board again at the first try that
 reaches the Service. Each bound on how soon Rigger acts on such a card starts again in full then.
 
-A standing sign comes first. Where a sign under `R-STATE-30` stands, `run` does not stay up through
-the outage: `R-STATE-36` and `R-STATE-37` govern the run instead, outage or not, and it ends as they
+A standing sign comes first. Where a sign under `R-STATE-57` stands, `run` does not stay up through
+the outage: `R-STATE-59` and `R-STATE-37` govern the run instead, outage or not, and it ends as they
 give ("Signs of an earlier dispatch's process").
 
 A claim held when the outage began is outside that. Each of its activities in flight carries on:
@@ -5476,15 +5483,15 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,190 |
+| L0 | 4,210 |
 | L1 | 1,950 |
-| L2 | 2,400 |
+| L2 | 2,380 |
 | The gate | 50 |
-| L3 | 3,060 |
+| L3 | 3,160 |
 | L5 | 550 |
 | L6 | 10 |
 | CLI and config | 3,200 |
-| **Package** | **15,410** |
+| **Package** | **15,510** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5525,6 +5532,17 @@ cards A and B in flight on 2026-12-27 (#2119, #2120), raises L3's row and the pa
 each. The sizes are judgments. Their premise is card A's 72 lines, measured by `npm run
 budget:package` in its pull request, and an allowance for card B. Work those cards do not name is
 outside the premise.
+
+Judging a pull request from the forge's comparison where its diff read fails (#1571) raises L0's row
+by 20. The rise is the 4 lines that card adds to the row and the 11 the row was already short,
+rounded up to the next ten. L2's row gives the 20, which it does not spend, so the package total
+does not change.
+
+Closing admission at a maker's and a judge's usage limit on the card workflow (#2128), with #2109
+beside it, raises L3's row and the package total by 100 each, on 2026-12-29. The sizes are
+judgments. Their premise is `src/scheduling/` at 3,046 lines on `main` at `f1b246d3`, measured by
+`npm run budget:package`, with about 21 lines from #2128 and about 11 from #2109. Work those cards
+do not name is outside the premise.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it

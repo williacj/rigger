@@ -676,6 +676,20 @@ test('a diff the fake gh declines to serve is rejected by the repository read, n
   await onPath(fake, () => assert.rejects(reads().readDiff(302), /pull request #302.*Not Found \(HTTP 404\)/));
 });
 
+test('the fake gh and the fake repository serve the comparison of a held merge base and head, refuse a scripted one, and hold no other', async () => {
+  const diff = 'diff --git a/a.txt b/a.txt\n+\x1b\n';
+  const [base, head] = ['b'.repeat(40), 'a'.repeat(40)];
+  const held = { pullRequests: [{ number: 301, head: 'rigger-7', sha: head, diff, mergeBase: base }] };
+  const refused = { pullRequests: [{ ...held.pullRequests[0], comparisonDeclined: 'too large' }] };
+  const through = (facts) => repositoryReads(BOARD, { send: forgeWithDiff(diff, facts).send });
+
+  for (const [serving, refusing] of [[through(), through({ comparisonDeclined: 'too large' })], [createFakeRepository(held).operations, createFakeRepository(refused).operations]]) {
+    assert.equal(await serving.readComparisonDiff(base, head), diff);
+    await assert.rejects(refusing.readComparisonDiff(base, head), /too large/);
+    await assert.rejects(serving.readComparisonDiff(head, base), /404|holds no comparison/);
+  }
+});
+
 test("the fake repository's reads are exactly the repository read side's, compared both ways", () => {
   // In-process worlds stand the fake repository in for the read side, so each must offer what the other does.
   const fake = Object.keys(createFakeRepository().operations);

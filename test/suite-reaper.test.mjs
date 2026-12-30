@@ -14,10 +14,11 @@ import { dirname, isAbsolute, relative, sep } from 'node:path';
 import { scratch, sweep } from './process-fixtures.mjs';
 import { ended } from './process-fixtures.mjs';
 import { constants } from 'node:fs';
+import { chmodSync, lutimesSync } from 'node:fs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import * as reaperProbe from './suite-reaper-probe.mjs';
 import { proofRepository } from './proof-repository.mjs';
-import { gitIn } from './git-repository.mjs';
+import { gitIn, worktreeAt, worktreeList } from './git-repository.mjs';
 
 const suite = resolve('test/suite.sh');
 const fixtureModule = new URL('./process-fixtures.mjs', import.meta.url).href;
@@ -1641,3 +1642,184 @@ test('standalone reaper refuses controlled null status without signal or error',
 test('standalone reaper refuses controlled status one with a nonempty row', { timeout: 30_000 }, (t) => boundaryReaperControl(t, {
   responses: [{ status: 1 }], diagnostic: /ending read failed: status=1/,
 }));
+
+const OLD = 25;
+const RECENT = 23;
+
+/** Sets `path`, itself and never what a link at it points to, to have last changed `hours` ago. */
+function lastChanged(path, hours) {
+  const at = new Date(Date.now() - hours * 60 * 60 * 1000);
+  lutimesSync(path, at, at);
+}
+
+/** A folder at `parts` under `root` holding one file, last changed `hours` ago. */
+function folderChanged(hours, root, ...parts) {
+  const directory = join(root, ...parts);
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, 'kept'), 'kept\n');
+  lastChanged(directory, hours);
+  return directory;
+}
+
+/** One folder of each kind the suite makes, and one at each level of the shared evidence folder. */
+function everyKind(tmp, hours) {
+  const folders = ['c615-suite-evidence.aB3dE9', 'rigger-demo.aB3dE9', 'rigger-proof-aB3dE9', 'rigger-base-run-aB3dE9', 'rigger-suite.aB3dE9', 'rigger-suite-trace.aB3dE9']
+    .map((name) => folderChanged(hours, tmp, name));
+  const shared = join(tmp, 'rigger-1216-evidence');
+  const controls = join(shared, 'controls');
+  const inside = [folderChanged(hours, shared, '0b6c1f4e-run'), folderChanged(hours, controls, '7d2a9c10-control'), controls];
+  // Last, since each folder made inside changes its parent.
+  lastChanged(controls, hours);
+  lastChanged(shared, hours);
+  return { folders, shared, inside };
+}
+
+/** One run of the suite in `cwd`, whose temporary folder is `tmp`, over a test that passes or fails. */
+function suiteOver(t, tmp, { cwd = resolve('.'), passes = true, environment = {} } = {}) {
+  const probe = join(temporaryDirectory('rigger-old-folders-probe-', { context: t }), 'probe.test.mjs');
+  writeFileSync(probe, `import { test } from 'node:test';\ntest('probe', () => { if (!${passes}) throw new Error('probe fails'); });\n`);
+  const { NODE_TEST_CONTEXT, C615_EVIDENCE_ROOT, ...env } = process.env;
+  // A named reporter, since a fixture tree holds none of the suite's own.
+  const ran = spawnSync('sh', ['test/suite.sh', '--test-reporter=spec', probe], { cwd,env: { ...env, ...environment, TMPDIR: tmp }, encoding: 'utf8', timeout: 60_000 });
+  assert.equal(ran.status, passes ? 0 : 1, ran.stdout + ran.stderr);
+  return ran;
+}
+
+// Host reason: wiring; the real suite.sh starts the real reaper, which looks in the caller's temporary folder, with no decision Rigger makes.
+test('a run of the suite removes each kind of its folders last changed 25 hours ago, and keeps the shared evidence folder', (t) => {
+  const tmp = temporaryDirectory('rigger-old-folders-', { context: t });
+  const { shared } = everyKind(tmp, OLD);
+  const ran = suiteOver(t, tmp);
+  assert.deepEqual(readdirSync(tmp), ['rigger-1216-evidence'], ran.stderr);
+  assert.deepEqual(readdirSync(shared), [], ran.stderr);
+});
+
+// Host reason: wiring; the real suite.sh starts the real reaper, which reads each folder's real age, with no decision Rigger makes.
+test('a run of the suite keeps each kind of its folders last changed 23 hours ago', (t) => {
+  const tmp = temporaryDirectory('rigger-old-folders-', { context: t });
+  const { folders, inside } = everyKind(tmp, RECENT);
+  const ran = suiteOver(t, tmp);
+  for (const directory of [...folders, ...inside]) assert.equal(existsSync(directory), true, `${directory} is gone: ${ran.stderr}`);
+});
+
+// Host reason: OS behaviour; whether a folder is in use is what the real lsof and ps report of a real process, with no decision Rigger makes.
+test('a run of the suite keeps an old folder a running process uses', async (t) => {
+  const tmp = temporaryDirectory('rigger-old-folders-', { context: t });
+  const elsewhere = temporaryDirectory('rigger-old-folders-user-', { context: t });
+  const uses = {
+    'works in it': (directory) => ({ cwd: directory }),
+    'has a file open in it': (directory) => ({ open: join(directory, 'kept') }),
+    'names it in its command line': (directory) => ({ argument: directory }),
+  };
+  const places = [['rigger-proof-'], ['rigger-1216-evidence', ''], ['rigger-1216-evidence', 'controls', '']];
+  const rows = Object.entries(uses).flatMap(([way, use], row) => places.map((parts, place) => (
+    { way, use, directory: folderChanged(OLD, tmp, ...parts.slice(0, -1), `${parts.at(-1)}used-${row}-${place}`) })));
+  lastChanged(join(tmp, 'rigger-1216-evidence', 'controls'), OLD);
+  const unused = folderChanged(OLD, tmp, 'rigger-proof-unused');
+  for (const { use, directory } of rows) {
+    const { cwd = elsewhere, open, argument } = use(directory);
+    const held = open ? openSync(open, 'r') : undefined;
+    const child = spawn(process.execPath, ['-e', 'process.stdin.resume()', ...(argument ? [argument] : [])],
+      { cwd, stdio: ['pipe', 'ignore', 'ignore', ...(open ? [held] : [])] });
+    if (open) closeSync(held);
+    t.after(async () => { child.stdin.end(); await ended(child); });
+    await new Promise((started, failed) => child.once('spawn', started).once('error', failed));
+  }
+  const ran = suiteOver(t, tmp);
+  assert.equal(existsSync(unused), false, `the run removed nothing: ${ran.stderr}`);
+  for (const { way, directory } of rows) assert.equal(existsSync(directory), true, `a process ${way}, yet ${directory} is gone: ${ran.stderr}`);
+});
+
+// Host reason: wiring; the real reaper tells a folder from a file and a link on the real disk, with no decision Rigger makes.
+test('a run of the suite keeps old folders of other names, old files and symbolic links with its names, and what a link points to', (t) => {
+  const tmp = temporaryDirectory('rigger-old-folders-', { context: t });
+  const target = temporaryDirectory('rigger-old-folders-target-', { context: t });
+  const pointed = folderChanged(OLD, target, 'pointed');
+  lastChanged(target, OLD);
+  const others = ['tmp.aB3dE9', 'rigger-other-aB3dE9', 'rigger-demo-tmp-aB3dE9', 'c615-suite-evidence', 'rigger-1216-evidence-old']
+    .map((name) => folderChanged(OLD, tmp, name));
+  const shared = join(tmp, 'rigger-1216-evidence');
+  const controls = join(shared, 'controls');
+  // A folder younger than a day inside an old `controls` keeps both.
+  const recent = folderChanged(RECENT, controls, 'recent');
+  const files = [join(tmp, 'rigger-suite.file'), join(tmp, 'rigger-proof-file'), join(shared, 'file')];
+  const links = [join(tmp, 'rigger-demo.link'), join(tmp, 'rigger-proof-link'), join(shared, 'link'), join(controls, 'link')];
+  for (const file of files) writeFileSync(file, 'kept\n');
+  for (const link of links) symlinkSync(target, link);
+  for (const path of [...files, ...links, controls, shared]) lastChanged(path, OLD);
+  // A link in place of the shared folder is followed no more than any other.
+  const linkedTmp = temporaryDirectory('rigger-old-folders-linked-', { context: t });
+  symlinkSync(target, join(linkedTmp, 'rigger-1216-evidence'));
+  // An old `controls` with no young folder beside what it holds: a file alone, and a link alone,
+  // each keep it, while the old folder next to them goes.
+  const alone = ['file', 'link'].map((kind) => {
+    const temporary = temporaryDirectory('rigger-old-folders-alone-', { context: t });
+    const holder = join(temporary, 'rigger-1216-evidence', 'controls');
+    const stale = folderChanged(OLD, holder, 'stale');
+    const kept = join(holder, `rigger-proof-${kind}`);
+    if (kind === 'file') writeFileSync(kept, 'kept\n');
+    else symlinkSync(target, kept);
+    for (const path of [kept, holder]) lastChanged(path, OLD);
+    return { temporary, stale, kept };
+  });
+  const before = lstatSync(target).mtimeMs;
+
+  const ran = [tmp, linkedTmp, ...alone.map(({ temporary }) => temporary)].map((temporary) => suiteOver(t, temporary).stderr).join('');
+  for (const path of [...others, recent, ...files, ...links, join(linkedTmp, 'rigger-1216-evidence'), ...alone.map(({ kept }) => kept)]) {
+    assert.ok(lstatSync(path, { throwIfNoEntry: false }), `${path} is gone: ${ran}`);
+  }
+  for (const { stale } of alone) assert.equal(existsSync(stale), false, `${stale} is left: ${ran}`);
+  assert.deepEqual(readdirSync(target), ['pointed'], ran);
+  assert.equal(readFileSync(join(pointed, 'kept'), 'utf8'), 'kept\n');
+  assert.equal(lstatSync(target).mtimeMs, before, 'what a link points to changed');
+});
+
+// Host reason: wiring; the real reaper has the real git forget the worktrees of the folders it removed, with no decision Rigger makes.
+test('a run of the suite removes an old folder that holds a worktree of the repository, and git lists that worktree no more', (t) => {
+  const { root, tmp } = proofRepository(t);
+  const names = ['rigger-proof-aB3dE9', 'rigger-base-run-aB3dE9'];
+  names.forEach((name, index) => {
+    mkdirSync(join(tmp, name));
+    worktreeAt(root, join(tmp, name, 'tree'), `held-${index}`);
+    lastChanged(join(tmp, name), OLD);
+  });
+  for (const name of names) assert.ok(worktreeList(root).includes(`${name}/tree`), worktreeList(root));
+  const ran = suiteOver(t, tmp, { cwd: root });
+  for (const name of names) {
+    assert.equal(existsSync(join(tmp, name)), false, `${name} is left: ${ran.stderr}`);
+    assert.equal(worktreeList(root).includes(`${name}/tree`), false, worktreeList(root));
+  }
+});
+
+for (const [program, variable] of [['ps', 'RIGGER_OLD_FOLDERS_PS'], ['lsof', 'RIGGER_OLD_FOLDERS_LSOF']]) {
+  // Host reason: wiring; the real suite.sh keeps its tests' exit code while its reaper reads a failing program, with no decision Rigger makes.
+  test(`a run of the suite whose ${program} fails says so, keeps the folder and exits as its tests did`, (t) => {
+    const tmp = temporaryDirectory('rigger-old-folders-', { context: t });
+    const old = folderChanged(OLD, tmp, 'rigger-demo.aB3dE9');
+    for (const passes of [true, false]) {
+      // The real `/usr/bin/false`, which says nothing and exits 1, stands in for the program.
+      const ran = suiteOver(t, tmp, { passes, environment: { [variable]: '/usr/bin/false' } });
+      // What is said names the program that failed.
+      assert.match(ran.stderr, /\/usr\/bin\/false/);
+      assert.equal(existsSync(join(old, 'kept')), true, ran.stderr);
+    }
+  });
+}
+
+// Host reason: OS behaviour; the real filesystem refuses the removal, and the run's exit code is its tests', with no decision Rigger makes.
+test('a run of the suite that cannot remove a folder says so, keeps it and exits as its tests did', (t) => {
+  const tmp = temporaryDirectory('rigger-old-folders-', { context: t });
+  const shared = join(tmp, 'rigger-1216-evidence');
+  const held = folderChanged(OLD, shared, 'held');
+  const other = folderChanged(OLD, tmp, 'rigger-demo.aB3dE9');
+  // A parent its owner cannot write keeps the folder in it.
+  chmodSync(shared, 0o500);
+  t.after(() => chmodSync(shared, 0o700));
+  for (const passes of [true, false]) {
+    lastChanged(held, OLD);
+    const ran = suiteOver(t, tmp, { passes });
+    assert.ok(ran.stderr.includes(realpathSync(held)), ran.stderr);
+    assert.equal(existsSync(held), true, ran.stderr);
+  }
+  assert.equal(existsSync(other), false, 'the folder it could remove is left');
+});
