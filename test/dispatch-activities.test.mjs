@@ -1229,7 +1229,7 @@ test('a maker\'s and a judge\'s settle of a trial\'s dispatch that met the limit
     assert.equal(scene.settled.held, 'closed');
     assert.equal(scene.read().closers.length, closers.length + 1, 'the refusal keeps a closer of its own');
     const issue = scene.here.held().repository.issues.find(({ number }) => number === STATUS_ISSUE.number);
-    assert.equal((issue.comments ?? []).length, comments, JSON.stringify(issue.comments));
+    assert.equal((issue.comments ?? []).length, comments, JSON.stringify(issue.comments ?? []));
   });
 });
 

@@ -1226,10 +1226,9 @@ test('a trial due with no card a pull would admit leaves admission closed until 
 });
 
 // The break: a trial admits more than one card, or a held trial lets a later pull admit another,
-// though the owner reopened admission meanwhile; or a trial lost with the process that held it is
-// never tried again.
+// though the owner reopened admission meanwhile.
 // proves R-SCHED-179, R-SCHED-176
-test('a trial admits one card and no other while its card is admitted, and the next invocation, the one holding it gone, admits a trial card', SETTLES_WITHIN, async (t) => {
+test('a trial admits one card and no other while its card is admitted, though the owner reopens admission', SETTLES_WITHIN, async (t) => {
   for (const [name, between] of [['admission still closed', async () => {}], ['the owner reopening admission while the trial runs', async (world) => {
     await moduleOver(world.directory).resume();
     assert.equal(world.admission().state, 'open', 'the premise: the owner reopened admission');
@@ -1254,21 +1253,24 @@ test('a trial admits one card and no other while its card is admitted, and the n
     assert.deepEqual(recorded(world, 'L3', 'pull').map(({ card }) => card), [7], 'no other card while the trial is held');
     assert.equal(world.dispatched('reviewer').length, 1);
   });
-  await t.test('the next invocation', async () => {
-    const world = followingWorld({ numbers: [7, 8], clockTriggers: QUIET });
-    for (const card of [7, 8]) world.agent.plan(card, 'reviewer', { exit: 0, hold: true });
-    closedBy(world, 'hold-a.json', world.clock.now() - HOUR, { provider: 'claude' });
-    const { stop } = keptUp({ loop: world.loop() });
-    t.after(() => { world.agent.finish(); return stop().catch(() => {}); });
-    await waitFor(() => world.dispatched('reviewer').length === 1, ADMITTED_WITHIN).catch(() => {});
-    assert.equal(world.dispatched('reviewer').length, 1, 'the trial card was dispatched');
-    // The next invocation, as after the process holding the trial stopped (D11: one engine works a repository).
-    for (const card of [7, 8]) world.agent.plan(card, 'reviewer', { print: UNDATED, exit: 1 });
-    await world.pull();
-    const pulls = recorded(world, 'L3', 'pull');
-    assert.equal(pulls.length, 2, 'the next invocation admitted one trial card');
-    assert.equal(pulls.at(-1).trial, true);
-  });
+});
+
+// The break: a trial lost with the process that held it is never tried again.
+// proves R-SCHED-179, R-SCHED-176
+test('a trial held by an engine that is gone does not hold the next invocation, which admits a trial card', SETTLES_WITHIN, async (t) => {
+  const world = followingWorld({ numbers: [7, 8], clockTriggers: QUIET });
+  for (const card of [7, 8]) world.agent.plan(card, 'reviewer', { exit: 0, hold: true });
+  closedBy(world, 'hold-a.json', world.clock.now() - HOUR, { provider: 'claude' });
+  const { stop } = keptUp({ loop: world.loop() });
+  t.after(() => { world.agent.finish(); return stop().catch(() => {}); });
+  await waitFor(() => world.dispatched('reviewer').length === 1, ADMITTED_WITHIN).catch(() => {});
+  assert.equal(world.dispatched('reviewer').length, 1, 'the trial card was dispatched');
+  // The next invocation, as after the process holding the trial stopped (D11: one engine works a repository).
+  for (const card of [7, 8]) world.agent.plan(card, 'reviewer', { print: UNDATED, exit: 1 });
+  await world.pull();
+  const pulls = recorded(world, 'L3', 'pull');
+  assert.equal(pulls.length, 2, 'the next invocation admitted one trial card');
+  assert.equal(pulls.at(-1).trial, true);
 });
 
 // The break: a trial's refusal after the owner reopened admission counts as a refusal of the limit

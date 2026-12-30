@@ -1232,6 +1232,6 @@ test('a routed role\'s settle of a trial\'s dispatch that met the limit again co
     const { admission, settled, issue } = await routedTrial({ end: exited(1, { provider: 'claude', usageLimit: { provider: 'claude' } }), refused });
     assert.equal(settled.held, 'closed');
     assert.equal(admission.read().closers.length, refused ? 3 : 2, 'the refusal keeps a closer of its own');
-    assert.equal((issue.comments ?? []).length, comments, JSON.stringify(issue.comments));
+    assert.equal((issue.comments ?? []).length, comments, JSON.stringify(issue.comments ?? []));
   });
 });
