@@ -904,6 +904,8 @@ test('L1 puts the provider and its adapter\'s answer on a non-zero result, asks 
 
 /** An hour, the first wait for a trial after a usage limit with no reset time, in milliseconds. */
 const HOUR = 3_600_000;
+/** How long, on the host's clock, a wait for a trial's dispatch goes on before the test reads what happened. */
+const ADMITTED_WITHIN = 20_000;
 
 /** Each status issue of `world` that is still open. */
 const openStatus = (world) => world.statusIssues().filter(({ state }) => (state ?? 'open') === 'open');
@@ -1151,7 +1153,9 @@ test('a trial admits one card and no other while its card is admitted, and the n
   closedBy(world, 'hold-a.json', world.clock.now() - HOUR, { provider: 'claude' });
   const { stop } = keptUp({ loop: world.loop() });
   t.after(() => { world.agent.finish(); return stop().catch(() => {}); });
-  await waitFor(() => world.dispatched('reviewer').length === 1 && world.clock.pending() > 0);
+  // A bounded wait, so a trial never admitted fails the assertion below rather than the test's time.
+  await waitFor(() => world.dispatched('reviewer').length === 1 && world.clock.pending() > 0, ADMITTED_WITHIN).catch(() => {});
+  assert.equal(world.dispatched('reviewer').length, 1, 'the trial card was dispatched');
   await world.clock.advance(world.clock.now() + POLL);
   await world.clock.advance(world.clock.now() + POLL);
   assert.equal(world.dispatched('reviewer').length, 1, 'no other card while the trial is held');
@@ -1242,7 +1246,8 @@ async function invokedAfter(verb, resets) {
   let ended = false;
   const running = verb({ ...options, write: () => {}, stop: stop.signal });
   running.then(() => { ended = true; }, () => { ended = true; });
-  if (verb === runVerb) await waitFor(() => ended || (clock.pending() > 0 && readEvents(state).some(({ event }) => event === 'slot.release')));
+  // Bounded, so a run that claims nothing is stopped and fails the caller's assertions.
+  if (verb === runVerb) await waitFor(() => ended || (clock.pending() > 0 && readEvents(state).some(({ event }) => event === 'slot.release')), ADMITTED_WITHIN).catch(() => {});
   stop.abort();
   await running;
   const events = readEvents(state);
