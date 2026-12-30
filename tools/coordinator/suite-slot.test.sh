@@ -793,199 +793,10 @@ survivor_case() {
   reap "$PW"; check "$case_name waiter started after group exit" has "$T/ran" serialized
   check "$case_name lock gone after waiter" [ ! -e "$SUITE_SLOT_DIR/lock" ]
 }
-before_workers=$BGPIDS
-survivor_batch() {
-  local sink=$1 phase prefix jobs worker job status passed failed
-  shift
-  # Each worker owns its pipes and slot. Publish counts only after the last
-  # check so even an early exit with status zero cannot pass as completion.
-  jobs=
-  for phase in "$@"; do
-    prefix="$ROOT/$sink-$phase"
-    (
-      PASS=0; FAIL=0; BGPIDS=
-      ROOT="$prefix.work"
-      mkdir "$ROOT" || exit 1
-      trap cleanup EXIT
-      survivor_case
-      echo "$PASS $FAIL" >"$prefix.counts"
-      [ "$FAIL" = 0 ]
-    ) >"$prefix.out" &
-    worker=$!
-    bg_track "$worker"
-    jobs="$jobs $worker:$phase"
-  done
-  for job in $jobs; do
-    prefix="$ROOT/$sink-${job#*:}"
-    wait "${job%:*}"; status=$?
-    forget "${job%:*}"
-    cat "$prefix.out" || bad "cannot read $sink-${job#*:} results"
-    if read -r passed failed <"$prefix.counts" &&
-       [[ "$passed" =~ ^[0-9]+$ && "$failed" =~ ^[0-9]+$ ]] &&
-       cmp -s "$prefix.counts" <(printf '%s %s\n' "$passed" "$failed"); then
-      PASS=$((PASS + passed))
-      FAIL=$((FAIL + failed))
-    else
-      bad "$sink-${job#*:} incomplete"
-    fi
-    [ "$status" = 0 ] || bad "$sink-${job#*:} worker exited $status"
-  done
-}
-for sink in normal closed full absent; do survivor_batch "$sink" none ignore signal; done
-survivor_batch normal before during crash
-check "finished survivor workers leave tracking unchanged" [ "$BGPIDS" = "$before_workers" ]
-sink=full; phase=kill; survivor_case
-
-# Hold the wrapper across the leader's exit. A pending signal can outlive
-# the supervisor, leaving only the wrapper to finish the group.
-stopped() { /bin/ps -o state= -p "$1" | grep -q T; }
-stop_job() { kill -STOP "$1" && wait_for 5 stopped "$1"; }
-exited() { /bin/ps -o state= -p "$1" | grep -q Z || dead "$1"; }
-handoff() {
-  local sig=$1 moment=$2 expected=$3 group member waiter result state
-  wrapper=; helper=
-  trap 'kill -CONT "$wrapper" "$helper" 2>/dev/null' EXIT
-  setup "handoff-$moment-$sig"
-  # Hold only the holder's end load read, after the command was let go.
-  SUITE_SLOT_LOAD_CMD='if [ -e "$SUITE_SLOT_DIR/go" ]; then
-    mkdir "$SUITE_SLOT_DIR/ending"
-    perl -e '\''alarm 12; until (-e "$ENV{SUITE_SLOT_DIR}/resume") { select undef, undef, undef, 0.05 }'\''
-  fi; echo 1' perl -e '$SIG{INT} = "DEFAULT"; alarm 40; exec @ARGV' \
-    "$SLOT" --limit 15 first -- perl -MPOSIX=pause -e '
-      chdir $ENV{SUITE_SLOT_DIR} or die;
-      alarm 30;
-      my ($group, $helper) = ($$, getppid());
-      if (fork() // die) {
-        until (-e "go") { select undef, undef, undef, 0.05 }
-        exit 7;
-      }
-      die unless getpgrp() == $group;
-      $SIG{TERM} = "IGNORE";
-      $SIG{ALRM} = sub { mkdir "expired"; exit 1 };
-      alarm 28;
-      open my $f, ">", "ready" or die;
-      print $f "$group $helper $$\n"; close $f;
-      pause();
-    ' >"$T/out" 2>"$T/err" & wrapper=$!
-  wait_for 8 test -s "$SUITE_SLOT_DIR/ready" || return 1
-  read -r group helper member < "$SUITE_SLOT_DIR/ready"
-  perl -e 'alarm 38; exec @ARGV' "$SLOT" next -- perl -e '
-    alarm 5;
-    exit 1 if -e "$ENV{SUITE_SLOT_DIR}/expired";
-    print kill(0, -$ARGV[0]) ? "live\n" : $!{ESRCH} ? "gone\n" : "unknown\n";
-  ' "$group" >"$T/ran" 2>"$T/w.err" & waiter=$!
-  wait_for 8 queued next || return 1
-  if [ "$moment" = crash ]; then
-    kill -KILL "$helper" || return 1
-  else
-    if [ "$moment" != ending ]; then stop_job "$wrapper" || return 1; fi
-    if [ "$moment" = between ]; then stop_job "$helper" || return 1; fi
-    if [ "$moment" = before ]; then kill -"$sig" "$wrapper" || return 1; fi
-    touch "$SUITE_SLOT_DIR/go"
-    if [ "$moment" = between ]; then
-      wait_for 5 exited "$group" && kill -"$sig" "$wrapper" || return 1
-      kill -CONT "$helper"
-    fi
-    if [ "$moment" = ending ]; then
-      wait_for 8 test -d "$SUITE_SLOT_DIR/ending" && stop_job "$wrapper" || return 1
-      has "$SUITE_SLOT_DIR/lock" "^pid=$wrapper$" || expected=7
-      kill -"$sig" "$wrapper" || return 1
-    else
-      wait_for 5 has "$SUITE_SLOT_DIR/lock" '^command_exit=7$' || return 1
-      if [ "$moment" = recorded ]; then kill -"$sig" "$wrapper" || return 1; fi
-    fi
-    touch "$SUITE_SLOT_DIR/resume"
-    kill -CONT "$wrapper"
-  fi
-  wait "$wrapper" 2>/dev/null; result=$?
-  check "$moment $sig status" [ "$result" = "$expected" ]
-  check "$moment $sig holder released" test -z "$(grep "^pid=$wrapper$" "$SUITE_SLOT_DIR/lock" 2>/dev/null)"
-  if [ "$expected" = 7 ]; then
-    check "$moment $sig ordinary exit left member alive" alive "$member"
-    state=live
-  else
-    check "$moment $sig group gone at wrapper exit" dead "-$group"
-    state=gone
-  fi
-  wait "$waiter"
-  check "$moment $sig waiter succeeded" [ $? = 0 ]
-  check "$moment $sig waiter admitted before alarm with group $state" has "$T/ran" "^$state$"
-  check "$moment $sig no stale lock reclaimed" test -z "$(grep 'event=reclaim ' "$LOG")"
-  check "$moment $sig lock gone" test ! -e "$SUITE_SLOT_DIR/lock"
-  trap - EXIT
-  if alive "$member"; then
-    kill -KILL "$member"
-    check "$moment $sig member cleaned up" wait_for 5 dead "$member"
-  fi
-  [ "$FAIL" = 0 ]
-}
-# Run the three signals in independent directories during each grace period.
-for moment in before between recorded ending crash; do
-  jobs=
-  for sig in TERM INT HUP; do
-    case "$sig" in TERM) expected=143 ;; INT) expected=130 ;; HUP) expected=129 ;; esac
-    if [ "$moment" = crash ]; then sig=KILL; expected=137; fi
-    ( FAIL=0; handoff "$sig" "$moment" "$expected" ) >"$ROOT/$sig.result" &
-    jobs="$jobs $!:$sig"
-    if [ "$moment" = crash ]; then break; fi
-  done
-  for job in $jobs; do
-    wait "${job%:*}"; result=$?
-    cat "$ROOT/${job#*:}.result"
-    check "$moment ${job#*:} handoff" [ "$result" = 0 ]
-  done
-done
-
-# A timer must not keep the output pipe open. For KILL, close the command's
-# descriptors so we can observe EOF independently of the orphaned command.
-for mode in early term ignore kill; do
-  setup "pipe-$mode"
-  mkfifo "$T/pipe"
-  cat "$T/pipe" >"$T/output" & reader=$!; bg_track "$reader"
-  limit=60
-  case "$mode" in ignore|kill) limit=2 ;; esac
-  "$SLOT" --limit "$limit" piped -- perl -MPOSIX=pause -e '
-    my ($dir, $mode) = @ARGV;
-    exit 7 if $mode eq "early";
-    $SIG{TERM} = "IGNORE" if $mode eq "ignore";
-    if ($mode eq "kill") { close STDOUT; close STDERR }
-    alarm 25;
-    open my $f, ">", "$dir/child.pid" or die;
-    print $f "$$\n"; close $f;
-    pause();
-  ' "$T" "$mode" >"$T/pipe" 2>&1 & PA=$!; bg_track "$PA"
-  signal_status=none
-  expected=7
-  if [ "$mode" != early ]; then
-    check "$mode command ready" wait_for 8 test -s "$T/child.pid"
-    child=$(cat "$T/child.pid")
-    if [ "$mode" = kill ]; then
-      # Record any other children, even timers that closed their own pipes.
-      helpers=$(/bin/ps -axo pid=,ppid= | awk -v w="$PA" -v c="$child" '$2==w && $1!=c { print $1 }')
-      kill -KILL "$PA"; signal_status=$?; expected=137
-    else
-      kill -TERM "$PA"; signal_status=$?; expected=143
-    fi
-  fi
-  check "$mode pipe reached EOF" wait_for 17 dead "$reader"
-  reap "$reader"; reader_status=$?
-  reap "$PA" 2>"$T/wrapper.wait"; wrapper_status=$?
-  if [ "$wrapper_status" != "$expected" ]; then
-    echo "pipe evidence mode=$mode signal=$signal_status reader=$reader_status wrapper=$wrapper_status expected=$expected" >&2
-    cat "$T/wrapper.wait" >&2
-  fi
-  check "$mode wrapper status" [ "$wrapper_status" = "$expected" ]
-  if [ "$mode" = kill ]; then
-    for helper in $helpers; do check "timer exited with wrapper" wait_for 5 dead "$helper"; done
-    check "past orphan deadline" wait_for 8 past "$(now)" 2.2
-    check "no timeout signal after wrapper death" alive "$child"
-    kill -KILL "$child" 2>/dev/null
-  else
-    check "$mode released lock" [ ! -e "$SUITE_SLOT_DIR/lock" ]
-    if [ "$mode" != early ]; then check "$mode command gone" dead "$child"; fi
-  fi
-done
-
+# Run the serial two-slot checks in their own shell while the survivor
+# batches observe their grace periods. Only the parent totals the results.
+two_slots() {
+  SHIM="$ROOT/shim"; mkdir "$SHIM" || exit 1
 # 12. A host that declares two slots. Each job appends its name to $T/events when it starts, then
 # runs until $T/<name>.go exists and exits with its second argument.
 # Host reason: wiring; the slots are real processes, locks and signals. No decision Rigger makes
@@ -1001,9 +812,17 @@ slots_setup() { # slots_setup <name> <content of slots>
   # The wrapper sleeps once a poll and the job never uses this sleep, so its lines count polls.
   printf '%s\n' '#!/bin/sh' 'echo nap >> "$NAPS"' 'exec /bin/sleep "$@"' > "$T/bin/sleep"
   chmod +x "$T/bin/sleep"
-  printf '%s\n' 'echo $$ > "$1/$2.pid"; echo "$2" >> "$1/events"' \
-    'while [ ! -e "$1/$2.go" ] && [ -d "$1" ]; do /bin/sleep 0.05; done' \
-    '[ -z "$4" ] || "$4" "inner-$2" -- touch "$1/$2.inner"' 'exit "${3:-0}"' > "$T/job"
+  cat > "$T/job" <<'JOB'
+echo $$ > "$1/$2.pid"; echo "$2" >> "$1/events"
+perl -e '
+  my ($dir, $name) = @ARGV;
+  while (!-e "$dir/$name.go" && -d $dir) {
+    select undef, undef, undef, 0.05;
+  }
+' "$1" "$2" || exit 71
+[ -z "$4" ] || "$4" "inner-$2" -- touch "$1/$2.inner"
+exit "${3:-0}"
+JOB
 }
 # gated <name>: a job that reads load 99 until $T/low exists. The first reading after that is 5, and
 # any later one is held until $T/logged exists. Then the perl handed its command is held until
@@ -1306,6 +1125,240 @@ declare_slots 2$'\n'
 exact_status $CASE-newline "holder=1 waiters=0 load=5 slots=2"
 ends b 0
 check "slots: no finished job is still tracked" [ "$BGPIDS" = "$TRACKED" ]
+}
+
+# Only publish counts after the last check. The parent checks them against
+# the worker's output before adding them, independently of exit status.
+start_worker() {
+  local prefix="$ROOT/$1"
+  (
+    PASS=0; FAIL=0; BGPIDS=
+    ROOT="$prefix.work"
+    mkdir "$ROOT" || exit 1
+    trap cleanup EXIT
+    "$2"
+    echo "$PASS $FAIL" >"$prefix.counts"
+    [ "$FAIL" = 0 ]
+  ) >"$prefix.out" &
+  worker=$!
+  bg_track "$worker"
+}
+
+# A signal can bypass the worker's EXIT trap. The held jobs release on
+# directory removal. Their wrappers also name that private job path.
+worker_gone() {
+  local commands
+  commands=$(/bin/ps -axo command=) || return 1
+  [[ "$commands" != *"$1/"* ]]
+}
+
+worker_drained() {
+  # A waiter can win the interval between removal and creation.
+  # Retry only inside the interrupted worker's private scratch path.
+  if [ -d "$1" ]; then rm -rf "$1" || return 1; fi
+  [ -f "$1" ] || ( set -C; : > "$1" ) 2>/dev/null || return 1
+  worker_gone "$1"
+}
+
+collect_worker() {
+  local pid=$1 name=$2 prefix="$ROOT/$2" status passed failed
+  wait "$pid"; status=$?
+  forget "$pid" || bad "$name missing from tracking"
+  if [ ! -f "$prefix.counts" ] || [ -d "$prefix.work" ]; then
+    # A queued wrapper can recreate a missing ticket directory. Keep the
+    # path occupied until even the jobs released by the EXIT trap have left.
+    ( ROOT="$prefix.work"; BGPIDS=; cleanup )
+    wait_for 5 worker_drained "$prefix.work" || bad "$name worker still active"
+    rm -f "$prefix.work"
+    [ ! -e "$prefix.work" ] || bad "$name scratch remained"
+  fi
+  passed=$(grep -c '^ok   - ' "$prefix.out")
+  failed=$(grep -c '^FAIL - ' "$prefix.out")
+  # Check framing too. A prefix count accepts an unterminated last check
+  # and ignores stray output entirely.
+  if [ "$passed" -gt 0 ] &&
+     perl -ne '/\A(?:ok   |FAIL )- [^\x00\r\n]+\n\z/ or exit 1' <"$prefix.out" &&
+     cmp -s "$prefix.counts" <(printf '%s %s\n' "$passed" "$failed"); then
+    cat "$prefix.out" || bad "cannot read $name results"
+    PASS=$((PASS + passed))
+    FAIL=$((FAIL + failed))
+  else
+    [ -r "$prefix.out" ] || bad "cannot read $name results"
+    bad "$name incomplete"
+  fi
+  [ "$status" = 0 ] || bad "$name worker exited $status"
+}
+
+before_workers=$BGPIDS
+survivor_batch() {
+  local sink=$1 phase jobs worker job
+  shift
+  jobs=
+  for phase in "$@"; do
+    start_worker "$sink-$phase" survivor_case
+    jobs="$jobs $worker:$phase"
+  done
+  for job in $jobs; do
+    collect_worker "${job%:*}" "$sink-${job#*:}"
+  done
+}
+start_worker slots two_slots
+slots_worker=$worker
+for sink in normal closed full absent; do survivor_batch "$sink" none ignore signal; done
+survivor_batch normal before during crash
+collect_worker "$slots_worker" slots
+check "finished survivor workers leave tracking unchanged" [ "$BGPIDS" = "$before_workers" ]
+sink=full; phase=kill; survivor_case
+
+# Hold the wrapper across the leader's exit. A pending signal can outlive
+# the supervisor, leaving only the wrapper to finish the group.
+stopped() { /bin/ps -o state= -p "$1" | grep -q T; }
+stop_job() { kill -STOP "$1" && wait_for 5 stopped "$1"; }
+exited() { /bin/ps -o state= -p "$1" | grep -q Z || dead "$1"; }
+handoff() {
+  local sig=$1 moment=$2 expected=$3 group member waiter result state
+  wrapper=; helper=
+  trap 'kill -CONT "$wrapper" "$helper" 2>/dev/null' EXIT
+  setup "handoff-$moment-$sig"
+  # Hold only the holder's end load read, after the command was let go.
+  SUITE_SLOT_LOAD_CMD='if [ -e "$SUITE_SLOT_DIR/go" ]; then
+    mkdir "$SUITE_SLOT_DIR/ending"
+    perl -e '\''alarm 12; until (-e "$ENV{SUITE_SLOT_DIR}/resume") { select undef, undef, undef, 0.05 }'\''
+  fi; echo 1' perl -e '$SIG{INT} = "DEFAULT"; alarm 40; exec @ARGV' \
+    "$SLOT" --limit 15 first -- perl -MPOSIX=pause -e '
+      chdir $ENV{SUITE_SLOT_DIR} or die;
+      alarm 30;
+      my ($group, $helper) = ($$, getppid());
+      if (fork() // die) {
+        until (-e "go") { select undef, undef, undef, 0.05 }
+        exit 7;
+      }
+      die unless getpgrp() == $group;
+      $SIG{TERM} = "IGNORE";
+      $SIG{ALRM} = sub { mkdir "expired"; exit 1 };
+      alarm 28;
+      open my $f, ">", "ready" or die;
+      print $f "$group $helper $$\n"; close $f;
+      pause();
+    ' >"$T/out" 2>"$T/err" & wrapper=$!
+  wait_for 8 test -s "$SUITE_SLOT_DIR/ready" || return 1
+  read -r group helper member < "$SUITE_SLOT_DIR/ready"
+  perl -e 'alarm 38; exec @ARGV' "$SLOT" next -- perl -e '
+    alarm 5;
+    exit 1 if -e "$ENV{SUITE_SLOT_DIR}/expired";
+    print kill(0, -$ARGV[0]) ? "live\n" : $!{ESRCH} ? "gone\n" : "unknown\n";
+  ' "$group" >"$T/ran" 2>"$T/w.err" & waiter=$!
+  wait_for 8 queued next || return 1
+  if [ "$moment" = crash ]; then
+    kill -KILL "$helper" || return 1
+  else
+    if [ "$moment" != ending ]; then stop_job "$wrapper" || return 1; fi
+    if [ "$moment" = between ]; then stop_job "$helper" || return 1; fi
+    if [ "$moment" = before ]; then kill -"$sig" "$wrapper" || return 1; fi
+    touch "$SUITE_SLOT_DIR/go"
+    if [ "$moment" = between ]; then
+      wait_for 5 exited "$group" && kill -"$sig" "$wrapper" || return 1
+      kill -CONT "$helper"
+    fi
+    if [ "$moment" = ending ]; then
+      wait_for 8 test -d "$SUITE_SLOT_DIR/ending" && stop_job "$wrapper" || return 1
+      has "$SUITE_SLOT_DIR/lock" "^pid=$wrapper$" || expected=7
+      kill -"$sig" "$wrapper" || return 1
+    else
+      wait_for 5 has "$SUITE_SLOT_DIR/lock" '^command_exit=7$' || return 1
+      if [ "$moment" = recorded ]; then kill -"$sig" "$wrapper" || return 1; fi
+    fi
+    touch "$SUITE_SLOT_DIR/resume"
+    kill -CONT "$wrapper"
+  fi
+  wait "$wrapper" 2>/dev/null; result=$?
+  check "$moment $sig status" [ "$result" = "$expected" ]
+  check "$moment $sig holder released" test -z "$(grep "^pid=$wrapper$" "$SUITE_SLOT_DIR/lock" 2>/dev/null)"
+  if [ "$expected" = 7 ]; then
+    check "$moment $sig ordinary exit left member alive" alive "$member"
+    state=live
+  else
+    check "$moment $sig group gone at wrapper exit" dead "-$group"
+    state=gone
+  fi
+  wait "$waiter"
+  check "$moment $sig waiter succeeded" [ $? = 0 ]
+  check "$moment $sig waiter admitted before alarm with group $state" has "$T/ran" "^$state$"
+  check "$moment $sig no stale lock reclaimed" test -z "$(grep 'event=reclaim ' "$LOG")"
+  check "$moment $sig lock gone" test ! -e "$SUITE_SLOT_DIR/lock"
+  trap - EXIT
+  if alive "$member"; then
+    kill -KILL "$member"
+    check "$moment $sig member cleaned up" wait_for 5 dead "$member"
+  fi
+  [ "$FAIL" = 0 ]
+}
+# Run the three signals in independent directories during each grace period.
+for moment in before between recorded ending crash; do
+  jobs=
+  for sig in TERM INT HUP; do
+    case "$sig" in TERM) expected=143 ;; INT) expected=130 ;; HUP) expected=129 ;; esac
+    if [ "$moment" = crash ]; then sig=KILL; expected=137; fi
+    ( FAIL=0; handoff "$sig" "$moment" "$expected" ) >"$ROOT/$sig.result" &
+    jobs="$jobs $!:$sig"
+    if [ "$moment" = crash ]; then break; fi
+  done
+  for job in $jobs; do
+    wait "${job%:*}"; result=$?
+    cat "$ROOT/${job#*:}.result"
+    check "$moment ${job#*:} handoff" [ "$result" = 0 ]
+  done
+done
+
+# A timer must not keep the output pipe open. For KILL, close the command's
+# descriptors so we can observe EOF independently of the orphaned command.
+for mode in early term ignore kill; do
+  setup "pipe-$mode"
+  mkfifo "$T/pipe"
+  cat "$T/pipe" >"$T/output" & reader=$!; bg_track "$reader"
+  limit=60
+  case "$mode" in ignore|kill) limit=2 ;; esac
+  "$SLOT" --limit "$limit" piped -- perl -MPOSIX=pause -e '
+    my ($dir, $mode) = @ARGV;
+    exit 7 if $mode eq "early";
+    $SIG{TERM} = "IGNORE" if $mode eq "ignore";
+    if ($mode eq "kill") { close STDOUT; close STDERR }
+    alarm 25;
+    open my $f, ">", "$dir/child.pid" or die;
+    print $f "$$\n"; close $f;
+    pause();
+  ' "$T" "$mode" >"$T/pipe" 2>&1 & PA=$!; bg_track "$PA"
+  signal_status=none
+  expected=7
+  if [ "$mode" != early ]; then
+    check "$mode command ready" wait_for 8 test -s "$T/child.pid"
+    child=$(cat "$T/child.pid")
+    if [ "$mode" = kill ]; then
+      # Record any other children, even timers that closed their own pipes.
+      helpers=$(/bin/ps -axo pid=,ppid= | awk -v w="$PA" -v c="$child" '$2==w && $1!=c { print $1 }')
+      kill -KILL "$PA"; signal_status=$?; expected=137
+    else
+      kill -TERM "$PA"; signal_status=$?; expected=143
+    fi
+  fi
+  check "$mode pipe reached EOF" wait_for 17 dead "$reader"
+  reap "$reader"; reader_status=$?
+  reap "$PA" 2>"$T/wrapper.wait"; wrapper_status=$?
+  if [ "$wrapper_status" != "$expected" ]; then
+    echo "pipe evidence mode=$mode signal=$signal_status reader=$reader_status wrapper=$wrapper_status expected=$expected" >&2
+    cat "$T/wrapper.wait" >&2
+  fi
+  check "$mode wrapper status" [ "$wrapper_status" = "$expected" ]
+  if [ "$mode" = kill ]; then
+    for helper in $helpers; do check "timer exited with wrapper" wait_for 5 dead "$helper"; done
+    check "past orphan deadline" wait_for 8 past "$(now)" 2.2
+    check "no timeout signal after wrapper death" alive "$child"
+    kill -KILL "$child" 2>/dev/null
+  else
+    check "$mode released lock" [ ! -e "$SUITE_SLOT_DIR/lock" ]
+    if [ "$mode" != early ]; then check "$mode command gone" dead "$child"; fi
+  fi
+done
 
 # bg_track, reap and cleanup signal the recorded process alone. Each case's `ps` comes from a directory
 # of $T: `past` gives every pid an earlier start time, `blind` fails, and `real`, which is not there,
@@ -1317,9 +1370,44 @@ printf '%s\n' '#!/bin/sh' 'exit 1' > "$T/blind/ps"
 chmod +x "$T/past/ps" "$T/blind/ps"
 # live: a child of this shell that ends by itself, so a case that goes wrong is bounded; sets LIVE.
 live() { sleep 60 & LIVE=$!; }
-# killed <pid>, spared <pid>: whether SIGKILL reached that child. SIGTERM ends a spared one, and a
-# SIGKILL sent earlier shows in the status instead.
-killed() { wait_for 10 dead "$1" || return 1; wait "$1" 2>/dev/null; [ $? = 137 ]; }
+# Give the sleeper a private parent. The shell encodes both SIGKILL and
+# normal exit 137 as 137. Only the native wait status distinguishes them.
+# Run the same cleanup functions with LIVE supplied by that parent.
+killed() {
+  local functions
+  functions=$(declare -f started_at bg_track tracked cleanup clean_tracked clean_file) || return 1
+  perl -MPOSIX=WNOHANG,WIFSIGNALED,WTERMSIG,SIGKILL -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
+    my ($functions, $dir, @args) = @ARGV;
+    my $child = fork();
+    die "fork: $!" unless defined $child;
+    if (!$child) { exec "sleep", "60" or die "sleep: $!" }
+    my $script = $functions . qq(\n) . q(
+      T=$1; LIVE=$2; shift 2
+      live() { :; }
+      "$@"
+    );
+    my $cleanup = system("/bin/bash", "-c", $script, "records", $dir, $child, @args);
+    my $end = clock_gettime(CLOCK_MONOTONIC) + 10;
+    while (1) {
+      my $pid = waitpid($child, WNOHANG);
+      my $status = $?;
+      die "wait unavailable for $child: $!" if $pid < 0;
+      if ($pid == $child) {
+        die "cleanup failed: $cleanup" if $cleanup;
+        die "child $child raw status $status, expected SIGKILL"
+          unless WIFSIGNALED($status) && WTERMSIG($status) == SIGKILL;
+        exit 0;
+      }
+      if (clock_gettime(CLOCK_MONOTONIC) >= $end) {
+        # Still our unreaped child. Teardown cannot make the check pass.
+        kill "TERM", $child;
+        die "child $child still running after 10s, no blocking wait attempted";
+      }
+      select undef, undef, undef, 0.05;
+    }
+  ' "$functions" "$T" "$@"
+}
+# SIGTERM ends a spared child. A prior SIGKILL shows in the status instead.
 spared() { kill -TERM "$1" 2>/dev/null; wait "$1" 2>/dev/null; [ $? = 143 ]; }
 # clean_tracked <ps at bg_track> <ps at cleanup>: a cleanup that knows only a new live process.
 clean_tracked() {
@@ -1332,12 +1420,12 @@ clean_file() {
   [ -z "$2" ] || touch "$2" "$3" "$T/root/case/child.pid"
   ( BGPIDS=; ROOT=$T/root; PATH="$T/$1:$PATH" cleanup )
 }
-clean_tracked real real; check "records: cleanup ends a tracked process" killed "$LIVE"
+check "records: cleanup ends a tracked process" killed clean_tracked real real
 clean_tracked past real; check "records: cleanup spares a process that started after its pid was tracked" spared "$LIVE"
 clean_tracked blind real; check "records: cleanup spares a tracked pid with no start time at bg_track" spared "$LIVE"
 clean_tracked real blind; check "records: cleanup spares a tracked pid with no start time at cleanup" spared "$LIVE"
 clean_tracked blind blind; check "records: cleanup spares a tracked pid with no start time at either" spared "$LIVE"
-clean_file real; check "records: cleanup ends a process known only from child.pid" killed "$LIVE"
+check "records: cleanup ends a process known only from child.pid" killed clean_file real
 clean_file real -t 202001010000; check "records: cleanup spares a process that started after its child.pid was written" spared "$LIVE"
 clean_file blind; check "records: cleanup spares a child.pid process with no start time at cleanup" spared "$LIVE"
 (

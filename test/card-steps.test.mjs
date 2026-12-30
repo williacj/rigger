@@ -382,7 +382,7 @@ const UNHELD = {
   unsaved: [FAILURE_TYPES.failed, 'card #12\'s routed role was stopped at a usage limit, and the closer of its hold was not saved, so admission may be open; the worker\'s log holds why'],
 };
 
-test('P8: an escalation routed to a role has the role tried while its settle answers `again`, escalates to the owner where it answers `escalate`, keeps the first hold across tries, gives a saved hold its notice, reports a hold not whole first by its type, and names as `to` the last column a write named', () => {
+test('P8: an escalation routed to a role has the role tried while its settle answers `again`, escalates to the owner where it answers `escalate`, reports across tries a refused record, then the first close not whole, then one that stood, gives any saved hold its notice, reports a hold not whole first by its type, and names as `to` the last column a write named', () => {
   const decision = { action: 'escalate', code: 'c' };
   const placed = { to: 'coding' };
   let cases = 0;
@@ -413,9 +413,9 @@ test('P8: an escalation routed to a role has the role tried while its settle ans
                   const at = `tries ${count}, made ${JSON.stringify(made)}, holds ${JSON.stringify(holds)}, last ${last}, settle to ${JSON.stringify(settleTo)}, owner to ${ownerTo}`;
                   // The rule: each try is the directory, the dispatch where it was made, and the settle;
                   // then the owner's escalation where the last settle escalates; then the notice of the
-                  // first hold across tries where it was saved, recorded or not.
-                  const limited = holds.find((held) => held !== undefined);
-                  const expectedSteps = ['write', ...made.flatMap((was) => ['prepare', ...(was ? ['dispatch'] : []), 'settle']), ...(last === 'escalate' ? ['owner'] : []), ...(limited === 'closed' || limited === 'unrecorded' ? ['notice'] : [])];
+                  // holds across tries where any was saved, recorded or not (#2205's "The routed role's cells").
+                  const limited = holds.find((held) => held === 'unrecorded') ?? holds.find((held) => held !== undefined && held !== 'closed') ?? holds.find((held) => held !== undefined);
+                  const expectedSteps = ['write', ...made.flatMap((was) => ['prepare', ...(was ? ['dispatch'] : []), 'settle']), ...(last === 'escalate' ? ['owner'] : []), ...(holds.some((held) => held === 'closed' || held === 'unrecorded') ? ['notice'] : [])];
                   assert.deepEqual(steps, expectedSteps, `${at}: the steps`);
                   for (const dispatch of done.filter((each) => each.step === 'dispatch')) assert.deepEqual(dispatch.written, written, `${at}: the role dispatched as the write routed it`);
                   if (limited !== undefined && limited !== 'closed') {
@@ -976,6 +976,165 @@ test('P3, a usage limit: a judge\'s dispatch the Service ended by a timeout answ
         const settled = { outcome, finished: true, ...(held === undefined ? {} : { held }) };
         assert.deepEqual(endedTry(settled, ended), { outcome, ended, ...(held === undefined ? {} : { held }) }, `held ${held ?? 'none'}, ended ${ended}, outcome ${outcome}`);
       }
+    }
+  }
+});
+
+// Card #2205's "The panel cells": a judge's refused admission.close record, however it arrives, is the
+// recording halt, so the panel reports it ahead of another judge's usage-limit close not whole, and a
+// cancellation kept ahead of both.
+const REFUSED_DECIDE = Object.freeze({ action: 'move', code: 'c' });
+
+/** A failure typed `event-refused`, as a judge's settle or `decide` rejects with one once a record was refused. */
+const refusal = (from) => ({ failure: ApplicationFailure.create({ message: `${from}'s admission.close record was refused`, type: FAILURE_TYPES.unrecorded, nonRetryable: true }), cancellation: false });
+
+/**
+ * Each case of "The panel cells": the judges' `tries`, `decide`'s answer, and `refused`, the failure
+ * the refusal arrived as where it arrived as one. Where the refusal is a try or a settle's, two
+ * judges, the refusing judge first and second, and three, the refusing judge last after `unsaved`
+ * and `unknown`; where it is `decide`'s, two judges, the close not whole first and second beside a
+ * judge answering no hold.
+ */
+function panelCells() {
+  const cells = [];
+  const closeOf = (held) => ({ value: { outcome: 'ran', held } });
+  for (const arrives of ['a returned try', 'a rejected settle', 'decide']) {
+    for (const other of ['unknown', 'unsaved']) {
+      const refused = arrives === 'a returned try' ? undefined : refusal(arrives);
+      const refusing = arrives === 'a returned try' ? closeOf('unrecorded') : refused;
+      if (arrives === 'decide') {
+        for (const tries of [[closeOf(other), { value: { outcome: 'ran' } }], [{ value: { outcome: 'ran' } }, closeOf(other)]]) cells.push({ arrives, other, tries, decided: refused, refused, order: tries[0].value.held === undefined ? 'second' : 'first' });
+        continue;
+      }
+      const decided = { value: REFUSED_DECIDE };
+      cells.push({ arrives, other, tries: [refusing, closeOf(other)], decided, refused, order: 'refusing first' });
+      cells.push({ arrives, other, tries: [closeOf(other), refusing], decided, refused, order: 'refusing second' });
+      cells.push({ arrives, other, tries: [closeOf('unsaved'), closeOf('unknown'), refusing], decided, refused, order: 'refusing last of three' });
+    }
+  }
+  return cells;
+}
+
+// proves R-RECORD-9
+test('#2205, the panel cells: a judge\'s refused admission.close record, returned as its try\'s hold, rejected as its settle or as `decide`, is reported ahead of another judge\'s usage-limit close not whole, in each panel order', () => {
+  let cases = 0;
+  for (const { arrives, other, tries, decided, refused, order } of panelCells()) {
+    cases += 1;
+    const at = `${arrives}, the other ${other}, ${order}`;
+    const { end } = drive((sofar) => panelNext({ card: 12, tries, done: sofar, cancelled: false, run: RUN }), (step) => ({ decide: decided, notice: { value: { outcome: 'opened' } } })[step.step]);
+    assert.equal(reported(end)[0], FAILURE_TYPES.unrecorded, `${at}: rejected with event-refused`);
+    if (refused !== undefined) assert.equal(end.failure, refused.failure, `${at}: the refusal as it arrived`);
+  }
+  assert.equal(cases, 2 * 3 * 2 + 2 * 2, 'every row in each order ran');
+});
+
+// proves R-RECORD-9
+test('#2205, the panel cells: with a cancellation kept, from a cancelled judge\'s try, `decide`, the escalation\'s write or the notice, the run ends cancelled ahead of the refusal and the close not whole', () => {
+  let cases = 0;
+  for (const { arrives, other, tries, decided, order } of panelCells()) {
+    const sources = arrives === 'decide' ? ['a judge'] : ['a judge', 'decide', 'the escalation', 'the notice'];
+    for (const source of sources) {
+      cases += 1;
+      const cancelled = keptFailure(source, true);
+      const decision = source === 'the escalation' ? { action: 'escalate', code: 'c' } : source === 'the notice' ? { action: 'hold', code: 'c' } : REFUSED_DECIDE;
+      const answers = {
+        decide: source === 'decide' ? cancelled : arrives === 'decide' ? decided : { value: decision },
+        escalate: source === 'the escalation' ? cancelled : { value: { action: 'escalate', outcome: 'routed', to: 'owner' } },
+        notice: source === 'the notice' ? cancelled : { value: { outcome: 'opened' } },
+      };
+      const judged = source === 'a judge' ? [...tries, cancelled] : tries;
+      const { steps, end } = drive((sofar) => panelNext({ card: 12, tries: judged, done: sofar, cancelled: false, run: RUN }), (step) => answers[step.step]);
+      const at = `${arrives}, the other ${other}, ${order}, cancelled by ${source}`;
+      if (source === 'the escalation') assert.ok(steps.includes('escalate'), `${at}: the premise, the escalation written`);
+      if (source === 'the notice') assert.ok(steps.includes('notice'), `${at}: the premise, the notice given`);
+      assert.deepEqual(end, { step: 'throw', failure: cancelled.failure }, `${at}: ended as cancelled`);
+    }
+  }
+  assert.equal(cases, 2 * 3 * 2 * 4 + 2 * 2, 'every row with each cancellation ran');
+});
+
+// Card #2205's "The routed role's cells": a routed role tried more than once reports a refused record,
+// then the first close not whole, then a close that stood, and has the notice where any try's closer was saved.
+const REFUSED_SETTLE = refusal('the routed role\'s settle');
+const FAILED_STEP = keptFailure('a later try\'s dispatch', false);
+
+/** Each row of "The routed role's cells": the tries' holds in order, a step's failure for a try that rejected, and the run and notice it gives. */
+const ROUTED_ROWS = Object.freeze([
+  { holds: ['closed', 'unsaved'], run: 'unsaved', notice: true },
+  { holds: ['closed', 'unknown'], run: 'unknown', notice: true },
+  { holds: ['unsaved', 'closed'], run: 'unsaved', notice: true },
+  { holds: ['unknown', 'unsaved'], run: 'unknown', notice: false },
+  { holds: ['unsaved', 'unknown'], run: 'unsaved', notice: false },
+  { holds: ['unsaved', 'unrecorded'], run: 'unrecorded', notice: true },
+  { holds: ['unknown', 'unrecorded'], run: 'unrecorded', notice: true },
+  { holds: ['unrecorded', 'unsaved'], run: 'unrecorded', notice: true },
+  { holds: ['unrecorded', 'closed'], run: 'unrecorded', notice: true },
+  { holds: ['unsaved', REFUSED_SETTLE], run: REFUSED_SETTLE, notice: false },
+  { holds: ['unrecorded', FAILED_STEP], run: 'unrecorded', notice: true },
+  { holds: ['closed', 'closed'], run: undefined, notice: true },
+]);
+
+/**
+ * Drives `escalationNext` for card #12 through a role routed and tried once for each of `holds`: a
+ * hold its settle answers, the last settle answering `last`; `REFUSED_SETTLE` a settle rejected, and
+ * `FAILED_STEP` a dispatch rejected. The owner's escalation answers `owner` and the notice `notice`.
+ */
+function routedRun(holds, { last = 'review', owner = { value: { outcome: 'placed' } }, notice = { value: { outcome: 'opened' } } } = {}) {
+  let tried = 0;
+  return drive((done) => escalationNext({ card: 12, decision: { action: 'escalate', code: 'c' }, placed: { to: 'coding' }, done }), (step) => {
+    if (step.step === 'write') return { value: { outcome: 'routed', role: 'pm', round: 1 } };
+    if (step.step === 'prepare') { tried += 1; return { value: { outcome: 'made' } }; }
+    const held = holds[tried - 1];
+    if (step.step === 'dispatch') return held === FAILED_STEP ? FAILED_STEP : { value: { outcome: 'ran' } };
+    if (step.step === 'settle') return held === REFUSED_SETTLE ? REFUSED_SETTLE : { value: { outcome: tried < holds.length ? 'again' : last, held } };
+    return { owner, notice }[step.step];
+  });
+}
+
+/** What a row's `run` reports: the hold's failure, or the failure a try rejected with. */
+const routedFailure = (run) => (typeof run === 'string' ? UNHELD[run] : [run.failure.type, run.failure.message]);
+
+// proves R-RECORD-9
+test('#2205, the routed role\'s cells: tries ending event-refused report the refused record ahead of a close not whole and of a later try\'s failure, however the refusal arrives', () => {
+  const rows = ROUTED_ROWS.filter(({ run }) => run !== undefined && routedFailure(run)[0] === FAILURE_TYPES.unrecorded);
+  assert.equal(rows.length, 6, 'the premise: six rows end event-refused');
+  for (const { holds, run } of rows) {
+    const { steps, end } = routedRun(holds);
+    const at = `holds ${holds.map((each) => (typeof each === 'string' ? each : each.failure.type)).join(', ')}`;
+    assert.equal(steps.filter((each) => each === 'settle' || each === 'dispatch').length >= holds.length, true, `${at}: the premise, every try reached`);
+    assert.deepEqual(reported(end).slice(0, 2), routedFailure(run), `${at}: rejected with event-refused`);
+  }
+});
+
+// proves R-FAIL-9
+test('#2205, the routed role\'s cells: tries ending otherwise report the first close not whole ahead of one that stood, and end as with no limit where each stood', () => {
+  const rows = ROUTED_ROWS.filter(({ run }) => run === undefined || routedFailure(run)[0] !== FAILURE_TYPES.unrecorded);
+  assert.equal(rows.length, 6, 'the premise: six rows end otherwise');
+  for (const { holds, run } of rows) {
+    const { end } = routedRun(holds);
+    const at = `holds ${holds.join(', ')}`;
+    if (run === undefined) assert.deepEqual(end, { step: 'return', answer: { action: 'escalate', code: 'c', to: 'coding', outcome: 'review' } }, `${at}: as with no limit`);
+    else assert.deepEqual(reported(end).slice(0, 2), routedFailure(run), `${at}: rejected with activity-failed`);
+  }
+});
+
+// proves R-FAIL-9
+test('#2205, the routed role\'s cells: the notice step is taken where any try\'s settle answered `closed` or `unrecorded`, and a cancellation kept, the owner\'s escalation\'s or the notice\'s, ends the run cancelled', () => {
+  for (const { holds, notice } of ROUTED_ROWS) {
+    const at = `holds ${holds.map((each) => (typeof each === 'string' ? each : each.failure.type)).join(', ')}`;
+    assert.equal(routedRun(holds).steps.includes('notice'), notice, `${at}: the notice step`);
+    const reaches = !holds.some((each) => typeof each !== 'string');
+    // The owner's escalation, where the last try's settle escalates.
+    if (reaches) {
+      const cancelled = keptFailure('the owner\'s escalation', true);
+      const { steps, end } = routedRun(holds, { last: 'escalate', owner: cancelled });
+      assert.ok(steps.includes('owner'), `${at}: the premise, the owner's escalation`);
+      assert.equal(steps.includes('notice'), notice, `${at}, the owner's escalation cancelled: the notice step`);
+      assert.deepEqual(end, { step: 'throw', failure: cancelled.failure }, `${at}: ended as cancelled by the owner's escalation`);
+    }
+    if (notice) {
+      const cancelled = keptFailure('the notice', true);
+      assert.deepEqual(routedRun(holds, { notice: cancelled }).end, { step: 'throw', failure: cancelled.failure }, `${at}: ended as cancelled by the notice`);
     }
   }
 });
