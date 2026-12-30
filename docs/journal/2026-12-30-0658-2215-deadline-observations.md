@@ -5,8 +5,8 @@
 Use one selection with the command below. The former titles label failures.
 The sole top-level test owns the real processes for the suite guard.
 Each helper constructs its own scratch and signal state and registers its
-cleanup on the test. The earlier-answer controls run first because
-lateAsyncWait temporarily changes Date.now. The eight calls then start
+cleanup on the test. The earlier-answer controls run first with their own
+command state and no process-global clock change. The eight calls then start
 independently. Each failure is caught at its own boundary before joining.
 The test uses the shorter existing 20-second guard throughout.
 
@@ -171,3 +171,67 @@ included `the command settled without the cut read printing` and all
 five titles for the killed unnamed target, answered and unanswered
 waits and live and recorded directory cases. The outer test did not
 time out. All three receipts restored a clean tree.
+
+
+## Command-local cutoff clock
+
+At a4e3f48f a private rename broke both deadline premises. Reproduce
+with the six replacements of `reading(` by `readProcessTable(` in
+`src/substrate/process.mjs`. On that revision both checks reported
+a missing cut. The class search below finds the one helper and both
+callers at the judged revision.
+
+```sh
+git grep -nF -e 'at reading (' -e 'cutAsyncReading(' a4e3f48f -- test
+```
+
+Each caller now supplies the real host with its own clock. After the
+marked state read has failed or returned a live row and the real retry
+pause finishes, that clock advances past the read deadline. No function
+name or stack frame participates. The assertions still require the real
+signal, earlier answer or failure, no later process-table read and the
+specific unread or live reason.
+
+### Timing the final executable code
+
+Mini, Node 26.13.0 and npm 11.20.0 as above. The following log lists
+all attempts including any excluded for overlapping work. Only the
+last uninterrupted admission enters the three-pair medians. One
+queue wait per admission precedes all commands. Times after the tree
+are elapsed, user and system seconds. The two median triples contain
+selected elapsed, the same elapsed again and user plus system CPU.
+Each retained base passed all eight and each candidate the one
+selection without skips, cancellations, failures or todos.
+
+~~~text
+queued 2215-97c8dfd5-1798652289914769000 1798652289.9147708
+acquired 1798652811.077396 queue 521.1626250743866
+2215-97c8dfd5-1798652289914769000-1-base-host 45e2f2ca62fbda22cac9e301d3928fe826e97407 88.55977058299999 4.180235 5.146133 queue 0 overlap 54
+excluded series due to overlap
+queued 2215-97c8dfd5-1798655880251936000 1798655880.2519429
+acquired 1798655880.3635452 queue 0.1116023063659668
+2215-97c8dfd5-1798655880251936000-1-base-host 45e2f2ca62fbda22cac9e301d3928fe826e97407 88.001022916 3.956241 4.998765 queue 0 overlap 0
+2215-97c8dfd5-1798655880251936000-1-head-host 97c8dfd54a162ccb0fbc3e884a1a76d45f06a693 15.86572775 2.460489 2.713284 queue 0 overlap 0
+2215-97c8dfd5-1798655880251936000-2-base-host 45e2f2ca62fbda22cac9e301d3928fe826e97407 87.76678420900001 4.13622 5.241035 queue 0 overlap 0
+2215-97c8dfd5-1798655880251936000-2-head-host 97c8dfd54a162ccb0fbc3e884a1a76d45f06a693 15.741520666 2.538696 2.92057 queue 0 overlap 0
+2215-97c8dfd5-1798655880251936000-3-base-host 45e2f2ca62fbda22cac9e301d3928fe826e97407 87.778847833 4.08314 5.107751 queue 0 overlap 0
+2215-97c8dfd5-1798655880251936000-3-head-host 97c8dfd54a162ccb0fbc3e884a1a76d45f06a693 15.848875999999999 2.602649 3.034321 queue 0 overlap 0
+host, combined, CPU medians [87.778847833, 87.778847833, 9.190891] [15.848875999999999, 15.848875999999999, 5.4592659999999995]
+~~~
+
+For D45 rule 3.5 I measured the complete file with
+`npm run test:host -- test/never-stop.test.mjs` on this same Mini,
+including npm startup. Tree 97c8dfd5 contains the final clock repair.
+Only the unused guard comment and journal differ from the measured
+tree. The three observations below are single runs, outside the
+selected medians. The first two shared a slot with a 0.128422 second
+queue. The final run shared the last selected admission above.
+
+| Revision | Elapsed seconds | User | System | Passes |
+|---|---:|---:|---:|---:|
+| 6084f835 merge base | 487.378192 | 117.440149 | 86.952682 | 505 |
+| a4e3f48f reporting repair | 417.189173 | 115.872631 | 83.358430 | 498 |
+| 97c8dfd5 clock repair | 424.335495 | 116.423475 | 83.987400 | 498 |
+
+No failures, cancellations, skips or todos. The title multisets matched
+the earlier base and grouped inventories respectively.

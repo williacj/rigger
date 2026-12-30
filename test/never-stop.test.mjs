@@ -2268,8 +2268,7 @@ test('live and recorded processes retain their own kill bounds and read cutoffs'
     }
   }
 
-  // lateAsyncWait temporarily replaces Date.now. Restore it before any
-  // other command can reach its reader. Keep both earlier-answer controls.
+  // Exercise the earlier-answer controls before the independent deadline cases.
   await observe(answeredWaitLabel, failedAsyncWait);
   await observe(answeredWaitLabel, lateAsyncWait);
   await Promise.all([
@@ -2377,23 +2376,18 @@ function failingReaped(directory, outside, ready, earlierAnswer = false) {
   ].join('\n'));
 }
 
-/** Advances only the async read driver's clock after a completed state read marks `clock-cut`. */
+/** Cross the retry deadline after the marked read has returned and its retry pause completes. */
 async function cutAsyncReading(directory, action) {
-  const now = Date.now;
   let jumps = 0;
-  Date.now = () => {
-    const caller = new Error().stack?.split('\n')[2] ?? '';
-    if (existsSync(join(directory, 'clock-cut')) && caller.includes('at reading (')) {
-      jumps += 1;
-      return now() + KILL_BOUND + 10_000;
-    }
-    return now();
+  const clock = {
+    ...realHost.clock,
+    async pause(ms) {
+      await realHost.clock.pause(ms);
+      if (existsSync(join(directory, 'clock-cut'))) jumps += 1;
+    },
+    now: () => realHost.clock.now() + (jumps ? KILL_BOUND + 10_000 : 0),
   };
-  try {
-    return { result: await action(), jumps };
-  } finally {
-    Date.now = now;
-  }
+  return { result: await action({ ...realHost, clock }), jumps };
 }
 
 // Host reason: Wiring. The caller receives a real directory listing without the outside process and leaves it alive.
@@ -2593,7 +2587,7 @@ test('without a live post-kill answer, an async state read cut before start reco
   ].join('\n'));
   const lsof = fixture(directory, 'lsof', listingOf('outside', realpathSync.native(join(work, 'sub'))));
 
-  const { result: { events }, jumps } = await cutAsyncReading(directory, () => called(directory, { command: '/usr/bin/true', directory: work, ps, lsof, kill, readTimeout: 300 }));
+  const { result: { events }, jumps } = await cutAsyncReading(directory, host => called(directory, { host, command: '/usr/bin/true', directory: work, ps, lsof, kill, readTimeout: 300 }));
 
   assert.ok(signals.killedAt(outside) !== undefined, 'no kill was sent to the target');
   assert.equal(existsSync(join(directory, 'first-failed')), true, 'the first post-kill read did not return its plain error');
@@ -2918,7 +2912,7 @@ async function lateAsyncWait(t) {
   ].join('\n'));
   const lsof = fixture(directory, 'lsof', listingOf('outside', realpathSync.native(join(work, 'sub'))));
 
-  const { result: { events }, jumps } = await cutAsyncReading(directory, () => called(directory, { command: '/usr/bin/true', directory: work, ps, lsof, kill, readTimeout: 300 }));
+  const { result: { events }, jumps } = await cutAsyncReading(directory, host => called(directory, { host, command: '/usr/bin/true', directory: work, ps, lsof, kill, readTimeout: 300 }));
 
   assert.ok(existsSync(join(directory, 'answered')), 'no earlier read showed the process alive');
   assert.ok(jumps > 0, 'the next read did not see the cut deadline');
