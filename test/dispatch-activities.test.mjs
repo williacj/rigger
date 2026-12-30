@@ -1036,6 +1036,42 @@ test('two judges of one panel each stopped at a usage limit link one closer for 
   }
 });
 
+// Card #2205: the round-3 judges' probe on PR #2185. One judge's closer is saved, its admission.close
+// record refused and its settle's read failing, so its settle rejects with event-refused; after the
+// owner's resume, the other judge's link fails, so its settle answers `unsaved`. The panel reports the
+// refusal, the recording halt, with the refusing judge first in `tries` and second.
+// proves R-RECORD-9
+test('a panel whose judge\'s settle rejected with its refused admission.close record, beside a judge whose close after the owner\'s resume was not saved, ends rejected with event-refused, in either panel order', async () => {
+  let second = false;
+  const fs = fsWith({ linkSync: (...args) => { if (second) throw Object.assign(new Error('EACCES: permission denied, link'), { code: 'EACCES' }); return nodeFs.linkSync(...args); } });
+  const { sink } = recordingSink((event) => { if (!second && event === 'admission.close') throw new Error('ENOSPC: no space left on device, write'); });
+  const admission = moduleOver(stateOf(), { fs, sink });
+  const peer = Promise.withResolvers();
+  const scene = await limitScene({ judges: ['reviewer', 'architect'], admission, ending: true, ends: { reviewer: limitedExit(RESETS), architect: peer.promise }, notices: { hold: async () => ({ issue: 30 }) },
+    world: { readRecord: () => { if (!second) throw new Error('the event record cannot be read'); return scene.here.events(); } } });
+  await scene.dispatched[0];
+  const [first] = await Promise.allSettled([scene.settle('reviewer')]);
+  assert.deepEqual([first.status, first.reason?.type, admission.read().state], ['rejected', FAILURE_TYPES.unrecorded, 'closed'], 'the premise: the reviewer\'s settle rejected with its refused record, its closer saved');
+  await admission.resume();
+  assert.equal(admission.read().state, 'open', 'the premise: the owner resumed admission');
+  second = true;
+  peer.resolve(limitedExit(RESETS));
+  await scene.dispatched[1];
+  const last = await scene.settle('architect');
+  assert.equal(last.held, 'unsaved', 'the premise: the architect\'s close was not saved');
+  const decided = await scene.env.run(scene.here.acts.decide, { card: CARD }).then((value) => ({ step: 'decide', value }), (failure) => ({ step: 'decide', failure, cancellation: false }));
+  const refusing = { failure: first.reason, cancellation: false };
+  for (const [order, tries] of [['refusing first', [refusing, { value: last }]], ['refusing second', [{ value: last }, refusing]]]) {
+    const done = [];
+    const next = () => panelNext({ card: CARD, tries, done, cancelled: false, run: 'run r-1' });
+    assert.equal(next().step, 'decide', `${order}: the premise, decide next`);
+    done.push(decided);
+    if (next().step === 'notice') done.push(await scene.env.run(scene.here.acts.holdNotice, { card: CARD }).then((value) => ({ step: 'notice', value }), (failure) => ({ step: 'notice', failure, cancellation: false })));
+    const end = next();
+    assert.deepEqual([end.step, end.failure?.type], ['throw', FAILURE_TYPES.unrecorded], `${order}: the run reports the refused record`);
+  }
+});
+
 /**
  * Whether `calls`, the forge calls a settle made, hold L2's own settle read for it: the maker's read of
  * its branch's pull requests, or the judge's read of its pull request's comments. Neither `decide`
