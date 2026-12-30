@@ -13,7 +13,7 @@ Each row is one thing Rigger finds when it looks. "Kept" with no more said is al
 | the issue closed by a merge, by a person, or as not planned | removed |
 | the closed card carries the escalation label | removed |
 | the issue open, or its state not read | kept, and not named |
-| the workspace holds a changed tracked file, or an untracked file no `.gitignore` file in the checkout matches | kept |
+| the workspace holds a changed tracked file, or an untracked file no `.gitignore` file in the checkout matches, where git shows Rigger the change or the file | kept |
 | a tracked file missing from the workspace, as `R-WORK-80` leaves an emptied one | no edit, so removed |
 | only files a `.gitignore` file in the checkout matches, a local settings file or database among them, or files Rigger or its agent CLI wrote for itself | removed, and not named |
 | a submodule, or anything named `.git` below the workspace's root, outside the agent CLI's temporary directory | kept |
@@ -21,7 +21,7 @@ Each row is one thing Rigger finds when it looks. "Kept" with no more said is al
 | a process working in any of the card's directories, whoever started it | kept |
 | a dispatch of the card whose end Rigger's record does not show | kept |
 | Rigger cannot read which processes work there, or what the workspace holds | kept |
-| a workspace Rigger's event record does not show Rigger made, or a record it cannot read | kept |
+| a workspace Rigger's event record does not show Rigger made, one whose own `.git` file is younger than that record of its make, or a record it cannot read | kept |
 | a worktree a person locked, or anything `R-WORK-35` does not let Rigger remove | that path kept |
 | an uncommitted change, or a commit on no branch, in a judge's or an escalation's directory | no work of the card's, so removed, and not named |
 | a git checkout in a scratch directory | that path kept, as `R-WORK-26` has it |

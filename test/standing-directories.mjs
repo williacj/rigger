@@ -9,19 +9,21 @@ import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { put } from './directory-contents.mjs';
 import { gitIn } from './git-repository.mjs';
 import { loopAgent } from './loop-agent.mjs';
-import { manualClock, START } from './loop-clock.mjs';
+import { manualClock } from './loop-clock.mjs';
 import { listingCommandLines } from './process-fixtures.mjs';
 
 /**
  * The directories an earlier Rigger made for card `card` in `consumer`, each whole: its workspace at
  * `head`, judge `reviewer`'s and escalation role `pm`'s, made by L1 with what a build leaves in each.
- * `root` and `topic` are the config's. Answers their paths, and `asked`, what L1 was handed.
+ * `root` and `topic` are the config's. Its events carry the host's own time, as the files L1 makes do,
+ * since the look for closed cards' directories compares the two. Answers their paths, and `asked`,
+ * what L1 was handed.
  */
 export async function standing(consumer, { card = 12, root = join(dirname(consumer), 'widgets-worktrees'), topic = 'rigger-{number}', head, built = true } = {}) {
   const { host } = loopAgent(manualClock());
   Object.assign(host, { execFile: listingCommandLines([]).execFile, pid: () => process.pid, uid: () => process.getuid() });
   const state = join(consumer, '.rigger');
-  const sink = openSink({ directory: state, run: 'r-earlier', now: () => START });
+  const sink = openSink({ directory: state, run: 'r-earlier', now: Date.now });
   const record = () => (existsSync(streamPath(state)) ? readEvents(state) : []);
   const asked = { host, state, root, topic, card, repository: consumer, sink, record };
   const { path: workspace } = await makeWorkspace({ ...asked, head });

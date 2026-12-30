@@ -4436,11 +4436,13 @@ A board that never drained would never be looked at. One host's event record fro
 would reverse the drain as the one moment: a host whose disk fills between two drains. A look beside
 a running dispatch would first need a removal with no synchronous part.
 
-**Which cards.** L1 lists the cards the topic names a directory for, under the worktree root and under
-its `judges`, `escalations` and `scratch`. So the look finds what any earlier run left, whichever
-version made it. L3 reads each one's issue by its number, through the read it follows a hold's closer
-with, just before it has L1 act on that card. Only a closed issue goes on. An open one, an issue the
-forge does not hold and a failed read each leave the card as it is.
+**Which cards.** L1 lists the cards the topic names a directory for, under the worktree root and
+under its `judges`, `escalations` and `scratch`. So the look finds what any earlier run left,
+whichever version made it. L3 reads each one's issue by its number, through the read it follows a
+hold's closer with, just before it has L1 act on that card. Only a closed issue goes on. An open
+one, an issue the forge does not hold and a failed read each leave the card as it is. An open card
+workflow is work in flight. So where one of the listed cards has one, or L3 cannot tell whether it
+has, the look removes nothing and waits for a later drain.
 
 L2 has no part. The look takes no next action, moves no card and writes nothing to the forge. So it
 leaves `D27` rule 1 as it stands, and reads neither the card's labels nor its column.
@@ -4453,7 +4455,8 @@ holds. A check it cannot make keeps them too.
 2. A process of Rigger's own user works in one of them, whoever started it. L0 answers from one census
    of working directories. A file that a process working elsewhere holds open is not looked for.
 3. The event record does not show that Rigger made the workspace. The newest `workspace.made` or
-   `workspace.removed` for its real path must be a `workspace.made`.
+   `workspace.removed` for its real path must be a `workspace.made`, and the workspace's own `.git`
+   file must be no younger than that event.
 4. The workspace may hold another repository, as "Another repository" above says. A directory a
    provider adapter gives its CLI for temporary files is passed over.
 5. The workspace holds a change to a tracked file that is still there, or an untracked file, by the
@@ -4466,11 +4469,14 @@ L1 then runs the directory-removal operation, and its replace rules refuse what 
 look. No answer changes a card's work, and nothing is retried before the next look.
 
 **Whose workspace.** The replace rule passes any worktree of the repository on the card's branch, so
-it passes one a person made at the card's path. Check 3 is what keeps that one. The event carries no
-device or inode, so a worktree a person makes after removing Rigger's own by hand is taken as
-Rigger's. Checks 2, 4 and 5 still hold for it, so what can go is a clean checkout and its ignored
-files. What would reverse this: such a worktree removed that a person needed, which would put the
-identity in the event, as a scratch directory's make has it.
+it passes one a person made at the card's path. Check 3 is what keeps that one. Git writes the
+`.git` file as it makes a worktree, and L1 records the make after that. So a worktree made there
+since is younger than the event, even where no event shows that Rigger's own went. L1 takes one as
+Rigger's only where its `.git` file's time was set back, or the host's clock was. Checks 2, 4 and 5
+still hold for it, so what can go is a clean checkout and its ignored files. Rigger's own workspace
+is kept, and named, where something rewrote its `.git` file later. What would reverse this: a
+worktree removed that a person needed, which would put the identity in the event, as a scratch
+directory's make has it.
 
 **Commits.** Removing a workspace leaves the card's local branch, and every commit on it, in the
 repository. L1 does not compare them with the forge or name them. A card merged by a squash has a

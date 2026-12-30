@@ -4,11 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, promises, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { run as runVerb } from '../src/cli/run.mjs';
 import { writeGroups } from '../src/execution/groups.mjs';
-import { emptyDirectory, makeScratch } from '../src/execution/workspace.mjs';
+import { closedCardsHandle, emptyDirectory, makeScratch, removeCardDirectories } from '../src/execution/workspace.mjs';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { claimWithAgent, plannedAgent, refusingAppend } from './claim-world.mjs';
@@ -127,6 +127,12 @@ const elsewhere = (files, ...flag) => ({ made }) => {
 /** Has the event record hold a line that is no event. */
 const damaged = ({ consumer }) => appendFileSync(streamPath(join(consumer, '.rigger')), 'not an event\n');
 
+/** Has the event record of `consumer` hold what `change` makes of each event it holds. */
+const rewritten = (consumer, change) => {
+  const state = join(consumer, '.rigger');
+  writeFileSync(streamPath(state), readEvents(state).map((event) => `${JSON.stringify(change(event))}\n`).join(''));
+};
+
 /** Writes `files` in the workspace of `made`. */
 const inWorkspace = (files) => ({ made }) => put(made[12].workspace, files);
 
@@ -186,6 +192,9 @@ const ROWS = {
   'a listing without this run\'s own process': { observe: () => census((host) => [null, `p900000077\nu${host.uid()}\nfcwd\nn/\n`, '']), kept: ALL, why: /this process/ },
   'a workspace that cannot be read': { arrange: ({ made }) => chmodSync(join(made[12].workspace, 'sealed'), 0o000), before: ({ made }) => mkdirSync(join(made[12].workspace, 'sealed')), kept: ALL, why: /sealed|EACCES|permission/i },
   'a workspace the event record does not show Rigger made': { arrange: ({ consumer }) => rmSync(streamPath(join(consumer, '.rigger'))), kept: ALL, why: /record/ },
+  // Rigger's own workspace, whose `.git` something wrote again with the bytes it held.
+  'a workspace whose own .git file is younger than the record of its make': { arrange: ({ made }) => writeFileSync(join(made[12].workspace, '.git'), readFileSync(join(made[12].workspace, '.git'))), kept: ALL, why: /\.git.*younger/ },
+  'a record of the make whose time cannot be read': { arrange: ({ consumer }) => rewritten(consumer, (event) => (event.event === 'workspace.made' ? { ...event, ts: 'no time' } : event)), kept: ALL, why: /not a recorded event/ },
   'an event record that cannot be read': { arrange: damaged, kept: ALL, why: /not a recorded event/ },
   'an event record that cannot be read, the workspace gone already': { arrange: ({ made, consumer }) => { removeWorktreeAt(consumer, made[12].workspace, true); damaged({ consumer }); }, kept: ALL.slice(1), why: /not a recorded event/ },
   'scratch directories that cannot be searched': { observe: (made) => () => chmodSync(dirname(dirname(made[12].scratch)), 0o600), restore: ({ made }) => chmodSync(dirname(dirname(made[12].scratch)), 0o700), kept: ALL, namedAs: { scratch: 'scratch/rigger-12' }, why: /EACCES|permission/i },
@@ -273,6 +282,29 @@ test('a worktree a person made at a card\'s workspace path and on its branch is 
       appendFileSync(streamPath(join(consumer, '.rigger')), `${JSON.stringify({ ts: '2026-10-29T12:00:00.000Z', run: 'r-earlier', layer: 'L1', card: 12, event: 'workspace.removed', path: join(realpathSync.native(dirname(made[12].workspace)), 'rigger-12') })}\n`);
       persons(made[12], consumer);
     },
+    'it was made after a person removed Rigger\'s own workspace by hand': ({ made, consumer }) => {
+      removeWorktreeAt(consumer, made[12].workspace, true);
+      persons(made[12], consumer);
+    },
+    'it was made after Rigger removed its own workspace and could not record that': async ({ made, consumer }) => {
+      const { asked } = made[12];
+      const refusing = { emitter: (context, events = asked.sink.emitter(context)) => ({ emit: (event, fields) => { if (event === 'workspace.removed') throw new Error('ENOSPC'); events.emit(event, fields); } }) };
+      await assert.rejects(removeCardDirectories({ ...asked, sink: refusing }), { code: EVENT_REFUSED });
+      assert.deepEqual(standingOf(directoriesOf(made[12])), ALL.slice(1), 'the premise: the workspace alone went');
+      persons(made[12], consumer);
+    },
+    // Rigger 0.3.0 recorded a make by the path as spelled, and a removal by its real path.
+    'an older Rigger recorded its make through a link that is a directory now': { linked: true, arrange: async ({ made, consumer }) => {
+      const { asked, workspace } = made[12];
+      const real = realpathSync.native(workspace);
+      const root = dirname(workspace);
+      rewritten(consumer, (event) => (event.event === 'workspace.made' && event.path === real ? { ...event, path: join(realpathSync.native(dirname(root)), basename(root), basename(workspace)) } : event));
+      removeWorktreeAt(consumer, real, true);
+      asked.sink.emitter({ layer: 'L1', card: 12 }).emit('workspace.removed', { path: real });
+      rmSync(root);
+      renameSync(join(dirname(root), 'elsewhere'), root);
+      persons(made[12], consumer);
+    } },
     'a link at the path leads to it, made since Rigger made its own there': ({ made, consumer }) => {
       removeWorktreeAt(consumer, made[12].workspace, true);
       const theirs = join(dirname(consumer), 'theirs');
@@ -287,11 +319,12 @@ test('a worktree a person made at a card\'s workspace path and on its branch is 
       branchWorktreeAt(consumer, join(dirname(root), 'elsewhere', 'rigger-12'), 'rigger-12');
     },
   };
-  for (const [name, arrange] of Object.entries(cases)) await t.test(name, SETTLES_WITHIN, async () => {
+  for (const [name, given] of Object.entries(cases)) await t.test(name, SETTLES_WITHIN, async () => {
+    const { arrange, linked } = typeof given === 'function' ? { arrange: given } : given;
     let before;
     let theirs;
-    const here = world({ items: [card(12, 'Done')], arrange: (given) => {
-      arrange(given);
+    const here = world({ items: [card(12, 'Done')], linked, arrange: async (given) => {
+      await arrange(given);
       theirs = realpathSync.native(given.made[12].workspace);
       before = held(theirs);
     } });
@@ -301,6 +334,21 @@ test('a worktree a person made at a card\'s workspace path and on its branch is 
     assert.deepEqual(standingOf(directoriesOf(here.made[12])), ALL, said);
     for (const path of namedPaths(here.made[12], ALL)) assert.ok(said.split('\n').some((line) => line.includes(path) && line.includes('#12')), `${path}\n${said}`);
   });
+});
+
+// proves R-WORK-85
+test('a make whose recorded time L1 cannot read keeps the workspace and every directory of the card, and one it can read does not', SETTLES_WITHIN, async () => {
+  const here = world({ items: [card(12, 'Done')], cards: { 12: { open: true } } });
+  await here.ran;
+  const { asked } = here.made[12];
+  census(listed(() => ''))(asked);
+  const look = (ts) => closedCardsHandle({ ...asked, record: () => asked.record().map((event) => (event.event === 'workspace.made' && event.role === undefined && ts !== undefined ? { ...event, ts } : event)) }).remove(12);
+  const kept = await look('no time');
+  assert.deepEqual(standingOf(directoriesOf(here.made[12])), ALL);
+  for (const { reason } of kept.left) assert.match(reason, /record of making it/);
+  assert.deepEqual(kept.left.map(({ path }) => path).sort(), Object.values(directoriesOf(here.made[12])).sort());
+  assert.deepEqual(await look(), { left: [], unrecorded: undefined });
+  assert.deepEqual(standingOf(directoriesOf(here.made[12])), []);
 });
 
 // proves R-WORK-85

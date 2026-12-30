@@ -1746,6 +1746,9 @@ async function keptWhole({ host, state, root, name, card, repository, sink, reco
   const made = record().findLast((event) => event.layer === 'L1' && event.role === undefined && ['workspace.made', 'workspace.removed'].includes(event.event) && event.path === real);
   if (real === undefined) return undefined;
   if (made?.event !== 'workspace.made') return `Rigger's event record does not show that it made the workspace at ${workspace}`;
+  // Git writes a worktree's `.git` file as it makes the worktree, and L1 records the make after that, so
+  // a younger one is another's. A time that cannot be read keeps it; a missing `.git` is refused below.
+  if (!(Math.floor(lstatSync(join(real, '.git'), { throwIfNoEntry: false })?.mtimeMs ?? 0) <= Date.parse(made.ts))) return `the .git file of ${workspace} is younger than Rigger's record of making it, so another may have made what is there`;
   const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true, rejectWarnings: true, spared: (at) => hiddenLeftover(at, join(root, 'scratch')) });
   if (!(await adapter.isWorktree(real))) return `${workspace} is not a worktree of the repository, so L1 cannot read what it holds`;
   const temporary = Object.values(ADAPTERS).map((adapted) => adapted.TMPDIR_NAME).filter(Boolean);
