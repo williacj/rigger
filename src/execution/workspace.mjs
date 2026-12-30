@@ -1488,6 +1488,10 @@ function workLacking({ tip, changed, untracked }, head, temporary) {
  * nothing else in the process waits, and adds to `failures` each path that would not go, with why.
  * It follows no symbolic link, makes a directory owner-writable only where it is not, and passes
  * over whatever is on another volume. It starts no change once `stop` has aborted, and rejects.
+ *
+ * In each directory a `.gitignore` goes last, and stays where anything beside or below it does. So
+ * whatever an emptying that stops partway leaves is matched as before, and the look for closed cards'
+ * directories takes none of it for a person's file (`R-WORK-85`).
  */
 async function emptied(tree, { files, stop, failures }) {
   const top = await files.lstat(tree);
@@ -1496,6 +1500,8 @@ async function emptied(tree, { files, stop, failures }) {
     if (stop.aborted) throw new Error(`the emptying of ${tree} was stopped`);
     await change();
   };
+  /** Whether `name` is one git reads ignore rules from, in any case, since a volume may fold case. */
+  const ignores = (name) => name.toLowerCase() === '.gitignore';
   /** Deletes what is at `path` and answers whether it is gone. */
   const gone = async (path) => {
     try {
@@ -1505,10 +1511,10 @@ async function emptied(tree, { files, stop, failures }) {
       else {
         if ((there.mode & 0o700) !== 0o700) await changing(() => files.chmod(path, there.mode | 0o700));
         let whole = true;
-        for (const each of await files.readdir(path)) {
+        for (const each of (await files.readdir(path)).sort((one, other) => ignores(one) - ignores(other))) {
           // The worktree's own .git, by its name: a hard link to it is another entry, and goes.
           if (path === tree && each === '.git') continue;
-          whole = (await gone(join(path, each))) && whole;
+          whole = (whole || !ignores(each)) && (await gone(join(path, each))) && whole;
         }
         if (path === tree || !whole) return false;
         await changing(() => files.rmdir(path));

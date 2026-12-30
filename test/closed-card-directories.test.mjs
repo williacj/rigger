@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, promises, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { run as runVerb } from '../src/cli/run.mjs';
@@ -326,6 +326,46 @@ test('directories an emptying left, with git\'s registration of each worktree, a
   const said = here.said(await here.ran);
   assert.deepEqual(standingOf(directoriesOf(here.made[12])), [], said);
   assert.doesNotMatch(worktreeList(here.consumer), /widgets-worktrees/);
+});
+
+/** How an emptying can end before it has deleted everything: what its delete of a covered file does. */
+const STOPPED = {
+  'fails to delete a file': async (path) => { throw Object.assign(new Error(`EBUSY: resource busy, unlink '${path}'`), { code: 'EBUSY' }); },
+  // Rigger killed: the delete never answers, and nothing after it runs.
+  'is cut short': () => new Promise(() => {}),
+};
+
+/** Where the `.gitignore` lies that covers what an emptying leaves, by the directory holding it. */
+const COVERING = { 'at the root': '', 'in a subdirectory': 'packages/app' };
+
+// proves R-WORK-85, R-WORK-80
+test('a closed card\'s workspace whose emptying stopped partway is removed, and kept where a person has since added a file no .gitignore matches', async (t) => {
+  for (const [how, refused] of Object.entries(STOPPED)) for (const [where, below] of Object.entries(COVERING)) for (const added of [false, true]) {
+    await t.test(`an emptying that ${how}, the .gitignore ${where}${added ? ', and a file a person added' : ''}`, SETTLES_WITHIN, async () => {
+      const covered = [join(below, 'local.db'), join(below, 'node_modules', 'a', 'index.js')];
+      const here = world({ items: [card(12, 'Done')], arrange: async ({ made }) => {
+        const { asked, workspace } = made[12];
+        put(workspace, { [join(below, '.gitignore')]: 'node_modules/\n*.db\n', [join(below, 'app.js')]: 'app\n' });
+        gitIn(workspace, 'add', '.');
+        gitIn(workspace, 'commit', '-qm', 'ignore');
+        put(workspace, Object.fromEntries(covered.map((file) => [file, 'x\n'])));
+        const stuck = Promise.withResolvers();
+        // The names come sorted, so a `.gitignore` is met before what it covers.
+        const files = { ...promises, readdir: async (...args) => (await promises.readdir(...args)).sort((one, other) => ((one.name ?? one) < (other.name ?? other) ? -1 : 1)), unlink: async (path) => {
+          if (!covered.some((file) => path.endsWith(`/${file}`))) return promises.unlink(path);
+          stuck.resolve();
+          return refused(path);
+        } };
+        const emptying = emptyDirectory({ ...asked, head: gitIn(workspace, 'rev-parse', 'HEAD').trim(), provider: 'claude', escalated: false, files });
+        await (how === 'is cut short' ? stuck.promise : emptying);
+        assert.ok(covered.some((file) => existsSync(join(workspace, file))), 'the premise: the emptying left a covered file');
+        if (added) put(workspace, { [join(below, 'notes.txt')]: 'mine\n' });
+      } });
+      const said = here.said(await here.ran);
+      assert.deepEqual(standingOf(directoriesOf(here.made[12])), added ? ALL : [], said);
+      if (added) assert.match(said, /holds uncommitted or untracked files \S*notes\.txt\n/);
+    });
+  }
 });
 
 // proves R-WORK-85
