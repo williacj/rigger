@@ -295,6 +295,60 @@ Receipts at `8e4f8f6a`, guarded as above:
 | cancelguard | `settledAfter` wraps a cancellation too | then cancelled, leaves as its cancellation | killed | "it leaves as its cancellation, not event-refused" |
 | resume | `closed()` answers its earlier close without asking `stands` | two judges of one panel | killed, 2 | "admission closed again: 'open' !== 'closed'" |
 
+## Round 2 of the judges (PR #2185 at `85bca8b9`)
+
+Both Codex judges returned one blocking finding, the same one, on item 9.
+
+**A first close that stood hid a later close's failure after a resume.** Round 1 let a second judge
+close admission again once the owner's `resume` removed the first closer. That second close is its
+own, so it can be refused, unsaved or unknown where the first stood. `judgeLimit` took the first
+defined hold, so with `closed` first the later failure was lost and the run returned normally,
+sometimes with admission open.
+
+`reportedLimit` now chooses the hold a run reports: a refused record ahead of any other, then the
+first hold not whole, then a closed one. `judgeLimit` uses it, and `noticeOwed` owes the notice where
+any judge's closer was saved. A refusal still comes first among panel failures and a cancellation
+first of all. A failed notice on its own stays nonfatal.
+
+Tests:
+
+- The P6 table's second judge now takes every hold independently of the first, or is absent, so every
+  pair runs in both orders. That is 1,080 cases.
+- The two-judges test gains the architect's probe as three subtests, one each for a second close that
+  is `unrecorded`, `unsaved` or `unknown`. Each carries the real settles, `decide` and `holdNotice`
+  into `panelNext` in both panel orders.
+
+Fault class: a run reports the first of several usage-limit holds. The search, at `ff0d53c5`:
+
+```text
+$ git grep -nE 'judgeLimit\(|limitOf\(|reportedLimit\(|both \? .*hold' -- src/scheduling test/card-steps.test.mjs
+src/scheduling/card-steps.mjs:138 (judgeLimit, the fix)
+src/scheduling/card-steps.mjs:194 (panelNext's kept, the fix)
+src/scheduling/card-steps.mjs:247 (escalationNext's limitOf)
+src/scheduling/card-steps.mjs:379 (dispatchingNext, the fix)
+```
+
+The hits are judged as follows:
+
+- **`dispatchingNext`, line 379: an instance.** A maker's settle answering `review` has `decide` asked
+  again, which may dispatch a maker again in the same run. The fix applies there as well. A new S3 and
+  S4 test runs every pair of two makers' holds.
+- **`escalationNext`, line 247: an instance outside this card.** A routed role's settles keep the first
+  hold across tries. Main's P8 test pins that, at `e26cc3e9`, as "keeps the first hold across tries",
+  and `D33` rule 3 does not reach it. It is named for its own card, below.
+
+Receipts at `ff0d53c5`, guarded as above:
+
+| Receipt | Mutation | Test | Status | Failing, on |
+|---|---|---|---|---|
+| firstdefined | `judgeLimit` reverts to the first defined hold | P6, a usage limit | killed | "the run ends rejected, not {"step":"return",...}" |
+| firstdefined-host | as firstdefined | two judges of one panel | killed, 4 | "closed first: the run reports the second close's unrecorded" |
+| makerfirst | `dispatchingNext` reports the first defined maker's hold | S3 and S4, two makers' settles | killed | "the run ends rejected, not {"step":"return",...}" |
+| noticefirst | `noticeOwed` reads only the reported hold | P6, a usage limit | killed | "held closed, second unknown ...: the steps" |
+| refusalfirst | `reportedLimit` drops the refusal's precedence | P6 and S3/S4, a usage limit | killed | "held unknown, second unrecorded ...: the hold's failure first" |
+
+The host file's code is unchanged in this round, so `D45` rule 3.5's timings above still stand.
+
 ## Searches
 
 The acceptance names no test fault class; the attacker's finding 2 has its search above. One search was made for this card's own fault, a settle's `held` dropped on its way to
@@ -314,5 +368,7 @@ one call.
 
 ## Not met here
 
-Nothing in the acceptance is left. #2109 landed first, and this card added its input to P6's precedence
+Nothing in the acceptance is left. One outside instance is named for its own card: `escalationNext` keeps
+a routed role's first usage-limit hold across its tries (main's P8), so a later try's close that is not
+whole after a `resume` goes unreported. #2109 landed first, and this card added its input to P6's precedence
 beside #2109's (see "Reconciling with #2109").
