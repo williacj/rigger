@@ -513,6 +513,8 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
   // Another removal in this process is removing it, and answers for it, whatever would retain it here.
   const passed = removing.has(real);
   if (!passed) removing.add(real);
+  // Whether it keeps the directory whole, passing over it or by a row of its own, which names nothing more.
+  let kept = passed;
   // Each path the first walk read, each the deletion removed, and each worktree git has not forgotten,
   // so a removal that does not finish can name what it had not seen go.
   const progress = { paths: [], removed: new Set(), worktrees: [] };
@@ -569,6 +571,7 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
       if (left.length === 0 && there !== undefined && !answered) events.emit('workspace.removed', { role, path: real });
     } catch (failure) {
       retained(path, failure === PAST ? `the removal's deadline passed while L1 read what ${path} holds` : failure.message, failure.row);
+      kept = failure.row !== undefined && failure.row !== 'failed';
     } finally {
       if (!passed) removing.delete(real);
       // By dispatch and not by path, since the path may lead elsewhere by now.
@@ -582,7 +585,8 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
     : new Promise((resolve) => { stop = after(Math.max(0, timeLeft()), () => resolve(true)); });
   const late = await (deadline === undefined ? work : Promise.race([work, deadline]));
   stop();
-  if (late === true) {
+  // Past the deadline, whichever settled first, the answer names each path the removal had not seen go.
+  if (late === true || (!kept && timeLeft() <= 0)) {
     inTime();
     answered = true;
   }

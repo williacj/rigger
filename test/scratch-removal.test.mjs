@@ -111,6 +111,7 @@ test('a removal or a removal of the card\'s directories that reaches a scratch d
   await turnsUntil(first.held, 'the first removal\'s deletion');
   assert.deepEqual(await here.remove(path), { left: [], unrecorded: [] }, 'a second removal of the directory');
   assert.deepEqual(await here.remove(path, { escalated: true }), { left: [], unrecorded: [] }, 'a second removal of the directory, for a card carrying the escalation label');
+  assert.deepEqual(await here.remove(path, { timeLeft: () => 0, after: () => () => {} }), { left: [], unrecorded: [] }, 'a second removal of the directory, whose deadline has passed');
   await here.removeCard();
   assert.ok(existsSync(path), 'the removal of the card\'s directories left the directory to the first removal');
   assert.deepEqual(here.naming(path), [], 'and neither named it');
@@ -218,14 +219,17 @@ const INTERVAL = 7_000;
  * calls. Where `hanging` is a function, only the git calls whose arguments it answers true for
  * hang. `holding` adds to the scratch directory once its folders are there. `during` is awaited once
  * the dispatch has started, before the clock moves, and so is the first git call that never answers
- * where `hanging` is set; `passed` is called once the clock has moved as far as it will, and lets
+ * where `hanging` is set. Where `settles` is set, the removal's deadline timer is delivered one clock
+ * step late, once the dispatch has settled; where it is a function, it runs first at the deadline,
+ * handed the controlled host, its process table and the scratch directory, to settle a call then.
+ * `passed` is called once the clock has moved as far as it will, and lets
  * each outstanding call end. It answers the activity's outcome, what L2's settle of the maker then
  * answered, the removal's events, the log, and the scratch directory, with what it held as the
  * removal began (`began`), the worktrees git listed then (`listed`), what it held as the dispatch
  * ended (`onDisk`), the folders the removal had read by then (`read`), and what it held once each
  * call had ended (`after`).
  */
-async function makerEnds(t, { read: labels = async () => false, hanging = false, queued = false, moves = false, files = promises, holding = () => {}, during = async () => {}, passed = () => {} } = {}) {
+async function makerEnds(t, { read: labels = async () => false, hanging = false, queued = false, moves = false, files = promises, holding = () => {}, settles, during = async () => {}, passed = () => {} } = {}) {
   const directory = realpathSync.native(temporaryDirectory('rigger-deadline-', { context: t }));
   const repository = repositoryAt(join(directory, 'repository'), { README: 'fixture\n' });
   const workspace = join(directory, 'workspace');
@@ -250,6 +254,7 @@ async function makerEnds(t, { read: labels = async () => false, hanging = false,
   };
   const now = () => NOW + host.clock.now();
   let scratch;
+  let due;
   let began;
   let listed;
   const read = new Set();
@@ -280,7 +285,18 @@ async function makerEnds(t, { read: labels = async () => false, hanging = false,
       return { exit: 1, stdout: Buffer.from(''), stderr: Buffer.from('') };
     },
     l2: { carriesEscalation: (...asked) => labels(...asked) },
-    removeScratch: (ended) => removeScratch({ host, state: join(here.directory, 'state'), repository, sink: here.sink, record: here.events, files: watched, ...ended }),
+    removeScratch: (ended) => {
+      let { after } = ended;
+      if (settles !== undefined) {
+        due = host.clock.now() + ended.timeLeft();
+        const late = async () => {
+          for (let turns = 0; settled === undefined && turns < 100_000; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
+        };
+        if (typeof settles === 'function') host.clock.schedule(async () => { await settles({ controlled, table, scratch }); await late(); }, ended.timeLeft());
+        after = (delay, done) => ended.after(delay + 1, async () => { await late(); done(); });
+      }
+      return removeScratch({ host, state: join(here.directory, 'state'), repository, sink: here.sink, record: here.events, files: watched, ...ended, after });
+    },
   } });
   const env = new MockActivityEnvironment({ heartbeatTimeoutMs: 100 * START_TO_CLOSE, startToCloseTimeoutMs: START_TO_CLOSE, currentAttemptScheduledTimestampMs: NOW }, { logger });
   await env.run(here.acts.decide, { card: CARD });
@@ -292,6 +308,11 @@ async function makerEnds(t, { read: labels = async () => false, hanging = false,
   if (hanging || queued) await hangs;
   // Time moves an interval at a time, as far as the start-to-close timeout and no further.
   for (let at = INTERVAL; moves && settled === undefined && at < START_TO_CLOSE; at += INTERVAL) {
+    // Where a call settles at the deadline, the clock stops there on its way.
+    if (due > at - INTERVAL && due < at) {
+      await controlled.advance(due);
+      for (let turns = 0; settled === undefined && turns < 100_000; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
+    }
     await controlled.advance(at);
     for (let turns = 0; turns < 100; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
   }
@@ -305,7 +326,7 @@ async function makerEnds(t, { read: labels = async () => false, hanging = false,
   const after = there();
   hang = false;
   const settle = await new MockActivityEnvironment({ startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: now() }).run(here.acts.settleMaker, { card: CARD });
-  const removals = here.events().filter(({ event }) => ['workspace.left', 'workspace.removed', 'labels.unread'].includes(event)).map(({ event, path, row, reason }) => ({ event, path, row, reason }));
+  const removals = here.events().filter(({ event }) => ['workspace.left', 'workspace.removed', 'labels.unread'].includes(event)).map(({ event, card, role, path, row, reason }) => ({ event, card, role, path, row, reason }));
   return { outcome: settled, settle, removals, log, scratch, began, listed, onDisk, read: readThen, after, clock: settledAt, gitStarts };
 }
 
@@ -328,9 +349,10 @@ function named(ended, names, why) {
   assert.deepEqual([...paths].sort(), [...names].sort(), `${why}: what is named: ${JSON.stringify(ended.removals)}`);
   for (const at of ended.after) assert.ok(paths.includes(at) || paths.some((name) => at.startsWith(`${name}${sep}`) && !ended.read.has(name)), `${why}: ${JSON.stringify(at)} is named, or lies under a named folder not read`);
   for (const name of paths) assert.ok(ended.began.includes(name) || ended.listed.includes(name), `${why}: ${JSON.stringify(name)} was there as the removal began`);
-  for (const { path, row } of left) {
+  for (const { card, role, path, row } of left) {
+    assert.deepEqual([card, role], [CARD, 'engineer'], `${why}: ${JSON.stringify(path)} is recorded for the card and the maker's role`);
     assert.ok(row.startsWith(IN_TIME), `${why}: ${path} is retained by the row for a removal that did not finish`);
-    assert.ok(ended.log.some((line) => [path, JSON.stringify(path).slice(1, -1)].some((each) => line.includes(each)) && line.includes(IN_TIME)), `${why}: the log names ${JSON.stringify(path)}`);
+    assert.ok(ended.log.some((line) => [path, JSON.stringify(path).slice(1, -1)].some((each) => line.includes(each)) && [IN_TIME, `"card":${CARD}`, '"role":"engineer"'].every((each) => line.includes(each))), `${why}: the log names ${JSON.stringify(path)} with its card, role and row`);
   }
 }
 
@@ -344,12 +366,80 @@ function retainedInTime(ended, removed, why, names) {
 /** Adds to the scratch directory `scratch` a file whose name holds a newline. */
 const newline = ({ scratch }) => writeFileSync(join(scratch, 'one\ntwo'), 'file\n');
 
-// proves R-WORK-78
+// proves R-WORK-78, R-WORK-87
 test('where the read of the card\'s labels, a call to git or the deletion has not ended at the dispatch\'s deadline, L3\'s activity hands on the dispatch\'s outcome as it does where the removal succeeds, and names each path it had not seen go', async (t) => {
   assert.ok(START_TO_CLOSE < GIT_TIMEOUT, 'only the deadline can end a git call here');
   const removed = await makerEnds(t);
   assert.equal(existsSync(removed.scratch), false, `the removal succeeds unhindered: ${JSON.stringify(removed.removals)}`);
   assert.deepEqual(removed.outcome, { value: { outcome: 'ran' } });
+
+  // A call made once a walk has read a path settles at the deadline, before the removal's timer is delivered.
+  const scripted = ({ controlled, table }) => {
+    const one = controlled.children.at(-1);
+    table.splice(table.findIndex(({ pid }) => pid === one.pid), 1);
+    return one;
+  };
+  /** The removal's file system, holding the call `which` picks until the deadline lets it go. */
+  const untilDeadline = (which) => {
+    const gate = Promise.withResolvers();
+    const held = { reached: false, files: { ...promises, readdir: async (at, ...rest) => {
+      if (!held.reached && which(at, rest)) {
+        held.reached = true;
+        await gate.promise;
+      }
+      return promises.readdir(at, ...rest);
+    } } };
+    return { held, settles: () => gate.resolve() };
+  };
+  // Each walk reads the scratch directory's entries first, by type.
+  let root;
+  let roots = 0;
+  const second = untilDeadline((at, rest) => rest.length > 0 && at === (root ??= at) && (roots += 1) === 2);
+  const partway = untilDeadline((at, rest) => rest.length > 0 && at.endsWith(`${sep}repository`));
+  const orders = [
+    ['git\'s own timeout ends the git call after the first walk', { hanging: (args) => args.includes('rev-parse'), settles: 'timeout' }],
+    ['the git call after the first walk fails', { hanging: (args) => args.includes('rev-parse'), settles: (at) => {
+      const one = scripted(at);
+      at.controlled.exit(one, 1);
+      at.controlled.close(one);
+    } }],
+    ['the git call after the first walk answers, and the next call is refused', { hanging: (args) => args.includes('rev-parse'), settles: (at) => {
+      const one = scripted(at);
+      const own = realpathSync.native(join(at.scratch, 'repository', '.git'));
+      one.stdout.write(`${own}\n${own}\n`);
+      at.controlled.exit(one, 0);
+      at.controlled.close(one);
+    } }],
+    ['a call of the second walk answers, and its next call is refused', { files: second.held.files, settles: second.settles, during: () => turnsUntil(() => second.held.reached, 'the second walk') }],
+    ['a call of the first walk answers partway, and its next call is refused', { files: partway.held.files, settles: partway.settles, during: () => turnsUntil(() => partway.held.reached, 'the first walk') }],
+  ];
+  // Each order is its own case, so one that fails leaves the others to run.
+  for (const [order, options] of orders) await t.test(order, async (each) => {
+    const ended = await makerEnds(each, { moves: true, holding: (made) => {
+      repositoryAt(join(made.scratch, 'repository'), { README: 'fixture\n' });
+      newline(made);
+    }, ...options });
+    const unread = join(ended.scratch, 'repository', '.git');
+    const read = options.files === partway.held.files ? ended.began.filter((at) => !at.startsWith(`${unread}${sep}`)) : ended.began;
+    retainedInTime(ended, removed, order, read);
+  });
+  await t.test('a removal that keeps the directory by its own row, its walk answering at the deadline, names only the directory', async (each) => {
+    const here = world(each);
+    const path = await here.make(OTHER);
+    mkdirSync(join(path, 'a'));
+    writeFileSync(join(path, 'a', '.git'), 'gitdir: /nowhere\n');
+    mkdirSync(join(path, 'b'));
+    writeFileSync(join(path, 'b', 'file'), 'file\n');
+    // The walk's read of the last folder answers as the deadline passes; L1 takes no checkout for a directory another dispatch made.
+    let left = 1_000;
+    const files = { ...promises, readdir: async (at, ...rest) => {
+      const entries = await promises.readdir(at, ...rest);
+      if (at === join(path, 'b')) left = 0;
+      return entries;
+    } };
+    const ended = await here.remove(path, { files, timeLeft: () => left, after: () => () => {} });
+    assert.deepEqual(ended.left.map(({ path: at, row }) => [at, row.startsWith(IN_TIME)]), [[path, false]], JSON.stringify(ended.left));
+  });
 
   let asked = false;
   const unread = await makerEnds(t, { moves: true, read: () => { asked = true; return new Promise(() => {}); }, during: () => turnsUntil(() => asked, 'the read of the labels') });
