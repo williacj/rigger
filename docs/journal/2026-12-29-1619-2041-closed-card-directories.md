@@ -436,3 +436,41 @@ All under the suite slot. `b387a3d7`, after `d11b838e`, moves one import in a te
   `test/escalation-directory-host.test.mjs`, `test/escalation-once-host.test.mjs`,
   `test/judge-dispatch-host.test.mjs`, `test/process-adapter.test.mjs` and `test/process-table.test.mjs`.
   The whole host tier was not run.
+
+### A refused event ends the look
+
+`R-RECORD-9` has Rigger start no further work until it can record an event again. The look went on to
+the next card after a refusal, and removing that card's directories is further work. `340a8e6a` ends
+the look at the first refused event: in an issue's read, in the git calls of L1's checks, or in a
+removal. No later card is read or removed at that drain, the refusal is reported as before, and the
+next drain looks again. L1 now answers a refusal in its checks as `unrecorded`, as it does one in a
+removal.
+
+What the drain does next follows what `loop.mjs` already did: where the sink refuses the drain's own
+trigger event, neither the look nor L5's push starts (`test/drain-push.test.mjs`, D14). So a look that
+met a refusal starts no push either. The run itself is not ended, and its later pulls go on.
+
+| Test | Defect it catches |
+|---|---|
+| "once the sink refuses an event the look ends", three cases: the issue's read, L1's checks, a removal | The second of two closed cards is read or removed after the first one's refusal, the refusal goes unsaid, or the next drain does not look again |
+| `test/drain-push.test.mjs`, "a refused event ends the look at a drain", with a control where nothing is refused | The drain pushes after a refusal in its look |
+
+All five refusal cases failed first, since the second card's directories went. Five mutation receipts at
+`340a8e6a`, base `4e9be310`, all killed, each anchor found once and restored:
+
+| Mutation | What failed, beside its parent |
+|---|---|
+| The look goes on after a refused issue read | "its issue's read" |
+| The look goes on after a removal answers `unrecorded` | "its removal", "the checks of what its workspace holds" |
+| L1 answers a refusal in its checks as a reason alone | "the checks of what its workspace holds" |
+| The verb hands L3 no `unrecorded` | "its removal", "the checks of what its workspace holds" |
+| The push goes ahead after a refusal | Both refusal cases of the drain-push test |
+
+`proof:diff` at `340a8e6a` against `4e9be310`: the three cases of the first test prove, and so do the
+three of the second. Their parents have no verdict at the base.
+
+Measured at `340a8e6a`: L3 3,133 of 3,160, CLI and config 3,189 of 3,190, L1 1,959 of 1,960, package
+15,436 of 15,510. The other rows are as in the table of this round.
+
+- `npm test` at `340a8e6a`: 11,714 tests, 11,711 passed, 1 skipped, 2 to do, none failed.
+- `npm run test:host` at `340a8e6a`, on the same 17 files: 941 tests, all passed.
