@@ -28,10 +28,8 @@ import { appendFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { constants as traceFiles, fstatSync } from 'node:fs';
 
-// Bounds on the tests alone, so that a call which never settles fails here rather than holding
-// the suite: nothing waits on them when the call settles. The longer is for a call that waits out
-// `KILL_BOUND`.
-const { 20_000: SETTLES_WITHIN, 60_000: OUTLASTS_KILL_BOUND } = BOUNDS;
+// The test guard fails a call that never settles. Nothing waits on it after settlement.
+const { 20_000: SETTLES_WITHIN } = BOUNDS;
 
 /** The exit cleanup's own bound in these tests: the read timeout its caller gives the call. */
 const CLEANUP_BOUND = 1_000;
@@ -2456,7 +2454,6 @@ function nestedEvidenceStatus(lines, expected) {
 
 export {
   SETTLES_WITHIN,
-  OUTLASTS_KILL_BOUND,
   CLEANUP_BOUND,
   exitForcings,
   exitAnswerRequired,
