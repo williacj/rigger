@@ -10,7 +10,7 @@ Each of these rows of other requirements also covers admission closed under `R-F
 
 - `R-SCHED-20` and `R-SCHED-25`, on the card whose failures closed admission;
 - `### R-SCHED-23 — The status issue and admission`, where a card's second failure follows the owner's `rigger pause`;
-- `### R-WORK-79 — A card's directories once it stops being worked`, where a hold closed admission.
+- `### R-WORK-86 — A card's directories once it stops being worked`, where a hold closed admission.
 
 `R-SCHED-22` does not cover it: the card goes on as its dispatch's settling has it.
 

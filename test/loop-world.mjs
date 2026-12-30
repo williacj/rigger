@@ -410,6 +410,8 @@ export function readingLater(fake) {
  * `eventRecord`, where given, is called with the reader of the events recorded so far and answers the
  * reader the verb would hand L2 and L3, and where none is given neither reads the event record.
  *
+ * `closedCards`, where given, stands in for L1's look at closed cards' directories, as `loop()` takes it.
+ *
  * `appended` is handed each append the sink accepted, as `attempts` records it, as the sink
  * accepts it and before the layer that made it goes on.
  *
@@ -439,7 +441,7 @@ export function world({ controlled,
   items = fake.operations, board = handleOn(fake, { columns, priority }), directory = temporaryDirectory('rigger-loop-'),
   kill = async () => {}, kinds = KINDS, provisioning = {}, forge = {}, scratch,
   workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {}, claims, poll,
-  memory, eventRecord,
+  memory, eventRecord, closedCards,
 } = {}) {
   const phaseTrace = [{ phase: 'warm.start', at: performance.now() }];
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
@@ -727,7 +729,7 @@ export function world({ controlled,
     events: recorded,
     /** The events L3 recorded so far, in order. */
     l3Events: () => recorded().filter((event) => event.layer === 'L3'),
-    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, readRecord: record, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims, memory, counting }),
+    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, readRecord: record, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims, memory, counting, closedCards }),
   };
 }
 

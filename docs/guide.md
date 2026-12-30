@@ -359,8 +359,11 @@ judge's directory with no verdict, and what is still there of a card that carrie
 print its path and why. If a workspace is kept on every card for files that a setup step or a build
 wrote, add those files to `.gitignore`. A rule in your own global ignore file does not do it.
 
-A kept directory goes when Rigger next uses its path, or when the card's pull request merges or closes
-([`R-WORK-79`](spec/requirements/R-WORK-79.md)).
+A kept directory goes when Rigger next uses its path, or once the card's issue is closed
+([`R-WORK-85`](spec/requirements/R-WORK-85.md)). Rigger looks for closed cards' directories whenever it
+finds nothing to do. It keeps a closed card's directories, and prints why, where the workspace holds a
+change that is not committed, a program is working in one of them, or Rigger cannot show it made the
+workspace. Files a .gitignore file matches, such as .env, go without a word.
 
 ### Keeping hand work and the engine apart
 
