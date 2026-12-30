@@ -137,7 +137,8 @@ async function dispatched(card, name, input, limits, decision, step) {
  * `card-steps.mjs` names them: its directory, each of its steps, its dispatch, and that dispatch's
  * settle. Answers what the try came to: `again` where its dispatch never started and L2 has it tried
  * once more, `held`, `escalate`, `withheld`, `ran` for one settled, or `left` for one this process
- * holds no outcome of, with `ended`, the timeout type, where the Service ended its dispatch by one.
+ * holds no outcome of, with `ended`, the timeout type, where the Service ended its dispatch by one,
+ * and `held`, its settle's usage-limit hold, where it answered one.
  */
 async function judging(card, limits, decision, { role, steps }) {
   const step = { role, round: decision.round };
@@ -177,7 +178,7 @@ async function panel(card, limits, decision) {
   const retried = [];
   for (let at = retryNext(firsts, retried); at !== undefined; at = retryNext(firsts, retried)) retried.push({ at, ...(await trying(decision.judges[at])) });
   const tries = [...firsts, ...retried];
-  return driven((done) => panelNext({ tries, done, cancelled: CancellationScope.current().consideredCancelled, run: runOf() }), {
+  return driven((done) => panelNext({ card, tries, done, cancelled: CancellationScope.current().consideredCancelled, run: runOf() }), {
     decide: () => act('decide', { card }, limits.decide),
     escalate: ({ decision: decided }) => escalated(card, limits, decided),
     notice: () => act('holdNotice', { card }, limits.holdNotice),
@@ -211,7 +212,7 @@ async function escalated(card, limits, decision, placed = {}) {
  * settle's, escalation's or move's, as v0's loop takes each for the compared column.
  */
 async function dispatching({ card, limits }) {
-  return driven((done) => dispatchingNext({ done }), {
+  return driven((done) => dispatchingNext({ card, done }), {
     decide: () => deciding(card, limits),
     remove: () => act('removeWorkspace', { card }, limits.removeWorkspace),
     claim: () => act('changeColumn', { card }, limits.changeColumn),
@@ -221,6 +222,7 @@ async function dispatching({ card, limits }) {
     empty: () => emptying(card, limits),
     panel: ({ decision }) => panel(card, limits, decision),
     notice: () => act('holdNotice', { card }, limits.holdNotice),
+    limitNotice: () => act('holdNotice', { card }, limits.holdNotice),
     escalate: ({ decision, placed }) => escalated(card, limits, decision, placed),
     move: () => act('changeColumn', { card }, limits.changeColumn),
   });
