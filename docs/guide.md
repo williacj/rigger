@@ -593,11 +593,15 @@ A provider's usage limit also closes admission, at the first dispatch it stops
 resets or that Rigger does not know it. Rigger reopens admission by itself
 ([`R-SCHED-176`](spec/requirements/R-SCHED-176.md)). Where a clock trigger keeps `rigger run` up, it does so
 at the first trigger after the reset time. Where the limit gave no reset time, the first trigger an hour
-or more after the close admits one trial card. A trial whose dispatch meets no limit reopens admission and
-closes the issue; one that meets it again doubles the wait, up to 24 hours. Where no clock trigger keeps
-`rigger run` up, nothing happens while no Rigger process runs: the next `rigger once` or `rigger run`
-reopens admission at its first trigger if the reset time has passed, or admits the trial card there if
-the wait has run. `rigger resume` still reopens admission at once.
+or more after the close admits one trial card, and that card's dispatch on the limited provider answers
+the trial. Where it meets no limit, admission reopens and the issue is closed. Where it meets the limit
+again with no reset time, the next wait doubles, up to 24 hours. Where it meets the limit again and the
+provider gives a reset time, the next trial waits for that time as well, and the wait does not double. Where the card runs
+only on another provider, the trial ends with no answer, and the next trigger admits another. Where no
+clock trigger keeps `rigger run` up, nothing happens while no Rigger process runs: the next `rigger once`
+or `rigger run` reopens admission at its first trigger if the reset time has passed, or admits the trial
+card there if the wait has run, and that trial is answered as above. `rigger resume` still reopens
+admission at once.
 
 A judge the limit stopped is dispatched again after that. A maker the limit stopped may need more from
 you. Where a clock trigger keeps `rigger run` up, that run starts the maker again only
