@@ -4505,6 +4505,22 @@ it does when Rigger replaces one (`R-WORK-20`, `R-WORK-32`).
 files match, so L1 neither keeps nor names such a file. A local settings file or a database is one.
 Emptying already treats them so (`R-WORK-80`).
 
+**Known gaps.** The owner accepts five cases where the look does not do what `R-WORK-85` and this
+section say (1542#8220220882). Nothing is built for them.
+
+- **A worktree git cannot reach at that moment,** such as one on an unplugged drive or in a folder
+  Rigger may not search. The directory-removal operation runs git's prune, which forgets that
+  worktree. Its files stay. Its registration and what was staged there go.
+- **A link at a closed card's path** that leads to another card's workspace, switched to the closed
+  card's branch. L1 removes that workspace.
+- **A lock a person placed with the reason `initializing`,** git's own word for an unfinished add. L1
+  removes the worktree.
+- **A tracked file gone, with a directory of only ignored files in its place.** L1 keeps the card's
+  directories.
+- **A parent directory L1 cannot list.** Nothing is removed at that drain, and Rigger says why.
+
+What would reverse any one of them: a person meeting it.
+
 ### Redo on Temporal
 
 From #1602's merge, each redo records its cause. L2 decides each redo from the board, as in v0, so a

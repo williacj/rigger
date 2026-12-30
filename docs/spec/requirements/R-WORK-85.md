@@ -8,6 +8,8 @@ ABOUTME: Requirement R-WORK-85 of Rigger's requirement register, with any rows t
 
 Each row is one thing Rigger finds when it looks. "Kept" with no more said is all of the card's directories, and Rigger looks again the next time it looks.
 
+This requirement and its rows hold except for the known gaps that `ARCHITECTURE.md`, "A closed card's directories", lists.
+
 | What Rigger finds | Outcome |
 |---|---|
 | the issue closed by a merge, by a person, or as not planned | removed |
