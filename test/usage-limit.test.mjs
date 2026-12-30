@@ -1130,6 +1130,15 @@ test('a trial whose card ran only a dispatch on another provider ends with no an
   await world.pull();
   assert.equal(world.dispatched('reviewer').length, 2, 'a trial card again at the next trigger');
   assert.equal(pulled(world).at(-1).trial, true);
+  // In one engine, whose admission handle held the trial: the claim's release ends it.
+  const same = codexJudged(turnFailed('the model is busy'));
+  same.handed.board.readIssueState = async () => ({ state: 'none' });
+  closedBy(same, 'hold-a.json', same.clock.now() - HOUR, { provider: 'claude' });
+  const engine = same.loop();
+  await engine.pull();
+  await engine.pull();
+  assert.equal(same.dispatched('reviewer').length, 2, 'a trial card at each trigger of one engine');
+  assert.deepEqual(pulled(same).map(({ trial }) => trial), [true, true]);
 });
 
 // The break: a due trial claims nothing where no card would be admitted, or admits a card of another

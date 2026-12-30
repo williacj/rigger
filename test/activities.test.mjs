@@ -1093,13 +1093,13 @@ test('A2: a routed role\'s hold whose admission.close record was refused closes 
 
 /**
  * Card #12's maker escalating as ambiguous to the role `pm`, whose dispatch ends as `end`, while
- * a usage limit of Claude Code's with no reset time, linked an hour before, holds admission closed
- * on one admission handle the engine and the activities share, and the card is the engine's trial
- * where `trial` is set. The status issue its hold opened stands open. Answers what the role's
+ * a usage limit of Claude Code's with no reset time, linked at `linkedAt` (an hour before, unless
+ * given), holds admission closed on one admission handle the engine and the activities share, and
+ * the card is the engine's trial where `trial` is set. The status issue its hold opened stands open. Answers what the role's
  * settle answered, the handle, and whether the status issue was closed.
  */
-async function routedTrial({ end, trial = true }) {
-  let time = NOW - 3_600_000;
+async function routedTrial({ end, trial = true, linkedAt = NOW - 3_600_000 }) {
+  let time = linkedAt;
   const admission = moduleOver(stateOf(), { now: () => time });
   await admission.close({ kind: 'hold', reason: 'a usage limit', limit: { provider: 'claude' } });
   time = NOW;
@@ -1124,7 +1124,7 @@ async function routedTrial({ end, trial = true }) {
 // The break: a routed role's settle on the card workflow leaves the limit closed though its dispatch
 // met none, takes a dispatch that answers nothing as evidence, or does not mark a trial's refusal.
 // proves R-SCHED-178, R-SCHED-179, R-SCHED-180, R-SCHED-181
-test('a routed role\'s settle answers a trial as a maker\'s does: no limit reopens admission and closes the status issue, a limit marks the trial\'s closer, and a dispatch past its time answers nothing', async (t) => {
+test('a routed role\'s settle answers a trial as a maker\'s does: no limit reopens admission and closes the status issue, a limit marks only the trial\'s closer, and a dispatch past its time, on another provider or started before the close answers nothing', async (t) => {
   await t.test('no limit', async () => {
     const { admission, closed } = await routedTrial({ end: exited(1, { provider: 'claude' }) });
     assert.equal(admission.read().state, 'open');
@@ -1144,5 +1144,30 @@ test('a routed role\'s settle answers a trial as a maker\'s does: no limit reope
     assert.equal(admission.read().state, 'closed');
     assert.deepEqual(admission.trial(), { card: CARD, providers: ['claude'] });
     assert.equal(closed, false);
+  });
+  // A card admitted before the close; a trial's card is admitted only once a closer stands.
+  await t.test('started before the close', async () => {
+    const { admission, closed } = await routedTrial({ end: exited(1, { provider: 'claude' }), trial: false, linkedAt: NOW + 1 });
+    assert.equal(admission.read().state, 'closed');
+    assert.equal(admission.read().closers.length, 1);
+    assert.equal(closed, false);
+  });
+  await t.test('on another provider', async () => {
+    const { admission, closed } = await routedTrial({ end: exited(1, { provider: 'codex' }) });
+    assert.equal(admission.read().state, 'closed');
+    assert.deepEqual(admission.trial(), { card: CARD, providers: ['claude'] });
+    assert.equal(closed, false);
+  });
+  await t.test('another card\'s, the limit again', async () => {
+    const { admission, settled } = await routedTrial({ end: exited(1, { provider: 'claude', usageLimit: { provider: 'claude' } }), trial: false });
+    assert.equal(settled.held, 'closed');
+    assert.deepEqual(admission.read().closers.map(({ limit }) => limit), [{ provider: 'claude' }, { provider: 'claude' }]);
+  });
+  await t.test('the trial\'s, a reset time', async () => {
+    const { admission, settled } = await routedTrial({ end: exited(1, { provider: 'claude', usageLimit: { provider: 'claude', resetsAt: RESETS } }) });
+    assert.equal(settled.held, 'closed');
+    const limits = admission.read().closers.map(({ limit }) => limit);
+    assert.deepEqual(limits.filter(({ trial }) => trial), [{ provider: 'claude', resetsAt: RESETS, trial: true }]);
+    assert.equal(admission.trial(), undefined);
   });
 });

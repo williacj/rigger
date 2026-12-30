@@ -88,7 +88,8 @@ At the head the same `git grep` gives 1, the spike audit's line, which is outsid
   before the close taken as evidence of no limit.
 - "a trial's dispatch that meets a limit with a reset time…": that refusal doubling a wait.
 - "a trial whose card ran only a dispatch on another provider…": another provider's dispatch ending
-  the limit, or the trial never ending.
+  the limit, or the trial never ending: across invocations, and within one engine, whose handle
+  holds the trial until the claim's release ends it.
 - "a trial due with no card a pull would admit…": admission opened, or a non-dispatching card taken.
 - "a trial admits one card and no other…": a second card admitted under one trial; a trial outliving
   its invocation.
@@ -112,8 +113,11 @@ and a judge:
 - "…met the limit again marks its closer a trial's only where the trial's card dispatched it…": every
   refusal marked a trial's, so the wait doubling for non-trial cards.
 
-`test/activities.test.mjs`: "a routed role's settle answers a trial as a maker's does…": `routedRole`
-not recording when it started, so the routed settle answering nothing.
+`test/activities.test.mjs`: "a routed role's settle answers a trial as a maker's does…", with the
+rows the maker's and the judge's cases have: no limit, the limit again, past its time, started
+before the close, another provider, another card's limit, and a trial's limit with a reset time.
+It catches `routedRole` not recording when the dispatch started, or the routed settle taking a
+dispatch that started before the close as evidence.
 
 `test/loop.test.mjs`: "a trial due while the card first in pull order answers merge…": a trial taking a
 merge, which dispatches no role and so can never answer it.
