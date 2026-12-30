@@ -239,3 +239,83 @@ nothing fixes.
 - `proof:diff` at `c1464eb2`: of `test/closed-card-directories.test.mjs`, 49 prove, the two rows that
   keep an unread or open issue's card pass at the base, and the two parents have no verdict there. The
   census test has none either, since the base exports no `directoriesInUse`.
+
+## The merge of `main` at `ff84bb8d`
+
+`ab21a7d6` merges `main`, which carries #2128 and #2194. One file conflicted: `ARCHITECTURE.md`, in
+"Budgets".
+
+### Budget after the merge
+
+#2128 raised L3's row and the package total by 100, which covers what this card adds to L3. So the
+rows this branch had moved to L3 go back, and the paragraph that explained them is gone. Against
+`main` the table differs in the card's four rows alone, L0 and L1 each 10 more and L5 and the CLI and
+config each 10 less. The total is unchanged. The two "Budget" tables above are of earlier trees.
+
+Measured at `b40f4fd7`, as above:
+
+| Row | Head | Figure |
+|---|---|---|
+| L0 | 4,217 | 4,220 |
+| L1 | 1,957 | 1,960 |
+| L2 | 2,366 | 2,380 |
+| The gate | 43 | 50 |
+| L3 | 3,127 | 3,160 |
+| L5 | 529 | 540 |
+| L6 | 0 | 10 |
+| CLI and config | 3,188 | 3,190 |
+| Package | 15,427 | 15,510 |
+
+### #2128's settles and the look at a drain
+
+The question was whether the look can remove a directory while a usage limit's close, or any other
+work, is in progress.
+
+- **The engine `run` and `once` start today.** `src/cli/once.mjs` hands `loop()` no claims dependency,
+  so a card is worked in process and #2128's settles do not run. The in-process hold for a usage limit
+  is made under the card's claim, and a drain needs no claim held. No fault.
+- **Over the card workflow, a run this engine claimed.** #2128's settles and the notice after them are
+  steps of `card-<n>`. The claim lasts until that run's result, so the close and the notice are over
+  before a drain. No fault.
+- **Over the card workflow, an open run no pull took up.** This was a fault. A pull takes up an open run
+  only for a card the board still offers, and only where admission is open. After a restart with
+  admission closed, which a usage limit now causes, or with the card off the board, the engine held no
+  claim, drained and looked, with the run still open. The process checks need not see such a run between
+  two dispatches. #2128 did not make the gap, but closes admission more often.
+
+The fix is in `removeClosed`. Before it reads an issue it asks the claims dependency whether
+`card-<n>` is open for each card with a directory. Where one is open, or cannot be read, it removes
+nothing at that drain. No shipped verb reaches this path yet. It does not ask after a card with no
+directory, so an open run that has made none is not seen.
+
+`test/claims.test.mjs`, "a drain removes no closed card's directories while a card-<n> run no claim
+holds is open", catches a look that removes directories under such a run. Before the fix, its three
+rows with a run open or unread failed, since L1 was asked to remove both cards, and its row with none
+open passed.
+
+Two mutation receipts, `npm run mutation:receipt` at `b40f4fd7`, base `ff84bb8d`, on that test. Each
+anchor was found once and restored, and the unmutated and restored runs passed. Both were killed.
+
+| Mutation | What failed, beside the parent |
+|---|---|
+| The claims dependency is never asked | The three rows with a run open or unread |
+| A failed read counts as no open run | "cannot be read" alone |
+
+`proof:diff` at `b40f4fd7` against `ff84bb8d`: the row with no run open proves. The other three pass
+at that base, which removes nothing at any drain, and the parent has no verdict there. The run before
+the fix, above, is what shows those three failing.
+
+### What the census figures cover
+
+The `lsof` figures under "What a census prints in ordinary use" are of macOS only. Linux is not
+measured. `D39` rule 4 keeps macOS the only host Rigger supports, so Linux is not a supported host.
+
+### Verification after the merge
+
+- `npm test` at `b40f4fd7`: 11,683 tests, 11,680 passed, 1 skipped, 2 to do, none failed.
+- `npm run test:host` at `b40f4fd7`, on the twelve host files the card or the merge affects: 802
+  tests, all passed. They are `test/directory-census.test.mjs`, `test/card-workflow-host.test.mjs`,
+  `test/dispatch-activities-host.test.mjs`, `test/activities-host.test.mjs`, `test/worktrees.test.mjs`,
+  `test/once-host.test.mjs`, `test/loop-host.test.mjs`, `test/loop-pull-host.test.mjs`,
+  `test/loop-world-host.test.mjs`, `test/run.test.mjs`, `test/never-stop.test.mjs` and
+  `test/escalation-loop-host.test.mjs`. The whole host tier was not run again after the merge.
