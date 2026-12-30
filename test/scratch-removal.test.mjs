@@ -366,7 +366,7 @@ function retainedInTime(ended, removed, why, names) {
 /** Adds to the scratch directory `scratch` a file whose name holds a newline. */
 const newline = ({ scratch }) => writeFileSync(join(scratch, 'one\ntwo'), 'file\n');
 
-// proves R-WORK-78, R-WORK-46
+// proves R-WORK-78, R-WORK-87
 test('where the read of the card\'s labels, a call to git or the deletion has not ended at the dispatch\'s deadline, L3\'s activity hands on the dispatch\'s outcome as it does where the removal succeeds, and names each path it had not seen go', async (t) => {
   assert.ok(START_TO_CLOSE < GIT_TIMEOUT, 'only the deadline can end a git call here');
   const removed = await makerEnds(t);

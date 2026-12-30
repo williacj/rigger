@@ -444,7 +444,7 @@ const refusedDelete = (which) => async (t) => {
     };
     const { left } = await (which === 'workspace' ? here.empty : here.emptyJudge)({ files: filesWith({ unlink }) });
     assert.equal(left[0]?.reason, `EPERM: operation not permitted, unlink '${join(tree, 'build', 'stuck')}'`);
-    assert.deepEqual(Object.keys(held(tree)).sort(), ['', '.git', 'build', 'build/stuck']);
+    assert.deepEqual(Object.keys(held(tree)).sort(), ['', '.git', '.gitignore', 'build', 'build/stuck'], 'what would not go, and the .gitignore that covers it');
     assert.equal(worktreeList(here.repository), registered);
     if (next === 'its next use') {
       if (which === 'workspace') await here.makeCard();

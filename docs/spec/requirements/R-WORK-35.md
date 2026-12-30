@@ -24,8 +24,8 @@ ABOUTME: Requirement R-WORK-35 of Rigger's requirement register, with any rows t
 | none of the card's directories exists | in: nothing changes, and nothing fails |
 | a directory of the card already gone, with or without its registration | in: nothing fails; git then lists no registration of the card's whose directory is gone, unless a person locked it |
 | a worktree of the card's that a person locked | in: left as it is, its lock kept, and named; the card stays where it is until the lock is lifted |
-| a person moved the card to Done before Rigger read the merge | out: Rigger reads no Done card, and its directories stay |
-| a Ready or Coding card whose pull request is merged | out: Rigger refuses it under `R-WORK-55`, and its directories stay |
+| a person moved the card to Done before Rigger read the merge | out: Rigger reads no Done card; `R-WORK-85` answers its directories |
+| a Ready or Coding card whose pull request is merged | out: Rigger refuses it under `R-WORK-55`; `R-WORK-85` answers its directories once its issue is closed |
 | a pull request closed without merging, and none merged | out: `R-WORK-56` answers it |
 | a dispatch of the card by a judge, or by a role an escalation goes to, still running when its pull request merges | in: removed at the first pull that reads the merge once no dispatch of the card runs |
 | a process Rigger did not start working in a directory | out: removal proceeds, as it does when Rigger replaces the directory |

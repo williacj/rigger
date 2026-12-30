@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { within as underOrAt } from './run.mjs';
 import { dispatchHeld, entriesHeld } from './groups.mjs';
-import { EVENT_REFUSED, NOT_STARTED, whenElapsed } from '../substrate/process.mjs';
+import { EVENT_REFUSED, NOT_STARTED, directoriesInUse, whenElapsed } from '../substrate/process.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 import { ADDING, FETCH_FAILED as L0_FETCH_FAILED, GIT_TIMEOUT, LINE_DELETED as L0_LINE_DELETED, LINE_MOVED as L0_LINE_MOVED, workspaces } from '../substrate/worktrees.mjs';
 
@@ -82,7 +82,8 @@ const scratchBase = (root, topic, card) => join(root, 'scratch', topicFor(topic,
  * `root` is the absolute root the verb resolved (the architect's ruling 3, P3, on #423), `topic`
  * the rule naming the workspace and its branch, `repository` the working tree of the repository
  * Rigger works, which L0's adapter runs git in, and `sink` L5's, through which L1 records under
- * the card a workspace made, one removed, and one that could not be made (ruling 1, A8).
+ * the card a workspace made and one removed, each by its real path, and one that could not be made
+ * (ruling 1, A8).
  *
  * Whatever is at the workspace's path, asked of what is there now through any symbolic link, is
  * replaced only where L0 finds it a linked worktree of the repository, not its main working tree,
@@ -142,7 +143,7 @@ export async function makeWorkspace({ host, root, topic, card, head, repository,
   });
   if (removed !== undefined) recorded(events, card, 'workspace.removed', { path: removed });
   await step(() => adapter.makeAt(path, branch, start));
-  recorded(events, card, 'workspace.made', { path, branch });
+  recorded(events, card, 'workspace.made', { path: realpathSync.native(path), branch });
   return { path, branch, scratch: scratchBase(root, topic, card), repository, kept };
 }
 
@@ -1688,13 +1689,15 @@ export async function emptyDirectory({ host, state, root, topic, card, role, dis
 export const emptyingHandle = (held) => (finished) => emptyDirectory({ ...held, ...finished });
 
 /** The first path in worktree `tree` named `.git`, in any case, but the worktree's own file, relative to `tree`, or nothing. It follows no link, and rejects where a directory cannot be read. */
-async function nestedGit(tree, { files, stop }, below = '') {
+async function nestedGit(tree, asked, below = '') {
+  const { files, stop, passed = [] } = asked;
   for (const entry of await files.readdir(join(tree, below), { withFileTypes: true })) {
     if (stop.aborted) throw new Error(`the reading of ${tree} was stopped`);
     const path = join(below, entry.name);
+    if (passed.includes(path)) continue;
     // A volume that tells case apart may hold another beside the worktree's own, which is a file.
     if (entry.name.toLowerCase() === '.git' && (path !== '.git' || !entry.isFile())) return path;
-    const found = entry.isDirectory() ? await nestedGit(tree, { files, stop }, path) : undefined;
+    const found = entry.isDirectory() ? await nestedGit(tree, asked, path) : undefined;
     if (found !== undefined) return found;
   }
 }
@@ -1713,6 +1716,10 @@ function workLacking({ tip, changed, untracked }, head, temporary) {
  * nothing else in the process waits, and adds to `failures` each path that would not go, with why.
  * It follows no symbolic link, makes a directory owner-writable only where it is not, and passes
  * over whatever is on another volume. It starts no change once `stop` has aborted, and rejects.
+ *
+ * In each directory a `.gitignore` goes last, and stays where anything beside or below it does. So
+ * whatever an emptying that stops partway leaves is matched as before, and the look for closed cards'
+ * directories takes none of it for a person's file (`R-WORK-85`).
  */
 async function emptied(tree, { files, stop, failures }) {
   const top = await files.lstat(tree);
@@ -1721,6 +1728,8 @@ async function emptied(tree, { files, stop, failures }) {
     if (stop.aborted) throw new Error(`the emptying of ${tree} was stopped`);
     await change();
   };
+  /** Whether `name` is one git reads ignore rules from, in any case, since a volume may fold case. */
+  const ignores = (name) => name.toLowerCase() === '.gitignore';
   /** Deletes what is at `path` and answers whether it is gone. */
   const gone = async (path) => {
     try {
@@ -1730,10 +1739,10 @@ async function emptied(tree, { files, stop, failures }) {
       else {
         if ((there.mode & 0o700) !== 0o700) await changing(() => files.chmod(path, there.mode | 0o700));
         let whole = true;
-        for (const each of await files.readdir(path)) {
+        for (const each of (await files.readdir(path)).sort((one, other) => ignores(one) - ignores(other))) {
           // The worktree's own .git, by its name: a hard link to it is another entry, and goes.
           if (path === tree && each === '.git') continue;
-          whole = (await gone(join(path, each))) && whole;
+          whole = (whole || !ignores(each)) && (await gone(join(path, each))) && whole;
         }
         if (path === tree || !whole) return false;
         await changing(() => files.rmdir(path));
@@ -1934,6 +1943,92 @@ export async function removeCardDirectories({ host, root, topic, card, repositor
   }
   if (failures.length > 0) throw new AggregateError(failures, `L1 could not remove all directories of card #${card}`);
 }
+
+/** The names directly in the directory at `path`, or none where there is no directory there. */
+const namesIn = (path) => (statSync(path, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(path) : []);
+
+/** The directories under the worktree root that hold `R-WORK-35`'s directories of a card, beside its workspace. */
+const HOLDING = ['judges', 'escalations', 'scratch'];
+
+/** Every card `topic` names a directory for under the worktree root `root`, whichever run made it, lowest first. */
+export function cardsWithDirectories({ root, topic }) {
+  return [...new Set(['', ...HOLDING].flatMap((kind) => namesIn(join(root, kind))).map((name) => cardOfBranch(topic, name)).filter((card) => card !== null))].sort((one, other) => one - other);
+}
+
+/** Each directory there of the card `name` names under `root`: its workspace, each topic directory, and what that holds, where L1 can list it. */
+function cardDirectories(root, name) {
+  return [...[join(root, name)].filter(present), ...HOLDING.flatMap((kind) => {
+    const base = join(root, kind, name);
+    try { return present(base) ? [base, ...namesIn(base).map((each) => join(base, each))] : []; } catch { return [base]; }
+  })];
+}
+
+/** The file a maker's instruction has it write its escalation note to, in the directory its session starts in. */
+const ESCALATION_NOTE = '.rigger-escalation.md';
+
+/**
+ * Why L1 keeps every directory of card `card`, a closed one, or nothing where it may remove them
+ * (`ARCHITECTURE.md`, "A closed card's directories"). It asks in that section's order, changes
+ * nothing, and throws where a check cannot be made, which keeps them too. The replace rule is not one
+ * of its checks: the removal asks it, and keeps alone a path it refuses.
+ */
+async function keptWhole({ host, state, root, name, card, repository, sink, record, timeout, readTimeout }) {
+  const directories = cardDirectories(root, name);
+  const inside = (at) => at !== undefined && directories.some((directory) => underOrAt(nearestReal(at), nearestReal(directory)));
+  const held = entriesHeld(state, (entry) => entry.card === card || inside(entry.workspace) || inside(entry.scratch?.path) || (entry.unread ?? []).some(({ directory }) => inside(directory)), { host, readTimeout });
+  if (held !== undefined) return held;
+  const busy = await directoriesInUse(directories.filter((directory) => statSync(directory, { throwIfNoEntry: false })?.isDirectory()), { host, readTimeout });
+  if (busy.length > 0) return `a process works in ${busy.join(' and ')}`;
+  const workspace = join(root, name);
+  const real = present(workspace) ? realpathSync.native(workspace) : undefined;
+  // Read with no workspace there too, since an unreadable record keeps what is left. An event's path is
+  // compared as recorded: resolving it now could lead through a link made since.
+  const made = record().findLast((event) => event.layer === 'L1' && event.role === undefined && ['workspace.made', 'workspace.removed'].includes(event.event) && event.path === real);
+  if (real === undefined) return undefined;
+  if (made?.event !== 'workspace.made') return `Rigger's event record does not show that it made the workspace at ${workspace}`;
+  // Git writes a worktree's `.git` file as it makes the worktree, and L1 records the make after that, so
+  // a younger one is another's. A time that cannot be read keeps it; a missing `.git` is refused below.
+  if (!(Math.floor(lstatSync(join(real, '.git'), { throwIfNoEntry: false })?.mtimeMs ?? 0) <= Date.parse(made.ts))) return `the .git file of ${workspace} is younger than Rigger's record of making it, so another may have made what is there`;
+  const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true, rejectWarnings: true, spared: (at) => hiddenLeftover(at, join(root, 'scratch')) });
+  if (!(await adapter.isWorktree(real))) return `${workspace} is not a worktree of the repository, so L1 cannot read what it holds`;
+  const temporary = Object.values(ADAPTERS).map((adapted) => adapted.TMPDIR_NAME).filter(Boolean);
+  // Found before git is asked for more, since git's status goes into a submodule.
+  const other = (await adapter.submodules(real))[0] ?? await nestedGit(real, { files: promises, stop: {}, passed: temporary });
+  if (other !== undefined) return `${workspace} holds a submodule, or a \`.git\` L1 cannot vouch for, at ${other}`;
+  const { changed, untracked } = await adapter.workspaceContents(real, (await adapter.registration(real))?.branch);
+  const work = [...changed.filter((file) => present(join(real, file))), ...untracked.filter((file) => file !== ESCALATION_NOTE && !temporary.some((each) => file.startsWith(`${each}/`)))];
+  return work.length === 0 ? undefined : `${workspace} holds uncommitted or untracked files ${[...new Set(work)].slice(0, 3).join(', ')}`;
+}
+
+/**
+ * Removes the directories of card `card`, whose issue L3 read as closed, unless one of `keptWhole`'s
+ * checks keeps them all (`R-WORK-85`), and answers each path left as `left`, with why. It removes
+ * through `removeCardDirectories`, whose rules keep a path alone. It never rejects, since no card's
+ * work turns on it. What a refused event left unsaid, in the checks too, is answered as `unrecorded`.
+ */
+export async function removeClosedCard(options) {
+  const { root, topic, card, sink } = options;
+  const name = topicFor(topic, card);
+  const left = [];
+  let unrecorded;
+  /** Names, with `reason`, each of the card's directories not yet named. */
+  const keep = (reason) => left.push(...cardDirectories(root, name).filter((path) => !left.some((each) => each.path === path)).map((path) => ({ path, reason })));
+  /** `sink`, keeping each path the removal records as left, whether or not the sink takes the record. */
+  const noting = { emitter: (context, events = sink.emitter(context)) => ({ emit: (event, fields) => { if (event === 'workspace.left') left.push({ path: fields.path, reason: fields.reason }); events.emit(event, fields); } }) };
+  try {
+    const why = await keptWhole({ ...options, name }).catch((failure) => { if (failure.code === EVENT_REFUSED) throw failure; return `L1 could not check what the card's directories hold: ${failure.message}`; });
+    if (why !== undefined) keep(why);
+    else await removeCardDirectories({ ...options, sink: noting });
+  } catch (failure) {
+    if (failure.code === EVENT_REFUSED) unrecorded = failure.message;
+    if (left.length === 0 || unrecorded !== undefined) keep(failure.message);
+  }
+  // A topic directory kept only for what it holds is not named beside that.
+  return { left: left.filter(({ path }) => !left.some((each) => each.path !== path && underOrAt(each.path, path))), unrecorded };
+}
+
+/** L1's look for closed cards' directories, as the verb hands it to L3, over what the verb holds. */
+export const closedCardsHandle = (held) => ({ list: () => cardsWithDirectories(held), remove: (card) => removeClosedCard({ ...held, card }) });
 
 /**
  * Takes away the lock on a registration at `path`, its directory there or gone, where git lists it
