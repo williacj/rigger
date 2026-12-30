@@ -106,10 +106,136 @@ At `33c452f4` against `09007839`.
 
 ## Fault-class searches
 
-The acceptance names no test fault class, and no finding has been raised yet.
+The acceptance names no test fault class. "Round 2" below answers the ones the judges named.
 
 ## Left in the workspace
 
 `tmp-register-2041.mjs`, a script this session wrote to edit the register, is untracked and in no
 commit. The permission mode refused `rm`, `git clean` and `mv` on it. It and `.claude-tmp/`, where
 the session also kept its raw receipt output, are why preflight's `clean` check fails.
+
+## Round 2
+
+Two judges ruled at `e40daba9`, `reviewer` and `architect`, both "needs revision". This round's
+engineer worked by hand on `claude`, so the judges stay on `codex`. The code and tests below are at
+`c1464eb2`. The sections above describe `33c452f4`; where they differ, this one holds.
+
+### Each finding
+
+The tests named for findings 1 to 4, and the rows under "Other instances found", failed when run
+against the source of `e40daba9`, each because directories they keep were gone or unnamed.
+
+| Finding | Failing test | Fix |
+|---|---|---|
+| 1. A refusal by the replace rule skipped the checks that keep the whole card | Rows "another worktree of the repository inside it", "another branch checked out" with an untracked file and with a changed tracked file, "no branch checked out, and an untracked file" | `keptWhole` no longer asks the replace rule. It asks whether git takes the workspace for a worktree, then for another repository and for work, on whatever branch is checked out. The removal asks the replace rule, as before, and keeps that path alone |
+| 2. An unreadable event record kept nothing once the workspace was gone | Row "an event record that cannot be read, the workspace gone already" | The record is read whether or not a workspace is there |
+| 3. A link passed a person's worktree off as Rigger's | Cases "a link at the path leads to it" and "a link above the path leads to it" of the person's-worktree test | The path an event holds is compared as recorded with the workspace's real path, never resolved through today's links. `workspace.made` now records the workspace's real path, as `workspace.removed` did |
+| 4. A census naming a process with no place allowed the removal | Rows "a process listed with no directory", "with a reason in its directory's place", "with no user" and "a listing without this run's own process" | `directoriesInUse` refuses such a census. The parser and its other callers are unchanged |
+| 5. The emptying test did not empty | "directories an emptying left" now runs `emptyDirectory` for the workspace and the judge, and shows `.git` alone in each of the three trees, each still registered, before the run | None: the code passed |
+| 6. A removal before the drain passed the timing test | "nothing of a closed card is removed" now also looks as the drain's own event is written | None: the code passed |
+| 7. The table test counted output lines | The count is gone. The test asserts a line for each kept path and none for a removed one | None |
+
+Three rows added beside these passed at `e40daba9` and hold the other side of finding 1: another
+branch or no branch with no change, and a plain lock, keep that path alone, and a locked workspace
+holding a file keeps all.
+
+### Other instances found
+
+The search was a reading of every way `keptWhole` ends without a reason, and of what each check is
+handed. It ends so at two places: with no workspace there, after the checks of processes and of the
+record, and at the end, after all five.
+
+- **A directory the look could not see.** A `scratch` that can be listed but not searched left the
+  card's scratch directories out of the look, so no census asked after them, and the others were
+  removed. Row "scratch directories that cannot be searched". The directory is now named, and the
+  failed read keeps them all.
+- **A process in the directory above a role's**, such as `judges/rigger-<n>`, which the removal
+  deletes too, was not looked for. Row "a process working in the directory that holds a card's
+  judges' directories".
+- **A workspace git takes for no worktree** was kept alone, its files unread. Row "a workspace git no
+  longer takes for a worktree" now keeps all.
+- **A path in the record of process groups that cannot be resolved** was compared as spelled, so it
+  could be taken as lying elsewhere. It now fails the check, as an emptying's does. No test covers it.
+
+The test-fault searches of the two judges, run again at `c1464eb2`:
+
+- `gitIn\(.*'ls-files'.*rmSync|directories an emptying left` under `test`: one hit, the test fixed.
+- `nothing of a closed card|removed once the run drains|until the run drains`: one hit, the test fixed.
+
+### What a census prints in ordinary use
+
+Measured on 2026-12-29 on macOS 27.2.1 (26B131) with `lsof` 4.91, asked as `listing` asks it. Each
+count is from a script that only read.
+
+| Read | Result |
+|---|---|
+| 30 censuses in ordinary use, 406 processes each | every process with a user and an absolute path; exit 0, nothing on standard error |
+| 86 censuses while six shells started short-lived commands | the same |
+| a process that had exited and was not yet reaped | not listed |
+| the user's processes `ps` lists and the census did not | two, `login` and the `ps` itself, each running as another effective user |
+
+So refusing a census with an unplaced process keeps nothing in ordinary use on this host. It does not
+find a process whose effective user is another's, since `lsof` lists none. No Linux host was measured.
+
+### Budget
+
+Measured at `c1464eb2` with `check` from `scripts/package-budget.mjs`, summed by row, and
+`npm run budget:package`. No figure in `ARCHITECTURE.md` changes.
+
+| Row | `e40daba9` | Head | Figure |
+|---|---|---|---|
+| L0 | 4,213 | 4,217 | 4,220 |
+| L1 | 1,960 | 1,957 | 1,960 |
+| L2 | 2,366 | 2,366 | 2,370 |
+| The gate | 43 | 43 | 50 |
+| L3 | 3,081 | 3,081 | 3,090 |
+| L5 | 529 | 529 | 530 |
+| L6 | 0 | 0 | 0 |
+| CLI and config | 3,188 | 3,188 | 3,190 |
+| Package | 15,380 | 15,381 | 15,410 |
+
+### Added tests and what each catches
+
+| Test, by how its title opens | Defect it catches |
+|---|---|
+| "a worktree Rigger made under a worktree root named through a link" | The make records a path no later look can match, so a closed card's workspace is never removed there |
+| `test/directory-census.test.mjs`, "the real census of working directories names each process's directory whole" | The real `lsof` does not print what the look demands of it, so every look would keep everything |
+
+`test/fake-host.mjs` answers a census with the asking process in it, as the real one does.
+
+### Mutation receipts
+
+Each from `npm run mutation:receipt`, base `09007839`, on `test/closed-card-directories.test.mjs`.
+Each anchor was found once and restored, and the unmutated and restored runs passed.
+
+| Finding | Mutation | Tests run | What failed, beside its parent |
+|---|---|---|---|
+| 1 | The refusal by the replace rule ends the checks again | 41 | The four rows of finding 1: the workspace alone stood |
+| 1 | `workspaceContents` is asked on the card's branch, not the one checked out | 41 | The three rows with a file, for their reason; the two "no change" rows, where all four stood |
+| 2 | The record is not read with no workspace there | 41 | "the workspace gone already": the judge's directory alone stood |
+| 3 | The event's path is resolved now (`nearestReal`) | 5 | Both link cases |
+| 3 | `workspace.made` records the path as spelled | 1 | The linked worktree root: all four stood |
+| 4 | No listed process is taken as unplaced | 41 | The three rows of an unplaced process: none stood |
+| 4 | This run's process may be left out | 41 | Its row: none stood |
+| 5 | An emptied judge's directory is left behind, the reviewer's own mutation | 1 | "directories an emptying left" |
+| 6 | The look runs in a judge's settle, the reviewer's own mutation | 1 | "nothing of a closed card is removed": none stood at the drain |
+| 6 | The look runs before a claimed card is worked | 1 | The same test: none stood at the first session |
+| other | The directory above a role's is left out of the look | 41 | Its row: none stood |
+| other | A directory that cannot be listed is left out of the look | 41 | "scratch directories that cannot be searched": the scratch alone stood |
+| host | `lsof` is not asked for the path (`-F pu`), run on `test/directory-census.test.mjs` | 1 | "the real census of working directories": the census refused |
+
+All thirteen were killed. One more survived, as "A test a change adds" in the `tdd` skill asks: ` is
+kept: ` reworded as ` stays, since ` in `src/cli/once.mjs`, over all 53 tests of the file. It changes
+the line the table and person's-worktree tests read. The two tests this round adds read no fact that
+nothing fixes.
+
+### Verification
+
+- `npm test` at `c1464eb2`: 11,632 tests, 11,629 passed, 1 skipped, 2 to do, none failed.
+- `npm run test:host` at `bb0c09f6`: 3,300 tests, 3,177 passed, 123 skipped, none failed, at a
+  one-minute load of 6.6 to 6.5. The commit after it changes two rows of a deterministic test alone.
+- `npm test` on the closed-card, workspace, retry, once and kept-commits files with `TMPDIR` a
+  symbolic link, since `workspace.made` now records a real path: 658 passed.
+- `proof:diff` at `c1464eb2`: of `test/closed-card-directories.test.mjs`, 49 prove, the two rows that
+  keep an unread or open issue's card pass at the base, and the two parents have no verdict there. The
+  census test has none either, since the base exports no `directoriesInUse`.
