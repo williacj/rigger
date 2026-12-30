@@ -21,7 +21,7 @@ The first table says when the moment to empty a directory comes. The second says
 | a person moved the card to Review, or a Rigger that did not meet `R-WORK-80` did | out: the card's directories kept |
 | Rigger stopped, or killed outright, after it read the verdict or moved the card, and before the emptying ended | in: what is left is kept, and Rigger does not try again for `R-WORK-80` |
 | a card waiting for the owner's verdict or for the forge | out: the wait empties nothing |
-| a directory made for a role an escalation goes to, or a dispatch's scratch directory | out: `R-WORK-79` and `R-WORK-78` answer them |
+| a directory made for a role an escalation goes to, or a dispatch's scratch directory | out: `R-WORK-86` and `R-WORK-78` answer them |
 
 | What Rigger finds at that moment | A judge's directory | A card's workspace |
 |---|---|---|
@@ -54,4 +54,4 @@ The first table says when the moment to empty a directory comes. The second says
 | nothing is at the path | nothing done, printed or recorded | nothing done, printed or recorded |
 | Rigger cannot record an event of the emptying once it has deleted anything | nothing put back; Rigger says what went unrecorded, and `R-RECORD-9` binds | the same |
 
-Except where a row above says "out", what is left of a directory, emptied, partly emptied or whole, is still one Rigger may replace where it was one before. It stays until the next dispatch that uses its path replaces it, or until `R-WORK-35` or `R-WORK-56` removes it.
+Except where a row above says "out", what is left of a directory, emptied, partly emptied or whole, is still one Rigger may replace where it was one before. It stays until the next dispatch that uses its path replaces it, or until `R-WORK-35`, `R-WORK-56` or `R-WORK-85` removes it.

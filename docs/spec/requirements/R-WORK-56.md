@@ -19,7 +19,7 @@ Each row is a card the forge holds a pull request for, from its line of work, cl
 | a card in review, its line of work still on the forge | in: removed; where `R-WORK-57` binds the card, Rigger then answers it as that row gives. Otherwise Rigger then refuses the card and escalates it under `R-ESCALATE-12` |
 | a card in review, its line of work deleted | in: removed; Rigger then does the card again from the beginning under `R-WORK-24` |
 | a card in the owner's column | in: removed; where `R-WORK-57` binds the card, Rigger then answers it as that row gives. Otherwise Rigger then refuses the card and escalates it under `R-ESCALATE-12` |
-| a card carrying the escalation label | out: `R-ESCALATE-10`; its directories stay until the owner removes the label, and a later pull that finds every condition removes them |
+| a card carrying the escalation label | out: `R-ESCALATE-10`; its directories stay until the owner removes the label or the card's issue closes, when `R-WORK-85` answers them, and a later pull that finds every condition removes them |
 | two or more pull requests closed, none open or merged | in: removed |
 | a pull request from the line of work open beside the closed one | in: nothing removed |
 | a pull request from the line of work merged beside the closed one | out: `R-WORK-35` answers it |
@@ -28,7 +28,7 @@ Each row is a card the forge holds a pull request for, from its line of work, cl
 | an attempt from the beginning, started after the removal | in: nothing of the attempt's removed under this row while the card is in coding |
 | a card that is Ready or in coding | out: its next attempt replaces its directories under `R-WORK-10` or `R-WORK-25`, or `R-WORK-55` refuses it, except where `R-WORK-57` binds the card |
 | a dispatch of the card running when Rigger reads the pull request closed | in: removed at the first pull that finds every condition once no dispatch of the card runs |
-| a person moved the card to Done | out: Rigger reads no Done card, and its directories stay |
+| a person moved the card to Done | out: Rigger reads no Done card; `R-WORK-85` answers its directories |
 | the card's issue closed while the card stays in review or in the owner's column | in: as the rows above answer it; the issue's state is no condition |
 | a removal that fails, wholly or partway through one directory | in: each remaining path named; Rigger acts on the card as it otherwise would; a later pull that finds every condition removes again |
 | Rigger cannot record an event of the removal | in: Rigger says what went unrecorded, and acts on the card as it otherwise would |

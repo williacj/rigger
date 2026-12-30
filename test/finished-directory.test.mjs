@@ -34,6 +34,7 @@ import { consumerRepository } from './once-consumer.mjs';
 import { listingCommandLines } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInFindings } from './stub-claude.mjs';
+import { pullAt, pushed, standing } from './standing-directories.mjs';
 import { ADMITTED, KINDS, card, consumerConfig } from './verb-consumer.mjs';
 
 const { 60_000: SETTLES_WITHIN } = BOUNDS;
@@ -606,43 +607,13 @@ test('whichever step of emptying a workspace fails, the verdict, the column, L2\
 // proves R-WORK-80
 test('whichever step of emptying a judge\'s directory fails, the verdict, the column, L2\'s next action and the dispatches that follow are those of a run where it succeeds', failingSteps('judge'));
 
-/**
- * The directories an earlier Rigger made for card 12 in `consumer`, each whole: its workspace at
- * `head`, judge `reviewer`'s and escalation role `pm`'s, made by L1 with what a build leaves in each.
- * `root` and `topic` are the config's. Answers their paths, and `asked`, what L1 was handed.
- */
-async function standing(consumer, { root = join(dirname(consumer), 'widgets-worktrees'), topic = 'rigger-{number}', head } = {}) {
-  const { host } = loopAgent(manualClock());
-  Object.assign(host, { execFile: listingCommandLines([]).execFile, pid: () => process.pid, uid: () => process.getuid() });
-  const state = join(consumer, '.rigger');
-  const sink = openSink({ directory: state, run: 'r-earlier', now: () => START });
-  const record = () => (existsSync(streamPath(state)) ? readEvents(state) : []);
-  const asked = { host, state, root, topic, card: NUMBER, repository: consumer, sink, record };
-  const { path: workspace } = await makeWorkspace({ ...asked, head });
-  const at = head ?? gitIn(workspace, 'rev-parse', 'HEAD').trim();
-  const { path: judge } = await makeJudgeDirectory({ ...asked, role: 'reviewer', head: at });
-  const { path: escalation } = await makeEscalationDirectory({ ...asked, role: 'pm', head: at });
-  for (const path of [workspace, join(judge, 'head'), join(escalation, 'main')]) put(path, { 'built.o': 'built\n' });
-  return { asked, workspace, judge, escalation };
-}
-
-/** The maker's commit for card 12, pushed to its branch from a checkout of `consumer`'s main line, as its SHA. */
-function pushed(consumer) {
-  const tree = gitIn(consumer, 'rev-parse', 'HEAD^{tree}').trim();
-  const commit = gitIn(consumer, 'commit-tree', '-p', 'HEAD', '-m', 'the work', tree).trim();
-  gitIn(consumer, 'push', '-q', 'origin', `${commit}:refs/heads/${LINE}`);
-  return commit;
-}
-
-/** Pull request #1012 from the card's branch at `head`, holding `comments` and `over`. */
-const pullAt = (consumer, head, { comments = [], ...over } = {}) => ({ number: 1012, head: LINE, sha: head, mergeBase: gitIn(consumer, 'rev-parse', 'HEAD').trim(), diff: '', comments, ...over });
 const soundAt = (head, role = 'reviewer') => markerComment({ card: NUMBER, pull: 1012, head, body: ADMITTED, role });
 
 const CI = { main: [{ type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'ci' }] } }] };
 const labelledRoles = (key, values) => ({ roles: { ...template.roles, engineer: { ...template.roles.engineer, [key]: values } } });
 
 /**
- * The rows of `R-WORK-79`'s table marked in, by row or by one way it names. `seeded` is what the
+ * The rows of `R-WORK-86`'s table marked in, by row or by one way it names. `seeded` is what the
  * forge holds, handed the consumer and the maker's pushed commit. `removed` is whether its directories
  * go; `says` is what the verb prints of the state, so a row is known to have been met.
  */
@@ -652,8 +623,9 @@ const STOPPED = {
   'moved to Done by a person before Rigger read the merge': { column: 'Done', seeded: (consumer, head) => ({ pullRequests: [pullAt(consumer, head, { merged: true })] }), says: /no card was pullable/ },
   'moved to Done with no merge': { column: 'Done', seeded: (consumer, head) => ({ pullRequests: [pullAt(consumer, head)] }), says: /no card was pullable/ },
   ...Object.fromEntries(['Ready', 'Coding', 'Review', 'Owner'].map((column) => [`the escalation label, in ${column}`, { column, labels: ['type:change', 'rigger:escalated'], seeded: (consumer, head) => ({ pullRequests: [pullAt(consumer, head, { comments: [soundAt(head)] })] }), says: /no card was pullable/ }])),
-  'its issue closed, in Done': { column: 'Done', seeded: () => ({ issueStates: { [NUMBER]: 'closed' } }), says: /no card was pullable/ },
-  'its issue closed, in Owner': { column: 'Owner', judges: ['reviewer', 'owner'], seeded: (consumer, head) => ({ issueStates: { [NUMBER]: 'closed' }, pullRequests: [pullAt(consumer, head, { comments: [soundAt(head)] })] }), says: /no card was pullable/ },
+  // `R-WORK-85` removes a closed card's directories, so nothing uncommitted is left in the workspace.
+  'its issue closed, in Done': { column: 'Done', built: false, seeded: () => ({ issueStates: { [NUMBER]: 'closed' } }), removed: true, says: /no card was pullable/ },
+  'its issue closed, in Owner': { column: 'Owner', built: false, judges: ['reviewer', 'owner'], seeded: (consumer, head) => ({ issueStates: { [NUMBER]: 'closed' }, pullRequests: [pullAt(consumer, head, { comments: [soundAt(head)] })] }), removed: true, says: /no card was pullable/ },
   'taken off the board': { offBoard: true, says: /no card was pullable/ },
   'admission closed by a hold': { column: 'Ready', closer: 'hold-a1-issue-55.json', says: /admission is closed/ },
   'admission closed by the owner\'s pause': { column: 'Ready', closer: 'owner-a1.json', says: /admission is closed/ },
@@ -669,14 +641,14 @@ const STOPPED = {
 
 // Rows that wait, and a card a person or an earlier Rigger moved to Review, are R-WORK-80's too:
 // nothing there is a moment to empty a directory.
-// proves R-WORK-79, R-WORK-80
-test('each directory of a card that stopped being worked is removed or still there, whole, as each row of R-WORK-79\'s table marked in says', async (t) => {
-  for (const [row, { column = 'Ready', seeded, removed = false, ends, says, closer, offBoard = false, ...given }] of Object.entries(STOPPED)) await t.test(row, SETTLES_WITHIN, async () => {
+// proves R-WORK-86, R-WORK-80
+test('each directory of a card that stopped being worked is removed or still there, whole, as each row of R-WORK-86\'s table marked in says', async (t) => {
+  for (const [row, { column = 'Ready', seeded, removed = false, built, ends, says, closer, offBoard = false, ...given }] of Object.entries(STOPPED)) await t.test(row, SETTLES_WITHIN, async () => {
     let made;
     let before;
     const here = claimed({ column, plan: {}, ...given, prepare: async ({ consumer, fake }) => {
       const head = pushed(consumer);
-      made = await standing(consumer);
+      made = await standing(consumer, { built });
       before = Object.fromEntries(['workspace', 'judge', 'escalation'].map((which) => [which, held(made[which])]));
       const issues = JSON.parse(readFileSync(fake.statePath, 'utf8')).repository.issues;
       seedRepositoryAt(fake.statePath, { branches: [LINE], issues, ...seeded?.(consumer, head) });
@@ -727,7 +699,7 @@ const STOPS = {
   'a branch name git refuses': { decided: ['stop'], says: /git refuses as a branch name/, starts: () => (command, args) => args.map((arg) => (args.includes('check-ref-format') && arg === LINE ? 'rigger..12' : arg)) },
 };
 
-// proves R-WORK-79
+// proves R-WORK-86
 test('a card that stops at an attempt for the host, its branch name or its worktree root keeps every directory whole', async (t) => {
   for (const [name, { decided, says, remade = false, starts }] of Object.entries(STOPS)) await t.test(name, SETTLES_WITHIN, async () => {
     let made;
@@ -764,7 +736,7 @@ test('a card that stops at an attempt for the host, its branch name or its workt
   });
 });
 
-// proves R-WORK-79
+// proves R-WORK-86
 test('a card a run held up by a clock trigger has set aside keeps its directories while the skip lasts', SETTLES_WITHIN, async () => {
   const clock = manualClock();
   const world = keptUpRunVerb({ items: [card(NUMBER, 'Ready')], plan: { [NUMBER]: { engineer: { exit: 7 } } }, clock, verb: async (options) => {

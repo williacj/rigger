@@ -8,7 +8,11 @@ import { dirname, join, relative } from 'node:path';
 
 import rigger from '../rigger.config.mjs';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
+import { run as runVerb } from '../src/cli/run.mjs';
 import { makeScratch, removeCardDirectories, removeScratch } from '../src/execution/workspace.mjs';
+import { claimWithAgent, plannedAgent } from './claim-world.mjs';
+import { seedRepositoryAt } from './fake-gh.mjs';
+import { card } from './verb-consumer.mjs';
 import { writeGroups, recordPath } from '../src/execution/groups.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { bareCloneInto, cloneInto, committedAt, detachedWorktreeAt, gitIn, lockWorktreeAt, removeWorktreeAt, repositoryAt, unlockWorktreeAt, worktreeAt, worktreeList } from './git-repository.mjs';
@@ -912,6 +916,40 @@ test('L0 forgets no registration while git lists a worktree it cannot read that 
   await adapter.prune();
   assert.equal(worktreeList(here.repository).includes(gone), false);
   assert.ok(worktreeList(here.repository).includes(tree));
+});
+
+// proves R-WORK-87
+test('a scratch directory kept for the escalation label is named in the output and the record with its card, role and row as its dispatch ends, and goes with the card\'s others once the issue is closed', async (t) => {
+  const agent = plannedAgent({ 12: { engineer: { pr: true } } });
+  const item = card(12, 'Ready');
+  let statePath;
+  /** Changes the fake repository's state with `change`. */
+  const altered = (change) => {
+    const state = JSON.parse(readFileSync(statePath, 'utf8'));
+    change(state.repository);
+    writeFileSync(statePath, JSON.stringify(state));
+  };
+  // The owner labels the card while its maker runs.
+  agent.beforeAgent = () => altered((repository) => {
+    if (!repository.issues[0].labels.includes('rigger:escalated')) repository.issues[0].labels.push('rigger:escalated');
+  });
+  const built = claimWithAgent(agent, { items: [item] }, { verb: runVerb, prepare: ({ fake }) => {
+    statePath = fake.statePath;
+    seedRepositoryAt(statePath, { issues: [{ number: 12, title: item.title, body: item.body, labels: [...item.labels] }] });
+  } });
+  const ran = await built.ran;
+  const said = `${ran.out}${ran.err}`;
+  const row = 'a card carrying the escalation label when its dispatch ends';
+  const events = readEvents(join(built.consumer, '.rigger'));
+  const scratch = events.find(({ layer, event, role, device }) => layer === 'L1' && event === 'workspace.made' && role === 'engineer' && device !== undefined).path;
+  assert.ok(said.split('\n').some((line) => ['#12', 'engineer', scratch, row].every((each) => line.includes(each))), `${scratch}\n${said}`);
+  const left = events.find(({ event, role, path }) => event === 'workspace.left' && role === 'engineer' && path === scratch);
+  assert.deepEqual([left?.card, left?.row], [12, row]);
+  assert.ok(existsSync(scratch), said);
+  altered((repository) => { repository.issueStates = { 12: 'closed' }; });
+  const again = await built.invoke();
+  assert.equal(existsSync(scratch), false, again.stdout + again.stderr);
+  assert.equal(existsSync(join(dirname(built.consumer), 'widgets-worktrees', 'rigger-12')), false, again.stdout + again.stderr);
 });
 
 // proves R-WORK-78

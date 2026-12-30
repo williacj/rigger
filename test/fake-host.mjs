@@ -133,7 +133,10 @@ export function fakeHost({
     // Its -F pufn control identifies the descriptor some versions include implicitly.
     if (tool === realHost.lsof && option('-F') === 'pun') {
       // Foreign UIDs can be scripted even where the real user's lsof cannot see them.
-      lines = selected.filter(row => row.cwd !== undefined && (!option('-u') || Number(option('-u')) === (row.uid ?? uid)))
+      // Asked for no pids, real lsof lists the process that asks too: the look's case in
+      // test/directory-census.test.mjs fails where it does not.
+      const asking = pids ? [] : [{ pid, cwd: '/' }];
+      lines = [...asking, ...selected].filter(row => row.cwd !== undefined && (!option('-u') || Number(option('-u')) === (row.uid ?? uid)))
         .map(row => `p${row.pid}\nu${row.uid ?? uid}\n${implicitDescriptor ? 'fcwd\n' : ''}n${row.cwd}`);
     } else if (tool === realHost.ps && option('-o')) {
       // The native ps case observes these columns on a detached process.

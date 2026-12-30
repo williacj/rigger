@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
+import { closerText, seed } from './admission-world.mjs';
 import { claimsDouble } from './claims-double.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { COLUMNS, KINDS, PASSING, cardIn, controlledWorld, waitFor } from './loop-world.mjs';
@@ -432,5 +433,41 @@ test('a card-<n> run\'s first stop for its line of work moved or deleted is clai
       }
       assert.equal(double.started.length, row.starts, `${row.name}${code === undefined ? '' : `, ${code}`}: ${JSON.stringify(double.started)}`);
     }
+  }
+});
+
+/**
+ * What a drain's look for closed cards' directories finds of `card-<n>` runs no claim of this engine
+ * holds (`ARCHITECTURE.md`, "The card workflow", the restart). `arrange` readies the world before
+ * the run; `removed` is the cards L1 is asked to remove, of cards 1 and 2, both issues closed, and `fails` what the run
+ * reports where a read failed.
+ */
+const AT_A_DRAIN = [
+  { name: 'no run is open', arrange: () => {}, removed: [1, 2] },
+  { name: 'card 1\'s run is open and card 1 is off the board', arrange: ({ double }) => { double.open(1); }, removed: [] },
+  { name: 'card 1\'s run is open and a closed admission kept the pull from taking it up', board: [1], arrange: ({ double, built }) => { double.open(1); seed(built.directory, 'owner-a1.json', closerText({ reason: 'owner paused claims' })); }, removed: [] },
+  { name: 'whether card 1\'s run is open cannot be read', arrange: ({ double }) => { double.describe = async () => { throw new Error('the Service did not answer'); }; }, removed: [], fails: /the Service did not answer/ },
+];
+
+// proves R-WORK-85
+test('a drain removes no closed card\'s directories while a card-<n> run no claim holds is open', async (t) => {
+  for (const row of AT_A_DRAIN) {
+    await t.test(`where ${row.name}, L1 is asked to remove ${row.removed.length > 0 ? 'both closed cards\' directories' : 'nothing'}`, async () => {
+      const double = claimsDouble();
+      const removed = [];
+      const fake = boardOf(row.board ?? []);
+      const built = controlledWorld({
+        fake, claims: double,
+        board: { ...handleOn(fake), readIssueState: async () => ({ state: 'closed' }) },
+        closedCards: { list: () => [1, 2], remove: async (card) => { removed.push(card); return { left: [] }; } },
+      });
+      row.arrange({ double, built });
+      const failure = await built.loop.run().then(() => undefined, (thrown) => thrown);
+      assert.equal(built.l3Events().filter(({ event, trigger }) => event === 'trigger' && trigger === 'drain').length, 1, 'the premise: the run drained');
+      assert.deepEqual(double.awaited, [], 'the premise: no claim took card 1\'s run up');
+      assert.deepEqual(removed, row.removed);
+      if (row.fails === undefined) assert.equal(failure, undefined);
+      else assert.match((failure?.errors ?? []).flatMap((each) => each.errors ?? each).map(({ message }) => message).join('\n'), row.fails, 'the read that failed is reported');
+    });
   }
 });

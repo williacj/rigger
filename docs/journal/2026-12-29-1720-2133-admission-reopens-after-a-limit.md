@@ -536,6 +536,16 @@ At `721fa669`:
     nothing and read no admission, so the next trigger makes the retry. None of them is an
     instance.
 
+## Merge of main at b324f8d3
+
+PR #2210 conflicted with `main` at `b324f8d3`, so this merge resolves only the conflicts, keeping
+both sides' intent: the Budgets table, the retired-requirement rows and sections, R-FAIL-9's two
+renamed references, `claiming`'s destructure in `src/scheduling/loop.mjs`, the network-boundary
+inventory entries for the lines that moved, and the regenerated test matrix. Merged, `npm run
+budget:package` measured `src/scheduling/` at 3,283 lines, 8 over L3's 3,275, because `main` had
+added L3 lines since `390ecac5`. On the owner's ruling at 2133#8230465199, L3's row rises by 10 to
+3,285 and L6's row gives the 10, so the package total stays 15,790.
+
 ## Searches
 
 - Citations (acceptance items 3 and 4):

@@ -354,7 +354,8 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     },
 
     /**
-     * What the workspace `path` on `branch` holds: the `tip` of the branch, the tracked files git's
+     * What the workspace `path` on `branch` holds: the `tip` of the branch, or none where no `branch` is
+     * given, as for a detached `HEAD`, the tracked files git's
      * status lists as `changed`, and the `untracked` files, each path relative to the workspace. It is
      * asked only of one whose `submodules` are none, since git's status starts a command in each.
      *
@@ -367,7 +368,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
       const settings = ['core.fsmonitor=false', 'core.fileMode=true', 'core.trustctime=true', 'core.checkStat=default', 'status.showUntrackedFiles=normal'];
       const pathsNamed = async (args) => (await answer(['--no-optional-locks', '-C', path, ...settings.flatMap((each) => ['-c', each]), ...args])).split('\0').filter((line) => line !== '');
       return {
-        tip: await this.tip(path, branch),
+        tip: branch === undefined ? undefined : await this.tip(path, branch),
         changed: (await pathsNamed(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=no', '--ignore-submodules=none'])).map((line) => line.slice(3)),
         untracked: await pathsNamed(['ls-files', '--others', '--exclude-per-directory=.gitignore', '-z']),
       };
