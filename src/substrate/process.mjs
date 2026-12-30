@@ -2601,6 +2601,11 @@ export async function commandName(pid, host = realHost) {
  * from one census of working directories, which changes nothing. It rejects where the census cannot
  * be read or a directory cannot be compared with it (`placed`), so no caller takes a failed read for
  * a directory no process works in. A file a process working elsewhere holds open is not looked for.
+ *
+ * It rejects too where the census lists a process without its user or without an absolute path, or
+ * leaves out this process, since it may then have left out one working there. On macOS 27.2.1 with `lsof`
+ * 4.91 on 2026-12-29, 30 censuses of 406 processes of the user's gave each both, as did 86 taken while
+ * six shells started short-lived commands, so a process in ordinary use keeps nothing.
  */
 export async function directoriesInUse(directories, { host = realHost, readTimeout = READ_TIMEOUT } = {}) {
   if (directories.length === 0) return [];
@@ -2608,5 +2613,9 @@ export async function directoriesInUse(directories, { host = realHost, readTimeo
   const unfit = places.find(({ why }) => why !== undefined);
   if (unfit !== undefined) throw new Error(unfit.why);
   const printed = await run(host.lsof, listing(undefined, host), readTimeout, readTimeout, host);
+  const listed = printed.split(/^(?=p)/m);
+  if (!listed.some((each) => each.startsWith(`p${host.pid()}\n`))) throw new Error('the census of working directories left out this process, so it may have left out others');
+  const unknown = listed.find((each) => !/^u\d+$/m.test(each) || !/^n\//m.test(each));
+  if (unknown !== undefined) throw new Error(`the census of working directories does not say where a process works: ${JSON.stringify(unknown)}`);
   return directories.filter((_, at) => workingIn(printed, places[at].real, host).length > 0);
 }

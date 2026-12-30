@@ -2,7 +2,7 @@
 // the provider's session folder after a dispatch settles.
 
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { within as underOrAt } from './run.mjs';
@@ -82,7 +82,8 @@ const scratchBase = (root, topic, card) => join(root, 'scratch', topicFor(topic,
  * `root` is the absolute root the verb resolved (the architect's ruling 3, P3, on #423), `topic`
  * the rule naming the workspace and its branch, `repository` the working tree of the repository
  * Rigger works, which L0's adapter runs git in, and `sink` L5's, through which L1 records under
- * the card a workspace made, one removed, and one that could not be made (ruling 1, A8).
+ * the card a workspace made and one removed, each by its real path, and one that could not be made
+ * (ruling 1, A8).
  *
  * Whatever is at the workspace's path, asked of what is there now through any symbolic link, is
  * replaced only where L0 finds it a linked worktree of the repository, not its main working tree,
@@ -142,7 +143,7 @@ export async function makeWorkspace({ host, root, topic, card, head, repository,
   });
   if (removed !== undefined) recorded(events, card, 'workspace.removed', { path: removed });
   await step(() => adapter.makeAt(path, branch, start));
-  recorded(events, card, 'workspace.made', { path, branch });
+  recorded(events, card, 'workspace.made', { path: realpathSync.native(path), branch });
   return { path, branch, scratch: scratchBase(root, topic, card), repository, kept };
 }
 
@@ -1708,13 +1709,11 @@ export function cardsWithDirectories({ root, topic }) {
   return [...new Set(['', ...HOLDING].flatMap((kind) => namesIn(join(root, kind))).map((name) => cardOfBranch(topic, name)).filter((card) => card !== null))].sort((one, other) => one - other);
 }
 
-/** Each directory there of the card `name` names under `root`: its workspace, and what each topic directory holds, or that directory where it holds nothing L1 can list. It never throws for one it cannot read. */
+/** Each directory there of the card `name` names under `root`: its workspace, each topic directory, and what that holds, where L1 can list it. */
 function cardDirectories(root, name) {
   return [...[join(root, name)].filter(present), ...HOLDING.flatMap((kind) => {
     const base = join(root, kind, name);
-    let held = [];
-    try { held = namesIn(base).map((each) => join(base, each)); } catch { /* The directory itself is named. */ }
-    return held.length > 0 || !existsSync(base) ? held : [base];
+    try { return present(base) ? [base, ...namesIn(base).map((each) => join(base, each))] : []; } catch { return [base]; }
   })];
 }
 
@@ -1724,29 +1723,30 @@ const ESCALATION_NOTE = '.rigger-escalation.md';
 /**
  * Why L1 keeps every directory of card `card`, a closed one, or nothing where it may remove them
  * (`ARCHITECTURE.md`, "A closed card's directories"). It asks in that section's order, changes
- * nothing, and throws where a check cannot be made, which keeps them too.
+ * nothing, and throws where a check cannot be made, which keeps them too. The replace rule is not one
+ * of its checks: the removal asks it, and keeps alone a path it refuses.
  */
 async function keptWhole({ host, state, root, name, card, repository, sink, record, timeout, readTimeout }) {
   const directories = cardDirectories(root, name);
-  const placedAt = (at) => nearestReal(at, () => {});
-  const inside = (at) => at !== undefined && directories.some((directory) => underOrAt(placedAt(at), placedAt(directory)));
+  const inside = (at) => at !== undefined && directories.some((directory) => underOrAt(nearestReal(at), nearestReal(directory)));
   const held = entriesHeld(state, (entry) => entry.card === card || inside(entry.workspace) || inside(entry.scratch?.path) || (entry.unread ?? []).some(({ directory }) => inside(directory)), { host, readTimeout });
   if (held !== undefined) return held;
   const busy = await directoriesInUse(directories.filter((directory) => statSync(directory, { throwIfNoEntry: false })?.isDirectory()), { host, readTimeout });
   if (busy.length > 0) return `a process works in ${busy.join(' and ')}`;
   const workspace = join(root, name);
-  if (!present(workspace)) return undefined;
-  const made = record().findLast((event) => event.layer === 'L1' && event.role === undefined && ['workspace.made', 'workspace.removed'].includes(event.event) && placedAt(event.path) === placedAt(workspace));
+  const real = present(workspace) ? realpathSync.native(workspace) : undefined;
+  // Read with no workspace there too, since an unreadable record keeps what is left. An event's path is
+  // compared as recorded: resolving it now could lead through a link made since.
+  const made = record().findLast((event) => event.layer === 'L1' && event.role === undefined && ['workspace.made', 'workspace.removed'].includes(event.event) && event.path === real);
+  if (real === undefined) return undefined;
   if (made?.event !== 'workspace.made') return `Rigger's event record does not show that it made the workspace at ${workspace}`;
   const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true, rejectWarnings: true, spared: (at) => hiddenLeftover(at, join(root, 'scratch')) });
-  // Where the replace rule refuses the path, the removal keeps that path alone and changes nothing in it.
-  const real = await workspaceChecked({ adapter, card, branch: name, path: workspace, repository, scratch: join(root, 'scratch') }).then((found) => found.real, (failure) => { if (failure.code !== 'REPLACEMENT_REFUSED') throw failure; });
-  if (real === undefined) return undefined;
+  if (!(await adapter.isWorktree(real))) return `${workspace} is not a worktree of the repository, so L1 cannot read what it holds`;
   const temporary = Object.values(ADAPTERS).map((adapted) => adapted.TMPDIR_NAME).filter(Boolean);
   // Found before git is asked for more, since git's status goes into a submodule.
   const other = (await adapter.submodules(real))[0] ?? await nestedGit(real, { files: promises, stop: {}, passed: temporary });
   if (other !== undefined) return `${workspace} holds a submodule, or a \`.git\` L1 cannot vouch for, at ${other}`;
-  const { changed, untracked } = await adapter.workspaceContents(real, name);
+  const { changed, untracked } = await adapter.workspaceContents(real, (await adapter.registration(real))?.branch);
   const work = [...changed.filter((file) => present(join(real, file))), ...untracked.filter((file) => file !== ESCALATION_NOTE && !temporary.some((each) => file.startsWith(`${each}/`)))];
   return work.length === 0 ? undefined : `${workspace} holds uncommitted or untracked files ${[...new Set(work)].slice(0, 3).join(', ')}`;
 }

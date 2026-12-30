@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { openSink, readEvents } from '../src/observation/sink.mjs';
 import { readGroups, writeGroups } from '../src/execution/groups.mjs';
 import { dispatch, killRecordedGroups } from '../src/execution/run.mjs';
-import { EVENT_REFUSED, LSOF, NOT_STARTED, runCommand } from '../src/substrate/process.mjs';
+import { EVENT_REFUSED, LSOF, NOT_STARTED, directoriesInUse, runCommand } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { TAIL, alive, assertUntouched, fixture, gone, holding, leave, leaveWorking, processState, read, tailIn, until } from './process-fixtures.mjs';
 import { heldOutput } from './process-fixtures.mjs';
@@ -819,4 +819,14 @@ test('R1: while a dispatch runs, a second process reading the record finds M6 by
   assert.deepEqual(readBack(), named, 'no reader of the record found M6 while its dispatch ran');
   writeFileSync(join(directory, 'release'), '');
   await settled;
+});
+
+// D29 reason: OS behaviour. Ordinary counterpart: each row of R-WORK-85's table that says kept or removed: what stays is unchanged and named with why
+// proves R-WORK-85
+test('the real census of working directories names each process\'s directory whole, so a look finds a directory a process works in and passes one nothing does', SETTLES_WITHIN, async (t) => {
+  const directory = holding(t);
+  await tailIn(t, directory, join(directory, 'busy', 'below'));
+  mkdirSync(join(directory, 'idle'));
+
+  assert.deepEqual(await directoriesInUse([join(directory, 'busy'), join(directory, 'idle')]), [join(directory, 'busy')]);
 });

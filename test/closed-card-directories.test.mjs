@@ -3,18 +3,18 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { run as runVerb } from '../src/cli/run.mjs';
 import { writeGroups } from '../src/execution/groups.mjs';
-import { makeScratch } from '../src/execution/workspace.mjs';
+import { emptyDirectory, makeScratch } from '../src/execution/workspace.mjs';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';
 import { claimWithAgent, plannedAgent, refusingAppend } from './claim-world.mjs';
-import { held, put } from './directory-contents.mjs';
+import { held, names, put } from './directory-contents.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { markerComment } from './fake-repository.mjs';
-import { branchWorktreeAt, gitIn, lockWorktreeAt, removeWorktreeAt, repositoryAt, worktreeList } from './git-repository.mjs';
+import { branchWorktreeAt, detachedWorktreeAt, gitIn, lockWorktreeAt, removeWorktreeAt, repositoryAt, worktreeList } from './git-repository.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { pullAt, pushed, standing } from './standing-directories.mjs';
 import { ADMITTED, card, consumerConfig } from './verb-consumer.mjs';
@@ -43,13 +43,17 @@ const standingOf = (paths) => Object.keys(paths).filter((which) => existsSync(pa
  * `rigger run` over a consumer of its own, whose board holds `items`. Each of `cards` has the
  * directories an earlier Rigger left, its issue closed unless its `open` says otherwise. `arrange`
  * changes what is left, handed each card's paths, the consumer and the fake forge, before the run.
- * `hooks` are the run's agent's.
+ * `linked` has the worktree root be a link from the start. `hooks` are the run's agent's.
  */
-function world({ items = [], cards = { 12: {} }, arrange = () => {}, seeded = () => ({}), plan = {}, verb = runVerb, refuse, ...hooks } = {}) {
+function world({ items = [], cards = { 12: {} }, arrange = () => {}, seeded = () => ({}), plan = {}, verb = runVerb, refuse, linked = false, ...hooks } = {}) {
   const agent = plannedAgent(plan);
   Object.assign(agent, hooks);
   const made = {};
   const built = claimWithAgent(agent, { items }, { verb, refuse, settings: consumerConfig(3), prepare: async ({ consumer, fake }) => {
+    if (linked) {
+      mkdirSync(join(dirname(consumer), 'elsewhere'));
+      symlinkSync('elsewhere', join(dirname(consumer), 'widgets-worktrees'));
+    }
     for (const [number, { built: untracked = false }] of Object.entries(cards)) {
       made[number] = await standing(consumer, { card: Number(number), built: untracked });
       made[number].scratch = await scratchFor(made[number], Number(number));
@@ -93,15 +97,34 @@ const ALL = ['workspace', 'judge', 'escalation', 'scratch'];
 /** The path of each directory in `kept`, as `rigger run` names it: the workspace, each role's directory, each scratch directory. */
 const namedPaths = (made, kept) => kept.map((which) => made[which]);
 
-/** A process working in `directory`, as `lsof` lists it under the run's own host, which answers this run's user. */
-const occupied = (directory) => ({ host }) => {
+/** Has the run's host answer the census of working directories with what `answer` gives `execFile`'s callback, handed the host. */
+const census = (answer) => ({ host }) => {
   const { execFile } = host;
   host.execFile = (tool, args, options, done) => {
     if (tool !== host.lsof) return execFile(tool, args, options, done);
-    queueMicrotask(() => done(null, `p900000077\nu${host.uid()}\nfcwd\nn${realpathSync.native(directory())}\n`, ''));
+    queueMicrotask(() => done(...answer(host)));
     return { kill: () => true, stdout: null, stderr: null };
   };
 };
+
+/**
+ * What `lsof -a -d cwd -u <uid> -F pun` prints for this run's own process, and then `others`. The form
+ * is that of `lsof` 4.91 on macOS 27.2.1 on 2026-12-29, which listed itself, its caller and every other
+ * process of the user with a `p`, a `u`, an `f` and an `n` line, the last an absolute path.
+ */
+const listed = (others) => (host) => [null, `p${host.pid()}\nu${host.uid()}\nfcwd\nn/\n${others(host)}`, ''];
+
+/** A process of this run's user working in `directory`. */
+const occupied = (directory) => census(listed((host) => `p900000077\nu${host.uid()}\nfcwd\nn${realpathSync.native(directory())}\n`));
+
+/** Has the workspace hold another branch than the card's, or none where `flag` is `--detach`, and then `files`. */
+const elsewhere = (files, ...flag) => ({ made }) => {
+  gitIn(made[12].workspace, 'switch', '-q', ...(flag.length > 0 ? flag : ['-c', 'personal']));
+  put(made[12].workspace, files);
+};
+
+/** Has the event record hold a line that is no event. */
+const damaged = ({ consumer }) => appendFileSync(streamPath(join(consumer, '.rigger')), 'not an event\n');
 
 /** Writes `files` in the workspace of `made`. */
 const inWorkspace = (files) => ({ made }) => put(made[12].workspace, files);
@@ -134,23 +157,32 @@ const ROWS = {
     gitIn(made[12].workspace, 'commit', '-qm', 'sub');
   }, kept: ALL, why: /submodule.*\bsub\b/ },
   'a .git below the root': { arrange: inWorkspace({ 'deep/.GIT/x': 'x\n' }), kept: ALL, why: /deep\/\.GIT/ },
+  'another worktree of the repository inside it': { arrange: ({ made, consumer }) => detachedWorktreeAt(consumer, join(made[12].workspace, 'nested'), 'HEAD'), kept: ALL, why: /nested\/\.git/ },
+  'another branch checked out, and an untracked file': { arrange: elsewhere({ 'notes.txt': 'mine\n' }), kept: ALL, why: /notes\.txt/ },
+  'another branch checked out, and a changed tracked file': { arrange: elsewhere({ 'rigger.config.mjs': 'changed\n' }), kept: ALL, why: /rigger\.config\.mjs/ },
+  'no branch checked out, and an untracked file': { arrange: elsewhere({ 'notes.txt': 'mine\n' }, '--detach'), kept: ALL, why: /notes\.txt/ },
+  'another branch checked out, and no change': { arrange: elsewhere({}), kept: ['workspace'], why: /the branch personal/ },
+  'no branch checked out, and no change': { arrange: elsewhere({}, '--detach'), kept: ['workspace'], why: /a detached HEAD/ },
+  'a workspace git no longer takes for a worktree': { arrange: ({ made }) => rmSync(join(made[12].workspace, '.git')), kept: ALL, why: /not a worktree/ },
+  'a locked worktree holding an untracked file': { arrange: ({ made }) => { put(made[12].workspace, { 'notes.txt': 'mine\n' }); lockWorktreeAt(made[12].asked.repository, made[12].workspace, 'mine'); }, kept: ALL, why: /notes\.txt/ },
   'a .git in the agent CLI\'s temporary directory': { arrange: inWorkspace({ '.claude-tmp/repo/.git/x': 'x\n' }), kept: [] },
   'a commit the forge lacks': { arrange: ({ made }) => { put(made[12].workspace, { 'work.txt': 'work\n' }); gitIn(made[12].workspace, 'add', 'work.txt'); gitIn(made[12].workspace, 'commit', '-qm', 'unpushed'); }, kept: [] },
   'a process working in the workspace': { observe: (made) => occupied(() => made[12].workspace), kept: ALL, why: /process/ },
   'a process working in a judge\'s directory': { observe: (made) => occupied(() => join(made[12].judge, 'head')), kept: ALL, why: /process/ },
+  'a process working in the directory that holds a card\'s judges\' directories': { observe: (made) => occupied(() => dirname(made[12].judge)), kept: ALL, why: /process/ },
   'a process working in a scratch directory': { observe: (made) => occupied(() => made[12].scratch), kept: ALL, why: /process/ },
   'a dispatch whose end the record does not show': { entry: {}, kept: ALL, why: /settled/ },
-  'processes that cannot be read': { observe: () => ({ host }) => {
-    const { execFile } = host;
-    host.execFile = (tool, args, options, done) => {
-      if (tool !== host.lsof) return execFile(tool, args, options, done);
-      queueMicrotask(() => done(Object.assign(new Error('denied'), { code: 2 }), '', 'lsof: denied'));
-      return { kill: () => true, stdout: null, stderr: null };
-    };
-  }, kept: ALL, why: /lsof: denied/ },
+  'processes that cannot be read': { observe: () => census(() => [Object.assign(new Error('denied'), { code: 2 }), '', 'lsof: denied']), kept: ALL, why: /lsof: denied/ },
+  'a process listed with no directory': { observe: () => census(listed((host) => `p900000077\nu${host.uid()}\nfcwd\n`)), kept: ALL, why: /900000077/ },
+  'a process listed with a reason in its directory\'s place': { observe: () => census(listed((host) => `p900000077\nu${host.uid()}\nfcwd\nncannot read it\n`)), kept: ALL, why: /900000077/ },
+  'a process listed with no user': { observe: (made) => census(listed(() => `p900000077\nfcwd\nn${realpathSync.native(made[12].workspace)}\n`)), kept: ALL, why: /900000077/ },
+  // `lsof` exits 1 and prints nothing where it matched no process, but this run's own is always one.
+  'a listing without this run\'s own process': { observe: () => census(() => [Object.assign(new Error('exited 1'), { code: 1 }), '', '']), kept: ALL, why: /this process/ },
   'a workspace that cannot be read': { arrange: ({ made }) => chmodSync(join(made[12].workspace, 'sealed'), 0o000), before: ({ made }) => mkdirSync(join(made[12].workspace, 'sealed')), kept: ALL, why: /sealed|EACCES|permission/i },
   'a workspace the event record does not show Rigger made': { arrange: ({ consumer }) => rmSync(streamPath(join(consumer, '.rigger'))), kept: ALL, why: /record/ },
-  'an event record that cannot be read': { arrange: ({ consumer }) => appendFileSync(streamPath(join(consumer, '.rigger')), 'not an event\n'), kept: ALL, why: /event|JSON|line/i },
+  'an event record that cannot be read': { arrange: damaged, kept: ALL, why: /not a recorded event/ },
+  'an event record that cannot be read, the workspace gone already': { arrange: ({ made, consumer }) => { removeWorktreeAt(consumer, made[12].workspace, true); damaged({ consumer }); }, kept: ALL.slice(1), why: /not a recorded event/ },
+  'judges\' directories that cannot be searched': { observe: (made) => () => chmodSync(dirname(dirname(made[12].judge)), 0o600), restore: ({ made }) => chmodSync(dirname(dirname(made[12].judge)), 0o700), kept: ALL, namedAs: { judge: 'judges/rigger-12' }, why: /EACCES|permission/i },
   'a worktree a person locked': { arrange: ({ made }) => lockWorktreeAt(made[12].asked.repository, made[12].workspace, 'mine'), kept: ['workspace'], why: /locked with the reason "mine"/ },
   'a judge\'s directory holding a change and a commit on no branch': { arrange: ({ made }) => {
     const head = join(made[12].judge, 'head');
@@ -166,7 +198,7 @@ const ROWS = {
 
 // proves R-WORK-85
 test('each row of R-WORK-85\'s table that says kept or removed: what stays is unchanged and named with why', async (t) => {
-  for (const [row, { labels = false, open = false, kept, why, named = true, arrange, before: first, restore, entry, observe, answering, refuse }] of Object.entries(ROWS)) await t.test(row, SETTLES_WITHIN, async () => {
+  for (const [row, { labels = false, open = false, kept, why, named = true, namedAs = {}, arrange, before: first, restore, entry, observe, answering, refuse }] of Object.entries(ROWS)) await t.test(row, SETTLES_WITHIN, async () => {
     let held_;
     const here = world({
       items: [card(12, 'Done', labels ? { labels: ['type:change', ESCALATED] } : {})],
@@ -192,9 +224,12 @@ test('each row of R-WORK-85\'s table that says kept or removed: what stays is un
     const paths = Object.values(directoriesOf(here.made[12]));
     const lines = said.split('\n').filter((line) => paths.some((path) => line.includes(path)));
     if (!named || kept.length === 0) return assert.deepEqual(lines, []);
-    for (const path of namedPaths(here.made[12], kept)) assert.ok(lines.some((line) => line.includes('#12') && line.includes(path) && why.test(line)), `${path}\n${said}`);
-    // A refused event is said on a line of its own, which spells the path of what it left unrecorded.
-    assert.equal(lines.length, kept.length + (refuse === undefined ? 0 : 1), said);
+    for (const which of kept) {
+      const path = namedAs[which] ?? here.made[12][which];
+      assert.ok(said.split('\n').some((line) => line.includes('#12') && line.includes(path) && why.test(line)), `${path}\n${said}`);
+    }
+    // What was removed is not named. A refused event's own line spells the path it left unrecorded.
+    if (refuse === undefined) for (const which of ALL.filter((each) => !kept.includes(each))) assert.ok(!said.includes(here.made[12][which]), `${which}\n${said}`);
   });
 });
 
@@ -231,25 +266,54 @@ test('a worktree a person made at a card\'s workspace path and on its branch is 
       appendFileSync(streamPath(join(consumer, '.rigger')), `${JSON.stringify({ ts: '2026-10-29T12:00:00.000Z', run: 'r-earlier', layer: 'L1', card: 12, event: 'workspace.removed', path: join(realpathSync.native(dirname(made[12].workspace)), 'rigger-12') })}\n`);
       persons(made[12], consumer);
     },
+    'a link at the path leads to it, made since Rigger made its own there': ({ made, consumer }) => {
+      removeWorktreeAt(consumer, made[12].workspace, true);
+      const theirs = join(dirname(consumer), 'theirs');
+      branchWorktreeAt(consumer, theirs, 'rigger-12');
+      symlinkSync(theirs, made[12].workspace);
+    },
+    'a link above the path leads to it, made since Rigger made its own there': ({ made, consumer }) => {
+      removeWorktreeAt(consumer, made[12].workspace, true);
+      const root = dirname(made[12].workspace);
+      renameSync(root, join(dirname(root), 'elsewhere'));
+      symlinkSync('elsewhere', root);
+      branchWorktreeAt(consumer, join(dirname(root), 'elsewhere', 'rigger-12'), 'rigger-12');
+    },
   };
   for (const [name, arrange] of Object.entries(cases)) await t.test(name, SETTLES_WITHIN, async () => {
     let before;
+    let theirs;
     const here = world({ items: [card(12, 'Done')], arrange: (given) => {
       arrange(given);
-      before = held(given.made[12].workspace);
+      theirs = realpathSync.native(given.made[12].workspace);
+      before = held(theirs);
     } });
     const said = here.said(await here.ran);
+    assert.ok(existsSync(theirs), said);
+    assert.deepEqual(held(theirs), before);
     assert.deepEqual(standingOf(directoriesOf(here.made[12])), ALL, said);
-    assert.deepEqual(held(here.made[12].workspace), before);
     for (const path of namedPaths(here.made[12], ALL)) assert.ok(said.split('\n').some((line) => line.includes(path) && line.includes('#12')), `${path}\n${said}`);
   });
 });
 
+// proves R-WORK-85
+test('a worktree Rigger made under a worktree root named through a link is removed with the card\'s other directories', SETTLES_WITHIN, async () => {
+  const here = world({ items: [card(12, 'Done')], cards: { 12: {} }, linked: true });
+  const said = here.said(await here.ran);
+  assert.deepEqual(standingOf(directoriesOf(here.made[12])), [], said);
+  assert.doesNotMatch(worktreeList(here.consumer), /rigger-12/);
+});
+
 // proves R-WORK-85, R-WORK-80
 test('directories an emptying left, with git\'s registration of each worktree, are removed', SETTLES_WITHIN, async () => {
-  const here = world({ items: [card(12, 'Done')], arrange: ({ made }) => {
-    for (const tree of [made[12].workspace, join(made[12].judge, 'main'), join(made[12].judge, 'head')]) {
-      for (const name of gitIn(tree, 'ls-files', '-z').split('\0').filter(Boolean)) rmSync(join(tree, name), { recursive: true, force: true });
+  const here = world({ items: [card(12, 'Done')], arrange: async ({ made, consumer }) => {
+    const { asked, workspace, judge } = made[12];
+    const head = gitIn(workspace, 'rev-parse', 'HEAD').trim();
+    for (const role of [undefined, 'reviewer']) assert.deepEqual(await emptyDirectory({ ...asked, role, head, provider: 'claude', escalated: false }), { left: [], unrecorded: [] });
+    const registered = worktreeList(consumer);
+    for (const tree of [workspace, join(judge, 'main'), join(judge, 'head')]) {
+      assert.deepEqual(names(tree), ['.git'], tree);
+      assert.ok(registered.includes(`worktree ${realpathSync.native(tree)}\n`), registered);
     }
   } });
   const said = here.said(await here.ran);
@@ -259,8 +323,15 @@ test('directories an emptying left, with git\'s registration of each worktree, a
 
 // proves R-WORK-85
 test('nothing of a closed card is removed while another card is at work, and it is removed once the run drains', SETTLES_WITHIN, async () => {
+  const sessions = [];
+  let atDrain;
+  const standingNow = () => standingOf(directoriesOf(here.made[12]));
   const here = world({
     items: [card(13, 'Ready')],
+    // Each agent's session looks at card 12's directories while card 13 is at work.
+    beforeAgent: () => { sessions.push(standingNow()); },
+    // Handed each event as the sink writes it: the first drain's trigger comes before the look.
+    refuse: ({ layer, event, trigger }) => { if (layer === 'L3' && event === 'trigger' && trigger === 'drain') atDrain ??= standingNow(); },
     plan: { 13: { engineer: { pr: true }, reviewer: { findings: true } } },
     cards: { 12: {} },
     // The stand-in's pull request rewrites the fake repository without its issue states.
@@ -272,14 +343,10 @@ test('nothing of a closed card is removed while another card is at work, and it 
       return undefined;
     },
   });
-  const observed = [];
-  const made = here.made;
-  // Each agent's session looks at card 12's directories while card 13 is at work.
-  const agent = here.agent;
-  agent.beforeAgent = () => observed.push(standingOf(directoriesOf(made[12])));
   const said = here.said(await here.ran);
-  assert.equal(observed.length, 2, said);
-  for (const each of observed) assert.deepEqual(each, ALL, said);
+  assert.deepEqual(sessions, [ALL, ALL], said);
+  // At the drain each directory stands, so nothing took one before, a judge's settle included.
+  assert.deepEqual(atDrain, ALL, said);
   assert.deepEqual(standingOf(directoriesOf(here.made[12])), [], said);
 });
 
