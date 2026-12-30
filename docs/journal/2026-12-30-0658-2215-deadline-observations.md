@@ -146,3 +146,28 @@ acquired 1798644042.268181 queue 839.8479070663452
 The retained admission had 296 samples and no overlap. Every control passed eight titles and every candidate passed one. No failures, cancellations, skips or todos.
 Median elapsed fell from 88.012117 to 15.840602 seconds.
 Median user plus system fell from 8.888806 to 5.299513 seconds.
+
+## Verification of the reporting repair
+
+On the tree committed as 71d78054 (6b45188b), `npm run matrix:check`
+and `npm test` passed before commit. Node reported 11,626 passes, one
+existing skip, two todos and no failures or cancellations. The commit
+hook also passed 129 controls. With the changes staged, preflight
+reported a dirty checkout. On clean 71d78054, `npm run preflight -- 2215`
+passed, and `npm run test:host -- test/never-stop.test.mjs` passed 498
+with no failures, skips, todos or cancellations.
+
+Repeat both receipts above at 71d78054. The two inverted liveness
+assertions failed together under their own titles and the path change
+survived again. With the same Bash function, also run
+
+```bash
+receipt src/substrate/process.mjs 'if (left.length === 0) return [];' 'if (left.length <= 1) return [];'
+```
+
+This fault made a singleton look reaped. The original, replacement
+and restoration exited 0, 1 and 0 with one selection each. The report
+included `the command settled without the cut read printing` and all
+five titles for the killed unnamed target, answered and unanswered
+waits and live and recorded directory cases. The outer test did not
+time out. All three receipts restored a clean tree.
