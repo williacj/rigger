@@ -1317,9 +1317,44 @@ printf '%s\n' '#!/bin/sh' 'exit 1' > "$T/blind/ps"
 chmod +x "$T/past/ps" "$T/blind/ps"
 # live: a child of this shell that ends by itself, so a case that goes wrong is bounded; sets LIVE.
 live() { sleep 60 & LIVE=$!; }
-# killed <pid>, spared <pid>: whether SIGKILL reached that child. SIGTERM ends a spared one, and a
-# SIGKILL sent earlier shows in the status instead.
-killed() { wait_for 10 dead "$1" || return 1; wait "$1" 2>/dev/null; [ $? = 137 ]; }
+# Give the sleeper a private parent. The shell encodes both SIGKILL and
+# normal exit 137 as 137. Only the native wait status distinguishes them.
+# Run the same cleanup functions with LIVE supplied by that parent.
+killed() {
+  local functions
+  functions=$(declare -f started_at bg_track tracked cleanup clean_tracked clean_file) || return 1
+  perl -MPOSIX=WNOHANG,WIFSIGNALED,WTERMSIG,SIGKILL -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
+    my ($functions, $dir, @args) = @ARGV;
+    my $child = fork();
+    die "fork: $!" unless defined $child;
+    if (!$child) { exec "sleep", "60" or die "sleep: $!" }
+    my $script = $functions . qq(\n) . q(
+      T=$1; LIVE=$2; shift 2
+      live() { :; }
+      "$@"
+    );
+    my $cleanup = system("/bin/bash", "-c", $script, "records", $dir, $child, @args);
+    my $end = clock_gettime(CLOCK_MONOTONIC) + 10;
+    while (1) {
+      my $pid = waitpid($child, WNOHANG);
+      my $status = $?;
+      die "wait unavailable for $child: $!" if $pid < 0;
+      if ($pid == $child) {
+        die "cleanup failed: $cleanup" if $cleanup;
+        die "child $child raw status $status, expected SIGKILL"
+          unless WIFSIGNALED($status) && WTERMSIG($status) == SIGKILL;
+        exit 0;
+      }
+      if (clock_gettime(CLOCK_MONOTONIC) >= $end) {
+        # Still our unreaped child. Teardown cannot make the check pass.
+        kill "TERM", $child;
+        die "child $child still running after 10s, no blocking wait attempted";
+      }
+      select undef, undef, undef, 0.05;
+    }
+  ' "$functions" "$T" "$@"
+}
+# SIGTERM ends a spared child. A prior SIGKILL shows in the status instead.
 spared() { kill -TERM "$1" 2>/dev/null; wait "$1" 2>/dev/null; [ $? = 143 ]; }
 # clean_tracked <ps at bg_track> <ps at cleanup>: a cleanup that knows only a new live process.
 clean_tracked() {
@@ -1332,12 +1367,12 @@ clean_file() {
   [ -z "$2" ] || touch "$2" "$3" "$T/root/case/child.pid"
   ( BGPIDS=; ROOT=$T/root; PATH="$T/$1:$PATH" cleanup )
 }
-clean_tracked real real; check "records: cleanup ends a tracked process" killed "$LIVE"
+check "records: cleanup ends a tracked process" killed clean_tracked real real
 clean_tracked past real; check "records: cleanup spares a process that started after its pid was tracked" spared "$LIVE"
 clean_tracked blind real; check "records: cleanup spares a tracked pid with no start time at bg_track" spared "$LIVE"
 clean_tracked real blind; check "records: cleanup spares a tracked pid with no start time at cleanup" spared "$LIVE"
 clean_tracked blind blind; check "records: cleanup spares a tracked pid with no start time at either" spared "$LIVE"
-clean_file real; check "records: cleanup ends a process known only from child.pid" killed "$LIVE"
+check "records: cleanup ends a process known only from child.pid" killed clean_file real
 clean_file real -t 202001010000; check "records: cleanup spares a process that started after its child.pid was written" spared "$LIVE"
 clean_file blind; check "records: cleanup spares a child.pid process with no start time at cleanup" spared "$LIVE"
 (
