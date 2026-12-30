@@ -104,17 +104,14 @@ test/claude-folder-live.test.mjs
 test/codex-judge-shell.test.mjs
 test/command-gate-hook.test.mjs
 test/demo.test.mjs
-test/directory-census.test.mjs
 test/dispatch.test.mjs
 test/doctor-claude-live.test.mjs
 test/event-sink.test.mjs
-test/exit-cleanup.test.mjs
 test/forge-runners.test.mjs
 test/forge-spawn.test.mjs
 test/guard-probe-kill.test.mjs
 test/init.test.mjs
 test/judge-head-live.test.mjs
-test/kill-recorded.test.mjs
 test/listing-stand-in.test.mjs
 test/package.test.mjs
 test/process-fixtures.test.mjs

@@ -5,10 +5,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createRequire, syncBuiltinESMExports } from 'node:module';
+import { assertNamesKills, invalidRecords, stateOf, killIn, leavePartial, assertPartialSign, UNREMOVABLE, classifyProcessAnswers, targetTeardownCell, scratchWithFiniteWork, refusingSink, failureOf } from './exit-cleanup-controls.mjs';
 
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { killRecordedGroups } from '../src/execution/run.mjs';
@@ -25,30 +25,11 @@ import { assertUntouched, gone, holding, tailIn } from './process-fixtures.mjs';
 // A bound on the test alone, so that a call which never settles fails here rather than holding
 // the suite: nothing waits on it when the call settles.
 const { 20_000: SETTLES_WITHIN } = BOUNDS;
-const mutableFs = createRequire(import.meta.url)('node:fs');
-
-/** The state directory a test's record and stream live in: `.rigger/` in the scratch directory. */
-const stateOf = (directory) => join(directory, '.rigger');
-
-/** Runs L1's kill of recorded groups over the state directory in `directory`. */
-function killIn(directory, options = {}) {
-  const state = stateOf(directory);
-  const sink = openSink({ directory: state, run: 'r-test', now: () => 0 });
-  return killRecordedGroups({ directory: state, sink, ...options });
-}
-
-test('given no record in the state directory, the call kills nothing, reports no failure, and creates no file', SETTLES_WITHIN, async (t) => {
-  const directory = scratch(t);
-  const before = readdirSync(directory);
-
-  await killIn(directory);
-
-  assert.deepEqual(readdirSync(directory), before);
-});
-
 /** The record's entry for the group `started`, under dispatch `d-1` and card 1412 unless `extra` says otherwise. */
 const entryFor = ({ group, started }, extra = {}) => ({ group, started, dispatch: 'd-1', card: 1412, ...extra });
 
+// Host reason: OS behaviour; actual leader identity and group survival after delivery or refusal.
+// Deterministic counterpart: test/fake-host.test.mjs :: the same group number authorizes a kill only with its recorded leader identity
 // proves R-STATE-10
 test('given a recorded group whose leader is alive and whose start time matches the entry, the call kills every process in the group', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
@@ -69,6 +50,8 @@ const killsIn = (directory) => (existsSync(streamPath(stateOf(directory))) ? rea
   .filter((event) => event.event === 'recorded.killed')
   .map(({ layer, dispatch, card, pid, name, cmd }) => ({ layer, dispatch, card, pid, name, cmd }));
 
+// Host reason: OS behaviour; native script and tail names and complete arguments in the event stream.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a padded one-digit start admits the recorded group and attributes both kills
 // proves R-STATE-10, R-STATE-12
 test('given a recorded group whose leader\'s start time matches, the stream records each kill by name and command line, under the entry\'s dispatch id and card', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
@@ -87,6 +70,8 @@ test('given a recorded group whose leader\'s start time matches, the stream reco
   ]);
 });
 
+// Host reason: OS behaviour; actual leader identity and group survival after delivery or refusal.
+// Deterministic counterpart: test/fake-host.test.mjs :: the same group number authorizes a kill only with its recorded leader identity
 test('given a recorded group id whose live leader\'s start time differs from the entry\'s, the call leaves every process of that group alive', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const started = await startGroup(t, directory, 'group');
@@ -100,6 +85,8 @@ test('given a recorded group id whose live leader\'s start time differs from the
   assert.equal(alive(started.member), true, 'the member was killed');
 });
 
+// Host reason: OS behaviour; a live detached group outlasts its reaped leader.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a leaderless recorded group checks every live start against its entry
 // proves R-STATE-10
 test('given a recorded group whose leader is dead and every live member of which started no earlier than the entry\'s leader, the call kills every live member', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
@@ -113,6 +100,8 @@ test('given a recorded group whose leader is dead and every live member of which
   assert.equal(alive(started.member), false, 'the member is alive');
 });
 
+// Host reason: OS behaviour; a live detached group outlasts its reaped leader.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a leaderless recorded group checks every live start against its entry
 test('given a recorded group whose leader is dead and a live member of which started before the entry\'s leader, the call leaves every member alive', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const started = await withoutLeader(t, await startGroup(t, directory, 'group'));
@@ -125,6 +114,8 @@ test('given a recorded group whose leader is dead and a live member of which sta
   assert.equal(alive(started.member), true, 'the member was killed');
 });
 
+// Host reason: OS behaviour; a live detached group outlasts its reaped leader.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a leaderless recorded group checks every live start against its entry
 test('the wrong kill the leaderless rule admits: given a fabricated entry naming a leaderless group the test started outside Rigger, whose members started after the entry\'s start, the call kills those members', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   // Rigger never started this group: the test did, and made its leader exit. The entry stands in
@@ -163,6 +154,8 @@ async function zombieGroup(t, directory) {
   return group;
 }
 
+// Host reason: OS behaviour; a real unreaped process remains visible to signal zero.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a restart clears settled entries without treating a zombie as a live leader or killing a bystander
 test('given a recorded group that holds only an unreaped zombie, the call settles, records no kill, and clears its entry', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const group = await zombieGroup(t, directory);
@@ -221,6 +214,8 @@ async function zombieLedGroup(t, directory) {
   return { group, member };
 }
 
+// Host reason: OS behaviour; a real unreaped process remains visible to signal zero.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a restart clears settled entries without treating a zombie as a live leader or killing a bystander
 test('given a recorded group whose leader is an unreaped zombie and a live member of which started before the entry\'s leader, the call leaves the member alive and records no kill', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const { group, member } = await zombieLedGroup(t, directory);
@@ -237,6 +232,8 @@ test('given a recorded group whose leader is an unreaped zombie and a live membe
   assert.deepEqual(readGroups(stateOf(directory)), []);
 });
 
+// Host reason: OS behaviour; compare the surviving groups to the record after a real PID is reaped.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a restart clears settled entries without treating a zombie as a live leader or killing a bystander
 test('given a recorded group with no live process, the call kills nothing and records no kill', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const bystander = await startGroup(t, directory, 'bystander');
@@ -250,6 +247,8 @@ test('given a recorded group with no live process, the call kills nothing and re
   assert.deepEqual(readGroups(stateOf(directory)), []);
 });
 
+// Host reason: OS behaviour; compare the surviving groups to the record after a real PID is reaped.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a restart clears settled entries without treating a zombie as a live leader or killing a bystander
 test('after the call returns, the record holds no entry whose group it confirmed dead or left alone', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const killed = await startGroup(t, directory, 'killed');
@@ -272,32 +271,6 @@ test('after the call returns, the record holds no entry whose group it confirmed
   assert.deepEqual(readGroups(stateOf(directory)), []);
 });
 
-/**
- * Leaves in `directory`'s state directory what a record writer stopped before its rename leaves:
- * the partial file, torn part-way through an entry, beside the record as it was before the write.
- */
-function leavePartial(directory) {
-  const state = stateOf(directory);
-  mkdirSync(state, { recursive: true });
-  writeFileSync(join(state, 'groups.json.partial'), '[{"group":');
-}
-
-// Host reason: wiring; under D30's awaiting-split exception, the real record reader preserves the malformed partial and both record-presence cases.
-// Deterministic counterpart: test/sign-refusal.test.mjs :: S16: an unreadable unfinished write stops a start before any kill or rewrite
-test('given an unreadable partial record beside an empty or absent record, the start keeps both files and names the sign', SETTLES_WITHIN, async (t) => {
-  for (const record of ['[]', undefined]) {
-    const directory = scratch(t);
-    leavePartial(directory);
-    if (record !== undefined) writeFileSync(join(stateOf(directory), 'groups.json'), record);
-
-    const failure = await failureOf(killIn(directory));
-    assertPartialSign(failure, directory);
-    assert.equal(existsSync(recordPath(stateOf(directory))), record !== undefined);
-    if (record !== undefined) assert.equal(readFileSync(recordPath(stateOf(directory)), 'utf8'), record);
-    assert.equal(readFileSync(join(stateOf(directory), 'groups.json.partial'), 'utf8'), '[{"group":');
-  }
-});
-
 // Host reason: OS behaviour; a real recorded group remains alive when the actual malformed partial is refused before cleanup.
 // Deterministic counterpart: test/sign-refusal.test.mjs :: S16: an unreadable unfinished write stops a start before any kill or rewrite
 test('given an unreadable partial record beside a recorded group, the start keeps the group alive and writes nothing', SETTLES_WITHIN, async (t) => {
@@ -312,27 +285,6 @@ test('given an unreadable partial record beside a recorded group, the start keep
   assert.deepEqual(readGroups(stateOf(directory)), [entryFor(started)]);
   assert.equal(readFileSync(join(stateOf(directory), 'groups.json.partial'), 'utf8'), '[{"group":');
 });
-
-/** An unreadable unfinished write is named without relying on the event sink. */
-function assertPartialSign(failure, directory) {
-  const path = join(stateOf(directory), 'groups.json.partial');
-  assert.ok(failure.signs?.some((sign) => sign.kind === 'record' && sign.path === path && typeof sign.reason === 'string'), failure.message);
-  assert.equal(existsSync(path), true, 'the unreadable partial file was removed');
-}
-
-/**
- * The two partial records a start cannot remove: a file in a state directory that refuses writes,
- * and a directory where the file would be. The stream exists beforehand, so the sink appends to
- * it in either.
- */
-const UNREMOVABLE = {
-  'where the state directory refuses writes': (state, t) => {
-    writeFileSync(join(state, 'groups.json.partial'), '[{"group":');
-    chmodSync(state, 0o555);
-    t.after(() => chmodSync(state, 0o755));
-  },
-  'where the partial record is a directory': (state) => mkdirSync(join(state, 'groups.json.partial')),
-};
 
 for (const [unremovable, leave] of Object.entries(UNREMOVABLE)) {
   // Host reason: OS behaviour; the actual unwritable file or directory is refused before signalling the real recorded group.
@@ -368,120 +320,6 @@ function targetProcessTable(directories, identities) {
   return classifyProcessAnswers(pathAnswer, pidAnswer, directories, identities);
 }
 
-/** Classifies only complete, interpretable answers as empty or as a named survivor. */
-function classifyProcessAnswers(pathAnswer, pidAnswer, directories, identities) {
-  const answers = [pathAnswer, pidAnswer];
-  if (answers.some(({ errorCode, elapsedMs, boundMs }) => errorCode === 'ETIMEDOUT' || elapsedMs > boundMs)) return { outcome: 'N', pathAnswer, pidAnswer };
-  const valid = (answer) => answer.error === null && answer.signal === null && answer.stderr === '' && (answer.status === 0 || (answer.status === 1 && answer.output === ''));
-  if (directories.length === 0 || identities.length === 0 || answers.some((answer) => !valid(answer))) return { outcome: 'R', pathAnswer, pidAnswer };
-  const pathLines = pathAnswer.output.split('\n').filter((line) => line !== '');
-  const pidLines = pidAnswer.output.split('\n').filter((line) => line !== '');
-  if ((pathAnswer.status === 0 && pathLines.length === 0) || (pidAnswer.status === 0 && pidLines.length === 0)) return { outcome: 'R', pathAnswer, pidAnswer };
-  const matchedPaths = pathLines.map((line) => /^\s*\d+\s+(.+)$/.exec(line)?.[1]).map((command) => directories.find((directory) => command?.includes(directory)));
-  if (matchedPaths.some((path) => path === undefined)) return { outcome: 'R', pathAnswer, pidAnswer };
-  const sameStart = [];
-  for (const line of pidLines) {
-    const row = /^\s*(\d+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.+)$/.exec(line);
-    const identity = identities.find(({ pid }) => pid === Number(row?.[1]));
-    const started = row && Date.parse(`${row[2]} UTC`) / 1000;
-    if (!row || !identity || !Number.isInteger(started) || row[3].trim() === '') return { outcome: 'R', pathAnswer, pidAnswer };
-    if (started === identity.started) sameStart.push({ pid: identity.pid, started, command: row[3] });
-  }
-  return { outcome: matchedPaths.length > 0 || sameStart.length > 0 ? 'S' : 'E', pathAnswer, pidAnswer, matchedPath: matchedPaths[0] ?? null, sameStart };
-}
-
-/** Applies the target's teardown/read disposition after the process-table answers arrive. */
-function targetTeardownCell(target, teardown, read) {
-  const cell = `${target}-${teardown}-${read.outcome}`;
-  if ((target === 'P' || target === 'A') && teardown === 'T' && read.outcome === 'E') return { cell, disposition: 'proves absence' };
-  if (read.outcome === 'S') return { cell, disposition: 'fails' };
-  if (read.outcome === 'R' || read.outcome === 'N') return { cell, disposition: 'return to author' };
-  if (teardown === 'F' && read.outcome === 'E') return { cell, disposition: 'fails' };
-  throw new Error(`unclassified teardown cell ${cell}`);
-}
-
-test('a process-table no-match status with stderr cannot prove absence', () => {
-  const empty = { status: 1, output: '', stderr: '', error: null, errorCode: null, signal: null };
-  const observed = classifyProcessAnswers({ ...empty, stderr: 'pgrep warning' }, empty, [join(tmpdir(), 'c595-read')], [{ pid: 417, started: 1_792_151_200 }]);
-  assert.equal(observed.outcome, 'R');
-});
-
-test('process-table rows name a survivor only after complete status and start-identity checks', () => {
-  const directory = join(tmpdir(), 'c595-read');
-  const empty = { boundMs: 20_000, elapsedMs: 1, status: 1, output: '', stderr: '', error: null, errorCode: null, signal: null };
-  const started = Date.parse('Fri Oct 16 09:00:00 2026 UTC') / 1000;
-  const identities = [{ pid: 417, started }];
-  const row = `417 Fri Oct 16 09:00:00 2026 /bin/tail ${directory}/hold\n`;
-  assert.equal(classifyProcessAnswers(empty, { ...empty, status: 0, output: '417 unreadable\n' }, [directory], identities).outcome, 'R', 'an uninterpretable PID row proved absence');
-  const byPath = classifyProcessAnswers({ ...empty, status: 0, output: `417 /bin/tail ${directory}/hold\n` }, empty, [directory], identities);
-  assert.deepEqual([byPath.outcome, byPath.matchedPath], ['S', directory], 'a named scratch-path survivor was lost');
-  const byIdentity = classifyProcessAnswers(empty, { ...empty, status: 0, output: row }, [directory], identities);
-  assert.deepEqual([byIdentity.outcome, byIdentity.sameStart[0]?.pid], ['S', 417], 'a same-start PID survivor was lost');
-  assert.equal(classifyProcessAnswers(empty, { ...empty, status: 0, output: row }, [directory], [{ pid: 417, started: started - 1 }]).outcome, 'E', 'a reused PID with another start was treated as the recorded process');
-  assert.equal(classifyProcessAnswers({ ...empty, errorCode: 'ETIMEDOUT', elapsedMs: 20_000, status: null }, empty, [directory], identities).outcome, 'N', 'an unanswered read proved absence');
-});
-
-/** Controlled, status-checked answers for each post-teardown observation class. */
-function controlledTableRead(kind, scratchPath) {
-  const empty = { command: '/bin/ps -p <recorded pids> -o pid=,lstart=,command=', boundMs: 20_000, elapsedMs: 1, status: 1, error: null, signal: null, output: '', stderr: '' };
-  const path = { ...empty, command: '/usr/bin/pgrep -fl <scratch paths>' };
-  if (kind === 'E') return { outcome: 'E', pathAnswer: path, pidAnswer: empty, sameStart: [] };
-  if (kind === 'S') return { outcome: 'S', pathAnswer: { ...path, status: 0, output: `417 ${scratchPath}/hold\n` }, pidAnswer: empty, sameStart: [], matchedPath: scratchPath };
-  if (kind === 'R') return { outcome: 'R', pathAnswer: { ...path, status: 2, stderr: 'pgrep failed' }, pidAnswer: empty };
-  return { outcome: 'N', pathAnswer: { ...path, status: null, error: 'ETIMEDOUT', elapsedMs: 20_000 }, pidAnswer: empty };
-}
-
-for (const [target, teardown, expected] of [
-  ['P', 'T', ['proves absence', 'fails', 'return to author', 'return to author']],
-  ['A', 'T', ['proves absence', 'fails', 'return to author', 'return to author']],
-  ['P', 'F', ['fails', 'fails', 'return to author', 'return to author']],
-  ['A', 'F', ['fails', 'fails', 'return to author', 'return to author']],
-]) {
-  for (const [index, kind] of ['E', 'S', 'R', 'N'].entries()) {
-    const cell = `${target}-${teardown}-${kind}`;
-    test(`${cell} classifies controlled teardown and process-table answers`, () => {
-      const scratchPath = join(tmpdir(), 'c595-controlled-process-cell');
-      const beforeAfter = [{ directory: scratchPath, before: true, remains: teardown === 'F' }];
-      const identities = [{ role: 'leader', pid: 417, started: 1_792_151_200 }, { role: 'member', pid: 418, started: 1_792_151_200 }];
-      const teardownResult = { outcome: teardown, error: teardown === 'F' ? 'scratch sweep failed' : null };
-      const observed = controlledTableRead(kind, scratchPath);
-      assert.equal(beforeAfter[0].before, true, `${cell}: scratch path was not present before teardown`);
-      assert.equal(beforeAfter[0].remains, teardown === 'F', `${cell}: teardown outcome and after path disagree`);
-      assert.deepEqual(identities.map(({ role }) => role), ['leader', 'member'], `${cell}: process identities are missing`);
-      assert.equal(observed.pathAnswer.boundMs, 20_000, `${cell}: path read is unbounded`);
-      assert.equal(observed.pidAnswer.boundMs, 20_000, `${cell}: PID read is unbounded`);
-      if (kind === 'E') assert.deepEqual([observed.pathAnswer.status, observed.pidAnswer.status, observed.pathAnswer.output, observed.pidAnswer.output], [1, 1, '', ''], `${cell}: an unavailable read was counted as empty`);
-      if (kind === 'S') assert.equal(observed.matchedPath, scratchPath, `${cell}: survivor path was not identified`);
-      if (kind === 'R') assert.deepEqual([observed.pathAnswer.status, observed.pathAnswer.stderr], [2, 'pgrep failed'], `${cell}: read failure was lost`);
-      if (kind === 'N') assert.deepEqual([observed.pathAnswer.status, observed.pathAnswer.error, observed.pathAnswer.elapsedMs], [null, 'ETIMEDOUT', 20_000], `${cell}: unanswered read lacks its deadline`);
-      assert.deepEqual(targetTeardownCell(target, teardownResult.outcome, observed), { cell, disposition: expected[index] }, `${cell}: wrong disposition`);
-      console.log(`C595_CELL ${JSON.stringify({ cell, target, teardown: teardownResult, beforeAfter, identities, read: observed, disposition: expected[index] })}`);
-    });
-  }
-}
-
-/** Adds finite directory reads to the realpath work inside one scratch(t) call. */
-function scratchWithFiniteWork(t, reads, deadline, report) {
-  const original = mutableFs.realpathSync;
-  let exercised = false;
-  mutableFs.realpathSync = (path, ...options) => {
-    if (!exercised && typeof path === 'string' && path.startsWith(`${tmpdir()}/`)) {
-      exercised = true;
-      finiteDirectoryReads(path, reads, deadline, report, 'scratch.work');
-    }
-    return original(path, ...options);
-  };
-  syncBuiltinESMExports();
-  try {
-    const directory = scratch(t);
-    assert.equal(exercised, true, 'finite work did not run inside scratch(t)');
-    return directory;
-  } finally {
-    mutableFs.realpathSync = original;
-    syncBuiltinESMExports();
-  }
-}
-
 /** The C1 pre-write position with one shared test deadline and no record yet. */
 function c0(t) {
   const began = performance.now();
@@ -499,17 +337,8 @@ function c0(t) {
   return { began, content, beforeScratchElapsed, beforeScratch, scratchDuration, directory, beforeStartElapsed, beforeStart };
 }
 
-test('P2-C0(8) finite filesystem work stays inside the scratch call and returns a usable directory', SETTLES_WITHIN, (t) => {
-  const events = [];
-  const originalRealpath = mutableFs.realpathSync;
-  const directory = scratchWithFiniteWork(t, 3, Infinity, (phase, fields) => events.push({ phase, ...fields }));
-  assert.ok(directory.startsWith(`${tmpdir()}/`) && existsSync(directory), 'P2 scratch did not return under TMPDIR');
-  assert.equal(mutableFs.realpathSync, originalRealpath, 'P2 scratch did not restore the builtin reader');
-  assert.deepEqual(events.map(({ phase }) => phase), ['scratch.work.entry', 'scratch.work.return']);
-  assert.equal(events[1].reads, 3);
-  console.log(`C595_CELL ${JSON.stringify({ cell: 'P2-C0(8)-finite-work', position: 8, directory, events })}`);
-});
-
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('FM-C0(1) finite fixture phases report warm, launcher, marker, and start-time work', SETTLES_WITHIN, async (t) => {
   const began = performance.now();
   const content = '[{"group": 4242, "sta';
@@ -539,6 +368,8 @@ test('FM-C0(1) finite fixture phases report warm, launcher, marker, and start-ti
   console.log(`C595_CELL ${JSON.stringify({ cell: 'FM-ready-C0(1)-finite-phases', position: 1, content, readinessOnly: true, completedPrefix: [], beforeScratchElapsed, beforeScratchRemaining, beforeStartElapsed, beforeStartRemaining, phases, started, directory, recordPath: recordPath(state), result: 'valid group, R-C1 reject naming path, leader/member alive' })}`);
 });
 
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('F1-C0(1) the first ps answer names the tail and returns the detached group', SETTLES_WITHIN, async (t) => {
   const { began, content, beforeScratch, directory, beforeStart } = c0(t);
   const ps = fixture(directory, 'ready-ps', 'while ! /bin/ps "$@" | /usr/bin/grep -q "^tail"; do :; done; exec /bin/ps "$@"');
@@ -556,6 +387,8 @@ test('F1-C0(1) the first ps answer names the tail and returns the detached group
   console.log(`C595_CELL ${JSON.stringify({ cell: 'F1-C0(1)', content, completedPrefix: [], beforeScratch, beforeStart, events })}`);
 });
 
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('F3-C0(1) finite ps no-match answers give way to tail readiness', SETTLES_WITHIN, async (t) => {
   const { began, content, beforeScratch, directory, beforeStart } = c0(t);
   const events = [];
@@ -570,6 +403,8 @@ test('F3-C0(1) finite ps no-match answers give way to tail readiness', SETTLES_W
   console.log(`C595_CELL ${JSON.stringify({ cell: 'F3-C0(1)', content, completedPrefix: [], beforeScratch, beforeStart, events })}`);
 });
 
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('each observed ps poll records its own entry, return, and elapsed time', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const events = [];
@@ -587,6 +422,8 @@ test('each observed ps poll records its own entry, return, and elapsed time', SE
   }
 });
 
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('F4-C0(1) a failed ps answer gives way to tail readiness before the C1 write', SETTLES_WITHIN, async (t) => {
   const { began, content, beforeScratch, directory, beforeStart } = c0(t);
   const events = [];
@@ -600,6 +437,8 @@ test('F4-C0(1) a failed ps answer gives way to tail readiness before the C1 writ
   console.log(`C595_CELL ${JSON.stringify({ cell: 'F4-C0(1)', content, completedPrefix: [], beforeScratch, beforeStart, events })}`);
 });
 
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('a controlled process-table reader is used for fixture readiness', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const ps = fixture(directory, 'controlled-ps', 'echo called > "$here/ps-called"; exec /bin/ps "$@"');
@@ -610,6 +449,8 @@ test('a controlled process-table reader is used for fixture readiness', SETTLES_
   assert.equal(started.group, started.leader);
 });
 
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('startGroup returns the detached shell leader, tail member, process group and leader start time', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const started = await startGroup(t, directory, 'group');
@@ -632,6 +473,8 @@ test('startGroup returns the detached shell leader, tail member, process group a
   console.log(`C595_CELL ${JSON.stringify({ cell: 'F1-C0(1)-group-identity', directory, started, processes, ps: { status: read.status, output: read.stdout } })}`);
 });
 
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('F5-C0(1) a process-table call held at a FIFO answers after release', SETTLES_WITHIN, async (t) => {
   const { began, content, beforeScratch, directory, beforeStart } = c0(t);
   const release = join(directory, 'ps-release');
@@ -651,6 +494,8 @@ test('F5-C0(1) a process-table call held at a FIFO answers after release', SETTL
   console.log(`C595_CELL ${JSON.stringify({ cell: 'F5-C0(1)', content, completedPrefix: [], beforeScratch, beforeStart, releasedAt, events })}`);
 });
 
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('F6-C0(1) a valid marker delayed after tail readiness appears on release', SETTLES_WITHIN, async (t) => {
   const { began, content, beforeScratch, directory, beforeStart } = c0(t);
   const gate = join(directory, 'marker-release');
@@ -676,6 +521,8 @@ test('F6-C0(1) a valid marker delayed after tail readiness appears on release', 
   console.log(`C595_CELL ${JSON.stringify({ cell: 'F6-C0(1)', content, completedPrefix: [], beforeScratch, beforeStart, releasedAt, events })}`);
 });
 
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('F7-C0(1) the leader start-time read delayed after the marker answers on release', SETTLES_WITHIN, async (t) => {
   const { began, content, beforeScratch, directory, beforeStart } = c0(t);
   const gate = join(directory, 'start-release');
@@ -697,6 +544,8 @@ test('F7-C0(1) the leader start-time read delayed after the marker answers on re
   console.log(`C595_CELL ${JSON.stringify({ cell: 'F7-C0(1)', content, completedPrefix: [], beforeScratch, beforeStart, releasedAt, events })}`);
 });
 
+// Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
+// Its claim depends on no decision Rigger makes.
 test('F2-C0(1) finite launcher readiness waits for release before the first ps answer', SETTLES_WITHIN, async (t) => {
   const { began, content, beforeScratch, directory, beforeStart } = c0(t);
   const gate = join(directory, 'launch-release');
@@ -719,6 +568,8 @@ test('F2-C0(1) finite launcher readiness waits for release before the first ps a
   console.log(`C595_CELL ${JSON.stringify({ cell: 'F2-C0(1)', content, completedPrefix: [], beforeScratch, beforeStart, releasedAt, events })}`);
 });
 
+// Host reason: wiring; verify that invalid record bytes leave a running shell and its tail untouched.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: an invalid record names its file and authorizes no signal even beside a valid group
 test('FM-ready-C0(1) launch, failed ps, and delayed marker finish before C1 rejects', SETTLES_WITHIN, async (t) => {
   const { began, content, beforeScratch, directory, beforeStart } = c0(t);
   const launchGate = join(directory, 'launch-release');
@@ -754,34 +605,8 @@ test('FM-ready-C0(1) launch, failed ps, and delayed marker finish before C1 reje
   console.log(`C595_CELL ${JSON.stringify({ cell: 'FM-ready-C0(1)', recordCell: 'R-C1', content, completedPrefix: [], beforeScratch, beforeStart, events, started })}`);
 });
 
-// Host reason: wiring; under D30's awaiting-split exception, the actual partial directory is refused and the real empty record stays unchanged.
-// Deterministic counterpart: test/sign-refusal.test.mjs :: S16: an unreadable unfinished write stops a start before any kill or rewrite
-test('given an unreadable partial record beside an empty record, the start writes nothing and names the sign', SETTLES_WITHIN, async (t) => {
-  const directory = scratch(t);
-  const state = stateOf(directory);
-  writeGroups(state, []);
-  writeFileSync(streamPath(state), '');
-  UNREMOVABLE['where the partial record is a directory'](state);
-
-  const failure = await failureOf(killIn(directory));
-  assert.deepEqual(readGroups(state), []);
-  assertPartialSign(failure, directory);
-});
-
-// Host reason: wiring; under D30's awaiting-split exception, the actual partial directory stays named without depending on the sink.
-// Deterministic counterpart: test/sign-refusal.test.mjs :: S16: an unreadable unfinished write stops a start before any kill or rewrite
-test('given an unreadable partial record and a refusing sink, the start still names the partial record and writes nothing', SETTLES_WITHIN, async (t) => {
-  const directory = scratch(t);
-  const state = stateOf(directory);
-  writeGroups(state, []);
-  UNREMOVABLE['where the partial record is a directory'](state);
-
-  const failure = await failureOf(killRecordedGroups({ directory: state, sink: refusingSink(directory) }));
-
-  assertPartialSign(failure, directory);
-  assert.deepEqual(readGroups(state), []);
-});
-
+// Host reason: wiring; verify that invalid record bytes leave a running shell and its tail untouched.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: an invalid record names its file and authorizes no signal even beside a valid group
 // proves R-STATE-11
 test('given a record whose content cannot be read as entries, the call kills nothing, and fails naming the record\'s file', SETTLES_WITHIN, async (t) => {
   const targetStarted = performance.now();
@@ -865,16 +690,7 @@ test('given a record whose content cannot be read as entries, the call kills not
   // A record torn part-way, JSON that is no list, entries missing a field or holding one of the
   // wrong type, a card that is no issue number, and a group id no dispatch's group can have: 1 is
   // launchd's.
-  const contents = [
-    '[{"group": 4242, "sta',
-    '{"group": 4242}',
-    '[{"group": "4242", "started": 0, "dispatch": "d-1"}]',
-    '[{"group": 4242, "dispatch": "d-1"}]',
-    '[{"group": 4242, "started": 0}]',
-    '[{"group": 1, "started": 0, "dispatch": "d-1"}]',
-    '[{"group": 4242, "started": 0, "dispatch": "d-1", "card": {"unexpected": true}}]',
-    '[{"group": 4242, "started": 0, "dispatch": "d-1", "card": "1412"}]',
-  ];
+  const contents = invalidRecords();
   trace('target', 'setup.return', { caseIds: contents.map((_, index) => `C${index + 1}`) });
   if (process.env.C595_FORCE_PS_POLLS && !fmPhase) trace('target', 'force.input', { marker: process.env.C595_FORCE_MARKER ?? null, position: 8, content: contents[7], completedPrefix: ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'], affectedPhase: 'ps.poll', noMatchPolls: Number(process.env.C595_FORCE_PS_POLLS), expectedBase: 'S8-F-bound', expectedHead: 'S8-complete' });
   if (scratchReads > 0) trace('target', 'force.input', { marker: process.env.C595_FORCE_MARKER ?? null, position: 8, content: contents[7], completedPrefix: ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7'], precedingNoMatchPolls: priorPolls, scratchReads, affectedPhase: 'scratch.realpathSync', expectedBase: 'S8-P-bound', expectedHead: 'S8-complete' });
@@ -1016,6 +832,8 @@ test('given a record whose content cannot be read as entries, the call kills not
  */
 const silentPs = (directory) => fixture(directory, 'ps', 'exec /usr/bin/tail -f "$here/hold"');
 
+// Host reason: real deadline; the read or its inherited output pipe remains open past the budget.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a failed or incomplete identity read retains the attributed entry without delivering a signal
 // proves R-STATE-11
 test('given a recorded group whose start-time read never answers, the call kills no process of that group, fails naming its entry, and the record still holds that entry', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
@@ -1032,6 +850,8 @@ test('given a recorded group whose start-time read never answers, the call kills
   assert.deepEqual(readGroups(stateOf(directory)), [entry]);
 });
 
+// Host reason: real deadline; the read or its inherited output pipe remains open past the budget.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a failed or incomplete identity read retains the attributed entry without delivering a signal
 // proves R-STATE-11
 test('a start-time read that exits 0 but leaves output open past its deadline does not authorize a recorded kill', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
@@ -1075,6 +895,8 @@ const FAILING_READS = {
 };
 
 for (const [how, [body, cause]] of Object.entries(FAILING_READS)) {
+  // Host reason: OS behaviour; live process probes distinguish an incomplete tool answer from disappearance.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a failed or incomplete identity read retains the attributed entry without delivering a signal
   test(`given a recorded group with a live member whose start-time read ${how}, the call kills no process of that group, fails naming its entry, and the record still holds that entry`, SETTLES_WITHIN, async (t) => {
     const directory = scratch(t);
     const started = await startGroup(t, directory, 'group');
@@ -1108,52 +930,8 @@ const startsAs = (directory, lstart) => fixture(directory, 'ps', [
   'esac',
 ].join('\n'));
 
-/**
- * The second each malformed start below names, were it taken for a real start: 2026-09-28
- * 12:00:00 UTC, a Monday, 1790596800 seconds since the epoch, by
- * `date -u -j -f "%Y-%m-%d %H:%M:%S" "2026-09-28 12:00:00" +%s`.
- */
-const CARRIED_INTO = 1790596800;
-
-/**
- * Asserts that, given a live group whose entry records `CARRIED_INTO` and whose start-time read
- * lists every member as starting at `malformed`, L1's kill of recorded groups kills no process of
- * that group, fails naming its entry, and keeps that entry. A read that took the start for that
- * second would find the leader's start the one recorded, and kill the group.
- */
-async function refusesStart(t, malformed) {
-  const directory = scratch(t);
-  const started = await startGroup(t, directory, 'group');
-  const entry = entryFor(started, { started: CARRIED_INTO, dispatch: 'd-impossible', card: 35 });
-  writeGroups(stateOf(directory), [entry]);
-
-  await assert.rejects(killIn(directory, { host: { ...realHost, ps: startsAs(directory, malformed) }, readTimeout: 300 }), (failure) => {
-    for (const named of [`group ${started.group}`, 'd-impossible', '#35']) assert.ok(failure.message.includes(named), `the failure does not name ${named}: ${failure.message}`);
-    return true;
-  });
-
-  assert.equal(alive(started.leader) && alive(started.member), true, 'a process of the group was killed');
-  assert.deepEqual(readGroups(stateOf(directory)), [entry]);
-}
-
-/** Start times no calendar holds, each of which a day, hour, minute or second carried into the next would make `CARRIED_INTO`. */
-const IMPOSSIBLE_STARTS = ['Mon Aug 59 12:00:00 2026', 'Sun Sep 27 36:00:00 2026', 'Mon Sep 28 11:60:00 2026', 'Mon Sep 28 11:59:60 2026'];
-
-for (const impossible of IMPOSSIBLE_STARTS) {
-  test(`given a recorded group whose start-time read lists every member with the start ${impossible}, which no calendar holds, the call kills no process of that group, fails naming its entry, and the record still holds that entry`, SETTLES_WITHIN, (t) => refusesStart(t, impossible));
-}
-
-/**
- * Starts that hold `CARRIED_INTO`'s fields but are not how `ps` prints it, `Mon Sep 28 12:00:00
- * 2026`: one names the wrong weekday, and one pads a two-digit day as `ps` pads only a day of
- * one digit.
- */
-const MISPRINTED_STARTS = { 'the wrong weekday': 'Tue Sep 28 12:00:00 2026', 'a two-digit day padded': 'Mon Sep  28 12:00:00 2026' };
-
-for (const [how, misprinted] of Object.entries(MISPRINTED_STARTS)) {
-  test(`given a recorded group whose start-time read lists every member with the entry's start printed with ${how}, the call kills no process of that group, fails naming its entry, and the record still holds that entry`, SETTLES_WITHIN, (t) => refusesStart(t, misprinted));
-}
-
+// Host reason: wiring; the platform C library supplies the padded start date under the reader locale.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a padded one-digit start admits the recorded group and attributes both kills
 test('given a recorded group whose leader\'s start falls on a one-digit day, and whose start-time read prints it as the C library\'s %c does, the call kills every process in the group and clears its entry', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const started = await startGroup(t, directory, 'group');
@@ -1169,6 +947,8 @@ test('given a recorded group whose leader\'s start falls on a one-digit day, and
   assert.deepEqual(readGroups(stateOf(directory)), []);
 });
 
+// Host reason: OS behaviour; live process probes distinguish an incomplete tool answer from disappearance.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a failed or incomplete identity read retains the attributed entry without delivering a signal
 test('given a recorded group whose leader is dead and whose live member\'s start-time read exits 1 and prints nothing, the call kills no process of that group, fails naming its entry, and the record still holds that entry', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const started = await withoutLeader(t, await startGroup(t, directory, 'group'));
@@ -1206,6 +986,8 @@ function writeTableLess(directory, group) {
   writeFileSync(join(directory, 'table'), rows.map((row) => `${row}\n`).join(''));
 }
 
+// Host reason: OS behaviour; live process probes distinguish an incomplete tool answer from disappearance.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a failed or incomplete identity read retains the attributed entry without delivering a signal
 test('given a live group that is not the recorded one, whose start-time read prints the table less its live leader\'s row and exits 0, the call kills no process of that group, fails naming its entry, and the record still holds that entry', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const started = await startGroup(t, directory, 'group');
@@ -1227,6 +1009,8 @@ test('given a live group that is not the recorded one, whose start-time read pri
   assert.deepEqual(readGroups(stateOf(directory)), [entry]);
 });
 
+// Host reason: real deadline; the read or its inherited output pipe remains open past the budget.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a failed or incomplete identity read retains the attributed entry without delivering a signal
 // proves R-STATE-11
 test('a leaderless start-time table whose output closes after its deadline fails as a timeout', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
@@ -1261,6 +1045,8 @@ const ANSWERED_SHORT = {
 };
 
 for (const [how, [body, cause]] of Object.entries(ANSWERED_SHORT)) {
+  // Host reason: real deadline; the read or its inherited output pipe remains open past the budget.
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a failed or incomplete identity read retains the attributed entry without delivering a signal
   test(`given a recorded group whose first start-time read ${how} and whose next never answers, the call kills no process of that group, fails saying what the read that answered left out, and the record still holds that entry`, SETTLES_WITHIN, async (t) => {
     const directory = scratch(t);
     const started = await startGroup(t, directory, 'group');
@@ -1280,6 +1066,8 @@ for (const [how, [body, cause]] of Object.entries(ANSWERED_SHORT)) {
   });
 }
 
+// Host reason: wiring; the executable marker would disclose a launch even if its answer were discarded.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a failed or incomplete identity read retains the attributed entry without delivering a signal
 test('given a recorded group and no time to read its start times, the call reads nothing, kills no process of that group, fails saying the reads ran out of time, and the record still holds that entry', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const started = await startGroup(t, directory, 'group');
@@ -1299,28 +1087,6 @@ test('given a recorded group and no time to read its start times, the call reads
   assert.deepEqual(readGroups(stateOf(directory)), [entry]);
 });
 
-/** A sink whose stream lies under a regular file in `directory`, so it refuses every append. */
-function refusingSink(directory) {
-  writeFileSync(join(directory, 'blocked'), '');
-  return openSink({ directory: join(directory, 'blocked', 'state'), run: 'r-test', now: () => 0 });
-}
-
-/** What `call` rejects with; it fails the test where the call settles. */
-const failureOf = (call) => call.then(() => assert.fail('the call settled without rejecting'), (error) => error);
-
-/**
- * Asserts that `failure` names, each on a line of its own, the kill of every process of each
- * group `named` holds, by its pid, under that group's dispatch id and card.
- */
-function assertNamesKills(failure, named) {
-  const lines = failure.message.split('\n');
-  for (const [started, dispatch, card] of named) {
-    for (const pid of [started.leader, started.member]) {
-      assert.ok(lines.some((line) => line.includes(`"pid":${pid}`) && line.includes(dispatch) && line.includes(`#${card}`)), `the failure does not name the kill of ${pid} under ${dispatch} and #${card}: ${failure.message}`);
-    }
-  }
-}
-
 /** Two groups started outside Rigger in `directory`, both recorded in its state directory. */
 async function twoRecorded(t, directory) {
   const one = await startGroup(t, directory, 'one');
@@ -1329,6 +1095,8 @@ async function twoRecorded(t, directory) {
   return { pids: [one.leader, one.member, other.leader, other.member], named: [[one, 'd-one', 11], [other, 'd-other', 22]] };
 }
 
+// Host reason: wiring; actual process deaths and filesystem refusal during event publication.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a refused sink reports all four recorded kills under their own dispatches and clears the entries
 test('given a sink that refuses every append and two recorded groups, every process of both is dead, the record holds neither entry, and the call rejects naming every unrecorded kill with its dispatch id and card', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const { pids, named } = await twoRecorded(t, directory);
@@ -1341,6 +1109,8 @@ test('given a sink that refuses every append and two recorded groups, every proc
   assertNamesKills(failure, named);
 });
 
+// Host reason: wiring; actual process deaths and filesystem refusal during event publication.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a refused sink reports all four recorded kills under their own dispatches and clears the entries
 test('given a sink that refuses every append and a record that refuses its rewrite, the call still rejects naming every unrecorded kill, with the record\'s failure on it', SETTLES_WITHIN, async (t) => {
   const directory = scratch(t);
   const { pids, named } = await twoRecorded(t, directory);

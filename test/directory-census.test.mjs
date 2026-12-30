@@ -56,15 +56,44 @@ function dispatchIn(directory, options) {
 }
 
 
-// proves R-STATE-17, R-STATE-7
-test('given a dispatch whose command starts a process that leaves its group, working under the dispatch\'s directory, and then exits 0, that process is not alive when the dispatch settles', SETTLES_WITHIN, async (t) => {
+function checkDispatch(observations) {
+  const failures = [];
+  for (const [label, observe] of observations) {
+    try {
+      observe();
+    } catch (cause) {
+      failures.push(new Error(label + ' — ' + cause.message, { cause }));
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, failures.map(error => error.message).join('\n'));
+}
+
+// Host reason: OS behaviour; a detached tail escapes its group and the stream must identify the actual executable.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: dispatch records its directory identity and attributes only the escaped member under it
+// proves R-STATE-17, R-STATE-7, R-STATE-12
+test('a returning dispatch ends its escaped process and records its name, command, dispatch and card', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
 
   const result = await dispatchIn(directory, { id: 'd-census', card: 1412, command: leavingInSub(directory) });
-
-  assert.equal(result.exit, 0);
-  assert.equal(alive(Number(read(directory, 'left.pid'))), false, 'the process working under the dispatch\'s directory is alive');
+  checkDispatch([
+    ['command exit', () => {
+      assert.equal(result.exit, 0);
+    }],
+    ['escaped process liveness', () => {
+      assert.equal(alive(Number(read(directory, 'left.pid'))), false, 'the process working under the dispatch\'s directory is alive');
+    }],
+    ['kill attribution', () => {
+      const left = Number(read(directory, 'left.pid'));
+      // The name is the executable the fixture ran, and the command line the arguments it gave, each
+      // read off the fixture rather than asked of `ps`.
+      const kills = readEvents(stateOf(directory)).filter((event) => event.layer === 'L0' && event.pid === left);
+      assert.deepEqual(kills.map(({ event, name, cmd, dispatch: id, card }) => ({ event, name, cmd, id, card })), [
+        { event: 'survivor.killed', name: 'tail', cmd: `/usr/bin/tail -f ${directory}/hold`, id: 'd-census', card: 1412 },
+      ]);
+    }],
+  ]);
 });
+
 
 // Host reason: OS behaviour; real session descendants outside the group and workspace must be ended and recorded.
 // Ordinary decision counterpart: test/exit-budget.test.mjs :: dispatch descendant decisions preserve identities, endings, isolation and the known escape
@@ -216,21 +245,8 @@ test('T6: the immediate double fork no read attributes to the dispatch is the kn
   }
 });
 
-// proves R-STATE-17, R-STATE-12
-test('given a dispatch whose command starts a process that leaves its group, working under the dispatch\'s directory, and then exits 0, the stream records that process\'s kill under the dispatch\'s id and card, naming its process name and command line', SETTLES_WITHIN, async (t) => {
-  const directory = holding(t);
-
-  await dispatchIn(directory, { id: 'd-census', card: 1412, command: leavingInSub(directory) });
-
-  const left = Number(read(directory, 'left.pid'));
-  // The name is the executable the fixture ran, and the command line the arguments it gave, each
-  // read off the fixture rather than asked of `ps`.
-  const kills = readEvents(stateOf(directory)).filter((event) => event.layer === 'L0' && event.pid === left);
-  assert.deepEqual(kills.map(({ event, name, cmd, dispatch: id, card }) => ({ event, name, cmd, id, card })), [
-    { event: 'survivor.killed', name: 'tail', cmd: `/usr/bin/tail -f ${directory}/hold`, id: 'd-census', card: 1412 },
-  ]);
-});
-
+// Host reason: real deadline; the command must reach its marker before the dispatch times out and its escaped process must die.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: dispatch records its directory identity and attributes only the escaped member under it
 // proves R-STATE-17, R-STATE-8
 test('given a dispatch that outlives its timeout and has started a process that leaves its group, working under the dispatch\'s directory, that process is not alive when the dispatch settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -244,21 +260,35 @@ test('given a dispatch that outlives its timeout and has started a process that 
   assert.equal(alive(Number(read(directory, 'left.pid'))), false, 'the process working under the dispatch\'s directory is alive');
 });
 
+// Host reason: wiring; compare the entry written by a running dispatch to the native device, inode and real path.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: dispatch records its directory identity and attributes only the escaped member under it
 // proves R-STATE-17
-test('while a dispatch runs, its record entry carries the dispatch\'s directory', SETTLES_WITHIN, async (t) => {
+test('a running dispatch records the directory path, device and inode and ends its escaped process at settlement', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   const settled = dispatchIn(directory, { id: 'd-census', card: 1412, command: holdingInSub(directory) });
   await until(() => existsSync(join(directory, 'ready')), t);
 
   const group = Number(read(directory, 'command.pid'));
   const entries = readGroups(stateOf(directory)).filter((entry) => entry.group === group);
+  const { dev, ino } = statSync(realpathSync.native(directory), { bigint: true });
   writeFileSync(join(directory, 'release'), '');
   await settled;
 
-  assert.deepEqual(entries.map((entry) => entry.workspace), [realpathSync.native(directory)]);
-  assert.equal(alive(Number(read(directory, 'left.pid'))), false, 'the process working under the recorded dispatch directory is alive after settlement');
+  checkDispatch([
+    ['workspace', () => {
+      assert.deepEqual(entries.map((entry) => entry.workspace), [realpathSync.native(directory)]);
+    }],
+    ['directory identity', () => {
+      assert.deepEqual(entries.map(({ device, inode }) => ({ device, inode })), [{ device: String(dev), inode: String(ino) }]);
+    }],
+    ['escaped process liveness', () => {
+      assert.equal(alive(Number(read(directory, 'left.pid'))), false, 'the process working under the recorded dispatch directory is alive after settlement');
+    }],
+  ]);
 });
 
+// Host reason: OS behaviour; observe the survivor in the unrelated directory after a real sweep.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: dispatch records its directory identity and attributes only the escaped member under it
 // proves R-STATE-17
 test('given a process outside every group Rigger created, working in a sibling of the dispatch\'s directory whose name begins with that directory\'s name, the census leaves it alive', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -273,6 +303,8 @@ test('given a process outside every group Rigger created, working in a sibling o
   assertUntouched(sibling, 'the process working in the sibling directory');
 });
 
+// Host reason: OS behaviour; resolve the live workspace through an alias or a new inode before examining the survivor.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: dispatch records its directory identity and attributes only the escaped member under it
 // proves R-STATE-17
 test('given a dispatch\'s directory named through a symbolic link, a process working under the directory the link resolves to is ended', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -286,6 +318,8 @@ test('given a dispatch\'s directory named through a symbolic link, a process wor
   assert.ok(processState(under).startsWith('Z') || !alive(under), 'the process working under the directory the link resolves to is alive');
 });
 
+// Host reason: wiring; verify that the outside process remains alive and running across the actual adapter call.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a foreign listing or a call without a workspace leaves the outside process untouched
 // proves R-STATE-17
 test('given a command run through L0\'s adapter that is not a dispatch, a process outside its group working under the command\'s working directory is left alive', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -297,6 +331,8 @@ test('given a command run through L0\'s adapter that is not a dispatch, a proces
   assertUntouched(Number(read(directory, 'left.pid')), 'the process working under the command\'s working directory');
 });
 
+// Host reason: OS behaviour; observe the survivor in the unrelated directory after a real sweep.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: dispatch records its directory identity and attributes only the escaped member under it
 // proves R-STATE-17
 test('given two dispatches running at once, each in its own directory, ending one leaves alive every process under the other\'s directory', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -347,12 +383,18 @@ async function refusedWhileHeld(t, held) {
   await running;
 }
 
+// Host reason: wiring; the second executable must never reach its marker while the first shell still holds the directory.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a held workspace refuses both itself and its child before a second command can start
 // proves R-STATE-17
 test('given a second dispatch started while a running dispatch holds the same directory, the second starts no process, fails naming the directory, and changes nothing', SETTLES_WITHIN, (t) => refusedWhileHeld(t, (directory) => directory));
 
+// Host reason: wiring; the second executable must never reach its marker while the first shell still holds the directory.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a held workspace refuses both itself and its child before a second command can start
 // proves R-STATE-17
 test('given a second dispatch started in a directory under one a running dispatch holds, the second starts no process, fails naming the directory, and changes nothing', SETTLES_WITHIN, (t) => refusedWhileHeld(t, (directory) => join(directory, 'sub')));
 
+// Host reason: real deadline; a blocked tool or pipe must be cut off without accepting incomplete evidence.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: an interrupted listing or stopped-state read releases only the process already held
 // proves R-STATE-17
 test('given a census read that never answers, the dispatch\'s call still settles, no process of its group is alive when it does, and the stream records that the directory\'s census could not be read, naming the directory', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -371,6 +413,8 @@ test('given a census read that never answers, the dispatch\'s call still settles
   ]);
 });
 
+// Host reason: real deadline; a blocked tool or pipe must be cut off without accepting incomplete evidence.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: an interrupted listing or stopped-state read releases only the process already held
 // proves R-STATE-17, R-STATE-19
 test('a directory listing cut before its path at the read deadline records the directory as unread', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -390,6 +434,8 @@ test('a directory listing cut before its path at the read deadline records the d
   assertUntouched(outside, 'the process working in the directory');
 });
 
+// Host reason: real deadline; a blocked tool or pipe must be cut off without accepting incomplete evidence.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: an interrupted listing or stopped-state read releases only the process already held
 // proves R-STATE-17, R-STATE-19
 test('a cut state read during the directory sweep records the directory as unread', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -417,6 +463,8 @@ test('a cut state read during the directory sweep records the directory as unrea
   assertUntouched(outside, 'the process working in the directory');
 });
 
+// Host reason: wiring; observe actual death even when the emitter refuses the kill event.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: refusing the directory kill event reports its identity after ending the process
 // proves R-STATE-17, R-STATE-12
 test('given a sink that refuses every append, every process the census found is not alive after the call, and the call rejects naming each unrecorded kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -431,6 +479,8 @@ test('given a sink that refuses every append, every process the census found is 
   assert.match(refused.message, new RegExp(`survivor\\.killed \\{"pid":${left},"name":"tail"`));
 });
 
+// Host reason: wiring; verify that the outside process remains alive and running across the actual adapter call.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a foreign listing or a call without a workspace leaves the outside process untouched
 // proves R-STATE-17
 test('given a census tool that lists every process as another user\'s, the census leaves alive a process working under the dispatch\'s directory', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -445,6 +495,8 @@ test('given a census tool that lists every process as another user\'s, the censu
   assertUntouched(Number(read(directory, 'left.pid')), 'the process listed as another user\'s');
 });
 
+// Host reason: wiring; the executable must leave no marker in the real unrepresentable path.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a path the census cannot represent is refused before spawn
 // proves R-STATE-17
 test('given a dispatch\'s directory whose real path holds a character the census cannot read back, the command never starts, and the call fails naming the directory', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -503,6 +555,8 @@ async function terminated(t, directory, command, lsof = '') {
   return { signal, said };
 }
 
+// Host reason: OS behaviour; a real signal must end the caller and the detached process outside its group.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit cleanup records a directory kill after confirming the stopped member by pid
 // proves R-STATE-17, R-STATE-9
 test('given a dispatch running with a process that left its group, working under the dispatch\'s directory, when the calling process receives SIGTERM, that process is not alive afterwards', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -570,6 +624,8 @@ function hoppingOutside(directory, body) {
   return fixture(directory, 'command', body);
 }
 
+// Host reason: OS behaviour; an actual fork races the first listing and both generations must be gone.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a directory sweep repeats after delivery and ends a successor absent from its first listing
 // proves R-STATE-17, R-STATE-7
 test('given a dispatch exiting 0 whose process outside its group, once the census has listed it, forks a successor in the dispatch\'s directory and exits before the census stops it, the successor is not alive when the dispatch settles, and its kill is recorded', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -580,6 +636,8 @@ test('given a dispatch exiting 0 whose process outside its group, once the censu
   await assertSuccessorEnded(directory, stateOf(directory), 'survivor.killed');
 });
 
+// Host reason: OS behaviour; an actual fork races the first listing and both generations must be gone.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a directory sweep repeats after delivery and ends a successor absent from its first listing
 // proves R-STATE-17, R-STATE-8
 test('given a dispatch outliving its timeout whose process outside its group, once the census has listed it, forks a successor in the dispatch\'s directory and exits before the census stops it, the successor is not alive when the dispatch settles, and its kill is recorded', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -592,6 +650,8 @@ test('given a dispatch outliving its timeout whose process outside its group, on
   await assertSuccessorEnded(directory, stateOf(directory), 'survivor.killed');
 });
 
+// Host reason: OS behaviour; an actual fork races the first listing and both generations must be gone.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a directory sweep repeats after delivery and ends a successor absent from its first listing
 // proves R-STATE-17, R-STATE-9
 test('given a dispatch whose process outside its group, once the exit cleanup\'s census has listed it, forks a successor in the dispatch\'s directory and exits before the census stops it, the successor is not alive after the caller receives SIGTERM, and its kill is recorded', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -603,6 +663,8 @@ test('given a dispatch whose process outside its group, once the exit cleanup\'s
   await assertSuccessorEnded(directory, stateOf(directory), 'survivor.killed');
 });
 
+// Host reason: OS behaviour; an actual fork races the first listing and both generations must be gone.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a directory sweep repeats after delivery and ends a successor absent from its first listing
 // proves R-STATE-17, R-STATE-10
 test('given a recorded dispatch whose process, once a start\'s census has listed it, forks a successor in the dispatch\'s directory and exits before the census stops it, the start leaves the successor not alive, and records its kill', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -619,6 +681,8 @@ test('given a recorded dispatch whose process, once a start\'s census has listed
   await assertSuccessorEnded(directory, state, 'recorded.killed');
 });
 
+// Host reason: OS behaviour; a process in the directory itself can remain visible as a zombie after delivery.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a directory sweep repeats after delivery and ends a successor absent from its first listing
 // proves R-STATE-17
 test('given a process outside every group Rigger created whose working directory is the dispatch\'s directory itself, it is not alive when the dispatch settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -629,6 +693,8 @@ test('given a process outside every group Rigger created whose working directory
   assert.ok(processState(at).startsWith('Z') || !alive(at), 'the process working in the dispatch\'s directory itself is alive');
 });
 
+// Host reason: real deadline; a blocked tool or pipe must be cut off without accepting incomplete evidence.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: an interrupted listing or stopped-state read releases only the process already held
 // proves R-STATE-17
 test('given a census whose read fails after it has stopped a process it listed in the dispatch\'s directory, the call settles leaving no process stopped, and records that the census could not be read', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -645,22 +711,8 @@ test('given a census whose read fails after it has stopped a process it listed i
   assert.equal(readEvents(stateOf(directory)).filter((event) => event.event === 'directory.unread').length, 1);
 });
 
-// proves R-STATE-17
-test('while a dispatch runs, its record entry carries the device and inode of its directory\'s real path', SETTLES_WITHIN, async (t) => {
-  const directory = holding(t);
-  const settled = dispatchIn(directory, { id: 'd-census', card: 1412, command: holdingInSub(directory) });
-  await until(() => existsSync(join(directory, 'ready')), t);
-
-  const group = Number(read(directory, 'command.pid'));
-  const entries = readGroups(stateOf(directory)).filter((entry) => entry.group === group);
-  const { dev, ino } = statSync(realpathSync.native(directory), { bigint: true });
-  writeFileSync(join(directory, 'release'), '');
-  await settled;
-
-  assert.deepEqual(entries.map(({ device, inode }) => ({ device, inode })), [{ device: String(dev), inode: String(ino) }]);
-  assert.equal(alive(Number(read(directory, 'left.pid'))), false, 'the process working under the recorded directory identity is alive after settlement');
-});
-
+// Host reason: OS behaviour; resolve the live workspace through an alias or a new inode before examining the survivor.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: dispatch records its directory identity and attributes only the escaped member under it
 // proves R-STATE-17, R-STATE-7
 test('given a dispatch whose command removes its own directory and makes it again at the same path, leaving there a process outside its group, that process is not alive when the dispatch settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -713,6 +765,8 @@ function recordedWithScratch(directory) {
   return { state, work: realpathSync.native(work), role: realpathSync.native(role) };
 }
 
+// Host reason: OS behaviour; use actual directory identity and process survival to distinguish retained and replaced scratch.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a recorded scratch census attributes a kill only while the recorded identity still matches
 // proves R-STATE-17, R-STATE-10
 test('given a recorded dispatch whose scratch directory is still the one recorded, a later start ends a process working there, and records its kill under the dispatch\'s id and card', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -727,6 +781,8 @@ test('given a recorded dispatch whose scratch directory is still the one recorde
   assert.deepEqual(kills.map(({ event, dispatch: id, card, directory: swept }) => ({ event, id, card, swept })), [{ event: 'recorded.killed', id: 'd-dead', card: 1412, swept: role }]);
 });
 
+// Host reason: OS behaviour; use actual directory identity and process survival to distinguish retained and replaced scratch.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a recorded scratch census attributes a kill only while the recorded identity still matches
 // proves R-STATE-17, R-STATE-10
 test('given a recorded dispatch whose scratch directory was replaced at its path, a later start sweeps nothing there, leaves a process working there alive, and records the directory skipped and why', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -777,6 +833,8 @@ const SCRATCH_CALLER = [
   'setInterval(() => {}, 1_000);',
 ].join('\n');
 
+// Host reason: OS behaviour; a real signal must end the caller and the detached process outside its group.
+// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit cleanup records a directory kill after confirming the stopped member by pid
 // proves R-STATE-17, R-STATE-9
 test('given a dispatch running with a process that left its group, working in the dispatch\'s scratch directory, when the calling process receives SIGTERM, that process is not alive afterwards, and its kill is recorded', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);

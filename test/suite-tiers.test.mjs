@@ -148,6 +148,9 @@ const originalConverting = [
 const expectedLists = {
   host: [...originalHost, 'test/suite-tiers.test.mjs'].sort(),
   awaiting: originalHost.filter(file => ![
+    'test/directory-census.test.mjs',
+    'test/exit-cleanup.test.mjs',
+    'test/kill-recorded.test.mjs',
     'test/never-stop.test.mjs',
     'test/process-adapter.test.mjs',
     'test/read-deadline.test.mjs',
