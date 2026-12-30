@@ -69,18 +69,18 @@ under tag 2204, on the laptop, with `--test-name-pattern 'where the read'` over
 
 ## Checks at the head
 
-Each run through `suite-slot.sh` under tag 2204 on the laptop, 2026-12-29, at `ef03a6c3`, which the
-commit holding this entry changes only by this entry:
+Each run through `suite-slot.sh` under tag 2204 on the laptop, 2026-12-30, at `69ea81e9`, which
+merges `origin/main` at `390ecac5`, where #2130 merged; the commit holding this entry changes only
+this entry:
 
-- `npm test`: 11,588 tests, 11,585 pass, 0 fail, 1 skipped, 2 todo.
-- `sh test/suite.sh --host` on `test/dispatch-activities-host.test.mjs`,
-  `test/judge-leftovers.test.mjs`, `test/once-host.test.mjs`, `test/escalation-once-host.test.mjs`
-  and `test/card-workflow-host.test.mjs`, which reach the removal or `dispatchRole`: 172 tests, 172
-  pass.
-- `npm run budget:package`: 15,470 production lines, against a budget of 15,560; the fix adds a
-  condition to a line and no line.
+- `npm test`: 11,640 tests, 11,637 pass, 0 fail, 1 skipped, 2 todo.
 - `npm run matrix:check`: the matrix is current; 106 of 579 requirements have no test.
+- `npm run check:ids` and `npm run check:references`: 0 findings each.
 - `npm run lint:spec-style`: 0 findings.
+- `npm run budget:package`: 15,515 production lines, against a budget of 15,660; the fix adds a
+  condition to a line and no line.
+- `npm run preflight -- 2204`: every check passes, `lands-in` among them.
 
-The branch carries #2130's commits until #2130 merges; then `origin/main` is merged in, and the pull
-request opens from that head.
+At `ef03a6c3`, before the merges, `sh test/suite.sh --host` on `test/dispatch-activities-host.test.mjs`,
+`test/judge-leftovers.test.mjs`, `test/once-host.test.mjs`, `test/escalation-once-host.test.mjs` and
+`test/card-workflow-host.test.mjs`, which reach the removal or `dispatchRole`, passed 172 of 172.
