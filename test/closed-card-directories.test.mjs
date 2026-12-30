@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path';
 
 import { run as runVerb } from '../src/cli/run.mjs';
 import { writeGroups } from '../src/execution/groups.mjs';
-import { closedCardsHandle, emptyDirectory, makeScratch, removeCardDirectories } from '../src/execution/workspace.mjs';
+import { emptyDirectory, makeScratch, removeCardDirectories } from '../src/execution/workspace.mjs';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { claimWithAgent, plannedAgent, refusingAppend } from './claim-world.mjs';
@@ -342,6 +342,8 @@ test('a make whose recorded time L1 cannot read keeps the workspace and every di
   await here.ran;
   const { asked } = here.made[12];
   census(listed(() => ''))(asked);
+  // Loaded here, so that `proof:diff` can load the file where L1 has no such look.
+  const { closedCardsHandle } = await import('../src/execution/workspace.mjs');
   const look = (ts) => closedCardsHandle({ ...asked, record: () => asked.record().map((event) => (event.event === 'workspace.made' && event.role === undefined && ts !== undefined ? { ...event, ts } : event)) }).remove(12);
   const kept = await look('no time');
   assert.deepEqual(standingOf(directoriesOf(here.made[12])), ALL);
