@@ -1106,6 +1106,14 @@ test('the close of the status issue reopens admission after refused trials only 
     assert.equal(world.admission().closers.filter(({ limit }) => limit?.trial).length, refused, 'the premise: the trials were refused');
     return world;
   };
+  /** Waits until `pulling` holds card 7's trial dispatch, or ends having admitted none, and asserts the trial runs. */
+  const heldTrial = async (world, pulling) => {
+    let ended = false;
+    pulling.then(() => { ended = true; }, () => { ended = true; });
+    await waitFor(() => ended || world.agent.held(7, 'reviewer'), ADMITTED_WITHIN);
+    assert.ok(world.agent.held(7, 'reviewer'), 'the premise: a trial is admitted and runs');
+    assert.equal(pulled(world).at(-1).trial, true, 'the premise: a trial runs');
+  };
   for (const refused of [1, 2]) {
     await t.test(`${refused} refused, the label taken off and then the issue closed`, async () => {
       const world = await refusedTrials(refused);
@@ -1134,8 +1142,7 @@ test('the close of the status issue reopens admission after refused trials only 
       await world.clock.advance(world.clock.now() + HOUR * 2 ** refused);
       world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1, hold: true });
       const pulling = world.pull();
-      await waitFor(() => world.agent.held(7, 'reviewer'), ADMITTED_WITHIN);
-      assert.equal(pulled(world).at(-1).trial, true, 'the premise: a trial runs');
+      await heldTrial(world, pulling);
       const [issue] = openStatus(world);
       await world.issues.writes.closeIssue(issue.number);
       issue.timeline.push({ kind: 'reopened', actor: 'the-owner', createdAt: issue.timeline.at(-1).createdAt });
@@ -1188,8 +1195,7 @@ test('the close of the status issue reopens admission after refused trials only 
       await world.clock.advance(world.clock.now() + HOUR * 2 ** refused);
       world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1, hold: true });
       const pulling = world.pull();
-      await waitFor(() => world.agent.held(7, 'reviewer'), ADMITTED_WITHIN);
-      assert.equal(pulled(world).at(-1).trial, true, 'the premise: a trial runs');
+      await heldTrial(world, pulling);
       const [issue] = openStatus(world);
       await world.issues.writes.closeIssue(issue.number);
       issue.timeline.push({ kind: 'reopened', actor: 'the-owner', createdAt: issue.timeline.at(-1).createdAt });
