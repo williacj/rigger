@@ -5504,11 +5504,11 @@ CLI and config row.
 | L1 | 2,100 |
 | L2 | 2,380 |
 | The gate | 50 |
-| L3 | 3,060 |
+| L3 | 3,160 |
 | L5 | 550 |
 | L6 | 10 |
 | CLI and config | 3,200 |
-| **Package** | **15,560** |
+| **Package** | **15,660** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5554,6 +5554,12 @@ Judging a pull request from the forge's comparison where its diff read fails (#1
 by 20. The rise is the 4 lines that card adds to the row and the 11 the row was already short,
 rounded up to the next ten. L2's row gives the 20, which it does not spend, so the package total
 does not change.
+
+Closing admission at a maker's and a judge's usage limit on the card workflow (#2128), with #2109
+beside it, raises L3's row and the package total by 100 each, on 2026-12-29. The sizes are
+judgments. Their premise is `src/scheduling/` at 3,046 lines on `main` at `f1b246d3`, measured by
+`npm run budget:package`, with about 21 lines from #2128 and about 11 from #2109. Work those cards
+do not name is outside the premise.
 
 Removing a scratch directory without holding the event loop, and by a deadline (#2130), raises L1's
 row and the package total by 150 each, on 2026-12-29: by 100, and by 50 more on the owner's ruling at

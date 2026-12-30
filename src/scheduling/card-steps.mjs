@@ -105,12 +105,50 @@ export function retryNext(firsts, retried) {
   return at === -1 ? undefined : at;
 }
 
+/** What a settle answers of a usage-limit hold whose closer was saved, recorded or not, which is owed its notice ("A provider's usage limit"). */
+const NOTICED = Object.freeze(['closed', 'unrecorded']);
+
+/** Each usage-limit hold the settles in `settled` answered, in their order. */
+const limitsOf = (settled) => settled.map((each) => each?.held).filter((held) => held !== undefined && held !== null);
+
+/** The first usage-limit hold any of `settled`, settles' answers, answered, as `held`, which a routed role keeps across its tries (P8); undefined where none did. */
+const limitOf = (settled) => limitsOf(settled)[0];
+
 /**
- * Whether a panel owes a hold its notice: where `decision`, L2's panel decision, is a hold, where any
- * of `tries` held, or where any of `failures`, those kept so far, failed after it saved its hold's
- * closer, as the `holdSaved` mark tells.
+ * Whether `value`, what a judge's try answered, is L2's hold of a judge whose dispatch never started,
+ * whose `held` tells of that hold's `admission.close` record (#2109), not of a usage limit: a judge
+ * stopped at a usage limit ran, so its try never answers `held`.
  */
-export const noticeOwed = ({ decision, tries, failures }) => decision?.action === 'hold' || tries.some((each) => each.value?.outcome === 'held') || failures.some(holdSaved);
+const heldByL2 = (value) => value?.outcome === 'held';
+
+/**
+ * The usage-limit hold of the settles in `settled` that a run reports. Each close after the owner's
+ * `resume` is its own, so a later one may not stand whole where an earlier one did: a refused record
+ * comes ahead of any other, then the first hold not whole, then a closed one.
+ */
+const reportedLimit = (settled) => {
+  const held = limitsOf(settled);
+  return held.find((each) => each === 'unrecorded') ?? held.find((each) => each !== 'closed') ?? held[0];
+};
+
+/** The values of `tries`, a panel's judges' tries, but L2's holds. */
+const judgeValues = (tries) => tries.map((each) => each.value).filter((value) => !heldByL2(value));
+
+/** The usage-limit hold of `tries`, a panel's judges' tries, that the panel reports, as `reportedLimit` says. */
+const judgeLimit = (tries) => reportedLimit(judgeValues(tries));
+
+/**
+ * Whether a panel owes a hold other than a usage limit's its notice: where `decision`, L2's panel
+ * decision, is a hold, where any of `tries` held, or where any of `failures`, those kept so far,
+ * failed after it saved its hold's closer, as the `holdSaved` mark tells.
+ */
+const holdOwed = ({ decision, tries, failures }) => decision?.action === 'hold' || tries.some((each) => each.value?.outcome === 'held') || failures.some(holdSaved);
+
+/**
+ * Whether a panel owes a hold its notice: where `holdOwed` says, or where any judge's settle answered
+ * a usage-limit hold whose closer was saved, recorded or not.
+ */
+export const noticeOwed = ({ decision, tries, failures }) => holdOwed({ decision, tries, failures }) || limitsOf(judgeValues(tries)).some((held) => NOTICED.includes(held));
 
 /**
  * The failure of run `run` where a judge's try answered a hold whose closer was saved and whose
@@ -122,19 +160,21 @@ const unrecordedHold = (run) => ApplicationFailure.create({ type: FAILURE_TYPES.
 const firstOf = (kept) => (kept.find(({ cancellation }) => cancellation) ?? kept[0]).failure;
 
 /**
- * The next step of the panel L2 answered, once `tries`, what each of its judges' tries came to, are
- * done, where `done` holds what each step after them came to, the run `cancelled` or not. A judge's
- * failure in a cancelled run ends it as cancelled before `decide`. Otherwise `decide` answers L2's
- * panel decision, an escalation it answers is written (the architect's ruling M6 on #1600), and then
- * a hold's notice, where `noticeOwed` says one is owed. A judge's failure, a failed `decide`, a failed
- * escalation write and a failed notice are kept, and the first fails the run only once all of these
- * are done (the architect's ruling on #2089). Where any try answered a hold whose `admission.close`
- * record was refused, `held: 'unrecorded'`, one failure saying so is reported ahead of them, a
- * cancellation still ending the run as one. Otherwise the run ends on the decision, the notice's
- * outcome joined to a hold's; where the Service ended any of the judges' dispatches by its
- * start-to-close timeout, it fails typed ("Redo on Temporal").
+ * The next step of the panel L2 answered for card `card`, once `tries`, what each of its judges'
+ * tries came to, are done, where `done` holds what each step after them came to, the run `cancelled`
+ * or not. A judge's failure in a cancelled run ends it as cancelled before `decide`. Otherwise
+ * `decide` answers L2's panel decision, an escalation it answers is written (the architect's ruling
+ * M6 on #1600), and then a hold's notice, where `noticeOwed` says one is owed. A hold of L2's whose
+ * `admission.close` record was refused, a judge's usage-limit hold that did not stand whole, a
+ * judge's failure, one that refused a record first, a failed `decide`, a failed escalation write and
+ * a failed notice are kept in that order, and the first fails the run only once all of these are done, a cancellation still ending
+ * the run as one (the architect's ruling on #2089; #2109; #2128's "The failure cells"). A notice
+ * owed only for a usage limit, its failure logged by the settle that made it, is not kept unless it
+ * is a cancellation. Otherwise the run ends on the decision, the notice's outcome joined to a hold's;
+ * where the Service ended any of the judges' dispatches by its start-to-close timeout, it fails typed
+ * ("Redo on Temporal").
  */
-export function panelNext({ tries, done, cancelled, run }) {
+export function panelNext({ card, tries, done, cancelled, run }) {
   const judged = tries.filter(failed);
   const decided = done.find(({ step }) => step === 'decide');
   if (decided === undefined) {
@@ -143,12 +183,16 @@ export function panelNext({ tries, done, cancelled, run }) {
   const decision = decided.value;
   const escalation = done.find(({ step }) => step === 'escalate');
   if (decision?.action === 'escalate' && escalation === undefined) return { step: 'escalate', decision };
-  const kept = [...judged, ...done.filter(failed)];
+  // A judge's settle that failed as its refused admission.close record was known first (`R-RECORD-9`).
+  const refusing = (each) => each.failure?.type === FAILURE_TYPES.unrecorded;
+  const failures = [...judged.filter(refusing), ...judged.filter((each) => !refusing(each)), ...done.filter((each) => failed(each) && each.step !== 'notice')];
+  const owing = { decision, tries, failures: failures.map(({ failure }) => failure) };
   const noticed = done.find(({ step }) => step === 'notice');
-  if (noticed === undefined && noticeOwed({ decision, tries, failures: kept.map(({ failure }) => failure) })) return { step: 'notice' };
-  // A hold whose record was refused was known first, so it is reported ahead of every failure kept after it (`R-RECORD-9`).
-  const reported = tries.some((each) => each.value?.held === 'unrecorded') ? [{ failure: unrecordedHold(run), cancellation: false }, ...kept] : kept;
-  if (reported.length > 0) return { step: 'throw', failure: firstOf(reported) };
+  if (noticed === undefined && noticeOwed(owing)) return { step: 'notice' };
+  // A hold whose record was refused, or a usage limit's not whole, was known first, so it is reported ahead of every failure kept after it (`R-RECORD-9`).
+  const refused = tries.some((each) => heldByL2(each.value) && each.value.held === 'unrecorded') ? [{ failure: unrecordedHold(run), cancellation: false }] : [];
+  const kept = [...refused, ...unheld(card, judgeLimit(tries), 'judge'), ...failures, ...(noticed !== undefined && failed(noticed) && (noticed.cancellation || holdOwed(owing)) ? [noticed] : [])];
+  if (kept.length > 0) return { step: 'throw', failure: firstOf(kept) };
   if (tries.some((each) => each.value?.ended === 'START_TO_CLOSE')) return { step: 'throw', failure: endedBy('dispatchRole', 'START_TO_CLOSE', run) };
   if (escalation !== undefined) return { step: 'return', answer: escalation.value };
   if (decision.action === 'hold' && noticed !== undefined) return { step: 'return', answer: { ...decision, outcome: noticed.value.outcome } };
@@ -156,15 +200,19 @@ export function panelNext({ tries, done, cancelled, run }) {
 }
 
 /**
- * The failure a run reports for card `card` where `held`, what became of its routed role's usage-limit
- * hold as its settle answered it, did not stand whole: a refused `admission.close` record is the
- * recording halt (`R-RECORD-9`), and a closer not saved, or not known to be, a failed step.
+ * The failure a run reports for card `card` where `held`, what became of the usage-limit hold of its
+ * `whose`, the role its settle names, as that settle answered it, did not stand whole: a refused
+ * `admission.close` record is the recording halt (`R-RECORD-9`), and a closer not saved, or not
+ * known to be, a failed step.
  */
-function unheldFailure(card, held) {
-  if (held === 'unrecorded') return ApplicationFailure.create({ type: FAILURE_TYPES.unrecorded, message: `card #${card}'s routed role was stopped at a usage limit, and the closer of its hold was saved, but the event sink refused its admission.close record`, nonRetryable: true });
+function unheldFailure(card, held, whose) {
+  if (held === 'unrecorded') return ApplicationFailure.create({ type: FAILURE_TYPES.unrecorded, message: `card #${card}'s ${whose} was stopped at a usage limit, and the closer of its hold was saved, but the event sink refused its admission.close record`, nonRetryable: true });
   const what = held === 'unknown' ? 'whether the closer of its hold was saved cannot be told' : 'the closer of its hold was not saved';
-  return ApplicationFailure.create({ type: FAILURE_TYPES.failed, message: `card #${card}'s routed role was stopped at a usage limit, and ${what}, so admission may be open; the worker's log holds why`, nonRetryable: true });
+  return ApplicationFailure.create({ type: FAILURE_TYPES.failed, message: `card #${card}'s ${whose} was stopped at a usage limit, and ${what}, so admission may be open; the worker's log holds why`, nonRetryable: true });
 }
+
+/** `unheldFailure` kept, `{ failure, cancellation }`, where `held` is a hold that did not stand whole; nothing for none or one that closed. */
+const unheld = (card, held, whose) => (held !== undefined && held !== 'closed' ? [{ failure: unheldFailure(card, held, whose), cancellation: false }] : []);
 
 /** `{ to }` where `result`, an activity's, names the column it moved the card to; otherwise nothing. */
 const moved = (result) => (result?.to === undefined ? {} : { to: result.to });
@@ -196,14 +244,13 @@ export function escalationNext({ card, decision, placed = {}, done }) {
   if (last.step === 'dispatch') return { step: 'settle' };
   const settles = done.filter(({ step }) => step === 'settle').map(({ value }) => value);
   const settled = settles.at(-1);
-  const limited = settles.map(({ held }) => held).find((held) => held !== undefined && held !== null);
+  const limited = limitOf(settles);
   const owner = done.find(({ step }) => step === 'owner');
   const noticed = done.find(({ step }) => step === 'notice');
   if (settled.outcome === 'escalate' && owner === undefined) return { step: 'owner' };
-  if ((limited === 'closed' || limited === 'unrecorded') && noticed === undefined) return { step: 'notice' };
+  if (NOTICED.includes(limited) && noticed === undefined) return { step: 'notice' };
   // A hold that did not stand whole was known first, so it is reported ahead of what failed after it (`R-RECORD-9`).
-  const unheld = limited !== undefined && limited !== 'closed' ? [{ failure: unheldFailure(card, limited), cancellation: false }] : [];
-  const kept = [...unheld, ...[owner, noticed].filter((each) => each !== undefined && failed(each))];
+  const kept = [...unheld(card, limited, 'routed role'), ...[owner, noticed].filter((each) => each !== undefined && failed(each))];
   if (kept.length > 0) return { step: 'throw', failure: firstOf(kept) };
   const final = owner === undefined ? settled : owner.value;
   return { step: 'return', answer: { ...decision, ...placed, outcome: final.outcome, ...moved(final) } };
@@ -312,19 +359,33 @@ export function placedOf(done) {
 }
 
 /**
- * The next step of a dispatching claim, where `done` holds what each step so far came to: `decide`,
- * then the steps its answer names, as `decidedSteps` lists them; after a dispatch, the step
- * `dispatchedNext` names; and after the maker's settle, the step `settledNext` names, the escalation
- * handed `decide`'s answer, and `decide` asked again once a finished directory is emptied. The
- * run answers what its last step leaves it with, naming as `to` the column `placedOf` names unless
- * that step names its own: the panel's answer, and the answer, the hold's notice's outcome or the
- * settle's joined to it; the escalation's answer; or `decide`'s answer with the move's outcome, the
- * move naming its own column. A step that failed fails the run.
+ * The next step of a dispatching claim of card `card`, where `done` holds what each step so far came
+ * to: `decide`, then the steps its answer names, as `decidedSteps` lists them; after a dispatch, the
+ * step `dispatchedNext` names; and after the maker's settle, the notice of a usage-limit hold whose
+ * closer it saved, recorded or not, `limitNotice`, the first in the run, and then the step
+ * `settledNext` names, the escalation handed `decide`'s answer, and `decide` asked again once a
+ * finished directory is emptied. The run answers what its last step leaves it with, naming as `to`
+ * the column `placedOf` names unless that step names its own: the panel's answer, and the answer, the
+ * hold's notice's outcome or the settle's joined to it; the escalation's answer; or `decide`'s answer
+ * with the move's outcome, the move naming its own column. A step that failed fails the run, but for
+ * the usage-limit notice, whose failure the settle that made it logged, unless it is a
+ * cancellation. Where a maker's usage-limit hold did not stand whole, the run fails with that hold's
+ * failure where it would otherwise end, ahead of any failure but a cancellation (#2128's "The failure
+ * cells").
  */
-export function dispatchingNext({ done }) {
+export function dispatchingNext({ card, done }) {
+  const next = dispatchingFrom(done);
+  if (next.step !== 'return' && next.step !== 'throw') return next;
+  const limited = unheld(card, reportedLimit(done.filter(({ step }) => step === 'settle').filter((each) => !failed(each)).map(({ value }) => value)), 'maker');
+  if (limited.length === 0) return next;
+  return { step: 'throw', failure: firstOf(next.step === 'throw' ? [...limited, done.at(-1)] : limited) };
+}
+
+/** The next step of a dispatching claim, as `dispatchingNext` says, before a maker's usage-limit hold not whole is reported. */
+function dispatchingFrom(done) {
   const last = done.at(-1);
   if (last === undefined) return { step: 'decide' };
-  if (failed(last)) return { step: 'throw', failure: last.failure };
+  if (failed(last) && (last.step !== 'limitNotice' || last.cancellation)) return { step: 'throw', failure: last.failure };
   const placed = placedOf(done);
   const start = done.findLastIndex(({ step }) => step === 'decide');
   const decision = done[start].value;
@@ -332,8 +393,10 @@ export function dispatchingNext({ done }) {
   const since = done.length - start - 1;
   if (since < planned.length) return planned[since].step === 'escalate' ? { ...planned[since], placed } : planned[since];
   if (last.step === 'dispatch') return { step: dispatchedNext({ step: decision.step, ran: last.value }) };
-  if (last.step === 'settle') {
-    const { outcome } = last.value;
+  if (last.step === 'settle' && NOTICED.includes(last.value.held) && !done.some(({ step }) => step === 'limitNotice')) return { step: 'limitNotice' };
+  const settle = last.step === 'limitNotice' ? done.at(-2) : last;
+  if (settle.step === 'settle') {
+    const { outcome } = settle.value;
     const next = settledNext(outcome);
     if (next === 'return') return { step: 'return', answer: { ...decision, outcome, ...placed } };
     return next === 'escalate' ? { step: 'escalate', decision, placed } : { step: next };
