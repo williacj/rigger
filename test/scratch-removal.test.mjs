@@ -373,21 +373,6 @@ test('where the read of the card\'s labels, a call to git or the deletion has no
   assert.equal(existsSync(removed.scratch), false, `the removal succeeds unhindered: ${JSON.stringify(removed.removals)}`);
   assert.deepEqual(removed.outcome, { value: { outcome: 'ran' } });
 
-  let asked = false;
-  const unread = await makerEnds(t, { moves: true, read: () => { asked = true; return new Promise(() => {}); }, during: () => turnsUntil(() => asked, 'the read of the labels') });
-  retainedInTime(unread, removed, 'the read of the labels', [unread.scratch]);
-  assert.equal(unread.removals.filter(({ event }) => event === 'labels.unread').length, 1, 'the read that gave no answer is recorded as failed');
-
-  const unanswered = await makerEnds(t, { moves: true, hanging: true });
-  retainedInTime(unanswered, removed, 'a call to git before L1 walks the directory', [unanswered.scratch]);
-
-  // Git is asked where the repository's git directories are once the first walk has read every path.
-  const walked = await makerEnds(t, { moves: true, hanging: (args) => args.includes('rev-parse'), holding: (made) => {
-    repositoryAt(join(made.scratch, 'repository'), { README: 'fixture\n' });
-    newline(made);
-  } });
-  retainedInTime(walked, removed, 'a call to git after L1 walks the directory', walked.began);
-
   // A call made once a walk has read a path settles at the deadline, before the removal's timer is delivered.
   const scripted = ({ controlled, table }) => {
     const one = controlled.children.at(-1);
@@ -455,6 +440,21 @@ test('where the read of the card\'s labels, a call to git or the deletion has no
     const ended = await here.remove(path, { files, timeLeft: () => left, after: () => () => {} });
     assert.deepEqual(ended.left.map(({ path: at, row }) => [at, row.startsWith(IN_TIME)]), [[path, false]], JSON.stringify(ended.left));
   });
+
+  let asked = false;
+  const unread = await makerEnds(t, { moves: true, read: () => { asked = true; return new Promise(() => {}); }, during: () => turnsUntil(() => asked, 'the read of the labels') });
+  retainedInTime(unread, removed, 'the read of the labels', [unread.scratch]);
+  assert.equal(unread.removals.filter(({ event }) => event === 'labels.unread').length, 1, 'the read that gave no answer is recorded as failed');
+
+  const unanswered = await makerEnds(t, { moves: true, hanging: true });
+  retainedInTime(unanswered, removed, 'a call to git before L1 walks the directory', [unanswered.scratch]);
+
+  // Git is asked where the repository's git directories are once the first walk has read every path.
+  const walked = await makerEnds(t, { moves: true, hanging: (args) => args.includes('rev-parse'), holding: (made) => {
+    repositoryAt(join(made.scratch, 'repository'), { README: 'fixture\n' });
+    newline(made);
+  } });
+  retainedInTime(walked, removed, 'a call to git after L1 walks the directory', walked.began);
 
   // Git is asked to forget a worktree whose directory the deletion removed.
   const forgetting = await makerEnds(t, { moves: true, hanging: (args) => args.includes('remove'), holding: ({ scratch, repository }) => worktreeAt(repository, join(scratch, 'tree'), 'rigger-12-tree') });
