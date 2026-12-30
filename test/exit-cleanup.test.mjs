@@ -770,7 +770,7 @@ const unrecordedIn = (stderr) => stderr.split('\n')
 for (const ending of ['exit 0', 'exit 1']) {
   const status = Number(ending.split(' ')[1]);
   // Host reason: OS behaviour; check the native process ending and the actual groups left after delivery.
-  // Deterministic counterpart: test/fake-host.test.mjs :: ending a host kills only its pending read and group before its caller step
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`a caller holding two groups that calls process.exit(${status}) leaves no process of either alive, exits ${status}, and records each kill`, ENDS_WITHIN, async (t) => {
     trace779('target.start', { mode: `exit ${status}`, deadline: Date.now() + ENDS_WITHIN.timeout });
     const { directory, processes, status: exited, signal, stderr } = await endCaller(t, { ending, sink: 'named', groups: true });
@@ -817,7 +817,7 @@ const LISTENERS = [
 
 for (const { title, before, after, heard } of LISTENERS) {
   // Host reason: OS behaviour; check the native process ending and the actual groups left after delivery.
-  // Deterministic counterpart: test/fake-host.test.mjs :: ending a host kills only its pending read and group before its caller step
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`a caller holding two groups, with ${title}, ends on SIGTERM as it does holding none, with no process of either alive and each kill recorded`, ENDS_WITHIN, async (t) => {
     trace779('target.start', { mode: title, deadline: Date.now() + ENDS_WITHIN.timeout });
     const extra = { signal: 'SIGTERM', whileHeard: heard ? () => true : undefined };
@@ -886,7 +886,7 @@ async function control(t, ending) {
 
 for (const [ending, message] of [['throw', 'the caller threw this'], ['reject', 'the caller rejected this']]) {
   // Host reason: OS behaviour; check the native process ending and the actual groups left after delivery.
-  // Deterministic counterpart: test/fake-host.test.mjs :: ending a host kills only its pending read and group before its caller step
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`a caller holding two groups that ends on an unhandled ${ending} leaves no process of either alive, ends with Node's status and report, and records each kill`, ENDS_WITHIN, async (t) => {
     trace779('target.start', { mode: ending, deadline: Date.now() + ENDS_WITHIN.timeout });
     trace779('control.start', { mode: ending });
@@ -920,7 +920,7 @@ for (const [ending, message] of [['throw', 'the caller threw this'], ['reject', 
 
 for (const name of HANDLED) {
   // Host reason: OS behaviour; check the native process ending and the actual groups left after delivery.
-  // Deterministic counterpart: test/fake-host.test.mjs :: ending a host kills only its pending read and group before its caller step
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`a caller holding two groups that receives ${name} leaves no process of either alive, ends reporting ${name}, and records each kill`, ENDS_WITHIN, async (t) => {
     const { directory, processes, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true }, { signal: name });
 
@@ -1179,7 +1179,7 @@ test('given a census mid-read of one group when the caller receives SIGTERM, no 
 });
 
 // Host reason: OS behaviour; interrupt the live reader and verify that its group does not survive.
-// Deterministic counterpart: test/fake-host.test.mjs :: ending a host kills only its pending read and group before its caller step
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 test('a caller kept running past SIGTERM, whose census the cleanup cut short, records each process of that group once, and no kill of the group whole', ENDS_WITHIN, async (t) => {
   // The listener says `heard` once both calls to the adapter have settled, so the call whose
   // census read the cleanup killed has done all it will before the caller exits.

@@ -146,10 +146,13 @@ test('given an unreadable partial record beside an empty record, the start write
   const directory = scratch(t, noChildren);
   const state = stateOf(directory);
   writeGroups(state, []);
+  const before = readFileSync(recordPath(state));
   writeFileSync(streamPath(state), '');
   UNREMOVABLE['where the partial record is a directory'](state);
 
   const failure = await failureOf(killIn(directory));
+  assert.equal(existsSync(recordPath(state)), true, 'the original empty record disappeared');
+  assert.deepEqual(readFileSync(recordPath(state)), before);
   assert.deepEqual(readGroups(state), []);
   assertPartialSign(failure, directory);
 });
@@ -159,11 +162,14 @@ test('given an unreadable partial record and a refusing sink, the start still na
   const directory = scratch(t, noChildren);
   const state = stateOf(directory);
   writeGroups(state, []);
+  const before = readFileSync(recordPath(state));
   UNREMOVABLE['where the partial record is a directory'](state);
 
   const failure = await failureOf(killRecordedGroups({ directory: state, sink: refusingSink(directory) }));
 
   assertPartialSign(failure, directory);
+  assert.equal(existsSync(recordPath(state)), true, 'the original empty record disappeared');
+  assert.deepEqual(readFileSync(recordPath(state)), before);
   assert.deepEqual(readGroups(state), []);
 });
 
@@ -314,7 +320,7 @@ function placedDispatch(options) {
   const { workspace, host } = options;
   const stat = mutableFs.statSync;
   const resolve = mutableFs.realpathSync;
-  const realpath = Object.assign((...args) => resolve(...args), {
+  const realpath = Object.assign((path, ...args) => path === workspace ? host.realpath(path) : resolve(path, ...args), {
     native: path => path === workspace ? host.realpath(path) : resolve.native(path),
   });
   return withBinding('realpathSync', realpath, () =>
@@ -572,7 +578,7 @@ test('a held workspace refuses both itself and its child before a second command
     workspace, device: '1', inode: '3' };
   writeGroups(directory, [held]);
   const child = join(workspace, 'sub');
-  mkdirSync(child);
+  assert.equal(existsSync(child), false);
   for (const cwd of [workspace, child]) {
     const paths = new Map([[cwd, { directory: true, executable: true, dev: 1, ino: cwd === workspace ? 3 : 4 }]]);
     const { host, children, signals } = fakeHost({ paths, starts: [{ pid: 415 }] });
@@ -663,7 +669,8 @@ async function directoryCall({ reads, workspace = true, refuse = false, successo
     command: 'worker', args: [], env: {}, cwd, directory: workspace ? cwd : undefined,
     timeout: 1000, readTimeout: 7, emitter, host: observed,
   });
-  const outcome = refuse ? failureOf(call) : call;
+  // Observe a rejection immediately, even while the manual clock is advancing.
+  const outcome = call.then(result => ({ result }), error => ({ error }));
   if (ending === 'timeout') await advance(1000);
   else if (ending === 'signal') host.ending.emit('SIGTERM', 'SIGTERM');
   else {
@@ -683,7 +690,10 @@ async function directoryCall({ reads, workspace = true, refuse = false, successo
       await advance(base + 3);
     }
   }
-  return { result: await outcome, events, table, signals: signals.filter(([pid]) => pid > 0), killedReads };
+  const completed = await outcome;
+  if (refuse) assert.ok(completed.error, 'the call settled without rejecting the refused kill event');
+  else if (completed.error) throw completed.error;
+  return { result: refuse ? completed.error : completed.result, events, table, signals: signals.filter(([pid]) => pid > 0), killedReads };
 }
 
 // proves R-STATE-17, R-STATE-19
@@ -760,7 +770,7 @@ test('refusing the directory kill event reports its identity after ending the pr
 // controlled listener stays alive to observe both cleanup and later settlement.
 // proves R-STATE-9, R-STATE-12
 test('exit removes a dispatch before its one end event and a continuing listener sees every kill first', SETTLES_WITHIN, async t => {
-  for (const [ending, refusal] of [['exit'], ['SIGTERM'], ['SIGTERM', 'record'], ['SIGTERM', 'end'], ['SIGTERM', 'held']]) {
+  for (const [ending, refusal] of [['exit'], ['SIGTERM'], ['SIGTERM', 'record'], ['SIGTERM', 'end'], ['SIGTERM', 'held'], ['SIGTERM', 'confirmed']]) {
     const directory = stateOf(scratch(t, noChildren));
     const sink = openSink({ directory: refusal === 'held' ? undefined : directory, run: 'r-test', now: () => 0 });
     const atEnd = [];
@@ -777,6 +787,16 @@ test('exit removes a dispatch before its one end event and a continuing listener
     const table = [{ ...member(413, 0), ppid: 17 }, { ...member(414, 1), ppid: 413 }];
     const paths = new Map([['/', { directory: true, executable: true, dev: 1, ino: 2 }]]);
     const { host, signals, children } = fakeHost({ starts: [{ pid: 413 }], table, paths });
+    // As in the native unreaped-leader case, a SIGKILL can leave a zombie
+    // until reaping. The fake queues child exit and close after delivery.
+    if (refusal === 'confirmed') {
+      const signal = host.signal;
+      host.signal = (pid, name) => {
+        const delivered = signal(pid, name);
+        if (pid === -413 && name === 'SIGKILL') table.push({ ...member(413, 0), state: 'Z', xstat: '9' });
+        return delivered;
+      };
+    }
     const after = [];
     host.ending.on(ending, () => {
       if (refusal !== 'held') after.push(readEvents(directory).map(event => event.event));
@@ -793,6 +813,7 @@ test('exit removes a dispatch before its one end event and a continuing listener
       if (refusal === 'held') sink.end();
     });
     assert.equal(atEnd.length, 1);
+    if (refusal === 'held') assert.notEqual(output.trim(), '', 'the unnamed sink released no held events');
     const events = refusal === 'held' ? output.trim().split('\n').map(line => JSON.parse(line)) : readEvents(directory);
     const order = ['dispatch.start', 'survivor.killed', 'survivor.killed'];
     if (refusal === 'end') {
@@ -804,6 +825,11 @@ test('exit removes a dispatch before its one end event and a continuing listener
       order.push('dispatch.end');
     }
     assert.deepEqual(events.map(event => event.event), order);
+    if (refusal === 'confirmed') {
+      assert.equal(events.at(-1).exit, 137);
+      assert.deepEqual(table.map(row => [row.pid, row.state]), [[413, 'Z']]);
+      table.pop(); // Reap before the queued child exit and close settle the call.
+    }
     if (refusal === 'record') {
       assert.match(events.at(-1).kept ?? '', /kept the entry for group 413: .*EISDIR/);
       assert.deepEqual(atEnd[0].map(entry => entry.group), [413]);

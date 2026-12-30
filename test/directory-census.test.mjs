@@ -246,7 +246,7 @@ test('T6: the immediate double fork no read attributes to the dispatch is the kn
 });
 
 // Host reason: real deadline; the command must reach its marker before the dispatch times out and its escaped process must die.
-// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: dispatch records its directory identity and attributes only the escaped member under it
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: a directory sweep repeats after delivery and ends a successor absent from its first listing
 // proves R-STATE-17, R-STATE-8
 test('given a dispatch that outlives its timeout and has started a process that leaves its group, working under the dispatch\'s directory, that process is not alive when the dispatch settles', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
