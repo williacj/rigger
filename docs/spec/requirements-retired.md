@@ -1267,8 +1267,6 @@ Each row is one piece of work other than the dispatch whose process is the sign.
 | a dispatch Rigger would start in a later run, where the start has shown every sign gone | out: started as any dispatch is |
 | `rigger plan` while a sign stands | out: `plan` reads no process table, so it lists cards a start held by a sign will not pull |
 
-### R-SCHED-23 — The status issue and admission`. | the engine | the test suite | |
-
 ### R-SCHED-23 — The status issue and admission
 
 | What closed admission | The status issue | What follows | Scope |

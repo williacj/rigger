@@ -31,10 +31,11 @@ export const limitReason = ({ card, role, dispatch, limit: { provider, resetsAt 
  * dispatch ids of the attempts that recorded one, and `admission`, the admission directory's path.
  * A hold one dispatch caused, stopped at a usage limit, names no attempt: its provider, the time the
  * limit resets, or that it is not known, and that dispatch's id stand in their place.
- * It names no home directory (`R-SAFE-13`).
+ * Where no `hold` answer is at hand, as at a later trigger, the closer's usage limit `limit` says
+ * the same of the limit (`R-SCHED-177`). It names no home directory (`R-SAFE-13`).
  */
-export function holdBody({ id, reason, run, hold, admission }) {
-  const limit = hold?.limit;
+export function holdBody({ id, reason, run, hold, admission, limit: linked }) {
+  const limit = hold?.limit ?? linked;
   const attempts = hold === undefined || limit !== undefined ? [] : [hold.firstFailure, hold.failure];
   const dispatches = (limit === undefined ? attempts : [hold]).map((failure) => failure?.dispatch).filter((dispatch) => dispatch !== undefined);
   const lines = [
@@ -97,20 +98,20 @@ const madeOf = (failure) => {
 export const holdOf = (text) => /^Hold: `([0-9a-z]+)`$/m.exec(String(text ?? ''))?.[1] ?? null;
 
 /**
- * Where hold `id`'s notice stands on an issue L2 read: `closed` where the timeline shows a close
- * after the notice reached it, made while the issue carried the status label `status`; otherwise
- * `reached` where the opening or a comment names the hold's id. `opened` is whether the issue's
- * opening names it, by an account with write access. A comment counts only where an account with
- * write access wrote it and it was never edited. The timeline's order is the order that counts, so
- * a close and a reopen between two reads still count, and a label applied at the opening is carried
- * from it.
+ * Where the notice of the holds `ids` stands on an issue L2 read: `closed` where the timeline shows
+ * a close after the notice reached it, made while the issue carried the status label `status`;
+ * otherwise `reached` where the opening or a comment names one of the holds' ids. `opened` is
+ * whether the issue's opening names one, by an account with write access. A comment counts only
+ * where an account with write access wrote it and it was never edited. The timeline's order is the
+ * order that counts, so a close and a reopen between two reads still count, and a label applied at
+ * the opening is carried from it.
  */
-function noticeIn(id, status, opened, timeline) {
+function noticeIn(ids, status, opened, timeline) {
   let reached = opened;
   let labelled = false;
   for (const entry of timeline) {
     if (entry.label === status) labelled = entry.kind === 'labeled';
-    if (entry.kind === 'comment' && holdOf(entry.body) === id && WRITERS.includes(entry.permission) && !entry.edited) reached = true;
+    if (entry.kind === 'comment' && ids.includes(holdOf(entry.body)) && WRITERS.includes(entry.permission) && !entry.edited) reached = true;
     if (entry.kind === 'closed' && reached && labelled) return { closed: true, reached };
   }
   return { closed: false, reached };
@@ -131,7 +132,9 @@ function noticeIn(id, status, opened, timeline) {
  * follows the notice there, as `ARCHITECTURE.md`, "Failure model", says: it answers `{ issue,
  * closed: true }` where the notice closed for that hold, for L3 to remove its closer; places the
  * issue in Owner where it is still the notice, first commenting where the notice never reached it;
- * and otherwise finds or opens another, as the hold's steps 2 to 6 do.
+ * and otherwise finds or opens another, as the hold's steps 2 to 6 do. A trial's closer, which a
+ * `quiet` refusal links without a comment, follows the notice of the holds `beside`, the ids of the
+ * other closers naming that issue, as well as its own.
  *
  * The function also carries `close`, `rigger resume`'s third step.
  */
@@ -139,7 +142,7 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
   const status = FIXED_LABELS.status;
   /** Whether `issue`, as `readIssue` answers it, is open and carries the status label. */
   const isStatus = (issue) => issue !== null && issue.state === 'open' && issue.labels.includes(status);
-  async function* notice({ closer, others = [], hold, admission, state, quiet = false }) {
+  async function* notice({ closer, others = [], hold, admission, state, quiet = false, beside = [] }) {
     let at;
     /** Answers `act`'s answer as the step `named`, so that a failure names that step. */
     const step = (named, act) => {
@@ -171,11 +174,12 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       const issue = await step(`read issue #${number}`, () => reads.readIssue(number));
       if (issue === null) return 'gone';
       const timeline = await step(`read issue #${number}'s timeline`, () => reads.readIssueTimeline(number));
-      const opened = holdOf(issue.body) === closer.id && issue.author !== null
+      // A trial's closer may have been linked without a comment, so its notice is that of the holds beside it on the issue.
+      const ids = closer.limit?.trial ? [closer.id, ...beside] : [closer.id];
+      const opened = ids.includes(holdOf(issue.body)) && issue.author !== null
         && WRITERS.includes(await step(`read ${issue.author}'s permission`, () => reads.readPermission(issue.author)));
-      const { closed, reached } = noticeIn(closer.id, status, opened, timeline);
-      // A trial's closer may have been linked without a comment, so the issue's close is its notice's close.
-      if (closed || (closer.limit?.trial && issue.state === 'closed')) return 'closed';
+      const { closed, reached } = noticeIn(ids, status, opened, timeline);
+      if (closed) return 'closed';
       if (!isStatus(issue)) return 'gone';
       if (!reached && !quiet) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
       return 'notice';
@@ -233,7 +237,7 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
         if (!quiet) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
       } else {
         yield* renamed('after', await step('read the newest number', () => reads.readNewestNumber()));
-        number = await step('open the status issue', () => writes.openIssue(TITLE, holdBody({ id: closer.id, reason: closer.reason, run: closer.run, hold, admission }), status));
+        number = await step('open the status issue', () => writes.openIssue(TITLE, holdBody({ id: closer.id, reason: closer.reason, run: closer.run, hold, admission, limit: closer.limit }), status));
         yield* renamed('issue', number);
       }
       return number;

@@ -25,7 +25,7 @@ import { judgeAnswer } from '../src/workflow/judges.mjs';
 import { judgeIdentity } from '../src/workflow/judges.mjs';
 import { CODES, coded, nextAction } from '../src/workflow/next-action.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
-import { moduleOver, stateOf } from './admission-world.mjs';
+import { moduleOver, seed, stateOf } from './admission-world.mjs';
 import { HEARTBEAT } from './activities-world.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
@@ -33,8 +33,9 @@ import { manualClock } from './clock-report-world.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import * as nodeFs from 'node:fs';
+import { join } from 'node:path';
 import { WORKSPACE_REFUSED } from '../src/execution/workspace.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 
@@ -184,6 +185,7 @@ const driven = async (steps) => {
 const QUEUE = {
   hold: ({ answer, notice }) => driven(notice({ closer: CLOSER, others: [], hold: answer, admission: '/state/admission' })),
   follow: ({ issue, notice }) => driven(notice({ closer: { ...CLOSER, issue: String(issue) }, others: [], state: 'open' })),
+  close: ({ issues, notice }) => notice(issues),
 };
 
 /** What L2 is handed at a second attempt whose command fails to start as the first one's did. */
@@ -1095,30 +1097,40 @@ test('A2: a routed role\'s hold whose admission.close record was refused closes 
  * Card #12's maker escalating as ambiguous to the role `pm`, whose dispatch ends as `end`, while
  * a usage limit of Claude Code's with no reset time, linked at `linkedAt` (an hour before, unless
  * given), holds admission closed on one admission handle the engine and the activities share, and
- * the card is the engine's trial where `trial` is set. The status issue its hold opened stands open. Answers what the role's
- * settle answered, the handle, and whether the status issue was closed.
+ * the card is the engine's trial where `trial` is set. Where `refused` is set, a trial's refusal of
+ * that limit was linked after it. The status issue its hold opened stands open. `notices` and
+ * `before` go to the activities, and `settling(state)` runs once the role's dispatch has ended,
+ * before its settle. Answers what the role's settle answered, the handle, whether the status issue
+ * was closed, that issue, the events recorded and what the worker's log holds.
  */
-async function routedTrial({ end, trial = true, linkedAt = NOW - 3_600_000 }) {
+async function routedTrial({ end, trial = true, linkedAt = NOW - 3_600_000, refused = false, notices = HANDED_CLOSER, before, settling = () => {} }) {
   let time = linkedAt;
-  const admission = moduleOver(stateOf(), { now: () => time });
+  const state = stateOf();
+  const admission = moduleOver(state, { now: () => time });
   await admission.close({ kind: 'hold', reason: 'a usage limit', limit: { provider: 'claude' } });
+  if (refused) {
+    admission.admit(CARD, ['claude']);
+    await admission.close({ kind: 'hold', reason: 'a usage limit', limit: { provider: 'claude' }, card: CARD });
+  }
   time = NOW;
   if (trial) admission.admit(CARD, ['claude']);
   const here = activitiesWorld({
-    escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices: HANDED_CLOSER, admission,
+    escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices, admission, ...(before && { before }),
     repository: { issues: [{ number: 30, title: 'Rigger closed admission', body: 'Rigger closed admission: a usage limit.\n\nHold: `abc123`\n', labels: [STATUS] }] },
     dispatching: onL1({ routed: async () => end }),
   });
-  const { env } = context();
+  const { env, logged } = context();
   const run = ranIn(env, here);
   for (const [name, input] of [['decide'], ['changeColumn'], [note('ambiguous')], ['settleMaker'], ['escalate'], ['prepareWorkspace', { escalation: true }], ['dispatchRole', { escalation: true, interval: 1_000 }]]) {
     if (typeof name === 'function') name(here);
     else assert.ok('value' in await run(name, input), `the premise: ${name} answered`);
   }
+  await settling(state);
   const settled = await env.run(here.acts.settleRole, { card: CARD });
+  const issue = here.held().repository.issues.find(({ number }) => number === 30);
   // The stand-in forge keeps an issue's close as an event on it.
-  const closed = (here.held().repository.issues.find(({ number }) => number === 30).events ?? []).some(({ kind }) => kind === 'closed');
-  return { settled, admission, closed };
+  const closed = (issue.events ?? []).some(({ kind }) => kind === 'closed');
+  return { settled, admission, closed, issue, events: here.events(), logged: logged.map(({ message, meta }) => `${message} ${JSON.stringify(meta ?? {})}`).join('\n') };
 }
 
 // The break: a routed role's settle on the card workflow leaves the limit closed though its dispatch
@@ -1169,5 +1181,57 @@ test('a routed role\'s settle answers a trial as a maker\'s does: no limit reope
     const limits = admission.read().closers.map(({ limit }) => limit);
     assert.deepEqual(limits.filter(({ trial }) => trial), [{ provider: 'claude', resetsAt: RESETS, trial: true }]);
     assert.equal(admission.trial(), undefined);
+  });
+});
+
+// The break: a routed role's settle closes the status issues beside the engine's other notice calls,
+// or writes a refused close to the worker's log alone, with no event naming the issue left open.
+// proves R-SCHED-176, R-SCHED-180
+test('a routed role\'s settle that reopens admission closes the status issues through the engine\'s queue of notice calls, and names an issue whose close was refused in the worker\'s log and its event', async (t) => {
+  await t.test('the close queued', async () => {
+    const queued = [];
+    const notices = { ...HANDED_CLOSER, close: async ({ issues, notice }) => { queued.push(issues); return notice(issues); } };
+    const { admission, closed } = await routedTrial({ end: exited(1, { provider: 'claude' }), notices });
+    assert.equal(admission.read().state, 'open', 'the premise: admission reopened');
+    assert.equal(queued.length, 1, 'the close went through the queue');
+    assert.equal(closed, true);
+  });
+  await t.test('the close refused', async () => {
+    const before = async ({ args }) => { if (args.includes('state=closed')) throw new Error('HTTP 502 refusing the close'); };
+    const { admission, closed, events, logged } = await routedTrial({ end: exited(1, { provider: 'claude' }), before });
+    assert.equal(admission.read().state, 'open', 'admission reopens');
+    assert.equal(closed, false, 'the premise: the close was refused');
+    const failed = events.filter(({ event }) => event === 'notice.failed');
+    assert.deepEqual(failed.map(({ issue }) => issue), [30], JSON.stringify(failed));
+    assert.match(failed[0].cause, /HTTP 502/);
+    assert.match(logged, /#30[^]*HTTP 502/);
+  });
+});
+
+// The break: a routed role's settle that met no limit clears the provider's closers from a record
+// that became unreadable while its dispatch ran, removing what a partial read listed.
+// proves R-SCHED-176
+test('a routed role\'s settle of a dispatch that met no limit while the admission record cannot be read removes nothing, and the worker\'s log names the record', async () => {
+  let names;
+  let directory;
+  const { closed, logged } = await routedTrial({ end: exited(1, { provider: 'claude' }), settling: (state) => {
+    directory = join(state, 'admission');
+    names = readdirSync(directory);
+    seed(state, 'stray', 'no closer');
+  } });
+  assert.deepEqual(readdirSync(directory).filter((name) => name !== 'stray').sort(), names.sort(), 'no closer is removed');
+  assert.equal(closed, false, 'the status issue stays open');
+  assert.match(logged, /admission cannot be read[^]*stray/);
+});
+
+// The break: a trial's refusal after another comments on the status issue again, or the first
+// refusal of a trial makes no comment.
+// proves R-SCHED-176
+test('a routed role\'s settle of a trial\'s dispatch that met the limit again comments on the status issue at the first such trial only, keeping each closer', async (t) => {
+  for (const [which, refused, comments] of [['the first trial refused', false, 1], ['a trial refused after another', true, 0]]) await t.test(which, async () => {
+    const { admission, settled, issue } = await routedTrial({ end: exited(1, { provider: 'claude', usageLimit: { provider: 'claude' } }), refused });
+    assert.equal(settled.held, 'closed');
+    assert.equal(admission.read().closers.length, refused ? 3 : 2, 'the refusal keeps a closer of its own');
+    assert.equal((issue.comments ?? []).length, comments, JSON.stringify(issue.comments));
   });
 });

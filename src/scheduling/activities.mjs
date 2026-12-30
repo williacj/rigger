@@ -418,7 +418,8 @@ async function concluding(held, role, judge, outcome) {
  *   or the `tipFailure` reading it, its `workspace`, and `noClock` where no clock trigger is declared;
  * - `notices`, the engine's queue of L2's notice calls, each call handed the `notice` to make it
  *   with: `hold({ card, answer, closer, notice })`, `closer` the hold's as `admission` linked it,
- *   and `follow({ issue, notice })`, answering what L2 did;
+ *   `follow({ issue, notice })`, and `close({ issues, notice })`, `notice(issues)` closing the
+ *   status issues once a limit resets, each answering what L2 did;
  * - `admission`, the engine's one admission handle, whose `close({ kind, reason })` closes admission
  *   and answers the closer it links, for a hold: `decide`, or the activity where L2 answers a judge's
  *   hold, closes admission before it returns (`R-FAIL-8`; `ARCHITECTURE.md`, "Where each part lives");
@@ -470,8 +471,11 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     return held?.attempt?.settled === false ? held.attempt : { item, line, continuing: answer.from !== undefined, startsFrom: answer.from, rulings: [], settled: false, ...fresh, ...next };
   };
   const kept = (card) => keptIn(answers, card);
-  // Each card's close for its hold under this run's claim that `stands`, with the hold it closed for.
+  // Each card's latest close for a hold under this run's claim, with the hold it closed for.
   const holds = new Map();
+  // The same closes by card and cause, a usage limit's or two failures', so a limit's reset lifts only its own (`R-FAIL-8`, `R-SCHED-176`).
+  const causes = new Map();
+  const heldAs = (card, limit) => `${card}:${limit === undefined ? 'failures' : 'limit'}`;
   /**
    * Whether `hold`, a card's close under this run's claim, still answers for the card, as v0's
    * `stands` says: its close failed, admission cannot be read, or its closer is listed. A closer the
@@ -491,16 +495,20 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    * Closes admission for L2's `hold` answer `answer` of `card` through `admission`, as v0's
    * `holding` closes it, its reason naming the card, the judge where the hold is a judge's, and each
    * of L2's two failures, or, for a dispatch stopped at a usage limit, what `limitReason` says. A
-   * card's hold in this run answers its earlier close while that close `stands`, in flight or done,
-   * and closes admission again once it does not. A closer admission saved whose `admission.close`
+   * card's hold in this run answers its earlier close of the same cause while that close `stands`,
+   * in flight or done, and closes admission again once it does not. A closer admission saved whose `admission.close`
    * record the sink refused stands as the hold's, as v0's `closing` has it, so its notice is given
    * from it; the close still rejects, carrying it as `closed`.
    */
   const closed = async (card, answer) => {
     const run = activityInfo().workflowExecution.runId;
-    for (let hold = holds.get(card); hold?.run === run; hold = holds.get(card)) {
-      if (await stands(hold)) return hold.closing;
-      if (holds.get(card) === hold) holds.delete(card);
+    const key = heldAs(card, answer.limit);
+    for (let hold = causes.get(key); hold?.run === run; hold = causes.get(key)) {
+      if (await stands(hold)) {
+        holds.set(card, hold);
+        return hold.closing;
+      }
+      if (causes.get(key) === hold) causes.delete(key);
     }
     if (typeof admission?.close !== 'function') throw new Error(`L3 was handed no admission handle, so it could not close admission for card #${card}'s hold`);
     const whose = answer.role === undefined ? `card #${card}` : `card #${card}'s judge \`${answer.role}\``;
@@ -516,7 +524,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     });
     // Whoever reads the close reads its failure; the closer's own is read by the hold's notice, if any.
     closer.catch(() => {});
-    holds.set(card, { run, answer, closing, closer });
+    const hold = { run, answer, closing, closer };
+    causes.set(key, hold);
+    holds.set(card, hold);
     return closing;
   };
   /**
@@ -544,15 +554,30 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
   };
   /**
    * Has `reset` remove limits' closers, and where admission is then open, has L2 close every status
-   * issue, saying the limit reset, as v0's `reopened` does; what failed goes to the worker's log.
+   * issue, saying the limit reset, as v0's `reopened` does: the close takes its turn in `notices`,
+   * the engine's queue of L2's notice calls ("Admission after a usage limit", steps 1 and 3). What
+   * failed goes to the worker's log, and each issue left open is also recorded as `notice.failed`
+   * naming it (`R-SCHED-176`).
    */
   const reopened = async (card, reset) => {
-    const { opened, failed } = await reset();
+    const [removing] = await Promise.allSettled([reset()]);
+    const { opened = [], failed = [removing.reason] } = removing.value ?? {};
     for (const failure of failed) logged(`card #${card}'s removal of a reset limit's closer`, failure);
     if (opened.length === 0 || admission.read().state !== 'open') return;
     const issues = opened.filter(({ issue }) => issue !== undefined).map(({ issue }) => Number(issue));
-    const [closing] = await Promise.allSettled([guarded().notice.close(issues, { reset: true })]);
-    for (const failure of closing.status === 'rejected' ? [closing.reason] : closing.value.left) logged(`card #${card}'s close of a status issue once its limit reset`, failure);
+    const notice = (named) => guarded().notice.close(named, { reset: true });
+    const [closing] = await Promise.allSettled([notices.close({ issues, notice })]);
+    const left = closing.status === 'rejected' ? [{ why: reading(() => `${closing.reason.message}`, `a thrown ${typeof closing.reason}`) }] : closing.value.left;
+    for (const { issue, why } of left) {
+      const step = issue === undefined ? 'close the status issues' : `close the status issue #${issue}`;
+      let said = why;
+      try {
+        sink.emitter({ layer: 'L3', card }).emit('notice.failed', { hold: opened[0].id, ...(issue === undefined ? {} : { issue }), step, cause: why });
+      } catch (refusal) {
+        said = `${why}; and the sink refused its notice.failed event: ${reading(() => `${refusal.message}`, `a thrown ${typeof refusal}`)}`;
+      }
+      logged(`card #${card}'s ${step} once its limit reset`, new Error(said));
+    }
   };
   /**
    * What a dispatch's settle answers beside its outcome of `role`'s dispatch for `card`, the board's

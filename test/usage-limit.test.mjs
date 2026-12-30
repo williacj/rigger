@@ -266,9 +266,10 @@ test('the status issue a usage limit opens names the card, the provider and the 
   });
 });
 
-// The break: a notice made at a later trigger, with L2's answer gone, no longer says what closed admission.
-// proves R-FAIL-9
-test('where the status issue could not be opened at the usage limit, the next invocation opens one naming the card, the provider and the reset time', SETTLES_WITHIN, async () => {
+// The break: a notice made at a later trigger, with L2's answer gone, no longer says what closed
+// admission, or no longer says when Rigger admits cards again.
+// proves R-FAIL-9, R-SCHED-177
+test('where the status issue could not be opened at the usage limit, the next invocation opens one naming the card, the provider and the reset time, as when Rigger admits cards again', SETTLES_WITHIN, async () => {
   const refuse = { openIssue: 'the forge refuses openIssue' };
   const world = limitWorld({ refuse });
   world.agent.plan(7, 'reviewer', { print: REFUSED, exit: 1 });
@@ -277,6 +278,7 @@ test('where the status issue could not be opened at the usage limit, the next in
   assert.equal((await world.pull()).status, 'fulfilled');
   const [opened] = world.statusIssues();
   for (const text of ['#7', 'claude', RESETS]) assert.ok(opened.body.includes(text), `the issue names ${text}: ${opened.body}`);
+  assert.match(opened.body, new RegExp(`admits cards again at ${RESETS.replace(/\./g, '\\.')}`));
   assert.equal(world.dispatched('reviewer').length, 1);
 });
 
@@ -355,22 +357,7 @@ test('a usage limit met after a resume in the same claim closes admission again'
     closedAtLimit(world, { role: 'pm', resets: RESETS });
   });
   await t.test('a judge, and then another whose dispatch fails twice in its environment', async () => {
-    // The architect's agent file on the main line is a link to itself, so it never starts, on either dispatch.
-    const roles = { ...ON_CLAUDE, architect: { ...ON_CLAUDE.architect, provider: 'codex' } };
-    const gate = Promise.withResolvers();
-    let file;
-    const making = makingJudgeDirectories(temporaryDirectory('rigger-usage-limit-panel-'));
-    const world = panelWorld(['reviewer', 'architect'], { roles, codexSession: { exit: 0 }, judgeDirectory: async (...asked) => {
-      if (!asked.includes('architect')) return making(...asked);
-      // The second dispatch's directory is made at the first's path, whose link would refuse it.
-      if (file !== undefined) rmSync(file);
-      const made = await making(...asked);
-      file = join(made.main, roles.architect.agent);
-      rmSync(file);
-      symlinkSync(file, file);
-      await gate.promise;
-      return made;
-    } });
+    const { world, gate } = environmentFailingPanel();
     world.agent.plan(7, 'reviewer', { print: REFUSED, exit: 1 });
     const pulling = world.pull();
     await resumed(world);
@@ -379,7 +366,47 @@ test('a usage limit met after a resume in the same claim closes admission again'
     assert.equal(world.admission().state, 'closed', `the pull ${ending.status}`);
     assert.doesNotMatch(world.reasons()[0], /usage limit/);
   });
+  // The break: a card's hold after two failures is answered by its limit's closer, so the limit's
+  // reset lifts both (R-FAIL-8; R-SCHED-176, a usage limit and a hold after two failures).
+  await t.test('a judge stopped at a limit with a reset time, and then another whose dispatch fails twice in its environment, keep both holds past the reset', async () => {
+    const { world, gate } = environmentFailingPanel();
+    world.agent.plan(7, 'reviewer', { print: REFUSED, exit: 1 });
+    const pulling = world.pull();
+    await waitFor(() => (world.admission().closers ?? []).some(({ issue }) => issue !== undefined));
+    gate.resolve();
+    await pulling;
+    assert.equal(world.reasons().length, 2, world.reasons().join('\n'));
+    await world.clock.advance(Date.parse(RESETS));
+    await world.pull();
+    assert.equal(world.admission().state, 'closed');
+    assert.equal(world.reasons().length, 1);
+    assert.doesNotMatch(world.reasons()[0], /usage limit/);
+    assert.equal(openStatus(world).length, 1, 'the status issue stays open');
+  });
 });
+
+/**
+ * A panel of `reviewer` and `architect` on card 7 whose architect's agent file on the main line is a
+ * link to itself, so the architect never starts, on either dispatch, each made once `gate` resolves.
+ */
+function environmentFailingPanel() {
+  const roles = { ...ON_CLAUDE, architect: { ...ON_CLAUDE.architect, provider: 'codex' } };
+  const gate = Promise.withResolvers();
+  let file;
+  const making = makingJudgeDirectories(temporaryDirectory('rigger-usage-limit-panel-'));
+  const world = panelWorld(['reviewer', 'architect'], { roles, codexSession: { exit: 0 }, judgeDirectory: async (...asked) => {
+    if (!asked.includes('architect')) return making(...asked);
+    // The second dispatch's directory is made at the first's path, whose link would refuse it.
+    if (file !== undefined) rmSync(file);
+    const made = await making(...asked);
+    file = join(made.main, roles.architect.agent);
+    rmSync(file);
+    symlinkSync(file, file);
+    await gate.promise;
+    return made;
+  } });
+  return { world, gate };
+}
 
 const isHold = (name) => name.startsWith('hold-');
 
@@ -936,7 +963,7 @@ async function limitedUndated(world) {
 // dispatch that meets no limit leaves admission closed or the status issue open.
 // proves R-SCHED-176, R-SCHED-178, R-SCHED-180
 test('an hour after a limit with no reset time, one trial card is admitted, and its dispatch meeting no limit reopens admission and closes the status issue', SETTLES_WITHIN, async () => {
-  const world = limitWorld();
+  const world = followingWorld();
   await limitedUndated(world);
   world.agent.plan(7, 'reviewer', { exit: 0 });
 
@@ -1066,17 +1093,62 @@ test('after the owner reopens admission, the next limit with no reset time waits
   assert.equal(await pullAt(world, closed + HOUR), before + 1, 'a trial an hour after it');
 });
 
+// The break: a trial's closer takes any close of the status issue for its own, though the owner
+// took the status label off first; or a trial's refusal made without a comment misses a close and a
+// reopening between two triggers, keeping admission closed after the owner closed the issue.
+// proves R-SCHED-175, R-SCHED-176
+test('the close of the status issue reopens admission after refused trials only where the issue carried the status label, whether or not it was reopened before the next trigger', SETTLES_WITHIN, async (t) => {
+  /** Card 7's limit with no reset time, and `refused` trials it refused, each an hour or more after the last. */
+  const refusedTrials = async (refused) => {
+    const world = followingWorld();
+    await limitedUndated(world);
+    for (let at = 0; at < refused; at += 1) await pullAt(world, world.clock.now() + HOUR * 2 ** at);
+    assert.equal(world.admission().closers.filter(({ limit }) => limit?.trial).length, refused, 'the premise: the trials were refused');
+    return world;
+  };
+  for (const refused of [1, 2]) {
+    await t.test(`${refused} refused, the label taken off and then the issue closed`, async () => {
+      const world = await refusedTrials(refused);
+      const [issue] = openStatus(world);
+      const ids = world.admission().closers.map(({ id }) => id);
+      await world.issues.writes.removeIssueLabel(issue.number, 'rigger:status');
+      await world.issues.writes.closeIssue(issue.number);
+      await world.pull();
+      assert.equal(world.admission().state, 'closed');
+      for (const id of ids) assert.ok(world.admission().closers.some((each) => each.id === id), `closer ${id} stands`);
+    });
+    await t.test(`${refused} refused, the issue closed and reopened before the next trigger`, async () => {
+      const world = await refusedTrials(refused);
+      const [issue] = openStatus(world);
+      await world.issues.writes.closeIssue(issue.number);
+      issue.timeline.push({ kind: 'reopened', actor: 'the-owner', createdAt: issue.timeline.at(-1).createdAt });
+      issue.state = 'open';
+      world.agent.plan(7, 'reviewer', { exit: 0 });
+      await world.pull();
+      assert.equal(world.admission().state, 'open');
+    });
+  }
+});
+
 // The break: a limit met by a card admitted before the close doubles the wait, once for each slot.
 // proves R-SCHED-181, R-SCHED-176
 test('a limit met by the dispatch of a card admitted before the close restarts the wait from its close, and does not double it', SETTLES_WITHIN, async () => {
   const world = followingWorld({ numbers: [7, 8] });
-  for (const card of [7, 8]) world.agent.plan(card, 'reviewer', { print: UNDATED, exit: 1 });
-  await world.pull();
+  world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1 });
+  world.agent.plan(8, 'reviewer', { print: UNDATED, exit: 1, hold: true });
+  const pulling = world.pull();
+  await waitFor(() => world.admission().closers?.length === 1 && world.agent.held(8, 'reviewer'), ADMITTED_WITHIN);
+  const earlier = world.clock.now();
+  // Card 8, admitted before the close, meets the limit a minute after card 7 did.
+  await world.clock.advance(earlier + 60_000);
+  world.agent.release(8, 'reviewer');
+  await pulling;
   const { closers } = world.admission();
-  assert.equal(closers.length, 2, 'both cards met the limit');
+  assert.deepEqual(closers.map(({ time }) => time).sort(), [earlier, earlier + 60_000], 'both cards met the limit, at distinct times');
   assert.deepEqual(closers.map(({ limit }) => limit), [{ provider: 'claude' }, { provider: 'claude' }]);
   const before = world.dispatched('reviewer').length;
-  assert.equal(await pullAt(world, world.clock.now() + HOUR), before + 1, 'one trial card an hour after the latest close');
+  assert.equal(await pullAt(world, earlier + HOUR), before, 'no trial an hour after the earlier close');
+  assert.equal(await pullAt(world, earlier + 60_000 + HOUR), before + 1, 'one trial card an hour after the latest close, the wait not doubled');
 });
 
 // The break: a dispatch of a card admitted before the close, which then meets no limit, is not taken
@@ -1153,28 +1225,88 @@ test('a trial due with no card a pull would admit leaves admission closed until 
   assert.equal(world.admission().state, 'closed');
 });
 
-// The break: a trial admits more than one card, or a held trial lets a later poll admit another; or
-// a trial lost with the process that held it is never tried again.
+// The break: a trial admits more than one card, or a held trial lets a later pull admit another,
+// though the owner reopened admission meanwhile; or a trial lost with the process that held it is
+// never tried again.
 // proves R-SCHED-179, R-SCHED-176
 test('a trial admits one card and no other while its card is admitted, and the next invocation, the one holding it gone, admits a trial card', SETTLES_WITHIN, async (t) => {
-  const world = followingWorld({ numbers: [7, 8], clockTriggers: QUIET });
-  for (const card of [7, 8]) world.agent.plan(card, 'reviewer', { exit: 0, hold: true });
+  for (const [name, between] of [['admission still closed', async () => {}], ['the owner reopening admission while the trial runs', async (world) => {
+    await moduleOver(world.directory).resume();
+    assert.equal(world.admission().state, 'open', 'the premise: the owner reopened admission');
+  }]]) await t.test(name, async (t) => {
+    const world = followingWorld({ numbers: [7, 8] });
+    // Card 8 is not held, so a pull that wrongly admits it settles.
+    world.agent.plan(7, 'reviewer', { exit: 0, hold: true });
+    world.agent.plan(8, 'reviewer', { exit: 0 });
+    closedBy(world, 'hold-a.json', world.clock.now() - HOUR, { provider: 'claude' });
+    const engine = world.loop();
+    const first = engine.pull();
+    t.after(async () => { world.agent.finish(); await first; });
+    // A bounded wait, so a trial never admitted fails the assertion below rather than the test's time.
+    await waitFor(() => world.agent.held(7, 'reviewer'), ADMITTED_WITHIN).catch(() => {});
+    assert.equal(world.dispatched('reviewer').length, 1, 'the trial card was dispatched');
+    assert.equal(pulled(world)[0].trial, true);
+    await between(world);
+    // A second admission decision of the same engine, completed with a slot free and card 8 waiting.
+    const [second] = await Promise.allSettled([engine.pull()]);
+    assert.equal(second.status, 'fulfilled', String(second.reason?.stack));
+    assert.equal(world.agent.held(7, 'reviewer'), true, 'the premise: the trial is still held');
+    assert.deepEqual(recorded(world, 'L3', 'pull').map(({ card }) => card), [7], 'no other card while the trial is held');
+    assert.equal(world.dispatched('reviewer').length, 1);
+  });
+  await t.test('the next invocation', async () => {
+    const world = followingWorld({ numbers: [7, 8], clockTriggers: QUIET });
+    for (const card of [7, 8]) world.agent.plan(card, 'reviewer', { exit: 0, hold: true });
+    closedBy(world, 'hold-a.json', world.clock.now() - HOUR, { provider: 'claude' });
+    const { stop } = keptUp({ loop: world.loop() });
+    t.after(() => { world.agent.finish(); return stop().catch(() => {}); });
+    await waitFor(() => world.dispatched('reviewer').length === 1, ADMITTED_WITHIN).catch(() => {});
+    assert.equal(world.dispatched('reviewer').length, 1, 'the trial card was dispatched');
+    // The next invocation, as after the process holding the trial stopped (D11: one engine works a repository).
+    for (const card of [7, 8]) world.agent.plan(card, 'reviewer', { print: UNDATED, exit: 1 });
+    await world.pull();
+    const pulls = recorded(world, 'L3', 'pull');
+    assert.equal(pulls.length, 2, 'the next invocation admitted one trial card');
+    assert.equal(pulls.at(-1).trial, true);
+  });
+});
+
+// The break: a trial's refusal after the owner reopened admission counts as a refusal of the limit
+// the owner lifted, so the next limit waits two hours instead of one.
+// proves R-SCHED-181, R-SCHED-176
+test('a trial\'s dispatch that meets the limit after the owner reopened admission while it ran is a new limit, whose trial waits an hour', SETTLES_WITHIN, async () => {
+  const world = followingWorld();
   closedBy(world, 'hold-a.json', world.clock.now() - HOUR, { provider: 'claude' });
-  const { stop } = keptUp({ loop: world.loop() });
-  t.after(() => { world.agent.finish(); return stop().catch(() => {}); });
-  // A bounded wait, so a trial never admitted fails the assertion below rather than the test's time.
-  await waitFor(() => world.dispatched('reviewer').length === 1 && world.clock.pending() > 0, ADMITTED_WITHIN).catch(() => {});
-  assert.equal(world.dispatched('reviewer').length, 1, 'the trial card was dispatched');
-  await world.clock.advance(world.clock.now() + POLL);
-  await world.clock.advance(world.clock.now() + POLL);
-  assert.equal(world.dispatched('reviewer').length, 1, 'no other card while the trial is held');
-  assert.equal(recorded(world, 'L3', 'pull')[0].trial, true);
-  // The next invocation, as after the process holding the trial stopped (D11: one engine works a repository).
-  for (const card of [7, 8]) world.agent.plan(card, 'reviewer', { print: UNDATED, exit: 1 });
+  world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1, hold: true });
+  const pulling = world.pull();
+  await waitFor(() => world.agent.held(7, 'reviewer'), ADMITTED_WITHIN);
+  assert.equal(pulled(world)[0].trial, true, 'the premise: the card is the trial\'s');
+  await moduleOver(world.directory).resume();
+  world.agent.release(7, 'reviewer');
+  await pulling;
+  assert.equal(world.admission().state, 'closed', 'the limit met again closes admission');
+  assert.deepEqual(world.admission().closers.map(({ limit }) => limit), [{ provider: 'claude' }], 'no trial is counted against it');
+  const closed = world.clock.now();
+  world.agent.plan(7, 'reviewer', { exit: 0 });
+  assert.equal(await pullAt(world, closed + HOUR - 1), 1, 'no trial short of the hour');
+  assert.equal(await pullAt(world, closed + HOUR), 2, 'a trial at the hour');
+});
+
+// The break: a trial is admitted at a trigger where a status issue the closers name could not be read.
+// proves R-SCHED-175, R-SCHED-176
+test('a trial due while the status issue cannot be read admits no card, and the next trigger that reads it admits one', SETTLES_WITHIN, async () => {
+  const world = followingWorld();
+  await limitedUndated(world);
+  const reading = world.handed.board.readIssueState;
+  world.handed.board.readIssueState = async () => { throw new Error('HTTP 502 refusing the read'); };
+  world.agent.plan(7, 'reviewer', { exit: 0 });
+  await world.clock.advance(world.clock.now() + HOUR);
   await world.pull();
-  const pulls = recorded(world, 'L3', 'pull');
-  assert.equal(pulls.length, 2, 'the next invocation admitted one trial card');
-  assert.equal(pulls.at(-1).trial, true);
+  assert.ok(recorded(world, 'L3', 'notice.failed').some(({ step }) => /read issue #\d+'s state/.test(step)), 'the premise: the issue could not be read');
+  assert.equal(world.dispatched('reviewer').length, 1, 'no trial card');
+  world.handed.board.readIssueState = reading;
+  await world.pull();
+  assert.equal(pulled(world).at(-1).trial, true, 'the next trigger admits a trial card');
 });
 
 // The break: a refused close of the status issue keeps admission closed, or the issue left open goes
@@ -1196,6 +1328,22 @@ test('a limit that resets while the status issue\'s close is refused reopens adm
   assert.match(said, /close the status issue #99[^]*HTTP 502/);
 });
 
+// The break: a reset's removal whose admission.open record the sink refused is dropped from what
+// the reset removed, so admission is open and the status issue is never closed (R-RECORD-9).
+// proves R-SCHED-180
+test('a limit that resets while the sink refuses its admission.open record reopens admission, closes the status issue, and the pull names the refused record', SETTLES_WITHIN, async () => {
+  const world = followingWorld({ refuseEvent: ({ event }) => event === 'admission.open' });
+  statusOpen(world);
+  world.agent.plan(7, 'reviewer', { exit: 0 });
+  closedBy(world, 'hold-a.json', world.clock.now() - HOUR, { provider: 'claude', resetsAt: iso(world.clock.now()) });
+  const ending = await world.pull();
+  assert.equal(world.admission().state, 'open', 'the premise: the closer was removed');
+  assert.equal(openStatus(world).length, 0, 'the status issue is closed');
+  assert.equal(ending.status, 'rejected');
+  const said = [ending.reason, ...(ending.reason?.errors ?? [])].map((each) => each?.message ?? '').join('\n');
+  assert.match(said, /admission\.open/);
+});
+
 // The break: an admission record that cannot be read is taken as open once a limit has reset.
 // proves R-SCHED-176
 test('a limit that resets while the admission record cannot be read keeps admission closed, and the pull names the record', SETTLES_WITHIN, async () => {
@@ -1207,6 +1355,28 @@ test('a limit that resets while the admission record cannot be read keeps admiss
   assert.match(ending.reason.message, /admission cannot be read[^]*stray/);
   assert.deepEqual(namesIn(world.directory), ['hold-a.json', 'stray']);
   assert.equal(world.dispatched('reviewer').length, 0);
+});
+
+// The break: a trial's dispatch that met no limit clears the provider's closers from a record that
+// became unreadable while it ran, removing what a partial read listed.
+// proves R-SCHED-176
+test('a trial\'s dispatch that meets no limit while the admission record cannot be read removes nothing, and the pull names the record', SETTLES_WITHIN, async () => {
+  const world = followingWorld();
+  await limitedUndated(world);
+  await world.clock.advance(world.clock.now() + HOUR);
+  world.agent.plan(7, 'reviewer', { exit: 0, hold: true });
+  const pulling = world.pull();
+  await waitFor(() => world.agent.held(7, 'reviewer'), ADMITTED_WITHIN);
+  assert.equal(pulled(world).at(-1).trial, true, 'the premise: the card is the trial\'s');
+  const before = namesIn(world.directory);
+  seed(world.directory, 'stray', 'no closer');
+  world.agent.release(7, 'reviewer');
+  const ending = await pulling;
+  assert.deepEqual(namesIn(world.directory), [...before, 'stray'].sort());
+  assert.equal(openStatus(world).length, 1, 'the status issue stays open');
+  assert.equal(ending.status, 'rejected');
+  const said = [ending.reason, ...(ending.reason?.errors ?? [])].map((each) => each?.message ?? '').join('\n');
+  assert.match(said, /admission cannot be read[^]*stray/);
 });
 
 // The break: the status issue says the reset time without saying Rigger admits cards again then.

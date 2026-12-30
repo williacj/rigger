@@ -279,9 +279,10 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
    * reads the board, has a no-clock run's skips end as `endSkips` says, awaits L2's facts call, reads
    * admission and takes the claims, answering as `take` does with `failures` and `notices` beside them.
    * Where admission is closed and a trial is due, it takes one card whose answer dispatches a role,
-   * marked `trial`, adopts no open run, and has the handle hold the trial.
+   * marked `trial`, adopts no open run, and has the handle hold the trial; none where `unread`, a
+   * status issue `follow` could not read. While the handle holds a trial, it takes nothing.
    */
-  const claim = async (limit, setAsides, poll, read, failures, notices, memory) => {
+  const claim = async (limit, setAsides, poll, read, failures, notices, memory, unread = false) => {
     // The cards claimed as this read begins. One's work can end while the read is in flight, which may then show the card as it was before.
     const atWork = new Set(claims);
     const columns = await board.readColumns();
@@ -328,8 +329,11 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       });
       return boardHeld({ items, columns, order, answers: counted, admission: admissionState });
     };
-    // Where admission is closed only by usage limits whose wait has run, one trial card is admitted ("Admission after a usage limit").
-    const trying = admissionState.state === 'closed' && admitting().trial() === undefined ? limitsAt(admissionState.closers, now()) : undefined;
+    // While a trial's card is admitted, no other card is, whatever opened admission since (`R-SCHED-179`).
+    if (admitting().trial() !== undefined) return { claims: [], failures, ...(admissionState.state === 'closed' && { admission: admissionState }), notices, board: await holding() };
+    // Where admission is closed only by usage limits whose wait has run, one trial card is admitted
+    // ("Admission after a usage limit"), and none where a status issue the closers name could not be read (`R-SCHED-175`).
+    const trying = admissionState.state === 'closed' && !unread ? limitsAt(admissionState.closers, now()) : undefined;
     if (admissionState.state === 'closed' && !trying?.due) return { claims: [], failures, admission: admissionState, notices, board: await holding() };
     // A card whose run is open is claimed already: the engine awaits that run as its claim, which
     // holds a slot whatever N leaves, and starts no other for it.
@@ -420,13 +424,13 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
           unrecorded = true;
           failures.push(refused('the event sink refused to record the pull trigger', refusal));
         }
-        const { notices, unrecorded: unwritten } = await follow();
+        const { notices, unrecorded: unwritten, unread } = await follow();
         failures.push(...unwritten);
         // A poll whose trigger the sink refused claims nothing ("A poll in each idle state").
         if (poll && unrecorded) return { claims: [], failures, notices };
         const read = setAsides?.read();
         try {
-          return await claim(limit, setAsides, poll, read, failures, notices, memory);
+          return await claim(limit, setAsides, poll, read, failures, notices, memory, unread);
         } catch (thrown) {
           // A later read that fails keeps what this trigger already did and could not record.
           const kept = [...failures, ...notices.map(noticeFailure)];
@@ -923,8 +927,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    */
   const answering = (card) => asking.get(card.number)?.answering?.(card) ?? card;
 
-  /** Each claimed card's close for its first `hold` answer under its claim, by card, until the claim is released. */
+  /**
+   * Each claimed card's close for its first `hold` answer of each cause under its claim, a usage
+   * limit's or two failures', by `heldAs`, until the claim is released: a limit's reset removes only
+   * its own closer, so a hold after two failures never answers by it (`R-FAIL-8`, `R-SCHED-176`).
+   */
   const holds = new Map();
+  const heldAs = (number, limit) => `${number}:${limit === undefined ? 'failures' : 'limit'}`;
 
   /**
    * The failure of a hold's close, once one has rejected: from then on no pull of this loop claims
@@ -939,22 +948,23 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * `admission.close` event the sink refused is answered as any other, that refusal beside it under
    * `unrecorded`. Its reason names the card, and each of L2's two failures as `JSON.stringify`
    * writes it, or, for a dispatch stopped at a usage limit, what `limitReason` says. A card's
-   * later `hold` under one claim answers the earlier close while that one `stands`.
+   * later `hold` of the same cause under one claim answers the earlier close while that one `stands`.
    */
   const holding = async (answer) => {
-    await stands(answer.card);
-    if (!holds.has(answer.card)) holds.set(answer.card, closing(answer));
-    return holds.get(answer.card);
+    const key = heldAs(answer.card, answer.limit);
+    await stands(key);
+    if (!holds.has(key)) holds.set(key, closing(answer));
+    return holds.get(key);
   };
 
   /**
-   * Whether an earlier hold of card `number` under its claim still answers for it: its closer is
+   * Whether an earlier hold under its claim, as `heldAs` names it by `key`, still answers for it: its closer is
    * listed, or its close failed, or admission cannot be read. In the last two admission may be open,
    * and a later usage limit under the claim is then missed. A hold whose closer a read finds gone is
    * forgotten, and the card's next one closes admission again.
    */
-  const stands = async (number) => {
-    for (let hold = holds.get(number); hold !== undefined; hold = holds.get(number)) {
+  const stands = async (key) => {
+    for (let hold = holds.get(key); hold !== undefined; hold = holds.get(key)) {
       const { id, failure } = await hold;
       if (failure !== undefined) return true;
       try {
@@ -963,7 +973,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       } catch {
         return true;
       }
-      if (holds.get(number) === hold) holds.delete(number);
+      if (holds.get(key) === hold) holds.delete(key);
     }
     return false;
   };
@@ -1017,7 +1027,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const failures = [...reopening.notices.map(noticeFailure), ...reopening.unrecorded];
       if (failures.length > 0) limitFailures.set(card.number, [...(limitFailures.get(card.number) ?? []), ...failures]);
     }
-    if (answer === undefined || await stands(card.number)) return;
+    if (answer === undefined || await stands(heldAs(card.number, answer.limit))) return;
     const { closer, failure, unrecorded = [] } = await holding(answer);
     const failures = [
       ...(failure === undefined ? [] : [noOutcome(`card #${card.number} was held at a usage limit, and ${unsavedCloser(failure)}`, failure)]),
@@ -1072,7 +1082,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * issue numbers the other hold closers name. L3 makes each rename L2 answers through `admission.mjs`
    * and hands L2 the outcome unread, as `Promise.allSettled` records it, before L2 writes again.
    * A closer naming an issue is followed only where L3 read that issue's state, `issueState`, as `{
-   * issue, state }`, and only while the closer still names the issue that state was read for: a
+   * issue, state, beside }`, `beside` the ids of the other closers naming it as the trigger listed
+   * them, and only while the closer still names the issue that state was read for: a
    * call queued behind another that renamed the closer hands L2 nothing, and the next trigger reads
    * the issue it now names. L3 hands L2 that state; where L2 answers that the notice closed for that
    * hold, L3 removes its closer through `admission.mjs`, the event naming the issue's close as what
@@ -1093,7 +1104,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     // Each action L3 makes whose record the sink refused, kept by L3 whatever L2 does next.
     const unrecorded = [];
     try {
-      const steps = l2.notice({ closer, others, hold, admission: admissionPath(state), quiet: refusedAgain(closer, closers), ...(issueState === undefined ? {} : { state: issueState.state }) });
+      const steps = l2.notice({ closer, others, hold, admission: admissionPath(state), quiet: refusedAgain(closer, closers), ...(issueState === undefined ? {} : { state: issueState.state, beside: issueState.beside }) });
       let { done, value } = await steps.next();
       while (!done) {
         const asked = value;
@@ -1145,8 +1156,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * `board.readIssueState`, and hands L2's notice function each closer's hold and that state, as
    * `noticed` says. A read that fails or times out counts as unreadable: L3 hands L2 nothing for that
    * closer, records `notice.failed` naming the issue, and the next trigger reads again. Answers
-   * `notices`, each failed notice as `{ id, step, cause }`, and `unrecorded`, the failure of each
-   * opening whose event the sink refused, which the trigger reports whether or not admission opened.
+   * `notices`, each failed notice as `{ id, step, cause }`, `unrecorded`, the failure of each
+   * opening whose event the sink refused, which the trigger reports whether or not admission opened,
+   * and `unread` where an issue's state could not be read, so the trigger admits no trial.
    */
   const follow = async () => {
     let listed = admissionRecord.read();
@@ -1157,11 +1169,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (reset.length > 0) listed = admissionRecord.read();
     if (listed.state !== 'closed') return { notices, unrecorded };
     const states = new Map();
+    let unread = false;
     for (const { kind, id, issue } of listed.closers) {
       if (kind !== 'hold' || issue === undefined) continue;
       if (!states.has(issue)) states.set(issue, stateOf(Number(issue)));
       const { ok, read, failure } = await states.get(issue);
       if (!ok) {
+        unread = true;
         const failed = { step: `read issue #${issue}'s state`, cause: failure };
         try {
           record('notice.failed', { hold: id, issue: Number(issue), ...failed });
@@ -1171,11 +1185,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         }
         continue;
       }
-      const ended = await notify(id, undefined, { issue, state: read });
+      // The ids of the other closers naming the issue as the trigger listed them, whose notice a trial's closer follows.
+      const beside = listed.closers.filter((each) => each.issue === issue && each.id !== id).map((each) => each.id);
+      const ended = await notify(id, undefined, { issue, state: read, beside });
       if (ended?.failed !== undefined) notices.push({ id, ...ended.failed });
       unrecorded.push(...(ended?.unrecorded ?? []));
     }
-    return { notices, unrecorded };
+    return { notices, unrecorded, unread };
   };
 
   /**
@@ -1693,7 +1709,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     limitFailures.delete(card.number);
     if (unheld.length > 0) failure = unheld.length === 1 ? unheld[0] : new AggregateError(unheld, `card #${card.number} was held at a usage limit, and ${unheld.length} failures stand beside that hold`);
     failure = released(release, claim, failure);
-    holds.delete(card.number);
+    for (const limit of [undefined, true]) holds.delete(heldAs(card.number, limit));
     asking.delete(card.number);
     latestReads.delete(card.number);
     if (claimed) await freed();

@@ -252,8 +252,11 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
    */
   async function close({ kind, reason, limit, card }) {
     if (!KINDS.includes(kind)) throw new Error(`admission closes only as owner or hold, not as ${JSON.stringify(kind)}`);
-    const met = limit !== undefined && held !== undefined && held.card === card && held.providers.includes(limit.provider);
-    if (met) held = undefined;
+    // The trial's card meeting a limit it tries ends the trial; it is a refusal of that limit only
+    // where a closer of the limit still stands, so none after the owner reopened admission (`R-SCHED-181`).
+    const answers = limit !== undefined && held !== undefined && held.card === card && held.providers.includes(limit.provider);
+    if (answers) held = undefined;
+    const met = answers && (read().closers ?? []).some((each) => each.limit?.provider === limit.provider);
     const content = { reason, time: now(), run };
     if (limit !== undefined) content.limit = { provider: limit.provider, ...(limit.resetsAt && { resetsAt: limit.resetsAt }), ...(met && { trial: true }) };
     if (!isContent(content)) throw new Error(`admission cannot record the closer ${JSON.stringify(content)}: it needs a reason, a time and a run`);
@@ -318,7 +321,8 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
    * owner's `pause`. An entry under that name that is no readable closer, a directory, a link or a
    * file that does not parse, is refused and left in place, as `resume` leaves an unreadable
    * admission. A closer already gone answers so, and records nothing, since nothing changed. Where
-   * the close of status issue `issue` reopened it, the event names that issue as what raised it.
+   * the close of status issue `issue` reopened it, the event names that issue as what raised it. A
+   * removal whose event the sink refused rejects carrying what it removed as `opened` (`R-RECORD-9`).
    */
   async function open(name, { issue, reset } = {}) {
     const named = parseName(name);
@@ -330,8 +334,13 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
       throw new Error(`admission opens only a readable closer, and ${path} is not one (${found.failed ?? 'no reason, time or run'}), so it removes nothing`);
     }
     if (!remove(name)) return { name, ...named, alreadyGone: true };
-    record('admission.open', { kind: named.kind, id: named.id, name, ...(reset ? { by: 'reset' } : issue === undefined ? { by: 'opening' } : { by: 'issue', issue }) });
-    return { name, ...named, alreadyGone: false };
+    const opened = { name, ...named, alreadyGone: false };
+    try {
+      record('admission.open', { kind: named.kind, id: named.id, name, ...(reset ? { by: 'reset' } : issue === undefined ? { by: 'opening' } : { by: 'issue', issue }) });
+    } catch (refusal) {
+      throw own(Object.assign(refusal, { opened }));
+    }
+    return opened;
   }
 
   /**
@@ -457,7 +466,7 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
    * The engine's trial after a usage limit ("Admission after a usage limit"): `admit` holds one for
    * `card`, trying `providers`; `trial` answers it; `endTrial` ends it where `card` holds it, as the
    * release of its claim does. `close` ends it where its card's dispatch met a limit it tries, and
-   * marks that closer a trial's.
+   * marks that closer a trial's where a closer of that limit still stands.
    */
   const trial = () => held;
   const admit = (card, providers) => { held = { card, providers }; };
@@ -465,8 +474,8 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
 
   /**
    * Opens admission by each hold closer of `closers` as their limits reset, as `open` does, each
-   * event naming the reset. Answers `opened`, each closer this call removed, and `failed`, each
-   * opening's failure, one failing leaving the others to be tried.
+   * event naming the reset. Answers `opened`, each closer this call removed, its record refused or
+   * not, and `failed`, each opening's failure, one failing leaving the others to be tried.
    */
   async function reset(closers) {
     const opened = [];
@@ -476,6 +485,7 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
         const answer = await open(name, { reset: true });
         if (!answer.alreadyGone) opened.push(answer);
       } catch (failure) {
+        if (admissions(failure) && failure.opened !== undefined) opened.push(failure.opened);
         failed.push(failure);
       }
     }
@@ -485,11 +495,15 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
   /**
    * A dispatch of `card` on `provider`, started at `started`, that exited within its time and met no
    * usage limit (`R-SCHED-178`): removes each closer of that provider's limits linked by then, as
-   * `reset` does, and ends a trial it answers.
+   * `reset` does, and ends a trial it answers. Where admission cannot be read, it removes nothing,
+   * and rejects naming each entry that could not be read, as `resume` does.
    */
-  function unlimited({ provider, started, card }) {
+  async function unlimited({ provider, started, card }) {
     if (held?.providers.includes(provider)) endTrial(card);
-    const { closers = [] } = read();
+    const { closers = [], unreadable } = read();
+    if (unreadable !== undefined) {
+      throw own(Object.assign(new Error(`admission cannot be read, so the provider \`${provider}\`'s limits are left: ${unreadable.map(({ path, cause }) => `${path} (${cause})`).join(', ')}`), { unreadable }));
+    }
     return reset(closers.filter(({ limit, time }) => limit?.provider === provider && time < started));
   }
 
