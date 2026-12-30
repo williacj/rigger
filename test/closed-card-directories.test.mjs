@@ -176,13 +176,12 @@ const ROWS = {
   'a process listed with no directory': { observe: () => census(listed((host) => `p900000077\nu${host.uid()}\nfcwd\n`)), kept: ALL, why: /900000077/ },
   'a process listed with a reason in its directory\'s place': { observe: () => census(listed((host) => `p900000077\nu${host.uid()}\nfcwd\nncannot read it\n`)), kept: ALL, why: /900000077/ },
   'a process listed with no user': { observe: (made) => census(listed(() => `p900000077\nfcwd\nn${realpathSync.native(made[12].workspace)}\n`)), kept: ALL, why: /900000077/ },
-  // `lsof` exits 1 and prints nothing where it matched no process, but this run's own is always one.
-  'a listing without this run\'s own process': { observe: () => census(() => [Object.assign(new Error('exited 1'), { code: 1 }), '', '']), kept: ALL, why: /this process/ },
+  'a listing without this run\'s own process': { observe: () => census((host) => [null, `p900000077\nu${host.uid()}\nfcwd\nn/\n`, '']), kept: ALL, why: /this process/ },
   'a workspace that cannot be read': { arrange: ({ made }) => chmodSync(join(made[12].workspace, 'sealed'), 0o000), before: ({ made }) => mkdirSync(join(made[12].workspace, 'sealed')), kept: ALL, why: /sealed|EACCES|permission/i },
   'a workspace the event record does not show Rigger made': { arrange: ({ consumer }) => rmSync(streamPath(join(consumer, '.rigger'))), kept: ALL, why: /record/ },
   'an event record that cannot be read': { arrange: damaged, kept: ALL, why: /not a recorded event/ },
   'an event record that cannot be read, the workspace gone already': { arrange: ({ made, consumer }) => { removeWorktreeAt(consumer, made[12].workspace, true); damaged({ consumer }); }, kept: ALL.slice(1), why: /not a recorded event/ },
-  'judges\' directories that cannot be searched': { observe: (made) => () => chmodSync(dirname(dirname(made[12].judge)), 0o600), restore: ({ made }) => chmodSync(dirname(dirname(made[12].judge)), 0o700), kept: ALL, namedAs: { judge: 'judges/rigger-12' }, why: /EACCES|permission/i },
+  'scratch directories that cannot be searched': { observe: (made) => () => chmodSync(dirname(dirname(made[12].scratch)), 0o600), restore: ({ made }) => chmodSync(dirname(dirname(made[12].scratch)), 0o700), kept: ALL, namedAs: { scratch: 'scratch/rigger-12' }, why: /EACCES|permission/i },
   'a worktree a person locked': { arrange: ({ made }) => lockWorktreeAt(made[12].asked.repository, made[12].workspace, 'mine'), kept: ['workspace'], why: /locked with the reason "mine"/ },
   'a judge\'s directory holding a change and a commit on no branch': { arrange: ({ made }) => {
     const head = join(made[12].judge, 'head');
@@ -226,7 +225,7 @@ test('each row of R-WORK-85\'s table that says kept or removed: what stays is un
     if (!named || kept.length === 0) return assert.deepEqual(lines, []);
     for (const which of kept) {
       const path = namedAs[which] ?? here.made[12][which];
-      assert.ok(said.split('\n').some((line) => line.includes('#12') && line.includes(path) && why.test(line)), `${path}\n${said}`);
+      assert.ok(said.split('\n').some((line) => line.includes('#12') && line.includes(`${path} `) && why.test(line)), `${path}\n${said}`);
     }
     // What was removed is not named. A refused event's own line spells the path it left unrecorded.
     if (refuse === undefined) for (const which of ALL.filter((each) => !kept.includes(each))) assert.ok(!said.includes(here.made[12][which]), `${which}\n${said}`);
