@@ -5536,13 +5536,13 @@ CLI and config row.
 |---|---|
 | L0 | 4,210 |
 | L1 | 2,100 |
-| L2 | 2,380 |
+| L2 | 2,395 |
 | The gate | 50 |
-| L3 | 3,160 |
+| L3 | 3,275 |
 | L5 | 550 |
 | L6 | 10 |
 | CLI and config | 3,200 |
-| **Package** | **15,660** |
+| **Package** | **15,790** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5600,6 +5600,13 @@ row and the package total by 150 each, on 2026-12-29: by 100, and by 50 more on 
 2130#8199694492. The sizes are judgments. Their premise is `src/execution/` at 1,903 lines on `main`
 at `f1b246d3`, measured by `npm run budget:package`, and 2,063 at #2130's head. Work that card
 does not name is outside the premise.
+
+Reopening admission by itself after a provider's usage limit resets (#2133) raises L3's row by 115,
+L2's by 15 and the package total by 130, on 2026-12-30, on the owner's ruling at
+2133#8222254981. Each row's rise is the lines by which that card's pull request, merged with `main`
+at `390ecac5`, takes the row past its budget, rounded up to the next five; the package total rises by
+their sum. `npm run budget:package` measures `src/scheduling/` there at 3,273 lines and
+`src/workflow/` without `gate.mjs` at 2,392.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
