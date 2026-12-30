@@ -1219,6 +1219,36 @@ test('the close of the status issue reopens admission after refused trials only 
       assert.equal(world.admission().state, 'open', 'a later close reopens admission');
     });
   }
+  // A refusal whose timeline read failed is left naming no issue; a trigger that then admits a trial
+  // still makes its notice, so the owner's close lifts it with the rest.
+  await t.test('1 refused, the next refusal\'s read of the timeline refused, and a trial a day later refused again before the owner closed the issue', async () => {
+    const refuse = {};
+    const world = followingWorld({ refuse });
+    await limitedUndated(world);
+    await pullAt(world, world.clock.now() + HOUR);
+    await world.clock.advance(world.clock.now() + 2 * HOUR);
+    world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1, hold: true });
+    const pulling = world.pull();
+    await heldTrial(world, pulling);
+    refuse.readIssueTimeline = 'HTTP 502 refusing the notice';
+    world.agent.release(7, 'reviewer');
+    await pulling;
+    delete refuse.readIssueTimeline;
+    const [refusal] = world.admission().closers.filter(({ limit, time }) => limit?.trial && time === world.clock.now());
+    assert.equal(refusal?.issue, undefined, 'the premise: the refusal names no issue');
+    await world.clock.advance(world.clock.now() + 24 * HOUR);
+    world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1 });
+    await world.pull();
+    assert.equal(pulled(world).at(-1).trial, true, 'the premise: the trigger admits a trial');
+    const [issue] = openStatus(world);
+    assert.equal(world.admission().closers.find(({ id }) => id === refusal.id)?.issue, String(issue.number), 'the refusal\'s notice is attached to the issue');
+    await world.issues.writes.closeIssue(issue.number);
+    world.agent.plan(7, 'reviewer', { exit: 0 });
+    await world.pull();
+    assert.equal(world.admission().state, 'open', 'the owner\'s close reopens admission');
+    assert.deepEqual([...new Set(recorded(world, 'L3', 'admission.open').map(({ by }) => by))], ['issue'], 'by the issue\'s close alone');
+    assert.equal(pulled(world).at(-1).trial, undefined, 'and the next pull is an ordinary one');
+  });
 });
 
 // The break: a limit met by a card admitted before the close doubles the wait, once for each slot.

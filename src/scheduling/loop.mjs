@@ -361,7 +361,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       taken.push({ ...pull, card, next, decide, order: order++, scope: memory === undefined ? undefined : { memory }, queueDepth: pulls.length - taken.length - 1, inFlight: slots.size, ...(trying && { trial: true }) });
     }
     if (trying && taken.length === 0) return { claims: [], failures, admission: admissionState, notices, board: await holding() };
-    return { claims: [...adopted, ...taken], failures, notices, ...(taken.length + adopted.length === 0 && { board: await holding() }) };
+    // A trial's pull carries the closers too, so a notice owed is made again before the trial ends.
+    return { claims: [...adopted, ...taken], failures, notices, ...(trying && { closers: admissionState.closers }), ...(taken.length + adopted.length === 0 && { board: await holding() }) };
   };
 
   /** The numbers of `items` whose `card-<n>` run `open` finds open. */
@@ -1849,14 +1850,14 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    */
   const trigger = async (freed = () => {}, limit = undefined, setAsides, settlePending = () => {}, { taken = () => {}, poll = false, carry = false, memory, drained, due } = {}) => {
     await settlePending();
-    const { claims: claimed, failures, admission: closed, notices = [], board: held, skipped } = await take(limit, setAsides, poll, memory, due);
+    const { claims: claimed, failures, admission: closed, closers, notices = [], board: held, skipped } = await take(limit, setAsides, poll, memory, due);
     taken(claimed.length, held);
     // A pull that found itself not due read nothing, so it has nothing to drain or carry.
     if (skipped) return [];
     // Where admission is open, as after a concurrent `resume`, no closed admission carries the
     // notices, so each is a failure of this pull and reaches the caller there.
     if (closed === undefined) failures.push(...notices.map(noticeFailure));
-    for (const { kind, id, issue } of closed?.closers ?? []) {
+    for (const { kind, id, issue } of closed?.closers ?? closers ?? []) {
       const ended = kind === 'hold' && issue === undefined ? await notify(id) : undefined;
       if (ended?.failed !== undefined) notices.push({ id, ...ended.failed });
       failures.push(...(ended?.unrecorded ?? []));
