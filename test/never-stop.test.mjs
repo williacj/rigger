@@ -2250,11 +2250,48 @@ test('given a member L0 may not signal, the exit cleanup ends the others, record
   assert.ok(ended - exiting < KILL_BOUND, `the caller ended ${ended - exiting} ms after it began to exit`);
 });
 
+const answeredWaitLabel = 'after an answered directory kill wait, a cut state read at its deadline keeps the earlier live answer';
+
+// Host reason: A real deadline. Observe each live process across its own kill bound or native read cutoff.
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes permission refusals from the kill bound
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: call discards partial name output at the read deadline for a refused directory process
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: call discards a cut name for an unnamed directory member after its kill
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup distinguishes answered waits from unread processes
+// Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes live members at the kill bound
+// proves R-STATE-19, R-STATE-10
+test('live and recorded processes retain their own kill bounds and read cutoffs', SETTLES_WITHIN, async t => {
+  const failures = [];
+  async function observe(label, check) {
+    try {
+      await check(t);
+    } catch (error) {
+      failures.push(new Error(label, { cause: error }));
+    }
+  }
+
+  // lateAsyncWait temporarily replaces Date.now. Restore it before any
+  // other command can reach its reader. Keep both earlier-answer controls.
+  await observe(answeredWaitLabel, failedAsyncWait);
+  await observe(answeredWaitLabel, lateAsyncWait);
+  await Promise.all([
+    observe('given a member the kill does not end, the call settles once KILL_BOUND has passed since its first kill, and records it as a process it could not end, alive at the bound', liveGroup),
+    observe('given a recorded group with a member the kill does not end, a start settles once KILL_BOUND has passed since its first kill, and records it as a process it could not end, alive at the bound', recordedGroup),
+    observe('a cut name read while describing a refused directory process does not supply its name', refusedName),
+    observe('a cut name read while describing a killed unnamed directory process does not supply its name', unnamedKill),
+    observe(answeredWaitLabel, answeredWait),
+    observe('without an answered directory kill wait, a timed-out state read records that the process could not be shown ended', unansweredWait),
+    observe('given a dispatch\'s directory holding a process the kill does not end, the call\'s census settles once KILL_BOUND has passed since its kill, records it as a process it could not end, alive at the bound, and leaves it running', liveDirectory),
+    observe('given a recorded dispatch\'s directory holding a process the kill does not end, a start\'s sweep settles once KILL_BOUND has passed, records it as a process it could not end, alive at the bound, and leaves it running', recordedDirectory),
+  ]);
+  if (failures.length) {
+    throw new AggregateError(failures, failures.map(error => error.message + '\n' + (error.cause?.stack ?? error.cause)).join('\n'));
+  }
+});
+
 // Host reason: A real deadline. Time a live member from the first group kill through KILL_BOUND.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes permission refusals from the kill bound
 // Subtest: call records only the member still alive at the kill bound as unended
-// proves R-STATE-19
-test('given a member the kill does not end, the call settles once KILL_BOUND has passed since its first kill, and records it as a process it could not end, alive at the bound', OUTLASTS_KILL_BOUND, async (t) => {
+async function liveGroup(t) {
   const directory = holding(t);
   const signals = standIn(directory, { unkept: 'one' });
 
@@ -2267,13 +2304,12 @@ test('given a member the kill does not end, the call settles once KILL_BOUND has
     { event: 'survivor.unended', ...tailOf(directory), reason: `still alive ${KILL_BOUND} ms after L0's first kill` },
   ]);
   assert.ok(settled - signals.first.at >= KILL_BOUND, `the call settled ${settled - signals.first.at} ms after its first kill`);
-});
+}
 
 // Host reason: A real deadline. Time a live member from the first group kill through KILL_BOUND.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Group cleanup distinguishes permission refusals from the kill bound
 // Subtest: start records only the member still alive at the kill bound as unended
-// proves R-STATE-19, R-STATE-10
-test('given a recorded group with a member the kill does not end, a start settles once KILL_BOUND has passed since its first kill, and records it as a process it could not end, alive at the bound', OUTLASTS_KILL_BOUND, async (t) => {
+async function recordedGroup(t) {
   const directory = holding(t);
   const started = await startGroup(t, directory, 'group');
   writeFileSync(join(directory, 'member.pid'), String(started.member));
@@ -2286,7 +2322,7 @@ test('given a recorded group with a member the kill does not end, a start settle
     { event: 'recorded.unended', ...tailOf(directory), reason: `still alive ${KILL_BOUND} ms after L0's first kill` },
   ]);
   assert.ok(settled - signals.first.at >= KILL_BOUND, `the start settled ${settled - signals.first.at} ms after its first kill`);
-});
+}
 
 // Host reason: OS behaviour. Verify the surviving member independently, confirm its peers end and measure the exit caller lifetime.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: exit cleanup ends the leader and leaves a named member alive only on refusal or timeout
@@ -2412,8 +2448,7 @@ test('given a dispatch\'s directory holding a process L0 may not signal, the cal
 
 // Host reason: A real deadline. Observe the native read cutoff and the surviving directory process after cleanup.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: call discards partial name output at the read deadline for a refused directory process
-// proves R-STATE-19
-test('a cut name read while describing a refused directory process does not supply its name', SETTLES_WITHIN, async (t) => {
+async function refusedName(t) {
   const directory = holding(t);
   const work = await workedIn(t, directory);
   const outside = pidIn(directory, 'outside');
@@ -2435,12 +2470,11 @@ test('a cut name read while describing a refused directory process does not supp
   assert.deepEqual(recordOf(events, outside), [{ event: 'survivor.unended', name: undefined, cmd: undefined, reason: 'EPERM' }]);
   assert.equal(alive(outside), true, 'the refused directory process was ended');
   assert.ok(!processState(outside).startsWith('T'), 'the refused directory process was left stopped');
-});
+}
 
 // Host reason: A real deadline. Observe the native read cutoff and the surviving directory process after cleanup.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: call discards a cut name for an unnamed directory member after its kill
-// proves R-STATE-19
-test('a cut name read while describing a killed unnamed directory process does not supply its name', SETTLES_WITHIN, async (t) => {
+async function unnamedKill(t) {
   const directory = holding(t);
   const work = await workedIn(t, directory);
   const outside = pidIn(directory, 'outside');
@@ -2463,15 +2497,12 @@ test('a cut name read while describing a killed unnamed directory process does n
   assert.deepEqual(recordOf(events, outside), [{ event: 'survivor.unended', name: undefined, cmd: undefined, reason: 'not shown to have ended: the process table could not be read' }]);
   assert.equal(alive(outside), true, 'the unnamed process was ended');
   assert.ok(!processState(outside).startsWith('T'), 'the unnamed process was left stopped');
-});
+}
 
 // Host reason: A real deadline. Observe the native read cutoff and the surviving directory process after cleanup.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup distinguishes answered waits from unread processes
 // Subtest: call records the answered directory wait when the state read is cut
-// proves R-STATE-19
-test('after an answered directory kill wait, a cut state read at its deadline keeps the earlier live answer', SETTLES_WITHIN, async (t) => {
-  await failedAsyncWait(t);
-  await lateAsyncWait(t);
+async function answeredWait(t) {
   const directory = holding(t);
   const work = await workedIn(t, directory);
   const outside = pidIn(directory, 'outside');
@@ -2503,13 +2534,12 @@ test('after an answered directory kill wait, a cut state read at its deadline ke
   const answer = readFileSync(join(directory, 'post-kill-answer'), 'utf8');
   assert.match(answer, new RegExp(`^\\s*${outside} T\\S* *\\n$`), 'the completed post-kill state answer did not independently identify a live target');
   assertUnended(directory, events, 'survivor.unended', 'still alive when L0\'s read bound ran out after its kill');
-});
+}
 
 // Host reason: A real deadline. Observe the native read cutoff and the surviving directory process after cleanup.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup distinguishes answered waits from unread processes
 // Subtest: call records the unanswered directory wait when the state read is cut
-// proves R-STATE-19
-test('without an answered directory kill wait, a timed-out state read records that the process could not be shown ended', SETTLES_WITHIN, async (t) => {
+async function unansweredWait(t) {
   const directory = holding(t);
   const work = await workedIn(t, directory);
   const outside = pidIn(directory, 'outside');
@@ -2532,7 +2562,7 @@ test('without an answered directory kill wait, a timed-out state read records th
 
   assert.ok(existsSync(join(directory, 'timed-out')), 'no read of the killed process reached its timeout');
   assertUnended(directory, events, 'survivor.unended', 'not shown to have ended: the process table could not be read');
-});
+}
 
 // Host reason: Wiring. Observe the caller invoking ps after a kill and verify the real outside process survives the failed reads.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: a failed directory state read permits a retry only within the read deadline
@@ -2571,8 +2601,7 @@ test('without a live post-kill answer, an async state read cut before start reco
 // Host reason: A real deadline. Measure from the kill sent to a real directory process and observe that the surviving process resumes.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes live members at the kill bound
 // Subtest: call resumes a directory process still alive at the kill bound and records why
-// proves R-STATE-19
-test('given a dispatch\'s directory holding a process the kill does not end, the call\'s census settles once KILL_BOUND has passed since its kill, records it as a process it could not end, alive at the bound, and leaves it running', OUTLASTS_KILL_BOUND, async (t) => {
+async function liveDirectory(t) {
   const directory = holding(t);
   const work = await workedIn(t, directory);
   const signals = standIn(directory, { unkept: 'outside' });
@@ -2601,7 +2630,7 @@ test('given a dispatch\'s directory holding a process the kill does not end, the
   const killed = signals.killedAt(outside);
   assert.ok(killed !== undefined, 'the census never sent the outside process its kill, so the test proves nothing');
   assert.ok(settled - killed >= KILL_BOUND, `the call settled ${settled - killed} ms after the census's kill of the outside process`);
-});
+}
 
 // Host reason: OS behaviour. Verify that the refused process remains alive and unstopped in its working directory.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Recorded directory cleanup identifies refused descendants
@@ -2623,8 +2652,7 @@ test('given a recorded dispatch\'s directory holding a process L0 may not signal
 // Host reason: A real deadline. Measure from the kill sent to a real directory process and observe that the surviving process resumes.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup resumes live members at the kill bound
 // Subtest: start resumes a directory process still alive at the kill bound and records why
-// proves R-STATE-19, R-STATE-10
-test('given a recorded dispatch\'s directory holding a process the kill does not end, a start\'s sweep settles once KILL_BOUND has passed, records it as a process it could not end, alive at the bound, and leaves it running', OUTLASTS_KILL_BOUND, async (t) => {
+async function recordedDirectory(t) {
   const directory = holding(t);
   const work = await workedIn(t, directory);
   const started = await startGroup(t, directory, 'group');
@@ -2636,7 +2664,7 @@ test('given a recorded dispatch\'s directory holding a process the kill does not
   const killed = signals.killedAt(pidIn(directory, 'outside'));
   assert.ok(killed !== undefined, 'the sweep never sent the outside process its kill, so the test proves nothing');
   assert.ok(settled - killed >= KILL_BOUND, `the start settled ${settled - killed} ms after the sweep's kill of the outside process`);
-});
+}
 
 // Host reason: OS behaviour. A real directory member stays alive and unstopped after a refused signal.
 // Ordinary decision counterpart: test/never-stop-containment.test.mjs :: Directory cleanup records refused members without signalling a kill

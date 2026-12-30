@@ -1,0 +1,73 @@
+<!-- ABOUTME: Preserve eight real process deadlines while sharing their wall time. -->
+
+# Independent native deadline observations
+
+Use one selection with the command below. The former titles label failures.
+The sole top-level test owns the real processes for the suite guard.
+Each helper constructs its own scratch and signal state and registers its
+cleanup on the test. The earlier-answer controls run first because
+lateAsyncWait temporarily changes Date.now. The eight calls then start
+independently. Each failure is caught at its own boundary before joining.
+The test uses the shorter existing 20-second guard throughout.
+
+```sh
+npm run test:host -- '--test-name-pattern=^live and recorded processes retain their own kill bounds and read cutoffs$' test/never-stop.test.mjs
+```
+
+## Evidence map
+
+The host proves the actual PID is still alive or resumed, native output
+is cut, or real elapsed time reaches the kill bound. A scripted clock
+cannot prove those observations. Each launch needs its own target because
+the prior signal and read history determines the result. No execution
+can both receive and refuse a signal, have and lack a completed state
+answer, or take the live and recovery paths. Only the waiting overlaps.
+
+The deterministic counterparts in test/never-stop-containment.test.mjs
+are identified by their title fragments below. R-STATE-19 covers the
+unended observations. R-STATE-10 also applies to the recorded paths.
+
+| Former selection and failure label | Defect caught | Counterpart |
+|---|---|---|
+| given a member the kill does not end, the call settles once KILL_BOUND has passed since its first kill, and records it as a process it could not end, alive at the bound | A live call settles before its first group kill has aged through the bound or loses its surviving member | Group cleanup distinguishes permission refusals |
+| given a recorded group with a member the kill does not end, a start settles once KILL_BOUND has passed since its first kill, and records it as a process it could not end, alive at the bound | Restart loses the recorded group survivor or measures from the wrong kill | Group cleanup distinguishes permission refusals |
+| a cut name read while describing a refused directory process does not supply its name | A refused directory target receives a name from incomplete output | call discards partial name output |
+| a cut name read while describing a killed unnamed directory process does not supply its name | A killed unnamed target gains a name during fallback | call discards a cut name |
+| after an answered directory kill wait, a cut state read at its deadline keeps the earlier live answer | A cut state read erases an earlier completed live answer | Directory cleanup distinguishes answered waits |
+| without an answered directory kill wait, a timed-out state read records that the process could not be shown ended | An unanswered state read invents a completed observation | Directory cleanup distinguishes answered waits |
+| given a dispatch's directory holding a process the kill does not end, the call's census settles once KILL_BOUND has passed since its kill, records it as a process it could not end, alive at the bound, and leaves it running | A live directory census exits early or strands a stopped survivor | Directory cleanup resumes live members |
+| given a recorded dispatch's directory holding a process the kill does not end, a start's sweep settles once KILL_BOUND has passed, records it as a process it could not end, alive at the bound, and leaves it running | A recorded directory sweep loses the surviving target at its own bound | Directory cleanup resumes live members |
+
+## Measurements
+
+Mini, Node 26.13.0, npm 11.20.0. The control at 6084f835 has tree
+45e2f2ca. Candidate 9677b8ca changes the file and generated matrix.
+Python monotonic elapsed and RUSAGE_CHILDREN user and system seconds
+cover npm and descendants including startup. Queue starts before slot
+acquisition and is excluded. Each pair ran control then candidate,
+with no local Actions worker sampled during a command. The control
+selects the exact eight titles above as an anchored alternation in
+the same command. Each pass inventory matched exactly with no skips,
+failures, cancellations or retries.
+
+| Pair | Version | Elapsed | User | System | Queue |
+|---|---|---:|---:|---:|---:|
+| 1 | 45e2f2ca | 88.436429 | 4.012275 | 4.960455 | 0.100521 |
+| 1 | 9677b8ca | 16.198601 | 2.635192 | 2.966736 | 582.140223 |
+| 2 | 45e2f2ca | 88.509398 | 4.279564 | 5.494670 | 0.092981 |
+| 2 | 9677b8ca | 16.050396 | 2.653048 | 3.084000 | 0.092191 |
+| 3 | 45e2f2ca | 88.067839 | 4.296666 | 5.542296 | 0.092551 |
+| 3 | 9677b8ca | 16.162167 | 2.688982 | 3.095115 | 0.091758 |
+
+Median elapsed fell from 88.436 to 16.162 seconds. Median user plus
+system fell from 9.774 to 5.737 seconds. A preliminary grouped check
+passed in 16.731 seconds using 6.069 CPU seconds outside those pairs.
+
+One complete `npm run test:host -- test/never-stop.test.mjs` on each
+tree passed in 507.978 and 437.997 seconds, using 208.584 and 205.291
+CPU seconds respectively. These single file runs are outside the paired
+series. Node reported 505 and 498 passes, no skips or cancellations.
+Comparing title multisets left 497 unchanged, exactly the eight above
+only at base and the combined selection only at head. The generated
+matrix and matrix:check passed. No whole-tier estimate follows from
+the file comparison.
