@@ -71,3 +71,41 @@ Comparing title multisets left 497 unchanged, exactly the eight above
 only at base and the combined selection only at head. The generated
 matrix and matrix:check passed. No whole-tier estimate follows from
 the file comparison.
+
+## Failure independence at 58315b132faa810114b419e1372478026d7d1c85
+
+Two private mutation receipts selected only the combined title.
+For each, the tool found one anchor, read back the change, checked
+the diff and restored the clean checkout. Each phase reported one
+named test. Use Bash at this commit to reproduce the two replacements.
+
+```bash
+set -e
+file=test/never-stop.test.mjs
+title='^live and recorded processes retain their own kill bounds and read cutoffs$'
+receipt() {
+  npm run --silent mutation:receipt -- --source "$1" --anchor "$2" --count 1 \
+    --replacement "$3" --test "$file" --test-name-pattern "$title"
+}
+span=$(sed -n '/^async function liveGroup(t)/,/^async function recordedGroup(t)/p' "$file")
+start=$(printf '%s\n' "$span" | sed -n '/^  assert.equal(alive(one), true,/,$p')
+end=$(sed -n '/^async function recordedGroup(t)/,/^  assert.equal(alive(started.member), true,/p' "$file" | tail -n +2)
+anchor=$(printf '%s\n%s' "$start" "$end")
+replacement=$(printf '%s' "$anchor" | sed 's/alive(one), true/alive(one), false/;s/alive(started.member), true/alive(started.member), false/')
+receipt "$file" "$anchor" "$replacement"
+receipt test/process-fixtures.mjs "'rigger-process-'" "'rigger-process-private-'"
+```
+
+The first receipt was killed, exits 0, 1, 0. It changed the expected
+liveness in both group checks. The same failing result reported the
+first two labels in the table, each followed by the original assertion
+message and `true !== false`. The live call and restart both observed
+their own surviving member. The aggregate reported both assertions
+without a hook error. The scratch teardown in test/process-fixtures.mjs
+checks the fixture's own process list until empty and fails on survivors.
+The runner reported no process left in the Service group.
+
+The second survived, exits 0, 0, 0. Changing the temporary basename
+varies the actual directories, PID record paths and command arguments
+the observations read. The paths in the actual records still have to
+match the fixture and each scenario keeps its own state.
