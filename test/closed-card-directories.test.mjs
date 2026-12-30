@@ -10,6 +10,7 @@ import { run as runVerb } from '../src/cli/run.mjs';
 import { writeGroups } from '../src/execution/groups.mjs';
 import { emptyDirectory, makeScratch } from '../src/execution/workspace.mjs';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';
+import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { claimWithAgent, plannedAgent, refusingAppend } from './claim-world.mjs';
 import { held, names, put } from './directory-contents.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
@@ -146,6 +147,11 @@ const ROWS = {
   'the closed card carries the escalation label': { labels: true, kept: [] },
   'the issue open': { open: true, kept: ALL, named: false },
   'the issue\'s state not read': { kept: ALL, named: false, answering: (args) => (/issue\(number: 12\) \{ state/.test(args.join(' ')) ? { status: 1, stdout: '', stderr: 'gh: unavailable' } : undefined) },
+  // The failure `throughL0` in `src/substrate/forge/runners.mjs` gives a read whose `call.end` the sink refused.
+  'the issue\'s state read, and the sink refused the read\'s event': { kept: ALL, named: false, says: /the sink refused L0's call\.end/, answering: (args) => {
+    if (!/issue\(number: 12\) \{ state/.test(args.join(' '))) return undefined;
+    throw Object.assign(new Error('the sink refused L0\'s call.end {}, so it went unrecorded: ENOSPC'), { code: EVENT_REFUSED, unrecorded: [{ event: 'call.end' }] });
+  } },
   'a changed tracked file': { arrange: inWorkspace({ 'rigger.config.mjs': 'changed\n' }), kept: ALL, why: /rigger\.config\.mjs/ },
   'an untracked file no .gitignore matches': { arrange: inWorkspace({ 'notes.txt': 'mine\n' }), kept: ALL, why: /notes\.txt/ },
   'a tracked file missing, as an emptied workspace leaves it': { arrange: ({ made }) => rmSync(join(made[12].workspace, 'rigger.config.mjs')), kept: [] },
@@ -171,6 +177,7 @@ const ROWS = {
   'a process working in a judge\'s directory': { observe: (made) => occupied(() => join(made[12].judge, 'head')), kept: ALL, why: /process/ },
   'a process working in the directory that holds a card\'s judges\' directories': { observe: (made) => occupied(() => dirname(made[12].judge)), kept: ALL, why: /process/ },
   'a process working in a scratch directory': { observe: (made) => occupied(() => made[12].scratch), kept: ALL, why: /process/ },
+  'this run\'s own process working in a scratch directory': { observe: (made) => census((host) => [null, `p${host.pid()}\nu${host.uid()}\nfcwd\nn${realpathSync.native(made[12].scratch)}\n`, '']), kept: ALL, why: /process/ },
   'a dispatch whose end the record does not show': { entry: {}, kept: ALL, why: /settled/ },
   'processes that cannot be read': { observe: () => census(() => [Object.assign(new Error('denied'), { code: 2 }), '', 'lsof: denied']), kept: ALL, why: /lsof: denied/ },
   'a process listed with no directory': { observe: () => census(listed((host) => `p900000077\nu${host.uid()}\nfcwd\n`)), kept: ALL, why: /900000077/ },
@@ -197,7 +204,7 @@ const ROWS = {
 
 // proves R-WORK-85
 test('each row of R-WORK-85\'s table that says kept or removed: what stays is unchanged and named with why', async (t) => {
-  for (const [row, { labels = false, open = false, kept, why, named = true, namedAs = {}, arrange, before: first, restore, entry, observe, answering, refuse }] of Object.entries(ROWS)) await t.test(row, SETTLES_WITHIN, async () => {
+  for (const [row, { labels = false, open = false, kept, why, named = true, namedAs = {}, says, arrange, before: first, restore, entry, observe, answering, refuse }] of Object.entries(ROWS)) await t.test(row, SETTLES_WITHIN, async () => {
     let held_;
     const here = world({
       items: [card(12, 'Done', labels ? { labels: ['type:change', ESCALATED] } : {})],
@@ -218,6 +225,7 @@ test('each row of R-WORK-85\'s table that says kept or removed: what stays is un
     const said = here.said(await here.ran);
     restore?.({ made: here.made });
     assert.deepEqual(standingOf(directoriesOf(here.made[12])), kept, said);
+    if (says !== undefined) assert.match(said, says);
     // A removal that failed partway may have changed what it left.
     if (restore === undefined) for (const which of kept) assert.deepEqual(held(here.made[12][which]), held_[which], `${which}\n${said}`);
     const paths = Object.values(directoriesOf(here.made[12]));

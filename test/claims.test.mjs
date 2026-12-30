@@ -439,13 +439,14 @@ test('a card-<n> run\'s first stop for its line of work moved or deleted is clai
 /**
  * What a drain's look for closed cards' directories finds of `card-<n>` runs no claim of this engine
  * holds (`ARCHITECTURE.md`, "The card workflow", the restart). `arrange` readies the world before
- * the run; `removed` is the cards L1 is asked to remove, of cards 1 and 2, both issues closed.
+ * the run; `removed` is the cards L1 is asked to remove, of cards 1 and 2, both issues closed, and `fails` what the run
+ * reports where a read failed.
  */
 const AT_A_DRAIN = [
   { name: 'no run is open', arrange: () => {}, removed: [1, 2] },
   { name: 'card 1\'s run is open and card 1 is off the board', arrange: ({ double }) => { double.open(1); }, removed: [] },
   { name: 'card 1\'s run is open and a closed admission kept the pull from taking it up', board: [1], arrange: ({ double, built }) => { double.open(1); seed(built.directory, 'owner-a1.json', closerText({ reason: 'owner paused claims' })); }, removed: [] },
-  { name: 'whether card 1\'s run is open cannot be read', arrange: ({ double }) => { double.describe = async () => { throw new Error('the Service did not answer'); }; }, removed: [] },
+  { name: 'whether card 1\'s run is open cannot be read', arrange: ({ double }) => { double.describe = async () => { throw new Error('the Service did not answer'); }; }, removed: [], fails: /the Service did not answer/ },
 ];
 
 // proves R-WORK-85
@@ -461,10 +462,12 @@ test('a drain removes no closed card\'s directories while a card-<n> run no clai
         closedCards: { list: () => [1, 2], remove: async (card) => { removed.push(card); } },
       });
       row.arrange({ double, built });
-      await built.loop.run();
+      const failure = await built.loop.run().then(() => undefined, (thrown) => thrown);
       assert.equal(built.l3Events().filter(({ event, trigger }) => event === 'trigger' && trigger === 'drain').length, 1, 'the premise: the run drained');
       assert.deepEqual(double.awaited, [], 'the premise: no claim took card 1\'s run up');
       assert.deepEqual(removed, row.removed);
+      if (row.fails === undefined) assert.equal(failure, undefined);
+      else assert.match((failure?.errors ?? []).flatMap((each) => each.errors ?? each).map(({ message }) => message).join('\n'), row.fails, 'the read that failed is reported');
     });
   }
 });

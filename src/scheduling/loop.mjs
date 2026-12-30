@@ -1079,16 +1079,16 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
 
   /**
    * Issue `number`'s state as `board.readIssueState` answers it, tagged `ok` with the state where the
-   * read fulfilled with a state it names, and otherwise not `ok`, with a printable `failure`: the
-   * tag, never the rejected value, tells the two apart, since a read can reject with anything,
-   * undefined among it.
+   * read fulfilled with a state it names, and otherwise not `ok`, with a printable `failure` and what
+   * the read rejected with as `thrown`: the tag, never the rejected value, tells the two apart, since
+   * a read can reject with anything, undefined among it.
    */
   const stateOf = async (number) => {
     let answer;
     try {
       answer = await board.readIssueState(number);
     } catch (thrown) {
-      return { ok: false, failure: causeOf(thrown) };
+      return { ok: false, failure: causeOf(thrown), thrown };
     }
     const { state } = answer;
     if (!ISSUE_STATES.includes(state)) return { ok: false, failure: `board.readIssueState answered no state: ${causeOf(answer)}` };
@@ -1138,13 +1138,19 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * forge does not hold and a failed read leave the card as it is. It holds the claims' turn, so no
    * pull claims a card while it looks. An open `card-<n>` run is work in progress that no pull may
    * have taken up, as after a restart, so where one of the cards has one, or may, it removes nothing.
+   * Such a run it could not ask after, and an issue read whose event the sink refused, it adds to
+   * `failures`, the pull's, which reports them (`R-RECORD-9`).
    * It moves no card and writes nothing to the forge. Where it has
    * no card to look at, it takes no turn, so no drain waits behind a pull for nothing.
    */
-  const removeClosed = () => closedCards.list().length > 0 && inTurn(async () => {
+  const removeClosed = (failures) => closedCards.list().length > 0 && inTurn(async () => {
     const cards = claims.size > 0 ? [] : closedCards.list();
-    if (boundary.open !== undefined && (await Promise.all(cards.map((card) => boundary.open(card).catch(() => true)))).includes(true)) return;
-    for (const card of cards) if ((await stateOf(card)).read === 'closed') await closedCards.remove(card);
+    if (boundary.open !== undefined && (await Promise.all(cards.map((card) => boundary.open(card).catch((failure) => failures.push(failure) > 0)))).includes(true)) return;
+    for (const card of cards) {
+      const { read, thrown } = await stateOf(card);
+      if (recordingRefusal(thrown)) failures.push(thrown);
+      if (read === 'closed') await closedCards.remove(card);
+    }
   });
 
   /**
@@ -1814,7 +1820,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       } catch (refusal) {
         failures.push(refused('the event sink refused to record the drain trigger', refusal));
       }
-      if (recorded) { await removeClosed(); drained?.(); }
+      if (recorded) { await removeClosed(failures); drained?.(); }
     }
     const worked = await Promise.allSettled(claimed.map((claim) => boundary.carryClaim(claim, freed, setAsides)));
     const ended = worked.map((result) => (result.status === 'fulfilled' ? result.value : { failure: result.reason }));

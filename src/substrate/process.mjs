@@ -1581,9 +1581,10 @@ const listing = (pids, host = realHost) => ['-w', '-n', '-P', '-a', '-d', 'cwd',
 /**
  * The pid of each process `lsof`'s `printed` lists working in `directory`, a real path: its
  * working directory is that directory or lies under it. A process of another user is left out
- * whatever `lsof` was asked, and so is this one. A line it cannot read fails the census.
+ * whatever `lsof` was asked, and so is the process `spared`, this one unless its caller says
+ * otherwise. A line it cannot read fails the census.
  */
-function workingIn(printed, directory, host = realHost) {
+function workingIn(printed, directory, host = realHost, spared = host.pid()) {
   const pids = [];
   let listed;
   for (const line of printed.split('\n').filter(Boolean)) {
@@ -1594,7 +1595,7 @@ function workingIn(printed, directory, host = realHost) {
     if (field === 'p') listed = { pid: Number(value) };
     if (field === 'u') listed.uid = Number(value);
     const there = value === directory || value.startsWith(`${directory}/`);
-    if (field === 'n' && there && listed.uid === host.uid() && listed.pid !== host.pid()) pids.push(listed.pid);
+    if (field === 'n' && there && listed.uid === host.uid() && listed.pid !== spared) pids.push(listed.pid);
   }
   return pids;
 }
@@ -2597,10 +2598,11 @@ export async function commandName(pid, host = realHost) {
 }
 
 /**
- * Which of `directories` a process of Rigger's own user works in, or under, whoever started it, read
- * from one census of working directories, which changes nothing. It rejects where the census cannot
- * be read or a directory cannot be compared with it (`placed`), so no caller takes a failed read for
- * a directory no process works in. A file a process working elsewhere holds open is not looked for.
+ * Which of `directories` a process of Rigger's own user works in, or under, whoever started it
+ * and this one included, read from one census of working directories, which changes nothing. It
+ * rejects where the census cannot be read or a directory cannot be compared with it (`placed`), so
+ * no caller takes a failed read for a directory no process works in. A file a process working
+ * elsewhere holds open is not looked for.
  *
  * It rejects too where the census lists a process without its user or without an absolute path, or
  * leaves out this process, since it may then have left out one working there. On macOS 27.2.1 with `lsof`
@@ -2617,5 +2619,5 @@ export async function directoriesInUse(directories, { host = realHost, readTimeo
   if (!listed.some((each) => each.startsWith(`p${host.pid()}\n`))) throw new Error('the census of working directories left out this process, so it may have left out others');
   const unknown = listed.find((each) => !/^u\d+$/m.test(each) || !/^n\//m.test(each));
   if (unknown !== undefined) throw new Error(`the census of working directories does not say where a process works: ${JSON.stringify(unknown)}`);
-  return directories.filter((_, at) => workingIn(printed, places[at].real, host).length > 0);
+  return directories.filter((_, at) => workingIn(printed, places[at].real, host, null).length > 0);
 }

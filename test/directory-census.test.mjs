@@ -823,10 +823,13 @@ test('R1: while a dispatch runs, a second process reading the record finds M6 by
 
 // D29 reason: OS behaviour. Ordinary counterpart: each row of R-WORK-85's table that says kept or removed: what stays is unchanged and named with why
 // proves R-WORK-85
-test('the real census of working directories names each process\'s directory whole, so a look finds a directory a process works in and passes one nothing does', SETTLES_WITHIN, async (t) => {
+test('the real census of working directories names each process\'s directory whole, so a look finds a directory a process works in, this one included, and passes one nothing does', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
   await tailIn(t, directory, join(directory, 'busy', 'below'));
-  mkdirSync(join(directory, 'idle'));
+  for (const each of ['idle', 'own']) mkdirSync(join(directory, each));
+  const started = process.cwd();
+  t.after(() => process.chdir(started));
+  process.chdir(join(directory, 'own'));
 
-  assert.deepEqual(await directoriesInUse([join(directory, 'busy'), join(directory, 'idle')]), [join(directory, 'busy')]);
+  assert.deepEqual(await directoriesInUse(['busy', 'idle', 'own'].map((each) => join(directory, each))), [join(directory, 'busy'), join(directory, 'own')]);
 });
