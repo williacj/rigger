@@ -39,6 +39,10 @@ import { escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories,
 import { workerActivities } from '../src/scheduling/workers.mjs';
 import { clonedFromOrigin, gitIn } from './git-repository.mjs';
 import { workersWorld } from './workers-world.mjs';
+import { makeScratch, removeScratch } from '../src/execution/workspace.mjs';
+import { whenElapsed } from '../src/substrate/process.mjs';
+import { repositoryAt } from './git-repository.mjs';
+import { foldersIn } from './scratch-folders.mjs';
 
 /** The heartbeat values in force for each dispatch here, but the live settings' own: the least timeout and interval the validator admits. */
 const HEARTBEAT = Object.freeze({ timeout: 10_000, interval: 1_000 });
@@ -933,4 +937,154 @@ test('under the workers `src/scheduling/workers.mjs` builds, an event the sink r
       assert.match(entry, /ENOSPC/, `${what}: the log holds the refusal`);
     });
   }
+});
+
+/**
+ * The heartbeat values of the dispatches #2130's tests run beside a large removal: the least timeout
+ * `R-CONFIG-10` accepts, and an interval short enough that a removal of a few seconds spans five or
+ * more heartbeats, as "The heartbeat bound" sets it. Removing 50,000 folders took 6.8 and 8.2 seconds
+ * on a loaded Mac (#2130's journal).
+ */
+const BESIDE = Object.freeze({ timeout: 10_000, interval: 500 });
+
+/** An engineer's role as L2 answers it, with the dispatch's instruction. */
+const ENGINEER = Object.freeze({ role: 'engineer', agent: '.claude/agents/engineer.md', timeout: 600_000, instruction: 'dispatch: <the dispatch id>' });
+
+/**
+ * A maker's dispatch of card `CARD` in a world of its own: L2 answers a maker owed, `decide` reads
+ * `BESIDE`, and the dispatch heartbeats on a
+ * real timer, the default `dispatchActivities` is handed, each of whose firings is recorded in
+ * `beats` by the host's monotonic clock. `role` prepares it and `dispatch` stands in for L1's run of
+ * its command; `removeScratch` is L1's removal, where given.
+ */
+function makerWorld({ role, dispatch, removeScratch: removal }) {
+  const beats = [];
+  const world = activitiesWorld({
+    facts: async () => () => ({ action: 'dispatch', code: 'work-owed', why: 'a maker is owed', maker: ENGINEER }), now: Date.now, readHeartbeat: async () => BESIDE,
+    dispatching: {
+      now: Date.now, contact: async () => true, endEarlier: async () => {}, role, dispatch,
+      workspace: async () => ({ path: world.directory, branch: 'rigger-12', scratch: join(world.directory, 'worktrees', 'scratch', 'rigger-12'), repository: world.repository }),
+      after: (delay, done) => whenElapsed(delay, () => { beats.push(performance.now()); done(); }, { hold: true }),
+      ...(removal === undefined ? {} : { removeScratch: (ended) => removal(world, ended) }),
+    },
+  });
+  world.repository = repositoryAt(join(world.directory, 'repository'), { README: 'fixture\n' });
+  return Object.assign(world, { beats });
+}
+
+/** A maker's command as L1 settles it: exit 0, with nothing on either stream. */
+const EXITED = Object.freeze({ exit: 0, stdout: Buffer.from(''), stderr: Buffer.from('') });
+
+/**
+ * Asserts that the heartbeats a dispatch sent at `beats`, while a removal ran from `from` to `to`, are
+ * within "The heartbeat bound" of #2130: the longest gap between two consecutive ones it sent while
+ * the removal ran is at most its interval plus the larger of 1 s and a tenth of it, the form of
+ * `D40` rule 6's tolerance, and the removal spans five or more of them.
+ */
+function heartbeatsWithin(beats, from, to, interval, what) {
+  const during = beats.filter((at) => at >= from && at <= to);
+  const gaps = beats.slice(1).map((at, index) => [beats[index], at]).filter(([one, next]) => next >= from && one <= to).map(([one, next]) => next - one);
+  const longest = Math.max(...gaps);
+  process.stderr.write(`# ${JSON.stringify({ row: what, removal: Math.round(to - from), heartbeats: during.length, longest: Math.round(longest) })}\n`);
+  assert.ok(during.length >= 5, `${what}: the removal took ${Math.round(to - from)} ms, spanning ${during.length} heartbeats, fewer than five`);
+  assert.ok(longest <= interval + Math.max(1_000, interval / 10), `${what}: the longest gap between two heartbeats while the removal ran was ${Math.round(longest)} ms, for an interval of ${interval} ms`);
+}
+
+// Host reason: a real deadline; another card's dispatch heartbeats on its real timer, from the event loop L1's removal of a large scratch directory shares.
+// Ordinary decision counterpart: its claim depends on no decision Rigger makes: the event loop turns between L1's asynchronous file-system calls as Node runs them.
+// proves R-WORK-78
+test('removing a card\'s directories that hold a scratch directory of 50,000 folders, while another card\'s dispatch runs in the same process, keeps that dispatch\'s heartbeats within the bound', SETTLES_WITHIN, async (t) => {
+  const root = realpathSync.native(temporaryDirectory('rigger-dispatch-card-removal-', { context: t }));
+  const scratch = join(root, 'worktrees', 'scratch', 'rigger-13', '0a1b2c3d');
+  mkdirSync(scratch, { recursive: true });
+  await foldersIn(scratch);
+  const repository = repositoryAt(join(root, 'repository'), { README: 'fixture\n' });
+  const removed = Promise.withResolvers();
+  const running = Promise.withResolvers();
+  const here = makerWorld({
+    role: async ({ answer, cwd }) => ({ command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout }),
+    dispatch: async () => { running.resolve(); await removed.promise; return EXITED; },
+  });
+  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: BESIDE.timeout, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: Date.now() });
+  await env.run(here.acts.decide, { card: CARD });
+  await env.run(here.dispatches.prepareWorkspace, { card: CARD });
+  const dispatched = env.run(here.dispatches.dispatchRole, { card: CARD, interval: BESIDE.interval });
+  await running.promise;
+  const from = performance.now();
+  await removeCardDirectories({ host: realHost, root: join(root, 'worktrees'), topic: 'rigger-{number}', card: 13, repository, sink: here.sink, record: here.events });
+  const to = performance.now();
+  removed.resolve();
+  assert.deepEqual(await dispatched, { outcome: 'ran' });
+  assert.equal(existsSync(scratch), false, 'the scratch directory went with the card\'s other directories');
+  heartbeatsWithin(here.beats, from, to, BESIDE.interval, 'card directories');
+});
+
+/**
+ * The one live resilience execution of #2130 (`D45` rule 3): two maker dispatches of card `CARD`,
+ * each in a world of its own and run by a worker of its own in this test's process, on the dev
+ * server, under `BESIDE`, the least heartbeat timeout. The first runs until the second's has
+ * ended; the second's scratch directory holds 50,000 folders, each with one file, and L1 removes it
+ * as its dispatch ends.
+ */
+async function largeRemovalRan(t) {
+  const kept = { ran: Promise.withResolvers(), release: Promise.withResolvers() };
+  const keeping = makerWorld({
+    role: async ({ answer, cwd }) => ({ command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout }),
+    dispatch: async () => { kept.ran.resolve(); await kept.release.promise; return EXITED; },
+  });
+  const removal = {};
+  const removing = makerWorld({
+    role: async ({ answer, cwd, id, card, sink, state, scratch: base }) => {
+      removal.path = await makeScratch({ host: realHost, state, base, role: answer.role, card, dispatch: id, repository: removing.repository, sink });
+      removal.made = await foldersIn(removal.path);
+      return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout, scratch: removal.path };
+    },
+    dispatch: async () => EXITED,
+    removeScratch: async (world, ended) => {
+      removal.from = performance.now();
+      removal.answer = await removeScratch({ host: realHost, state: join(world.directory, 'state'), repository: world.repository, sink: world.sink, record: world.events, ...ended });
+      removal.to = performance.now();
+      return removal.answer;
+    },
+  });
+  const steps = [
+    { name: 'decide', input: { card: CARD }, limits: LIMITS.decide },
+    { name: 'prepareWorkspace', input: { card: CARD }, limits: DISPATCH_LIMITS.prepareWorkspace },
+    { name: 'dispatchRole', input: { card: CARD }, limits: DISPATCH_LIMITS.dispatchRole, decided: { beyond: DISPATCH_LIMITS.dispatchRole.startToCloseTimeout } },
+  ];
+  const worked = await workerConnection({ address: server.address, tls: false }, {});
+  try {
+    const worker = async (taskQueue, world) => temporalWorker(worked, { namespace, taskQueue, bundle, activities: { ...world.acts, ...world.dispatches } });
+    const [keeper, remover] = [await worker('scratch-kept', keeping), await worker('scratch-removed', removing)];
+    return await keeper.runUntil(() => remover.runUntil(async () => {
+      const first = await started('scratch-kept', steps);
+      const results = {};
+      try {
+        await kept.ran.promise;
+        const second = await started('scratch-removed', steps);
+        results.removed = await second.handle.result();
+        results.removedEvent = second.event;
+      } finally {
+        kept.release.resolve();
+      }
+      results.kept = await first.handle.result();
+      results.keptEvent = first.event;
+      return { ...results, removal, beats: keeping.beats };
+    }));
+  } finally {
+    await worked.close();
+  }
+}
+
+// Host reason: a real deadline; the Service's heartbeat timeout, the least the config admits, passes for no dispatch of a worker process that removes a large scratch directory, and the second dispatch heartbeats on its real timer from the event loop the removal shares.
+// Ordinary decision counterpart: test/scratch-removal.test.mjs :: given two judges' scratch directories of 500 folders each removed at once in one process, each removal removes only its own directory
+// proves R-WORK-78
+test('removing a dispatch\'s scratch directory of 50,000 folders, while a second dispatch runs in the same worker process under the least heartbeat timeout, ends no dispatch by a heartbeat timeout, leaves no file of the directory, and the second dispatch heartbeats within the bound throughout', SETTLES_WITHIN, async (t) => {
+  const ran = await largeRemovalRan(t);
+  assert.deepEqual([ran.kept, ran.removed], [{ outcome: 'ran' }, { outcome: 'ran' }], 'both dispatches ran to their end');
+  for (const event of [ran.keptEvent, ran.removedEvent]) assert.equal(await event('activityTaskTimedOutEventAttributes'), undefined, 'the Service timed out no activity of either run');
+  assert.deepEqual(ran.removal.answer, { left: [], unrecorded: [] });
+  assert.ok(ran.removal.made.length >= 100_000, `the directory held ${ran.removal.made.length} paths`);
+  assert.equal(existsSync(ran.removal.path), false, 'no file of the removed directory is left');
+  heartbeatsWithin(ran.beats, ran.removal.from, ran.removal.to, BESIDE.interval, 'the live removal');
 });
