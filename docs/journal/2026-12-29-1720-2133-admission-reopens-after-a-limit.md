@@ -125,13 +125,21 @@ merge, which dispatches no role and so can never answer it.
 ### Receipts
 
 Each was taken with `npm run mutation:receipt` at a commit where the test file equals the head's:
-over `test/usage-limit.test.mjs` at `70fc34ae`, over `test/dispatch-activities.test.mjs` at
-`3f31aebc`, and over `test/activities.test.mjs` and `test/loop.test.mjs` at `189c6dff`.
+over `test/usage-limit.test.mjs` and `test/activities.test.mjs` at `120c94a5`, over
+`test/dispatch-activities.test.mjs` at `3f31aebc`, and over `test/loop.test.mjs` at `189c6dff`.
 
 | Source, and what changed | Tests run | Status | The fact it changes, which nothing fixes |
 |---|---|---|---|
 | `admission.mjs`: a closer's `limit` written `{ trial?, resetsAt?, provider }` in place of `{ provider, resetsAt?, trial? }` | every test in `test/usage-limit.test.mjs`, `test/dispatch-activities.test.mjs` and `test/activities.test.mjs` | `survived`, each | the order of a closer file's `limit` fields, which each added test reads through the file |
 | `loop.mjs`: the `pull` event written `{ trial?, kind, queueDepth, inFlight }` | `test/loop.test.mjs`, the trial-and-merge test | `survived` | the order of the pull event's fields, which the test reads |
+
+Two receipts show a test catching its break. The attacker before round 1 found both mutants
+surviving at `ede2227c`.
+
+| Source, and what changed | Test run | Status | Assertion that failed |
+|---|---|---|---|
+| `loop.mjs`: `release` no longer calls `admitting().endTrial(card.number)` | `test/usage-limit.test.mjs`, "a trial whose card ran only a dispatch on another provider…" | `killed` | "a trial card at each trigger of one engine", 1 !== 2 |
+| `activities.mjs`: `settleRole` hands `started: Number.POSITIVE_INFINITY` in place of `held.role.started` | `test/activities.test.mjs`, "a routed role's settle…" | `killed` | "started before the close", `'open' !== 'closed'` |
 
 The added tests in `test/usage-limit.test.mjs` read the `pull` events too, and ran under the first
 receipt, which is their receipt.
@@ -142,9 +150,9 @@ receipt, which is their receipt.
 
 | File, at | Added tests that prove | Added tests with no verdict at the base, and why |
 |---|---|---|
-| `test/usage-limit.test.mjs`, `70fc34ae` | 21: every added top-level test without subtests, and each subtest | the three parents of subtests, as a parent whose subtests fail has no verdict of its own |
+| `test/usage-limit.test.mjs`, `120c94a5` | 21: every added top-level test without subtests, and each subtest | the three parents of subtests, as a parent whose subtests fail has no verdict of its own |
 | `test/dispatch-activities.test.mjs`, `6f61e1d1` | the four "another's" subtests | the "trial's" subtests and their parents: the base's handle has no `admit`, `trial` or `unlimited`, so they throw a `TypeError` |
-| `test/activities.test.mjs`, `6f61e1d1` | none | the routed test and its three subtests, for the same `TypeError` |
+| `test/activities.test.mjs`, `120c94a5` | "another card's, the limit again"; "started before the close" passes at the base, as the base reopens nothing | the routed test and its five trial subtests, for the same `TypeError` |
 | `test/loop.test.mjs`, `6f61e1d1` | the trial-and-merge test | none |
 
 At the first run against `ff84bb8d`, two added tests in `test/usage-limit.test.mjs` waited for a
