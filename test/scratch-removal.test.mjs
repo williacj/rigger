@@ -253,6 +253,7 @@ async function makerEnds(t, { read: labels = async () => false, hanging = false,
   };
   const now = () => NOW + host.clock.now();
   let scratch;
+  let due;
   let began;
   let listed;
   const read = new Set();
@@ -286,6 +287,7 @@ async function makerEnds(t, { read: labels = async () => false, hanging = false,
     removeScratch: (ended) => {
       let { after } = ended;
       if (settles !== undefined) {
+        due = host.clock.now() + ended.timeLeft();
         const late = async () => {
           for (let turns = 0; settled === undefined && turns < 100_000; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
         };
@@ -305,6 +307,11 @@ async function makerEnds(t, { read: labels = async () => false, hanging = false,
   if (hanging || queued) await hangs;
   // Time moves an interval at a time, as far as the start-to-close timeout and no further.
   for (let at = INTERVAL; moves && settled === undefined && at < START_TO_CLOSE; at += INTERVAL) {
+    // Where a call settles at the deadline, the clock stops there on its way.
+    if (due > at - INTERVAL && due < at) {
+      await controlled.advance(due);
+      for (let turns = 0; settled === undefined && turns < 100_000; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
+    }
     await controlled.advance(at);
     for (let turns = 0; turns < 100; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
   }
