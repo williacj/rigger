@@ -24,8 +24,8 @@ import { limitCleared, usageLimitAnswer } from '../workflow/transitions.mjs';
 import { admission, admissionPath, admissions, limitsAt, refusedAgain } from './admission.mjs';
 import { lane } from './lane.mjs';
 import { boardHeld, pullOrder } from './pull-order.mjs';
-import { DEFAULT_CONCURRENCY, FIXED_LABELS } from '../config/validate.mjs';
-import { schedule } from '../config/validate.mjs';
+import { DEFAULT_CONCURRENCY } from '../config/validate.mjs';
+import { FIXED_LABELS, schedule } from '../config/validate.mjs';
 import { report as deriveReport } from '../observation/report.mjs';
 import { clockWakes } from './clock.mjs';
 

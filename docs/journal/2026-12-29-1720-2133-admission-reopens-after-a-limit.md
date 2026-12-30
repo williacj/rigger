@@ -366,6 +366,11 @@ matrix:check`, `check:ids`, `check:references`, `lint:spec-style` and `budget:pa
 and the host files `activities-host`, `card-workflow-host`, `dispatch-activities-host`,
 `escalation-loop-host`, `loop-world-host` and `merge-activity-host` pass, 150 of 150.
 
+The push hook's full suite then failed one test, `test/launchd.test.mjs`'s "the launchd exit bound
+is EXIT_BOUND…", which holds `loop.mjs`'s import of `DEFAULT_CONCURRENCY` to its text. `c0f19b05`
+had added the status label to that import; the next commit restores it and imports the label
+beside `schedule`. No receipt's mutated line moved.
+
 ### The classes, searched
 
 The searches and their hits, at `c0f19b05`:
