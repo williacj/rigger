@@ -581,7 +581,8 @@ export async function removeScratch({ host, state, path, card, role, dispatch, e
     : new Promise((resolve) => { stop = after(Math.max(0, timeLeft()), () => resolve(true)); });
   const late = await (deadline === undefined ? work : Promise.race([work, deadline]));
   stop();
-  if (late === true) {
+  // Past the deadline, whichever settled first, the answer names each path the removal had not seen go.
+  if (late === true || timeLeft() <= 0) {
     inTime();
     answered = true;
   }

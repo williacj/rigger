@@ -218,14 +218,17 @@ const INTERVAL = 7_000;
  * calls. Where `hanging` is a function, only the git calls whose arguments it answers true for
  * hang. `holding` adds to the scratch directory once its folders are there. `during` is awaited once
  * the dispatch has started, before the clock moves, and so is the first git call that never answers
- * where `hanging` is set; `passed` is called once the clock has moved as far as it will, and lets
+ * where `hanging` is set. Where `settles` is set, the removal's deadline timer is delivered one clock
+ * step late, once the dispatch has settled; where it is a function, it runs first at the deadline,
+ * handed the controlled host, its process table and the scratch directory, to settle a call then.
+ * `passed` is called once the clock has moved as far as it will, and lets
  * each outstanding call end. It answers the activity's outcome, what L2's settle of the maker then
  * answered, the removal's events, the log, and the scratch directory, with what it held as the
  * removal began (`began`), the worktrees git listed then (`listed`), what it held as the dispatch
  * ended (`onDisk`), the folders the removal had read by then (`read`), and what it held once each
  * call had ended (`after`).
  */
-async function makerEnds(t, { read: labels = async () => false, hanging = false, queued = false, moves = false, files = promises, holding = () => {}, during = async () => {}, passed = () => {} } = {}) {
+async function makerEnds(t, { read: labels = async () => false, hanging = false, queued = false, moves = false, files = promises, holding = () => {}, settles, during = async () => {}, passed = () => {} } = {}) {
   const directory = realpathSync.native(temporaryDirectory('rigger-deadline-', { context: t }));
   const repository = repositoryAt(join(directory, 'repository'), { README: 'fixture\n' });
   const workspace = join(directory, 'workspace');
@@ -280,7 +283,17 @@ async function makerEnds(t, { read: labels = async () => false, hanging = false,
       return { exit: 1, stdout: Buffer.from(''), stderr: Buffer.from('') };
     },
     l2: { carriesEscalation: (...asked) => labels(...asked) },
-    removeScratch: (ended) => removeScratch({ host, state: join(here.directory, 'state'), repository, sink: here.sink, record: here.events, files: watched, ...ended }),
+    removeScratch: (ended) => {
+      let { after } = ended;
+      if (settles !== undefined) {
+        const late = async () => {
+          for (let turns = 0; settled === undefined && turns < 100_000; turns += 1) await new Promise((resolve) => { setImmediate(resolve); });
+        };
+        if (typeof settles === 'function') host.clock.schedule(async () => { await settles({ controlled, table, scratch }); await late(); }, ended.timeLeft());
+        after = (delay, done) => ended.after(delay + 1, async () => { await late(); done(); });
+      }
+      return removeScratch({ host, state: join(here.directory, 'state'), repository, sink: here.sink, record: here.events, files: watched, ...ended, after });
+    },
   } });
   const env = new MockActivityEnvironment({ heartbeatTimeoutMs: 100 * START_TO_CLOSE, startToCloseTimeoutMs: START_TO_CLOSE, currentAttemptScheduledTimestampMs: NOW }, { logger });
   await env.run(here.acts.decide, { card: CARD });
@@ -365,6 +378,57 @@ test('where the read of the card\'s labels, a call to git or the deletion has no
     newline(made);
   } });
   retainedInTime(walked, removed, 'a call to git after L1 walks the directory', walked.began);
+
+  // A call made once a walk has read a path settles at the deadline, before the removal's timer is delivered.
+  const scripted = ({ controlled, table }) => {
+    const one = controlled.children.at(-1);
+    table.splice(table.findIndex(({ pid }) => pid === one.pid), 1);
+    return one;
+  };
+  /** The removal's file system, holding the call `which` picks until the deadline lets it go. */
+  const untilDeadline = (which) => {
+    const gate = Promise.withResolvers();
+    const held = { reached: false, files: { ...promises, readdir: async (at, ...rest) => {
+      if (!held.reached && which(at, rest)) {
+        held.reached = true;
+        await gate.promise;
+      }
+      return promises.readdir(at, ...rest);
+    } } };
+    return { held, settles: () => gate.resolve() };
+  };
+  // Each walk reads the scratch directory's entries first, by type.
+  let root;
+  let roots = 0;
+  const second = untilDeadline((at, rest) => rest.length > 0 && at === (root ??= at) && (roots += 1) === 2);
+  const partway = untilDeadline((at, rest) => rest.length > 0 && at.endsWith(`${sep}repository`));
+  const orders = [
+    ['git\'s own timeout ends the git call after the first walk', { hanging: (args) => args.includes('rev-parse'), settles: 'timeout' }],
+    ['the git call after the first walk fails', { hanging: (args) => args.includes('rev-parse'), settles: (at) => {
+      const one = scripted(at);
+      at.controlled.exit(one, 1);
+      at.controlled.close(one);
+    } }],
+    ['the git call after the first walk answers, and the next call is refused', { hanging: (args) => args.includes('rev-parse'), settles: (at) => {
+      const one = scripted(at);
+      const own = realpathSync.native(join(at.scratch, 'repository', '.git'));
+      one.stdout.write(`${own}\n${own}\n`);
+      at.controlled.exit(one, 0);
+      at.controlled.close(one);
+    } }],
+    ['a call of the second walk answers, and its next call is refused', { files: second.held.files, settles: second.settles, during: () => turnsUntil(() => second.held.reached, 'the second walk') }],
+    ['a call of the first walk answers partway, and its next call is refused', { files: partway.held.files, settles: partway.settles, during: () => turnsUntil(() => partway.held.reached, 'the first walk') }],
+  ];
+  // Each order is its own case, so one that fails leaves the others to run.
+  for (const [order, options] of orders) await t.test(order, async (each) => {
+    const ended = await makerEnds(each, { moves: true, holding: (made) => {
+      repositoryAt(join(made.scratch, 'repository'), { README: 'fixture\n' });
+      newline(made);
+    }, ...options });
+    const unread = join(ended.scratch, 'repository', '.git');
+    const read = options.files === partway.held.files ? ended.began.filter((at) => !at.startsWith(`${unread}${sep}`)) : ended.began;
+    retainedInTime(ended, removed, order, read);
+  });
 
   // Git is asked to forget a worktree whose directory the deletion removed.
   const forgetting = await makerEnds(t, { moves: true, hanging: (args) => args.includes('remove'), holding: ({ scratch, repository }) => worktreeAt(repository, join(scratch, 'tree'), 'rigger-12-tree') });
