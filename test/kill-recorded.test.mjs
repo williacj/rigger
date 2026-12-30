@@ -338,7 +338,7 @@ function c0(t) {
 }
 
 // Host reason: OS behaviour; measure readiness of the detached fixture through actual launcher and process-table operations.
-// Its claim depends on no decision Rigger makes.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: an invalid record names its file and authorizes no signal even beside a valid group
 test('FM-C0(1) finite fixture phases report warm, launcher, marker, and start-time work', SETTLES_WITHIN, async (t) => {
   const began = performance.now();
   const content = '[{"group": 4242, "sta';

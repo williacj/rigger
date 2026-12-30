@@ -275,7 +275,32 @@ test('exit records the named survivor before handing the group back to its calle
       assert.deepEqual(delivered, atExit.slice(0, 1));
     }
   }
+  await secondSignal();
 });
+
+// H17's continuing listener leaves the caller able to launch a new group.
+// Each delivery must record just that group's kill before the listener.
+async function secondSignal() {
+  const paths = new Map([['/', { directory: true, executable: true, dev: 1, ino: 2 }]]);
+  const table = [];
+  const { host } = fakeHost({ paths, table, starts: [{ pid: 413 }, { pid: 414 }] });
+  const published = [];
+  const snapshots = [];
+  host.ending.on('SIGTERM', () => snapshots.push([table.length, published.slice()]));
+  for (const pid of [413, 414]) {
+    table.push(member(pid, 1, pid));
+    const done = runCommand({
+      command: 'worker', args: [], cwd: '/', env: {}, host, timeout: 1000,
+      emitter: { emit: (event, fields) => published.push([event, fields.pid, fields.name, fields.cmd]) },
+    });
+    await nextTurn();
+    host.ending.emit('SIGTERM', 'SIGTERM');
+    assert.deepEqual(snapshots.at(-1), [0, [413, 414].slice(0, pid === 413 ? 1 : 2)
+      .map(id => ['survivor.killed', id, 'worker', 'worker task'])]);
+    await done;
+  }
+  assert.equal(snapshots.length, 2);
+}
 
 // The native ps case in host-contract.test.mjs supplies the lstart format.
 // kill-recorded.test.mjs exercises the live group after its leader has been reaped.
@@ -766,6 +791,55 @@ test('refusing the directory kill event reports its identity after ending the pr
   assert.match(result.message, /survivor\.killed .*"pid":415,"name":"worker"/);
 });
 
+// The native status fixtures fail the reader before delivery on an
+// unreaped leader, or on confirmation after the kill of a live command.
+async function unreadStatus(t, running, answer, reason) {
+  const directory = stateOf(scratch(t, noChildren));
+  const sink = openSink({ directory, run: 'r-test', now: () => 0 });
+  const leader = { ...member(413, 0), ppid: 17 };
+  const table = [leader];
+  const paths = new Map([['/', { directory: true, executable: true, dev: 1, ino: 2 }]]);
+  const { host, children, exit, close, advance } = fakeHost({ starts: [{ pid: 413 }], table, paths });
+  let killed = false;
+  let spent;
+  const observed = {
+    ...host,
+    signal(pid, name) {
+      if (pid === -413 && name === 'SIGKILL') {
+        killed = true;
+        leader.state = 'Z';
+        leader.xstat = '9';
+      }
+      return host.signal(pid, name);
+    },
+    spawnSync(tool, args, options) {
+      if (args.at(-1) !== 'pid=,stat=,xstat=' || (running && !killed)) return host.spawnSync(tool, args, options);
+      // One failed read spends the retry allowance. The raw status,
+      // stderr and deadline responses come from the shared process fake.
+      spent ??= advance(1001);
+      return fakeHost({ reads: [answer] }).host.spawnSync(tool, args, options);
+    },
+  };
+  const done = dispatch({
+    directory, sink, id: 'd-unread', card: 7, command: 'worker', args: [], env: {}, cwd: '/',
+    timeout: 20000, readTimeout: 2000, host: observed, clock: host.clock.now,
+  });
+  if (!children.length) await done;
+  if (!running) Object.assign(leader, { state: 'Z', xstat: '300' });
+  if (running) host.ending.emit('SIGTERM', 'SIGTERM');
+  else host.ending.emit('exit', 0);
+  const ends = readEvents(directory).filter(event => event.event === 'dispatch.end');
+  table.length = 0;
+  exit(children[0], running ? null : 3, running ? 'SIGKILL' : null);
+  close(children[0]);
+  await spent;
+  await done;
+  assert.equal(ends.length, 1);
+  assert.equal('exit' in ends[0], false);
+  assert.match(ends[0].unread, running ? /not shown to have ended/ : /could not read the command's status/);
+  assert.match(ends[0].unread, reason);
+}
+
 // H17 in exit-cleanup.test.mjs covers real exit and signal delivery. The
 // controlled listener stays alive to observe both cleanup and later settlement.
 // proves R-STATE-9, R-STATE-12
@@ -835,6 +909,8 @@ test('exit removes a dispatch before its one end event and a continuing listener
       assert.deepEqual(atEnd[0].map(entry => entry.group), [413]);
     } else assert.deepEqual(atEnd[0], []);
     assert.deepEqual(events.slice(1, 3).map(event => event.pid).sort(), [413, 414]);
+    assert.deepEqual(events.slice(1, 3).map(({ name, cmd }) => [name, cmd]),
+      [['worker', 'worker task'], ['worker', 'worker task']]);
     assert.equal(events.every(event => event.dispatch === 'd-end' && event.card === 7), true);
     if (ending === 'SIGTERM' && refusal !== 'held') assert.deepEqual(after, [events.map(event => event.event)]);
     assert.deepEqual(signals.filter(([, signal]) => signal !== 0), [[-413, 'SIGKILL']]);
@@ -856,4 +932,12 @@ test('exit removes a dispatch before its one end event and a continuing listener
   const ends = readEvents(directory).filter(event => event.event === 'dispatch.end');
   assert.equal(ends.length, 1);
   assert.match(ends[0].reason, /could not read when the leader of group 413 started.*ETIMEDOUT/);
+  for (const running of [false, true]) {
+    for (const [answer, reason] of [
+      [{ status: 2 }, /ended with 2\b/],
+      [{ status: 2, stderr: 'refused this read' }, /refused this read/],
+      [{ status: 1 }, /did not list its leader/],
+      [{ elapsed: 2000 }, /timed out/],
+    ]) await unreadStatus(t, running, answer, reason);
+  }
 });

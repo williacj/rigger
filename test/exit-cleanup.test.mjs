@@ -539,7 +539,7 @@ test('the fixture observer records returned shell readiness commands before a ca
 });
 
 // Host reason: OS behaviour; the fixture measures real shell preparation, process-table answers or readiness before the subject runs.
-// Its claim depends on no decision Rigger makes.
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit records the named survivor before handing the group back to its caller
 test('a matching grep reaches the child marker even when the preceding ps exits nonzero', ENDS_WITHIN, async (t) => {
   const previousTrace = process.env.RIGGER_779_TRACE;
   const previousStatus = process.env.RIGGER_779_PS_STATUS;
@@ -839,7 +839,7 @@ for (const { title, before, after, heard } of LISTENERS) {
 }
 
 // Host reason: OS behaviour; a signal listener keeps the real caller alive for another dispatch.
-// Deterministic counterpart: test/fake-host.test.mjs :: two hosts sharing an ending source install cleanup once there and nowhere on the real process
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit records the named survivor before handing the group back to its caller
 test('a caller whose own listener keeps it running past a first SIGTERM, and starts a third group, leaves none of the three alive after a second', ENDS_WITHIN, async (t) => {
   trace779('target.start', { mode: 'third group', deadline: Date.now() + ENDS_WITHIN.timeout });
   // At the first signal the listener starts group 3 and says `heard`. At the second, it removes
@@ -1629,7 +1629,7 @@ test('given a dispatch whose command has exited 3 and is not yet reaped when the
 // end the dispatch before its command is up (#397).
 for (const [ps, how, why] of [['ps-status-fails', 'fails', /the test refuses this read/], ['ps-status-hangs', 'does not answer', /timed out/], ['ps-status-empty', 'exits 1 and prints nothing', /did not list its leader/]]) {
   // Host reason: real deadline; the actual reader and child status must settle within the existing bound.
-  // Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`given a dispatch whose command has exited 3 and is not yet reaped when the caller calls process.exit(0), where the cleanup's read of its status ${how}, its one dispatch end carries no exit code and says why`, ENDS_WITHIN, async (t) => {
     const { directory, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1], commands: { 1: 'exiting' }, ps, after: EXIT_UNREAPED });
 
@@ -1644,7 +1644,7 @@ for (const [ps, how, why] of [['ps-status-fails', 'fails', /the test refuses thi
   });
 
   // Host reason: real deadline; the actual reader and child status must settle within the existing bound.
-  // Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+  // Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
   test(`given a dispatch whose command is still running when the caller receives SIGTERM, where the cleanup's last read of its status ${how}, its one dispatch end carries no exit code and says the command was not shown to have ended, since no read after the kill shows it ended`, ENDS_WITHIN, async (t) => {
     const { directory, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1], ps }, { signal: 'SIGTERM' });
 
@@ -1657,7 +1657,7 @@ for (const [ps, how, why] of [['ps-status-fails', 'fails', /the test refuses thi
 }
 
 // Host reason: real deadline; the actual reader and child status must settle within the existing bound.
-// Deterministic counterpart: test/never-stop-containment.test.mjs :: exit hands the step only a confirmed leader status
+// Deterministic counterpart: test/exit-cleanup-decisions.test.mjs :: exit removes a dispatch before its one end event and a continuing listener sees every kill first
 test('given a dispatch whose command has exited 3 and is not yet reaped when the caller calls process.exit(0), where the cleanup\'s read of its status exits 2 and writes nothing, its one dispatch end carries no exit code and names that status', ENDS_WITHIN, async (t) => {
   const { directory, status, signal, stderr } = await endCaller(t, { ending: 'wait', sink: 'named', groups: true, dispatch: [1], commands: { 1: 'exiting' }, ps: 'ps-status-exits', after: EXIT_UNREAPED });
 
