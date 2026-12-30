@@ -595,6 +595,47 @@ moves lines and adds none.
   `reopened`'s pushes (1071, 1194 to 1206) run before the take returns; the take's catch (438), the
   limit settle (1033) and the run's hand-over (2161) each convert after every push in their scope.
 
+## Round 7
+
+Round 6's architect found that a trial could still lose its retried notice. L0 answers an opening
+that returned an issue number without the label asked for as `made` (`ARCHITECTURE.md`, "L0's call
+events"), and L2 returns that step with its cause and mark but no `unrecorded` list. `noticeFailure`
+named a refused record for every made step and listed `unrecorded`, so it threw on that answer.
+Round 6 sends a trial's retried notice through it before `boundary.carryClaim`, so the throw lost
+the opening's cause and the trial, whose slot was already reserved.
+
+`707516f8` fixes the formatter, the root: a made step names a refused record only where `unrecorded`
+is given, as `once` already says a made step (`src/cli/once.mjs`), and the notice it carries holds
+`unrecorded` only where one was given. The trial dispatches and releases as before.
+
+"rigger once and rigger run, invoked…" gains "rigger once" and "rigger run, no reset time, and the
+status issue opened at the trial without its label". Each failed first, with no trial admitted. Each
+checks that the trial runs and its card's result is said, that no `notice.failed` is recorded, and
+that the verb says "openIssue created issue #90 without label rigger:status" once, after "hold a
+made its step to open the status issue", naming no unrecorded events. The round-6 refusal and
+timeline cases stay green. The network-boundary inventory takes the formatter's new line text.
+
+### Every caller of `noticeFailure`
+
+`grep -n "noticeFailure" src/scheduling/*.mjs`, at `707516f8`: 438 (the take's catch), 1033 (a
+limit's reopening), 1040 (a usage-limit hold's notice), 1893 and 1916 (the trigger) and 2162 (the
+run's hand-over), all in `loop.mjs`. Each hands the notice through to the formatter unchanged, and
+`noticeFailed` (55) passes `unrecorded` through as L2 gave it, so each now says a made step with no
+`unrecorded` list without throwing. 1033's notices come from `notice.close`'s failures, which carry
+no `made`. `activities.mjs` does not call it; `once.mjs` says the closed path's notices itself and
+already handles a made step with none.
+
+### Round 7's receipt
+
+At `707516f8`, `npm run mutation:receipt` with a made step always naming a refused record
+(`unrecorded === undefined ?` replaced by `false ?`), against "rigger once and rigger run, invoked":
+killed by "rigger once, no reset time, and the status issue opened at the trial without its label".
+
+### Round 7's checks
+
+At `707516f8`, the commit hook's suite passes 7,076 tests and fails none. `budget:package` measures
+15,772 production lines against 15,790, and `src/scheduling/` at 3,283 against L3's 3,285.
+
 ## Searches
 
 - Citations (acceptance items 3 and 4):
