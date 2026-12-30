@@ -24,6 +24,13 @@ import { dispatchWorld, sharingDigits } from './maker-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 const KINDS = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'owner'], provisioning: ['install'] } };
+/**
+ * How far into the attempt time moves here: past each role's timeout, the routed pm's default of
+ * four hours among them (`roleTimeout`), and L0's ending of a command, and short of the activity's
+ * start-to-close timeout, `START_TO_CLOSE`.
+ */
+const STILL_FROM = 15_000_000;
+const START_TO_CLOSE = 20_000_000;
 const ROLES = { engineer: { agent: 'engineer.md', provider: 'claude', timeout: 600_000 }, reviewer: { agent: 'reviewer.md', provider: 'claude', timeout: 600_000 } };
 const HEAD = 'a'.repeat(40);
 const PUSHED = { branches: ['rigger-12'], rules: { main: [] }, mergeable: { 21: 'MERGEABLE' }, pullRequests: [{ number: 21, head: 'rigger-12', sha: HEAD, mergeBase: 'd'.repeat(40) }] };
@@ -115,21 +122,24 @@ async function activityEnds(t, way, { judge, atEnd = async () => false, refuses 
   if (way.sign) addGroup(state, SIGN);
   if (way.named) addGroup(state, { ...UNSETTLED, scratch: { path: join(made.scratch, way.named) } });
   const logger = Object.fromEntries(['trace', 'debug', 'info', 'warn', 'error', 'log'].map((level) => [level, (...args) => log.push(args.map((each) => (typeof each === 'string' ? each : JSON.stringify(each))).join(' '))]));
-  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: 23_000, startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: NOW }, { logger });
+  const env = new MockActivityEnvironment({ heartbeatTimeoutMs: 23_000, startToCloseTimeoutMs: START_TO_CLOSE, currentAttemptScheduledTimestampMs: NOW }, { logger });
   const input = { card: CARD, ...(judge === undefined ? {} : { judge }), ...(routed ? { escalation: true } : {}) };
   await env.run(here.acts.decide, { card: CARD });
   if (routed) await env.run(here.acts.escalate, { card: CARD });
   await env.run(here.dispatches.prepareWorkspace, input);
   // Time moves only here, a pause of L0's at a time, once the command has started, and past the
-  // role's timeout only where the way is running past it.
+  // role's timeout only where the way is running past it. It stops well short of the activity's
+  // start-to-close timeout, by whose deadline the removal answers, since it moves with every turn of
+  // the event loop while the removal's real calls run.
   const advancing = async (dispatched) => {
     let settled = false;
+    const from = clock.now();
     const end = dispatched.finally(() => { settled = true; });
     end.catch(() => {});
     for (let turns = 0; !settled; turns += 1) {
       assert.ok(turns < 200_000, `the dispatch never settled: ${log.join('\n')}`);
       await new Promise((resolve) => { setImmediate(resolve); });
-      if (pid !== undefined) await clock.advance(clock.now() + (way.running === 'timeout' ? 5_000 : 100));
+      if (pid !== undefined && clock.now() - from < STILL_FROM) await clock.advance(clock.now() + (way.running === 'timeout' ? 5_000 : 100));
     }
     return end;
   };

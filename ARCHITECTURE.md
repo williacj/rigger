@@ -4222,6 +4222,23 @@ started after its scratch directory was made. L1 hands L3 the directory's path w
 dispatch then starts, since the name alone does not give it. Where Rigger exits or is killed before
 the removal, nothing is removed then, and the directory goes with the card's (`R-WORK-87`).
 
+**The removal yields the event loop.** On the Temporal path, every dispatch running in the engine's
+process heartbeats from one event loop (`D40` rule 6). So L1 makes each walk of the directory, and
+its deletion, as asynchronous file-system calls, never as one synchronous call whose cost grows with
+what the directory holds. The same holds where L1 removes a card's scratch directories with its
+other directories. While L1 removes a directory, it marks it in the engine's process, and every
+other removal in that process passes over a marked directory. A make cannot take its path
+meanwhile, because the directory stays there until the deletion's last step.
+
+**The removal has a deadline.** On the Temporal path, L3 hands the removal the time its dispatch
+activity has left before its start-to-close timeout, less a margin. The read of the card's labels,
+each call to git and the deletion end by then. L1 retains and names what it
+has not removed by then, as a removal that gets no answer in time (`R-WORK-78`). L3 then hands L2
+the outcome. v0's loop hands no deadline.
+
+What would reverse the mark: other work in the engine's process shown to reach a directory while L1
+removes it. L1 would then move the directory aside in one step before the walk.
+
 **A sign.** Where a standing sign names the directory, its dispatch, or that dispatch's process or
 group, L1 retains the directory. It goes with the card's directories (`R-WORK-87`).
 
@@ -5545,14 +5562,14 @@ CLI and config row.
 | Budget | Production lines |
 |---|---|
 | L0 | 4,220 |
-| L1 | 1,960 |
+| L1 | 2,120 |
 | L2 | 2,380 |
 | The gate | 50 |
 | L3 | 3,160 |
-| L5 | 540 |
+| L5 | 530 |
 | L6 | 10 |
 | CLI and config | 3,190 |
-| **Package** | **15,510** |
+| **Package** | **15,660** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5605,15 +5622,22 @@ judgments. Their premise is `src/scheduling/` at 3,046 lines on `main` at `f1b24
 `npm run budget:package`, with about 21 lines from #2128 and about 11 from #2109. Work those cards
 do not name is outside the premise.
 
+Removing a scratch directory without holding the event loop, and by a deadline (#2130), raises L1's
+row and the package total by 150 each, on 2026-12-29: by 100, and by 50 more on the owner's ruling at
+2130#8199694492. The sizes are judgments. Their premise is `src/execution/` at 1,903 lines on `main`
+at `f1b246d3`, measured by `npm run budget:package`, and 2,063 at #2130's head. Work that card
+does not name is outside the premise.
+
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
 adds there, as `npm run budget:package` counts them.
 
-The look for closed cards' directories (`R-WORK-85`) raises L0's row by 10 and L1's by 10. L5's row
-and the CLI and config row each give 10 they do not spend, and the package total is unchanged. The
-sizes are judgments. Their premise is the architect's sketch of that look, measured with `npm run
-budget:package` on 2026-12-29 over `main` at `c3620bc4` with #1571's change merged. It read L0 at
-4,212 lines, L1 at 1,946, L5 at 529, and the CLI and config at 3,183.
+The look for closed cards' directories (`R-WORK-85`) raises L0's row by 10 and L1's by 20. L5's row
+gives 20 and the CLI and config row 10, which they do not spend, and the package total is unchanged.
+The sizes are judgments. Their premise is the lines #2041 measured with `npm run budget:package` on
+2026-12-30, with `main` at `390ecac5` merged into it: L0 at 4,217, L1 at 2,118, L5 at 529, and the CLI
+and config at 3,189. The merge of #2130's change moved L1's measurement from 1,959. That change added
+160 lines to L1 and raised its row by 150, so a rise of 10 for this look no longer fitted.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.
