@@ -111,6 +111,7 @@ test('a removal or a removal of the card\'s directories that reaches a scratch d
   await turnsUntil(first.held, 'the first removal\'s deletion');
   assert.deepEqual(await here.remove(path), { left: [], unrecorded: [] }, 'a second removal of the directory');
   assert.deepEqual(await here.remove(path, { escalated: true }), { left: [], unrecorded: [] }, 'a second removal of the directory, for a card carrying the escalation label');
+  assert.deepEqual(await here.remove(path, { timeLeft: () => 0, after: () => () => {} }), { left: [], unrecorded: [] }, 'a second removal of the directory, whose deadline has passed');
   await here.removeCard();
   assert.ok(existsSync(path), 'the removal of the card\'s directories left the directory to the first removal');
   assert.deepEqual(here.naming(path), [], 'and neither named it');
@@ -325,7 +326,7 @@ async function makerEnds(t, { read: labels = async () => false, hanging = false,
   const after = there();
   hang = false;
   const settle = await new MockActivityEnvironment({ startToCloseTimeoutMs: 3_600_000, currentAttemptScheduledTimestampMs: now() }).run(here.acts.settleMaker, { card: CARD });
-  const removals = here.events().filter(({ event }) => ['workspace.left', 'workspace.removed', 'labels.unread'].includes(event)).map(({ event, path, row, reason }) => ({ event, path, row, reason }));
+  const removals = here.events().filter(({ event }) => ['workspace.left', 'workspace.removed', 'labels.unread'].includes(event)).map(({ event, card, role, path, row, reason }) => ({ event, card, role, path, row, reason }));
   return { outcome: settled, settle, removals, log, scratch, began, listed, onDisk, read: readThen, after, clock: settledAt, gitStarts };
 }
 
@@ -348,9 +349,10 @@ function named(ended, names, why) {
   assert.deepEqual([...paths].sort(), [...names].sort(), `${why}: what is named: ${JSON.stringify(ended.removals)}`);
   for (const at of ended.after) assert.ok(paths.includes(at) || paths.some((name) => at.startsWith(`${name}${sep}`) && !ended.read.has(name)), `${why}: ${JSON.stringify(at)} is named, or lies under a named folder not read`);
   for (const name of paths) assert.ok(ended.began.includes(name) || ended.listed.includes(name), `${why}: ${JSON.stringify(name)} was there as the removal began`);
-  for (const { path, row } of left) {
+  for (const { card, role, path, row } of left) {
+    assert.deepEqual([card, role], [CARD, 'engineer'], `${why}: ${JSON.stringify(path)} is recorded for the card and the maker's role`);
     assert.ok(row.startsWith(IN_TIME), `${why}: ${path} is retained by the row for a removal that did not finish`);
-    assert.ok(ended.log.some((line) => [path, JSON.stringify(path).slice(1, -1)].some((each) => line.includes(each)) && line.includes(IN_TIME)), `${why}: the log names ${JSON.stringify(path)}`);
+    assert.ok(ended.log.some((line) => [path, JSON.stringify(path).slice(1, -1)].some((each) => line.includes(each)) && [IN_TIME, `"card":${CARD}`, '"role":"engineer"'].every((each) => line.includes(each))), `${why}: the log names ${JSON.stringify(path)} with its card, role and row`);
   }
 }
 
@@ -435,6 +437,23 @@ test('where the read of the card\'s labels, a call to git or the deletion has no
     const unread = join(ended.scratch, 'repository', '.git');
     const read = options.files === partway.held.files ? ended.began.filter((at) => !at.startsWith(`${unread}${sep}`)) : ended.began;
     retainedInTime(ended, removed, order, read);
+  });
+  await t.test('a removal that keeps the directory by its own row, its walk answering at the deadline, names only the directory', async (each) => {
+    const here = world(each);
+    const path = await here.make(OTHER);
+    mkdirSync(join(path, 'a'));
+    writeFileSync(join(path, 'a', '.git'), 'gitdir: /nowhere\n');
+    mkdirSync(join(path, 'b'));
+    writeFileSync(join(path, 'b', 'file'), 'file\n');
+    // The walk's read of the last folder answers as the deadline passes; L1 takes no checkout for a directory another dispatch made.
+    let left = 1_000;
+    const files = { ...promises, readdir: async (at, ...rest) => {
+      const entries = await promises.readdir(at, ...rest);
+      if (at === join(path, 'b')) left = 0;
+      return entries;
+    } };
+    const ended = await here.remove(path, { files, timeLeft: () => left, after: () => () => {} });
+    assert.deepEqual(ended.left.map(({ path: at, row }) => [at, row.startsWith(IN_TIME)]), [[path, false]], JSON.stringify(ended.left));
   });
 
   // Git is asked to forget a worktree whose directory the deletion removed.
