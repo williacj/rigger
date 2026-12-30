@@ -1883,14 +1883,14 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     taken(claimed.length, held);
     // A pull that found itself not due read nothing, so it has nothing to drain or carry.
     if (skipped) return [];
-    // Where admission is open, as after a concurrent `resume`, no closed admission carries the
-    // notices, so each is a failure of this pull and reaches the caller there.
-    if (closed === undefined) failures.push(...notices.map(noticeFailure));
     for (const { kind, id, issue } of closed?.closers ?? closers ?? []) {
       const ended = kind === 'hold' && issue === undefined ? await notify(id) : undefined;
       if (ended?.failed !== undefined) notices.push({ id, ...ended.failed });
       failures.push(...(ended?.unrecorded ?? []));
     }
+    // Where admission is open, as after a concurrent `resume`, or a trial was taken, no closed
+    // admission carries the notices, so each is a failure of this pull and reaches the caller there.
+    if (closed === undefined) failures.push(...notices.map(noticeFailure));
     if (claimed.length > 0) idle = false;
     if (claims.size === 0 && !idle) {
       idle = true;

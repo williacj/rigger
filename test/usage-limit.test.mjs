@@ -1220,8 +1220,9 @@ test('the close of the status issue reopens admission after refused trials only 
     });
   }
   // A refusal whose timeline read failed is left naming no issue; a trigger that then admits a trial
-  // still makes its notice, so the owner's close lifts it with the rest.
-  await t.test('1 refused, the next refusal\'s read of the timeline refused, and a trial a day later refused again before the owner closed the issue', async () => {
+  // still makes its notice, so the owner's close lifts it with the rest, and a refusal of that notice
+  // reaches the caller once, naming the hold.
+  for (const retry of ['made', 'refused']) await t.test(`1 refused, the next refusal's read of the timeline refused, and a trial a day later refused again${retry === 'made' ? ' before the owner closed the issue' : ', its notice\'s read of the timeline refused again'}`, async () => {
     const refuse = {};
     const world = followingWorld({ refuse });
     await limitedUndated(world);
@@ -1238,6 +1239,22 @@ test('the close of the status issue reopens admission after refused trials only 
     assert.equal(refusal?.issue, undefined, 'the premise: the refusal names no issue');
     await world.clock.advance(world.clock.now() + 24 * HOUR);
     world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1 });
+    if (retry === 'refused') {
+      // The trigger's follow reads the timeline once for each closer naming the issue; only the reads
+      // after those are refused, the retried notice's first among them.
+      const from = world.issues.calls.length;
+      const attached = world.admission().closers.filter(({ issue }) => issue !== undefined).length;
+      const reads = () => world.issues.calls.slice(from).filter(([name]) => name === 'readIssueTimeline').length;
+      Object.defineProperty(refuse, 'readIssueTimeline', { configurable: true, enumerable: true, get: () => (reads() > attached ? 'HTTP 502 refusing the retried notice' : undefined) });
+      const ending = await world.pull();
+      assert.equal(pulled(world).at(-1).trial, true, 'the premise: the trigger admits a trial');
+      const step = recorded(world, 'L2', 'notice.failed').filter((each) => each.hold === refusal.id && /retried notice/.test(each.cause));
+      assert.equal(step.length, 1, 'the premise: the retried notice is refused, and recorded');
+      const said = [ending.reason, ...(ending.reason?.errors ?? [])].map((each) => each?.message ?? '').filter((message) => message.includes(`hold ${refusal.id}`) && /retried notice/.test(message));
+      assert.equal(said.length, 1, `the caller is told once: ${ending.status}`);
+      assert.ok(said[0].includes(step[0].step), 'naming the step refused');
+      return;
+    }
     await world.pull();
     assert.equal(pulled(world).at(-1).trial, true, 'the premise: the trigger admits a trial');
     const [issue] = openStatus(world);
@@ -1614,29 +1631,31 @@ test('once admission reopens after a limit, an issue its closer named that no lo
  * `verb`, `rigger once` or a `rigger run` its clock trigger keeps up, invoked on v0's inline path
  * over a consumer whose one Ready card's maker exits 0, with admission closed by a usage limit of the
  * maker's provider: one whose reset time `resets` has passed, or, with none, linked an hour before.
- * Answers the admission left and the `pull` events recorded.
+ * With `refusing`, the forge refuses the status issue's opening once. Answers the admission left,
+ * the `pull` and `notice.failed` events recorded, and what the verb wrote and answered.
  */
-async function invokedAfter(verb, resets) {
+async function invokedAfter(verb, resets, refusing = false) {
   const root = temporaryDirectory('rigger-usage-limit-reset-');
   const settings = { ...consumerConfig(1), clock: { poll: POLL, triggers: QUIET } };
   const consumer = withOrigin(repositoryAt(join(root, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) }), join(root, 'origin.git'));
   const fake = forgeAt(temporaryDirectory('rigger-usage-limit-reset-gh-'), { repo: REPO, project: PROJECT, board: { columns: CONSUMER_COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] } });
   const clock = manualClock(undefined, { onPause: async () => {} });
-  const { options } = verbWorld(consumer, fake, clock, { 10: { engineer: { exit: 0 } } });
+  const { options } = verbWorld(consumer, fake, clock, { 10: { engineer: { exit: 0 } } }, ...(refusing ? ['title=Rigger closed admission'] : []));
   const state = join(realpathSync(consumer), '.rigger');
   const provider = settings.roles[settings.kinds.change?.maker ?? 'engineer']?.provider ?? 'claude';
   const now = clock.now();
   seed(state, 'hold-a.json', JSON.stringify({ reason: 'a usage limit', time: now - HOUR, run: 'r-earlier', limit: { provider, ...(resets && { resetsAt: iso(now - 1) }) } }));
   const stop = new AbortController();
   let ended = false;
-  const running = verb({ ...options, write: () => {}, stop: stop.signal });
+  const written = [];
+  const running = verb({ ...options, write: (line) => written.push(line), stop: stop.signal });
   running.then(() => { ended = true; }, () => { ended = true; });
   // Bounded, so a run that claims nothing is stopped and fails the caller's assertions.
   if (verb === runVerb) await waitFor(() => ended || (clock.pending() > 0 && readEvents(state).some(({ event }) => event === 'slot.release')), ADMITTED_WITHIN).catch(() => {});
   stop.abort();
-  await running;
+  const answer = await running;
   const events = readEvents(state);
-  return { admission: moduleOver(state).read(), pulls: events.filter(({ layer, event }) => layer === 'L3' && event === 'pull'), opened: events.filter(({ event }) => event === 'admission.open') };
+  return { admission: moduleOver(state).read(), pulls: events.filter(({ layer, event }) => layer === 'L3' && event === 'pull'), opened: events.filter(({ event }) => event === 'admission.open'), failed: events.filter(({ event }) => event === 'notice.failed'), said: [...written, answer?.text ?? ''].join('\n') };
 }
 
 // The break: a verb invoked after a limit's reset, or after the hour, finds admission closed and
@@ -1649,5 +1668,15 @@ test('rigger once and rigger run, invoked after a limit has reset or its hour ha
     assert.equal(pulls[0].trial, resets ? undefined : true);
     assert.deepEqual(opened.map(({ by }) => by), ['reset']);
     assert.equal(admission.state, 'open');
+  });
+  // A trial makes again the notice its closer owes; where the forge refuses the issue's opening,
+  // the refusal reaches the verb's output once, beside its event and the trial card's result.
+  for (const [name, verb] of [['once', onceVerb], ['run', runVerb]]) await t.test(`rigger ${name}, no reset time, and the status issue's opening refused at the trial`, async () => {
+    const { pulls, failed, said } = await invokedAfter(verb, false, true);
+    assert.deepEqual(pulls.map(({ trial }) => trial), [true], 'the premise: the verb admitted a trial');
+    assert.deepEqual(failed.map(({ hold, step }) => [hold, step]), [['a', 'open the status issue']], 'the refusal is recorded against the hold');
+    assert.equal(said.split('the test fails this forge read once').length - 1, 1, `the verb says the refusal once: ${said}`);
+    assert.match(said, /hold a failed to open the status issue/);
+    assert.match(said, /card #10/, 'beside the trial card\'s result');
   });
 });
