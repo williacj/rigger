@@ -1156,6 +1156,27 @@ test('the close of the status issue reopens admission after refused trials only 
       assert.equal(world.admission().state, 'open', 'a later close reopens admission');
     });
   }
+  // Closers listed in the order they were refused, so the trigger removes the first trial's closer
+  // on the close before it follows the silent refusal linked after it.
+  await t.test('2 refused, listed in the order they were refused, the issue closed after the second was linked without a comment', async () => {
+    const world = followingWorld();
+    const now = world.clock.now();
+    const at = '2026-10-01T00:00:00Z';
+    world.issues.issues.push({ number: 99, title: 'Rigger closed admission', body: 'Rigger closed admission: a usage limit.\n\nHold: `a`\n', labels: ['rigger:status'], comments: [], timeline: [
+      { kind: 'labeled', createdAt: at, actor: 'rigger-bot', label: 'rigger:status' },
+      { kind: 'comment', body: 'A trial met the limit again.\n\nHold: `b`\n', createdAt: at, id: 'IC_b', author: 'rigger-bot', permission: 'write', edited: false },
+      { kind: 'closed', createdAt: at, actor: 'the-owner' },
+      { kind: 'reopened', createdAt: at, actor: 'the-owner' },
+    ] });
+    closedBy(world, 'hold-a-issue-99.json', now - 4 * HOUR, { provider: 'claude' });
+    closedBy(world, 'hold-b-issue-99.json', now - 3 * HOUR, { provider: 'claude', trial: true });
+    closedBy(world, 'hold-c-issue-99.json', now - HOUR, { provider: 'claude', trial: true });
+    assert.deepEqual(world.admission().closers.map(({ id }) => id), ['a', 'b', 'c'], 'the premise: listed in the order they were refused');
+    world.agent.plan(7, 'reviewer', { exit: 0 });
+    await world.pull();
+    assert.equal(world.admission().state, 'open', 'the close after the silent refusal reopens admission');
+    assert.equal(world.dispatched('reviewer').length, 1, 'and a card is dispatched');
+  });
   // Each step of the refusal's notice that can fail after the owner's close: its comment, with no
   // refused trial before it, and its read of the issue's timeline, with one.
   for (const [refused, step, read] of [[0, 'its comment', 'postIssueComment'], [1, 'its read of the timeline', 'readIssueTimeline']]) {
