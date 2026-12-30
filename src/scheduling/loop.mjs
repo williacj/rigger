@@ -1136,11 +1136,15 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * card's directories"). For each card `closedCards` lists, it reads the card's issue by its number
    * and, just after, has L1 remove the directories of one that is closed. An open issue, one the
    * forge does not hold and a failed read leave the card as it is. It holds the claims' turn, so no
-   * pull claims a card while it looks. It moves no card and writes nothing to the forge. Where it has
+   * pull claims a card while it looks. An open `card-<n>` run is work in progress that no pull may
+   * have taken up, as after a restart, so where one of the cards has one, or may, it removes nothing.
+   * It moves no card and writes nothing to the forge. Where it has
    * no card to look at, it takes no turn, so no drain waits behind a pull for nothing.
    */
   const removeClosed = () => closedCards.list().length > 0 && inTurn(async () => {
-    for (const card of claims.size > 0 ? [] : closedCards.list()) if ((await stateOf(card)).read === 'closed') await closedCards.remove(card);
+    const cards = claims.size > 0 ? [] : closedCards.list();
+    if (boundary.open !== undefined && (await Promise.all(cards.map((card) => boundary.open(card).catch(() => true)))).includes(true)) return;
+    for (const card of cards) if ((await stateOf(card)).read === 'closed') await closedCards.remove(card);
   });
 
   /**
