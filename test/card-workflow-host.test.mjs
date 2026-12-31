@@ -1943,7 +1943,10 @@ test('E13: through the card workflow, a stop after the routing comment leaves th
     const { here } = scene;
     await scene.premised();
     const handle = await here.claim();
-    await until(() => existsSync(join(here.root, 'pm.preparing')), t);
+    // The role's preparation, unless the run closes first, as it does where the role is never dispatched.
+    const closed = here.ran(handle).then(({ events }) => { throw new assert.AssertionError({ message: `the run closed before the role was prepared:\n${traceOf(events)}` }); });
+    await Promise.race([until(() => existsSync(join(here.root, 'pm.preparing')), t), closed]);
+    closed.catch(() => {});
     assert.equal(routingsOf(here).length, 1, 'the premise: the routing comment was posted');
     const { child } = here.engine;
     const exited = new Promise((resolve) => { child.once('exit', resolve); });
